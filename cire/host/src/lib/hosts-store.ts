@@ -1,6 +1,7 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
 import type { PeopleLimit } from "./people-limit";
+import { createSharedSignal } from "./shared-signal";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 import type { WeddingRole } from "./wedding-roles";
 import { isWeddingClosed } from "./wedding-scope";
@@ -45,7 +46,7 @@ const stale = new Set<string>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [hosts, setHosts] = createSignal<HostSeat[] | null>(null);
+    const [hosts, setHosts] = createSharedSignal<HostSeat[] | null>(null);
     entry = { hosts, setHosts };
     cache.set(weddingId, entry);
   }

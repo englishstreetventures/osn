@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { createEffect, onCleanup, onMount, untrack } from "solid-js";
+import { createEffect, onSettled } from "solid-js";
 
 import type * as Api from "./orb-api";
 import type { OrbProps, OrbState } from "./orb-api";
@@ -276,8 +276,20 @@ function detach(orb: Mounted) {
 
 export const Orb: typeof Api.Orb = (props) => {
   let canvas!: HTMLCanvasElement;
+  let mountedOrb: Mounted | undefined;
 
-  onMount(() => {
+  const show = (orb: Mounted, state: Mounted["state"], size: Mounted["size"]) => {
+    if (size !== orb.size) orb.box = 0;
+    orb.state = state;
+    orb.size = size;
+    orb.preset = resolvePreset(state, size);
+    fit(orb);
+    readInk(orb);
+    paintNow(orb);
+    schedule();
+  };
+
+  onSettled(() => {
     const orb: Mounted = {
       canvas,
       context: canvas.getContext("2d"),
@@ -295,23 +307,20 @@ export const Orb: typeof Api.Orb = (props) => {
       settled: false,
     };
     attach(orb);
-    onCleanup(() => detach(orb));
-
-    createEffect(() => {
-      const state = props.state ?? "working";
-      const size = props.size;
-      untrack(() => {
-        if (size !== orb.size) orb.box = 0;
-        orb.state = state;
-        orb.size = size;
-        orb.preset = resolvePreset(state, size);
-        fit(orb);
-        readInk(orb);
-        paintNow(orb);
-        schedule();
-      });
-    });
+    mountedOrb = orb;
+    show(orb, props.state ?? "working", props.size);
+    return () => {
+      if (mountedOrb === orb) mountedOrb = undefined;
+      detach(orb);
+    };
   });
+
+  createEffect(
+    () => [props.state ?? "working", props.size] as const,
+    ([state, size]) => {
+      if (mountedOrb) show(mountedOrb, state, size);
+    },
+  );
 
   return (
     <canvas

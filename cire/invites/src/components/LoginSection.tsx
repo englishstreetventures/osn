@@ -9,12 +9,13 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   lazy,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js";
 
 import { createClaimCode } from "./claim-code";
@@ -221,10 +222,13 @@ export function LoginSection(props: LoginSectionProps) {
     },
   });
 
-  createEffect(() => {
-    if (claim.loading()) warmHouseholdControls(true);
-  });
-  onMount(() => {
+  createEffect(
+    () => claim.loading(),
+    (loading) => {
+      if (loading) warmHouseholdControls(true);
+    },
+  );
+  onSettled(() => {
     if (hasClaimedHint()) warmHouseholdControls(hasPlusOneHint());
   });
 
@@ -291,7 +295,6 @@ export function LoginSection(props: LoginSectionProps) {
       if (previous?.publicId === result.publicId) return previous;
       return { publicId: result.publicId, returning: result.householdReplied === true };
     },
-    null,
   );
   const returning = () => props.result?.preview !== true && openedAsReturning()?.returning === true;
   const repliesOwed = () => {
@@ -303,7 +306,9 @@ export function LoginSection(props: LoginSectionProps) {
       inviteProgress(result.members, result.rsvps) === "partial"
     );
   };
-  createEffect(() => setReturningHousehold(returning()));
+  createEffect(returning, (value) => {
+    setReturningHousehold(value);
+  });
   onCleanup(() => setReturningHousehold(false));
 
   const invited = () => invitedMembers(members());
@@ -355,6 +360,7 @@ export function LoginSection(props: LoginSectionProps) {
     claim.reset();
     turnstile?.reset();
     props.onSignOut?.();
+    flush();
     codeInputRef?.focus();
   }
 
@@ -385,7 +391,7 @@ export function LoginSection(props: LoginSectionProps) {
             value={claim.code()}
             onInput={(e) => claim.setCode(e.currentTarget.value)}
             disabled={claim.loading()}
-            maxLength={48}
+            maxlength={48}
             // WARNING: Chrome compiles `pattern` with the `v` flag, where an unescaped trailing `-` voids the whole pattern.
             pattern="[A-Za-z0-9\-]+"
             aria-describedby={claim.codeRefused() ? claimErrorId : undefined}
@@ -477,7 +483,7 @@ export function LoginSection(props: LoginSectionProps) {
 
         <Show when={props.onPlusOneChange && offersPlusOne() ? props.onPlusOneChange : null}>
           {(onChange) => (
-            <Suspense fallback={null}>
+            <Loading fallback={null}>
               <PlusOnePrompt
                 apiUrl={props.apiUrl}
                 members={members()}
@@ -486,7 +492,7 @@ export function LoginSection(props: LoginSectionProps) {
                 onChange={onChange()}
                 class={`mb-8 ${layout().measure} ${layout().box}`}
               />
-            </Suspense>
+            </Loading>
           )}
         </Show>
         <Show when={memberStep()}>
@@ -556,7 +562,7 @@ export function LoginSection(props: LoginSectionProps) {
                 (props.result ? readMemberEmail(props.result) : null) !== null;
               return (
                 <Show when={offered}>
-                  <Suspense fallback={null}>
+                  <Loading fallback={null}>
                     <GuestEmailBox
                       apiUrl={props.apiUrl}
                       member={m}
@@ -568,7 +574,7 @@ export function LoginSection(props: LoginSectionProps) {
                       }
                       class={`mb-8 ${layout().measure} ${layout().box}`}
                     />
-                  </Suspense>
+                  </Loading>
                 </Show>
               );
             }}
@@ -577,7 +583,7 @@ export function LoginSection(props: LoginSectionProps) {
             {(state) => (
               <Show when={chosen()}>
                 {(m) => (
-                  <Suspense fallback={null}>
+                  <Loading fallback={null}>
                     <PulseAccountLink
                       apiUrl={props.apiUrl}
                       member={m()}
@@ -587,7 +593,7 @@ export function LoginSection(props: LoginSectionProps) {
                       onNotYou={() => void handleNotYou()}
                       class={`mb-8 ${layout().measure} ${layout().box}`}
                     />
-                  </Suspense>
+                  </Loading>
                 )}
               </Show>
             )}

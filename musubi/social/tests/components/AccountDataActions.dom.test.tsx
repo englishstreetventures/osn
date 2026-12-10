@@ -1,6 +1,6 @@
 import { AccountError } from "@osn/client";
 import { toast } from "@shared/toast";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

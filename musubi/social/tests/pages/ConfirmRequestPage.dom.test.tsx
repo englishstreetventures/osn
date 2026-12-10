@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +42,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource({ accessToken: "h.e30.s", idToken: null, expiresAt: 0, scopes: [] }),
     profiles: resource([]),
     activeProfileId: () => "usr_alice",
@@ -50,16 +51,12 @@ function authValue() {
 }
 
 function renderPage() {
-  const history = createMemoryHistory();
-  history.set({ value: "/confirm/req_1" });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/confirm/:requestId" component={ConfirmRequestPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt("/confirm/req_1", [{ path: "/confirm/:requestId", component: ConfirmRequestPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 beforeEach(() => {
@@ -139,5 +136,24 @@ describe("ConfirmRequestPage, a passkey still inside its hold", () => {
     expect(line.textContent).toBe(
       "Error: Musubi couldn't use that confirmation. Confirm it's you again.",
     );
+  });
+});
+
+describe("ConfirmRequestPage, a read that failed", () => {
+  it("says so, holds the card's place while Try again reads again, then shows the request", async () => {
+    mocks.transport.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderPage();
+    expect(await screen.findByText(/This request didn't load\./)).toBeTruthy();
+
+    let answer!: (response: Response) => void;
+    mocks.transport.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(document.querySelector('main [aria-busy="true"]')).not.toBeNull());
+    expect(screen.queryByText(/This request didn't load\./)).toBeNull();
+
+    answer(json({ purpose: "cire_app_delete", return_host: "host.cireweddings.com" }));
+    expect(await screen.findByText("host.cireweddings.com")).toBeTruthy();
+    expect(document.querySelector('main [aria-busy="true"]')).toBeNull();
+    expect(mocks.transport).toHaveBeenCalledTimes(2);
   });
 });

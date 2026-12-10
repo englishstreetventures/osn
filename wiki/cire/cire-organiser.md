@@ -7,7 +7,7 @@ related:
   - "[[cire-budget]]"
   - "[[cire-platform-plan]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-10-29
+last-reviewed: 2026-12-10
 ---
 # Organiser Overview
 
@@ -33,9 +33,11 @@ landing view: "how's the wedding tracking?" at a glance. For a brand-new wedding
 ## Data
 
 No dedicated Overview endpoint. The Overview reads everything from the shared
-weddingId-keyed stores (events, guests, tasks, budget) plus light `/settings` +
-`/rsvps` reads, all fired in parallel by one `createResource`. Any source that
-fails to load contributes nothing to its widget (soft-fail) — the page never blanks.
+weddingId-keyed stores (events, guests, tasks, budget, vendors, settings,
+replies and their changes), each filled by its `ensure…Loaded` call, all fired
+in parallel by one `Promise.allSettled` as the view mounts
+(`cire/host/src/components/Overview.tsx`). Any source that fails to load
+contributes nothing to its widget (soft-fail) — the page never blanks.
 
 ## Agenda merge rules (`overview-agenda.ts`)
 

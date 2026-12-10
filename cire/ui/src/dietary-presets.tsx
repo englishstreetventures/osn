@@ -6,7 +6,8 @@ import {
   type DietaryBand,
   type DietaryPreset,
 } from "@cire/dietary";
-import { createMemo, For, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, For, Show } from "solid-js";
 
 const BAND_LABEL = {
   diet: "Diet",
@@ -125,7 +126,7 @@ export default function DietaryPresets<K extends string = DietaryPreset>(
 ): JSX.Element {
   const selected = createMemo(() => new Set<string>(props.value));
 
-  const unknown = createMemo<readonly K[]>((seen) => {
+  const unknown = createMemo<readonly K[]>((seen: readonly K[] = []) => {
     let next: K[] | undefined;
     for (const key of props.value) {
       if (isDietaryPreset(key) || presetLabel(key) === "") continue;
@@ -133,7 +134,7 @@ export default function DietaryPresets<K extends string = DietaryPreset>(
       (next ??= [...seen]).push(key);
     }
     return next ?? seen;
-  }, []);
+  });
 
   const layout = () => LAYOUT[props.wrap === true ? "wrap" : props.wrap === "md" ? "md" : "scroll"];
 

@@ -1,4 +1,4 @@
-import { batch, createEffect, createSignal, onCleanup, on, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 
 import { BackgroundProbe } from "./BackgroundProbe";
 import { cropAspectRatio, cropBackgroundStyle } from "./image-crop";
@@ -123,9 +123,12 @@ export function EventCard(props: EventCardProps) {
   const [confirmed, setConfirmed] = createSignal((props.responded ?? false) && !props.covered);
   const [drawing, setDrawing] = createSignal(false);
 
-  createEffect(() => {
-    if (props.responded && !props.covered) setConfirmed(true);
-  });
+  createEffect(
+    () => props.responded === true && !props.covered,
+    (owed) => {
+      if (owed) setConfirmed(true);
+    },
+  );
 
   let endTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -134,10 +137,8 @@ export function EventCard(props: EventCardProps) {
 
   function playCelebration() {
     if (endTimer !== undefined) clearTimeout(endTimer);
-    batch(() => {
-      setConfirmed(true);
-      setDrawing(true);
-    });
+    setConfirmed(true);
+    setDrawing(true);
     endTimer = setTimeout(() => {
       endTimer = undefined;
       setDrawing(false);
@@ -146,12 +147,10 @@ export function EventCard(props: EventCardProps) {
   }
 
   createEffect(
-    on(
-      () => props.justResponded,
-      (justResponded, previously) => {
-        if (justResponded && previously !== undefined && !previously) playCelebration();
-      },
-    ),
+    () => props.justResponded,
+    (justResponded, previously) => {
+      if (justResponded && previously !== undefined && !previously) playCelebration();
+    },
   );
 
   const answered = () => props.replied === true || props.responded === true || confirmed();
@@ -164,18 +163,14 @@ export function EventCard(props: EventCardProps) {
     const focused = document.activeElement;
     if (!focused || focused === document.body) details.focus();
   }
+  createEffect(rsvpShown, (shown, wasShown) => {
+    if (wasShown && !shown) rescueFocus();
+  });
   createEffect(
-    on(rsvpShown, (shown, wasShown) => {
-      if (wasShown && !shown) rescueFocus();
-    }),
-  );
-  createEffect(
-    on(
-      () => props.covered === true,
-      (isCovered, wasCovered) => {
-        if (wasCovered && !isCovered) rescueFocus();
-      },
-    ),
+    () => props.covered === true,
+    (isCovered, wasCovered) => {
+      if (wasCovered && !isCovered) rescueFocus();
+    },
   );
 
   return (
@@ -185,7 +180,7 @@ export function EventCard(props: EventCardProps) {
         data-has-image={imageUrl() ? "true" : "false"}
         data-orientation={props.orientation ?? "norm"}
       >
-        <div class="min-w-0" classList={{ "md:order-2": isAlt(), "md:order-1": !isAlt() }}>
+        <div class={["min-w-0", { "md:order-2": isAlt(), "md:order-1": !isAlt() }]}>
           <div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h3 class="font-display text-text text-2xl font-normal">{props.event.name}</h3>
             <Show when={props.rsvpClosed}>
@@ -212,16 +207,20 @@ export function EventCard(props: EventCardProps) {
             </Button>
             <Show when={rsvpShown()}>
               <button
-                class="font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline sm:flex-none sm:py-2.5"
-                classList={{ "text-bg": confirmed(), "text-on-gold": !confirmed() }}
+                class={[
+                  "font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline sm:flex-none sm:py-2.5",
+                  { "text-bg": confirmed(), "text-on-gold": !confirmed() },
+                ]}
                 onClick={() => props.onRespond(props.event)}
                 aria-describedby={props.rsvpClosed ? props.rsvpClosedNoticeId : undefined}
                 data-rsvp-confirmed={confirmed() ? "true" : undefined}
               >
                 <span
                   aria-hidden="true"
-                  class="bg-bloom absolute inset-0 origin-left transition-transform duration-[calc(500ms*var(--motion-scale))] ease-out"
-                  classList={{ "scale-x-100": confirmed(), "scale-x-0": !confirmed() }}
+                  class={[
+                    "bg-bloom absolute inset-0 origin-left transition-transform duration-[calc(500ms*var(--motion-scale))] ease-out",
+                    { "scale-x-100": confirmed(), "scale-x-0": !confirmed() },
+                  ]}
                 />
                 <span class="relative flex items-center justify-center gap-2">
                   {label()}
@@ -261,18 +260,23 @@ export function EventCard(props: EventCardProps) {
                     sizes="(min-width: 768px) 480px, 100vw"
                     alt={`${props.event.name} event`}
                     loading="lazy"
-                    class="border-border rounded-ui-field max-h-80 w-full border object-cover"
-                    classList={{ "md:order-1": isAlt(), "md:order-2": !isAlt() }}
+                    class={[
+                      "border-border rounded-ui-field max-h-80 w-full border object-cover",
+                      { "md:order-1": isAlt(), "md:order-2": !isAlt() },
+                    ]}
                     onError={() => setFailedUrl(url())}
                   />
                 }
               >
                 {(style) => (
                   <div
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the crop is a background image's size and position, which an img element cannot draw.
                     role="img"
                     aria-label={`${props.event.name} event`}
-                    class="border-border rounded-ui-field relative max-h-80 w-full overflow-hidden border"
-                    classList={{ "md:order-1": isAlt(), "md:order-2": !isAlt() }}
+                    class={[
+                      "border-border rounded-ui-field relative max-h-80 w-full overflow-hidden border",
+                      { "md:order-1": isAlt(), "md:order-2": !isAlt() },
+                    ]}
                     style={{
                       ...style(),
                       "aspect-ratio": String(

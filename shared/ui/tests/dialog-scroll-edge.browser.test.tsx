@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, For } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -265,7 +265,7 @@ describe("a dialog whose body fits", () => {
       await emulateMedia({ reducedMotion });
       await page.viewport(390, 844);
       const { panel, header } = await open({ presentation: "sheet", fields: 2 });
-      expect(panel.querySelectorAll(":scope > [data-focus-trap]")).toHaveLength(2);
+      expect(panel.querySelectorAll(":scope > [data-focus-trap]")).toHaveLength(0);
       expect(end(panel)).toBeLessThanOrEqual(0);
       await scrollTo(panel, 40);
       expect(panel.scrollTop).toBe(0);

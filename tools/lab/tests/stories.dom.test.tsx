@@ -1,4 +1,4 @@
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { Registry } from "../src/lab/registry.ts";

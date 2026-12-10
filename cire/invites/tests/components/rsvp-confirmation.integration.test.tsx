@@ -1,5 +1,5 @@
 import { toast } from "@shared/toast";
-import { render, cleanup, fireEvent, within } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, within } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 

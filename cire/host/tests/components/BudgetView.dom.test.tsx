@@ -1,6 +1,6 @@
 import { resetToasts } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import BudgetView from "../../src/components/BudgetView";

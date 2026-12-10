@@ -1,5 +1,6 @@
-import { createMemoryHistory, MemoryRouter, Route, useLocation } from "@solidjs/router";
-import { cleanup, render as _baseRender } from "@solidjs/testing-library";
+import { useLocation } from "@solidjs/router";
+import { cleanup } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { createEffect } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,9 +29,12 @@ import { OnboardingGate } from "../../src/components/OnboardingGate";
 let lastPathname = "";
 function PathProbe() {
   const location = useLocation();
-  createEffect(() => {
-    lastPathname = location.pathname;
-  });
+  createEffect(
+    () => location.pathname,
+    (pathname) => {
+      lastPathname = pathname;
+    },
+  );
   return null;
 }
 
@@ -44,18 +48,8 @@ function RouterRoot(props: { children?: unknown }) {
   );
 }
 
-const mountWithHistory = (history: ReturnType<typeof createMemoryHistory>) =>
-  _baseRender(() => (
-    <MemoryRouter history={history} root={RouterRoot}>
-      <Route path="*" component={() => null} />
-    </MemoryRouter>
-  ));
-
-const renderAt = (initialPath: string) => {
-  const history = createMemoryHistory();
-  history.set({ value: initialPath, replace: true });
-  return mountWithHistory(history);
-};
+const mountAt = (initialPath: string) =>
+  renderAt(initialPath, [{ path: "*", component: () => null }], { root: RouterRoot });
 
 const settle = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
@@ -87,7 +81,7 @@ describe("OnboardingGate", () => {
   it("does not fetch and does not navigate when there is no session", async () => {
     vi.useFakeTimers();
     authState.session = null;
-    renderAt("/");
+    mountAt("/");
     await settle(10);
     expect(mockFetchStatus).not.toHaveBeenCalled();
     expect(lastPathname).toBe("/");
@@ -103,7 +97,7 @@ describe("OnboardingGate", () => {
       notificationsPerm: "prompt",
       locationPerm: "prompt",
     });
-    renderAt("/welcome");
+    mountAt("/welcome");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     await settle(20);
@@ -120,9 +114,7 @@ describe("OnboardingGate", () => {
       notificationsPerm: "granted",
       locationPerm: "granted",
     });
-    const history = createMemoryHistory();
-    history.set({ value: "/", replace: true });
-    mountWithHistory(history);
+    const { history } = mountAt("/");
     await fetched;
     expect(mockFetchStatus).toHaveBeenCalledTimes(1);
     await settle(FETCH_SETTLE_MS);
@@ -157,7 +149,7 @@ describe("OnboardingGate", () => {
   it("redirects to /welcome when the flag holds another profile", async () => {
     vi.useFakeTimers();
     const fetched = resolvedWhileFetching("usr_someone_else");
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     expect(lastPathname).toBe("/welcome");
@@ -166,7 +158,7 @@ describe("OnboardingGate", () => {
   it("stays put when the flag is set for the signed-in profile while its status loads", async () => {
     vi.useFakeTimers();
     const fetched = resolvedWhileFetching("usr_test");
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     expect(lastPathname).toBe("/");
@@ -175,7 +167,7 @@ describe("OnboardingGate", () => {
   it("does not fetch when the session-skip flag is set", async () => {
     vi.useFakeTimers();
     mockIsSkipped.mockReturnValue(true);
-    renderAt("/");
+    mountAt("/");
     await settle(10);
     expect(mockIsSkipped).toHaveBeenCalledWith("usr_test");
     expect(mockFetchStatus).not.toHaveBeenCalled();
@@ -192,7 +184,7 @@ describe("OnboardingGate", () => {
       notificationsPerm: "granted",
       locationPerm: "granted",
     });
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     await settle(20);
@@ -202,7 +194,7 @@ describe("OnboardingGate", () => {
   it("does NOT redirect when fetch returns null (auth or transport error)", async () => {
     vi.useFakeTimers();
     const fetched = answerWith(null);
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     await settle(20);

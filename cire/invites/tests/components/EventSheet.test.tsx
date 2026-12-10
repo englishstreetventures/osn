@@ -1,5 +1,5 @@
-import { render, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render, cleanup, fireEvent, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { EventSheet, type EventPanel } from "../../src/components/EventSheet";
@@ -268,6 +268,7 @@ describe("EventSheet", () => {
       give.focus();
 
       setClosed(true);
+      flush();
 
       expect(badge("View your RSVP")).toBe(give);
       expect(document.activeElement).toBe(give);
@@ -363,6 +364,7 @@ describe("EventSheet", () => {
       badge("Give RSVP").focus();
 
       setClosed(true);
+      flush();
 
       expect(document.activeElement).toBe(getByRole("heading", { name: "Details, Mehndi" }));
     });
@@ -384,6 +386,7 @@ describe("EventSheet", () => {
       badge("Give RSVP").focus();
 
       setClosed(true);
+      flush();
 
       expect(document.activeElement).toBe(getByRole("heading", { name: "Details, Mehndi" }));
     });

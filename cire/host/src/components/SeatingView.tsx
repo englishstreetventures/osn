@@ -26,20 +26,18 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
+import { Portal, type JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  type JSX,
-  on,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
@@ -121,7 +119,7 @@ export default function SeatingView(props: SeatingViewProps) {
     setStatus(message);
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureEventsLoaded(props.weddingId, async () => {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
       if (res.status === 401) redirectToLogin();
@@ -137,10 +135,12 @@ export default function SeatingView(props: SeatingViewProps) {
     (events() ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
   );
 
-  createEffect(() => {
-    const first = sortedEvents()[0];
-    if (eventId() === null && first) setEventId(first.id);
-  });
+  createEffect(
+    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    (first) => {
+      if (first) setEventId(first);
+    },
+  );
 
   let loadGeneration = 0;
   const load = async (id: string, planId: string | null = null) => {
@@ -154,12 +154,10 @@ export default function SeatingView(props: SeatingViewProps) {
       if (generation === loadGeneration) setLoadFailed(true);
     }
   };
-  createEffect(
-    on(eventId, (id) => {
-      setChart(null);
-      if (id) void load(id);
-    }),
-  );
+  createEffect(eventId, (id) => {
+    setChart(null);
+    if (id) void load(id);
+  });
 
   const shownPlan = createMemo(() => {
     const now = chart();
@@ -171,11 +169,10 @@ export default function SeatingView(props: SeatingViewProps) {
     (chart()?.tables ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder),
   );
   const tableById = createMemo(() => new Map(tables().map((t) => [t.id, t])));
-  const tableIds = createMemo(() => tables().map((t) => t.id), undefined, {
+  const tableIds = createMemo(() => tables().map((t) => t.id), {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
-  const tableRow = (id: string) =>
-    createMemo(() => tableById().get(id), undefined, { equals: sameButOrder });
+  const tableRow = (id: string) => createMemo(() => tableById().get(id), { equals: sameButOrder });
   const guestsAt = createMemo(() => {
     const byTable = new Map<string, SeatingGuest[]>();
     for (const guest of chart()?.guests ?? []) {
@@ -512,23 +509,25 @@ export default function SeatingView(props: SeatingViewProps) {
   });
 
   const [printing, setPrinting] = createSignal(false);
-  onMount(() => {
+  onSettled(() => {
     const before = () => {
       if (!chart()) return;
       document.documentElement.setAttribute("data-print-sheet", "");
       setPrinting(true);
+      flush();
     };
     const after = () => {
       setPrinting(false);
+      flush();
       document.documentElement.removeAttribute("data-print-sheet");
     };
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
       after();
-    });
+    };
   });
 
   const [downloading, setDownloading] = createSignal(false);
@@ -608,12 +607,13 @@ export default function SeatingView(props: SeatingViewProps) {
                         <FilterSelect
                           {...field}
                           ref={planPicker}
+                          value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
                           class="min-w-56"
                         >
                           <For each={current().plans}>
                             {(plan) => (
-                              <option value={plan.id} selected={plan.id === current().planId}>
+                              <option value={plan.id}>
                                 {plan.selected ? `${plan.name} (in use)` : plan.name}
                               </option>
                             )}
@@ -681,7 +681,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         {...field}
                         ref={planNameField}
                         value={planName()}
-                        maxLength={80}
+                        maxlength={80}
                         onInput={(e) => setPlanName(e.currentTarget.value)}
                         class="w-56"
                       />
@@ -759,7 +759,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         {...field}
                         value={newName()}
                         placeholder={`Table ${tables().length + 1}`}
-                        maxLength={80}
+                        maxlength={80}
                         onInput={(e) => setNewName(e.currentTarget.value)}
                         class="w-48"
                       />
@@ -872,13 +872,15 @@ export default function SeatingView(props: SeatingViewProps) {
               </DragDropProvider>
 
               <Show when={printing()}>
-                <Portal ref={markPrintSheet}>
-                  <PrintSheet
-                    chart={current()}
-                    planName={shownPlan()?.name ?? null}
-                    tables={tables()}
-                    guestsAt={guestsAt()}
-                  />
+                <Portal>
+                  <div data-print-sheet="">
+                    <PrintSheet
+                      chart={current()}
+                      planName={shownPlan()?.name ?? null}
+                      tables={tables()}
+                      guestsAt={guestsAt()}
+                    />
+                  </div>
                 </Portal>
               </Show>
             </>
@@ -909,8 +911,10 @@ function ArrangeRow(props: {
     <li
       ref={sortable.ref}
       style={maybeTransformStyle(sortable.transform())}
-      class="bg-surface/30 flex items-center gap-2 rounded-sm px-2 py-1"
-      classList={{ "relative z-30 shadow-(--elev-2)": sortable.isActiveDraggable() }}
+      class={[
+        "bg-surface/30 flex items-center gap-2 rounded-sm px-2 py-1",
+        { "relative z-30 shadow-(--elev-2)": sortable.isActiveDraggable() },
+      ]}
     >
       <ReorderControls sortable={sortable} item={props.item} />
       <span class="font-body text-text text-ui-sm">{props.table.name}</span>
@@ -956,8 +960,7 @@ function Place(props: {
       aria-label={editing() ? props.title : undefined}
       data-table-id={props.table?.id}
       data-over={zone.isOver() ? "true" : "false"}
-      class={`${PLACE_CLASS} ${props.class ?? ""}`}
-      classList={{ "border-gold bg-gold/10": zone.isOver() }}
+      class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
     >
       <Show
         when={!editing()}
@@ -967,7 +970,7 @@ function Place(props: {
               size="form"
               aria-label={`Name of ${props.title}`}
               value={name()}
-              maxLength={80}
+              maxlength={80}
               onInput={(e) => setName(e.currentTarget.value)}
               class="w-44"
             />
@@ -1077,8 +1080,10 @@ function GuestRow(props: {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      class="bg-surface flex items-center gap-2 rounded-sm px-2 py-1.5"
-      classList={{ "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() }}
+      class={[
+        "bg-surface flex items-center gap-2 rounded-sm px-2 py-1.5",
+        { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() },
+      ]}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
         <button
@@ -1159,7 +1164,9 @@ function GuestMenu(props: {
     >
       {(open) => {
         let trigger!: HTMLButtonElement;
-        onMount(() => open()(trigger));
+        onSettled(() => {
+          open()(trigger);
+        });
         return (
           <DropdownMenu placement="bottom-end" gutter={4}>
             <DropdownMenuTrigger
@@ -1203,10 +1210,6 @@ function GuestMenu(props: {
       }}
     </Show>
   );
-}
-
-function markPrintSheet(el: HTMLDivElement) {
-  el.setAttribute("data-print-sheet", "");
 }
 
 function PrintSheet(props: {

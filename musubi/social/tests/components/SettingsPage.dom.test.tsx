@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@osn/auth-ui/ProfileOnboarding", () => ({ ProfileOnboarding: () => null }));
@@ -30,6 +30,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -38,16 +39,12 @@ function authValue() {
 }
 
 function renderSettings(initialPath: string) {
-  const history = createMemoryHistory();
-  history.set({ value: initialPath });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/settings" component={SettingsPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  const { history } = renderAt(initialPath, [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
   return history;
 }
 

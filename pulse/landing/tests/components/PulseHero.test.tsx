@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PulseHero } from "../../src/components/PulseHero";

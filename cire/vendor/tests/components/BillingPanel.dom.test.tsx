@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -216,6 +216,7 @@ describe("BillingPanel: plans on offer", () => {
     const [first] = subscribeButtons();
     first!.focus();
     setValue(read());
+    flush();
     expect(subscribeButtons()[0]).toBe(first);
     expect(document.activeElement).toBe(first);
   });
@@ -483,10 +484,12 @@ describe("BillingPanel: back from Stripe", () => {
     expect(region).toHaveTextContent("Confirming your subscription…");
 
     setPoll("processing");
+    flush();
     expect(region).toBeInTheDocument();
     expect(region).toHaveTextContent(/Stripe is still confirming your subscription/);
 
     setPoll("rate_limited");
+    flush();
     expect(region).toBeInTheDocument();
     expect(region).toHaveTextContent(/Too many billing requests/);
   });

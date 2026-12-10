@@ -13,7 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { accountName } from "../lib/account-name";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -80,7 +81,7 @@ export default function ProfileMenu(props: {
 }) {
   const [open, setOpen] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     if (!props.autoOpen) return;
     requestAnimationFrame(() => setOpen(true));
   });

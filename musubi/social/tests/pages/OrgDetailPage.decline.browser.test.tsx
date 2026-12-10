@@ -1,6 +1,6 @@
 import { OrgClientError } from "@osn/client";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -25,6 +25,7 @@ vi.mock("@osn/client/solid", async () => {
     });
   const token = `h.${btoa(JSON.stringify({ sub: "usr_bob", handle: "bobwhite" }))}.s`;
   const signedIn = {
+    sessionError: () => undefined,
     session: resource({ accessToken: token, expiresAt: Date.now() + 300_000 }),
     profiles: resource([
       { id: "usr_bob", handle: "bobwhite", displayName: "Bob White", avatarUrl: null },
@@ -39,9 +40,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <actual.AuthContext.Provider value={signedIn as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });
@@ -116,13 +115,11 @@ async function painted() {
 
 async function open(width: number, height: number) {
   await atViewport(width, height);
-  const history = createMemoryHistory();
-  history.set({ value: "/organisations/acmeclimbing?decline=1" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/organisations/:handle" component={OrgDetailPage} />
-    </MemoryRouter>
-  ));
+  renderAt(
+    "/organisations/acmeclimbing?decline=1",
+    [{ path: "/organisations/:handle", component: OrgDetailPage }],
+    { root: Layout },
+  );
   await (width < 768 ? topBarChunks() : railChunks());
   await screen.findByRole("heading", { name: "This organisation passed to you" });
   await screen.findByText("@carol");

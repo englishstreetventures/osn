@@ -1,16 +1,18 @@
 import {
   createContext,
   createMemo,
-  createSelector,
   createSignal,
+  createStore,
+  flush,
   onCleanup,
+  reconcile,
+  useContext,
   type Accessor,
   type ParentProps,
-  useContext,
 } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
 
 import { closestCenter, pointerWithin } from "./collision";
+import { createSelected } from "./selected";
 import type { DragEvent, DragTarget, Id, MeasuredTarget, Transform } from "./types";
 
 /**
@@ -62,8 +64,9 @@ interface Registry {
   startDrag: (id: Id, event: PointerEvent) => void;
 }
 
-const DragDropContext = createContext<[DragState, Registry]>();
+const DragDropContext = createContext<[DragState, Registry] | null>(null);
 
+/** The drag state and registry of the `DragDropProvider` above, or `null` with none. */
 export function useDragDropContext() {
   return useContext(DragDropContext);
 }
@@ -107,10 +110,10 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   }>({ draggable: null, droppable: null });
   const draggedId = createMemo(() => active().draggable?.id ?? null);
   const dragging = createMemo(() => draggedId() !== null);
-  const isDragged = createSelector<Id | null, Id>(draggedId);
+  const isDragged = createSelected(draggedId);
   const [transform, setTransform] = createSignal<Transform | null>(null);
   const [overZone, setOverZone] = createSignal<Id | null>(null);
-  const isOver = createSelector<Id | null, Id>(overZone);
+  const isOver = createSelected(overZone);
   const [displaced, setDisplaced] = createStore<Record<string, number>>({});
 
   const register = (id: Id, node: HTMLElement, group: symbol) => items.set(id, { node, group });
@@ -174,7 +177,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
 
   let settling: { node: HTMLElement } | null = null;
   const [settlingId, setSettlingId] = createSignal<Id | null>(null);
-  const isSettling = createSelector<Id | null, Id>(settlingId);
+  const isSettling = createSelected(settlingId);
 
   function settle(node: HTMLElement, from: DOMRect) {
     node.style.transition = "none";
@@ -253,13 +256,17 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
         : { x: 0, y: 0 };
     let pointer = origin;
 
-    const reset = () => {
+    const detach = () => {
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onUp);
       document.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("scroll", onScroll);
       captureTarget.releasePointerCapture?.(pointerId);
       endGesture = null;
+    };
+
+    const reset = () => {
+      detach();
       setTransform(null);
       setDisplaced(reconcile({}));
       setOverZone(null);
@@ -317,6 +324,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
 
     const land = (from: DOMRect | null) => {
       if (!from) return;
+      flush();
       const node = items.get(id)?.node;
       if (node?.isConnected) settle(node, from);
       else setSettlingId(null);
@@ -340,7 +348,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
       land(from);
     };
 
-    endGesture = reset;
+    endGesture = detach;
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
     document.addEventListener("pointercancel", onCancel);
@@ -348,7 +356,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   }
 
   return (
-    <DragDropContext.Provider
+    <DragDropContext
       value={[
         { active, dragging, isDragged, isSettling, transform, displacement, isOver },
         {
@@ -363,7 +371,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
       ]}
     >
       {props.children}
-    </DragDropContext.Provider>
+    </DragDropContext>
   );
 }
 

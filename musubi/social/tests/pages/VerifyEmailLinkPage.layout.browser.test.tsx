@@ -1,6 +1,6 @@
 import type { EmailLinkCandidates } from "@osn/client";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -74,13 +74,7 @@ function deferred<T>() {
 }
 
 async function open(path: string) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    <MemoryRouter history={history}>
-      <Route path="/verify/:requestId" component={VerifyEmailLinkPage} />
-    </MemoryRouter>
-  ));
+  renderAt(path, [{ path: "/verify/:requestId", component: VerifyEmailLinkPage }]);
   await painted();
 }
 

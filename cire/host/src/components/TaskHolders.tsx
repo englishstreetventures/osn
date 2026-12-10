@@ -1,19 +1,13 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { Popover } from "@kobalte/core/popover";
+import { createExitHold } from "@shared/ui/ui/exit-hold";
 import { Notice } from "@shared/ui/ui/notice";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  type JSX,
-  Show,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
-import { createOpenedBy, focusPanelOnOpen } from "../lib/popover-open";
+import { createOpenedBy, createPanelFocus } from "../lib/popover-open";
 import { ROLE_COPY } from "../lib/wedding-roles";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's
@@ -147,7 +141,9 @@ export default function TaskHolders(props: TaskHoldersProps) {
 
 function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) => JSX.Element }) {
   const [open, setOpen] = createSignal(false);
+  const exit = createExitHold(open);
   const openedBy = createOpenedBy();
+  const focus = createPanelFocus(open);
   let fromPanel: ((e: KeyboardEvent) => void) | undefined;
 
   return (
@@ -157,10 +153,12 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         setOpen(next);
         if (next) props.onOpen();
       }}
+      forceMount={exit.mounted()}
       placement="bottom-end"
       gutter={6}
     >
       <Popover.Trigger
+        ref={focus.trigger}
         {...openedBy.triggerProps}
         aria-label={`Assign people to ${props.title}`}
         class="group flex items-center -space-x-2 rounded-full outline-offset-2"
@@ -185,7 +183,12 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          onOpenAutoFocus={focusPanelOnOpen}
+          ref={(el: HTMLElement) => {
+            exit.parts.clear();
+            exit.parts.add(el);
+            focus.panel(el);
+          }}
+          onInteractOutside={focus.onInteractOutside}
           data-instant={openedBy.instant() ? "" : undefined}
           class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
           onKeyDown={(e: KeyboardEvent) => {
@@ -286,10 +289,15 @@ function PeopleList(
     }
   };
 
-  createEffect(() => {
-    const count = results().length;
-    if (active() >= count) setActive(count - 1);
-  });
+  createEffect(
+    () => {
+      const count = results().length;
+      return active() >= count ? count - 1 : null;
+    },
+    (inRange) => {
+      if (inRange !== null) setActive(inRange);
+    },
+  );
 
   const keyTarget = () => (searchable() ? searchRef : listRef);
 
@@ -308,8 +316,8 @@ function PeopleList(
     }
   });
 
-  createEffect(() => {
-    const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(active())}"]`);
+  createEffect(active, (index) => {
+    const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(index)}"]`);
     if (!listRef || !option) return;
     const top = option.offsetTop;
     const bottom = top + option.offsetHeight;
@@ -319,8 +327,8 @@ function PeopleList(
     }
   });
 
-  createEffect(() => {
-    if (searchable() && listRef && document.activeElement === listRef) {
+  createEffect(searchable, (canSearch) => {
+    if (canSearch && listRef && document.activeElement === listRef) {
       searchRef?.focus({ preventScroll: true });
     }
   });
@@ -370,7 +378,7 @@ function PeopleList(
             aria-activedescendant={activeId()}
             autocomplete="off"
             autocapitalize="off"
-            spellcheck={false}
+            spellcheck="false"
             placeholder="Search by name or handle"
             value={query()}
             onInput={(e) => {
@@ -389,12 +397,15 @@ function PeopleList(
         role="listbox"
         aria-label="People"
         aria-multiselectable="true"
-        aria-busy={props.busy || undefined}
+        aria-busy={props.busy ? "true" : undefined}
         aria-activedescendant={searchable() ? undefined : activeId()}
         tabindex={searchable() ? -1 : 0}
         onKeyDown={(e) => onKeyDown(e, true)}
-        class="relative flex min-h-0 flex-col overscroll-contain p-1 focus-visible:-outline-offset-2"
-        classList={{ "max-h-[14.75rem] overflow-y-auto": searchable() }}
+        class={[
+          "relative flex min-h-0 flex-col overscroll-contain p-1 focus-visible:-outline-offset-2",
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- no size token is this list's height
+          { "max-h-[14.75rem] overflow-y-auto": searchable() },
+        ]}
       >
         <For each={results()}>
           {(hostId, index) => {
@@ -407,25 +418,29 @@ function PeopleList(
                 id={optionId(index())}
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
                 role="option"
-                aria-selected={on()}
+                aria-selected={on() ? "true" : "false"}
                 onMouseDown={(e) => e.preventDefault()}
                 onPointerMove={() => setActive(index())}
                 onClick={() => {
                   setActive(index());
                   props.onToggle(hostId);
                 }}
-                class="font-body transition-ui-colors relative flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full"
-                classList={{ "bg-gold/10 before:bg-focus": lit() }}
+                class={[
+                  "font-body transition-ui-colors relative flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full",
+                  { "bg-gold/10 before:bg-focus": lit() },
+                ]}
               >
                 <span
                   data-toggle
                   data-on={on() || undefined}
                   aria-hidden="true"
-                  class="transition-ui-colors flex size-5 shrink-0 items-center justify-center rounded-full border-2 duration-(--dur-fast) ease-(--ease-out)"
-                  classList={{
-                    "border-border-strong": !on(),
-                    "border-brand bg-brand text-on-brand": on(),
-                  }}
+                  class={[
+                    "transition-ui-colors flex size-5 shrink-0 items-center justify-center rounded-full border-2 duration-(--dur-fast) ease-(--ease-out)",
+                    {
+                      "border-border-strong": !on(),
+                      "border-brand bg-brand text-on-brand": on(),
+                    },
+                  ]}
                 >
                   <Show when={on()}>
                     <svg
@@ -446,8 +461,7 @@ function PeopleList(
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span
                     data-name
-                    class="text-ui-sm truncate"
-                    classList={{ "text-gold-ink": lit(), "text-text": !lit() }}
+                    class={["text-ui-sm truncate", { "text-gold-ink": lit(), "text-text": !lit() }]}
                   >
                     {seatName(seat())}
                   </span>
@@ -461,12 +475,14 @@ function PeopleList(
         </For>
       </ul>
       <output
-        class="text-text-muted text-ui-sm block"
-        classList={{
-          "sr-only": results().length > 0,
-          "px-4 pt-3 pb-5": results().length === 0 && status() !== "",
-          "text-center": props.seats !== null,
-        }}
+        class={[
+          "text-text-muted text-ui-sm block",
+          {
+            "sr-only": results().length > 0,
+            "px-4 pt-3 pb-5": results().length === 0 && status() !== "",
+            "text-center": props.seats !== null,
+          },
+        ]}
       >
         {status()}
       </output>

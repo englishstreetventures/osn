@@ -1,4 +1,4 @@
-import { createSignal, onMount, type Accessor } from "solid-js";
+import { createSignal, onSettled, type Accessor } from "solid-js";
 
 import { turnstileEnabled } from "./TurnstileWidget";
 import type { ClaimResult } from "./types";
@@ -107,7 +107,7 @@ export function createClaimCode(options: ClaimCodeOptions): ClaimCode {
     setTurnstileToken(null);
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     const prefill = url.searchParams.get("code");

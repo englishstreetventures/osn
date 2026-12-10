@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 /**
  * A control in the explore nav's right-hand cluster: sign in, notifications,

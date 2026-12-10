@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -17,6 +17,7 @@ vi.mock("@osn/client/solid", async () => {
       mutate: () => {},
     });
   const signedOut = {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -35,9 +36,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-      <actual.AuthContext.Provider value={signedOut as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedOut as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });
@@ -78,11 +77,7 @@ function Page() {
 }
 
 function renderApp() {
-  return render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={Page} />
-    </MemoryRouter>
-  ));
+  return renderAt("/", [{ path: "/", component: Page }], { root: Layout });
 }
 
 const main = () => document.querySelector("main")!.getBoundingClientRect();
@@ -194,7 +189,7 @@ describe("one set of shell dialogs", () => {
     await waitFor(() => expect(dialogs()).toHaveLength(1));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(railSignIn()));
-    expect(dialogs()).toHaveLength(0);
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
 
     await userEvent.click(railSignIn()!);
     await waitFor(() => expect(dialogs()).toHaveLength(1));
@@ -202,7 +197,7 @@ describe("one set of shell dialogs", () => {
     await topBarArrives();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.activeElement).toBe(topBarSignIn()));
-    expect(dialogs()).toHaveLength(0);
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
   });
 });
 

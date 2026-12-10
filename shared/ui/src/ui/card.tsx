@@ -1,5 +1,6 @@
+import type { ComponentProps } from "@solidjs/web";
 import { clsx } from "clsx";
-import { splitProps, type Component, type ComponentProps } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 /**
  * How much room a card gives its contents.
@@ -62,16 +63,16 @@ type CardProps = ComponentProps<"div"> & {
 };
 
 const Card: Component<CardProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "padding", "variant", "elevation", "radius"]);
+  const others = omit(props, "class", "padding", "variant", "elevation", "radius");
   return (
     <div
       class={clsx(
         "base:text-ui-ink base:border",
-        CARD_VARIANT[local.variant ?? "default"],
-        CARD_RADIUS[local.radius ?? "lg"],
-        CARD_ELEVATION[local.elevation ?? "flat"],
-        CARD_PADDING[local.padding ?? "none"],
-        local.class,
+        CARD_VARIANT[props.variant ?? "default"],
+        CARD_RADIUS[props.radius ?? "lg"],
+        CARD_ELEVATION[props.elevation ?? "flat"],
+        CARD_PADDING[props.padding ?? "none"],
+        props.class,
       )}
       {...others}
     />
@@ -79,10 +80,10 @@ const Card: Component<CardProps> = (props) => {
 };
 
 const CardHeader: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+  const others = omit(props, "class");
   return (
     <div
-      class={clsx("base:flex base:flex-col base:space-y-1.5 base:p-4", local.class)}
+      class={clsx("base:flex base:flex-col base:space-y-1.5 base:p-4", props.class)}
       {...others}
     />
   );
@@ -94,36 +95,36 @@ const CardHeader: Component<ComponentProps<"div">> = (props) => {
  * app that maps nothing draws a semibold title.
  */
 const CardTitle: Component<ComponentProps<"h3">> = (props) => {
-  const [local, others] = splitProps(props, ["class", "children"]);
+  const others = omit(props, "class", "children");
   return (
     <h3
       class={clsx(
         "base:text-ui-ink base:text-ui-md base:font-ui-title base:leading-none base:tracking-ui-tight",
-        local.class,
+        props.class,
       )}
       {...others}
     >
-      {local.children}
+      {props.children}
     </h3>
   );
 };
 
 const CardDescription: Component<ComponentProps<"p">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+  const others = omit(props, "class");
   return (
-    <p class={clsx("base:text-ui-ink-secondary base:text-ui-base", local.class)} {...others} />
+    <p class={clsx("base:text-ui-ink-secondary base:text-ui-base", props.class)} {...others} />
   );
 };
 
 const CardContent: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
-  return <div class={clsx("base:p-4 base:pt-0", local.class)} {...others} />;
+  const others = omit(props, "class");
+  return <div class={clsx("base:p-4 base:pt-0", props.class)} {...others} />;
 };
 
 const CardFooter: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+  const others = omit(props, "class");
   return (
-    <div class={clsx("base:flex base:items-center base:p-4 base:pt-0", local.class)} {...others} />
+    <div class={clsx("base:flex base:items-center base:p-4 base:pt-0", props.class)} {...others} />
   );
 };
 

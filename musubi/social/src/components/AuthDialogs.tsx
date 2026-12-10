@@ -4,7 +4,7 @@ import { Register } from "@osn/auth-ui/Register";
 import { SignIn, type RecoveryHold } from "@osn/auth-ui/SignIn";
 import { useAuth } from "@osn/client/solid";
 import { Dialog } from "@shared/ui/ui/dialog";
-import { createEffect, createSignal, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
 import { PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { registrationClient, loginClient, recoveryClient } from "../lib/authClients";
@@ -41,6 +41,22 @@ export function AuthDialogs(props: {
   const askBeforeLeaving = () => recoveryHold()?.cancel?.();
 
   let swapTo: "register" | "signIn" | null = null;
+  let leaving: MutationObserver | undefined;
+  onCleanup(() => leaving?.disconnect());
+  const whenGone = (panel: Element, then: () => void) => {
+    leaving?.disconnect();
+    if (!panel.isConnected) {
+      then();
+      return;
+    }
+    leaving = new MutationObserver(() => {
+      if (panel.isConnected) return;
+      leaving?.disconnect();
+      leaving = undefined;
+      then();
+    });
+    leaving.observe(document.body, { childList: true, subtree: true });
+  };
   const openAfterClose = (next: "register" | "signIn") => (event: Event) => {
     if (swapTo !== next) {
       props.onCloseAutoFocus?.(event);
@@ -48,19 +64,27 @@ export function AuthDialogs(props: {
     }
     swapTo = null;
     event.preventDefault();
-    if (next === "signIn") props.onShowSignInChange(true);
-    else props.onShowRegisterChange(true);
+    const open = () => {
+      if (next === "signIn") props.onShowSignInChange(true);
+      else props.onShowRegisterChange(true);
+    };
+    const panel = event.currentTarget;
+    if (panel instanceof Element) whenGone(panel, open);
+    else open();
   };
 
-  createEffect(() => {
-    if (!session()) return;
-    forgetDraft();
-    forgetEnrolling();
-    if (props.showRegister) props.onShowRegisterChange(false);
-    if (props.showSignIn) props.onShowSignInChange(false);
-  });
+  createEffect(
+    () => [Boolean(session()), props.showRegister, props.showSignIn] as const,
+    ([signedIn, showRegister, showSignIn]) => {
+      if (!signedIn) return;
+      forgetDraft();
+      forgetEnrolling();
+      if (showRegister) props.onShowRegisterChange(false);
+      if (showSignIn) props.onShowSignInChange(false);
+    },
+  );
 
-  onMount(() => {
+  onSettled(() => {
     if (session()) return;
     if (hasPendingSignUp()) props.onShowRegisterChange(true);
     else if (hasPendingRecovery()) props.onShowSignInChange(true);

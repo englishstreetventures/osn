@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
@@ -290,6 +291,31 @@ describe("a strip that scrolls", () => {
       screen.getByRole("tab", { name: "Closing" }).getBoundingClientRect().right,
     ).toBeLessThanOrEqual(scroller.getBoundingClientRect().right - 4 + 0.5);
   });
+  it("stays where it is when its value comes to name a tab that has left", () => {
+    const [items, setItems] = createSignal(FIVE);
+    const [value, setValue] = createSignal("closing");
+    render(() => (
+      <Ramp ramp="dark" style={{ width: "150px" }}>
+        <SegmentedTabs
+          items={items()}
+          value={value()}
+          onChange={setValue}
+          label="Sections"
+          semantics="tabs"
+          scroll
+        />
+      </Ramp>
+    ));
+    const scroller = screen.getByRole("tablist", { name: "Sections" }).parentElement!;
+    setItems(FIVE.filter((item) => item.value !== "events"));
+    flush();
+    const start = scroller.scrollLeft;
+    expect(start).toBeGreaterThan(0);
+    setValue("events");
+    flush();
+    expect(scroller.scrollLeft).toBe(start);
+  });
+
   it("scrolls back to a choice past its left edge, keeping the ring's room", async () => {
     render(() => <Strip scroll width="150px" initial="closing" />);
     const scroller = screen.getByRole("tablist", { name: "Sections" }).parentElement!;

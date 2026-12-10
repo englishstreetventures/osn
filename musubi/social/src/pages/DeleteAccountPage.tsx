@@ -12,17 +12,16 @@ import { Field } from "@shared/ui/ui/field";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { UsernameInput } from "@shared/ui/ui/username-input";
-import { A } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
 import {
-  batch,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   Match,
   Show,
   Switch,
-  type JSX,
 } from "solid-js";
 
 import { AccountDataActions } from "../components/AccountDataActions";
@@ -47,6 +46,7 @@ import {
 import { PRODUCT_NAME } from "../lib/auth";
 import { accountClient } from "../lib/authClients";
 import { usePageTitle } from "../lib/page-title";
+import { createSharedSignal } from "../lib/shared-signal";
 import { createStepUp } from "../lib/step-up";
 import { getTokenClaims } from "../lib/utils";
 
@@ -97,7 +97,7 @@ export function DeleteAccountPage() {
   const [typed, setTyped] = createSignal("");
   const [handleError, setHandleError] = createSignal<string | null>(null);
   const [problem, setProblem] = createSignal<Problem | null>(null);
-  const [deleting, setDeleting] = createSignal(false);
+  const [deleting, setDeleting] = createSharedSignal(false);
   const stepUp = createStepUp();
 
   const handle = createMemo(
@@ -113,6 +113,7 @@ export function DeleteAccountPage() {
 
   function goTo(next: Step, focus?: () => HTMLElement | null | undefined) {
     setStep(next);
+    flush();
     (focus?.() ?? heading)?.focus();
   }
 
@@ -126,12 +127,10 @@ export function DeleteAccountPage() {
     setLoading(true);
     try {
       const fresh = await accountClient.getAccountDeletionPreview();
-      batch(() => {
-        setPreview(fresh);
-        setAnswers((current) => keepAnswers(fresh.open_actions, current));
-        setMarks({});
-        setLoadError(undefined);
-      });
+      setPreview(fresh);
+      setAnswers((current) => keepAnswers(fresh.open_actions, current));
+      setMarks({});
+      setLoadError(undefined);
     } catch (err) {
       setLoadError(err);
     } finally {
@@ -145,27 +144,23 @@ export function DeleteAccountPage() {
   }
 
   function answer(id: string, next: Answer | null) {
-    batch(() => {
-      setAnswers((current) => {
-        const updated = { ...current };
-        if (next) updated[id] = next;
-        else delete updated[id];
-        return updated;
-      });
-      setMarks((current) => {
-        if (!Object.hasOwn(current, id)) return current;
-        const updated = { ...current };
-        delete updated[id];
-        return updated;
-      });
+    setAnswers((current) => {
+      const updated = { ...current };
+      if (next) updated[id] = next;
+      else delete updated[id];
+      return updated;
+    });
+    setMarks((current) => {
+      if (!Object.hasOwn(current, id)) return current;
+      const updated = { ...current };
+      delete updated[id];
+      return updated;
     });
   }
 
   function setDeleteEverything(on: boolean) {
-    batch(() => {
-      setEverything(on);
-      if (on) setMarks({});
-    });
+    setEverything(on);
+    if (on) setMarks({});
   }
 
   function toConfirm() {
@@ -175,14 +170,13 @@ export function DeleteAccountPage() {
       const missing = missingAnswers(current.open_actions, answers());
       if (missing.size > 0) {
         setMarks(Object.fromEntries(missing));
+        flush();
         firstMarked()?.focus();
         return;
       }
     }
-    batch(() => {
-      setMarks({});
-      setStepNotice(null);
-    });
+    setMarks({});
+    setStepNotice(null);
     goTo(3, () => handleField);
   }
 
@@ -198,10 +192,8 @@ export function DeleteAccountPage() {
       handleField?.focus();
       return;
     }
-    batch(() => {
-      setHandleError(null);
-      setProblem(null);
-    });
+    setHandleError(null);
+    setProblem(null);
     const token = await stepUp.ask({
       purpose: "account_delete",
       title: "Delete your account?",
@@ -234,42 +226,36 @@ export function DeleteAccountPage() {
       switch (err.code) {
         case "open_actions": {
           const open = err.openActions ?? [];
-          batch(() => {
-            setPreview(withActions(current, open));
-            setMarks(Object.fromEntries(open.map((action) => [action.id, "unanswered" as const])));
-            setStepNotice("open_actions");
-          });
+          setPreview(withActions(current, open));
+          setMarks(Object.fromEntries(open.map((action) => [action.id, "unanswered" as const])));
+          setStepNotice("open_actions");
           goTo(2, firstMarked);
           return;
         }
         case "stale_choices":
         case "could_not_check": {
           const fresh = err.preview;
-          batch(() => {
-            if (fresh) {
-              setPreview(fresh);
-              setAnswers((kept) => keepAnswers(fresh.open_actions, kept));
-            }
-            setMarks({});
-            setStepNotice(err.code === "stale_choices" ? "stale" : null);
-          });
+          if (fresh) {
+            setPreview(fresh);
+            setAnswers((kept) => keepAnswers(fresh.open_actions, kept));
+          }
+          setMarks({});
+          setStepNotice(err.code === "stale_choices" ? "stale" : null);
           goTo(2);
           if (!fresh) void loadPreview();
           return;
         }
         case "invalid_choice": {
           const id = err.action;
-          batch(() => {
-            if (id !== undefined) {
-              setAnswers((kept) => {
-                const updated = { ...kept };
-                delete updated[id];
-                return updated;
-              });
-              setMarks({ [id]: "refused" });
-            }
-            setStepNotice("refused");
-          });
+          if (id !== undefined) {
+            setAnswers((kept) => {
+              const updated = { ...kept };
+              delete updated[id];
+              return updated;
+            });
+            setMarks({ [id]: "refused" });
+          }
+          setStepNotice("refused");
           goTo(2, firstMarked);
           return;
         }
@@ -352,12 +338,12 @@ export function DeleteAccountPage() {
                 </Card>
               </section>
               <StepActions>
-                <A
+                <a
                   href="/settings#account"
                   class={clsx(buttonVariants({ variant: "secondary", size: "sm" }), "max-md:h-10")}
                 >
                   Cancel
-                </A>
+                </a>
                 <Button size="sm" class="max-md:h-10" onClick={toAnswers}>
                   Continue
                 </Button>
@@ -524,7 +510,7 @@ export function DeleteAccountPage() {
                         }}
                         autocomplete="off"
                         autocapitalize="none"
-                        spellcheck={false}
+                        spellcheck="false"
                         enterkeyhint="go"
                       />
                     )}
@@ -571,7 +557,7 @@ function StepHeading(props: { ref: (el: HTMLHeadingElement) => void; children: J
   return (
     <h2
       ref={props.ref}
-      tabIndex={-1}
+      tabindex={-1}
       class="text-foreground text-title font-medium focus:outline-none"
     >
       {props.children}

@@ -1,7 +1,7 @@
 import type { RecoveryClient, StepUpClient } from "@osn/client";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
-import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { Suspense } from "solid-js";
+import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
+import { Loading } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import {
@@ -11,9 +11,7 @@ import {
 } from "../src/RecoveryCodesView";
 import { dialogDescription } from "./helpers/dialog";
 import { WAIT, alertsText, apiError } from "./helpers/errors";
-import { exitThatNeverEnds, withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
+import { exitThatNeverEnds } from "./helpers/motion";
 
 interface ClientStub {
   generateRecoveryCodes: ReturnType<typeof vi.fn>;
@@ -227,7 +225,7 @@ describe("RecoveryCodesView", () => {
     const generate = screen.getByRole("button", {
       name: /Generate new codes/i,
     }) as HTMLButtonElement;
-    expect(generate.disabled).toBe(false);
+    await waitFor(() => expect(generate.disabled).toBe(false));
     expect(stepUp.passkeyBegin).not.toHaveBeenCalled();
     expect(stub.generateRecoveryCodes).not.toHaveBeenCalled();
   });
@@ -458,14 +456,14 @@ describe("RecoveryCodesView", () => {
       .mockRejectedValueOnce(apiError("PLANTED-status", 503, "unavailable"))
       .mockResolvedValue({ active: 4, total: 10, generatedAt: 1_750_000_000 });
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <RecoveryCodesView
           client={asClient(stub)}
           stepUpClient={asStepUp(stepUp)}
           runPasskeyCeremony={async () => assertion}
           productName="Musubi"
         />
-      </Suspense>
+      </Loading>
     ));
 
     const alert = await screen.findByRole("alert");
@@ -507,7 +505,7 @@ describe("RecoveryCodesView", () => {
   });
 });
 
-describe("RecoveryCodesView — under a host's Suspense", () => {
+describe("RecoveryCodesView — under a host's Loading", () => {
   beforeEach(() => {
     stub = makeClientStub();
     stepUp = makeStepUpStub();
@@ -519,22 +517,22 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
     vi.unstubAllGlobals();
   });
 
-  function renderInSuspense() {
+  function renderInLoading() {
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <RecoveryCodesView
           client={asClient(stub)}
           stepUpClient={asStepUp(stepUp)}
           runPasskeyCeremony={async () => assertion}
           productName="Musubi"
         />
-      </Suspense>
+      </Loading>
     ));
   }
 
   it("holds its place while the first status read is out", async () => {
     stub.getRecoveryCodesStatus.mockReturnValue(new Promise(() => {}));
-    renderInSuspense();
+    renderInLoading();
     await waitFor(() => expect(stub.getRecoveryCodesStatus).toHaveBeenCalled());
     await Promise.resolve();
     expect(screen.queryByText("HOST FALLBACK")).toBeNull();
@@ -546,7 +544,7 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
       .mockResolvedValueOnce({ active: 7, total: 10, generatedAt: 1_750_000_000 })
       .mockReturnValue(new Promise(() => {}));
     stub.generateRecoveryCodes.mockResolvedValue({ codes: sampleCodes });
-    renderInSuspense();
+    renderInLoading();
 
     await clickGenerate(/Generate new codes/i);
     fireEvent.click(await screen.findByRole("button", { name: /Generate new set/i }));

@@ -10,7 +10,7 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { dayDate, lastUsedLine } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
@@ -165,6 +165,7 @@ export function PasskeysView(props: PasskeysViewProps) {
     setError(null);
     setDraftLabel(friendlyLabel(p));
     setEditingId(p.id);
+    flush();
     field()?.focus();
     field()?.select();
   }
@@ -180,6 +181,7 @@ export function PasskeysView(props: PasskeysViewProps) {
   }
 
   function focusRename(id: string) {
+    flush();
     const rename = renameButtons.get(id);
     if (rename?.isConnected) rename.focus();
   }
@@ -330,7 +332,7 @@ export function PasskeysView(props: PasskeysViewProps) {
           </Notice>
         )}
       </Show>
-      <div aria-busy={passkeys.state() === "pending" || undefined}>
+      <div aria-busy={passkeys.state() === "pending" ? "true" : undefined}>
         <Show when={passkeys.state() === "pending"}>
           <div class="flex flex-col gap-2">
             <For each={Array.from({ length: Math.max(1, passkeys.rows?.() ?? 1) })}>
@@ -381,8 +383,8 @@ export function PasskeysView(props: PasskeysViewProps) {
                                 size="sm"
                                 autocomplete="off"
                                 value={draftLabel()}
-                                maxLength={64}
-                                readOnly={checking() !== null}
+                                maxlength={64}
+                                readonly={checking() !== null}
                                 onInput={(e) => setDraftLabel(e.currentTarget.value)}
                                 onKeyDown={(e) => {
                                   if (e.isComposing) return;
@@ -398,7 +400,7 @@ export function PasskeysView(props: PasskeysViewProps) {
                                 }}
                                 aria-label="Passkey name"
                                 aria-describedby={renameError() ? errorId : undefined}
-                                aria-invalid={renameError()?.invalid || undefined}
+                                aria-invalid={renameError()?.invalid ? "true" : undefined}
                               />
                               <Show when={renameError()}>
                                 {(line) => (

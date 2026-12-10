@@ -1,15 +1,15 @@
 import { Meter } from "@shared/ui/ui/meter";
-import { cleanup, render } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
 import { CardCtaButton } from "../src/card";
 import Skeleton from "../src/skeleton";
 import SkeletonOutline from "../src/skeleton-outline";
-import { composite } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

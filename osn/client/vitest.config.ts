@@ -1,4 +1,4 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -22,7 +22,8 @@ export const READS_REPO = [
 export default defineConfig({
   plugins: [solid()],
   test: {
-    environment: "node",
+    // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
+    environment: "happy-dom",
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
     projects: [
       {
@@ -30,6 +31,15 @@ export default defineConfig({
         test: {
           name: "package",
           include: ["tests/**/*.test.{ts,tsx}"],
+          exclude: [...READS_REPO, "tests/**/*.node.test.{ts,tsx}"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "unit-node",
+          environment: "node",
+          include: ["tests/**/*.node.test.{ts,tsx}"],
           exclude: READS_REPO,
         },
       },

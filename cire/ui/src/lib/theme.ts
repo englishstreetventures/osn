@@ -144,7 +144,12 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
 
   const [preference, setPreferenceSignal] = createSignal<ThemePreference>(readThemePreference());
   const [system, setSystem] = createSignal<Theme>(systemTheme());
-  const [hapticsOn, setHapticsSignal] = createSignal<boolean>(readHapticsPreference());
+  let hapticsNow = readHapticsPreference();
+  const [hapticsOn, setHapticsSignal] = createSignal<boolean>(hapticsNow);
+  const hapticsEnabled = () => {
+    hapticsOn();
+    return hapticsNow;
+  };
 
   function theme(): Theme {
     const chosen = preference();
@@ -156,7 +161,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
     readHapticsPreference,
     themePreference: preference,
     theme,
-    hapticsEnabled: hapticsOn,
+    hapticsEnabled,
     setThemePreference(next, options) {
       try {
         if (next === "system") localStorage.removeItem(keys.themeKey);
@@ -170,6 +175,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
       else update();
     },
     setHapticsEnabled(next) {
+      hapticsNow = next;
       setHapticsSignal(next);
       try {
         localStorage.setItem(keys.hapticsKey, next ? "on" : "off");
@@ -186,8 +192,10 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
         if (preference() === "system") applyTheme(next);
       };
       query.addEventListener("change", onChange);
-      setSystem(systemTheme());
-      applyTheme(theme());
+      const now = systemTheme();
+      setSystem(now);
+      const chosen = preference();
+      applyTheme(chosen === "system" ? now : chosen);
       return () => query.removeEventListener("change", onChange);
     },
   };

@@ -1,7 +1,8 @@
 import type { PublicProfile } from "@osn/client";
 import { clsx } from "@shared/ui/lib/utils";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { For, type JSX, Show, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, omit, Show } from "solid-js";
 
 import { ProfileAvatar } from "./Avatars";
 
@@ -38,8 +39,8 @@ export function ProfileIdentity(props: { profile: ProfileFace }) {
  * row's layout and its state; the frame itself is this part's.
  */
 export function ProfileRow(props: JSX.HTMLAttributes<HTMLDivElement>) {
-  const [local, others] = splitProps(props, ["class"]);
-  return <div class={clsx("rounded-lg border px-3 py-2.5", local.class)} {...others} />;
+  const others = omit(props, "class");
+  return <div class={clsx("rounded-lg border px-3 py-2.5", props.class)} {...others} />;
 }
 
 /**

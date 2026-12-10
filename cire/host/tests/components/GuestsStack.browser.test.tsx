@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
-import { cleanup, screen, within } from "@solidjs/testing-library";
+import { cleanup, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -1206,6 +1207,11 @@ describe("a long list draws near the screen", () => {
     expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
+    await vi
+      .waitFor(() => {
+        if (document.activeElement !== trigger) throw new Error("focus not back yet");
+      })
+      .catch(() => {});
     expectPass(
       "menu: closing gives focus back to its ⋯",
       document.activeElement === trigger,
@@ -1704,12 +1710,19 @@ describe("the editor's cards draw near the screen", () => {
     expectPass("edit popover: the page moved", scrollY - from > 10 * innerHeight);
     expectPass("edit popover: its head is still drawn", head.isConnected);
     expectPass("edit popover: it is still open", screen.queryByRole("dialog") !== null);
+    const away = scrollY;
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass(
       "edit popover: closing gives focus back to its head",
       document.activeElement === head,
       `focus on ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+    );
+    await frames(2);
+    expectPass(
+      "edit popover: giving focus back leaves the page where it was",
+      scrollY === away,
+      `${away} → ${scrollY}`,
     );
   });
 
@@ -1953,6 +1966,7 @@ describe("the editor's cards draw near the screen", () => {
       const end = rect(lastRow()).bottom;
       if (step === "add") addGuest().click();
       else within(host).getByRole("button", { name: "Remove guest" }).click();
+      flush();
       const moved: string[] = [];
       for (let i = 0; i < 13; i += 1) {
         const blank = [

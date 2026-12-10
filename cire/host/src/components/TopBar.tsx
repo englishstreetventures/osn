@@ -3,11 +3,11 @@ import Wordmark from "@cire/ui/wordmark";
 import type { RpSession } from "@shared/rp-auth";
 import { Chip } from "@shared/ui/ui/chip";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import Search from "lucide-solid/icons/search";
-import { onMount, Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 
 import { normaliseWeddingRole, ROLE_COPY, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingSummary } from "./CreateWeddingForm";
+import { Search } from "./icons";
 import PreviewInviteButton from "./PreviewInviteButton";
 import ProfileMenu from "./ProfileMenu";
 import WeddingSwitcher from "./WeddingSwitcher";
@@ -46,7 +46,9 @@ export default function TopBar(props: {
   onSignOut: () => void;
   onOpenPalette: () => void;
 }) {
-  onMount(() => document.getElementById("boot-chrome")?.remove());
+  onSettled(() => {
+    document.getElementById("boot-chrome")?.remove();
+  });
 
   const role = () => {
     const wedding = props.wedding;

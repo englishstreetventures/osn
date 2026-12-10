@@ -1,0 +1,39 @@
+{
+  "name": "@tools/solid-testing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "English Street Ventures Pty Ltd",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./router": "./src/router.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script",
+    "test": "bunx --bun vitest",
+    "test:run": "bunx --bun vitest run"
+  },
+  "dependencies": {
+    "@testing-library/dom": "^10.4.1"
+  },
+  "devDependencies": {
+    "@shared/typescript-config": "workspace:*",
+    "@solidjs/router": "^2.0.1",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
+    "happy-dom": "^21.0.4",
+    "solid-js": "^2.0.5",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@solidjs/router": "^2.0.0",
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
+  }
+}

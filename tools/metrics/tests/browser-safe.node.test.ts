@@ -43,6 +43,7 @@ function locate(specifier: string, importer: string): string | null {
   if (!existsSync(linked)) return null;
 
   const dir = realpathSync(linked);
+  if (dir.includes("/node_modules/")) return null;
   const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
     exports?: Record<string, string>;
   };

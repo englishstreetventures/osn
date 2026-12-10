@@ -1,6 +1,6 @@
 import { toast } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnquiryListItem, EnquiryMessage } from "../../src/lib/enquiries-store";
@@ -72,6 +72,16 @@ afterEach(() => {
 async function importComponent() {
   const { default: EnquiriesView } = await import("../../src/components/EnquiriesView");
   return EnquiriesView;
+}
+
+async function afterLateAnswer(res: Response, land: (res: Response) => void) {
+  const read = res.json.bind(res);
+  const parsed = new Promise<void>((done) => {
+    res.json = () => read().finally(done);
+  });
+  land(res);
+  await parsed;
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
 describe("EnquiriesView", () => {
@@ -387,6 +397,37 @@ describe("EnquiriesView", () => {
     expect(threadReads).toHaveLength(1);
   });
 
+  it("keeps the open thread when an earlier enquiry's read lands after it", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [
+      makeItem(),
+      makeItem({ id: "enq_2", vendorName: "Southbank Strings" }),
+    ]);
+    let landFirst: (res: Response) => void = () => {};
+    authFetch.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (landFirst = resolve)),
+    );
+    authFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ messages: [makeMessage({ body: "STRINGS-ONLY" })] }), {
+        status: 200,
+      }),
+    );
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Southbank Strings/ }));
+    expect(await screen.findByText("STRINGS-ONLY")).toBeInTheDocument();
+
+    await afterLateAnswer(
+      new Response(JSON.stringify({ messages: [makeMessage({ body: "BLUE-ROSES-ONLY" })] }), {
+        status: 200,
+      }),
+      landFirst,
+    );
+    expect(screen.getByText("STRINGS-ONLY")).toBeInTheDocument();
+    expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument();
+  });
+
   it("reads the thread again when a reply lands before the thread has loaded", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);
@@ -409,6 +450,41 @@ describe("EnquiriesView", () => {
 
     await waitFor(() => expect(threadReads).toBe(2));
     expect(await screen.findByText("Hello!")).toBeInTheDocument();
+  });
+
+  it("shows the thread loading while it is read again after a reply", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    const sent = makeMessage({ id: "msg_new", senderProfileId: "p_me", body: "Still free?" });
+    let threadReads = 0;
+    let releaseReread: (res: Response) => void = () => {};
+    authFetch.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Promise.resolve(new Response(JSON.stringify({ message: sent }), { status: 201 }));
+      }
+      threadReads += 1;
+      return threadReads === 1
+        ? Promise.resolve(
+            new Response(JSON.stringify({ error: "vendor_chat_unavailable" }), { status: 503 }),
+          )
+        : new Promise<Response>((resolve) => (releaseReread = resolve));
+    });
+
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    await screen.findByText(/Messaging is temporarily unavailable/);
+    expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument();
+    const draft = await screen.findByPlaceholderText(/write a reply/i);
+    fireEvent.input(draft, { target: { value: "Still free?" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    await waitFor(() => expect(threadReads).toBe(2));
+    expect(await screen.findByText(/loading messages/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
+
+    releaseReread(new Response(JSON.stringify({ messages: [sent] }), { status: 200 }));
+    expect(await screen.findByText("Still free?")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument());
   });
 
   it("takes a reply in a thread whose messages failed to load, and reads the thread again", async () => {
@@ -489,7 +565,10 @@ describe("EnquiriesView", () => {
         return new Promise<Response>((resolve) => (releaseReply = resolve));
       }
       reads.push(String(url));
-      return Promise.resolve(new Response(JSON.stringify({ messages: [] }), { status: 200 }));
+      const messages = String(url).includes("enq_2")
+        ? [makeMessage({ id: "msg_green", body: "GREEN-ONLY" })]
+        : [];
+      return Promise.resolve(new Response(JSON.stringify({ messages }), { status: 200 }));
     });
 
     render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
@@ -498,7 +577,7 @@ describe("EnquiriesView", () => {
     fireEvent.input(draft, { target: { value: "Hello!" } });
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
     fireEvent.click(screen.getByRole("button", { name: /Green Cakes/ }));
-    await waitFor(() => expect(reads.some((u) => u.includes("enq_2"))).toBe(true));
+    expect(await screen.findByText("GREEN-ONLY")).toBeInTheDocument();
 
     releaseReply(
       new Response(JSON.stringify({ message: makeMessage({ body: "Hello!" }) }), { status: 201 }),
@@ -507,6 +586,7 @@ describe("EnquiriesView", () => {
 
     expect(reads.filter((u) => u.includes("enq_2"))).toHaveLength(1);
     expect(reads.filter((u) => u.includes("enq_1"))).toHaveLength(1);
+    expect(screen.getByText("GREEN-ONLY")).toBeInTheDocument();
   });
 
   it("keeps the inbox mounted, and marked, while a thread is open", async () => {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -101,6 +101,24 @@ describe("ChangeHistory", () => {
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("reads the list again when the disclosure is reopened after a failed read", async () => {
+    authFetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: "Server is down" }, false, 500))
+      .mockResolvedValueOnce(jsonResponse({ imports: [IMPORT_APPLIED], nextCursor: null }));
+
+    render(() => <ChangeHistory weddingId="wed_a" />);
+    openHistory();
+    await waitFor(() => expect(document.body.textContent).toContain("Server is down"));
+
+    const details = document.querySelector("details") as HTMLDetailsElement;
+    details.open = false;
+    fireEvent(details, new Event("toggle"));
+    openHistory();
+
+    await waitFor(() => expect(document.body.textContent).toContain("+12 guests"));
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("labels an entry of a kind it does not know as a change", async () => {
     authFetchMock.mockResolvedValueOnce(
       jsonResponse({ imports: [{ ...IMPORT_APPLIED, kind: "merge" }], nextCursor: null }),
@@ -190,6 +208,26 @@ describe("ChangeHistory", () => {
 
     await waitFor(() => expect(reloadMock).toHaveBeenCalled());
     expect(hasTableRsvps("wed_a")).toBe(false);
+  });
+
+  it("tells assistive tech the Revert button is busy while its revert is in flight", async () => {
+    let land: (res: Response) => void = () => {};
+    authFetchMock
+      .mockResolvedValueOnce(jsonResponse({ imports: [EDITOR_APPLIED], nextCursor: null }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (land = resolve)));
+
+    render(() => <ChangeHistory weddingId="wed_a" />);
+    openHistory();
+    const button = await waitFor(() => screen.getByRole("button", { name: /^revert$/i }));
+    expect(button.getAttribute("aria-busy")).not.toBe("true");
+
+    fireEvent.click(button);
+    await waitFor(() => expect(button.textContent).toBe("Reverting…"));
+    expect(button.getAttribute("aria-busy")).toBe("true");
+
+    land(jsonResponse({ error: "No" }, false, 409));
+    await waitFor(() => expect(button.textContent).toBe("Revert"));
+    expect(button.getAttribute("aria-busy")).not.toBe("true");
   });
 
   async function confirmTextFor(entry: object): Promise<string> {

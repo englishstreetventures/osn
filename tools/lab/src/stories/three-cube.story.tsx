@@ -61,15 +61,30 @@ export const Spin: Story<SpinArgs> = {
         scene.add(key, new AmbientLight(0xffffff, 0.4));
         camera.position.set(0, 0, 4.5);
 
-        createEffect(() => {
-          mesh.geometry = args.figure === "cube" ? cube : knot;
-        });
-        createEffect(() => material.color.set(args.color));
-        createEffect(() => {
-          material.wireframe = args.wireframe;
-          material.metalness = args.metalness;
-          material.roughness = args.roughness;
-        });
+        createEffect(
+          () => args.figure,
+          (figure) => {
+            mesh.geometry = figure === "cube" ? cube : knot;
+          },
+        );
+        createEffect(
+          () => args.color,
+          (color) => {
+            material.color.set(color);
+          },
+        );
+        createEffect(
+          () => ({
+            wireframe: args.wireframe,
+            metalness: args.metalness,
+            roughness: args.roughness,
+          }),
+          (look) => {
+            material.wireframe = look.wireframe;
+            material.metalness = look.metalness;
+            material.roughness = look.roughness;
+          },
+        );
 
         onFrame(({ delta }) => {
           mesh.rotation.y += delta * args.speed;

@@ -1,4 +1,4 @@
-import { render, cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog, DialogContent } from "../../src/ui/dialog";

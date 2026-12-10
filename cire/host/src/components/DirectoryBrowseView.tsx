@@ -7,8 +7,7 @@ import { Field } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import Globe from "lucide-solid/icons/globe";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -24,6 +23,7 @@ import { haptic } from "../lib/touch-feedback";
 import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/vendors-store";
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
+import { Globe } from "./icons";
 import { InstagramMark, LINK_PILL_ROW, LinkPill } from "./LinkPill";
 
 const LISTING_CLASS = cardClass({ padding: "sm" });
@@ -132,6 +132,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
   const resetAndFetch = () => {
     setOffset(0);
+    flush();
     void fetchPage(0, false);
   };
 
@@ -140,7 +141,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     debounceTimer = setTimeout(resetAndFetch, 300);
   };
 
-  onMount(() => {
+  onSettled(() => {
     const page = freshDirectoryPage(props.weddingId);
     if (page) {
       setListings(page.listings);
@@ -159,6 +160,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     setLocation("");
     clearTimeout(debounceTimer);
     setOffset(0);
+    flush();
     void fetchPage(0, false);
   };
 
@@ -300,7 +302,11 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       </Show>
 
       <Show when={!loading() && listings().length === 0 && !error()}>
-        <p role="status" class="text-text-muted text-ui-sm italic">
+        <p
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an `<output>` is inline and names a result of a form; this is a block line said once
+          role="status"
+          class="text-text-muted text-ui-sm italic"
+        >
           No vendors match your filters.
         </p>
       </Show>

@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, runWithOwner } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ search: vi.fn() }));
@@ -9,7 +9,7 @@ vi.mock("../../src/lib/api", () => ({
   recommendationClient: { search: mocks.search },
 }));
 
-import { createSearchController } from "../../src/lib/search";
+import { createSearchController, type SearchController } from "../../src/lib/search";
 
 const EMPTY = { people: [], organisations: [] };
 const page = (handle: string) => ({
@@ -32,6 +32,9 @@ async function withRoot<T>(body: (dispose: () => void) => Promise<T>): Promise<T
 
 const settle = () => vi.advanceTimersByTimeAsync(300);
 
+const typeQuery = (controller: SearchController, text: string) =>
+  runWithOwner(null, () => controller.setQuery(text));
+
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.search.mockResolvedValue(EMPTY);
@@ -48,7 +51,7 @@ describe("createSearchController", () => {
       const [enabled, setEnabled] = createSignal(false);
       const controller = createSearchController(enabled);
 
-      controller.setQuery("ali");
+      typeQuery(controller, "ali");
       await settle();
       expect(mocks.search).not.toHaveBeenCalled();
 
@@ -63,13 +66,13 @@ describe("createSearchController", () => {
       mocks.search.mockResolvedValue(page("alice"));
       const controller = createSearchController(() => true);
 
-      controller.setQuery("ali");
+      typeQuery(controller, "ali");
       await settle();
       expect(controller.people().map((p) => p.handle)).toEqual(["alice"]);
 
       let release!: (value: unknown) => void;
       mocks.search.mockReturnValue(new Promise((resolve) => (release = resolve)));
-      controller.setQuery("alic");
+      typeQuery(controller, "alic");
       await settle();
 
       expect(controller.loading()).toBe(true);
@@ -86,7 +89,7 @@ describe("createSearchController", () => {
       mocks.search.mockRejectedValue(new Error("Rate limited"));
       const controller = createSearchController(() => true);
 
-      controller.setQuery("ali");
+      typeQuery(controller, "ali");
       await settle();
 
       expect(controller.failed()).toBe(true);
@@ -105,7 +108,7 @@ describe("createSearchController", () => {
       });
       const controller = createSearchController(() => true);
 
-      controller.setQuery("ali");
+      typeQuery(controller, "ali");
       await settle();
       expect(captured?.aborted).toBe(false);
 
@@ -118,17 +121,17 @@ describe("createSearchController", () => {
     await withRoot(async () => {
       const controller = createSearchController(() => true);
 
-      controller.setQuery("@");
+      typeQuery(controller, "@");
       await settle();
       expect(mocks.search).not.toHaveBeenCalled();
       expect(controller.tooShort()).toBe(true);
 
-      controller.setQuery("@a");
+      typeQuery(controller, "@a");
       await settle();
       expect(controller.tooShort()).toBe(false);
       expect(mocks.search).toHaveBeenCalledWith("a", expect.anything());
 
-      controller.setQuery("@ab");
+      typeQuery(controller, "@ab");
       await settle();
       expect(mocks.search).toHaveBeenCalledWith("ab", expect.anything());
     });
@@ -142,7 +145,7 @@ describe("createSearchController", () => {
       });
       const controller = createSearchController(() => true);
 
-      controller.setQuery("ac");
+      typeQuery(controller, "ac");
       await settle();
       expect(controller.flat().map((r) => r.kind)).toEqual(["person", "organisation"]);
     });

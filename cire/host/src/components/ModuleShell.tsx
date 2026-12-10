@@ -1,34 +1,16 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import BriefcaseBusiness from "lucide-solid/icons/briefcase-business";
-import Compass from "lucide-solid/icons/compass";
-import FolderDown from "lucide-solid/icons/folder-down";
-import Gift from "lucide-solid/icons/gift";
-import House from "lucide-solid/icons/house";
-import IdCard from "lucide-solid/icons/id-card";
-import Inbox from "lucide-solid/icons/inbox";
-import KeyRound from "lucide-solid/icons/key-round";
-import List from "lucide-solid/icons/list";
-import MailCheck from "lucide-solid/icons/mail-check";
-import PackageCheck from "lucide-solid/icons/package-check";
-import Palette from "lucide-solid/icons/palette";
-import PencilLine from "lucide-solid/icons/pencil-line";
-import Rows3 from "lucide-solid/icons/rows-3";
-import Settings2 from "lucide-solid/icons/settings-2";
-import Type from "lucide-solid/icons/type";
-import UsersRound from "lucide-solid/icons/users-round";
 import {
   type Component,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   lazy,
-  on,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js";
 
 import { peekCachedBudget } from "../lib/budget-store";
@@ -52,6 +34,25 @@ import EditWorkspace from "./EditWorkspace";
 import EventTable from "./EventTable";
 import GuestTable from "./GuestTable";
 import HostsPanel from "./HostsPanel";
+import {
+  BriefcaseBusiness,
+  Compass,
+  FolderDown,
+  Gift,
+  House,
+  IdCard,
+  Inbox,
+  KeyRound,
+  List,
+  MailCheck,
+  PackageCheck,
+  Palette,
+  PencilLine,
+  Rows3,
+  Settings2,
+  Type,
+  UsersRound,
+} from "./icons";
 import InviteMessageLinks, { type InviteMessagePlace } from "./InviteMessageLinks";
 import ModuleSidebar from "./ModuleSidebar";
 import Overview from "./Overview";
@@ -280,6 +281,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   function openPlace(to: PlaceRoute) {
     if (to.module !== module()) props.onModule(to.module, to.sub);
     else if (to.sub !== active()) props.onSub(to.sub);
+    flush();
     if (module() === to.module && active() === to.sub && heading) {
       heading.focus({ preventScroll: true });
       const move = scrollDelta(heading.getBoundingClientRect().top, sentinel?.offsetHeight ?? 0);
@@ -331,24 +333,35 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   const [panelWidth, setPanelWidth] = createSignal<number | null>(null);
   let panelEl: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     if (!panelEl) return;
     setPanelWidth(panelEl.getBoundingClientRect().width);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setPanelWidth(entry.contentRect.width);
     });
     observer.observe(panelEl);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
   const iconTabs = () => {
     const width = panelWidth();
     return width !== null && width < ICON_TABS_BELOW_PX;
   };
 
-  const [endMount, setEndMount] = createSignal<HTMLElement>();
-  const [row2Mount, setRow2Mount] = createSignal<HTMLElement>();
+  const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  });
+  const [row2Mount, setRow2Mount] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  });
 
-  const [holding, setHolding] = createSignal(false);
+  const [holding, setHolding] = createSignal<boolean>(
+    (held) => {
+      module();
+      active();
+      return held !== undefined;
+    },
+    { ownedWrite: true },
+  );
   let holds = 0;
   function hold(): () => void {
     holds += 1;
@@ -363,7 +376,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   const [codesRevision, setCodesRevision] = createSignal(0);
 
-  const [replacements, setReplacements] = createSignal(0);
+  const [replacements, setReplacements] = createSignal(0, { ownedWrite: true });
   function replaceTabs(): () => void {
     setReplacements((n) => n + 1);
     let released = false;
@@ -381,40 +394,34 @@ export default function ModuleShell(props: ModuleShellProps) {
     replaceTabs,
   };
 
-  let wasStuck = false;
-  const [swapped, setSwapped] = createSignal(false);
-  createComputed(
-    on(
-      [module, active],
-      () => {
-        wasStuck = isStuck();
-        setHolding(true);
-        setSwapped(true);
-      },
-      { defer: true },
-    ),
-  );
+  const swapped = createMemo<boolean>((was) => {
+    module();
+    active();
+    return was !== undefined;
+  });
   createEffect(
-    on(
-      [module, active],
-      () => {
-        if (wasStuck && frameEl) {
-          const move = frameEl.getBoundingClientRect().top - stackFoot();
-          if (move !== 0) window.scrollBy({ top: move, behavior: "instant" });
-        }
-        requestAnimationFrame(() => {
-          if (holds === 0) setHolding(false);
-        });
-      },
-      { defer: true },
-    ),
+    () => {
+      module();
+      active();
+      return isStuck();
+    },
+    (wasStuck) => {
+      if (wasStuck && frameEl) {
+        const move = frameEl.getBoundingClientRect().top - stackFoot();
+        if (move !== 0) window.scrollBy({ top: move, behavior: "instant" });
+      }
+      requestAnimationFrame(() => {
+        if (holds === 0) setHolding(false);
+      });
+    },
+    { defer: true },
   );
 
   function ShellBar() {
     const size = createAutoSize();
     let bar: HTMLElement | undefined;
 
-    onMount(() => {
+    onSettled(() => {
       const content = barContent;
       if (!bar || !content) return;
       const hairline = parseFloat(getComputedStyle(bar).borderBottomWidth) || 0;
@@ -428,11 +435,11 @@ export default function ModuleShell(props: ModuleShellProps) {
       write();
       const observer = new ResizeObserver(write);
       observer.observe(content, { box: "border-box" });
-      onCleanup(() => {
+      return () => {
         observer.disconnect();
         written = undefined;
         shellEl?.style.removeProperty("--bar-h");
-      });
+      };
     });
     onCleanup(() => {
       setEndMount(undefined);
@@ -525,7 +532,7 @@ export default function ModuleShell(props: ModuleShellProps) {
             <ShellBar />
           </Show>
 
-          <ViewBarContext.Provider value={viewBar}>
+          <ViewBarContext value={viewBar}>
             <div
               ref={(el) => {
                 frameEl = el;
@@ -565,9 +572,9 @@ export default function ModuleShell(props: ModuleShellProps) {
                       kind="events"
                       canManage={props.canManage}
                       editor={() => (
-                        <Suspense fallback={<PanelLoading />}>
+                        <Loading fallback={<PanelLoading />}>
                           <EventsEditor weddingId={props.weddingId} />
-                        </Suspense>
+                        </Loading>
                       )}
                     />
                   </Show>
@@ -582,7 +589,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "run-sheet"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <div>
                       <RunSheetView
                         weddingId={props.weddingId}
@@ -594,7 +601,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         }
                       />
                     </div>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "budget"}>
@@ -606,7 +613,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "vendors"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "index"}>
                       <VendorsView
                         weddingId={props.weddingId}
@@ -625,11 +632,11 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canEdit={props.canEdit}
                       />
                     </Show>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "registry"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "list"}>
                       <RegistryView
                         weddingId={props.weddingId}
@@ -654,7 +661,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canManage={props.canManage}
                       />
                     </Show>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "guests"}>
@@ -674,9 +681,9 @@ export default function ModuleShell(props: ModuleShellProps) {
                       kind="guests"
                       canManage={props.canManage}
                       editor={() => (
-                        <Suspense fallback={<PanelLoading />}>
+                        <Loading fallback={<PanelLoading />}>
                           <GuestsEditor weddingId={props.weddingId} />
-                        </Suspense>
+                        </Loading>
                       )}
                     />
                   </Show>
@@ -693,14 +700,14 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "seating"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <SeatingView
                       weddingId={props.weddingId}
                       weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
                     />
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 <Show when={module() === "invite"}>
@@ -721,7 +728,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                           onReminted={() => setCodesRevision((n) => n + 1)}
                         />
                       </Show>
-                      <Suspense fallback={<PanelLoading />}>
+                      <Loading fallback={<PanelLoading />}>
                         <InviteBuilder
                           weddingId={props.weddingId}
                           weddingSlug={props.weddingSlug}
@@ -733,7 +740,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                           inviteMessageLinks={inviteMessageLinks("codes")}
                           codesRevision={codesRevision()}
                         />
-                      </Suspense>
+                      </Loading>
                     </div>
                   </Show>
                 </Show>
@@ -773,7 +780,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
               </div>
             </div>
-          </ViewBarContext.Provider>
+          </ViewBarContext>
         </div>
       </div>
       <TipLayer />

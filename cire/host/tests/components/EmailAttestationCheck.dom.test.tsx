@@ -1,5 +1,5 @@
 import { ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

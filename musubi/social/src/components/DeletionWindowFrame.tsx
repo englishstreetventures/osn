@@ -1,7 +1,8 @@
 import { Card } from "@shared/ui/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import { For, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 import { PRODUCT_NAME } from "../lib/auth";
 import { ResponsiveSkeleton } from "./ResponsiveSkeleton";

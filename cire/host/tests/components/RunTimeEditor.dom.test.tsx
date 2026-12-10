@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -431,9 +431,10 @@ describe("RunTimeEditor", () => {
 
   it("closes on Cancel and sends nothing", async () => {
     editor();
-    fireEvent.click(trigger());
+    const button = trigger();
+    fireEvent.click(button);
     fireEvent.input(await screen.findByLabelText("Time"), { target: { value: "12:00" } });
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(trigger().getAttribute("aria-expanded")).toBe("false"));
     expect(authFetchMock).not.toHaveBeenCalled();
@@ -448,7 +449,10 @@ describe("RunTimeEditor", () => {
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy());
-    fireEvent.submit(screen.getByRole("button", { name: "Saving…" }).closest("form")!);
+    const busy = screen.getByRole("button", { name: "Saving…" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(busy.closest("form")!.getAttribute("aria-busy")).toBe("true");
+    fireEvent.submit(busy.closest("form")!);
     answer(saved({ runAt: "2099-06-20T12:00:00+10:00" }));
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
     expect(authFetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);

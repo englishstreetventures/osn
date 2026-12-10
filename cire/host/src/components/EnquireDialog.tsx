@@ -5,7 +5,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import {
@@ -35,30 +35,28 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [reach, setReach] = createSignal<EnquiryReach | null>(null);
   const [refusedForEmail, setRefusedForEmail] = createSignal(false);
   createEffect(
-    on(
-      () => [props.open, props.weddingId, props.directoryVendorId] as const,
-      ([open, weddingId, directoryVendorId]) => {
-        setReach(null);
-        setRefusedForEmail(false);
-        if (!open) return;
-        const controller = new AbortController();
-        let current = true;
-        onCleanup(() => {
-          current = false;
-          controller.abort();
-        });
-        const load = async () => {
-          const answer = await fetchEnquiryReach(
-            authFetch,
-            weddingId,
-            directoryVendorId,
-            controller.signal,
-          );
-          if (current) setReach(answer);
-        };
-        void load();
-      },
-    ),
+    () => [props.open, props.weddingId, props.directoryVendorId] as const,
+    ([open, weddingId, directoryVendorId]) => {
+      setReach(null);
+      setRefusedForEmail(false);
+      if (!open) return;
+      const controller = new AbortController();
+      let current = true;
+      const load = async () => {
+        const answer = await fetchEnquiryReach(
+          authFetch,
+          weddingId,
+          directoryVendorId,
+          controller.signal,
+        );
+        if (current) setReach(answer);
+      };
+      void load();
+      return () => {
+        current = false;
+        controller.abort();
+      };
+    },
   );
   const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
   const canReceive = () => reach()?.canReceive !== false;

@@ -13,12 +13,13 @@ import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import {
-  createResource,
+  createMemo,
   createSignal,
   createUniqueId,
+  flush,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -203,7 +204,9 @@ type Mode = "choose" | "passkey" | "email" | "totp";
 
 export function StepUpDialog(props: StepUpDialogProps) {
   const opener =
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
       ? document.activeElement
       : null;
 
@@ -230,6 +233,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
   let outcome: (() => void) | undefined;
   let fallback: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  let refocus = false;
   let panel: HTMLDivElement | undefined;
   onCleanup(() => {
     disposed = true;
@@ -243,22 +247,18 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const factors = () =>
     props.purpose === undefined ? { email: false, totp: true } : PURPOSE_FACTORS[props.purpose];
 
-  const [totpStatus] = createResource(
-    () => props.totpClient,
-    async (client: TotpClient) => {
-      try {
-        return await client.status();
-      } catch {
-        return null;
-      }
+  const totp = createMemo<Awaited<ReturnType<TotpClient["status"]>> | null | undefined>(
+    () => {
+      const client = props.totpClient;
+      if (!client) return undefined;
+      return client.status().catch(() => null);
     },
+    { loadingValue: undefined },
   );
-
-  const totp = () => (totpStatus.state === "ready" ? totpStatus.latest : undefined);
   const totpOffered = () => factors().totp && totp()?.enrolled === true;
   const emailOffered = () => factors().email && !props.passkeyOnly;
 
-  onMount(() => {
+  onSettled(() => {
     if (autoStart()) void startPasskey();
   });
 
@@ -285,6 +285,11 @@ export function StepUpDialog(props: StepUpDialogProps) {
     outcome = () => {};
     clearTimeout(fallback);
     deliver();
+    if (!refocus) return;
+    refocus = false;
+    flush();
+    const active = document.activeElement;
+    if (opener?.isConnected && (active === null || active === document.body)) opener.focus();
   }
 
   function cancel() {
@@ -299,6 +304,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setCode("");
     setError(null);
     setMode(start());
+    flush();
     (left === "email" ? emailFactor : left === "totp" ? totpFactor : passkeyFactor)?.focus();
   }
 
@@ -448,10 +454,11 @@ export function StepUpDialog(props: StepUpDialogProps) {
   function onCloseAutoFocus(event: Event) {
     if (event.defaultPrevented || !opener?.isConnected) return;
     event.preventDefault();
-    opener.focus();
+    if (opener.matches(":disabled")) refocus = true;
+    else opener.focus();
   }
   function onOpenAutoFocus(event: Event) {
-    if (!passkeyFactor) return;
+    if (!passkeyFactor?.isConnected) return;
     event.preventDefault();
     passkeyFactor.focus();
   }

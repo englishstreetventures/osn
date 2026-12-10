@@ -1,7 +1,7 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog } from "@shared/ui/ui/dialog";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 

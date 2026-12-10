@@ -1,8 +1,9 @@
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Select, type SelectProps } from "@shared/ui/ui/select";
-import Search from "lucide-solid/icons/search";
-import { splitProps } from "solid-js";
+import { omit } from "solid-js";
+
+import { Search } from "./icons";
 
 const EDGE =
   "border-border bg-[color:var(--pill-ground)] hover:border-border-strong focus-visible:border-border-strong " +
@@ -22,7 +23,7 @@ export function FilterSearch(props: Omit<SafeProps<"input">, "size" | "class">) 
   return (
     <span class="relative flex w-full min-w-0 items-center">
       <Search
-        data-filter-glyph
+        data-filter-glyph="true"
         aria-hidden="true"
         strokeWidth={1.75}
         class="text-text-muted pointer-events-none absolute start-2.5 size-3.5"
@@ -37,6 +38,8 @@ export function FilterSearch(props: Omit<SafeProps<"input">, "size" | "class">) 
 
 /** A select that narrows a list; its chevron is its mark. */
 export function FilterSelect(props: Omit<SelectProps, "size">) {
-  const [own, rest] = splitProps(props, ["class"]);
-  return <Select {...rest} size="sm" class={`${SELECT_EDGE}${own.class ? ` ${own.class}` : ""}`} />;
+  const rest = omit(props, "class");
+  return (
+    <Select {...rest} size="sm" class={`${SELECT_EDGE}${props.class ? ` ${props.class}` : ""}`} />
+  );
 }

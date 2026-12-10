@@ -1,5 +1,5 @@
-import { createSignal, type JSX } from "solid-js";
-import { render } from "solid-js/web";
+import { render, type JSX } from "@solidjs/web";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -33,33 +33,48 @@ const view = (label: string, colour: string): JSX.Element => (
 
 let dispose: (() => void) | undefined;
 let host: HTMLDivElement | undefined;
+const others: { dispose: () => void; host: HTMLDivElement }[] = [];
+
+function place(wave: () => JSX.Element) {
+  const own = document.createElement("div");
+  own.style.width = "360px";
+  document.body.append(own);
+  const off = render(wave, own);
+  let gone = false;
+  return {
+    host: own,
+    dispose: () => {
+      if (gone) return;
+      gone = true;
+      off();
+    },
+    root: () => own.querySelector<HTMLElement>("[data-distortion-wave]")!,
+    layer: (which: "content" | "revealed") =>
+      own.querySelector<HTMLElement>(`[data-dw-layer="${which}"]`),
+  };
+}
 
 function mount(props: () => Partial<DistortionWaveProps>) {
-  host = document.createElement("div");
-  host.style.width = "360px";
-  document.body.append(host);
   let handle: DistortionWaveHandle | undefined;
-  dispose = render(
-    () => (
-      <DistortionWave
-        type="center"
-        waveStyle={QUICK}
-        revealedContent={view("second", "#f3ecdf")}
-        handle={(h) => (handle = h)}
-        {...props()}
-      >
-        {view("first", "#233128")}
-      </DistortionWave>
-    ),
-    host,
-  );
+  const placed = place(() => (
+    <DistortionWave
+      type="center"
+      waveStyle={QUICK}
+      revealedContent={view("second", "#f3ecdf")}
+      handle={(h) => (handle = h)}
+      {...props()}
+    >
+      {view("first", "#233128")}
+    </DistortionWave>
+  ));
+  host = placed.host;
+  dispose = placed.dispose;
   return {
     get handle() {
       return handle!;
     },
-    root: () => host!.querySelector<HTMLElement>("[data-distortion-wave]")!,
-    layer: (which: "content" | "revealed") =>
-      host!.querySelector<HTMLElement>(`[data-dw-layer="${which}"]`)!,
+    root: placed.root,
+    layer: (which: "content" | "revealed") => placed.layer(which)!,
   };
 }
 
@@ -74,6 +89,10 @@ afterEach(async () => {
   dispose = undefined;
   host?.remove();
   host = undefined;
+  for (const other of others.splice(0)) {
+    other.dispose();
+    other.host.remove();
+  }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await emulateMedia({ reducedMotion: "no-preference" });
@@ -138,6 +157,7 @@ describe("DistortionWave", () => {
     }));
 
     setRevealed(true);
+    flush();
     modes.push(wave.handle.controller?.debug.mode);
     await vi.waitFor(() => expect(calls).toEqual([true]), { timeout: 3000 });
     expect(modes).toEqual(["fade"]);
@@ -156,7 +176,10 @@ describe("DistortionWave", () => {
       onFinish: (r: boolean) => calls.push(r),
     }));
 
-    expect(() => setRevealed(true)).not.toThrow();
+    expect(() => {
+      setRevealed(true);
+      flush();
+    }).not.toThrow();
     expect(wave.handle.controller?.debug.mode).toBe("fade");
     await vi.waitFor(() => expect(calls).toEqual([true]), { timeout: 3000 });
     expect(wave.layer("revealed").inert).toBe(false);
@@ -178,10 +201,111 @@ describe("DistortionWave", () => {
     }));
     expect(wave.layer("content").inert).toBe(true);
 
-    expect(() => setRevealed(false)).not.toThrow();
+    expect(() => {
+      setRevealed(false);
+      flush();
+    }).not.toThrow();
     expect(wave.handle.controller?.debug.mode).toBe("fade");
     await vi.waitFor(() => expect(calls).toEqual([false]), { timeout: 3000 });
     expect(wave.layer("content").inert).toBe(false);
     expect(wave.layer("revealed").inert).toBe(true);
+  });
+});
+
+describe("DistortionWave's element and views", () => {
+  it("lays both views in one cell, as its own stacking context, under a caller's style", () => {
+    const wave = mount(() => ({ style: { "max-width": "300px" } }));
+    const root = getComputedStyle(wave.root());
+    expect(root.maxWidth).toBe("300px");
+    expect(root.display).toBe("grid");
+    expect(root.isolation).toBe("isolate");
+    const first = wave.layer("content").getBoundingClientRect();
+    const second = wave.layer("revealed").getBoundingClientRect();
+    expect(second.top).toBe(first.top);
+    expect(second.height).toBe(first.height);
+  });
+
+  it("passes a caller's attributes to its element, and none of its own options", () => {
+    const wave = mount(() => ({ id: "preview-wave", "aria-label": "Preview" }));
+    expect(new Set(wave.root().getAttributeNames())).toEqual(
+      new Set(["aria-label", "data-distortion-wave", "id", "style"]),
+    );
+  });
+
+  it("hides a second view that arrives after mount, and keeps it out of reach", () => {
+    const [shown, setShown] = createSignal(false);
+    const wave = place(() => (
+      <DistortionWave
+        type="center"
+        waveStyle={QUICK}
+        revealed={false}
+        revealedContent={shown() ? view("second", "#f3ecdf") : undefined}
+      >
+        {view("first", "#233128")}
+      </DistortionWave>
+    ));
+    others.push(wave);
+    expect(wave.layer("revealed")).toBeNull();
+
+    setShown(true);
+    flush();
+    const second = wave.layer("revealed")!;
+    expect(second.inert).toBe(true);
+    expect(second.getAttribute("aria-hidden")).toBe("true");
+    expect(wave.layer("content")!.inert).toBe(false);
+  });
+
+  it("lets go of a second view that leaves, so the next wave leaves the first view showing", async () => {
+    const [shown, setShown] = createSignal(true);
+    const [revealed, setRevealed] = createSignal(false);
+    const { onFinish, calls } = finishes();
+    let handle: DistortionWaveHandle | undefined;
+    const wave = place(() => (
+      <DistortionWave
+        type="center"
+        waveStyle={QUICK}
+        revealed={revealed()}
+        onFinish={onFinish}
+        handle={(h) => (handle = h)}
+        revealedContent={shown() ? view("second", "#f3ecdf") : undefined}
+      >
+        {view("first", "#233128")}
+      </DistortionWave>
+    ));
+    others.push(wave);
+    await vi.waitFor(() => expect(handle?.controller?.debug.webgl).toBe(true), {
+      timeout: 5000,
+    });
+
+    setShown(false);
+    flush();
+    expect(wave.layer("revealed")).toBeNull();
+    setRevealed(true);
+    await vi.waitFor(() => expect(calls).toEqual([true]), { timeout: 5000 });
+    const first = wave.layer("content")!;
+    expect(first.inert).toBe(false);
+    expect(getComputedStyle(first).opacity).toBe("1");
+  });
+
+  it("points the development hook at the newest wave still mounted, and at none once all have gone", () => {
+    const hook = () =>
+      (
+        window as Window & { __cireWaves?: { distortion?: () => unknown } }
+      ).__cireWaves?.distortion?.() ?? null;
+    const wave = () => (
+      <DistortionWave type="center" waveStyle={QUICK}>
+        {view("first", "#233128")}
+      </DistortionWave>
+    );
+    const older = place(wave);
+    const newer = place(wave);
+    others.push(older, newer);
+    expect(hook()).not.toBeNull();
+
+    older.dispose();
+    expect(hook()).not.toBeNull();
+
+    newer.dispose();
+    expect(hook()).toBeNull();
   });
 });

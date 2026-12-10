@@ -15,7 +15,7 @@ import { labelVariants } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { QrCode } from "@shared/ui/ui/qr-code";
-import { createSignal, createUniqueId, onCleanup, Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
 
 import { createCopy } from "./clipboard";
 import { dayDate, lastUsedLine } from "./dates";
@@ -161,8 +161,6 @@ export function TotpView(props: TotpViewProps) {
     void clip.copy(shown.totpSecret, () => enrollment() === shown);
   }
 
-  onCleanup(clearEnrollment);
-
   const [checking, setChecking] = createSignal<Pending>(null);
   const locked = () => busy() || pending() !== null || checking() !== null;
 
@@ -298,7 +296,7 @@ export function TotpView(props: TotpViewProps) {
           (loading() || status.state() === "errored" || current()?.enrolled === true)
         }
       >
-        <div aria-busy={loading() || undefined}>
+        <div aria-busy={loading() ? "true" : undefined}>
           <Show when={loading()}>
             <RowPlaceholder />
           </Show>
@@ -398,11 +396,11 @@ export function TotpView(props: TotpViewProps) {
                       field["aria-describedby"],
                       nameError() && nameErrorId,
                     )}
-                    aria-invalid={nameError() || undefined}
+                    aria-invalid={nameError() ? "true" : undefined}
                     value={label()}
-                    maxLength={64}
+                    maxlength={64}
                     autocomplete="off"
-                    spellcheck={false}
+                    spellcheck="false"
                     autocorrect="off"
                     placeholder="iPhone"
                     onInput={(e) => {

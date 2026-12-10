@@ -1,6 +1,6 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   acceptAllConsent,
@@ -70,20 +70,24 @@ interface ConsentBannerProps {
  * "Choose" opens a small sheet with the two switches and Save.
  */
 export function ConsentBanner(props: ConsentBannerProps) {
-  onMount(hydrateConsent);
-  onMount(() => {
+  onSettled(() => {
+    hydrateConsent();
+  });
+  onSettled(() => {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) refreshConsentFromDocument();
     };
     window.addEventListener("pageshow", onPageShow);
-    onCleanup(() => window.removeEventListener("pageshow", onPageShow));
+    return () => window.removeEventListener("pageshow", onPageShow);
   });
   const host = claimConsentDialogHost();
   onCleanup(host.release);
 
   const [attempt, setAttempt] = createSignal(1);
   const [mounted, setMounted] = createSignal(false);
-  onMount(() => setMounted(true));
+  onSettled(() => {
+    setMounted(true);
+  });
   const prompting = () => mounted() && needsConsentDecision() && !consentPreferencesOpen();
   const asBanner = () => props.prompt === "banner";
 
@@ -106,7 +110,7 @@ export function ConsentBanner(props: ConsentBannerProps) {
 
 function BannerPanel() {
   let panel!: HTMLElement;
-  onMount(() => keepScrollPaddingFor(panel));
+  onSettled(() => keepScrollPaddingFor(panel));
 
   return (
     <section
@@ -122,17 +126,17 @@ function BannerPanel() {
   );
 }
 
-function keepScrollPaddingFor(el: HTMLElement): void {
-  if (typeof ResizeObserver === "undefined") return;
+function keepScrollPaddingFor(el: HTMLElement): (() => void) | undefined {
+  if (typeof ResizeObserver === "undefined") return undefined;
   const root = document.documentElement;
   const observer = new ResizeObserver(() => {
     root.style.scrollPaddingBottom = `${Math.ceil(el.getBoundingClientRect().height)}px`;
   });
   observer.observe(el);
-  onCleanup(() => {
+  return () => {
     observer.disconnect();
     root.style.removeProperty("scroll-padding-bottom");
-  });
+  };
 }
 
 function PromptDialog(props: { onClosedUnanswered: () => void }) {
@@ -212,7 +216,9 @@ function BannerButton(props: { onClick: () => void; children: string }) {
  * before the guest has any idea what they are agreeing to.
  */
 export function ConsentPreferencesLink(props: { label?: string; class?: string }) {
-  onMount(hydrateConsent);
+  onSettled(() => {
+    hydrateConsent();
+  });
   const host = claimConsentDialogHost();
   onCleanup(host.release);
 

@@ -1,7 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { chromium, devices, type BrowserContext, type Page } from "@playwright/test";
+import {
+  chromium,
+  devices,
+  errors as playwrightErrors,
+  type BrowserContext,
+  type Page,
+} from "@playwright/test";
 
 import { resolveChromium } from "../../src/chromium";
 import { CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
@@ -18,6 +24,8 @@ const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
 const HANDOVER_TOLERANCE = 0.005;
 const BACKDROP_WAIT_MS = 1500;
+const OVERLAY_STEP_CAP_MS = 500;
+const OVERLAY_STEP_WAIT_MS = 100;
 
 let bundled: string | undefined;
 try {
@@ -128,6 +136,28 @@ async function pauseClock(page: Page): Promise<void> {
     await page.evaluate(() => performance.now()),
     "the page clock holds still once paused",
   ).toBe(paused);
+}
+
+async function stepClockUntilOverlay(page: Page): Promise<void> {
+  const overlay = page.locator(OVERLAY);
+  for (let stepped = 0; ; stepped++) {
+    const attached = await overlay
+      .waitFor({ state: "attached", timeout: OVERLAY_STEP_WAIT_MS })
+      .then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof playwrightErrors.TimeoutError) return false;
+          throw error;
+        },
+      );
+    if (attached) return;
+    if (stepped === OVERLAY_STEP_CAP_MS) {
+      throw new Error(
+        `the overlay never attached: the paused clock was stepped ${OVERLAY_STEP_CAP_MS} ms, 1 ms at a time, and the hero's ${BACKDROP_WAIT_MS} ms backdrop fallback must not fire first`,
+      );
+    }
+    await page.clock.runFor(1);
+  }
 }
 
 async function captureLastFrame(page: Page): Promise<void> {
@@ -622,6 +652,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       );
       await pauseClock(unpainted.page);
       await unpainted.page.goto(INVITE, { waitUntil: "commit" });
+      await stepClockUntilOverlay(unpainted.page);
       await expect(unpainted.page.locator(OVERLAY)).toBeAttached();
       await unpainted.page.clock.runFor(3000);
       await waitForState(unpainted.page, null);

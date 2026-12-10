@@ -7,7 +7,6 @@ import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -15,7 +14,6 @@ import {
   onCleanup,
   Show,
   For,
-  untrack,
   type Accessor,
 } from "solid-js";
 
@@ -162,11 +160,7 @@ function createConsentBox(
     return people.length > 0 && people.every((m) => hadConsent(m.guestId));
   });
   const [checked, setChecked] = createSignal(false);
-  let lastCovered: boolean | null = null;
-  createEffect(() => {
-    const now = alreadyCovers();
-    if (now === lastCovered) return;
-    lastCovered = now;
+  createEffect(alreadyCovers, (now) => {
     setChecked(now);
   });
   return { checked, setChecked };
@@ -264,16 +258,20 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   const [error, setErrorText] = createSignal<string | null>(null);
   const [refusedBox, setRefusedBox] = createSignal<ConsentBoxName>();
-  const setError = (text: string | null, box?: ConsentBoxName) =>
-    batch(() => {
-      setErrorText(text);
-      setRefusedBox(box);
-    });
+  const setError = (text: string | null, box?: ConsentBoxName) => {
+    setErrorText(text);
+    setRefusedBox(box);
+  };
   const errorId = createUniqueId();
   const refuses = (box: ConsentBoxName) => refusedBox() === box;
   const [loading, setLoading] = createSignal(false);
   const [saved, setSaved] = createSignal(false);
-  createEffect(() => props.onBusyChange?.(loading() || saved()));
+  createEffect(
+    () => loading() || saved(),
+    (busy) => {
+      props.onBusyChange?.(busy);
+    },
+  );
 
   let inFlight: AbortController | null = null;
   onCleanup(() => inFlight?.abort());
@@ -318,17 +316,17 @@ export function RsvpPanel(props: RsvpPanelProps) {
   const blockedByMember = () => props.memberRequired === true && props.preview !== true;
 
   let dismissRef: HTMLButtonElement | undefined;
-  let wasClosed = props.closed ?? false;
-  createEffect(() => {
-    const nowClosed = props.closed ?? false;
-    const justClosed = nowClosed && !wasClosed;
-    wasClosed = nowClosed;
-    if (!justClosed) return;
-    setResponses(untrack(initialResponses));
-    if (!dismissRef || props.active === false) return;
-    const active = document.activeElement;
-    if (!active || active === document.body) dismissRef.focus();
-  });
+  createEffect(
+    () => props.closed ?? false,
+    (nowClosed, wasClosed) => {
+      const justClosed = nowClosed && wasClosed === false;
+      if (!justClosed) return;
+      setResponses(initialResponses());
+      if (!dismissRef || props.active === false) return;
+      const active = document.activeElement;
+      if (!active || active === document.body) dismissRef.focus();
+    },
+  );
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
@@ -418,11 +416,9 @@ export function RsvpPanel(props: RsvpPanelProps) {
       if (res.status === 200) {
         const data: unknown = await res.json().catch(() => null);
         const rows = isValidRsvpSaveResponse(data) ? data.rsvps : null;
-        batch(() => {
-          setLoading(false);
-          enterSavedState(celebrate, performance.now() - submittedAt);
-          if (rows) props.onSubmitted?.(rows);
-        });
+        setLoading(false);
+        enterSavedState(celebrate, performance.now() - submittedAt);
+        if (rows) props.onSubmitted?.(rows);
         return;
       }
 
@@ -538,8 +534,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         variant="choice"
                         size="md"
                         class={ANSWER_CLASS}
-                        aria-pressed={responses()[guestId]?.attending === "attending"}
-                        aria-disabled={locked() || undefined}
+                        aria-pressed={
+                          responses()[guestId]?.attending === "attending" ? "true" : "false"
+                        }
+                        aria-disabled={locked() ? "true" : undefined}
                         onClick={() => setAttending(guestId, "attending")}
                       >
                         Attending
@@ -548,8 +546,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         variant="choice"
                         size="md"
                         class={ANSWER_CLASS}
-                        aria-pressed={responses()[guestId]?.attending === "declined"}
-                        aria-disabled={locked() || undefined}
+                        aria-pressed={
+                          responses()[guestId]?.attending === "declined" ? "true" : "false"
+                        }
+                        aria-disabled={locked() ? "true" : undefined}
                         onClick={() => setAttending(guestId, "declined")}
                       >
                         Not attending
@@ -586,7 +586,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         placeholder="e.g. no onion or garlic"
                         value={responses()[guestId]?.dietary ?? ""}
                         onInput={(e) => setDietary(guestId, e.currentTarget.value)}
-                        maxLength={500}
+                        maxlength={500}
                         disabled={locked()}
                       />
                     </label>
@@ -700,15 +700,17 @@ export function RsvpPanel(props: RsvpPanelProps) {
           <Show when={!props.closed}>
             <button
               type="submit"
-              class={`border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`}
-              classList={{
-                "opacity-40": loading() || blockedByMember(),
-                "cursor-pointer": !saved(),
-                "cursor-default": saved(),
-              }}
+              class={[
+                `border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`,
+                {
+                  "opacity-40": loading() || blockedByMember(),
+                  "cursor-pointer": !saved(),
+                  "cursor-default": saved(),
+                },
+              ]}
               disabled={loading()}
               aria-describedby={blockedByMember() ? "rsvp-member-required" : undefined}
-              aria-disabled={saved() || blockedByMember() || undefined}
+              aria-disabled={saved() || blockedByMember() ? "true" : undefined}
             >
               {saved() ? "Saved" : loading() ? "Saving…" : "Save"}
             </button>

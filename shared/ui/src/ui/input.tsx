@@ -1,4 +1,5 @@
-import { splitProps, type Component } from "solid-js";
+import { clsx } from "clsx";
+import { type Component, omit } from "solid-js";
 
 import {
   controlClass,
@@ -31,16 +32,16 @@ const FILE =
 const FACE_ATTRIBUTES = {
   text: {},
   code: {},
-  claim: { spellcheck: false, autocorrect: "off", autocapitalize: "characters" },
+  claim: { spellcheck: "false", autocorrect: "off", autocapitalize: "characters" },
   amount: {},
 } as const satisfies Readonly<Record<ControlFace, Readonly<Record<string, string | boolean>>>>;
 
 const Input: Component<InputProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "size", "face", "fill"]);
+  const others = omit(props, "class", "size", "face", "fill");
   return (
     <input
-      {...FACE_ATTRIBUTES[local.face ?? "text"]}
-      class={`base:flex ${CONTROL_HEIGHT[local.size ?? "md"]} ${FILE} ${controlClass(local.size, local.class, local.face, local.fill)}`}
+      {...FACE_ATTRIBUTES[props.face ?? "text"]}
+      class={`base:flex ${CONTROL_HEIGHT[props.size ?? "md"]} ${FILE} ${controlClass(props.size, clsx(props.class), props.face, props.fill)}`}
       {...others}
     />
   );

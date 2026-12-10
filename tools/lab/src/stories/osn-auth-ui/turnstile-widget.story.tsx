@@ -1,6 +1,7 @@
 import { TurnstileWidget } from "@osn/auth-ui/TurnstileWidget";
 import { Card } from "@shared/ui/ui/card";
-import { createSignal, type JSX, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, onCleanup } from "solid-js";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery, Mono } from "../design-system/chrome.tsx";

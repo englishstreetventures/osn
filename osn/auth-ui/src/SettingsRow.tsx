@@ -1,5 +1,6 @@
 import { Card } from "@shared/ui/ui/card";
-import { For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 /**
  * One row of a Settings panel's list: a passkey, the authenticator app, a

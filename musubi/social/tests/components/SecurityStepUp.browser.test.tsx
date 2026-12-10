@@ -3,8 +3,8 @@ import type { StepUpClient } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
@@ -106,6 +106,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -114,16 +115,12 @@ function authValue() {
 }
 
 function renderSecurity() {
-  const history = createMemoryHistory();
-  history.set({ value: "/settings#security" });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/settings" component={SettingsPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt("/settings#security", [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 async function openSheet() {

@@ -1,15 +1,8 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import {
-  A,
-  createMemoryHistory,
-  MemoryRouter,
-  Route,
-  useNavigate,
-  type Navigator,
-  type RouteSectionProps,
-} from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { useNavigate, type Navigator, type RouteSectionProps } from "@solidjs/router";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { createSignal } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -120,37 +113,46 @@ function signIn(options: { loading?: boolean } = {}) {
     });
   return {
     profileId,
-    value: { session, profiles: ready([]), maxProfiles: () => 5, activeProfileId: () => profileId },
+    value: {
+      session,
+      sessionError: () => undefined,
+      profiles: ready([]),
+      maxProfiles: () => 5,
+      activeProfileId: () => profileId,
+    },
     land: () => setCurrent(held),
     end: () => setCurrent(null),
   };
 }
 
 function mount(path = "/settings#security", account = signIn(), options = { prompt: true }) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
   let navigate: Navigator | undefined;
   function Root(props: RouteSectionProps) {
     navigate = useNavigate();
     return (
       <>
         <nav aria-label="App">
-          <A href="/connections">Connections</A>
+          <a href="/connections">Connections</a>
         </nav>
         {options.prompt && <RecoveryCodesPrompt profileId={account.profileId} />}
         {props.children}
       </>
     );
   }
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads three fields
-    <AuthContext.Provider value={account.value as any}>
-      <MemoryRouter history={history} root={Root}>
-        <Route path="/settings" component={SettingsPage} />
-        <Route path="/connections" component={() => <h1>Connections</h1>} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  const { history } = renderAt(
+    path,
+    [
+      { path: "/settings", component: SettingsPage },
+      { path: "/connections", component: () => <h1>Connections</h1> },
+    ],
+    {
+      root: Root,
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads three fields
+        <AuthContext value={account.value as any}>{props.children}</AuthContext>
+      ),
+    },
+  );
   return { history, account, navigate: (to: string) => navigate!(to) };
 }
 

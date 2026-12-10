@@ -1,5 +1,6 @@
 import Button, { type ButtonSize, type ButtonVariant } from "@cire/ui/button";
-import { createEffect, createSignal, For, type JSX, onCleanup, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, For, onCleanup, onSettled } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import {
@@ -448,14 +449,14 @@ function ScaleReadout(props: { of: () => HTMLElement | undefined }) {
     "transitionend",
     "transitioncancel",
   ] as const;
-  onMount(() => {
+  onSettled(() => {
     const el = props.of();
     if (!el) return;
     const bump = () => setRevision((n) => n + 1);
     for (const name of EVENTS) el.addEventListener(name, bump);
-    onCleanup(() => {
+    return () => {
       for (const name of EVENTS) el.removeEventListener(name, bump);
-    });
+    };
   });
   return <Readout of={props.of} property="scale" revision={revision} />;
 }
@@ -823,8 +824,7 @@ function Measured(props: {
 }) {
   let el: HTMLButtonElement | undefined;
   const [drawn, setDrawn] = createSignal("unmeasured");
-  createEffect(() => {
-    themeVersion();
+  createEffect(themeVersion, () => {
     setDrawn(verdict(el));
   });
   return (

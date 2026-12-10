@@ -1,12 +1,12 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { type ProseLinkTone, proseLinkClass } from "../src/button";
-import { composite, inkRatio, painted } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, inkRatio, painted } from "./test-support/paint";
 
 const TONES = ["accent", "muted"] as const satisfies readonly ProseLinkTone[];
 const RAMPS = ["dark", "light"] as const;

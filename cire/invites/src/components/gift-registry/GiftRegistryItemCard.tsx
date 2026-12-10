@@ -101,8 +101,8 @@ export function GiftRegistryItemCard(props: GiftRegistryItemCardProps) {
   );
   const quantityHintId = createUniqueId();
 
-  createEffect(() => {
-    if (!canReserveMore() && !sending) closeForm();
+  createEffect(canReserveMore, (can) => {
+    if (!can && !sending) closeForm();
   });
 
   function focusInForm(): boolean {

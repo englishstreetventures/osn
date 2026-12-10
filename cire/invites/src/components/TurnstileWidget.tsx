@@ -1,5 +1,5 @@
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 const SCRIPT_ID = "cf-turnstile-script";
@@ -173,20 +173,20 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     widgetId = undefined;
   }
 
-  onMount(draw);
+  onSettled(() => {
+    draw();
+  });
 
   createEffect(
-    on(
-      () => props.theme,
-      () => {
-        if (widgetId === undefined || solved) return;
-        if (container!.contains(document.activeElement)) container!.focus();
-        setFailed(false);
-        props.onToken(null);
-        removeWidget();
-        void draw();
-      },
-    ),
+    () => props.theme,
+    () => {
+      if (widgetId === undefined || solved) return;
+      if (container!.contains(document.activeElement)) container!.focus();
+      setFailed(false);
+      props.onToken(null);
+      removeWidget();
+      void draw();
+    },
   );
 
   onCleanup(removeWidget);

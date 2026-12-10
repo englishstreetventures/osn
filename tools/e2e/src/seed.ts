@@ -17,6 +17,7 @@ import {
   users,
 } from "@osn/db/schema";
 import { applySchema as applyOsnSchema } from "@osn/db/testing";
+import { eventSeries, events, venues } from "@pulse/db/schema";
 import { applySchema as applyPulseSchema } from "@pulse/db/testing";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -28,6 +29,7 @@ import {
   DELETION_PERSON,
   MUSUBI_ORG,
   PULSE_OIDC,
+  PULSE_SEED,
   RECOVERY_LEAVE_PERSON,
   RECOVERY_PERSON,
   THIRD_PARTY_OIDC,
@@ -407,11 +409,59 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
   }
 }
 
-/** pulse-api: the schema only. The flow creates every row it reads. */
+/**
+ * pulse-api: the schema and `PULSE_SEED`'s venue, series and past event, which
+ * `pulse-routes` loads by id. `pulse-event-rsvp` creates every other row it
+ * reads.
+ */
 export function seedPulse(path: string): void {
   const sqlite = freshDatabase(path);
   try {
-    sqlite.transaction(() => applyPulseSchema(sqlite))();
+    sqlite.transaction(() => {
+      applyPulseSchema(sqlite);
+      const db = drizzle({ client: sqlite });
+      const { host, event, series, venue } = PULSE_SEED;
+      const at = new Date(CLOCK_T0);
+      const start = new Date(event.start);
+      db.insert(venues)
+        .values({
+          id: venue.id,
+          orgHandle: venue.orgHandle,
+          handle: venue.handle,
+          name: venue.name,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      db.insert(eventSeries)
+        .values({
+          id: series.id,
+          title: series.title,
+          rrule: series.rrule,
+          dtstart: start,
+          materializedThrough: start,
+          createdByProfileId: host.profileId,
+          createdByName: host.name,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      db.insert(events)
+        .values({
+          id: event.id,
+          title: event.title,
+          venueId: venue.id,
+          startTime: start,
+          endTime: new Date(event.end),
+          status: "finished",
+          seriesId: series.id,
+          createdByProfileId: host.profileId,
+          createdByName: host.name,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+    })();
   } finally {
     sqlite.close();
   }

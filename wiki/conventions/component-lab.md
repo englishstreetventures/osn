@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Component Lab
@@ -90,7 +90,7 @@ So far, in `tools/lab/src/stories/osn-auth-ui/`:
 | `osn/auth-ui/Register` | `register.story.tsx` | `Default`: the details step in the real sheet, named by its title; `OnAuthorize`: the page host in `/authorize`'s column, Cancel reading "Sign in instead". The registration client's every call but the handle check never answers |
 | `osn/auth-ui/SecurityEventsBanner` | `security-events-banner.story.tsx` | `Events` (a declined recovery link and the footer's link to the host's security settings; Acknowledge opens the step-up sheet, which holds), `SeveralKinds` (a passkey added, the authenticator removed, the email changed: a headline each), `NoLink` (no `securityHref`, so the footer names no place) and `Phone` (the three kinds at 288px) |
 | `osn/auth-ui/SessionsView` | `sessions-view.story.tsx` | In the Settings card: `List` (this device, tagged "This device" with no Sign out, and one other; "Sign out everywhere else" opens the confirm sheet, whose call holds), `Phone` (the card's column on a 320px screen, each row's tag or Sign out under its words) and `Loading` |
-| `osn/auth-ui/SignIn` | `sign-in.story.tsx` | `SignIn` with the props musubi passes it, bar `turnstileSiteKey` and `onSuccess`. The session is `AuthContext.Provider` with a fixed signed-out value, and the login, recovery and registration clients and `runPasskeyRegistration` are stubs whose every call never answers. `Default`: the real sheet (a bottom sheet below `md`; narrow the window to see it), named "Sign in to Musubi" by the view's centred title — the `Email or @handle` field with "Lost your passkey?" under it, then the footer's Cancel and Continue. Continue holds at "Verifying…"; "Lost your passkey?" renames the sheet "Recover your account" and opens the recovery chooser. `OnAuthorize`: the page host in `/authorize`'s column, unframed, with no Cancel. `Phone`: the page host in a 320px screen's 272px column. Headless, with no WebAuthn, each renders the view that says the browser lacks it. Light and dark through the lab's toggle |
+| `osn/auth-ui/SignIn` | `sign-in.story.tsx` | `SignIn` with the props musubi passes it, bar `turnstileSiteKey` and `onSuccess`. The session is `<AuthContext value>` with a fixed signed-out value, and the login, recovery and registration clients and `runPasskeyRegistration` are stubs whose every call never answers. `Default`: the real sheet (a bottom sheet below `md`; narrow the window to see it), named "Sign in to Musubi" by the view's centred title — the `Email or @handle` field with "Lost your passkey?" under it, then the footer's Cancel and Continue. Continue holds at "Verifying…"; "Lost your passkey?" renames the sheet "Recover your account" and opens the recovery chooser. `OnAuthorize`: the page host in `/authorize`'s column, unframed, with no Cancel. `Phone`: the page host in a 320px screen's 272px column. Headless, with no WebAuthn, each renders the view that says the browser lacks it. Light and dark through the lab's toggle |
 | `osn/auth-ui/StepUpDialog` | `step-up-dialog.story.tsx` | The real sheet, which portals to `<body>` and covers the lab; each story opens it over a button that opens it again. The clients are stubs: a call a story waits on never answers, one it shows the answer to answers with a placeholder, and a story past the first step presses the sheet's buttons once after it opens. Every story gives the sheet its line, as every host must: the reason its purpose's caller passes ("To add a passkey, confirm it's you.", "To generate recovery codes, confirm it's you."), or a warning. `Factors` (all three, "Use passkey" the footer's action beside Cancel; it closes with a token), `WithReason` (the one line under the title), `DestructiveWarning` (a destructive action: "Remove Device passkey?" and its warning, the passkey only), `LongPasskeyName` (the same title naming a passkey of 64 characters with no space, which breaks inside the word), `PasskeyWaiting`, `PasskeyFailed`, `NoCeremony`, `PasskeyOnlyWaiting`, `PasskeyOnlyRetry`, `PasskeyOnlyWithAuthenticator`, `EmailSending`, `EmailSendFailed`, `EmailWaiting` (the number, "Resend in 120s", "Use another method"), `EmailExpired`, `EmailResent` (the expired link replaced: a new number and "a new link"), `EmailResendFailed` (the new link not sent), `EmailLimit` (the live wait's Resend refused at the server's limit, which shows only after the 120 seconds Resend waits), `Code`, `CodeChecking`, `CodeRefused`, `CodeRateLimited`; `Phone` (`Factors`, `EmailWaiting`, `Code` and `LongPasskeyName`, each the lab itself bare in a 320 × 640 frame, loaded on a press, since the sheet face needs a screen under 768px); `Playground` (purpose, `passkeyOnly`, an authenticator, what the passkey prompt does, title, reason, warning; with both lines blank it says the line the purpose's caller gives). A driven story that cannot find a button it presses says so in a line under the opener, so a renamed label never leaves a story showing an earlier state under its title. Light and dark through the lab's toggle |
 | `osn/auth-ui/TotpView` | `totp-view.story.tsx` | In the Settings card: `NoneSetUp`, `SetUp` (one app as a nested row; Remove opens the sheet titled "Remove iPhone?"), `Loading`, `LoadFailed`, `Phone` |
 | `osn/auth-ui/TurnstileWidget` | `turnstile-widget.story.tsx` | The challenge that cannot load, in a `Card` the width of musubi's auth dialog, against a stand-in `window.turnstile` whose challenge reports an error (the lab loads nothing from Cloudflare) and is put back when the story goes: `FailedToLoad` (Register's line: the causes and Try again, which passes on the next attempt), `FailedWithAlternative` (sign-in's line with its recovery-code sentence; fails twice, so the line comes back and is read out again). Each shows the token a host would hold. Light and dark through the lab's toggle |
@@ -183,9 +183,9 @@ every file under a cire package's `src/`, never sees them.
   Every token a fixture carries is an obvious placeholder, such as
   `"fixture-access-token"`, never one copied from a real session: a story
   file is public, and nothing scans it for secrets.
-  Where it calls `useAuth`, wrap it in `AuthContext.Provider` from
-  `@osn/client/solid` with a fixed value, typed as
-  `ComponentProps<typeof AuthContext.Provider>["value"]`. Never use
+  Where it calls `useAuth`, wrap it in `<AuthContext value={…}>` from
+  `@osn/client/solid` (a Solid 2 context is its own provider) with a fixed
+  value, typed as `ComponentProps<typeof AuthContext>["value"]`. Never use
   `AuthProvider`, which loads a session from the issuer on mount; the story
   test (`tools/lab/tests/stories.dom.test.tsx`) mounts every story headless and
   cannot answer it.
@@ -291,15 +291,17 @@ The `test` script also covers two pure helpers, `titleFromPath` and
 `inferControl`, because both fail quietly: a wrong title still renders a row, a
 wrong control still accepts input.
 
-Rendering `.tsx` needs `vite-plugin-solid`, which every other Solid package here
-uses and which the lab's config used to leave out. The plugin prepends a
-`@testing-library/jest-dom` setup file to any test run unless an existing
-`setupFiles` entry already has `jest-dom` in its path; `shared/test-config/no-jest-dom.ts`
-is that entry — the same marker every other Solid package uses, see
-[[testing-patterns]]. The DOM itself is per-file: the config's `environment`
-stays `node`, and `stories.dom.test.tsx` runs under `happy-dom` by its name
-([[testing-patterns#Test environments]]), so the pure-helper tests keep paying
-nothing for a DOM they never touch.
+Rendering `.tsx` needs `@solidjs/vite-plugin`, as in every Solid package
+here. The plugin prepends a `@testing-library/jest-dom` setup file to any
+DOM test run unless an existing `setupFiles` entry already has `jest-dom` in
+its path; `shared/test-config/no-jest-dom.ts` is that entry — the same marker
+every other Solid package uses, see [[testing-patterns]]. The lab's projects
+follow the Solid default ([[testing-patterns#Test environments]]): `unit`
+runs `registry.test.ts` under happy-dom, `unit-dom` runs
+`stories.dom.test.tsx`, and `unit-node` runs `cire-mapping.node.test.ts`,
+which reads files, under Node. Both DOM projects inline `@solid-primitives`
+so Kobalte's primitives run their browser code
+([[testing-patterns#Solid component tests]]).
 
 ## HTML in canvas
 

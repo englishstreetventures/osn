@@ -1,15 +1,7 @@
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import {
-  createMemo,
-  createSignal,
-  type JSX,
-  Match,
-  onCleanup,
-  onMount,
-  Show,
-  Switch,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 
 import { isPairingCode } from "./pairing-code";
 
@@ -176,10 +168,10 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   let heading: HTMLHeadingElement | undefined;
   let resendButton: HTMLButtonElement | undefined;
 
-  const [remaining, setRemaining] = createSignal(0);
+  const [remaining, setRemaining] = createSignal(0, { ownedWrite: true });
   const [pending, setPending] = createSignal(false);
   const [resent, setResent] = createSignal(false);
-  const [waited, setWaited] = createSignal(false);
+  const [waited, setWaited] = createSignal(false, { ownedWrite: true });
 
   let deadline = 0;
   let waitLength = 0;
@@ -191,26 +183,28 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     timer = undefined;
   }
 
-  function tick() {
+  function tick(): number {
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
     setRemaining(left);
     if (left === 0) {
       setWaited(true);
       stopWait();
     }
+    return left;
   }
 
   function startWait() {
     stopWait();
     waitLength = waitSeconds(props.resendWaitSeconds) * 1000;
     deadline = Date.now() + waitLength;
-    tick();
-    if (remaining() > 0) timer = setInterval(tick, 1000);
+    if (tick() > 0) timer = setInterval(tick, 1000);
   }
 
   startWait();
   onCleanup(stopWait);
-  onMount(() => heading?.focus());
+  onSettled(() => {
+    heading?.focus();
+  });
 
   const expired = () => props.status === "expired";
   const canResend = () => !pending() && (expired() || remaining() === 0);

@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFirstScroll } from "../../src/components/first-scroll";
@@ -6,6 +6,7 @@ import { createFirstScroll } from "../../src/components/first-scroll";
 function scrollPageTo(y: number) {
   window.scrollY = y;
   window.dispatchEvent(new Event("scroll"));
+  flush();
 }
 
 const flushMount = () => Promise.resolve();

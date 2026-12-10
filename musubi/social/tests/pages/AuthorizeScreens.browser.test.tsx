@@ -1,7 +1,7 @@
 import { AuthorizeError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -80,6 +80,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource([]),
     activeProfileId: () => null,
@@ -87,17 +88,17 @@ function authValue() {
   };
 }
 
-function renderAt(search: string) {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize?request=oar_0123456789ab${search}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function openAt(search: string) {
+  renderAt(
+    `/authorize?request=oar_0123456789ab${search}`,
+    [{ path: "/authorize", component: AuthorizePage }],
+    {
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+        <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+      ),
+    },
+  );
 }
 
 const failing = () => Promise.reject(new AuthorizeError("rate_limited", 429, "Too many attempts."));
@@ -233,7 +234,7 @@ afterEach(() => {
 describe.each(SCREENS)("/authorize's $name screen", (where) => {
   it("draws its notice in its tone above its actions, one Cancel, and the app's name as the largest heading", async () => {
     api.context = context(where.context);
-    renderAt(where.search);
+    openAt(where.search);
     await where.raise();
     await waitFor(() => expect(where.ready()).toBeTruthy());
     const notice = await screen.findByRole("alert");
@@ -303,7 +304,7 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
     api.context = context(where.context);
     api.submitDecision = failing;
     api.decline = failing;
-    renderAt(where.search);
+    openAt(where.search);
     await screen.findByRole("button", { name: "Cancel" });
     await settled();
 
@@ -344,7 +345,7 @@ describe("/authorize's sign-in screen, measured", () => {
     async (viewport) => {
       await page.viewport(viewport.width, viewport.height);
       api.context = context({ linkedProfileId: "usr_ada" });
-      renderAt("&reason=select_account");
+      openAt("&reason=select_account");
       await userEvent.click(await screen.findByRole("button", { name: "Use another account" }));
       const notice = await screen.findByRole("alert");
       await settled();
@@ -360,7 +361,7 @@ describe.each([
 ])("/authorize's $name screen while Cancel waits", (where) => {
   it("holds Cancel busy and every other action disabled", async () => {
     api.context = context(where.context);
-    renderAt(where.search);
+    openAt(where.search);
     await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
     const cancelling = await screen.findByRole("button", { name: "Cancelling…" });
@@ -393,7 +394,7 @@ describe("/authorize's sign-in screen and ended card, measured", () => {
   it.each([PHONE, DESKTOP])("holds the sign-in screen's Cancel at $width px", async (viewport) => {
     await page.viewport(viewport.width, viewport.height);
     api.context = context({ signedIn: false, profiles: [] });
-    renderAt("");
+    openAt("");
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     await screen.findByRole("heading", { name: "Sign in to Musubi" });
     await settled();
@@ -408,7 +409,7 @@ describe("/authorize's sign-in screen and ended card, measured", () => {
   it.each([PHONE, DESKTOP])("holds the ended card at $width px", async (viewport) => {
     await page.viewport(viewport.width, viewport.height);
     api.contextError = new AuthorizeError("invalid_request", 404, "Unknown or expired request");
-    renderAt("");
+    openAt("");
     const heading = await screen.findByRole("heading", {
       level: 1,
       name: "This request has already been used or has expired.",

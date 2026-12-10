@@ -1,13 +1,5 @@
-import {
-  createContext,
-  createEffect,
-  createSignal,
-  lazy,
-  Show,
-  untrack,
-  useContext,
-  type JSX,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createContext, createEffect, createSignal, lazy, Show, useContext } from "solid-js";
 
 const ShellDialogSet = lazy(() =>
   import("./ShellDialogSet").then((m) => ({ default: m.ShellDialogSet })),
@@ -39,7 +31,7 @@ type ShellDialogs = {
   failed: () => boolean;
 };
 
-const ShellDialogsContext = createContext<ShellDialogs>();
+const ShellDialogsContext = createContext<ShellDialogs | null>(null);
 
 /** The shell's dialogs. Throws outside `ShellDialogsProvider`. */
 export function useShellDialogs(): ShellDialogs {
@@ -81,9 +73,12 @@ export function ShellDialogsProvider(props: {
       setFailed(true);
       throw err;
     });
-  createEffect(() => {
-    if ((props.loadWhen?.() ?? true) && !untrack(ready)) load().catch(() => {});
-  });
+  createEffect(
+    () => props.loadWhen?.() ?? true,
+    (wanted) => {
+      if (wanted && !ready()) load().catch(() => {});
+    },
+  );
 
   let opener: { element: HTMLElement | null; dialog: ShellDialog } | null = null;
 
@@ -114,7 +109,7 @@ export function ShellDialogsProvider(props: {
   }
 
   return (
-    <ShellDialogsContext.Provider value={{ open, load, ready, failed }}>
+    <ShellDialogsContext value={{ open, load, ready, failed }}>
       {props.children}
       <Show when={ready()}>
         <ShellDialogSet
@@ -123,6 +118,6 @@ export function ShellDialogsProvider(props: {
           onCloseAutoFocus={returnFocus}
         />
       </Show>
-    </ShellDialogsContext.Provider>
+    </ShellDialogsContext>
   );
 }

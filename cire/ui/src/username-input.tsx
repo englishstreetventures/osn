@@ -1,5 +1,5 @@
 import { Input, type InputProps } from "@shared/ui/ui/input";
-import { splitProps } from "solid-js";
+import { omit } from "solid-js";
 
 /**
  * A text input for an OSN handle, with a fixed "@" shown ahead of the box —
@@ -25,9 +25,9 @@ import { splitProps } from "solid-js";
 export type UsernameInputProps = InputProps;
 
 export function UsernameInput(props: UsernameInputProps) {
-  const [own, rest] = splitProps(props, ["class"]);
+  const rest = omit(props, "class");
   return (
-    <div class={`base:flex base:items-center base:gap-2${own.class ? ` ${own.class}` : ""}`}>
+    <div class={`base:flex base:items-center base:gap-2${props.class ? ` ${props.class}` : ""}`}>
       <span
         class="base:font-ui-body base:text-ui-ink-secondary base:text-ui-base"
         aria-hidden="true"

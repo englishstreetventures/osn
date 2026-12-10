@@ -1,5 +1,5 @@
-import { render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
@@ -95,6 +95,7 @@ describe("a busy Button", () => {
       expect(button.hasAttribute("disabled")).toBe(false);
     }
     setBusy(false);
+    flush();
     expect(save.hasAttribute("aria-busy")).toBe(false);
     expect(save.hasAttribute("aria-disabled")).toBe(false);
     expect(locked.hasAttribute("aria-busy")).toBe(false);
@@ -116,11 +117,13 @@ describe("a busy Button", () => {
     const button = screen.getByRole("button", { name: "Save" });
     expect(document.activeElement).toBe(button);
     setBusy(true);
+    flush();
     await orbIn(button);
     expect(document.activeElement).toBe(button);
     expect(button.matches(":focus-visible")).toBe(true);
 
     setBusy(false);
+    flush();
     expect(button.children).toHaveLength(0);
     expect(button.getAttribute("class")).toBe(buttonVariants());
     settle();
@@ -141,6 +144,7 @@ describe("a busy Button", () => {
     settle();
     const focused = ringOf(button);
     setBusy(true);
+    flush();
     await orbIn(button);
     settle();
 
@@ -198,6 +202,7 @@ describe("a busy Button", () => {
     expect(onClick).not.toHaveBeenCalled();
 
     setBusy(false);
+    flush();
     await userEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
@@ -225,6 +230,7 @@ describe("a busy Button", () => {
     expect(onSubmit).not.toHaveBeenCalled();
 
     setBusy(false);
+    flush();
     field.focus();
     await userEvent.keyboard("{Enter}");
     expect(onSubmit).toHaveBeenCalledTimes(1);

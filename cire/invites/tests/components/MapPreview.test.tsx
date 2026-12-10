@@ -1,4 +1,5 @@
-import { render, cleanup, fireEvent, within } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 
 import { MapPreview } from "../../src/components/MapPreview";
@@ -272,6 +273,7 @@ describe("MapPreview", () => {
       expect(container.querySelector("iframe")).toBeNull();
 
       grantCategory("maps");
+      flush();
 
       expect(container.querySelector("iframe")).not.toBeNull();
     });
@@ -283,6 +285,7 @@ describe("MapPreview", () => {
       expect(container.querySelector("iframe")).not.toBeNull();
 
       saveConsent({ ...defaultGrants(), maps: false });
+      flush();
 
       expect(container.querySelector("iframe")).toBeNull();
     });
@@ -296,6 +299,7 @@ describe("MapPreview", () => {
       expect(container.querySelector("iframe")).not.toBeNull();
 
       saveConsent({ ...defaultGrants(), maps: false });
+      flush();
 
       expect(container.querySelector("iframe")).toBeNull();
       expect(reload).not.toHaveBeenCalled();

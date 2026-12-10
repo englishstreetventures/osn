@@ -9,7 +9,6 @@ import { clsx } from "@shared/ui/lib/utils";
 import { Button } from "@shared/ui/ui/button";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
-import { A } from "@solidjs/router";
 import { createSignal, Show } from "solid-js";
 
 import { graphClient } from "../lib/api";
@@ -227,8 +226,8 @@ export function OrganisationLink(props: {
   class?: string;
 }) {
   return (
-    <A href={`/organisations/${props.organisation.handle}`} class={props.class}>
+    <a href={`/organisations/${props.organisation.handle}`} class={props.class}>
       <OrganisationRow organisation={props.organisation} />
-    </A>
+    </a>
   );
 }

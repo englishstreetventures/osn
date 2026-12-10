@@ -18,7 +18,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createMemo, createSignal, For, on, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
@@ -110,7 +110,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return readTaskList(props.weddingId, (await res.json()) as TaskList);
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureTasksLoaded(props.weddingId, load).catch((err) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setError("Couldn't load your checklist. Refresh to try again.");
@@ -160,8 +160,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
   };
 
   const anyAssigned = createMemo(() => (tasks() ?? []).some((t) => t.assigneeHostIds.length > 0));
-  createEffect(() => {
-    if (anyAssigned()) void untrack(ensureSeats);
+  createEffect(anyAssigned, (assigned) => {
+    if (assigned) void ensureSeats();
   });
 
   const openPeople = () => {
@@ -231,20 +231,20 @@ export default function ChecklistView(props: ChecklistViewProps) {
   };
 
   createEffect(
-    on(useTasksChanged(), () => void refreshed(rereadTasks(props.weddingId, load)), {
-      defer: true,
-    }),
+    useTasksChanged(),
+    () => {
+      void refreshed(rereadTasks(props.weddingId, load));
+    },
+    { defer: true },
   );
   createEffect(
-    on(
-      useMembersChanged(),
-      () => {
-        if (!untrack(anyAssigned) && !seatsReadThisVisit) return;
-        invalidateHosts(props.weddingId);
-        void ensureSeats();
-      },
-      { defer: true },
-    ),
+    useMembersChanged(),
+    () => {
+      if (!anyAssigned() && !seatsReadThisVisit) return;
+      invalidateHosts(props.weddingId);
+      void ensureSeats();
+    },
+    { defer: true },
   );
 
   const tasksByBucket = createMemo(() => {
@@ -480,13 +480,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
       >
         <For each={TIMEFRAME_BUCKETS}>
           {(bucket) => {
-            const bucketTasks = createMemo(
-              () => tasksByBucket().get(bucket.key) ?? NO_TASKS,
-              NO_TASKS,
-              {
-                equals: sameRows,
-              },
-            );
+            const bucketTasks = createMemo(() => tasksByBucket().get(bucket.key) ?? NO_TASKS, {
+              equals: sameRows,
+            });
             const count = createMemo(() => bucketTasks().length);
             const ids = createMemo(() => bucketTasks().map((t) => t.id));
             const taskById = createMemo(() => new Map(bucketTasks().map((t) => [t.id, t])));
@@ -512,7 +508,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                       <SortableProvider ids={ids()}>
                         <For each={ids()}>
                           {(id, i) => {
-                            const row = createMemo(() => taskById().get(id), undefined, {
+                            const row = createMemo(() => taskById().get(id), {
                               equals: (a, b) => sameButOrder(a, b, LIVE_FIELDS),
                             });
                             const live = () => taskById().get(id);
@@ -525,7 +521,6 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                   const holding = createMemo(
                                     () =>
                                       holderWrites.shown(task.id, (live() ?? task).assigneeHostIds),
-                                    [],
                                     { equals: sameRows },
                                   );
                                   const holders = createMemo(() => holdersOf(holding()));
@@ -533,15 +528,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                     <li
                                       ref={sortable.ref}
                                       style={maybeTransformStyle(sortable.transform())}
-                                      class="border-border bg-surface/10 relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border px-3 py-2"
-                                      classList={{
-                                        "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                          sortable.isActiveDraggable(),
-                                        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                          dndState.dragging() && !sortable.isActiveDraggable(),
-                                        "row-return":
-                                          isReturning(taskKey(task.id)) || arriving().has(task.id),
-                                      }}
+                                      class={[
+                                        "border-border bg-surface/10 relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border px-3 py-2",
+                                        {
+                                          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                                            sortable.isActiveDraggable(),
+                                          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+                                            dndState.dragging() && !sortable.isActiveDraggable(),
+                                          "row-return":
+                                            isReturning(taskKey(task.id)) ||
+                                            arriving().has(task.id),
+                                        },
+                                      ]}
                                       onAnimationEnd={(e) => {
                                         if (e.target !== e.currentTarget) return;
                                         returned(taskKey(task.id));

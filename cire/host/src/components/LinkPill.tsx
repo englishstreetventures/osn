@@ -1,6 +1,6 @@
 import { buttonClass } from "@cire/ui/button";
+import { dynamic } from "@solidjs/web";
 import { type Component, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 
 /** The row link pills sit in, and the container a marked pill reads its width from. */
 export const LINK_PILL_ROW = "@container flex flex-wrap items-center gap-2";
@@ -52,7 +52,10 @@ export function LinkPill(props: LinkPillProps) {
           title={props.mark ? props.label : undefined}
         >
           <Show when={props.mark}>
-            {(mark) => <Dynamic component={mark()} class="size-3.5 shrink-0" />}
+            {(mark) => {
+              const Mark = dynamic(mark);
+              return <Mark class="size-3.5 shrink-0" />;
+            }}
           </Show>
           <span class={props.mark ? "@max-[14rem]:sr-only" : undefined}>{props.label}</span>
           <Show when={props.hint}>{(hint) => <span class="sr-only"> {hint()}</span>}</Show>

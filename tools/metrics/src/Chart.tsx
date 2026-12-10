@@ -1,5 +1,5 @@
 import * as Plot from "@observablehq/plot";
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 
 /**
  * The page's colour tokens, read off the container so a plot uses the same
@@ -45,28 +45,34 @@ export function Chart(props: ChartProps) {
   const [width, setWidth] = createSignal(0);
   let host!: HTMLDivElement;
 
-  onMount(() => {
+  onSettled(() => {
     setWidth(host.clientWidth);
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (entry) setWidth(Math.floor(entry.contentRect.width));
     });
     observer.observe(host);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
-  createEffect(() => {
-    const w = width();
-    if (w === 0) return;
-    const theme = readTheme(host);
-    const node = Plot.plot({
-      width: w,
-      style: { background: "transparent", color: theme.ink },
-      ...props.options(w, theme),
-    });
-    host.replaceChildren(node);
-    onCleanup(() => node.remove());
-  });
+  createEffect(
+    () => {
+      const w = width();
+      if (w === 0) return null;
+      const theme = readTheme(host);
+      return { w, theme, options: props.options(w, theme) };
+    },
+    (drawn) => {
+      if (!drawn) return;
+      const node = Plot.plot({
+        width: drawn.w,
+        style: { background: "transparent", color: drawn.theme.ink },
+        ...drawn.options,
+      });
+      host.replaceChildren(node);
+      return () => node.remove();
+    },
+  );
 
   return <div ref={host} class="w-full min-w-0 overflow-x-auto" />;
 }

@@ -984,9 +984,7 @@ at this file's `--dur-fast` and `--ease-out`; the date and colour pickers,
 the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the side
 of the trigger they opened on (`--kb-popper-content-transform-origin`, which
 Kobalte sets for popovers and menus alike), with no overshoot. Neither has an
-exit: these menus are worked from the keyboard, and a closing menu held mounted
-for an exit animation keeps focus inside it, so Kobalte's hand-back to the
-trigger falls to `<body>`. A new menu is the shared `DropdownMenu` on its accent
+exit: both close at once. A new menu is the shared `DropdownMenu` on its accent
 look; a new Kobalte popover takes `menu-pop` unless it belongs to a checklist
 row.
 

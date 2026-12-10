@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const toastErrorSpy = vi.fn();
@@ -84,6 +84,8 @@ describe("PreviewInviteButton", () => {
     expect(openTarget).toBe("_blank");
     expect(String(openFeatures ?? "")).not.toContain("noopener");
     expect(win.opener).toBeNull();
+    const button = screen.getByRole("button");
+    await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"));
 
     resolveFetch(
       new Response(
@@ -99,6 +101,7 @@ describe("PreviewInviteButton", () => {
     );
 
     await waitFor(() => expect(win.location.href).toContain("&code=HOST-ABCDEF0123456789ABCDEF01"));
+    await waitFor(() => expect(button.getAttribute("aria-busy")).not.toBe("true"));
   });
 
   it("points the opened tab at the guest invite with the slug and code in the query on success", async () => {

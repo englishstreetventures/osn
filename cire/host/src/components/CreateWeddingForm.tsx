@@ -152,7 +152,7 @@ export default function CreateWeddingForm(props: {
             size="form"
             {...field}
             value={name()}
-            maxLength={MAX_DISPLAY_NAME}
+            maxlength={MAX_DISPLAY_NAME}
             placeholder="e.g. Nadia &amp; Sam"
             autocomplete="off"
             onInput={(e) => setName(e.currentTarget.value)}

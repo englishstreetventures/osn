@@ -3,7 +3,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Chip } from "@shared/ui/ui/chip";
 import { Dialog, DialogContent, DialogDescription } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, Index, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { daysAgoAt } from "./dates";
@@ -175,16 +175,16 @@ export function SessionsView(props: SessionsViewProps) {
           </Notice>
         )}
       </Show>
-      <div aria-busy={sessions.state() === "pending" || undefined}>
+      <div aria-busy={sessions.state() === "pending" ? "true" : undefined}>
         <Show when={sessions.state() === "pending"}>
           <div class="flex flex-col gap-2">
-            <Index each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })}>
+            <For each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })} keyed={false}>
               {(_, i) => (
                 <RowPlaceholder
                   tagged={placeholderKinds()?.[i] === "current" || (!placeholderKinds() && i === 0)}
                 />
               )}
-            </Index>
+            </For>
           </div>
         </Show>
         <Show when={sessions.failure()}>

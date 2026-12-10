@@ -13,7 +13,8 @@ import {
   type TotpClient,
 } from "@osn/client";
 import { Button } from "@shared/ui/ui/button";
-import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery, Mono } from "../design-system/chrome.tsx";
@@ -167,7 +168,7 @@ function Drive(props: { steps: readonly Step[] }) {
     else if (tries < 40) timer = setTimeout(() => run(index, tries + 1), 50);
     else setMissed(wanted(step));
   }
-  onMount(() => {
+  onSettled(() => {
     timer = setTimeout(() => run(0, 0), 100);
   });
   return (

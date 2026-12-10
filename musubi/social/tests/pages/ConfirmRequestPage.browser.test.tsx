@@ -1,6 +1,6 @@
 import { StepUpError } from "@osn/client";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -29,6 +29,7 @@ vi.mock("@osn/client/solid", async () => {
     });
   const token = `h.${btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }))}.s`;
   const context = {
+    sessionError: () => undefined,
     session: resource(() =>
       mocks.signedIn ? { accessToken: token, expiresAt: Date.now() + 300_000 } : null,
     ),
@@ -52,9 +53,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <actual.AuthContext.Provider value={context as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={context as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });
@@ -121,13 +120,9 @@ async function painted() {
 
 async function open(viewport: Viewport) {
   await atViewport(viewport);
-  const history = createMemoryHistory();
-  history.set({ value: "/confirm/req_1" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/confirm/:requestId" component={ConfirmRequestPage} />
-    </MemoryRouter>
-  ));
+  renderAt("/confirm/req_1", [{ path: "/confirm/:requestId", component: ConfirmRequestPage }], {
+    root: Layout,
+  });
   await (viewport.width < 768 ? topBarChunks() : railChunks());
   expect(await screen.findByRole("heading", { name: "Confirm a request" })).toBeTruthy();
 }

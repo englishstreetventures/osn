@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -96,8 +96,8 @@ function view(props: Partial<RunSheetViewProps> = {}) {
   const [membersChanged, setMembersChanged] = createSignal(0);
   const onOpenChecklist = vi.fn();
   render(() => (
-    <MembersChangedContext.Provider value={membersChanged}>
-      <TasksChangedContext.Provider value={tasksChanged}>
+    <MembersChangedContext value={membersChanged}>
+      <TasksChangedContext value={tasksChanged}>
         <RunSheetView
           weddingId="wed_1"
           tier="gold"
@@ -106,8 +106,8 @@ function view(props: Partial<RunSheetViewProps> = {}) {
           onOpenChecklist={onOpenChecklist}
           {...props}
         />
-      </TasksChangedContext.Provider>
-    </MembersChangedContext.Provider>
+      </TasksChangedContext>
+    </MembersChangedContext>
   ));
   return {
     onOpenChecklist,

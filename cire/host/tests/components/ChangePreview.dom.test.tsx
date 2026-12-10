@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ChangePreview, { type ChangePlan } from "../../src/components/ChangePreview";

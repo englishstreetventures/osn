@@ -1,5 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -83,6 +83,7 @@ function signedOut() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -96,14 +97,14 @@ function mount() {
   const [open, setOpen] = createSignal(true);
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={signedOut() as any}>
+    <AuthContext value={signedOut() as any}>
       <AuthDialogs
         showRegister={false}
         onShowRegisterChange={() => {}}
         showSignIn={open()}
         onShowSignInChange={setOpen}
       />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   return { open, setOpen };
 }
@@ -457,7 +458,7 @@ describe("coming back to sign-in with the identifier filled in", () => {
     };
     render(() => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-      <AuthContext.Provider value={signedOut() as any}>
+      <AuthContext value={signedOut() as any}>
         <Dialog open onOpenChange={() => {}}>
           <ResponsiveDialogContent>
             <SignIn
@@ -470,7 +471,7 @@ describe("coming back to sign-in with the identifier filled in", () => {
             />
           </ResponsiveDialogContent>
         </Dialog>
-      </AuthContext.Provider>
+      </AuthContext>
     ));
     return sheet(SIGN_IN);
   }

@@ -91,13 +91,17 @@ export default function ColorPicker(props: {
   const hexNoteId = createUniqueId();
   const [discarded, setDiscarded] = createSignal<string | null>(null);
 
-  createEffect(() => {
-    const incoming = toHex(resolveColor(props.value, props.fallback));
-    if (incoming !== toHex(color())) {
+  createEffect(
+    () => {
+      const incoming = toHex(resolveColor(props.value, props.fallback));
+      return incoming !== toHex(color()) ? incoming : null;
+    },
+    (incoming) => {
+      if (incoming === null) return;
       setColor(resolveColor(props.value, props.fallback).toFormat("hsb"));
       setHexText(incoming);
-    }
-  });
+    },
+  );
 
   const commitColor = (next: Color) => {
     const hsb = next.toFormat("hsb");
@@ -202,16 +206,17 @@ export default function ColorPicker(props: {
                   value={hexText()}
                   onInput={(e) => onHexInput(e.currentTarget)}
                   onBlur={onHexBlur}
-                  aria-invalid={discarded() ? true : undefined}
+                  aria-invalid={discarded() ? "true" : undefined}
                   aria-describedby={discarded() ? hexNoteId : undefined}
                   autocomplete="off"
                   autocorrect="off"
-                  spellcheck={false}
+                  spellcheck="false"
                   placeholder="#RRGGBB"
                   face="code"
                 />
                 <Show when={discarded()}>
                   {(kept) => (
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result
                     <span id={hexNoteId} role="status" class="font-body text-text-muted text-ui-xs">
                       Needs 6 digits — kept {kept()}
                     </span>

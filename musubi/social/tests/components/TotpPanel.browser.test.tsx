@@ -1,7 +1,7 @@
 import { AuthContext } from "@osn/client/solid";
 import { resetToasts, Toaster } from "@shared/toast";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -122,6 +122,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -133,19 +134,15 @@ async function security(status: unknown, width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, 1000);
   fixture.status = status;
-  const history = createMemoryHistory();
-  history.set({ value: "/settings#security" });
-  render(() => (
-    <>
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext */}
-      <AuthContext.Provider value={authValue() as any}>
-        <MemoryRouter history={history}>
-          <Route path="/settings" component={SettingsPage} />
-        </MemoryRouter>
-      </AuthContext.Provider>
-      <Toaster position={width < 768 ? "top-center" : "bottom-right"} />
-    </>
-  ));
+  renderAt("/settings#security", [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      <>
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext */}
+        <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+        <Toaster position={width < 768 ? "top-center" : "bottom-right"} />
+      </>
+    ),
+  });
   return waitFor(() => screen.getByRole("heading", { name: "Authenticator app" }));
 }
 

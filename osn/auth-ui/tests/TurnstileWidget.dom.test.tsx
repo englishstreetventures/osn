@@ -1,4 +1,5 @@
-import { render, cleanup, screen, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { TurnstileWidget, turnstileEnabled } from "../src/TurnstileWidget";
@@ -111,6 +112,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     setApi(undefined);
+    flush();
   });
 
   it("names the causes a person can act on, with Try again, in an alert, when the script fails to load", async () => {
@@ -121,6 +123,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     expect(scripts).toHaveLength(1);
     expect(scripts[0]!.src).toBe("https://challenges.cloudflare.com/turnstile/v0/api.js");
     scripts[0]!.dispatchEvent(new Event("error"));
+    flush();
 
     const alert = await screen.findByRole("alert");
     expect(lineText(alert)).toBe(`${CAUSES} Try again`);
@@ -133,9 +136,11 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     const onToken = vi.fn();
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} />);
     scripts[0]!.dispatchEvent(new Event("error"));
+    flush();
     await screen.findByRole("alert");
 
     tryAgain().click();
+    flush();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Human verification challenge" }),
@@ -145,7 +150,9 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
 
     const api = workingApi();
     setApi(api);
+    flush();
     scripts[1]!.dispatchEvent(new Event("load"));
+    flush();
     await waitFor(() => expect(onToken).toHaveBeenLastCalledWith("tok"));
     expect(api.render).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -164,8 +171,10 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     expect(onToken).toHaveBeenCalledWith(null);
 
     tryAgain().click();
+    flush();
     expect(scripts).toHaveLength(2);
     scripts[1]!.dispatchEvent(new Event("error"));
+    flush();
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByRole("alert")).toBeTruthy();
   });
@@ -187,6 +196,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
       remove: vi.fn(),
     };
     setApi(api);
+    flush();
     const onToken = vi.fn();
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} />);
     const alert = await screen.findByRole("alert");
@@ -194,6 +204,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
 
     fails = false;
     tryAgain().click();
+    flush();
     await waitFor(() => expect(onToken).toHaveBeenLastCalledWith("tok-2"));
     expect(api.remove).toHaveBeenCalledWith("wid-err");
     expect(api.render).toHaveBeenCalledTimes(2);
@@ -209,14 +220,17 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     expect(scripts).toHaveLength(0);
 
     stale.dispatchEvent(new Event("error"));
+    flush();
     await screen.findByRole("alert");
     expect(stale.isConnected).toBe(false);
     expect(document.getElementById("cf-turnstile-script")).toBeNull();
 
     tryAgain().click();
+    flush();
     expect(scripts).toHaveLength(1);
     expect(scripts[0]).not.toBe(stale);
     scripts[0]!.dispatchEvent(new Event("error"));
+    flush();
     await screen.findByRole("alert");
   });
 
@@ -229,6 +243,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={() => {}} />);
     await vi.advanceTimersByTimeAsync(25);
     stale.dispatchEvent(new Event("load"));
+    flush();
     await vi.advanceTimersByTimeAsync(14_975);
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(vi.getTimerCount()).toBe(0);
@@ -243,7 +258,9 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
 
     const api = workingApi();
     setApi(api);
+    flush();
     scripts[0]!.dispatchEvent(new Event("load"));
+    flush();
     await vi.advanceTimersByTimeAsync(0);
     expect(api.render).not.toHaveBeenCalled();
     expect(onToken).not.toHaveBeenCalled();
@@ -259,6 +276,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
       />
     ));
     scripts[0]!.dispatchEvent(new Event("error"));
+    flush();
     const alert = await screen.findByRole("alert");
     expect(lineText(alert)).toBe(
       `${CAUSES} Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”. Try again`,

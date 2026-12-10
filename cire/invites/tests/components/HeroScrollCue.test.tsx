@@ -1,11 +1,11 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HeroScrollCue } from "../../src/components/HeroScrollCue";
 
 function scrollPageTo(y: number) {
   window.scrollY = y;
-  window.dispatchEvent(new Event("scroll"));
+  fireEvent(window, new Event("scroll"));
 }
 
 const cueOf = (container: HTMLElement) =>

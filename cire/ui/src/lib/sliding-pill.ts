@@ -1,4 +1,5 @@
-import { batch, createEffect, createSignal, type JSX, onCleanup, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
 /** The subset of DOMRect the geometry needs. Named so the maths can be tested. */
 export interface RectLike {
@@ -109,7 +110,11 @@ function createMotionReduced(): () => boolean {
 export interface SlidingPill {
   /** `ref` for the track. Must be the pill's containing block. */
   track: (el: HTMLElement) => void;
-  /** `ref` factory for each item, keyed by the same value `active` returns. */
+  /**
+   * `ref` factory for each item, keyed by the same value `active` returns.
+   * Call it in the item's JSX (`ref={pill.item(key)}`), where the item is
+   * built: the item lets go of its element when that scope ends.
+   */
   item: (key: string) => (el: HTMLElement) => void;
   /** `style` for the pill element. */
   style: () => JSX.CSSProperties;
@@ -139,10 +144,8 @@ export function createSlidingPill(
     if (!trackEl || !el?.isConnected) {
       last = null;
       lastWidth = null;
-      batch(() => {
-        setBox(null);
-        setSettled(false);
-      });
+      setBox(null);
+      setSettled(false);
       return;
     }
     const track = trackEl.getBoundingClientRect();
@@ -155,29 +158,28 @@ export function createSlidingPill(
     if (next && last && samePlace(last, next)) return;
     const appearing = next !== null && last === null;
     last = next;
-    batch(() => {
-      setBox(next);
-      if (next === null || appearing || reflowed) setSettled(false);
-    });
+    setBox(next);
+    if (next === null || appearing || reflowed) setSettled(false);
     if (next !== null && (appearing || reflowed)) requestAnimationFrame(() => setSettled(true));
   }
 
   function watch(el: HTMLElement) {
     observer ??= new ResizeObserver(() => measure());
     observer.observe(el);
-    onCleanup(() => observer?.unobserve(el));
   }
 
-  onMount(() => {
+  onSettled(() => {
     mounted = true;
     measure();
-    onCleanup(() => observer?.disconnect());
+    return () => observer?.disconnect();
   });
 
-  createEffect(() => {
-    active();
-    if (mounted) measure();
-  });
+  createEffect(
+    () => active(),
+    () => {
+      if (mounted) measure();
+    },
+  );
 
   return {
     track: (el) => {
@@ -185,13 +187,19 @@ export function createSlidingPill(
       watch(el);
       if (mounted) measure();
     },
-    item: (key) => (el) => {
-      items.set(key, el);
-      watch(el);
+    item: (key) => {
+      let held: HTMLElement | undefined;
       onCleanup(() => {
-        if (items.get(key) === el) items.delete(key);
+        if (!held) return;
+        observer?.unobserve(held);
+        if (items.get(key) === held) items.delete(key);
       });
-      if (mounted && el.isConnected) measure();
+      return (el) => {
+        held = el;
+        items.set(key, el);
+        watch(el);
+        if (mounted && el.isConnected) measure();
+      };
     },
     style: () => pillStyle(box(), settled() && !motionReduced(), options.ease),
   };

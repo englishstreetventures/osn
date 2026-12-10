@@ -1,4 +1,4 @@
-import { splitProps, type Component } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 import { composeControl, type ControlFill, type ControlSize } from "./control";
 import type { SafeProps } from "./props";
@@ -45,11 +45,11 @@ type TextareaProps = Omit<SafeProps<"textarea">, "size"> & {
 };
 
 const Textarea: Component<TextareaProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "size", "fill", "resize"]);
-  const size = () => local.size ?? "md";
+  const others = omit(props, "class", "size", "fill", "resize");
+  const size = () => props.size ?? "md";
   return (
     <textarea
-      class={`base:flex base:min-h-15 ${composeControl(size(), undefined, local.fill, TEXTAREA_PAD[size()])}${local.class ? ` ${local.class}` : ""} ${TEXTAREA_RESIZE[local.resize ?? "y"]}`}
+      class={`base:flex base:min-h-15 ${composeControl(size(), undefined, props.fill, TEXTAREA_PAD[size()])}${props.class ? ` ${props.class}` : ""} ${TEXTAREA_RESIZE[props.resize ?? "y"]}`}
       {...others}
     />
   );

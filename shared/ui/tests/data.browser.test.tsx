@@ -1,4 +1,4 @@
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { For } from "solid-js";
 import { describe, expect, it } from "vitest";
 

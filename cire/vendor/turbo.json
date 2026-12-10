@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    // tests/styles/tokens.test.ts reads three stylesheets outside this
+    // tests/styles/tokens.node.test.ts reads three stylesheets outside this
     // package: host's, to hold the two ramps equal, and host's, the guest
     // site's and landing's, to hold all four apps to one corner scale and one
     // motion ladder. Named here, a change to any of them re-runs the suite

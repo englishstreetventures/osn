@@ -1,6 +1,6 @@
 import { CheckEmailView } from "@osn/auth-ui/CheckEmailView";
 import { Dialog } from "@shared/ui/ui/dialog";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 

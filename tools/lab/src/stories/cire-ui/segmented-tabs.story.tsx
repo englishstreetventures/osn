@@ -1,5 +1,6 @@
 import SegmentedTabs, { type SegmentedItem } from "@cire/ui/segmented-tabs";
-import { createSignal, For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow } from "../design-system/chrome.tsx";
@@ -89,7 +90,7 @@ function Working<V extends string>(props: {
   scroll?: boolean;
   refuse?: V;
 }) {
-  const [value, setValue] = createSignal(props.initial);
+  const [value, setValue] = createSignal<V>(props.initial as Exclude<V, Function>);
   return (
     <div class="flex flex-col gap-2">
       <SegmentedTabs

@@ -76,22 +76,25 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
     return from && from !== "ivory" ? `Upgrade from ${TIER_LABEL[from]}` : "Upgrade";
   };
 
-  createEffect(() => {
-    if (!props.open || catalogue() !== null || attempted) return;
-    attempted = true;
-    setLoading(true);
-    setFailed(false);
-    void fetchCatalogue(authFetch, props.weddingId)
-      .then((found) => setCatalogue(props.weddingId, found))
-      .catch((err: unknown) => {
-        if (err instanceof UpgradeApiError && err.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        setFailed(true);
-      })
-      .finally(() => setLoading(false));
-  });
+  createEffect(
+    () => props.open && catalogue() === null,
+    (wanted) => {
+      if (!wanted || attempted) return;
+      attempted = true;
+      setLoading(true);
+      setFailed(false);
+      void fetchCatalogue(authFetch, props.weddingId)
+        .then((found) => setCatalogue(props.weddingId, found))
+        .catch((err: unknown) => {
+          if (err instanceof UpgradeApiError && err.status === 401) {
+            redirectToLogin();
+            return;
+          }
+          setFailed(true);
+        })
+        .finally(() => setLoading(false));
+    },
+  );
 
   const dismiss = () => {
     haptic("dismiss");

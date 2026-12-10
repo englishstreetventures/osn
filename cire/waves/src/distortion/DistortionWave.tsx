@@ -4,15 +4,16 @@
  * packages/distortion-waves/src/DistortionWave.tsx, to Solid.
  * @license MIT */
 
+import type { JSX } from "@solidjs/web";
 import {
   children,
   createEffect,
+  createMemo,
+  omit,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  splitProps,
   untrack,
-  type JSX,
 } from "solid-js";
 
 import { WaveController, type WaveOptions } from "../../vendor/controller";
@@ -83,45 +84,51 @@ let latest: WaveController | null = null;
 exposeHooks({ distortion: () => latest?.debug ?? null });
 
 export function DistortionWave(props: DistortionWaveProps): JSX.Element {
-  const [local, options, rest] = splitProps(
-    props,
-    ["children", "revealedContent", "style", "handle"],
-    OPTION_KEYS,
-  );
+  const rest = omit(props, "children", "revealedContent", "style", "handle", ...OPTION_KEYS);
 
   let root!: HTMLDivElement;
   let first!: HTMLDivElement;
   let second: HTMLDivElement | undefined;
   let controller: WaveController | null = null;
   let broken = false;
+  let pushed: WaveOptions | undefined;
 
-  const startRevealed = untrack(() => !!options.revealed);
-  const revealedView = children(() => local.revealedContent);
+  const startRevealed = untrack(() => !!props.revealed);
+  const revealedView = children(() => props.revealedContent);
   const two = () =>
     revealedView.toArray().some((v) => v !== null && v !== undefined && v !== false);
-  const keepSecond = (el: HTMLDivElement) => {
-    second = el;
+  const keepSecond = () => {
+    let held: HTMLDivElement | undefined;
     onCleanup(() => {
-      if (second === el) second = undefined;
+      if (held && second === held) second = undefined;
     });
+    return (el: HTMLDivElement) => {
+      held = el;
+      second = el;
+    };
   };
 
   const current = (): WaveOptions => ({
-    revealed: options.revealed,
-    type: options.type,
-    source: options.source,
-    focus: options.focus,
-    waveStyle: options.waveStyle,
-    palette: options.palette,
-    scale: options.scale,
-    cornerRadius: options.cornerRadius,
-    scrub: options.scrub,
-    capture: options.capture,
-    live: options.live,
-    prewarm: options.prewarm,
-    resolution: options.resolution,
-    reducedMotion: broken ? "always" : options.reducedMotion,
-    onFinish: options.onFinish,
+    revealed: props.revealed,
+    type: props.type,
+    source: props.source,
+    focus: props.focus,
+    waveStyle: props.waveStyle,
+    palette: props.palette,
+    scale: props.scale,
+    cornerRadius: props.cornerRadius,
+    scrub: props.scrub,
+    capture: props.capture,
+    live: props.live,
+    prewarm: props.prewarm,
+    resolution: props.resolution,
+    reducedMotion: broken ? "always" : props.reducedMotion,
+    onFinish: props.onFinish,
+  });
+
+  const wanted = createMemo(() => {
+    two();
+    return current();
   });
 
   function recover() {
@@ -129,36 +136,31 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
     const c = controller;
     if (!c) return;
     c.update(current());
-    if (options.revealed === true) {
+    if (props.revealed === true) {
       c.play();
-    } else if (options.revealed === false) {
+    } else if (props.revealed === false) {
       // oxlint-disable-next-line unicorn/no-array-reverse -- WaveController#reverse, not an array's
       c.reverse();
     }
   }
 
-  onMount(() => {
+  function push(made: WaveController, next: WaveOptions) {
+    pushed = next;
+    made.setRevealedLayer(second ?? null);
+    try {
+      made.update(next);
+    } catch {
+      recover();
+    }
+  }
+
+  onSettled(() => {
     const made = new WaveController(root, first, second ?? null);
     controller = made;
     latest = made;
-    onCleanup(() => {
-      made.destroy();
-      controller = null;
-      if (latest === made) latest = null;
-    });
+    push(made, wanted());
 
-    createEffect(() => {
-      const next = current();
-      two();
-      made.setRevealedLayer(second ?? null);
-      try {
-        made.update(next);
-      } catch {
-        recover();
-      }
-    });
-
-    local.handle?.({
+    props.handle?.({
       reset: () => controller?.reset(),
       get element() {
         return root ?? null;
@@ -167,6 +169,16 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
         return controller;
       },
     });
+
+    return () => {
+      made.destroy();
+      controller = null;
+      if (latest === made) latest = null;
+    };
+  });
+
+  createEffect(wanted, (next) => {
+    if (controller && next !== pushed) push(controller, next);
   });
 
   return (
@@ -174,17 +186,21 @@ export function DistortionWave(props: DistortionWaveProps): JSX.Element {
       ref={root}
       data-distortion-wave=""
       {...rest}
-      style={{ display: "grid", isolation: "isolate", ...local.style }}
+      style={{ display: "grid", isolation: "isolate", ...props.style }}
     >
       <div
         ref={first}
         data-dw-layer="content"
         style={two() && startRevealed ? LAYER_HIDDEN : LAYER}
       >
-        {local.children}
+        {props.children}
       </div>
       <Show when={two()}>
-        <div ref={keepSecond} data-dw-layer="revealed" style={startRevealed ? LAYER : LAYER_HIDDEN}>
+        <div
+          ref={keepSecond()}
+          data-dw-layer="revealed"
+          style={startRevealed ? LAYER : LAYER_HIDDEN}
+        >
           {revealedView()}
         </div>
       </Show>

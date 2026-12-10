@@ -35,6 +35,7 @@ export function toastMock() {
     toast: {
       success: (m: string) => toastSuccess(m),
       error: (m: string) => toastError(m),
+      remove: () => {},
     },
     toasts: () => [],
   };

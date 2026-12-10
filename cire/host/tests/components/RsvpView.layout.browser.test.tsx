@@ -1,4 +1,5 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -60,6 +61,7 @@ function search(value: string) {
   const box = searchBox();
   box.value = value;
   box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  flush();
 }
 
 afterEach(() => {

@@ -135,13 +135,13 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
             <UsernameInput
               id={field.id}
               required
-              spellcheck={false}
+              spellcheck="false"
               value={handle()}
               onInput={onHandleInput}
               status={handleStatus()}
               invalidMessage={HANDLE_TOO_LONG}
               aria-describedby={describedBy(field["aria-describedby"], error() && errorId)}
-              aria-invalid={error()?.invalid || undefined}
+              aria-invalid={error()?.invalid ? "true" : undefined}
             />
           )}
         </Field>

@@ -1,5 +1,6 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One guest row as the organiser API returns it (repeats per family member —
@@ -48,7 +49,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [guests, setGuests] = createSignal<OrganiserGuestRow[] | null>(null);
+    const [guests, setGuests] = createSharedSignal<OrganiserGuestRow[] | null>(null);
     entry = { guests, setGuests };
     cache.set(weddingId, entry);
   }

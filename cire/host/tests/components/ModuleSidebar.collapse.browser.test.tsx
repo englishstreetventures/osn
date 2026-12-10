@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -314,6 +315,7 @@ describe("the collapsed rail at desktop width", () => {
 
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
     expect(await describedAs("Collapse sidebar")).toBe("");
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
 
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.tab();
@@ -409,6 +411,7 @@ describe("the collapsed rail at desktop width", () => {
     expect(fades()).toEqual([]);
     await slide(COLLAPSED);
     toggle().click();
+    flush();
     expect(fades()).toEqual(["rail-label-in"]);
     await expect.poll(() => width(rail())).toBe(EXPANDED);
   });

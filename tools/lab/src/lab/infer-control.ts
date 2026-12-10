@@ -8,7 +8,7 @@ const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
  * free. An explicit `controls` entry always wins.
  *
  * Kept out of `controls.tsx` so it can be tested without a JSX transform:
- * `vite-plugin-solid` adds a `@testing-library/jest-dom` setup file to any
+ * `@solidjs/vite-plugin` adds a `@testing-library/jest-dom` setup file to any
  * vitest run, and the lab has no reason to carry a DOM matcher library.
  */
 export function inferControl(value: ArgValue): ControlSpec {

@@ -1,6 +1,9 @@
 import type { StepUpCause } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpPurpose } from "@osn/client";
-import { createSignal, lazy, onCleanup, Show, Suspense, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { lazy, Loading, onCleanup, Show } from "solid-js";
+
+import { createSharedSignal } from "./shared-signal";
 
 const StepUpSheet = lazy(() => import("../components/StepUpSheet"));
 
@@ -41,7 +44,7 @@ export interface StepUp {
  * `ask`, so a screen that never asks never fetches it.
  */
 export function createStepUp(): StepUp {
-  const [pending, setPending] = createSignal<Pending | null>(null);
+  const [pending, setPending] = createSharedSignal<Pending | null>(null);
   onCleanup(() => pending()?.resolve(null));
 
   const ask = (request: StepUpRequest) =>
@@ -62,13 +65,13 @@ export function createStepUp(): StepUp {
   const Sheet = () => (
     <Show when={pending()} keyed>
       {(open) => (
-        <Suspense>
+        <Loading>
           <StepUpSheet
             {...open.request}
             onToken={(token) => settle(open, token.token)}
             onCancel={() => settle(open, null)}
           />
-        </Suspense>
+        </Loading>
       )}
     </Show>
   );

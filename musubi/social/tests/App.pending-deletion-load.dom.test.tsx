@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, expect, it, vi } from "vitest";
 
 const chunk = vi.hoisted(() => {
@@ -24,10 +24,11 @@ vi.mock("@osn/client/solid", async () => {
   return {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
-      <actual.AuthContext.Provider
+      <actual.AuthContext
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
         value={
           {
+            sessionError: () => undefined,
             session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 60_000 }),
             profiles: resource(null),
             profilesError: () => undefined,
@@ -37,7 +38,7 @@ vi.mock("@osn/client/solid", async () => {
         }
       >
         {props.children as never}
-      </actual.AuthContext.Provider>
+      </actual.AuthContext>
     ),
   };
 });
@@ -51,11 +52,9 @@ import { Layout } from "../src/App";
 afterEach(() => cleanup());
 
 it("holds the window's place while its code loads, and says to reload if it fails", async () => {
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={() => <p data-testid="page">Connections</p>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "/", component: () => <p data-testid="page">Connections</p> }], {
+    root: Layout,
+  });
   const heading = await screen.findByRole("heading", { name: "Your account is set to be deleted" });
   expect(heading.closest("[aria-busy='true']")).not.toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();

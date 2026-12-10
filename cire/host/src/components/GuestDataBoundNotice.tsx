@@ -1,6 +1,6 @@
 import Button from "@cire/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, onMount, Show } from "solid-js";
+import { createMemo, onSettled, Show } from "solid-js";
 
 import { guestDataBoundWords } from "../lib/guest-data-bound";
 import { surfacesFor } from "../lib/wedding-roles";
@@ -85,7 +85,7 @@ export function GuestDataBoundBanner(props: {
   onFix: () => void;
 }) {
   let painted = false;
-  onMount(() => {
+  onSettled(() => {
     painted = true;
   });
   let arrivals = 0;

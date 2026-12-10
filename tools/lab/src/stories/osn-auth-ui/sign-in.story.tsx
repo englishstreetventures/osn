@@ -8,7 +8,8 @@ import type {
   Session,
 } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createResource, Show, type ComponentProps } from "solid-js";
+import type { ComponentProps } from "@solidjs/web";
+import { Show } from "solid-js";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery, Mono } from "../design-system/chrome.tsx";
@@ -16,7 +17,7 @@ import { AuthorizeColumn, DialogBench } from "./settings-bench.tsx";
 
 export const meta = { title: "osn/auth-ui/SignIn", layout: "padded" as const };
 
-type AuthValue = ComponentProps<typeof AuthContext.Provider>["value"];
+type AuthValue = ComponentProps<typeof AuthContext>["value"];
 
 function never<T>(): Promise<T> {
   return new Promise<T>(() => {});
@@ -51,11 +52,10 @@ const registrationClient: RegistrationClient = {
 const runPasskeyRegistration: RunPasskeyRegistration = () => never();
 
 function signedOut(): AuthValue {
-  const [session] = createResource<Session | null>(() => null, { initialValue: null });
-  const [profiles] = createResource<PublicProfile[] | null>(() => null, { initialValue: null });
   return {
-    session,
-    profiles,
+    session: (): Session | null => null,
+    sessionError: () => undefined,
+    profiles: (): PublicProfile[] | null => null,
     maxProfiles: () => null,
     profilesError: () => undefined,
     refetchProfiles: () => never(),
@@ -82,11 +82,11 @@ function MusubiSignIn(props: { host: "dialog" | "page" }) {
     productName: "Musubi",
   };
   return (
-    <AuthContext.Provider value={signedOut()}>
+    <AuthContext value={signedOut()}>
       <Show when={props.host === "dialog"} fallback={<SignIn host="page" {...shared} />}>
         <SignIn host="dialog" {...shared} onCancel={() => {}} />
       </Show>
-    </AuthContext.Provider>
+    </AuthContext>
   );
 }
 

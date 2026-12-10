@@ -1,4 +1,4 @@
-import { render, fireEvent, cleanup, screen } from "@solidjs/testing-library";
+import { render, fireEvent, cleanup, screen } from "@tools/solid-testing";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { AddToCalendar } from "../../src/components/AddToCalendar";

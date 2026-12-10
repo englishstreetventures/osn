@@ -1140,10 +1140,11 @@
  * Opened from the keyboard (`data-instant`), it neither grows nor fades: it is
  * there at once, and goes at once.
  *
- * Kobalte keeps a closing popover mounted only while a CSS *animation* runs,
- * and only one whose name differs from the last that started on it, so two
- * keyframes that change nothing carry the lifecycle: `droplet-open` as it
- * opens, `droplet-close` for the length of the exit.
+ * Kobalte removes a closing popover at once; the call site's
+ * `createExitHold` (`@shared/ui` `exit-hold.ts`) keeps it drawn until the
+ * animations on it have run. Two keyframes that change nothing set that
+ * length where no transition runs: `droplet-open` as it opens,
+ * `droplet-close` for the length of the exit.
  *
  * The transitions are declared only under `no-preference`: the reduced-motion
  * clamp shortens a transition rather than removing it, and a starting style
@@ -1248,11 +1249,7 @@
  * overshoot: a menu is reached for many times a session, and the droplet's
  * longer growth is kept for the checklist row it belongs to.
  *
- * Entry only. These are keyboard-driven, and Kobalte hands focus back to the
- * trigger as the panel goes: held mounted for an exit animation, a closing
- * menu keeps focus inside it until it unmounts, and focus then falls to
- * `<body>` instead of the row the organiser was on. A menu that closes at
- * once keeps that hand-back.
+ * Entry only: a menu closes at once.
  *
  * `--kb-popper-content-transform-origin` rather than the popover- or
  * menu-specific property: Kobalte sets it on the floating element of both

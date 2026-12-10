@@ -1,5 +1,4 @@
-import type { JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { dynamic, type JSX } from "@solidjs/web";
 
 /**
  * The small-caps label that leads a section, a card or a group of fields.
@@ -54,13 +53,13 @@ export interface EyebrowProps {
 }
 
 export default function Eyebrow(props: EyebrowProps): JSX.Element {
+  const Element = dynamic(() => elementFor(props.as));
   return (
-    <Dynamic
-      component={elementFor(props.as)}
+    <Element
       id={props.id}
       class={`${eyebrowClass({ tone: props.tone })}${props.class ? ` ${props.class}` : ""}`}
     >
       {props.children}
-    </Dynamic>
+    </Element>
   );
 }

@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RSVP_NOTICE_ID, type RsvpDeadlineState } from "../../src/components/rsvp-deadline";

@@ -1,18 +1,15 @@
 import { Effect } from "effect";
 import {
-  createComputed,
+  affects,
   createContext,
   createEffect,
   createMemo,
-  createResource,
   createSignal,
-  on,
   onCleanup,
-  untrack,
+  refresh,
   useContext,
   type Accessor,
   type ParentProps,
-  type Resource,
 } from "solid-js";
 
 import { ActiveProfileResetError, isAuthExpiredError } from "../errors";
@@ -26,14 +23,28 @@ import {
   type Session,
 } from "../tokens";
 
+type Loaded =
+  | { readonly session: Session | null }
+  | { readonly failed: true; readonly error: unknown };
+
 interface AuthContextValue {
-  session: Resource<Session | null>;
+  /**
+   * The session: `undefined` until the first load answers, `null` when signed
+   * out. Never suspends, so a reader outside any `<Loading>` draws its
+   * signed-out state while the first load runs. A reload keeps the session it
+   * had until it answers. Read after a load that failed, it throws that
+   * failure; {@link AuthContextValue.sessionError} says so without throwing.
+   */
+  session: Accessor<Session | null | undefined>;
+  /** Why the last session load failed; undefined while none has. */
+  sessionError: Accessor<unknown>;
   /**
    * The account's profiles. A list that fails to load never throws when read:
    * it keeps the last list it had (null before the first) and sets
-   * {@link AuthContextValue.profilesError}.
+   * {@link AuthContextValue.profilesError}. While `refetchProfiles` is out,
+   * `isPending(profiles)` is true.
    */
-  profiles: Resource<PublicProfile[] | null>;
+  profiles: Accessor<PublicProfile[] | null>;
   /**
    * The most profiles the account may hold, as the list now in `profiles`
    * came with it from osn-api: null while there is no list, and when the
@@ -74,12 +85,12 @@ interface AuthContextValue {
   /**
    * Persists a Session obtained out of band — a sign-in, or the ordinary
    * session a new account's cookie renews into once its first passkey is in —
-   * and refetches the session resource so the UI updates.
+   * and loads the session again so the UI updates.
    */
   adoptSession: (session: Session) => Promise<void>;
   /**
    * Redeems the refresh cookie for a fresh token set and returns it **without**
-   * adopting it — the session resource is not refetched and nothing is stored.
+   * adopting it — the session is not loaded again and nothing is stored.
    *
    * The counterpart to {@link AuthContextValue.adoptSession} for a flow that
    * holds a session rather than publishing one, and the only refresh path such
@@ -126,7 +137,8 @@ interface AuthContextValue {
   authFetch: AuthFetch;
 }
 
-export const AuthContext = createContext<AuthContextValue>();
+/** `null` outside an `AuthProvider`; `useAuth` refuses to run there. */
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 interface AuthProviderProps extends ParentProps {
   /**
@@ -149,67 +161,84 @@ export function AuthProvider(props: AuthProviderProps) {
   const runtime = props.auth;
   const listsProfiles = props.listProfiles !== false;
   const run = runtime.run;
+  const runOutside: typeof run = (effect) => Promise.resolve().then(() => run(effect));
 
-  const [session, { refetch: refetchSession, mutate: mutateSession }] =
-    createResource<Session | null>(() =>
-      run(Effect.flatMap(OsnAuth, (auth) => auth.loadSession())),
-    );
+  const [loaded, setLoaded] = createSignal<Loaded | undefined>(
+    () =>
+      runOutside(Effect.flatMap(OsnAuth, (auth) => auth.loadSession())).then(
+        (value): Loaded => ({ session: value }),
+        (error: unknown): Loaded => ({ failed: true, error }),
+      ),
+    { loadingValue: undefined },
+  );
+  const session = (): Session | null | undefined => {
+    const answer = loaded();
+    if (answer && "failed" in answer) throw answer.error;
+    return answer?.session;
+  };
+  const sessionError = createMemo<unknown>(() => {
+    const answer = loaded();
+    return answer && "failed" in answer ? answer.error : undefined;
+  });
+  const current = createMemo(() => {
+    const answer = loaded();
+    return answer && "failed" in answer ? null : answer?.session;
+  });
+  const refetchSession = async () => {
+    await refresh(loaded);
+  };
 
   const [profilesError, setProfilesError] = createSignal<unknown>(undefined);
   let profilesEpoch = 0;
   const [pendingSoon, setPendingSoon] = createSignal(false);
   const pendingDeletion = createMemo(() => {
     if (pendingSoon()) return true;
-    const current = session.error ? null : session();
-    return current ? isPendingDeletionToken(current.accessToken) : false;
+    const now = current();
+    return now ? isPendingDeletionToken(now.accessToken) : false;
   });
-  const hasSession = createMemo(() =>
-    !session.error && session() && !pendingDeletion() ? true : null,
-  );
+  const hasSession = createMemo(() => (current() && !pendingDeletion() ? true : null));
   const listable = createMemo(() => (listsProfiles ? hasSession() : null));
   const capOf = new WeakMap<PublicProfile[], number>();
   let listGeneration = 0;
-  const listFresh = async (): Promise<ProfileList> => {
+  const listFresh = async (ask: typeof run): Promise<ProfileList> => {
     const generation = listGeneration;
-    const answer = await run(Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()));
-    return generation === listGeneration ? answer : listFresh();
+    const answer = await ask(Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()));
+    return generation === listGeneration ? answer : listFresh(run);
   };
-  const [profiles, { mutate: mutateProfiles, refetch: refetchProfileList }] = createResource<
-    PublicProfile[] | null,
-    true
-  >(listable, async (): Promise<PublicProfile[] | null> => {
+  let shown: PublicProfile[] | null = null;
+  const show = (list: PublicProfile[] | null) => (shown = list);
+  const listNow = async (): Promise<PublicProfile[] | null> => {
     const epoch = profilesEpoch;
     try {
-      const { profiles: list, maxProfiles } = await listFresh();
-      if (epoch !== profilesEpoch) return null;
+      const { profiles: list, maxProfiles } = await listFresh(runOutside);
+      if (epoch !== profilesEpoch) return show(null);
       setProfilesError(undefined);
       if (maxProfiles !== null) capOf.set(list, maxProfiles);
-      return list;
+      return show(list);
     } catch (err) {
-      if (epoch !== profilesEpoch || isAuthExpiredError(err)) return null;
+      if (epoch !== profilesEpoch || isAuthExpiredError(err)) return show(null);
       setProfilesError(err);
-      return untrack(() => profiles.latest) ?? null;
+      return shown;
     }
-  });
+  };
+  const [profiles, setProfiles] = createSignal<PublicProfile[] | null>(
+    () => (listable() ? listNow() : shown),
+    { loadingValue: null },
+  );
 
   const clearProfiles = () => {
     profilesEpoch += 1;
-    mutateProfiles(null);
+    setProfiles(show(null));
     setProfilesError(undefined);
   };
 
-  createComputed(
-    on(
-      hasSession,
-      (has, had) => {
-        if (!has && had) clearProfiles();
-      },
-      { defer: true },
-    ),
-  );
+  createEffect(hasSession, (has, had) => {
+    if (!has && had) clearProfiles();
+  });
 
   const refetchProfiles = async () => {
-    await refetchProfileList();
+    affects(profiles);
+    await refresh(profiles);
   };
 
   const maxProfiles = () => {
@@ -224,7 +253,7 @@ export function AuthProvider(props: AuthProviderProps) {
       switch (change.kind) {
         case "ended":
           setPendingSoon(false);
-          mutateSession(null);
+          setLoaded({ session: null });
           clearProfiles();
           setActiveProfileId(null);
           return;
@@ -233,14 +262,13 @@ export function AuthProvider(props: AuthProviderProps) {
           void refetchSession();
           return;
         case "pending-deletion":
-          void Promise.resolve(refetchSession()).finally(() => setPendingSoon(false));
+          void refetchSession().finally(() => setPendingSoon(false));
           return;
       }
     }),
   );
 
-  createEffect(() => {
-    const sess = session.error ? null : session();
+  createEffect(current, (sess) => {
     if (sess) {
       run(Effect.flatMap(OsnAuth, (auth) => auth.getActiveProfile())).then(setActiveProfileId, () =>
         setActiveProfileId(null),
@@ -259,7 +287,7 @@ export function AuthProvider(props: AuthProviderProps) {
   };
 
   const adoptSession = async (next: Session) => {
-    const replacing = !session.error && session.latest != null;
+    const replacing = current() != null;
     await run(Effect.flatMap(OsnAuth, (auth) => auth.setSession(next)));
     if (replacing) clearProfiles();
     await refetchSession();
@@ -316,12 +344,12 @@ export function AuthProvider(props: AuthProviderProps) {
       throw err;
     }
     listGeneration += 1;
-    const list = profiles.latest;
+    const list = shown;
     if (list?.some((p) => p.id === profile.id)) {
       const next = list.map((p) => (p.id === profile.id ? profile : p));
       const cap = capOf.get(list);
       if (cap !== undefined) capOf.set(next, cap);
-      mutateProfiles(next);
+      setProfiles(show(next));
     }
     return profile;
   };
@@ -335,9 +363,10 @@ export function AuthProvider(props: AuthProviderProps) {
   const authFetch = runtime.authFetch;
 
   return (
-    <AuthContext.Provider
+    <AuthContext
       value={{
         session,
+        sessionError,
         profiles,
         maxProfiles,
         profilesError,
@@ -356,7 +385,7 @@ export function AuthProvider(props: AuthProviderProps) {
       }}
     >
       {props.children}
-    </AuthContext.Provider>
+    </AuthContext>
   );
 }
 

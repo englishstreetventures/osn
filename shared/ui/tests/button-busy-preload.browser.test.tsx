@@ -1,5 +1,5 @@
-import { render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { expect, it } from "vitest";
 
 import { Button } from "../src/ui/button";
@@ -22,6 +22,7 @@ it("fetches the orb for a button that can be busy, and draws it the moment it is
   expect(button.hasAttribute("aria-busy")).toBe(false);
 
   setBusy(true);
+  flush();
   expect(button.firstElementChild?.tagName).toBe("CANVAS");
   expect(button.querySelector("span[aria-hidden]")).toBeNull();
   expect(orbFetches()).toHaveLength(1);

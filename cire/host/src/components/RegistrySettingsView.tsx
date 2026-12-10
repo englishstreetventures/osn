@@ -9,7 +9,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { batch, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -269,11 +269,10 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   let connectButtonEl: HTMLButtonElement | undefined;
   let statusEl: HTMLParagraphElement | undefined;
   function closeQuestion(): void {
-    batch(() => {
-      setConnecting(false);
-      setOffered(null);
-      setChosen("");
-    });
+    setConnecting(false);
+    setOffered(null);
+    setChosen("");
+    flush();
     if (connectButtonEl?.isConnected) connectButtonEl.focus();
     else statusEl?.focus();
   }
@@ -336,16 +335,14 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   const stripeReasonId = () => (props.canManage ? "stripe-connector-only" : "stripe-owner-only");
 
   function seed(s: RegistrySettings, keep: ReadonlySet<keyof FormFields> = new Set()): void {
-    batch(() => {
-      if (!keep.has("published")) setPublished(s.published);
-      if (!keep.has("headline")) setHeadline(s.headline ?? "");
-      if (!keep.has("message")) setMessage(s.message ?? "");
-      if (!keep.has("shippingAddress")) setShippingAddress(s.shippingAddress ?? "");
-      if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? "");
-      if (!keep.has("cashGiftsEnabled")) setCashGifts(s.cashGiftsEnabled);
-      setBase(s);
-      setSeeded(true);
-    });
+    if (!keep.has("published")) setPublished(s.published);
+    if (!keep.has("headline")) setHeadline(s.headline ?? "");
+    if (!keep.has("message")) setMessage(s.message ?? "");
+    if (!keep.has("shippingAddress")) setShippingAddress(s.shippingAddress ?? "");
+    if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? "");
+    if (!keep.has("cashGiftsEnabled")) setCashGifts(s.cashGiftsEnabled);
+    setBase(s);
+    setSeeded(true);
   }
 
   function formValues(): FormFields {
@@ -373,13 +370,11 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   }
 
   function patchSettings(next: RegistrySettings): void {
-    batch(() => {
-      patchCache(next);
-      seed(next);
-    });
+    patchCache(next);
+    seed(next);
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       try {
         await ensureRegistryLoaded(props.weddingId, async () => {
@@ -441,10 +436,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         haptic("reject");
         const current = refusal.settings;
         const typed = new Set(changedFields());
-        batch(() => {
-          patchCache(current);
-          seed(current, typed);
-        });
+        patchCache(current);
+        seed(current, typed);
         toast.error(
           "Someone else saved these settings while you had them open, so yours weren’t saved. Their changes are showing now — check yours and save again.",
         );
@@ -512,10 +505,9 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
       }
       const accounts = reusableAccounts(await res.json().catch(() => null));
       if (accounts.length > 0 || connectsExisting()) {
-        batch(() => {
-          setChosen("");
-          setOffered(accounts);
-        });
+        setChosen("");
+        setOffered(accounts);
+        flush();
         questionEl?.focus();
         asked = true;
       }
@@ -539,10 +531,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
   }
 
   function dropOffered(fromWeddingId: string): void {
-    batch(() => {
-      setOffered((list) => list?.filter((a) => a.fromWeddingId !== fromWeddingId) ?? null);
-      setChosen("");
-    });
+    setOffered((list) => list?.filter((a) => a.fromWeddingId !== fromWeddingId) ?? null);
+    setChosen("");
   }
 
   async function reuseAccount(fromWeddingId: string): Promise<void> {
@@ -823,7 +813,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
           <p class={hintClass}>You can read these settings, but not change them.</p>
         </Show>
 
-        <form class="flex flex-col gap-8" noValidate onSubmit={(event) => void save(event)}>
+        <form class="flex flex-col gap-8" novalidate onSubmit={(event) => void save(event)}>
           <fieldset role="none" class="flex flex-col gap-3 border-0 p-0" disabled={!props.canEdit}>
             <Eyebrow as="legend" id="registry-visibility-label" class="mb-1">
               Visibility
@@ -868,7 +858,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   size="form"
                   {...field}
                   value={headline()}
-                  maxLength={120}
+                  maxlength={120}
                   autocomplete="off"
                   onInput={(event) => setHeadline(event.currentTarget.value)}
                 />
@@ -883,7 +873,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   {...field}
                   rows={3}
                   value={message()}
-                  maxLength={1000}
+                  maxlength={1000}
                   onInput={(event) => setMessage(event.currentTarget.value)}
                 />
               )}
@@ -903,7 +893,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   {...field}
                   rows={3}
                   value={shippingAddress()}
-                  maxLength={500}
+                  maxlength={500}
                   onInput={(event) => setShippingAddress(event.currentTarget.value)}
                 />
               )}

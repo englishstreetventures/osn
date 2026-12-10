@@ -1,14 +1,14 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import Globe from "lucide-solid/icons/globe";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { InstagramMark, LINK_PILL_ROW, LinkPill } from "../../src/components/LinkPill";
+import { Globe } from "../../src/components/icons";
 
 import "../../src/styles/global.css";
+import { InstagramMark, LINK_PILL_ROW, LinkPill } from "../../src/components/LinkPill";
 
 afterEach(() => {
   cleanup();

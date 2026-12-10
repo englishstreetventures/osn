@@ -1,6 +1,6 @@
 import { resetToasts, toast } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -222,11 +222,11 @@ describe("ChecklistView — the open wedding's signals", () => {
     const [tasksChanged, setTasksChanged] = createSignal(0);
     const [membersChanged, setMembersChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={membersChanged}>
-        <TasksChangedContext.Provider value={tasksChanged}>
+      <MembersChangedContext value={membersChanged}>
+        <TasksChangedContext value={tasksChanged}>
           <ChecklistView weddingId="wed_1" canEdit={true} />
-        </TasksChangedContext.Provider>
-      </MembersChangedContext.Provider>
+        </TasksChangedContext>
+      </MembersChangedContext>
     ));
     return {
       tasksChanged: () => setTasksChanged((n) => n + 1),

@@ -1,5 +1,6 @@
 import FileInput from "@cire/ui/file-input";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Eyebrow } from "../design-system/chrome.tsx";

@@ -12,7 +12,7 @@
     // above it.
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "preserve",
-    "jsxImportSource": "solid-js"
+    "jsxImportSource": "@solidjs/web"
   },
   "include": ["src/**/*", "env.d.ts"],
   "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]

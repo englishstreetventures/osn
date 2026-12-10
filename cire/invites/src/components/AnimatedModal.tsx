@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, onSettled, Show } from "solid-js";
 
 import { filterThemeVars } from "./invite-theme";
 
@@ -156,7 +157,7 @@ export function AnimatedModal(props: AnimatedModalProps) {
   let scroller: HTMLDivElement | undefined;
   let bar: HTMLDivElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     if (!bar || !scroller || typeof ResizeObserver === "undefined") return;
     const port = scroller;
     const observer = new ResizeObserver(([entry]) => {
@@ -164,10 +165,10 @@ export function AnimatedModal(props: AnimatedModalProps) {
       if (height !== undefined) port.style.setProperty("--sheet-bar", `${height}px`);
     });
     observer.observe(bar, { box: "border-box" });
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
-  onMount(() => {
+  onSettled(() => {
     const root = document.documentElement;
     const previousOverflow = root.style.overflow;
     const previousGutter = root.style.scrollbarGutter;
@@ -176,11 +177,11 @@ export function AnimatedModal(props: AnimatedModalProps) {
     root.style.overflow = "hidden";
     root.style.overscrollBehavior = "none";
     if (showsScrollbar) root.style.scrollbarGutter = "stable";
-    onCleanup(() => {
+    return () => {
       root.style.overflow = previousOverflow;
       root.style.scrollbarGutter = previousGutter;
       root.style.overscrollBehavior = previousOverscroll;
-    });
+    };
   });
 
   return (

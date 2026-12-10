@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 
 /**
@@ -32,8 +32,7 @@ export default function SectionIntro(props: {
     <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div class="flex flex-col gap-1">
         <h2
-          class="font-display text-text text-ui-lg font-light"
-          classList={{ "sr-only": props.hideTitle }}
+          class={["font-display text-text text-ui-lg font-light", { "sr-only": props.hideTitle }]}
         >
           {props.title}
         </h2>
@@ -46,8 +45,7 @@ export default function SectionIntro(props: {
       <Show when={props.actions}>
         <div
           data-intro-actions
-          class="flex shrink-0 items-center gap-3"
-          classList={{ invisible: props.holdActions }}
+          class={["flex shrink-0 items-center gap-3", { invisible: props.holdActions }]}
         >
           {props.actions}
         </div>

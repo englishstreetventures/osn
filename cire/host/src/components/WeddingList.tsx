@@ -3,8 +3,7 @@ import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
-import Plus from "lucide-solid/icons/plus";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { clearNamePrefill, readNamePrefill } from "../lib/name-prefill";
@@ -14,6 +13,7 @@ import CreateWeddingForm, {
   MAX_DISPLAY_NAME,
   type WeddingSummary,
 } from "./CreateWeddingForm";
+import { Plus } from "./icons";
 
 const DELETED_ROW_CLASS = `${cardClass({ padding: "sm", fill: "none" })} flex-row flex-wrap items-center justify-between`;
 
@@ -42,7 +42,7 @@ export default function WeddingList(props: {
   const [prefill, setPrefill] = createSignal(arrivedWith);
   const [creating, setCreating] = createSignal(arrivedWith !== null);
 
-  onMount(() => {
+  onSettled(() => {
     if (arrivedWith === null) return;
     history.replaceState(history.state, "", clearNamePrefill(new URL(window.location.href)));
   });

@@ -1,4 +1,4 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -21,7 +21,9 @@ const testsWithOtherSuffixes = (own?: (typeof ENVIRONMENT_SUFFIXES)[number]) =>
 export default defineConfig({
   plugins: [solid()],
   test: {
-    environment: "node",
+    // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
+    environment: "happy-dom",
+    server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
     exclude: BUILD_OUTPUT,
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
     projects: [

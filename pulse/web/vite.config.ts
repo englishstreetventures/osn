@@ -1,11 +1,11 @@
 import { devPort } from "@shared/dev-urls";
-import { solidStart } from "@solidjs/start/config";
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
-import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [tailwindcss(), solidStart({ ssr: false }), nitro()],
+  // WARNING: no `ssr` keeps client mode: a server render cannot forward the visitor's session cookie, so every signed-in page would render signed out.
+  plugins: [tailwindcss(), solid({ start: true })],
 
   clearScreen: false,
   server: {

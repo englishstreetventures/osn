@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -58,10 +58,10 @@ vi.mock("../../src/lib/webauthn-registration-deferred", () => ({
 }));
 vi.mock("../../src/components/AuthorizeSignIn", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/AuthorizeSignIn")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     AuthorizeSignIn: (props: Parameters<typeof actual.AuthorizeSignIn>[0]) => {
-      const [arrived] = createResource(() => chunk.hold());
+      const arrived = createMemo(() => chunk.hold());
       return (
         <Show when={arrived()}>
           <actual.AuthorizeSignIn {...props} />
@@ -86,6 +86,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource([]),
     activeProfileId: () => null,
@@ -94,16 +95,12 @@ function authValue() {
 }
 
 function renderPage(search: string) {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize${search}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt(`/authorize${search}`, [{ path: "/authorize", component: AuthorizePage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 beforeEach(() => chunk.clear());

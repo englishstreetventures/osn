@@ -53,6 +53,7 @@ export function createEnquiryInbox(
   const [loadingMore, setLoadingMore] = createSignal(false);
   let pagesHeld = 0;
   let generation = 0;
+  let fetchingMore = false;
 
   function clear(): void {
     setRows(null);
@@ -88,8 +89,9 @@ export function createEnquiryInbox(
   async function loadMore(): Promise<void> {
     const cursor = nextCursor();
     const held = rows();
-    if (cursor === null || held === null || loadingMore()) return;
+    if (cursor === null || held === null || fetchingMore) return;
     const started = generation;
+    fetchingMore = true;
     setLoadingMore(true);
     try {
       const page = await fetchPage(cursor);
@@ -100,6 +102,7 @@ export function createEnquiryInbox(
     } catch {
       if (started === generation) clear();
     } finally {
+      fetchingMore = false;
       setLoadingMore(false);
     }
   }

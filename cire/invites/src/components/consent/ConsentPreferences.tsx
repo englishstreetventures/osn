@@ -3,7 +3,8 @@ import { CATEGORY_LIST, type ConsentCategory } from "@cire/ui/consent-categories
 import { gatedVendorsInCategory } from "@cire/ui/consent-vendors";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 
 import type { ConsentGrants } from "../../lib/consent/record";
 import { closeConsentPreferences, currentGrants, saveConsent } from "../../lib/consent/store";

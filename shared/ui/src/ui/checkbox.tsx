@@ -1,13 +1,6 @@
+import type { JSX } from "@solidjs/web";
 import { clsx } from "clsx";
-import {
-  children,
-  createUniqueId,
-  onMount,
-  Show,
-  splitProps,
-  type Component,
-  type JSX,
-} from "solid-js";
+import { children, createUniqueId, omit, onSettled, Show, type Component } from "solid-js";
 
 import {
   DESCRIPTION,
@@ -87,36 +80,42 @@ type CheckboxProps = Omit<SafeProps<"div">, "onChange" | "children"> & {
  * a note that comes and goes never remounts the input or takes its focus.
  */
 const Checkbox: Component<CheckboxProps> = (props) => {
-  const [local, field, others] = splitProps(
+  const others = omit(
     props,
-    ["class", "checked", "onChange", "label", "description", "note", "box", "size", "touch"],
-    [
-      "name",
-      "value",
-      "id",
-      "disabled",
-      "required",
-      "aria-label",
-      "aria-labelledby",
-      "aria-describedby",
-      "aria-invalid",
-    ],
+    "class",
+    "checked",
+    "onChange",
+    "label",
+    "description",
+    "note",
+    "box",
+    "size",
+    "touch",
+    "name",
+    "value",
+    "id",
+    "disabled",
+    "required",
+    "aria-label",
+    "aria-labelledby",
+    "aria-describedby",
+    "aria-invalid",
   );
   const titleId = createUniqueId();
   const descriptionId = createUniqueId();
   const noteId = createUniqueId();
-  const description = children(() => local.description);
-  const note = children(() => local.note);
+  const description = children(() => props.description);
+  const note = children(() => props.note);
   const hasDescription = () => present(description());
   const hasNote = () => present(note());
-  const native = () => local.box === "native";
-  const size = () => local.size ?? "md";
-  const hasWords = () => local.label !== undefined || hasDescription();
+  const native = () => props.box === "native";
+  const size = () => props.size ?? "md";
+  const hasWords = () => props.label !== undefined || hasDescription();
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
 
   let input!: HTMLInputElement;
-  onMount(() => {
-    input.checked = local.checked;
+  onSettled(() => {
+    input.checked = props.checked;
   });
 
   const element = (
@@ -124,30 +123,30 @@ const Checkbox: Component<CheckboxProps> = (props) => {
       ref={input}
       type="checkbox"
       class={native() ? NATIVE_CHECKBOX : "peer base:sr-only"}
-      checked={local.checked}
-      name={field.name}
-      value={field.value}
-      id={field.id}
-      disabled={field.disabled}
-      required={field.required}
-      aria-label={field["aria-label"]}
+      checked={props.checked}
+      name={props.name}
+      value={props.value}
+      id={props.id}
+      disabled={props.disabled}
+      required={props.required}
+      aria-label={props["aria-label"]}
       aria-labelledby={
-        field["aria-labelledby"] ??
-        (hasDescription() && field["aria-label"] === undefined ? titleId : undefined)
+        props["aria-labelledby"] ??
+        (hasDescription() && props["aria-label"] === undefined ? titleId : undefined)
       }
       aria-describedby={idList(
-        field["aria-describedby"],
+        props["aria-describedby"],
         hasDescription() && descriptionId,
         hasNote() && noteId,
       )}
-      aria-invalid={field["aria-invalid"]}
+      aria-invalid={props["aria-invalid"]}
       onClick={(event) => {
         event.currentTarget.focus();
       }}
       onChange={(event) => {
         const next = event.currentTarget.checked;
-        event.currentTarget.checked = local.checked;
-        local.onChange?.(next);
+        event.currentTarget.checked = props.checked;
+        props.onChange?.(next);
       }}
     />
   );
@@ -155,8 +154,8 @@ const Checkbox: Component<CheckboxProps> = (props) => {
   const drawnBox = (
     <span
       aria-hidden="true"
-      data-checked={flag(local.checked)}
-      data-disabled={flag(field.disabled)}
+      data-checked={flag(props.checked)}
+      data-disabled={flag(props.disabled)}
       class={clsx(
         "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:bg-ui-accent base:data-[checked]:text-ui-on-accent base:data-[checked]:border-ui-accent base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-sm base:border base:data-[disabled]:opacity-50",
         DRAWN_FADE,
@@ -164,7 +163,7 @@ const Checkbox: Component<CheckboxProps> = (props) => {
         DRAWN_FOCUS,
       )}
     >
-      <Show when={local.checked}>
+      <Show when={props.checked}>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"
@@ -184,12 +183,12 @@ const Checkbox: Component<CheckboxProps> = (props) => {
   const box = () => (native() ? element : [element, drawnBox]);
 
   return (
-    <div class={clsx(WRAP, local.class)} {...others}>
+    <div class={clsx(WRAP, props.class)} {...others}>
       <label
         class={clsx(
           native() ? NATIVE_ROW : DRAWN_ROW,
           native() ? NATIVE_TEXT[size()] : DRAWN_TEXT[size()],
-          local.touch && [TOUCH_ROW, TOUCH_PULL],
+          props.touch && [TOUCH_ROW, TOUCH_PULL],
         )}
       >
         <Show when={hasWords()} fallback={box()}>
@@ -197,9 +196,9 @@ const Checkbox: Component<CheckboxProps> = (props) => {
         </Show>
         <Show when={hasWords()}>
           <span class="base:min-w-0">
-            <Show when={hasDescription()} fallback={local.label}>
+            <Show when={hasDescription()} fallback={props.label}>
               <span id={titleId} class="base:block">
-                {local.label}
+                {props.label}
               </span>
               <span id={descriptionId} class={DESCRIPTION}>
                 {description()}

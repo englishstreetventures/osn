@@ -1,4 +1,4 @@
-import { render, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { setReturningHousehold } from "../../../src/components/returning-household";

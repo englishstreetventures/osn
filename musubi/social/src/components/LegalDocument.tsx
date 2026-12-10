@@ -1,5 +1,5 @@
 import { Notice } from "@shared/ui/ui/notice";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { usePageTitle } from "../lib/page-title";
 

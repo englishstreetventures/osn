@@ -1,5 +1,6 @@
 import DietaryPresets from "@cire/ui/dietary-presets";
-import { createSignal, For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For } from "solid-js";
 
 import { Eyebrow } from "../design-system/chrome.tsx";
 import { type CireTheme, cireStyle } from "./cire-mapping.ts";

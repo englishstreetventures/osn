@@ -1,5 +1,5 @@
-import { render, waitFor } from "@solidjs/testing-library";
-import { Show } from "solid-js";
+import { render, waitFor } from "@tools/solid-testing";
+import { Errored, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { AuthExpiredError } from "../src/index";
@@ -23,7 +23,7 @@ const SIGNED_IN = {
   expiresAt: "2026-08-03T00:00:00.000Z",
 };
 
-const routedFetch = (routes: Record<string, () => Response>) => {
+const routedFetch = (routes: Record<string, () => Response | Promise<Response>>) => {
   const seen: string[] = [];
   const fn = async (input: unknown, init?: RequestInit): Promise<Response> => {
     const url = input instanceof Request ? input.url : String(input);
@@ -34,25 +34,54 @@ const routedFetch = (routes: Record<string, () => Response>) => {
   return { fetch: fn as unknown as typeof fetch, seen };
 };
 
-function Probe() {
+function Probe(props: { onLogout?: (leaving: Promise<void>) => void }) {
   const auth = useAuth();
   return (
     <div>
       <span data-testid="state">
-        {auth.session.loading ? "loading" : auth.session() ? "in" : "out"}
+        {auth.session() === undefined ? "loading" : auth.session() ? "in" : "out"}
       </span>
       <Show when={auth.session()}>
         {(session) => <span data-testid="profile">{session().osnProfileId}</span>}
       </Show>
       <span data-testid="active">{auth.activeProfileId() ?? "none"}</span>
-      <button type="button" onClick={() => void auth.logout()}>
+      <button type="button" onClick={() => props.onLogout?.(auth.logout())}>
         sign out
       </button>
     </div>
   );
 }
 
+function Header() {
+  const { session } = useAuth();
+  return (
+    <Show when={session()} fallback={<button type="button">Continue with musubi</button>}>
+      {(current) => <span data-testid="signed-in">{current().osnProfileId}</span>}
+    </Show>
+  );
+}
+
 describe("AuthProvider", () => {
+  it("draws a reader outside any <Loading> signed out while the first probe runs", async () => {
+    let answer!: (response: Response) => void;
+    const answered = new Promise<Response>((resolve) => (answer = resolve));
+    const probe = (() => answered) as unknown as typeof fetch;
+    const { getByRole, getByTestId, queryByTestId } = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: probe }}>
+        <Header />
+        <Probe />
+      </AuthProvider>
+    ));
+
+    expect(getByRole("button", { name: "Continue with musubi" })).toBeTruthy();
+    expect(queryByTestId("signed-in")).toBeNull();
+    expect(getByTestId("state").textContent).toBe("loading");
+    expect(getByTestId("active").textContent).toBe("none");
+
+    answer(json(SIGNED_IN));
+    await waitFor(() => expect(getByTestId("signed-in").textContent).toBe("usr_organiser"));
+  });
+
   it("reports the signed-in profile once the probe lands", async () => {
     const stub = routedFetch({ "/api/auth/session": () => json(SIGNED_IN) });
     const { getByTestId } = render(() => (
@@ -80,16 +109,20 @@ describe("AuthProvider", () => {
 
   it("drops to signed-out on logout without waiting for the re-probe", async () => {
     let signedIn = true;
+    let answerReprobe!: () => void;
+    const reprobe = new Promise<void>((resolve) => (answerReprobe = resolve));
     const stub = routedFetch({
-      "/api/auth/session": () => json(signedIn ? SIGNED_IN : { signedIn: false }),
+      "/api/auth/session": () =>
+        signedIn ? json(SIGNED_IN) : reprobe.then(() => json({ signedIn: false })),
       "/api/auth/signout": () => {
         signedIn = false;
         return json({ ok: true });
       },
     });
+    let leaving: Promise<void> | undefined;
     const { getByTestId, getByRole } = render(() => (
       <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
-        <Probe />
+        <Probe onLogout={(promise) => (leaving = promise)} />
       </AuthProvider>
     ));
 
@@ -98,6 +131,12 @@ describe("AuthProvider", () => {
 
     await waitFor(() => expect(getByTestId("state").textContent).toBe("out"));
     expect(stub.seen).toContain(`POST ${API_BASE}/api/auth/signout`);
+    expect(stub.seen.filter((call) => call.endsWith("/api/auth/session"))).toHaveLength(2);
+
+    answerReprobe();
+    await leaving;
+    expect(getByTestId("state").textContent).toBe("out");
+    expect(getByTestId("active").textContent).toBe("none");
   });
 
   it("hands out an authFetch that raises AuthExpiredError on 401", async () => {
@@ -155,6 +194,17 @@ describe("AuthProvider", () => {
 
 describe("useAuth", () => {
   it("refuses to run outside a provider rather than returning a hollow session", () => {
-    expect(() => render(() => <Probe />)).toThrow(/within <AuthProvider>/);
+    let refusal: unknown;
+    render(() => (
+      <Errored
+        fallback={(error) => {
+          refusal = error();
+          return null;
+        }}
+      >
+        <Probe />
+      </Errored>
+    ));
+    expect(String(refusal)).toMatch(/within <AuthProvider>/);
   });
 });

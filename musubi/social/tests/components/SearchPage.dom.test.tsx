@@ -1,8 +1,8 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ function authedProvider(signedIn = true) {
     });
 
   return {
+    sessionError: () => undefined,
     session: asResource(
       signedIn
         ? { accessToken: "tkn", idToken: null, expiresAt: Date.now() + 60_000, scopes: [] }
@@ -68,15 +69,13 @@ const org = (handle: string, name: string, isMember = false) => ({
 const PLANTED = "PLANTED server text";
 
 function renderPage(signedIn = true) {
-  return render(() => (
-    <AuthContext.Provider value={authedProvider(signedIn)}>
-      <ShellDialogsProvider>
-        <MemoryRouter>
-          <Route path="/" component={SearchPage} />
-        </MemoryRouter>
-      </ShellDialogsProvider>
-    </AuthContext.Provider>
-  ));
+  return renderAt("/", [{ path: "/", component: SearchPage }], {
+    wrapper: (props) => (
+      <AuthContext value={authedProvider(signedIn)}>
+        <ShellDialogsProvider>{props.children}</ShellDialogsProvider>
+      </AuthContext>
+    ),
+  });
 }
 
 async function type(value: string) {

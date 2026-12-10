@@ -71,7 +71,6 @@ export function createOrgBilling(
   };
 
   async function load(): Promise<BillingRead | undefined> {
-    setLoading(true);
     try {
       const value = await fetchBilling(authFetch, orgId, signal);
       take(value);
@@ -122,6 +121,7 @@ export function createOrgBilling(
       stopPoll();
       setPoll(null);
       setBack(null);
+      setLoading(true);
       void load();
     },
   };

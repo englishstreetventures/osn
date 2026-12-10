@@ -116,8 +116,10 @@ function ChoiceMark(props: { chosen: boolean }) {
   return (
     <span
       aria-hidden="true"
-      class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
-      classList={{ "border-gold-ink": props.chosen, "border-text/55": !props.chosen }}
+      class={[
+        "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+        { "border-gold-ink": props.chosen, "border-text/55": !props.chosen },
+      ]}
     >
       <Show when={props.chosen}>
         <span data-gift-choice-mark class="bg-gold-ink block h-2 w-2 rounded-full" />
@@ -132,10 +134,15 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   const [preset, setPreset] = createSignal<number | null>(GIFT_AMOUNT_PRESETS_MINOR[0]);
   const [fundId, setFundId] = createSignal<string | null>(null);
   const funds = createMemo(() => props.funds ?? []);
-  createEffect(() => {
-    const chosen = fundId();
-    if (chosen !== null && !funds().some((fund) => fund.id === chosen)) setFundId(null);
-  });
+  createEffect(
+    () => {
+      const chosen = fundId();
+      return chosen !== null && !funds().some((fund) => fund.id === chosen);
+    },
+    (gone) => {
+      if (gone) setFundId(null);
+    },
+  );
   const [customText, setCustomText] = createSignal("");
   const [displayName, setDisplayName] = createSignal("");
   const [message, setMessage] = createSignal("");
@@ -206,11 +213,13 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
             <legend class="font-body text-text-muted text-ui-sm mb-2">What it’s for</legend>
             <div class="flex flex-col gap-2">
               <label
-                class="font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-center gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2"
-                classList={{
-                  "border-gold": fundId() === null,
-                  "border-border": fundId() !== null,
-                }}
+                class={[
+                  "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-center gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                  {
+                    "border-gold": fundId() === null,
+                    "border-border": fundId() !== null,
+                  },
+                ]}
               >
                 <input
                   type="radio"
@@ -226,11 +235,13 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
                 {(fund) => (
                   <label
                     data-gift-money-fund={fund.id}
-                    class="font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-start gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2"
-                    classList={{
-                      "border-gold": fundId() === fund.id,
-                      "border-border": fundId() !== fund.id,
-                    }}
+                    class={[
+                      "font-body rounded-ui-field focus-within:outline-ui-focus transition-ui-colors flex cursor-pointer items-start gap-3 border px-4 py-3 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                      {
+                        "border-gold": fundId() === fund.id,
+                        "border-border": fundId() !== fund.id,
+                      },
+                    ]}
                   >
                     <input
                       type="radio"
@@ -286,11 +297,13 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
             <For each={GIFT_AMOUNT_PRESETS_MINOR}>
               {(minor) => (
                 <label
-                  class="font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2"
-                  classList={{
-                    "border-gold text-gold-ink": preset() === minor,
-                    "border-border text-text-muted": preset() !== minor,
-                  }}
+                  class={[
+                    "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                    {
+                      "border-gold text-gold-ink": preset() === minor,
+                      "border-border text-text-muted": preset() !== minor,
+                    },
+                  ]}
                 >
                   <input
                     type="radio"
@@ -309,11 +322,13 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
               )}
             </For>
             <label
-              class="font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2"
-              classList={{
-                "border-gold text-gold-ink": preset() === null,
-                "border-border text-text-muted": preset() !== null,
-              }}
+              class={[
+                "font-body text-ui-sm rounded-ui-control focus-within:outline-ui-focus transition-ui-colors cursor-pointer border px-4 py-2 duration-(--dur-fast) ease-(--ease-out) focus-within:outline-2 focus-within:outline-offset-2",
+                {
+                  "border-gold text-gold-ink": preset() === null,
+                  "border-border text-text-muted": preset() !== null,
+                },
+              ]}
             >
               <input
                 type="radio"

@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onSettled } from "solid-js";
 
 interface Node {
   x: number;
@@ -23,7 +23,7 @@ function prefersReducedMotion(): boolean {
 export function ConstellationCanvas() {
   let canvasRef!: HTMLCanvasElement;
 
-  onMount(() => {
+  onSettled(() => {
     const canvas = canvasRef;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -140,12 +140,12 @@ export function ConstellationCanvas() {
     };
     document.addEventListener("visibilitychange", onVisibility);
 
-    onCleanup(() => {
+    return () => {
       if (raf) cancelAnimationFrame(raf);
       window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
-    });
+    };
   });
 
   return (

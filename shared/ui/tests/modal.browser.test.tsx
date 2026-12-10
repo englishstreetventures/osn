@@ -1,5 +1,5 @@
-import { render } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -99,9 +99,11 @@ describe("Modal", () => {
   it("reopens after closing, rather than throwing", async () => {
     const { setOpen, dialog } = mount();
     setOpen(false);
+    flush();
     while (dialog().open) await new Promise((r) => requestAnimationFrame(r));
 
     setOpen(true);
+    flush();
     expect(dialog().matches(":modal")).toBe(true);
   });
 
@@ -116,17 +118,20 @@ describe("Modal", () => {
         clientY: Math.round(box.top + 4),
       }),
     );
+    flush();
     expect(open()).toBe(true);
 
     dialog().dispatchEvent(
       new MouseEvent("click", { bubbles: true, clientX: Math.round(box.left - 20), clientY: 10 }),
     );
+    flush();
     expect(open()).toBe(false);
   });
 
   it("ignores backdrop clicks when `dismissable` is false", () => {
     const { open, dialog } = mount({ dismissable: false });
     dialog().dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 2, clientY: 2 }));
+    flush();
     expect(open()).toBe(true);
   });
 
@@ -214,6 +219,7 @@ describe("Modal — the exit", () => {
   it("stays open, and in the top layer, while the exit runs", async () => {
     const { setOpen, dialog } = mount();
     setOpen(false);
+    flush();
 
     await new Promise((r) => requestAnimationFrame(r));
     expect(dialog().open).toBe(true);
@@ -226,6 +232,7 @@ describe("Modal — the exit", () => {
   it("closes once the exit finishes, and tells the caller", async () => {
     const { open, setOpen, dialog } = mount();
     setOpen(false);
+    flush();
     await waitForClosed(dialog());
 
     expect(dialog().open).toBe(false);
@@ -236,8 +243,10 @@ describe("Modal — the exit", () => {
   it("lets a reopen during the exit win, rather than the stale close landing", async () => {
     const { setOpen, dialog } = mount();
     setOpen(false);
+    flush();
     await new Promise((r) => requestAnimationFrame(r));
     setOpen(true);
+    flush();
 
     expect(dialog().hasAttribute("data-closing")).toBe(false);
     await new Promise((r) => setTimeout(r, 400));
@@ -251,6 +260,7 @@ describe("Modal — the exit", () => {
     expect(entry.length).toBeGreaterThan(0);
     await Promise.all(entry.map((t) => t.finished));
     setOpen(false);
+    flush();
     const exit = transitions(dialog());
     expect(exit.length).toBeGreaterThan(0);
     expect(Math.max(...exit.map(duration))).toBeLessThan(Math.min(...entry.map(duration)));
@@ -264,6 +274,7 @@ describe("Modal — the exit", () => {
     const from = matrix(String(keyframes(rise!)[0]!.transform));
     await Promise.all(transitions(dialog()).map((t) => t.finished));
     setOpen(false);
+    flush();
     const sink = transitions(dialog()).find((t) => ofPanel(t, "transform"));
     expect(sink).toBeDefined();
     const to = matrix(String(keyframes(sink!).at(-1)!.transform));
@@ -288,6 +299,7 @@ describe("Modal — the exit", () => {
       expect(matrix(String(keyframes(rise!)[0]!.transform)).f).toBeCloseTo(40, 5);
       await Promise.all(transitions(dialog()).map((t) => t.finished));
       setOpen(false);
+      flush();
       const sink = transitions(dialog()).find((t) => ofPanel(t, "transform"));
       expect(sink).toBeDefined();
       const to = matrix(String(keyframes(sink!).at(-1)!.transform));
@@ -306,6 +318,7 @@ describe("Modal — the exit", () => {
     const { setOpen, dialog } = mount();
     await Promise.all(transitions(dialog()).map((t) => t.finished));
     setOpen(false);
+    flush();
     const backdrop = transitions(dialog()).find(onBackdrop);
     const panel = transitions(dialog()).find((t) => ofPanel(t, "opacity"));
     expect(backdrop, "the backdrop does not fade").toBeDefined();
@@ -319,6 +332,7 @@ describe("Modal — the exit", () => {
     const slow = dialog().animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600 });
 
     setOpen(false);
+    flush();
     await new Promise((r) => setTimeout(r, 300));
     expect(dialog().open).toBe(true);
 
@@ -337,6 +351,7 @@ describe("Modal — the exit", () => {
     });
 
     setOpen(false);
+    flush();
     await waitForClosed(dialog());
     expect(dialog().open).toBe(false);
   });
@@ -345,6 +360,7 @@ describe("Modal — the exit", () => {
     const { setOpen, unmount, dialog } = mount();
     const el = dialog();
     setOpen(false);
+    flush();
     await new Promise((r) => requestAnimationFrame(r));
     unmount();
 
@@ -377,12 +393,14 @@ describe("Modal — while closed", () => {
     laysOutNothing(dialog);
 
     setOpen(true);
+    flush();
     expect(dialog.matches(":modal")).toBe(true);
     expect(getComputedStyle(dialog).display).toBe("flex");
     const entry = dialog.getAnimations().map((a) => (a as CSSTransition).transitionProperty);
     expect(new Set(entry)).toEqual(new Set(["opacity", "transform"]));
 
     setOpen(false);
+    flush();
     await new Promise((r) => requestAnimationFrame(r));
     expect(dialog.hasAttribute("data-closing")).toBe(true);
     expect(getComputedStyle(dialog).display).toBe("flex");
@@ -416,6 +434,7 @@ describe("Modal under prefers-reduced-motion", () => {
     const { dialog, setOpen } = mount();
     await Promise.all(transitions(dialog()).map((t) => t.finished));
     setOpen(false);
+    flush();
     const backdrop = transitions(dialog()).find(onBackdrop);
     expect(backdrop).toBeDefined();
     expect(duration(backdrop!)).toBe(1);
@@ -427,6 +446,7 @@ describe("Modal under prefers-reduced-motion", () => {
     const { dialog, open, setOpen } = mount();
 
     setOpen(false);
+    flush();
     await vi.waitFor(() => {
       expect(dialog().open).toBe(false);
       expect(open()).toBe(false);

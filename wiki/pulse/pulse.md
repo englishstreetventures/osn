@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Pulse
@@ -26,7 +26,7 @@ Pulse is OSN's event management app. Users create, discover, and RSVP to events 
 ## Architecture
 
 ```
-@pulse/web (SolidStart, client-rendered)
+@pulse/web (Solid 2, @solidjs/vite-plugin start mode, client-rendered)
   ├── SolidJS frontend (src/)
   └── Consumes @osn/client, @shared/ui, @pulse/api
 
@@ -46,7 +46,7 @@ Pulse is OSN's event management app. Users create, discover, and RSVP to events 
 
 ### `@pulse/web`
 
-The web app is client-rendered (`solidStart({ ssr: false })` in `pulse/web/vite.config.ts`). `authFetch` renews the session from an HttpOnly cookie on `id.musubi.social`, which a server-side fetch does not carry, so a server render would draw every signed-in page signed out.
+The web app is client-rendered: `@solidjs/vite-plugin` runs in start mode with no `ssr` option (`solid({ start: true })` in `pulse/web/vite.config.ts`), so every path serves the HTML shell in `src/Document.tsx` with an empty `<body>`, and the client renders the app into it. The routes are an explicit table in `src/app.tsx`, one `createRouter` with intent preloading, each page loaded with `lazy()` inside its own `<Loading>`; nothing finds routes by their file names. `authFetch` renews the session from an HttpOnly cookie on `id.musubi.social`, which a server-side fetch does not carry, so a server render would draw every signed-in page signed out.
 
 The RSVP, series, venue, calendar and close-friends calls in `pulse/web/src/lib/` use plain `fetch` through `authFetch` and `publicFetch`, not the Eden treaty client: Elysia infers a route chain's types left to right, and adding routes in separate pull requests kept breaking it.
 

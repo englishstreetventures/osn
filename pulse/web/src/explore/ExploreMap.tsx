@@ -1,5 +1,4 @@
-import { A } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
 import type { EventItem } from "../lib/types";
@@ -199,12 +198,17 @@ function HeatmapCanvas(props: {
 }) {
   let canvasRef: HTMLCanvasElement | undefined;
 
-  createEffect(() => {
+  createEffect(
+    () => ({ events: props.events, w: props.width, h: props.height, hour: props.hour }),
+    ({ events, w, h, hour }) => {
+      paint(events, w, h, hour);
+    },
+  );
+
+  function paint(events: EventItem[], w: number, h: number, hour: number) {
     const c = canvasRef;
     if (!c) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = props.width;
-    const h = props.height;
     c.width = w * dpr;
     c.height = h * dpr;
     c.style.width = w + "px";
@@ -215,11 +219,11 @@ function HeatmapCanvas(props: {
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = "lighter";
 
-    for (const e of props.events) {
+    for (const e of events) {
       if (e.latitude == null || e.longitude == null) continue;
       const [x, y] = proj(e.latitude, e.longitude, w, h);
       const eventHour = new Date(e.startTime).getHours();
-      const diff = Math.abs(eventHour - props.hour);
+      const diff = Math.abs(eventHour - hour);
       const timeFactor = Math.max(0, 1 - diff / 5);
       const weight = 15 * (0.3 + 0.7 * timeFactor);
       if (weight < 1) continue;
@@ -237,7 +241,7 @@ function HeatmapCanvas(props: {
     }
 
     ctx.globalCompositeOperation = "source-over";
-  });
+  }
 
   return (
     <canvas
@@ -370,7 +374,7 @@ export function ExploreMap(props: {
     y: number;
   } | null>(null);
 
-  onMount(() => {
+  onSettled(() => {
     if (!wrapRef) return;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     let measured = false;
@@ -387,10 +391,10 @@ export function ExploreMap(props: {
       resizeTimer = setTimeout(() => setSize(next), 100);
     });
     ro.observe(wrapRef);
-    onCleanup(() => {
+    return () => {
       ro.disconnect();
       if (resizeTimer) clearTimeout(resizeTimer);
-    });
+    };
   });
 
   const geoEvents = createMemo(() =>
@@ -498,7 +502,7 @@ export function ExploreMap(props: {
           {(v) => {
             const pos = () => proj(v.latitude!, v.longitude!, size().w, size().h);
             return (
-              <A
+              <a
                 href={`/venues/${v.orgHandle}/${v.handle}`}
                 aria-label={v.name}
                 style={{
@@ -518,7 +522,7 @@ export function ExploreMap(props: {
                 >
                   ◇
                 </span>
-              </A>
+              </a>
             );
           }}
         </For>
@@ -588,13 +592,13 @@ export function ExploreMap(props: {
               </div>
               <Show when={linkedVenue()}>
                 {(v) => (
-                  <A
+                  <a
                     href={`/venues/${v().orgHandle}/${v().handle}`}
                     class="border-border text-foreground hover:bg-muted text-ui-xs inline-flex items-center justify-between gap-1 rounded-md border px-2 py-1 font-medium"
                   >
                     See venue
                     <span aria-hidden="true">→</span>
-                  </A>
+                  </a>
                 )}
               </Show>
             </div>

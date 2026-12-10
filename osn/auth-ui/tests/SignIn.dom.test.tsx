@@ -1,4 +1,4 @@
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
@@ -37,7 +37,6 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
 
 interface LoginStub {
   passkeyBegin: ReturnType<typeof vi.fn>;
@@ -731,8 +730,6 @@ describe("SignIn component", () => {
   });
 
   describe("in a dialog", () => {
-    withoutAnimations();
-
     function dialogNamedOnce(name: string) {
       const dialog = screen.getByRole("dialog", { name });
       const id = dialog.getAttribute("aria-labelledby");

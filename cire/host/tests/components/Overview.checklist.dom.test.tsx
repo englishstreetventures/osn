@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -139,9 +139,9 @@ describe("Overview checklist widget — the open wedding's signals", () => {
   function renderWithSignal(tier: "ivory" | "crimson") {
     const [tasksChanged, setTasksChanged] = createSignal(0);
     render(() => (
-      <TasksChangedContext.Provider value={tasksChanged}>
+      <TasksChangedContext value={tasksChanged}>
         <Overview weddingId="wed_1" tier={tier} onNavigate={() => {}} />
-      </TasksChangedContext.Provider>
+      </TasksChangedContext>
     ));
     return () => setTasksChanged((n) => n + 1);
   }

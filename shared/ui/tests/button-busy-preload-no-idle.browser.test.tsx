@@ -1,5 +1,5 @@
-import { render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { Button } from "../src/ui/button";
@@ -33,6 +33,7 @@ it("fetches the orb without an idle callback, and draws it the moment the button
   expect(button.children).toHaveLength(0);
 
   setBusy(true);
+  flush();
   expect(button.firstElementChild?.tagName).toBe("CANVAS");
   expect(button.querySelector("span[aria-hidden]")).toBeNull();
   expect(orbFetches()).toHaveLength(1);

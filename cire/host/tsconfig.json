@@ -3,7 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
     "jsx": "preserve",
-    "jsxImportSource": "solid-js"
+    "jsxImportSource": "@solidjs/web"
   },
   "include": ["src/**/*", "tests/**/*", "env.d.ts"],
   "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]

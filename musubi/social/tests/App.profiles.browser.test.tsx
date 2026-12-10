@@ -1,6 +1,6 @@
 import { resetToasts, toast } from "@shared/toast";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -70,6 +70,7 @@ vi.mock("@osn/client/solid", async () => {
         mutate: () => {},
       });
     const signedIn = {
+      sessionError: () => undefined,
       session: resource(current),
       profiles: resource(profiles),
       maxProfiles: max,
@@ -149,9 +150,7 @@ vi.mock("@osn/client/solid", async () => {
       ...actual,
       AuthProvider: (props: { children?: unknown }) => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-        <actual.AuthContext.Provider value={signedIn as any}>
-          {props.children as never}
-        </actual.AuthContext.Provider>
+        <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
       ),
     };
   });
@@ -178,21 +177,21 @@ const SHOTS = "../../../e2e-artifacts/musubi-profiles";
 const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";
 
 function renderApp(path: string) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  return render(() => (
-    <MemoryRouter root={Layout} history={history}>
-      <Route
-        path="/"
-        component={() => (
+  return renderAt(
+    path,
+    [
+      {
+        path: "/",
+        component: () => (
           <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <h1 class="text-foreground text-display font-medium">Connections</h1>
           </main>
-        )}
-      />
-      <Route path="/settings" component={SettingsPage} />
-    </MemoryRouter>
-  ));
+        ),
+      },
+      { path: "/settings", component: SettingsPage },
+    ],
+    { root: Layout },
+  );
 }
 
 function signIn(

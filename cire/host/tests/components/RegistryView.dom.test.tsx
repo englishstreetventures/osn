@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -337,6 +337,7 @@ describe("RegistryView — the gift list", () => {
     render(() => <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />);
     fireEvent.click(await screen.findByRole("button", { name: /remove copper pan/i }));
     await waitFor(() => expect(screen.queryByText("Copper pan")).not.toBeInTheDocument());
+    fireEvent(window, new Event("pagehide"));
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/registry\/items\/a$/);
     expect(authFetch.mock.calls[0]![1].method).toBe("DELETE");
     resolve!(new Response(JSON.stringify({ ok: true }), { status: 200 }));

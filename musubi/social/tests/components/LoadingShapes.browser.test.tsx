@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import type { Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -61,10 +61,10 @@ vi.mock("../../src/components/ShellDialogs", async (importOriginal) => ({
 vi.mock("../../src/lib/webauthn-registration", () => ({ runPasskeyRegistration: () => {} }));
 vi.mock("../../src/components/ConnectedAppsSection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/ConnectedAppsSection")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     ConnectedAppsSection: () => {
-      const [arrived] = createResource(() => reads.hold<boolean>("apps-chunk"));
+      const arrived = createMemo(() => reads.hold<boolean>("apps-chunk"));
       return (
         <Show when={arrived()}>
           <actual.ConnectedAppsSection />
@@ -75,10 +75,10 @@ vi.mock("../../src/components/ConnectedAppsSection", async (importOriginal) => {
 });
 vi.mock("../../src/components/SecuritySection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/components/SecuritySection")>();
-  const { createResource, Show } = await import("solid-js");
+  const { createMemo, Show } = await import("solid-js");
   return {
     default: (props: { profileId: string }) => {
-      const [arrived] = createResource(() => reads.hold<boolean>("security-chunk"));
+      const arrived = createMemo(() => reads.hold<boolean>("security-chunk"));
       return (
         <Show when={arrived()}>
           <actual.default profileId={props.profileId} />
@@ -111,6 +111,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -118,17 +119,13 @@ function authValue() {
   };
 }
 
-function renderAt(path: string, route: string, component: Component) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path={route} component={component} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function mountAt(path: string, route: string, component: Component) {
+  renderAt(path, [{ path: route, component }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 function shownBlocks(region: HTMLElement): HTMLElement[] {
@@ -183,7 +180,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Connections: one connection row", async () => {
-    renderAt("/connections", "/connections", ConnectionsPage);
+    mountAt("/connections", "/connections", ConnectionsPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/connections-${width}.png` });
     const height = await land(
@@ -196,7 +193,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Discover: one suggestion card", async () => {
-    renderAt("/discover", "/discover", DiscoverPage);
+    mountAt("/discover", "/discover", DiscoverPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/discover-${width}.png` });
     const suggestion = (handle: string, displayName: string) => ({
@@ -216,7 +213,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Organisations: one organisation card", async () => {
-    renderAt("/organisations", "/organisations", OrganisationsPage);
+    mountAt("/organisations", "/organisations", OrganisationsPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/organisations-${width}.png` });
     const org = (handle: string, name: string) => ({
@@ -235,7 +232,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("an organisation: its head, then one member row", async () => {
-    renderAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
+    mountAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
     await busyRegion(2);
     reads.release("org", {
       organisation: { handle: "acme", name: "Acme Inc", avatarUrl: null, description: null },
@@ -255,7 +252,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("an organisation read by a plain member: a row with no Remove", async () => {
-    renderAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
+    mountAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
     await busyRegion(2);
     reads.release("org", {
       organisation: { handle: "acme", name: "Acme Inc", avatarUrl: null, description: null },
@@ -274,7 +271,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Settings → Connected apps: the section's code, then its one app", async () => {
-    renderAt("/settings#apps", "/settings", SettingsPage);
+    mountAt("/settings#apps", "/settings", SettingsPage);
     const fallback = await busyRegion(1);
     const card = fallback.parentElement!;
     await page.screenshot({ path: `${SHOTS}/connected-apps-${width}.png` });
@@ -305,7 +302,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Settings → Security: the section's code, then its views, then one passkey", async () => {
-    renderAt("/settings#security", "/settings", SettingsPage);
+    mountAt("/settings#security", "/settings", SettingsPage);
     const fallback = await busyRegion(2);
     const [headBlock, rowBlock] = shownBlocks(fallback).map(
       (b) => b.getBoundingClientRect().height,
@@ -344,7 +341,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Settings → Security: the session list's placeholder, then this device's row", async () => {
-    renderAt("/settings#security", "/settings", SettingsPage);
+    mountAt("/settings#security", "/settings", SettingsPage);
     await waitFor(() => expect(reads.held("security-chunk")).toBe(true));
     reads.release("security-chunk", true);
     await screen.findByRole("heading", { name: "Active sessions" });
@@ -365,7 +362,7 @@ describe.each([390, 1440])("the deletion flow's step 2 placeholder at %ipx", (wi
   });
 
   it("holds the Delete everything card, the gap and an app's name", async () => {
-    renderAt("/settings/delete-account", "/settings/delete-account", DeleteAccountPage);
+    mountAt("/settings/delete-account", "/settings/delete-account", DeleteAccountPage);
     screen.getByRole("button", { name: "Continue" }).click();
     const region = await busyRegion(4);
     await page.screenshot({ path: `${SHOTS}/delete-account-step-2-${width}.png` });

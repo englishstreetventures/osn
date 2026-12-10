@@ -1,4 +1,4 @@
-import { createSignal, For, onMount } from "solid-js";
+import { createSignal, For, onSettled } from "solid-js";
 
 interface PulseHeroProps {
   /** Primary CTA target — the Pulse app. */
@@ -36,7 +36,7 @@ const CHIPS = [
 export function PulseHero(props: PulseHeroProps) {
   const [geo, setGeo] = createSignal<Geo | null>(null);
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof fetch !== "function") return;
     try {
       void fetch("/api/geo")

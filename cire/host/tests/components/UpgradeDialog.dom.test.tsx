@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -263,6 +263,17 @@ describe("closing", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(onClose).toHaveBeenCalled();
+    expect(authFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the catalogue once per wedding, not again on the next opening", async () => {
+    authFetch.mockResolvedValueOnce(catalogue([GOLD]));
+    const first = render(() => <UpgradeDialog {...PROPS} />);
+    await screen.findByText(/\$29\.00/);
+    first.unmount();
+
+    render(() => <UpgradeDialog {...PROPS} />);
+    expect(await screen.findByText(/\$29\.00/)).toBeInTheDocument();
     expect(authFetch).toHaveBeenCalledTimes(1);
   });
 

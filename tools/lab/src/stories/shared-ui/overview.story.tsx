@@ -38,7 +38,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import { UsernameInput } from "@shared/ui/ui/username-input";
-import { createSignal, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal } from "solid-js";
 
 export const meta = { title: "shared/ui", layout: "padded" as const };
 

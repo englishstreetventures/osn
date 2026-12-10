@@ -1,16 +1,12 @@
 import type { SessionsClient, SessionSummary } from "@osn/client";
-import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { createSignal, Suspense } from "solid-js";
+import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
+import { createSignal, Loading } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { SessionsView } from "../src/SessionsView";
 import type { SettingsRead, WriteEnd } from "../src/settings-read";
 import { dialogDescription } from "./helpers/dialog";
 import { SERVER, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface ClientStub {
   list: ReturnType<typeof vi.fn>;
   revoke: ReturnType<typeof vi.fn>;
@@ -388,12 +384,12 @@ describe("the list's read", () => {
     expect(busyRegion()).toBeNull();
   });
 
-  it("holds its place under a host's Suspense while the list loads", async () => {
+  it("holds its place under a host's Loading while the list loads", async () => {
     stub.list.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <SessionsView client={asClient(stub)} />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(stub.list).toHaveBeenCalled());
     await Promise.resolve();

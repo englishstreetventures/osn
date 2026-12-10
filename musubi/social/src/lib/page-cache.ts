@@ -1,15 +1,6 @@
 import { isAuthExpiredError, type Session } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
-import {
-  batch,
-  createComputed,
-  createMemo,
-  createSignal,
-  onCleanup,
-  untrack,
-  type Accessor,
-  type Setter,
-} from "solid-js";
+import { createMemo, createSignal, onCleanup, untrack } from "solid-js";
 
 type Status = "idle" | "pending" | "ready" | "refreshing" | "errored";
 
@@ -18,12 +9,11 @@ interface Entry<T> {
   readonly read: () => Promise<T>;
   readonly countRows: (value: T) => number;
   readonly rowKinds: ((value: T) => readonly string[]) | undefined;
-  readonly value: Accessor<T | undefined>;
-  readonly setValue: Setter<T | undefined>;
-  readonly status: Accessor<Status>;
-  readonly setStatus: Setter<Status>;
-  readonly error: Accessor<unknown>;
-  readonly setError: Setter<unknown>;
+  readonly seen: () => number;
+  readonly changed: () => void;
+  value: T | undefined;
+  status: Status;
+  error: unknown;
   seq: number;
   inFlight: Promise<void> | null;
   readers: number;
@@ -37,7 +27,7 @@ interface QueryStore {
 let scope: string | null = null;
 let generation = 0;
 let scopeEnded = gate();
-const [version, setVersion] = createSignal(0);
+const [version, setVersion] = createSignal(0, { ownedWrite: true });
 const serials = new WeakMap<Session, number>();
 let lastSerial = 0;
 const stores = new Map<string, QueryStore>();
@@ -72,9 +62,7 @@ export function bindScope(session: Session | null | undefined): void {
   generation += 1;
   const ended = scopeEnded;
   scopeEnded = gate();
-  batch(() => {
-    for (const store of stores.values()) store.forgetAll();
-  });
+  for (const store of stores.values()) store.forgetAll();
   rowsSeen.clear();
   kindsSeen.clear();
   ended.open();
@@ -82,15 +70,14 @@ export function bindScope(session: Session | null | undefined): void {
 }
 
 /**
- * Keeps the cache bound to the session of the nearest `AuthProvider`. An
- * errored or loading session counts as none: `.latest` throws on an errored
- * resource.
+ * Keeps the cache bound to the session of the nearest `AuthProvider`. A
+ * session that failed to load, or has not loaded yet, counts as none: reading
+ * a failed session throws.
  */
 export function useSessionScope(): void {
-  const { session } = useAuth();
-  createComputed(() => {
-    const state = session.state;
-    bindScope(state === "ready" || state === "refreshing" ? (session.latest ?? null) : null);
+  const { session, sessionError } = useAuth();
+  createMemo(() => {
+    bindScope(sessionError() !== undefined ? null : (session() ?? null));
   });
 }
 
@@ -133,17 +120,15 @@ export function placeholderKinds(name: string): readonly string[] | undefined {
   return kindsSeen.get(name);
 }
 
-const landed = <T>(entry: Entry<T>) => {
-  const status = entry.status();
-  return status === "ready" || status === "refreshing";
-};
+const landed = <T>(entry: Entry<T>) => entry.status === "ready" || entry.status === "refreshing";
 
 function forget<T>(entry: Entry<T>): void {
   entry.seq += 1;
   entry.inFlight = null;
-  entry.setValue(undefined);
-  entry.setError(undefined);
-  entry.setStatus("idle");
+  entry.value = undefined;
+  entry.error = undefined;
+  entry.status = "idle";
+  entry.changed();
 }
 
 function keepSame<T>(prev: T | undefined, next: T): T {
@@ -162,12 +147,11 @@ function keepSame<T>(prev: T | undefined, next: T): T {
 }
 
 function land<T>(entry: Entry<T>, answer: T): void {
-  const value = keepSame(untrack(entry.value), answer);
-  batch(() => {
-    entry.setValue(() => value);
-    entry.setError(undefined);
-    entry.setStatus("ready");
-  });
+  const value = keepSame(entry.value, answer);
+  entry.value = value;
+  entry.error = undefined;
+  entry.status = "ready";
+  entry.changed();
   rowsSeen.set(entry.name, entry.countRows(value));
   if (entry.rowKinds) kindsSeen.set(entry.name, entry.rowKinds(value));
 }
@@ -176,14 +160,14 @@ function send<T>(entry: Entry<T>, refreshing = false): Promise<void> {
   entry.seq += 1;
   const seq = entry.seq;
   const sentUnder = generation;
-  batch(() => {
-    if (!landed(entry)) {
-      entry.setError(undefined);
-      entry.setStatus("pending");
-    } else if (refreshing) {
-      entry.setStatus("refreshing");
-    }
-  });
+  if (!landed(entry)) {
+    entry.error = undefined;
+    entry.status = "pending";
+    entry.changed();
+  } else if (refreshing) {
+    entry.status = "refreshing";
+    entry.changed();
+  }
   const current = () => sentUnder === generation && seq === entry.seq;
   let answer: Promise<T>;
   try {
@@ -197,16 +181,16 @@ function send<T>(entry: Entry<T>, refreshing = false): Promise<void> {
       (err: unknown) => {
         if (!current()) return;
         if (isAuthExpiredError(err)) {
-          batch(() => {
-            if (entry.status() === "refreshing") entry.setStatus("ready");
-          });
+          if (entry.status === "refreshing") {
+            entry.status = "ready";
+            entry.changed();
+          }
           return;
         }
-        batch(() => {
-          entry.setValue(undefined);
-          entry.setError(err);
-          entry.setStatus("errored");
-        });
+        entry.value = undefined;
+        entry.error = err;
+        entry.status = "errored";
+        entry.changed();
       },
     )
     .finally(() => {
@@ -319,20 +303,17 @@ export function pageQuery<A extends unknown[], T>(
     const key = keyOf(args);
     const held = entries.get(key);
     if (held) return held;
-    const [value, setValue] = createSignal<T | undefined>(undefined);
-    const [status, setStatus] = createSignal<Status>("idle");
-    const [error, setError] = createSignal<unknown>(undefined);
+    const [seen, setSeen] = createSignal(0, { ownedWrite: true });
     const entry: Entry<T> = {
       name,
       read: () => read(...args),
       countRows,
       rowKinds,
-      value,
-      setValue,
-      status,
-      setStatus,
-      error,
-      setError,
+      seen,
+      changed: () => setSeen((n) => n + 1),
+      value: undefined,
+      status: "idle",
+      error: undefined,
       seq: 0,
       inFlight: null,
       readers: 0,
@@ -348,10 +329,10 @@ export function pageQuery<A extends unknown[], T>(
     }
     entry.seq += 1;
     entry.inFlight = null;
-    batch(() => {
-      if (entry.status() === "pending") entry.setStatus("idle");
-      if (entry.status() === "refreshing") entry.setStatus("ready");
-    });
+    if (entry.status === "pending" || entry.status === "refreshing") {
+      entry.status = entry.status === "pending" ? "idle" : "ready";
+      entry.changed();
+    }
   }
 
   stores.set(name, {
@@ -371,7 +352,7 @@ export function pageQuery<A extends unknown[], T>(
       const a = args();
       return a === undefined ? undefined : entryFor(a);
     });
-    createComputed(() => {
+    createMemo(() => {
       const shown = entry();
       if (!shown) return;
       shown.readers += 1;
@@ -383,28 +364,33 @@ export function pageQuery<A extends unknown[], T>(
       });
     });
 
-    const current = (() => {
+    const shownNow = () => {
       const shown = entry();
+      shown?.seen();
+      return shown;
+    };
+    const current = (() => {
+      const shown = shownNow();
       if (!shown) return undefined;
-      if (shown.status() === "errored") throw shown.error();
-      return shown.value();
+      if (shown.status === "errored") throw shown.error;
+      return shown.value;
     }) as PageRead<T>;
     Object.defineProperties(current, {
       state: {
         get: () => {
-          const status = entry()?.status() ?? "idle";
+          const status = shownNow()?.status ?? "idle";
           return status === "idle" ? "unresolved" : status;
         },
       },
       busy: {
         get: () => {
-          const shown = entry();
+          const shown = shownNow();
           if (!shown) return true;
-          const status = shown.status();
+          const status = shown.status;
           return status === "idle" || status === "pending" || status === "refreshing";
         },
       },
-      error: { get: () => entry()?.error() },
+      error: { get: () => shownNow()?.error },
       rows: { get: () => placeholderRows(name) },
     });
     current.settled = async () => {
@@ -412,7 +398,7 @@ export function pageQuery<A extends unknown[], T>(
       const shown = untrack(entry);
       if (!shown) return undefined;
       await quiet(shown, under, scopeEnded.promise);
-      return under === generation && landed(shown) ? shown.value() : undefined;
+      return under === generation && landed(shown) ? shown.value : undefined;
     };
     return current;
   }
@@ -421,7 +407,7 @@ export function pageQuery<A extends unknown[], T>(
     use,
     preload(...args) {
       const entry = entryFor(args);
-      if (!entry || entry.inFlight || entry.status() !== "idle") return;
+      if (!entry || entry.inFlight || entry.status !== "idle") return;
       void send(entry);
     },
     refresh(...args) {
@@ -432,7 +418,7 @@ export function pageQuery<A extends unknown[], T>(
     update(args, change, mark) {
       if (mark !== generation) return;
       const entry = existing(args);
-      const value = entry?.value();
+      const value = entry?.value;
       if (!entry || !landed(entry) || value === undefined) return;
       entry.seq += 1;
       entry.inFlight = null;
@@ -446,7 +432,7 @@ export function pageQuery<A extends unknown[], T>(
     },
     drop(...args) {
       const entry = existing(args);
-      if (entry) batch(() => forget(entry));
+      if (entry) forget(entry);
     },
     rows: () => placeholderRows(name),
     kinds: () => placeholderKinds(name),

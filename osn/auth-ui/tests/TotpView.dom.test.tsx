@@ -1,5 +1,5 @@
 import type { StepUpClient, TotpClient } from "@osn/client";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/toast", () => ({
@@ -7,17 +7,13 @@ vi.mock("@shared/toast", () => ({
 }));
 
 import { toast } from "@shared/toast";
-import { Suspense } from "solid-js";
+import { Loading } from "solid-js";
 
 import { dayDate } from "../src/dates";
 import { TotpView } from "../src/TotpView";
 import { enterCode, expectTied } from "./helpers/code";
 import { dialogDescription } from "./helpers/dialog";
 import { CODE, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface TotpStub {
   enrollBegin: ReturnType<typeof vi.fn>;
   enrollComplete: ReturnType<typeof vi.fn>;
@@ -261,16 +257,16 @@ describe("TotpView", () => {
     },
   );
 
-  it("holds its place under a host's Suspense while the status loads", async () => {
+  it("holds its place under a host's Loading while the status loads", async () => {
     totp.status.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <TotpView
           client={asTotp(totp)}
           stepUpClient={asStepUp(su)}
           runPasskeyCeremony={async () => assertion}
         />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(totp.status).toHaveBeenCalled());
     await Promise.resolve();

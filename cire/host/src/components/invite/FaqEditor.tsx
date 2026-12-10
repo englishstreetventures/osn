@@ -12,7 +12,16 @@ import {
 } from "@shared/sortable";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { haptic } from "../../lib/touch-feedback";
@@ -84,16 +93,23 @@ export default function FaqEditor(props: FaqEditorProps) {
     b !== null && a.length === b.length && a.every((id, i) => id === b[i]);
 
   let savedOrder: string[] | null = null;
-  createEffect(() => {
-    const list = props.entries;
-    if (savedOrder === null && list !== undefined) savedOrder = list.map((e) => e.id);
-  });
+  createEffect(
+    () => props.entries,
+    (list) => {
+      if (savedOrder === null && list !== undefined) savedOrder = list.map((e) => e.id);
+    },
+  );
   let orderTimer: ReturnType<typeof setTimeout> | undefined;
   let orderInFlight = false;
   let orderStale = false;
   const [orderPending, setOrderPending] = createSignal(false);
 
-  createEffect(() => props.onPendingChange(formDirty() || orderPending()));
+  createEffect(
+    () => formDirty() || orderPending(),
+    (pending) => {
+      props.onPendingChange(pending);
+    },
+  );
 
   const sendOrder = (orderedIds: string[]) =>
     authFetch(apiUrl(`${base()}/order`), {
@@ -172,14 +188,17 @@ export default function FaqEditor(props: FaqEditorProps) {
 
   let root: HTMLDivElement | undefined;
 
-  const focusIn = (selector: string) => root?.querySelector<HTMLElement>(selector)?.focus();
+  const focusIn = (selector: string) => {
+    flush();
+    root?.querySelector<HTMLElement>(selector)?.focus();
+  };
 
   const focusAfterRow = (id: string | null) => {
+    flush();
     const edit = id
       ? root?.querySelector<HTMLElement>(`[data-faq-edit="${CSS.escape(id)}"]`)
       : null;
-    if (edit) edit.focus();
-    else focusIn("[data-faq-add]");
+    (edit ?? root?.querySelector<HTMLElement>("[data-faq-add]"))?.focus();
   };
 
   function openForm(next: Editing) {
@@ -378,13 +397,15 @@ export default function FaqEditor(props: FaqEditorProps) {
                         ref={sortable.ref}
                         data-faq-entry={entry.id}
                         style={maybeTransformStyle(sortable.transform())}
-                        class="border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2"
-                        classList={{
-                          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                            sortable.isActiveDraggable(),
-                          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                            dndState.dragging() && !sortable.isActiveDraggable(),
-                        }}
+                        class={[
+                          "border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2",
+                          {
+                            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                              sortable.isActiveDraggable(),
+                            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+                              dndState.dragging() && !sortable.isActiveDraggable(),
+                          },
+                        ]}
                       >
                         <Show
                           when={editingId() === entry.id}

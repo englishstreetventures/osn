@@ -1,4 +1,4 @@
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const hoisted = vi.hoisted(() => {

@@ -10,7 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { createMemo, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, For, Show } from "solid-js";
 
 import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { profileCapLine, useProfileCapReached } from "../lib/profile-cap";

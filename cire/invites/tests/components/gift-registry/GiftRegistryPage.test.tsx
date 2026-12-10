@@ -1,5 +1,5 @@
 import { resetToasts } from "@shared/toast";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { noteClaimed, signOut } from "../../../src/components/claim-session";

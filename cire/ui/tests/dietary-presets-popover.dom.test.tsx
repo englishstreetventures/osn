@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import DietaryPresetsPopover from "../src/dietary-presets-popover";
@@ -71,5 +71,44 @@ describe("DietaryPresetsPopover", () => {
     render(() => <Harness />);
     expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /add dietary requirements/i })).toBeNull();
+  });
+
+  it("mounts the fields inline where there is no matchMedia, as in jsdom", () => {
+    restoreViewport();
+    const original = window.matchMedia;
+    (window as { matchMedia?: unknown }).matchMedia = undefined;
+    restoreViewport = () => {
+      window.matchMedia = original;
+    };
+    expect(() => render(() => <Harness />)).not.toThrow();
+    expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
+  });
+
+  it("changes shell when the window is resized across the breakpoint", () => {
+    restoreViewport();
+    const original = window.matchMedia;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) =>
+        listeners.delete(fn),
+    })) as unknown as typeof window.matchMedia;
+    restoreViewport = () => {
+      window.matchMedia = original;
+    };
+    const cross = (matches: boolean) => {
+      for (const fn of listeners) fn({ matches } as MediaQueryListEvent);
+      flush();
+    };
+
+    render(() => <Harness />);
+    expect(screen.queryByRole("button", { name: /add dietary requirements/i })).toBeNull();
+    cross(true);
+    expect(screen.getByRole("button", { name: /add dietary requirements/i })).toBeTruthy();
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    cross(false);
+    expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
   });
 });

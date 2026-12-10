@@ -13,7 +13,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createResource, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import { OrgAvatar, ProfileAvatar } from "../components/Avatars";
 import { EmptyNote } from "../components/EmptyNote";
@@ -29,6 +29,7 @@ import {
   suggestions,
 } from "../lib/page-data";
 import { usePageTitle } from "../lib/page-title";
+import { createRead } from "../lib/read";
 import { createRowActions } from "../lib/row-actions";
 import { getTokenClaims } from "../lib/utils";
 
@@ -182,21 +183,21 @@ export function OrgDetailPage() {
   }
 
   const [search] = useSearchParams();
-  const [declineStanding] = createResource(
+  const declineStanding = createRead(
     () => (search.decline === "1" ? params.handle : null),
     (handle) => orgClient.declineOwnershipStatus(handle),
   );
-  const offerDecline = () => declineStanding.state === "ready" && !declineRefused();
+  const offerDecline = () => declineStanding.state() === "ready" && !declineRefused();
   const declineUntil = () =>
-    declineStanding.state === "ready"
-      ? formatDay(Date.parse(declineStanding.latest.declineUntil) / 1_000)
+    declineStanding.state() === "ready"
+      ? formatDay(Date.parse(declineStanding()!.declineUntil) / 1_000)
       : "";
   const [declining, setDeclining] = createSignal(false);
   const [declineRefused, setDeclineRefused] = createSignal(false);
   const declineClosed = () => {
     if (declineRefused()) return true;
-    if (declineStanding.state !== "errored") return false;
-    const status = statusOf(declineStanding.error);
+    if (declineStanding.state() !== "errored") return false;
+    const status = statusOf(declineStanding.error());
     return status === 403 || status === 409;
   };
 
@@ -264,17 +265,15 @@ export function OrgDetailPage() {
   }
 
   createEffect(
-    on(
-      () => params.handle,
-      () => {
-        setRemoveOpen(false);
-        if (!deleting()) setConfirmDelete(false);
-        if (!saving()) setShowEdit(false);
-        setRemoveError(null);
-        setDeclineError(null);
-      },
-      { defer: true },
-    ),
+    () => params.handle,
+    () => {
+      setRemoveOpen(false);
+      if (!deleting()) setConfirmDelete(false);
+      if (!saving()) setShowEdit(false);
+      setRemoveError(null);
+      setDeclineError(null);
+    },
+    { defer: true },
   );
 
   function removeMember(handle: string, profileHandle: string) {
@@ -306,7 +305,7 @@ export function OrgDetailPage() {
 
   return (
     <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
-      <div aria-busy={org.busy || undefined}>
+      <div aria-busy={org.busy ? "true" : undefined}>
         <Show
           when={orgReady()}
           fallback={
@@ -425,7 +424,7 @@ export function OrgDetailPage() {
                     </Show>
                   }
                 >
-                  <div aria-busy={members.busy || undefined}>
+                  <div aria-busy={members.busy ? "true" : undefined}>
                     <Show
                       when={memberRows()}
                       fallback={

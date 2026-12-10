@@ -1,5 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -47,7 +47,7 @@ describe("the profile menu's motion", () => {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(open.isConnected).toBe(false));
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
 

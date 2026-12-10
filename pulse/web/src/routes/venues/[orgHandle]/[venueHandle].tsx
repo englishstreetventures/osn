@@ -1,10 +1,11 @@
 import { Card } from "@shared/ui/ui/card";
-import { A, useParams } from "@solidjs/router";
-import { createMemo, createResource, For, Show } from "solid-js";
+import { useParams } from "@solidjs/router";
+import { createMemo, For, latest, Show } from "solid-js";
 
 import { Icon } from "../../../components/Icon";
 import { VenueEventCarousel } from "../../../components/VenueEventCarousel";
 import { VenueLineupTimeline } from "../../../components/VenueLineupTimeline";
+import { createRead } from "../../../lib/read";
 import {
   computeOpenStatus,
   fetchEventLineup,
@@ -60,10 +61,26 @@ export function VenueDetailPage() {
 
   const handles = () => ({ orgHandle: params.orgHandle, venueHandle: params.venueHandle });
 
-  const [venue] = createResource(handles, ({ orgHandle, venueHandle }) =>
+  const venue = createRead(handles, ({ orgHandle, venueHandle }) =>
     fetchVenue(orgHandle, venueHandle),
   );
-  const [events] = createResource(handles, async ({ orgHandle, venueHandle }) => {
+  const shown = () => {
+    const found = venue();
+    if (!found) return undefined;
+    const here = latest(handles);
+    return found.orgHandle === here.orgHandle && found.handle === here.venueHandle
+      ? found
+      : undefined;
+  };
+  const view = () => {
+    if (venue.state() === "errored") return "failed";
+    if (shown()) return "shown";
+    if (venue.loading()) return "loading";
+    return venue() === null ? "missing" : "none";
+  };
+  const article = () => (view() === "shown" ? shown() : undefined);
+
+  const events = createRead(handles, async ({ orgHandle, venueHandle }) => {
     const upcoming = await fetchVenueEvents(orgHandle, venueHandle, "upcoming");
     if (upcoming.length > 0) return upcoming;
     return fetchVenueEvents(orgHandle, venueHandle, "past", 1);
@@ -93,8 +110,8 @@ export function VenueDetailPage() {
     return { orgHandle: v.orgHandle, venueHandle: v.handle, eventId: e.id };
   });
 
-  const [lineup] = createResource(lineupSource, (s) =>
-    s ? fetchEventLineup(s.orgHandle, s.venueHandle, s.eventId) : Promise.resolve([]),
+  const lineup = createRead(lineupSource, (s) =>
+    fetchEventLineup(s.orgHandle, s.venueHandle, s.eventId),
   );
 
   const hours = createMemo(() => {
@@ -112,40 +129,44 @@ export function VenueDetailPage() {
   return (
     <main class="mx-auto max-w-3xl px-4 py-6">
       <div class="mb-4">
-        <A href="/" class="text-primary text-sm hover:underline">
+        <a href="/" class="text-primary text-sm hover:underline">
           ← Back to events
-        </A>
+        </a>
       </div>
 
-      <Show when={venue.loading}>
+      <Show when={view() === "loading"}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!venue.loading && venue() === null}>
+      <Show when={view() === "failed"}>
+        <p class="text-destructive py-16 text-center">Couldn't load this venue.</p>
+      </Show>
+
+      <Show when={view() === "missing"}>
         <p class="text-destructive py-16 text-center">Venue not found.</p>
       </Show>
 
-      <Show when={venue()}>
+      <Show when={article()} keyed>
         {(v) => (
           <article class="flex flex-col gap-6">
             <Card class="overflow-hidden">
-              <Show when={safeHttpUrl(v().heroImageUrl)}>
-                {(src) => <img class="h-64 w-full object-cover" src={src()} alt={v().name} />}
+              <Show when={safeHttpUrl(v.heroImageUrl)}>
+                {(src) => <img class="h-64 w-full object-cover" src={src()} alt={v.name} />}
               </Show>
               <div class="flex flex-col gap-4 p-5">
                 <div>
                   <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
-                    {v().kind}
-                    <Show when={v().capacity}>{(c) => <> · Capacity {c()}</>}</Show>
+                    {v.kind}
+                    <Show when={v.capacity}>{(c) => <> · Capacity {c()}</>}</Show>
                   </p>
-                  <h1 class="mt-1 text-3xl">{v().name}</h1>
+                  <h1 class="mt-1 text-3xl">{v.name}</h1>
                 </div>
 
-                <Show when={[v().address, v().city, v().country].filter(Boolean).join(", ")}>
+                <Show when={[v.address, v.city, v.country].filter(Boolean).join(", ")}>
                   {(loc) => (
                     <div class="flex flex-wrap items-center justify-between gap-3">
                       <p class="text-muted-foreground text-sm">{loc()}</p>
-                      <Show when={venueMapsUrl(v())}>
+                      <Show when={venueMapsUrl(v)}>
                         {(url) => (
                           <a
                             href={url()}
@@ -165,18 +186,22 @@ export function VenueDetailPage() {
                   {(s) => (
                     <div class="flex items-center gap-2">
                       <span
-                        class="inline-block size-2 rounded-full"
-                        classList={{
-                          "bg-success": s().isOpen,
-                          "bg-muted-foreground": !s().isOpen,
-                        }}
+                        class={[
+                          "inline-block size-2 rounded-full",
+                          {
+                            "bg-success": s().isOpen,
+                            "bg-muted-foreground": !s().isOpen,
+                          },
+                        ]}
                       />
                       <span
-                        class="text-sm"
-                        classList={{
-                          "text-foreground font-medium": s().isOpen,
-                          "text-muted-foreground": !s().isOpen,
-                        }}
+                        class={[
+                          "text-sm",
+                          {
+                            "text-foreground font-medium": s().isOpen,
+                            "text-muted-foreground": !s().isOpen,
+                          },
+                        ]}
                       >
                         {s().label}
                       </span>
@@ -184,9 +209,9 @@ export function VenueDetailPage() {
                   )}
                 </Show>
 
-                <Show when={safeHttpUrl(v().websiteUrl) || v().instagramHandle}>
+                <Show when={safeHttpUrl(v.websiteUrl) || v.instagramHandle}>
                   <div class="flex items-center gap-2">
-                    <Show when={safeHttpUrl(v().websiteUrl)}>
+                    <Show when={safeHttpUrl(v.websiteUrl)}>
                       {(url) => (
                         <a
                           href={url()}
@@ -200,7 +225,7 @@ export function VenueDetailPage() {
                         </a>
                       )}
                     </Show>
-                    <Show when={v().instagramHandle}>
+                    <Show when={v.instagramHandle}>
                       {(handle) => (
                         <a
                           href={`https://instagram.com/${handle()}`}
@@ -224,19 +249,19 @@ export function VenueDetailPage() {
                 <section class="flex flex-col gap-2">
                   <p class="text-muted-foreground text-xs">
                     {e().status === "ongoing" ? "Tonight" : "Next night"} ·{" "}
-                    {formatNightDate(e().startTime, v().timezone)}
+                    {formatNightDate(e().startTime, v.timezone)}
                   </p>
                   <VenueLineupTimeline
                     slots={lineup() ?? []}
-                    timezone={v().timezone}
+                    timezone={v.timezone}
                     heading={e().title}
                   />
                 </section>
               )}
             </Show>
 
-            <Show when={!events.loading}>
-              <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v().name}`} />
+            <Show when={!events.loading()}>
+              <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v.name}`} />
             </Show>
 
             <Show when={hours()}>
@@ -266,12 +291,12 @@ export function VenueDetailPage() {
               )}
             </Show>
 
-            <Show when={v().description}>
+            <Show when={v.description}>
               <Card padding="md">
                 <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
                   About
                 </p>
-                <p class="text-foreground mt-2 text-sm whitespace-pre-wrap">{v().description}</p>
+                <p class="text-foreground mt-2 text-sm whitespace-pre-wrap">{v.description}</p>
               </Card>
             </Show>
           </article>

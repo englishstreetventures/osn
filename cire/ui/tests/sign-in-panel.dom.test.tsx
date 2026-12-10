@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cardClass } from "../src/card";
@@ -44,6 +45,12 @@ function pageshow(persisted: boolean) {
   const event = new Event("pageshow");
   Object.defineProperty(event, "persisted", { value: persisted });
   window.dispatchEvent(event);
+  flush();
+}
+
+function advance(ms: number) {
+  vi.advanceTimersByTime(ms);
+  flush();
 }
 
 beforeEach(() => {
@@ -215,8 +222,18 @@ describe("SignInPanel", () => {
     fireEvent.click(button);
     expect(auth.startSignIn).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("status").textContent).toBe("");
-    vi.advanceTimersByTime(100);
+    advance(100);
     expect(screen.getByRole("status").textContent).toBe("Still connecting to musubi…");
+  });
+
+  it("draws the connecting words before it leaves for the start leg", () => {
+    const button = renderPanel();
+    const drawn: string[] = [];
+    auth.startSignIn.mockImplementationOnce(() => {
+      drawn.push(button.textContent ?? "", screen.getByRole("status").textContent ?? "");
+    });
+    button.click();
+    expect(drawn).toEqual(["Connecting to musubi…", "Connecting to musubi…"]);
   });
 
   it("comes back usable when the page is restored from the back-forward cache", () => {
@@ -237,13 +254,13 @@ describe("SignInPanel", () => {
     fireEvent.click(button);
     fireEvent.click(button);
     pageshow(true);
-    vi.advanceTimersByTime(100);
+    advance(100);
     expect(screen.getByRole("status").textContent).toBe("");
-    vi.advanceTimersByTime(4_900);
+    advance(4_900);
     fireEvent.click(button);
-    vi.advanceTimersByTime(SIGN_IN_PENDING_RESET_MS - 5_000);
+    advance(SIGN_IN_PENDING_RESET_MS - 5_000);
     expect(button.textContent).toBe("Connecting to musubi…");
-    vi.advanceTimersByTime(5_000);
+    advance(5_000);
     expect(button.textContent).toBe("Continue with musubi");
   });
 });

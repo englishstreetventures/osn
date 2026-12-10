@@ -2,7 +2,7 @@ import { proseLinkClass } from "@cire/ui/button";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetchMock = vi.fn();
@@ -22,7 +22,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
       expiresAt: "2099-01-01T00:00:00Z",
     }),
   };
-  const AuthContext = createContext<typeof base>();
+  const AuthContext = createContext<typeof base | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,
@@ -290,6 +290,36 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.getByTestId("count").textContent).toBe("1");
   });
 
+  it("writes the theme onto the page as it starts", async () => {
+    document.documentElement.removeAttribute("data-theme");
+    authFetchMock.mockResolvedValue(listResponse([]));
+    render(() => <OrganiserApp />);
+    await waitFor(() =>
+      expect(document.documentElement.getAttribute("data-theme")).toMatch(/^(light|dark)$/),
+    );
+  });
+
+  it("draws the account menu while the wedding list is still being read", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(() => <OrganiserApp />);
+    expect(await screen.findByRole("button", { name: /account menu/i })).toBeTruthy();
+    expect(screen.queryByTestId("wedding-list")).toBeNull();
+  });
+
+  it("reloads a page the browser restores from its back-forward cache", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    authFetchMock.mockResolvedValue(listResponse([]));
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    const pageshow = (persisted: boolean) =>
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    pageshow(false);
+    expect(reload).not.toHaveBeenCalled();
+    pageshow(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
   it("says how a Stripe connect ended, once, and strips the word", async () => {
     for (const [outcome, said] of [
       ["connected", toastSuccess],
@@ -336,8 +366,67 @@ describe("OrganiserApp Dashboard", () => {
   it("shows an error banner when the list fetch fails", async () => {
     authFetchMock.mockResolvedValue(new Response(null, { status: 500 }));
     render(() => <OrganiserApp />);
-    await waitFor(() => expect(screen.getByText(/Could not load weddings/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Could not load weddings (500).")).toBeTruthy());
     expect(screen.queryByTestId("wedding-list")).toBeNull();
+  });
+
+  describe("the weddings read", () => {
+    const WEDDINGS = "https://api.test/api/organiser/weddings";
+    const answerWeddings = (answer: () => Promise<Response>) =>
+      authFetchMock.mockImplementation((url: unknown) =>
+        String(url) === WEDDINGS ? answer() : Promise.resolve(listResponse([])),
+      );
+    const banner = () => screen.queryByText(/^Could not load weddings/);
+    const weddingsAsked = () =>
+      authFetchMock.mock.calls.filter(([url]) => String(url) === WEDDINGS).length;
+
+    it("sends a 401 to sign-in, with no banner", async () => {
+      answerWeddings(async () => new Response(null, { status: 401 }));
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByText("Loading weddings…")).toBeNull());
+      expect(weddingsAsked()).toBe(1);
+      expect(banner()).toBeNull();
+    });
+
+    it("sends an expired session to sign-in, with no banner", async () => {
+      answerWeddings(async () => {
+        throw Object.assign(new Error("session ended"), { name: "AuthExpiredError" });
+      });
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByText("Loading weddings…")).toBeNull());
+      expect(banner()).toBeNull();
+    });
+
+    it("names the status the API refused with", async () => {
+      answerWeddings(async () => new Response(null, { status: 503 }));
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(banner()?.textContent).toBe("Could not load weddings (503)."));
+      expect(redirectSpy).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("wedding-list")).toBeNull();
+    });
+
+    it("asks whether the API is running when the read throws", async () => {
+      answerWeddings(async () => {
+        throw new TypeError("Failed to fetch");
+      });
+      render(() => <OrganiserApp />);
+      await waitFor(() =>
+        expect(banner()?.textContent).toBe("Could not load weddings. Is the API running?"),
+      );
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
+
+    it("draws the list and no banner when the read answers", async () => {
+      answerWeddings(async () =>
+        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+      );
+      render(() => <OrganiserApp />);
+      await waitFor(() => expect(screen.getByTestId("count").textContent).toBe("1"));
+      expect(banner()).toBeNull();
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
   });
 
   it("opens the dashboard for a selected wedding", async () => {
@@ -763,7 +852,7 @@ describe("OrganiserApp Dashboard", () => {
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
 
     history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_3");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
     expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_3");
   });
 
@@ -934,7 +1023,7 @@ describe("OrganiserApp Dashboard", () => {
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
 
     window.location.hash = "#/w/wed_a/invite";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
     expect(screen.getByTestId("module-shell").getAttribute("data-module")).toBe("invite");
@@ -1238,7 +1327,7 @@ describe("OrganiserApp Dashboard", () => {
     expect(peekCachedVendors("wed_a")).toHaveLength(1);
 
     window.location.hash = "#/w/wed_b";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(shell().textContent).toContain("wed_b"));
     expect(shell().getAttribute("data-mount")).not.toBe(firstMount);
@@ -1253,7 +1342,7 @@ describe("OrganiserApp Dashboard", () => {
     expect(peekCachedVendors("wed_b")).toBeNull();
 
     window.location.hash = "#/w/wed_a";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
     await waitFor(() => expect(shell().textContent).toContain("wed_a"));
     setCachedVendors("wed_a", [vendorRow("wed_a")]);
     expect(peekCachedVendors("wed_a")).toHaveLength(1);
@@ -1896,7 +1985,7 @@ describe("OrganiserApp Dashboard", () => {
     setCachedVendors("wed_a", [vendorRow("wed_a")]);
 
     window.location.hash = "#/security";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(screen.getByTestId("security-panel")).toBeTruthy());
     expect(peekCachedVendors("wed_a")).toBeNull();

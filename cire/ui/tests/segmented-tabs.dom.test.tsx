@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import SegmentedTabs, { type SegmentedItem } from "../src/segmented-tabs";
@@ -243,8 +243,32 @@ describe("an item's content", () => {
     expect(screen.getByText("Households").getAttribute("class")).toContain("sr-only");
     expect(tab.getAttribute("data-tip")).toBe("Households");
     setIconOnly(false);
+    flush();
     expect(tab.hasAttribute("data-tip")).toBe(false);
     expect(screen.getByText("Households").getAttribute("class") ?? "").not.toContain("sr-only");
+  });
+
+  it("takes the tip off a tab when the strip stops naming a tip attribute", () => {
+    const Icon = (props: { class?: string; "aria-hidden"?: "true" }) => (
+      <svg data-icon {...props} />
+    );
+    const [tipAttribute, setTipAttribute] = createSignal<`data-${string}` | undefined>("data-tip");
+    render(() => (
+      <SegmentedTabs
+        items={[{ value: "a", label: "Households", icon: Icon }]}
+        value="a"
+        onChange={() => {}}
+        label="Views"
+        semantics="tabs"
+        iconOnly
+        tipAttribute={tipAttribute()}
+      />
+    ));
+    const tab = screen.getByRole("tab", { name: "Households" });
+    expect(tab.getAttribute("data-tip")).toBe("Households");
+    setTipAttribute(undefined);
+    flush();
+    expect(tab.hasAttribute("data-tip")).toBe(false);
   });
 
   it("hides one item's word behind its icon when that item asks, and keeps the others' words", () => {
@@ -277,6 +301,7 @@ describe("an item's content", () => {
     expect(screen.getByText("All").getAttribute("class") ?? "").not.toContain("sr-only");
     expect(all.hasAttribute("data-tip")).toBe(false);
     setMarks(false);
+    flush();
     expect(screen.getByText("Attending").getAttribute("class") ?? "").not.toContain("sr-only");
     expect(yes.hasAttribute("data-tip")).toBe(false);
   });
@@ -353,6 +378,7 @@ describe("an item list that changes", () => {
     const tab = screen.getByRole("tab", { name: "Ceremony, 40 guests" });
     tab.focus();
     setShown(3);
+    flush();
     expect(screen.getByRole("tab", { name: "Ceremony, 3 guests" })).toBe(tab);
     expect(document.activeElement).toBe(tab);
   });
@@ -380,6 +406,7 @@ describe("an item list that changes", () => {
       />
     ));
     setModule("invite");
+    flush();
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Template", "Style", "Content"]);
     expect(tabs.map((t) => t.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);

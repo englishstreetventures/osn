@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
-import { createSignal, For, Show } from "solid-js";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
+import { createSignal, flush, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSortableList } from "../src/list";
@@ -112,6 +112,7 @@ describe("screen-reader move controls", () => {
   it("moves the row when activated", () => {
     const { ids } = setup();
     (document.querySelector('[data-down="Ceremony"]') as HTMLButtonElement).click();
+    flush();
     expect(ids()).toEqual(["Reception", "Ceremony", "Brunch"]);
   });
 
@@ -164,6 +165,7 @@ describe("announcements", () => {
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown" });
     expect(list().announcement()).not.toBe("");
     list().clearAnnouncement();
+    flush();
     expect(list().announcement()).toBe("");
   });
 

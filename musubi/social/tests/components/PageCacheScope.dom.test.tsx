@@ -1,10 +1,10 @@
 import type { OsnAuthRuntime, OsnAuthService, Session, SessionChange } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
@@ -136,26 +136,22 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
   let auth!: ReturnType<typeof useAuth>;
   const [pageShown, setPageShown] = createSignal(true);
   const [shellShown, setShellShown] = createSignal(true);
-  render(() => (
-    <MemoryRouter
-      root={() => (
-        <AuthProvider auth={runtime}>
-          {(() => {
-            auth = useAuth();
-            return null;
-          })()}
-          <Show when={shellShown()}>
-            <ShellNotices />
-          </Show>
-          <Show when={pageShown()}>
-            <ConnectionsPage />
-          </Show>
-        </AuthProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "*", component: () => null }], {
+    root: () => (
+      <AuthProvider auth={runtime}>
+        {(() => {
+          auth = useAuth();
+          return null;
+        })()}
+        <Show when={shellShown()}>
+          <ShellNotices />
+        </Show>
+        <Show when={pageShown()}>
+          <ConnectionsPage />
+        </Show>
+      </AuthProvider>
+    ),
+  });
 
   let step = "a";
   const drawn = new Map<string, Set<string>>();
@@ -187,7 +183,9 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
 
   begin("shown again");
   setPageShown(false);
+  flush();
   setPageShown(true);
+  flush();
   expect(screen.getByText("Friend of prof_b 0")).toBeTruthy();
   begin("sign out");
   await auth.logout();
@@ -239,6 +237,7 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
   await auth.adoptSession(sessionFor("acc_e", "prof_e"));
   await settle();
   setShellShown(false);
+  flush();
   const out = reads.out.length;
   connectionsList.preload();
   expect(reads.out.length).toBe(out);

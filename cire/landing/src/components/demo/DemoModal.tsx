@@ -1,6 +1,6 @@
 import Button from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 interface DemoModalProps {
   open: boolean;

@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ pending: true }));
@@ -18,10 +18,11 @@ vi.mock("@osn/client/solid", async () => {
   return {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
-      <actual.AuthContext.Provider
+      <actual.AuthContext
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
         value={
           {
+            sessionError: () => undefined,
             session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 60_000 }),
             profiles: resource(null),
             profilesError: () => undefined,
@@ -31,7 +32,7 @@ vi.mock("@osn/client/solid", async () => {
         }
       >
         {props.children as never}
-      </actual.AuthContext.Provider>
+      </actual.AuthContext>
     ),
   };
 });
@@ -53,11 +54,9 @@ vi.mock("../src/components/DeletionWindow", () => ({
 import { Layout } from "../src/App";
 
 function renderApp() {
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={() => <p data-testid="page">Connections</p>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "/", component: () => <p data-testid="page">Connections</p> }], {
+    root: Layout,
+  });
 }
 
 const SHELL_PARTS = ["sidebar", "mobile-chrome", "shell-notices", "account-banners", "page"];

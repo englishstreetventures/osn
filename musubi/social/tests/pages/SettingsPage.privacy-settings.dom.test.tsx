@@ -1,7 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@osn/auth-ui/ProfileOnboarding", () => ({ ProfileOnboarding: () => null }));
@@ -27,6 +26,8 @@ vi.mock("../../src/lib/authClients", () => ({
   stepUpClient: {},
   totpClient: {},
 }));
+
+import type { JSX } from "@solidjs/web";
 
 import { PrivacyPage } from "../../src/pages/PrivacyPage";
 import { SettingsPage } from "../../src/pages/SettingsPage";
@@ -90,21 +91,18 @@ function renderSettings(tab: Tab) {
       mutate: () => {},
     });
   const auth = {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
     activeProfileId: () => null,
   };
-  const history = createMemoryHistory();
-  history.set({ value: `/settings#${tab}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext Settings reads
-    <AuthContext.Provider value={auth as any}>
-      <MemoryRouter history={history}>
-        <Route path="/settings" component={SettingsPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext Settings reads
+      <AuthContext value={auth as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 afterEach(() => cleanup());

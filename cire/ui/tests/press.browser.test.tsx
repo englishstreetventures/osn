@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -298,6 +299,7 @@ describe("Button pressed from the keyboard", () => {
     await input.holdKey("Enter");
     expect(listening()).toEqual(held);
     setShown(false);
+    flush();
     expect(target.isConnected).toBe(false);
     expect(listening()).toEqual([]);
     await input.releaseKey("Enter");
@@ -400,6 +402,7 @@ describe("Button pressed from the keyboard", () => {
     expect(scaleOf(target)).toBe(PRESSED);
 
     window.dispatchEvent(new FocusEvent("blur"));
+    flush();
     await settled(target);
     expect(scaleOf(target)).toBe("none");
     expect(target.hasAttribute("data-enter-press")).toBe(false);

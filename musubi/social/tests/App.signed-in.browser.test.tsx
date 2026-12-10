@@ -1,7 +1,7 @@
 import { AuthExpiredError } from "@osn/client";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -43,6 +43,7 @@ vi.mock("@osn/client/solid", async () => {
   };
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   const signedIn = {
+    sessionError: () => undefined,
     session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
@@ -62,9 +63,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-      <actual.AuthContext.Provider value={signedIn as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedIn as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });
@@ -84,18 +83,20 @@ import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 const SHOTS = "../../../e2e-artifacts/musubi-shell";
 
 function renderApp() {
-  return render(() => (
-    <MemoryRouter root={Layout}>
-      <Route
-        path="/"
-        component={() => (
+  return renderAt(
+    "/",
+    [
+      {
+        path: "/",
+        component: () => (
           <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <h1 class="text-foreground text-display font-medium">Discover</h1>
           </main>
-        )}
-      />
-    </MemoryRouter>
-  ));
+        ),
+      },
+    ],
+    { root: Layout },
+  );
 }
 
 const accountTrigger = (shell: "aside" | "header") =>

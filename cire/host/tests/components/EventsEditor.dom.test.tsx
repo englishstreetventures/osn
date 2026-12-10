@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -57,8 +57,31 @@ function json(body: unknown, status = 200) {
 
 const HEAD = "rev_head";
 
+const EMPTY_PREVIEW = {
+  changeId: "chg_fallback",
+  baseRevision: HEAD,
+  warnings: [],
+  plan: {
+    eventCreates: [],
+    eventUpdates: [],
+    eventRemoves: [],
+    familyCreates: [],
+    familyUpdates: [],
+    familyRemoves: [],
+    guestCreates: [],
+    guestUpdates: [],
+    guestRemoves: [],
+    eventLinkCreates: [],
+    eventLinkRemoves: [],
+    warnings: [],
+  },
+};
+
 function fallback(url: unknown) {
-  return String(url).endsWith("/changes/head") ? json({ revision: HEAD }) : json({});
+  const u = String(url);
+  if (u.endsWith("/changes/head")) return json({ revision: HEAD });
+  if (u.endsWith("/changes/preview")) return json(EMPTY_PREVIEW);
+  return json({});
 }
 
 const EVENTS = [
@@ -462,15 +485,15 @@ describe("EventsEditor", () => {
             plan: {
               eventCreates: [],
               eventUpdates: [],
-              eventRemovals: [],
+              eventRemoves: [],
               familyCreates: [],
               familyUpdates: [],
-              familyRemovals: [],
+              familyRemoves: [],
               guestCreates: [],
               guestUpdates: [],
-              guestRemovals: [],
-              attendanceCreates: [],
-              attendanceRemovals: [],
+              guestRemoves: [],
+              eventLinkCreates: [],
+              eventLinkRemoves: [],
             },
           }),
         );
@@ -1032,6 +1055,16 @@ describe("EventsEditor", () => {
 
     await waitFor(() => expect(beforeUnloadAdds()).toBe(1));
     add.mockRestore();
+
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Save changes/i })).toBeNull());
+    expect(leave()).toBe(false);
   });
 
   async function renameAndPreview(

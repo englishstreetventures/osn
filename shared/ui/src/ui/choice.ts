@@ -1,4 +1,33 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+/**
+ * What `Checkbox`, `RadioGroupItem` and `Switch` share: the two ways a box is
+ * drawn, the label's two type steps, and the one rule for a row
+ * (`wiki/shared/component-library.md` §Choice controls).
+ *
+ * ## One row
+ *
+ * The control sits on its words' first line, whatever their length, 8px from
+ * them, and the words are set at prose leading. `touch` makes the row a 44px
+ * target below `md` without moving anything (`TOUCH_ROW`).
+ *
+ * ## Two boxes
+ *
+ * `drawn` paints its own box beside a visually hidden input: 16px, the small
+ * corner, the ground for a fill, the accent and a tick (or a dot) when chosen,
+ * and the house focus outline from the input's `:focus-visible`. Musubi and
+ * pulse draw their forms this way.
+ *
+ * `native` is the browser's own input, visible. Ticked, it is the browser's
+ * box — the platform's blue and tick, which reads as a form control. Unticked,
+ * this module draws it so it sits on its surface rather than standing out as a
+ * white square: no fill, the choice edge (`--ui-choice-edge`) for an edge, 2px
+ * corners (a radio round), the secondary ink for the edge under the pointer,
+ * 40% when disabled.
+ * Both states keep the native box's 13px, so ticking moves nothing. Cire draws
+ * every checkbox and radio this way, and its apps draw any bare native box
+ * with the same values in a base-layer rule (`cire/host/DESIGN.md` §4,
+ * "Checkboxes and radios").
+ */
 
 export type ChoiceBox = "drawn" | "native";
 

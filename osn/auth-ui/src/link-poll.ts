@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onSettled } from "solid-js";
 
 /** The first poll waits this long after a link is sent; each later one longer, up to the cap. */
 export const LINK_POLL_FIRST_MS = 2_000;
@@ -94,7 +94,7 @@ export function createLinkPoll(poll: () => Promise<LinkPollStep>): LinkPoll {
     void run();
   }
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
   });

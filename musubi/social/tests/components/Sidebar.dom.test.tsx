@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ShellDialogsProvider } from "../../src/components/ShellDialogs";
@@ -8,6 +8,7 @@ import { Sidebar } from "../../src/components/Sidebar";
 
 function renderSidebar() {
   const authValue = {
+    sessionError: () => undefined,
     session: Object.assign(
       () => ({
         accessToken: "tkn",
@@ -76,20 +77,22 @@ function renderSidebar() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required for this test
   const value = authValue as any;
 
-  return render(() => (
-    <AuthContext.Provider value={value}>
-      <MemoryRouter>
-        <Route
-          path="*"
-          component={() => (
-            <ShellDialogsProvider>
-              <Sidebar />
-            </ShellDialogsProvider>
-          )}
-        />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt(
+    "/",
+    [
+      {
+        path: "*",
+        component: () => (
+          <ShellDialogsProvider>
+            <Sidebar />
+          </ShellDialogsProvider>
+        ),
+      },
+    ],
+    {
+      wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
+    },
+  );
 }
 
 afterEach(() => {
@@ -107,6 +110,7 @@ describe("<Sidebar /> — authenticated avatar menu", () => {
 describe("<Sidebar /> — unauthenticated", () => {
   it("shows Create account and Sign in buttons when no session", () => {
     const authValue = {
+      sessionError: () => undefined,
       session: Object.assign(() => null, {
         state: "ready",
         loading: false,
@@ -135,20 +139,22 @@ describe("<Sidebar /> — unauthenticated", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
     const value = authValue as any;
 
-    const result = render(() => (
-      <AuthContext.Provider value={value}>
-        <MemoryRouter>
-          <Route
-            path="*"
-            component={() => (
-              <ShellDialogsProvider>
-                <Sidebar />
-              </ShellDialogsProvider>
-            )}
-          />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    ));
+    const result = renderAt(
+      "/",
+      [
+        {
+          path: "*",
+          component: () => (
+            <ShellDialogsProvider>
+              <Sidebar />
+            </ShellDialogsProvider>
+          ),
+        },
+      ],
+      {
+        wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
+      },
+    );
 
     expect(result.getByText("Create account")).toBeDefined();
     expect(result.getByText("Sign in")).toBeDefined();

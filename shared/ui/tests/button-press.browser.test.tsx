@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -54,7 +54,7 @@ async function settled(element: Element) {
 
 const scaleOf = (element: Element) => getComputedStyle(element).scale;
 
-function renderInFrame(children: () => import("solid-js").JSX.Element) {
+function renderInFrame(children: () => import("@solidjs/web").JSX.Element) {
   render(() => (
     <div data-testid="frame" style={{ padding: "16px", display: "inline-block" }}>
       {children()}

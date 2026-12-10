@@ -1,8 +1,8 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +32,7 @@ function authedProvider() {
     scopes: [],
   };
   const authValue = {
+    sessionError: () => undefined,
     session: Object.assign(() => session, {
       state: "ready",
       loading: false,
@@ -69,9 +70,9 @@ async function renderConnectionsPage() {
   mocks.removeConnection.mockResolvedValue(undefined);
 
   const result = render(() => (
-    <AuthContext.Provider value={authedProvider()}>
+    <AuthContext value={authedProvider()}>
       <ConnectionsPage />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   await screen.findByText("Bob Jones");
   return result;
@@ -362,18 +363,16 @@ describe("<ConnectionsPage /> — no connections yet", () => {
     mocks.listPendingRequests.mockResolvedValue({ pending: [] });
     mocks.listSentRequests.mockResolvedValue({ sent: [] });
     mocks.listBlocks.mockResolvedValue({ blocks: [] });
-    render(() => (
-      <MemoryRouter>
-        <Route
-          path="/"
-          component={() => (
-            <AuthContext.Provider value={authedProvider()}>
-              <ConnectionsPage />
-            </AuthContext.Provider>
-          )}
-        />
-      </MemoryRouter>
-    ));
+    renderAt("/", [
+      {
+        path: "/",
+        component: () => (
+          <AuthContext value={authedProvider()}>
+            <ConnectionsPage />
+          </AuthContext>
+        ),
+      },
+    ]);
     const link = await screen.findByRole("link", { name: "Discover" });
     expect(link.getAttribute("href")).toBe("/discover");
     expect(link.closest("output")?.textContent).toBe(

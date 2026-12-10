@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const writeText = vi.fn<(t: string) => Promise<void>>();
@@ -76,7 +76,11 @@ const householdReads = () =>
   authFetchMock.mock.calls.filter((c) => String(c[0]).endsWith("/households")).length;
 
 function renderOn(start: InviteView, extra: { canEdit?: boolean; links?: boolean } = {}) {
-  const [view, setView] = createSignal<InviteView>(start);
+  const [view, setViewSignal] = createSignal<InviteView>(start);
+  const setView = (next: InviteView) => {
+    setViewSignal(next);
+    flush();
+  };
   render(() => (
     <InviteBuilder
       weddingId="wed_1"
@@ -85,7 +89,7 @@ function renderOn(start: InviteView, extra: { canEdit?: boolean; links?: boolean
       canEdit={extra.canEdit ?? true}
       entitlements={[]}
       view={view()}
-      onView={setView}
+      onView={setViewSignal}
       inviteMessageLinks={
         extra.links === false ? undefined : <p data-testid="invite-message-links" />
       }

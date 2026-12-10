@@ -70,41 +70,55 @@ export default function DatePicker(props: {
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
 
-  createEffect(() => {
-    if (!open()) return;
-    const anchor = selected() ?? startOfDay(new Date());
-    setCursor(anchor);
-    setFocusedIso(toIso(anchor));
-    queueMicrotask(() => {
-      const cell = gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]');
-      cell?.focus();
-    });
-  });
+  createEffect(
+    () => (open() ? { chosen: selected() } : null),
+    (opened) => {
+      if (!opened) return;
+      const anchor = opened.chosen ?? startOfDay(new Date());
+      setCursor(anchor);
+      setFocusedIso(toIso(anchor));
+      queueMicrotask(() => {
+        const cell = gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]');
+        cell?.focus();
+      });
+    },
+  );
 
   const monthLabel = () =>
     new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric" }).format(cursor());
-
-  const shiftMonth = (delta: number) => {
-    const next = new Date(cursor().getFullYear(), cursor().getMonth() + delta, 1);
-    setCursor(next);
-  };
 
   const commit = (date: Date) => {
     props.onChange(toIso(date));
     setOpen(false);
   };
 
-  const moveFocus = (deltaDays: number) => {
-    const base = parseIso(focusedIso()) ?? cursor();
-    const next = new Date(base);
-    next.setDate(base.getDate() + deltaDays);
+  const showDay = (next: Date) => {
     if (next.getMonth() !== cursor().getMonth() || next.getFullYear() !== cursor().getFullYear()) {
       setCursor(new Date(next.getFullYear(), next.getMonth(), 1));
     }
     setFocusedIso(toIso(next));
+  };
+
+  const focusDay = (next: Date) => {
+    showDay(next);
     queueMicrotask(() => {
       gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]')?.focus();
     });
+  };
+
+  const sameDayIn = (months: number): Date => {
+    const base = parseIso(focusedIso()) ?? cursor();
+    const last = new Date(base.getFullYear(), base.getMonth() + months + 1, 0).getDate();
+    return new Date(base.getFullYear(), base.getMonth() + months, Math.min(base.getDate(), last));
+  };
+
+  const shiftMonth = (delta: number) => showDay(sameDayIn(delta));
+
+  const moveFocus = (deltaDays: number) => {
+    const base = parseIso(focusedIso()) ?? cursor();
+    const next = new Date(base);
+    next.setDate(base.getDate() + deltaDays);
+    focusDay(next);
   };
 
   const onGridKeyDown = (e: KeyboardEvent) => {
@@ -135,11 +149,11 @@ export default function DatePicker(props: {
         break;
       case "PageUp":
         e.preventDefault();
-        shiftMonth(-1);
+        focusDay(sameDayIn(-1));
         break;
       case "PageDown":
         e.preventDefault();
-        shiftMonth(1);
+        focusDay(sameDayIn(1));
         break;
       case "Enter":
       case " ": {
@@ -160,7 +174,7 @@ export default function DatePicker(props: {
         </span>
         <Input
           size="form"
-          readOnly
+          readonly
           aria-labelledby={labelId}
           value={selected() ? formatLong(selected()!) : ""}
           placeholder="No date set"
@@ -203,10 +217,10 @@ export default function DatePicker(props: {
             <div class="flex items-center justify-between gap-2">
               <Button
                 variant="quiet"
+                size="icon"
                 type="button"
                 aria-label="Previous month"
                 onClick={() => shiftMonth(-1)}
-                class="flex h-7 w-7 items-center justify-center"
               >
                 <svg
                   class="h-4 w-4"
@@ -222,10 +236,10 @@ export default function DatePicker(props: {
               <span class="font-body text-text text-ui-sm tracking-ui-wide">{monthLabel()}</span>
               <Button
                 variant="quiet"
+                size="icon"
                 type="button"
                 aria-label="Next month"
                 onClick={() => shiftMonth(1)}
-                class="flex h-7 w-7 items-center justify-center"
               >
                 <svg
                   class="h-4 w-4"
@@ -248,10 +262,12 @@ export default function DatePicker(props: {
               ref={gridRef}
               onKeyDown={onGridKeyDown}
             >
+              {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
               <div role="row" class="grid grid-cols-7 gap-1">
                 <For each={WEEKDAYS}>
                   {(wd) => (
                     <span
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                       role="columnheader"
                       class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
                     >
@@ -263,6 +279,7 @@ export default function DatePicker(props: {
 
               <For each={Array.from({ length: 6 }, (_, w) => w)}>
                 {(week) => (
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                   <div role="row" class="grid grid-cols-7 gap-1">
                     <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
                       {(day) => {
@@ -277,21 +294,24 @@ export default function DatePicker(props: {
                         return (
                           <button
                             type="button"
+                            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                             role="gridcell"
                             data-focused={isFocused() ? "true" : undefined}
                             aria-label={formatLong(day)}
-                            aria-selected={isSelected()}
+                            aria-selected={isSelected() ? "true" : "false"}
                             aria-current={isToday() ? "date" : undefined}
                             tabindex={isFocused() ? 0 : -1}
                             onClick={() => commit(day)}
-                            classList={{
-                              "flex h-8 w-8 items-center justify-center rounded-sm text-ui-sm tabular-nums outline-none transition-ui-colors duration-(--dur-fast) ease-(--ease-out) focus-visible:ring-2 focus-visible:ring-gold/50": true,
-                              "bg-gold text-bg font-medium": isSelected(),
-                              "text-text hover:bg-gold/15": !isSelected() && inMonth(),
-                              "text-text-muted opacity-40 hover:opacity-70":
-                                !isSelected() && !inMonth(),
-                              "ring-1 ring-gold/40": isToday() && !isSelected(),
-                            }}
+                            class={[
+                              "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
+                              {
+                                "bg-gold text-bg font-medium": isSelected(),
+                                "text-text hover:bg-gold/15": !isSelected() && inMonth(),
+                                "text-text-muted opacity-40 hover:opacity-70":
+                                  !isSelected() && !inMonth(),
+                                "ring-gold/40 ring-1": isToday() && !isSelected(),
+                              },
+                            ]}
                           >
                             {day.getDate()}
                           </button>

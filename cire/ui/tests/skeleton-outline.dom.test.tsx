@@ -1,5 +1,6 @@
-import { cleanup, render } from "@solidjs/testing-library";
-import { createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render } from "@tools/solid-testing";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import SkeletonOutline from "../src/skeleton-outline";
@@ -94,8 +95,10 @@ describe("SkeletonOutline", () => {
     ));
     expect(runs(root)).toEqual(["Table row"]);
     setWide(false);
+    flush();
     expect(runs(root)).toEqual(["Phone row"]);
     setWide(true);
+    flush();
     expect(runs(root)).toEqual(["Table row"]);
     expect(root.querySelector("[data-skeleton-run] [data-skeleton-run]")).toBeNull();
   });

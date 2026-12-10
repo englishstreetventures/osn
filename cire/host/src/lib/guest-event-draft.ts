@@ -1,6 +1,11 @@
 import { normaliseGuestEmail, parseGuestEmail } from "@cire/guest-email";
-import { batch, createMemo, createSignal } from "solid-js";
-import { createStore, produce, reconcile, unwrap } from "solid-js/store";
+import {
+  createMemo,
+  createSignal,
+  createStore,
+  reconcile,
+  snapshot as storeSnapshot,
+} from "solid-js";
 
 import { isDateOnly } from "./event-datetime";
 import {
@@ -906,25 +911,39 @@ interface GuestEventDraft {
 }
 
 function snapshot(draft: DraftState): DraftState {
-  return structuredClone(unwrap(draft)) as DraftState;
+  return structuredClone(storeSnapshot(draft)) as DraftState;
 }
+
+/** Server rows a draft is built from as it is made (see {@link GuestEventDraft.load}). */
+export interface DraftSeed {
+  events: EventRow[];
+  guests: OrganiserGuestRow[];
+  households: OrganiserHouseholdRow[];
+  revision: string;
+}
+
+const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
 
 /**
  * Create the guest+event draft controller. One instance per mounted editor; the
- * caller feeds it server rows via {@link GuestEventDraft.load}. All state is
- * local — no fetches here.
+ * caller feeds it server rows via {@link GuestEventDraft.load}, or as it makes
+ * it: a draft seeded from rows already held starts loaded, with nothing
+ * written while its editor is set up. All state is local — no fetches here.
  */
-export function createGuestEventDraft(): GuestEventDraft {
-  const [draft, setDraft] = createStore<DraftState>({ events: [], families: [] });
-  const [loaded, setLoaded] = createSignal(false);
-  const [baseRevision, setBaseRevision] = createSignal<string | null>(null);
-  const [eventDetails, setEventDetails] = createSignal(true);
-  const [baseline, setBaseline] = createSignal<string>("");
-  const [baselineDraft, setBaselineDraft] = createSignal<DraftState>({ events: [], families: [] });
+export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft {
+  const first: DraftState = seed
+    ? buildDraft(seed.events, seed.guests, seed.households)
+    : { events: [], families: [] };
+  const [draft, setDraft] = createStore<DraftState>(structuredClone(first));
+  const [loaded, setLoaded] = createSignal(seed != null);
+  const [baseRevision, setBaseRevision] = createSignal<string | null>(seed?.revision ?? null);
+  const [eventDetails, setEventDetails] = createSignal(
+    seed ? readsEventDetails(seed.events) : true,
+  );
+  const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
+  const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
   const UNDO_LIMIT = 100;
-
-  const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
 
   const dirty = createMemo(() => loaded() && fingerprint(draft) !== baseline());
   const fieldErrors = createMemo(() => (loaded() ? validateDraft(draft, baselineDraft()) : []));
@@ -948,7 +967,7 @@ export function createGuestEventDraft(): GuestEventDraft {
   ) {
     const built = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
-    setDraft(reconcile(built, { key: "key" }));
+    setDraft(reconcile(built, "key"));
     setBaseline(fingerprint(built));
     setBaselineDraft(structuredClone(built));
     setUndoStack([]);
@@ -964,8 +983,8 @@ export function createGuestEventDraft(): GuestEventDraft {
   ): string[] {
     const fresh = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
-    const { draft: replayed, notes } = replayDraft(baselineDraft(), unwrap(draft), fresh);
-    setDraft(reconcile(replayed, { key: "key" }));
+    const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
+    setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
     setBaselineDraft(fresh);
     setUndoStack([]);
@@ -977,7 +996,7 @@ export function createGuestEventDraft(): GuestEventDraft {
   function reset() {
     const empty: DraftState = { events: [], families: [] };
     setLoaded(false);
-    setDraft(reconcile(empty, { key: "key" }));
+    setDraft(reconcile(empty, "key"));
     setBaseline("");
     setBaselineDraft(structuredClone(empty));
     setUndoStack([]);
@@ -989,45 +1008,32 @@ export function createGuestEventDraft(): GuestEventDraft {
     return draft.events.findIndex((e) => e.key === key);
   }
 
-  function renumberEvents() {
-    setDraft(
-      "events",
-      produce((events) => {
-        events.forEach((e, i) => {
-          e.sortOrder = i;
-        });
-      }),
-    );
-  }
-
   function addEvent(): string {
     checkpoint();
     const key = nextKey();
-    setDraft(
-      produce((d) => {
-        d.events.push({
-          key,
-          id: null,
-          name: "",
-          startAt: "",
-          endAt: "",
-          timezone: browserTimeZone(),
-          description: "",
-          venueName: null,
-          address: null,
-          runOfShow: [],
-          gettingThere: null,
-          childrenPolicy: null,
-          plusOnePolicy: null,
-          guestPolicyNote: null,
-          dressCodeDescription: null,
-          dressCodePalette: [],
-          pinterestUrl: null,
-          mapsUrl: null,
-          sortOrder: d.events.length,
-        });
-      }),
-    );
+    setDraft((d) => {
+      d.events.push({
+        key,
+        id: null,
+        name: "",
+        startAt: "",
+        endAt: "",
+        timezone: browserTimeZone(),
+        description: "",
+        venueName: null,
+        address: null,
+        runOfShow: [],
+        gettingThere: null,
+        childrenPolicy: null,
+        plusOnePolicy: null,
+        guestPolicyNote: null,
+        dressCodeDescription: null,
+        dressCodePalette: [],
+        pinterestUrl: null,
+        mapsUrl: null,
+        sortOrder: d.events.length,
+      });
+    });
     return key;
   }
 
@@ -1036,9 +1042,10 @@ export function createGuestEventDraft(): GuestEventDraft {
     if (ei === -1) return;
     checkpoint();
     const { runOfShow, ...rest } = patch;
-    batch(() => {
-      setDraft("events", ei, rest);
-      if (runOfShow) setDraft("events", ei, "runOfShow", reconcile(runOfShow, { key: "key" }));
+    setDraft((d) => {
+      const event = d.events[ei]!;
+      Object.assign(event, rest);
+      if (runOfShow) reconcile(runOfShow, "key")(event.runOfShow);
     });
   }
 
@@ -1046,34 +1053,30 @@ export function createGuestEventDraft(): GuestEventDraft {
     const ei = eventIndex(key);
     if (ei === -1) return;
     checkpoint();
-    setDraft("events", (events) => events.filter((e) => e.key !== key));
-    setDraft(
-      "families",
-      produce((families) => {
-        for (const fam of families) {
-          for (const g of fam.guests) {
-            g.eventKeys = g.eventKeys.filter((k) => k !== key);
-          }
+    setDraft((d) => {
+      d.events.splice(ei, 1);
+      for (const fam of d.families) {
+        for (const g of fam.guests) {
+          if (g.eventKeys.includes(key)) g.eventKeys = g.eventKeys.filter((k) => k !== key);
         }
-      }),
-    );
-    renumberEvents();
+      }
+      d.events.forEach((e, i) => {
+        e.sortOrder = i;
+      });
+    });
   }
 
   function reorderEvents(from: number, to: number) {
     const count = draft.events.length;
     if (from === to || from < 0 || from >= count || to < 0 || to >= count) return;
     checkpoint();
-    setDraft(
-      "events",
-      produce((events) => {
-        const [moved] = events.splice(from, 1);
-        events.splice(to, 0, moved!);
-        events.forEach((e, i) => {
-          e.sortOrder = i;
-        });
-      }),
-    );
+    setDraft((d) => {
+      const [moved] = d.events.splice(from, 1);
+      d.events.splice(to, 0, moved!);
+      d.events.forEach((e, i) => {
+        e.sortOrder = i;
+      });
+    });
   }
 
   function familyIndex(key: string) {
@@ -1090,11 +1093,9 @@ export function createGuestEventDraft(): GuestEventDraft {
   function addFamily(): string {
     checkpoint();
     const key = nextKey();
-    setDraft(
-      produce((d) => {
-        d.families.push({ key, id: null, publicId: null, familyName: "", guests: [] });
-      }),
-    );
+    setDraft((d) => {
+      d.families.push({ key, id: null, publicId: null, familyName: "", guests: [] });
+    });
     return key;
   }
 
@@ -1102,14 +1103,18 @@ export function createGuestEventDraft(): GuestEventDraft {
     const fi = familyIndex(key);
     if (fi === -1) return;
     checkpoint();
-    setDraft("families", fi, "familyName", name);
+    setDraft((d) => {
+      d.families[fi]!.familyName = name;
+    });
   }
 
   function removeFamily(key: string) {
     const fi = familyIndex(key);
     if (fi === -1) return;
     checkpoint();
-    setDraft("families", (fams) => fams.filter((f) => f.key !== key));
+    setDraft((d) => {
+      d.families.splice(fi, 1);
+    });
   }
 
   function addGuest(familyKey: string): string {
@@ -1117,24 +1122,19 @@ export function createGuestEventDraft(): GuestEventDraft {
     if (fi === -1) return "";
     checkpoint();
     const key = nextKey();
-    setDraft(
-      "families",
-      fi,
-      "guests",
-      produce((gs) => {
-        gs.push({
-          key,
-          id: null,
-          firstName: "",
-          lastName: "",
-          nickname: null,
-          email: "",
-          emailLoaded: "",
-          emailSource: null,
-          eventKeys: [],
-        });
-      }),
-    );
+    setDraft((d) => {
+      d.families[fi]!.guests.push({
+        key,
+        id: null,
+        firstName: "",
+        lastName: "",
+        nickname: null,
+        email: "",
+        emailLoaded: "",
+        emailSource: null,
+        eventKeys: [],
+      });
+    });
     return key;
   }
 
@@ -1145,23 +1145,31 @@ export function createGuestEventDraft(): GuestEventDraft {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", loc.gi, patch);
+    setDraft((d) => {
+      Object.assign(d.families[loc.fi]!.guests[loc.gi]!, patch);
+    });
   }
 
   function removeGuest(guestKey: string) {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", (gs) => gs.filter((g) => g.key !== guestKey));
+    setDraft((d) => {
+      d.families[loc.fi]!.guests.splice(loc.gi, 1);
+    });
   }
 
   function toggleAttendance(guestKey: string, eventKey: string) {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", loc.gi, "eventKeys", (keys) =>
-      keys.includes(eventKey) ? keys.filter((k) => k !== eventKey) : [...keys, eventKey],
-    );
+    setDraft((d) => {
+      const guest = d.families[loc.fi]!.guests[loc.gi]!;
+      const keys = guest.eventKeys;
+      guest.eventKeys = keys.includes(eventKey)
+        ? keys.filter((k) => k !== eventKey)
+        : [...keys, eventKey];
+    });
   }
 
   function undo() {
@@ -1169,12 +1177,12 @@ export function createGuestEventDraft(): GuestEventDraft {
     if (stack.length === 0) return;
     const prev = stack[stack.length - 1]!;
     setUndoStack(stack.slice(0, -1));
-    setDraft(reconcile(prev, { key: "key" }));
+    setDraft(reconcile(prev, "key"));
   }
 
   function discard() {
     if (undoStack().length === 0 && !dirty()) return;
-    setDraft(reconcile(structuredClone(baselineDraft()), { key: "key" }));
+    setDraft(reconcile(structuredClone(baselineDraft()), "key"));
     setUndoStack([]);
   }
 

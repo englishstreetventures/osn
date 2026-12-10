@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Show, splitProps, type Component } from "solid-js";
+import { Show, type Component, omit } from "solid-js";
 
 import { Input, type InputProps } from "./input";
 
@@ -27,26 +27,20 @@ interface UsernameInputProps extends Omit<InputProps, "value" | "onInput" | "cla
  * invalid states look and behave the same on every form that asks for one.
  */
 const UsernameInput: Component<UsernameInputProps> = (props) => {
-  const [local, others] = splitProps(props, [
-    "value",
-    "onInput",
-    "status",
-    "invalidMessage",
-    "class",
-  ]);
-  const status = () => local.status ?? "idle";
+  const others = omit(props, "value", "onInput", "status", "invalidMessage", "class");
+  const status = () => props.status ?? "idle";
 
   return (
     <div class="base:flex base:flex-col base:gap-1">
-      <div class={clsx("base:flex base:items-center base:gap-2", local.class)}>
+      <div class={clsx("base:flex base:items-center base:gap-2", props.class)}>
         <span class="base:text-ui-ink-secondary" aria-hidden="true">
           @
         </span>
         <Input
           type="text"
           autocomplete="username"
-          value={local.value}
-          onInput={(e) => local.onInput(e.currentTarget.value)}
+          value={props.value}
+          onInput={(e) => props.onInput(e.currentTarget.value)}
           class="flex-1"
           {...others}
         />
@@ -55,13 +49,13 @@ const UsernameInput: Component<UsernameInputProps> = (props) => {
         <span class="base:text-ui-ink-secondary base:text-ui-sm">Checking…</span>
       </Show>
       <Show when={status() === "available"}>
-        <span class="base:text-ui-success base:text-ui-sm">@{local.value} is available</span>
+        <span class="base:text-ui-success base:text-ui-sm">@{props.value} is available</span>
       </Show>
       <Show when={status() === "taken"}>
-        <span class="base:text-ui-danger base:text-ui-sm">@{local.value} is taken</span>
+        <span class="base:text-ui-danger base:text-ui-sm">@{props.value} is taken</span>
       </Show>
-      <Show when={status() === "invalid" && local.invalidMessage}>
-        <span class="base:text-ui-danger base:text-ui-sm">{local.invalidMessage}</span>
+      <Show when={status() === "invalid" && props.invalidMessage}>
+        <span class="base:text-ui-danger base:text-ui-sm">{props.invalidMessage}</span>
       </Show>
       <Show when={status() === "error"}>
         <span class="base:text-ui-danger base:text-ui-sm">

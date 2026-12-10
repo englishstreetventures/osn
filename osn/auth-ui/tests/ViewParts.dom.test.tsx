@@ -1,12 +1,10 @@
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ViewStep } from "../src/ViewParts";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
 afterEach(cleanup);
 
 function inSheet(children: JSX.Element) {

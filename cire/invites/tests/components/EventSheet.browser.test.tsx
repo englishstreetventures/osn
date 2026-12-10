@@ -1,5 +1,5 @@
 import { contrastRatio, PALETTE_PRESET_KEYS, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
-import { cleanup, render, within } from "@solidjs/testing-library";
+import { cleanup, render, within } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
@@ -933,7 +933,7 @@ describe("EventSheet — the badge follows a swipe", () => {
     await openOn("details");
     const { details, rsvp } = badgeParts();
     const easing = new Set<string>();
-    const heard = (event: TransitionEvent) => easing.add(event.propertyName);
+    const heard = (transition: TransitionEvent) => easing.add(transition.propertyName);
     for (const label of [details, rsvp]) label.addEventListener("transitionrun", heard);
     await userEvent.click(badge("Give RSVP"));
     const deadline = performance.now() + 3000;
@@ -1231,8 +1231,8 @@ describe("EventSheet — swiping between the panels", () => {
     start = bodyOf("rsvp");
     const form = wrapperOf("rsvp");
     const replayed: string[] = [];
-    const heard = (event: AnimationEvent) => {
-      if (event.target === form) replayed.push(event.animationName);
+    const heard = (animation: AnimationEvent) => {
+      if (animation.target === form) replayed.push(animation.animationName);
     };
     form.addEventListener("animationstart", heard);
     await touchDrag(start, { x: start.x + 60, y: start.y }, { steps: 2, end: "hold" });
@@ -1337,6 +1337,19 @@ describe("EventSheet — swiping between the panels", () => {
     expect(wrapperOf("details").hidden).not.toBe(wrapperOf("rsvp").hidden);
     expect(wrapperOf("details").style.transform).toBe("");
     expect(wrapperOf("rsvp").style.transform).toBe("");
+  });
+
+  it("stands down from the start when it opens on a pinch-zoomed page", async () => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "scale", { configurable: true, get: () => 2 });
+    try {
+      await openOn("details");
+      expect(getComputedStyle(rail()).touchAction).toBe("auto");
+    } finally {
+      delete (viewport as unknown as { scale?: number }).scale;
+      viewport.dispatchEvent(new Event("resize"));
+      await settle();
+    }
   });
 
   it("stands down while the guest has pinch-zoomed in, leaving the drag to pan the view", async () => {

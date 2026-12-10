@@ -20,37 +20,29 @@ import { Select } from "@shared/ui/ui/select";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import ArrowDown from "lucide-solid/icons/arrow-down";
-import ArrowUp from "lucide-solid/icons/arrow-up";
-import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
-import Info from "lucide-solid/icons/info";
-import Link2 from "lucide-solid/icons/link-2";
-import PencilLine from "lucide-solid/icons/pencil-line";
-import UserRoundPen from "lucide-solid/icons/user-round-pen";
-import UsersRound from "lucide-solid/icons/users-round";
-import Utensils from "lucide-solid/icons/utensils";
+import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
-  batch,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   mapArray,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
-  type JSX,
+  createStore,
+  reconcile,
+  snapshot,
 } from "solid-js";
-import { createStore, reconcile, unwrap } from "solid-js/store";
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { CIRE_MARKETING_URL } from "../lib/osn";
+import { createPanelFocus } from "../lib/popover-open";
 import {
   fetchRsvpChangeRows,
   isRsvpChangeRows,
@@ -94,6 +86,17 @@ import { createWindowList, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch, FilterSelect } from "./FilterField";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
+  Info,
+  Link2,
+  PencilLine,
+  UserRoundPen,
+  UsersRound,
+  Utensils,
+} from "./icons";
 import { type MarkTone, StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
 
@@ -120,6 +123,13 @@ interface RsvpViewProps {
 const TABLE_MIN_REM = { editor: 45, viewer: 37 } as const;
 
 type RsvpViewEvent = RsvpEvent;
+
+interface RsvpSection {
+  event: RsvpViewEvent;
+  rows: () => RsvpRow[];
+  visible: () => RsvpRow[];
+  hasNew: () => boolean;
+}
 
 const SAMPLE_EVENT: RsvpViewEvent = {
   id: "sample-event",
@@ -342,6 +352,55 @@ function attestationFor(target: EditTarget) {
   return target.plusOne ? ORGANISER_PLUS_ONE_DIETARY_ATTESTATION : ORGANISER_DIETARY_ATTESTATION;
 }
 
+function ReplyKey() {
+  const [open, setOpen] = createSignal(false);
+  const focus = createPanelFocus(open);
+  return (
+    <Popover placement="bottom-end" gutter={4} open={open()} onOpenChange={setOpen}>
+      <Popover.Trigger
+        as={KeyButton}
+        ref={focus.trigger}
+        aria-label={KEY_LABEL}
+        data-tip={KEY_LABEL}
+      >
+        <Info aria-hidden="true" strokeWidth={1.75} class="size-4" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          ref={focus.panel}
+          aria-label={KEY_LABEL}
+          onInteractOutside={focus.onInteractOutside}
+          class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none"
+        >
+          <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
+            <li class="flex items-start gap-2">
+              <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
+                New
+              </span>
+              <span>{NEW_TEXT}.</span>
+            </li>
+            <For each={Object.values(PROVENANCE)}>
+              {(p) => (
+                <li class="flex items-start gap-2">
+                  <span class="flex w-8 shrink-0 justify-center pt-0.5">
+                    <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
+                  </span>
+                  <span>
+                    <span class="text-text inline-block font-medium first-letter:uppercase">
+                      {p.name}
+                    </span>{" "}
+                    — {sentence(p.text)}
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover>
+  );
+}
+
 /**
  * In-dashboard RSVP summary, one event at a time. A tab list picks the event,
  * and a search box and a reply filter act on that event; all three sit in the
@@ -380,7 +439,13 @@ export default function RsvpView(props: RsvpViewProps) {
   const [readsDone, setReadsDone] = createSignal(0);
 
   const [chosen, setChosen] = createSignal(untrack(() => props.event));
-  createEffect(on(() => props.event, setChosen, { defer: true }));
+  createEffect(
+    () => props.event,
+    (event) => {
+      setChosen(event);
+    },
+    { defer: true },
+  );
 
   const [edit, setEdit] = createSignal<EditTarget | null>(null);
   const [formStatus, setFormStatus] = createSignal<RsvpStatus>("attending");
@@ -390,11 +455,10 @@ export default function RsvpView(props: RsvpViewProps) {
   const [saving, setSaving] = createSignal(false);
   const [formError, setFormErrorText] = createSignal<string | null>(null);
   const [consentRefused, setConsentRefused] = createSignal(false);
-  const setFormError = (text: string | null, consent = false) =>
-    batch(() => {
-      setFormErrorText(text);
-      setConsentRefused(consent);
-    });
+  const setFormError = (text: string | null, consent = false) => {
+    setFormErrorText(text);
+    setConsentRefused(consent);
+  };
   let saves = 0;
 
   const [returnTo, setReturnTo] = createSignal<string | null>(null);
@@ -432,17 +496,19 @@ export default function RsvpView(props: RsvpViewProps) {
       const read = peekCachedRsvps(props.weddingId);
       if (!loaded && !retried && !gone && saves !== savesBefore) return await load(true, forSave);
       if (!loaded || !read) return false;
-      batch(() => {
-        setState("events", reconcile(structuredClone(read.events), { key: "id" }));
-        if (!forSave) setReadsDone((n) => n + 1);
+      setState((s) => {
+        reconcile(structuredClone(read.events), "id")(s.events);
       });
+      if (!forSave) setReadsDone((n) => n + 1);
       return feed;
     } catch (err) {
       if (isAuthExpired(err)) {
         redirectToLogin();
         return false;
       }
-      setState("events", []);
+      setState((s) => {
+        s.events = [];
+      });
       setError(refused ? ACCESS_LOST : "Could not load RSVPs. Is the API running?");
       return false;
     } finally {
@@ -450,9 +516,9 @@ export default function RsvpView(props: RsvpViewProps) {
     }
   };
 
-  const [isNewRow, setIsNewRow] = createSignal<(guestId: string, eventId: string) => boolean>(
-    () => false,
-  );
+  const [newRows, setNewRows] = createSignal<{
+    isNew: (guestId: string, eventId: string) => boolean;
+  }>({ isNew: () => false });
 
   const viewBar = useViewBar();
   const layout = createCompact(
@@ -467,7 +533,7 @@ export default function RsvpView(props: RsvpViewProps) {
   onCleanup(() => {
     gone = true;
   });
-  onMount(() => {
+  onSettled(() => {
     const drawn = hasTableRsvps(props.weddingId);
     if (drawn) {
       ready();
@@ -484,7 +550,9 @@ export default function RsvpView(props: RsvpViewProps) {
       if (gone) return;
       if (res.status === 403 || res.status === 404) {
         refuseRsvps(props.weddingId);
-        setState("events", []);
+        setState((s) => {
+          s.events = [];
+        });
         setError(ACCESS_LOST);
         return;
       }
@@ -500,7 +568,7 @@ export default function RsvpView(props: RsvpViewProps) {
     void first.finally(ready);
     void first.then(async (feed) => {
       if (!feed) return false;
-      setIsNewRow(() => newRowCheck(feed.rows));
+      setNewRows({ isNew: newRowCheck(feed.rows) });
       if (feed.markSeq === 0) return false;
       const saved = await markRsvpChangesSeen(authFetch, props.weddingId, feed.markSeq);
       noteRsvpChangesSeen(props.weddingId, saved && feed.rows.length < UNSEEN_ROWS_CAP);
@@ -529,7 +597,7 @@ export default function RsvpView(props: RsvpViewProps) {
         });
         const visible = createMemo(() => filterRows(sorted(), query(), filter()));
         const hasNew = createMemo(() => {
-          const isNew = isNewRow();
+          const { isNew } = newRows();
           return rows().some((row) => isNew(row.guestId, event.id));
         });
         return { event, rows, visible, hasNew };
@@ -548,7 +616,7 @@ export default function RsvpView(props: RsvpViewProps) {
     rows: () => SAMPLE_REPLIES,
     visible: () => SAMPLE_REPLIES,
     hasNew: () => false,
-  } satisfies NonNullable<ReturnType<typeof selected>>;
+  } satisfies RsvpSection;
 
   const counts = createMemo(() => statusCounts(selected()?.rows() ?? []));
   const shownCount = () => selected()?.visible().length ?? 0;
@@ -564,21 +632,19 @@ export default function RsvpView(props: RsvpViewProps) {
     guest: { guestId: string; firstName: string; lastName: string; plusOneOf: string | null },
     existing?: { status: RsvpStatus; dietary: string; dietaryPresets: readonly string[] },
   ) => {
-    batch(() => {
-      setFormError(null);
-      setFormStatus(existing?.status ?? "attending");
-      setFormDietary(existing?.dietary ?? "");
-      setFormPresets(existing?.dietaryPresets ?? []);
-      setFormConsent(false);
-      setEdit({
-        eventId,
-        guestId: guest.guestId,
-        guestName: `${guest.firstName} ${guest.lastName}`,
-        status: existing?.status ?? "attending",
-        dietary: existing?.dietary ?? "",
-        dietaryPresets: existing?.dietaryPresets ?? [],
-        plusOne: guest.plusOneOf !== null,
-      });
+    setFormError(null);
+    setFormStatus(existing?.status ?? "attending");
+    setFormDietary(existing?.dietary ?? "");
+    setFormPresets(existing?.dietaryPresets ?? []);
+    setFormConsent(false);
+    setEdit({
+      eventId,
+      guestId: guest.guestId,
+      guestName: `${guest.firstName} ${guest.lastName}`,
+      status: existing?.status ?? "attending",
+      dietary: existing?.dietary ?? "",
+      dietaryPresets: existing?.dietaryPresets ?? [],
+      plusOne: guest.plusOneOf !== null,
     });
   };
 
@@ -617,10 +683,8 @@ export default function RsvpView(props: RsvpViewProps) {
       selected()
         ?.visible()
         .findIndex((row) => row.guestId === target.guestId) ?? -1;
-    batch(() => {
-      setReturnTo(key);
-      closeEditor();
-    });
+    setReturnTo(key);
+    closeEditor();
     try {
       await settle?.();
       if (claim.signal.aborted || position < 0) return;
@@ -673,21 +737,28 @@ export default function RsvpView(props: RsvpViewProps) {
     return e !== null && e.eventId === eventId && e.guestId === guestId;
   };
 
-  createEffect(() => {
-    const target = edit();
-    if (!target) return;
-    const rows = sections()
-      .find((section) => section.event.id === target.eventId)
-      ?.visible();
-    if (!rows?.some((row) => row.guestId === target.guestId)) closeEditor();
-  });
+  createEffect(
+    () => {
+      const target = edit();
+      if (!target) return false;
+      const rows = sections()
+        .find((section) => section.event.id === target.eventId)
+        ?.visible();
+      return !rows?.some((row) => row.guestId === target.guestId);
+    },
+    (hidden) => {
+      if (hidden) closeEditor();
+    },
+  );
 
   const [announcement, setAnnouncement] = createSignal("");
-  createEffect(() => {
-    const message = filtering() ? showing() : "";
-    const timer = setTimeout(() => setAnnouncement(message), 450);
-    onCleanup(() => clearTimeout(timer));
-  });
+  createEffect(
+    () => (filtering() ? showing() : ""),
+    (message) => {
+      const timer = setTimeout(() => setAnnouncement(message), 450);
+      return () => clearTimeout(timer);
+    },
+  );
 
   function showing() {
     return `Showing ${shownCount()} of ${counts().all} guests for ${selected()?.event.name ?? ""}.`;
@@ -699,19 +770,17 @@ export default function RsvpView(props: RsvpViewProps) {
 
   let results: HTMLDivElement | undefined;
   createEffect(
-    on(
-      [query, filter, sort, () => selected()?.event.id],
-      () => {
-        const box = replies?.box();
-        if (replies && box?.isConnected) {
-          const move = scrollDelta(box.getBoundingClientRect().top + box.clientTop, replies.foot());
-          if (move !== 0) replies.list.reveal(0);
-          return;
-        }
-        if (results?.isConnected) scrollToResults(results, chromeFoot(results));
-      },
-      { defer: true },
-    ),
+    () => [query(), filter(), sort(), selected()?.event.id],
+    () => {
+      const box = replies?.box();
+      if (replies && box?.isConnected) {
+        const move = scrollDelta(box.getBoundingClientRect().top + box.clientTop, replies.foot());
+        if (move !== 0) replies.list.reveal(0);
+        return;
+      }
+      if (results?.isConnected) scrollToResults(results, chromeFoot(results));
+    },
+    { defer: true },
   );
 
   const ariaSort = (key: RsvpSortKey) => {
@@ -823,10 +892,13 @@ export default function RsvpView(props: RsvpViewProps) {
         const event = at >= 0 ? state.events[at] : undefined;
         const next = event && isSavedReply(body?.rsvp) ? applySavedReply(event, body.rsvp) : null;
         if (next) {
-          setState("events", at, reconcile(next, { key: "guestId" }));
+          setState((s) => {
+            reconcile(next, "guestId")(s.events[at]!);
+          });
+          flush();
           const kept = peekCachedRsvps(props.weddingId);
           if (kept) {
-            const saved = structuredClone(unwrap(state.events[at]!));
+            const saved = structuredClone(snapshot(state.events[at]!));
             setCachedRsvpEvents(
               props.weddingId,
               kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
@@ -906,7 +978,7 @@ export default function RsvpView(props: RsvpViewProps) {
     };
   });
 
-  const replyFilter = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const replyFilter = (section: () => RsvpSection) => (
     <SegmentedTabs
       items={replyItems}
       value={filter()}
@@ -919,7 +991,7 @@ export default function RsvpView(props: RsvpViewProps) {
     />
   );
 
-  const searchBox = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const searchBox = (section: () => RsvpSection) => (
     <Field
       label={`Search ${section().event.name} guests`}
       labelHidden
@@ -939,44 +1011,6 @@ export default function RsvpView(props: RsvpViewProps) {
     </Field>
   );
 
-  const replyKey = () => (
-    <Popover placement="bottom-end" gutter={4}>
-      <Popover.Trigger as={KeyButton} aria-label={KEY_LABEL} data-tip={KEY_LABEL}>
-        <Info aria-hidden="true" strokeWidth={1.75} class="size-4" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          aria-label={KEY_LABEL}
-          class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none"
-        >
-          <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
-            <li class="flex items-start gap-2">
-              <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
-                New
-              </span>
-              <span>{NEW_TEXT}.</span>
-            </li>
-            <For each={Object.values(PROVENANCE)}>
-              {(p) => (
-                <li class="flex items-start gap-2">
-                  <span class="flex w-8 shrink-0 justify-center pt-0.5">
-                    <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-                  </span>
-                  <span>
-                    <span class="text-text inline-block font-medium first-letter:uppercase">
-                      {p.name}
-                    </span>{" "}
-                    — {sentence(p.text)}
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover>
-  );
-
   const download = () => (
     <Show when={props.canManage && hasGuests()}>
       <CsvExportButton
@@ -989,14 +1023,14 @@ export default function RsvpView(props: RsvpViewProps) {
     </Show>
   );
 
-  const controls = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const controls = (section: () => RsvpSection) => (
     <Show
       when={compact()}
       fallback={
         <>
           {searchBox(section)}
           {replyFilter(section)}
-          {replyKey()}
+          <ReplyKey />
         </>
       }
     >
@@ -1016,7 +1050,7 @@ export default function RsvpView(props: RsvpViewProps) {
               {(choice) => <option value={choice.value}>{choice.label}</option>}
             </For>
           </FilterSelect>
-          {replyKey()}
+          <ReplyKey />
           {download()}
         </div>
         {replyFilter(section)}
@@ -1031,7 +1065,7 @@ export default function RsvpView(props: RsvpViewProps) {
   );
 
   const metaLine = (row: RsvpRow, eventId: string) => {
-    const isNew = () => isNewRow()(row.guestId, eventId);
+    const isNew = () => newRows().isNew(row.guestId, eventId);
     const provenance =
       row.consentSource === "organiser_attested"
         ? PROVENANCE.hostEntered
@@ -1177,6 +1211,7 @@ export default function RsvpView(props: RsvpViewProps) {
                 <Show when={filtering()}>
                   <p class="font-body text-text-muted text-ui-sm">{showing()}</p>
                 </Show>
+                {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
                 <p role="status" class="sr-only">
                   {announcement()}
                 </p>
@@ -1251,10 +1286,7 @@ export default function RsvpView(props: RsvpViewProps) {
     );
   }
 
-  function WindowedReplies(p: {
-    section: () => NonNullable<ReturnType<typeof selected>>;
-    layout: "table" | "blocks";
-  }) {
+  function WindowedReplies(p: { section: () => RsvpSection; layout: "table" | "blocks" }) {
     const table = p.layout === "table";
     const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
     const dietaryChars = blockDietaryChars(panel);
@@ -1327,45 +1359,47 @@ export default function RsvpView(props: RsvpViewProps) {
 
     let criteria = "";
     let hold: { key: string; top: number } | null = null;
-    createComputed(
-      on(items, (_now, before) => {
-        const now = `${query()}\n${filter()}\n${JSON.stringify(sort())}\n${p.section().event.id}`;
-        const moving = now !== criteria;
-        criteria = now;
-        if (hold || moving || !before || !boxEl?.isConnected) return;
-        const line = foot();
-        if (boxEl.getBoundingClientRect().top >= line) return;
-        for (const child of boxEl.children) {
-          const key = child.getAttribute("data-row-key");
-          if (key === null || key.endsWith("/editor")) continue;
-          const { top, bottom } = child.getBoundingClientRect();
-          if (bottom > line + 0.5) {
-            hold = { key, top };
-            return;
-          }
+    const holdPlace = (before: readonly ReplyItem[] | undefined) => {
+      const now = `${query()}\n${filter()}\n${JSON.stringify(sort())}\n${p.section().event.id}`;
+      const moving = now !== criteria;
+      criteria = now;
+      if (hold || moving || !before || !boxEl?.isConnected) return;
+      const line = foot();
+      if (boxEl.getBoundingClientRect().top >= line) return;
+      for (const child of boxEl.children) {
+        const key = child.getAttribute("data-row-key");
+        if (key === null || key.endsWith("/editor")) continue;
+        const { top, bottom } = child.getBoundingClientRect();
+        if (bottom > line + 0.5) {
+          hold = { key, top };
+          return;
         }
-      }),
-    );
+      }
+    };
     createEffect(
-      on(
-        items,
-        () => {
-          const held = hold;
-          hold = null;
-          if (!held || !boxEl) return;
-          const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
-          if (!el) return;
-          const moved = el.getBoundingClientRect().top - held.top;
-          if (Math.abs(moved) > 0.5) list.scrollBy(moved);
-        },
-        { defer: true },
-      ),
+      (before: readonly ReplyItem[] | undefined) => {
+        const now = items();
+        untrack(() => holdPlace(before));
+        return now;
+      },
+      () => {
+        const held = hold;
+        hold = null;
+        if (!held || !boxEl) return;
+        const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
+        if (!el) return;
+        const moved = el.getBoundingClientRect().top - held.top;
+        if (Math.abs(moved) > 0.5) list.scrollBy(moved);
+      },
     );
 
     if (table) {
-      createEffect(() => {
-        boxEl?.closest("table")?.setAttribute("aria-rowcount", String(items().length + 1));
-      });
+      createEffect(
+        () => String(items().length + 1),
+        (count) => {
+          boxEl?.closest("table")?.setAttribute("aria-rowcount", count);
+        },
+      );
       onCleanup(() => boxEl?.closest("table")?.removeAttribute("aria-rowcount"));
     }
 
@@ -1382,7 +1416,7 @@ export default function RsvpView(props: RsvpViewProps) {
     const at = (item: ReplyItem) => ({
       key: item.key,
       index: () => list.place(item)?.index,
-      ref: (el: HTMLElement) => list.row(el, item),
+      ref: list.row(item),
     });
 
     if (table) {
@@ -1390,7 +1424,7 @@ export default function RsvpView(props: RsvpViewProps) {
       const spacer = (px: Accessor<number>) => (
         <tr data-spacer aria-hidden="true" class="print:hidden">
           <td
-            colSpan={cols}
+            colspan={cols}
             aria-hidden="true"
             class="border-0 p-0"
             style={{ height: `${px()}px` }}
@@ -1463,10 +1497,7 @@ export default function RsvpView(props: RsvpViewProps) {
     ref: (el: HTMLElement) => void;
   }
 
-  function renderTable(
-    section: () => NonNullable<ReturnType<typeof selected>>,
-    body?: () => JSX.Element,
-  ) {
+  function renderTable(section: () => RsvpSection, body?: () => JSX.Element) {
     return (
       <Table
         scroll="page"
@@ -1543,7 +1574,7 @@ export default function RsvpView(props: RsvpViewProps) {
     );
   }
 
-  function renderBlocks(section: () => NonNullable<ReturnType<typeof selected>>) {
+  function renderBlocks(section: () => RsvpSection) {
     return (
       <ul aria-label={`Replies for ${section().event.name}`} class={BLOCK_FRAME}>
         <For each={section().visible()}>{(row) => guestBlock(section().event.id, row)}</For>
@@ -1739,7 +1770,7 @@ export default function RsvpView(props: RsvpViewProps) {
         data-row-key={at.key}
         aria-rowindex={(at.index() ?? 0) + 2}
       >
-        <td colSpan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
+        <td colspan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
           {renderEditorForm({ firstName: firstName ?? "", lastName: rest.join(" ") }, target)}
         </td>
       </tr>

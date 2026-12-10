@@ -1,14 +1,11 @@
 import type { AccountClient, StepUpClient } from "@osn/client";
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { ChangeEmailForm } from "../src/ChangeEmailForm";
 import { dialogDescription } from "./helpers/dialog";
 import { DETAILS, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface AccountStub {
   changeEmailBegin: ReturnType<typeof vi.fn>;
   changeEmailStatus: ReturnType<typeof vi.fn>;
@@ -81,9 +78,11 @@ describe("ChangeEmailForm", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     expect(screen.getByText("42")).toBeTruthy();
     window.dispatchEvent(new Event("focus"));
+    flush();
     fireEvent.click(await screen.findByRole("button", { name: /Email me a link/ }));
     await screen.findByText("47");
     window.dispatchEvent(new Event("focus"));
+    flush();
   }
 
   it("says why on the step-up sheet once the new address is confirmed", async () => {
@@ -94,6 +93,7 @@ describe("ChangeEmailForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
     expect(await dialogDescription("Confirm it's you")).toBe(
       "To change your email, confirm it's you.",
     );

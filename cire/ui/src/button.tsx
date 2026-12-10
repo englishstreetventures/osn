@@ -1,5 +1,6 @@
 import type { SafeProps } from "@shared/ui/ui/props";
-import { children, createSignal, type JSX, onCleanup, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children, createSignal, onCleanup, omit } from "solid-js";
 
 import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
 
@@ -329,17 +330,10 @@ export default function Button<
   V extends ButtonVariant = ButtonVariant,
   S extends ButtonSize = ButtonSize,
 >(props: ButtonProps<V, S>) {
-  const [own, rest] = splitProps(props, [
-    "variant",
-    "size",
-    "class",
-    "onClick",
-    "onKeyDown",
-    "children",
-  ]);
-  const content = children(() => own.children);
+  const rest = omit(props, "variant", "size", "class", "onClick", "onKeyDown", "children");
+  const content = children(() => props.children);
 
-  const [enterHeld, setEnterHeld] = createSignal(false);
+  const [enterHeld, setEnterHeld] = createSignal(false, { ownedWrite: true });
   let letGo: (() => void) | undefined;
   onCleanup(() => letGo?.());
 
@@ -362,36 +356,38 @@ export default function Button<
     setEnterHeld(true);
   }
 
-  const inert = () => props["aria-disabled"] === true || props["aria-disabled"] === "true";
+  const inert = () => props["aria-disabled"] === "true";
 
   return (
     <button
       type="button"
       aria-label={
-        own.variant === "glass" && typeof content() === "string" ? (content() as string) : undefined
+        props.variant === "glass" && typeof content() === "string"
+          ? (content() as string)
+          : undefined
       }
       {...rest}
-      class={`${buttonClass({ variant: own.variant, size: own.size })}${
-        own.class ? ` ${own.class}` : ""
+      class={`${buttonClass({ variant: props.variant, size: props.size })}${
+        props.class ? ` ${props.class}` : ""
       }`}
       onClick={(event) => {
         if (inert()) {
           event.preventDefault();
           return;
         }
-        const handler = own.onClick;
+        const handler = props.onClick;
         if (typeof handler === "function") handler(event);
         else if (Array.isArray(handler)) handler[0](handler[1], event);
       }}
       onKeyDown={(event) => {
-        const handler = own.onKeyDown;
+        const handler = props.onKeyDown;
         if (typeof handler === "function") handler(event);
         else if (Array.isArray(handler)) handler[0](handler[1], event);
         if (event.key === "Enter" && !event.defaultPrevented) holdEnter(event.currentTarget);
       }}
       data-enter-press={enterHeld() ? "" : undefined}
     >
-      {own.variant === "glass" ? glassContent(content()) : content()}
+      {props.variant === "glass" ? glassContent(content()) : content()}
     </button>
   );
 }

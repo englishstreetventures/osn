@@ -1,8 +1,7 @@
-import { cleanup, fireEvent, render as _baseRender, waitFor } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../helpers/toast");
@@ -23,8 +22,7 @@ vi.mock("../../src/lib/rsvps", () => ({
 
 import { SettingsPage } from "../../src/routes/settings";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 describe("SettingsPage", () => {
   beforeEach(() => {

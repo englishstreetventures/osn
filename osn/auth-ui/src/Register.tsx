@@ -18,7 +18,15 @@ import { Label } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { UsernameInput } from "@shared/ui/ui/username-input";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
-import { createEffect, createSignal, createUniqueId, on, Show, onCleanup, onMount } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  flush,
+  Show,
+  onCleanup,
+  onSettled,
+} from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
@@ -187,7 +195,12 @@ export function Register(props: RegisterProps) {
   const [sending, setSending] = createSignal(false);
   const [resending, setResending] = createSignal(false);
   const [enrolling, setEnrolling] = createSignal(false);
-  const [waiting, setWaiting] = createSignal<Waiting | null>(resumed);
+  const [waiting, setWaitingSignal] = createSignal<Waiting | null>(resumed);
+  let waitingOn: Waiting | null = resumed;
+  function setWaiting(next: Waiting | null) {
+    waitingOn = next;
+    setWaitingSignal(next);
+  }
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
@@ -223,11 +236,9 @@ export function Register(props: RegisterProps) {
     const minted = await ask.call(client).catch(() => null);
     if (request === nonceRequest && step() === "details") setVerificationNonce(minted);
   }
-  createEffect(
-    on(step, (current) => {
-      if (current === "details") void loadVerificationNonce();
-    }),
-  );
+  createEffect(step, (current) => {
+    if (current === "details") void loadVerificationNonce();
+  });
 
   const emailUses = () =>
     `We email a link here to confirm the address — your ${props.productName} account is not created until you confirm it. It is also how you get back in if you lose every device with a passkey on it, so use an address you will still be reading in a year. Security notices come here too, such as a recovery code being created or used.`;
@@ -319,17 +330,21 @@ export function Register(props: RegisterProps) {
     birthdateOk() &&
     (!turnstileOn() || turnstileToken() !== null);
 
-  createEffect(() => {
-    const current = step();
-    const draftNow = {
-      email: email(),
-      handle: handle(),
-      birthdate: birthdateOk() ? birthdate() : "",
-      displayName: displayName(),
-    };
-    if (current !== "details" && current !== "verify") return;
-    writeDraft(draftNow);
-  });
+  createEffect(
+    () => ({
+      current: step(),
+      draftNow: {
+        email: email(),
+        handle: handle(),
+        birthdate: birthdateOk() ? birthdate() : "",
+        displayName: displayName(),
+      },
+    }),
+    ({ current, draftNow }) => {
+      if (current !== "details" && current !== "verify") return;
+      writeDraft(draftNow);
+    },
+  );
 
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let pollDelay = POLL_FIRST_MS;
@@ -343,7 +358,7 @@ export function Register(props: RegisterProps) {
 
   function schedulePoll(delay: number) {
     stopPolling();
-    if (disposed || !waiting()) return;
+    if (disposed || !waitingOn) return;
     pollTimer = setTimeout(() => {
       pollTimer = undefined;
       void pollNow();
@@ -356,7 +371,7 @@ export function Register(props: RegisterProps) {
   }
 
   async function pollNow() {
-    const request = waiting();
+    const request = waitingOn;
     if (disposed || !request || polling) return;
     stopPolling();
     polling = true;
@@ -376,7 +391,7 @@ export function Register(props: RegisterProps) {
       return;
     }
     if (disposed) return;
-    if (waiting() !== request) return;
+    if (waitingOn !== request) return;
     if (answer === null) {
       pollDelay = POLL_MAX_MS;
       schedulePoll(pollDelay);
@@ -397,18 +412,19 @@ export function Register(props: RegisterProps) {
       setHandleTaken(true);
       setStep("details");
       onHandleInput(handle());
+      flush();
       handleField?.focus();
     }
   }
 
   function pollOnReturn() {
-    if (!waiting() || linkStatus() === "expired") return;
+    if (!waitingOn || linkStatus() === "expired") return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     pollDelay = POLL_FIRST_MS;
     void pollNow();
   }
 
-  onMount(() => {
+  onSettled(() => {
     readLive();
     if (step() === "details") {
       if (handle()) onHandleInput(handle());
@@ -416,7 +432,7 @@ export function Register(props: RegisterProps) {
     }
     window.addEventListener("focus", pollOnReturn);
     document.addEventListener("visibilitychange", pollOnReturn);
-    if (waiting()) void pollNow();
+    if (waitingOn) void pollNow();
   });
   onCleanup(() => {
     disposed = true;
@@ -471,7 +487,7 @@ export function Register(props: RegisterProps) {
   }
 
   function leaveRequest() {
-    const request = waiting();
+    const request = waitingOn;
     stopPolling();
     setWaiting(null);
     setPairingCode(undefined);
@@ -563,6 +579,7 @@ export function Register(props: RegisterProps) {
     } finally {
       const held = document.activeElement === sendButton;
       setSending(false);
+      flush();
       if (held && sendWait() > 0) detailsErrorLine?.focus();
     }
   }
@@ -579,7 +596,7 @@ export function Register(props: RegisterProps) {
   }
 
   async function resendLink() {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return;
     if (linkStatus() === "expired") {
       backToDetails();
@@ -831,7 +848,7 @@ export function Register(props: RegisterProps) {
                   onInput={(e) => setEmail(e.currentTarget.value)}
                   onBlur={() => setEmailLeft(true)}
                   aria-describedby={emailMalformed() ? emailErrorId : undefined}
-                  aria-invalid={emailMalformed() || undefined}
+                  aria-invalid={emailMalformed() ? "true" : undefined}
                 />
                 <Show when={emailMalformed()}>
                   <Notice tone="danger" size="inline" alert id={emailErrorId}>
@@ -840,7 +857,9 @@ export function Register(props: RegisterProps) {
                 </Show>
                 <Show when={verificationNonce()} keyed>
                   {(minted) => {
-                    onMount(() => verificationField?.setAttribute("nonce", minted.nonce));
+                    onSettled(() => {
+                      verificationField?.setAttribute("nonce", minted.nonce);
+                    });
                     return (
                       <input
                         ref={verificationField}
@@ -860,14 +879,14 @@ export function Register(props: RegisterProps) {
                       {...field}
                       ref={handleField}
                       required
-                      spellcheck={false}
+                      spellcheck="false"
                       value={handle()}
                       onInput={onHandleInput}
                       aria-describedby={describedBy(
                         field["aria-describedby"],
                         handleTaken() && handleTakenId,
                       )}
-                      aria-invalid={handleTaken() || undefined}
+                      aria-invalid={handleTaken() ? "true" : undefined}
                       status={handleStatus()}
                       invalidMessage={HANDLE_TOO_LONG}
                     />
@@ -900,7 +919,7 @@ export function Register(props: RegisterProps) {
                         field["aria-describedby"],
                         birthdateLine() !== null && birthdateErrorId,
                       )}
-                      aria-invalid={birthdateLine() !== null || undefined}
+                      aria-invalid={birthdateLine() !== null ? "true" : undefined}
                     />
                     <Show when={birthdateLine()}>
                       {(line) => (

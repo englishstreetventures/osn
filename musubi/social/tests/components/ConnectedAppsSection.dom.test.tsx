@@ -1,7 +1,8 @@
 import { OsnApiError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { ErrorBoundary, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { Errored } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const PLANTED = "PLANTED server text";
@@ -47,10 +48,13 @@ const newSession = () => ({ accessToken: "tkn", idToken: null, expiresAt: 0, sco
 
 function SignedIn(props: { children: JSX.Element; session?: object }) {
   const session = props.session ?? newSession();
-  const value = { session: Object.assign(() => session, { state: "ready", latest: session }) };
+  const value = {
+    sessionError: () => undefined,
+    session: Object.assign(() => session, { state: "ready", latest: session }),
+  };
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
-    <AuthContext.Provider value={value as any}>{props.children}</AuthContext.Provider>
+    <AuthContext value={value as any}>{props.children}</AuthContext>
   );
 }
 
@@ -82,16 +86,16 @@ describe("<ConnectedAppsSection /> — a list that fails to load", () => {
     list.fails = true;
     let thrown: unknown;
     render(() => (
-      <ErrorBoundary
+      <Errored
         fallback={(err) => {
-          thrown = err;
+          thrown = err();
           return <p>BOUNDARY</p>;
         }}
       >
         <SignedIn>
           <ConnectedAppsSection />
         </SignedIn>
-      </ErrorBoundary>
+      </Errored>
     ));
 
     const alert = await screen.findByRole("alert");

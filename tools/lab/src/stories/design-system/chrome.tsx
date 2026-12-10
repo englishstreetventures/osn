@@ -1,5 +1,6 @@
 import type { Oklch } from "@shared/color";
-import { createEffect, createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, Show } from "solid-js";
 
 import {
   computed,
@@ -59,8 +60,10 @@ export function Eyebrow(props: { children: JSX.Element }) {
 export function Mono(props: { children: JSX.Element; muted?: boolean }) {
   return (
     <code
-      class="font-ui-mono text-ui-xs"
-      classList={{ "text-ui-ink": !props.muted, "text-ui-ink-secondary": props.muted === true }}
+      class={[
+        "font-ui-mono text-ui-xs",
+        { "text-ui-ink": !props.muted, "text-ui-ink-secondary": props.muted === true },
+      ]}
     >
       {props.children}
     </code>
@@ -88,12 +91,17 @@ export function Readout(props: {
   revision?: Revision;
 }) {
   const [value, setValue] = createSignal("");
-  createEffect(() => {
-    themeVersion();
-    props.revision?.();
-    const raw = computed(props.of(), props.property);
-    setValue(raw === "" ? "unmeasured" : raw);
-  });
+  createEffect(
+    () => {
+      themeVersion();
+      props.revision?.();
+      return { el: props.of(), property: props.property };
+    },
+    ({ el, property }) => {
+      const raw = computed(el, property);
+      setValue(raw === "" ? "unmeasured" : raw);
+    },
+  );
   return <span class="tabular-nums">{value()}</span>;
 }
 
@@ -125,11 +133,16 @@ export function Swatch(props: {
   const kind = () => props.kind ?? "fill";
   const [painted, setPainted] = createSignal<Oklch | null>(null);
 
-  createEffect(() => {
-    themeVersion();
-    props.revision?.();
-    setPainted(paintedColor(box, KIND_PROPERTY[kind()]));
-  });
+  createEffect(
+    () => {
+      themeVersion();
+      props.revision?.();
+      return KIND_PROPERTY[kind()];
+    },
+    (property) => {
+      setPainted(paintedColor(box, property));
+    },
+  );
 
   const style = (): JSX.CSSProperties => {
     const ground = `var(${props.on ?? "--ui-ground"})`;
@@ -147,8 +160,10 @@ export function Swatch(props: {
     <div class="flex w-40 flex-col gap-2">
       <div
         ref={box}
-        class="rounded-ui-md border-ui-hairline text-ui-lg flex h-14 items-center justify-center border font-semibold"
-        classList={{ "border-2": kind() === "edge" }}
+        class={[
+          "rounded-ui-md border-ui-hairline text-ui-lg flex h-14 items-center justify-center border font-semibold",
+          { "border-2": kind() === "edge" },
+        ]}
         style={style()}
       >
         <Show when={kind() === "ink"}>Aa</Show>
@@ -189,18 +204,22 @@ export function ContrastCell(props: {
   let cell!: HTMLDivElement;
   const [verdict, setVerdict] = createSignal<Verdict>({ kind: "unmeasured" });
 
-  createEffect(() => {
-    themeVersion();
-    props.revision?.();
-    const fg = paintedColor(cell, "color");
-    const bg = paintedColor(cell, "background-color");
-    if (!fg || !bg) {
-      setVerdict({ kind: "unmeasured" });
-      return;
-    }
-    const contrast = contrastOf(fg, bg);
-    setVerdict(contrast ? { kind: "ok", contrast } : { kind: "translucent" });
-  });
+  createEffect(
+    () => {
+      themeVersion();
+      props.revision?.();
+    },
+    () => {
+      const fg = paintedColor(cell, "color");
+      const bg = paintedColor(cell, "background-color");
+      if (!fg || !bg) {
+        setVerdict({ kind: "unmeasured" });
+        return;
+      }
+      const contrast = contrastOf(fg, bg);
+      setVerdict(contrast ? { kind: "ok", contrast } : { kind: "translucent" });
+    },
+  );
 
   const measured = (): Contrast | undefined => {
     const v = verdict();
@@ -224,11 +243,13 @@ export function ContrastCell(props: {
         </span>
       </div>
       <div
-        class="text-ui-xs tabular-nums"
-        classList={{
-          "text-ui-ink-secondary": measured() === undefined || passes(),
-          "text-ui-danger": measured() !== undefined && !passes(),
-        }}
+        class={[
+          "text-ui-xs tabular-nums",
+          {
+            "text-ui-ink-secondary": measured() === undefined || passes(),
+            "text-ui-danger": measured() !== undefined && !passes(),
+          },
+        ]}
       >
         <Show when={measured()}>
           {(c) => (

@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { splitProps, type Component } from "solid-js";
+import { omit, type Component } from "solid-js";
 
 import {
   composeControl,
@@ -28,9 +28,9 @@ import type { SafeProps } from "./props";
  *
  * The select and the chevron share the one cell of a grid, so the select needs
  * no percentage width: it stretches to the cell, and gives the cell its own
- * width when the caller sizes the box to its content. The caller's `class`,
- * `classList`, `style` and `hidden` go on that box — they place, size and show
- * the field, and cannot restyle it. Every other prop (`id`, `value`, `ref`, the
+ * width when the caller sizes the box to its content. The caller's `class`
+ * (a string, or Solid's object or array form), `style` and `hidden` go on that
+ * box — they place, size and show the field, and cannot restyle it. Every other prop (`id`, `value`, `ref`, the
  * `aria-*` wiring `Field` hands over) goes on the select.
  *
  * `cursor-pointer` where `Input` has none, because the two are not the same
@@ -55,26 +55,21 @@ const CHEVRON_INSET = {
 } as const;
 
 const Select: Component<SelectProps> = (props) => {
-  const [local, box, others] = splitProps(
-    props,
-    ["size", "fill"],
-    ["class", "classList", "style", "hidden"],
-  );
-  const size = () => local.size ?? "md";
+  const others = omit(props, "size", "fill", "class", "style", "hidden");
+  const size = () => props.size ?? "md";
   const width = () => (isWideBox(size()) ? "wide" : "narrow");
   return (
     <span
-      class={clsx("base:grid base:w-full", CONTROL_HEIGHT[size()], box.class)}
-      classList={box.classList}
-      style={box.style}
-      hidden={box.hidden}
+      class={clsx("base:grid base:w-full", CONTROL_HEIGHT[size()], props.class)}
+      style={props.style}
+      hidden={props.hidden}
     >
       <select
         style={{ "min-width": "inherit" }}
         class={`peer base:col-start-1 base:row-start-1 base:cursor-pointer base:appearance-none ${composeControl(
           size(),
           undefined,
-          local.fill,
+          props.fill,
           SELECT_PAD[width()],
           false,
         )}`}

@@ -25,15 +25,17 @@
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
     "@vitest/browser-playwright": "5.1.2",
     "playwright": "1.64.1",
-    "solid-js": "^1.9.18",
+    "solid-js": "^2.0.5",
     "typescript": "7.1.0-beta",
-    "vite": "8.3.8",
-    "vite-plugin-solid": "^2.11.14",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "solid-js": ">=1.9"
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
   }
 }

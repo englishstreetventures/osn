@@ -1,6 +1,7 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
 import type { ModuleRows } from "./locked-exports";
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 interface CacheEntry {
@@ -16,7 +17,7 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [rows, setRows] = createSignal<ModuleRows | null>(null);
+    const [rows, setRows] = createSharedSignal<ModuleRows | null>(null);
     entry = { rows, setRows };
     cache.set(weddingId, entry);
   }

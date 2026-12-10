@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -17,6 +17,7 @@ vi.mock("@osn/client/solid", async () => {
       mutate: () => {},
     });
   const signedOut = {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -35,9 +36,7 @@ vi.mock("@osn/client/solid", async () => {
     ...actual,
     AuthProvider: (props: { children?: unknown }) => (
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
-      <actual.AuthContext.Provider value={signedOut as any}>
-        {props.children as never}
-      </actual.AuthContext.Provider>
+      <actual.AuthContext value={signedOut as any}>{props.children as never}</actual.AuthContext>
     ),
   };
 });
@@ -65,18 +64,20 @@ afterAll(async () => {
 
 it("keeps the rail's frame and the page, and says to reload, when the rail fails to load", async () => {
   await page.viewport(1440, 900);
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route
-        path="/"
-        component={() => (
+  renderAt(
+    "/",
+    [
+      {
+        path: "/",
+        component: () => (
           <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <h1>Discover</h1>
           </main>
-        )}
-      />
-    </MemoryRouter>
-  ));
+        ),
+      },
+    ],
+    { root: Layout },
+  );
 
   const alert = await waitFor(() => screen.getByRole("alert"));
   expect(alert.textContent).toBe("Musubi could not finish loading. Reload and try again.");

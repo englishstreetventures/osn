@@ -6,8 +6,9 @@ import {
   maybeTransformStyle,
   SortableProvider,
 } from "@shared/sortable";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush, For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -62,11 +63,13 @@ function List(props: { style?: JSX.CSSProperties }) {
                     ref={sortable.ref}
                     data-row={id}
                     style={maybeTransformStyle(sortable.transform())}
-                    class="border-border bg-surface/10 relative flex h-12 items-center gap-2 rounded-sm border px-2"
-                    classList={{
-                      "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                        sortable.isActiveDraggable(),
-                    }}
+                    class={[
+                      "border-border bg-surface/10 relative flex h-12 items-center gap-2 rounded-sm border px-2",
+                      {
+                        "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                          sortable.isActiveDraggable(),
+                      },
+                    ]}
                   >
                     <ReorderControls
                       sortable={sortable}
@@ -130,6 +133,7 @@ const shown = (el: HTMLElement) => {
 };
 
 const look = (el: HTMLElement) => {
+  flush();
   const style = getComputedStyle(el);
   return { shadow: style.boxShadow, fill: style.backgroundColor, edge: style.borderTopColor };
 };

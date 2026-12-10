@@ -1,5 +1,5 @@
+import { Portal } from "@solidjs/web";
 import { createEffect, createMemo, For } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { toasts } from "./store";
 import { ToastItem } from "./Toast";
@@ -56,14 +56,16 @@ export function Toaster(props: ToasterProps) {
 
   let ref: HTMLDivElement | undefined;
 
-  createEffect(() => {
-    const el = ref;
-    if (!el || !props.topLayer || typeof el.showPopover !== "function") return;
-    const wanted = visible().length > 0;
-    const shown = el.matches(":popover-open");
-    if (wanted && !shown) el.showPopover();
-    else if (!wanted && shown) el.hidePopover();
-  });
+  createEffect(
+    () => props.topLayer === true && visible().length > 0,
+    (wanted) => {
+      const el = ref;
+      if (!el || !el.hasAttribute("popover") || typeof el.showPopover !== "function") return;
+      const shown = el.matches(":popover-open");
+      if (wanted && !shown) el.showPopover();
+      else if (!wanted && shown) el.hidePopover();
+    },
+  );
 
   return (
     <Portal>

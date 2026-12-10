@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, flush } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { useTopic } from "../../src/client/solid";
@@ -28,6 +28,7 @@ function mount(initial: string | null) {
     );
     return disposeRoot;
   });
+  flush();
   return { events, setUrl, setTick, dispose };
 }
 
@@ -40,6 +41,7 @@ describe("useTopic", () => {
   it("closes the old socket and opens a new one when the URL changes", () => {
     const { setUrl } = mount(A);
     setUrl(B);
+    flush();
     expect(FakeWebSocket.instances.map((socket) => socket.url)).toEqual([A, B]);
     expect(FakeWebSocket.instances[0]?.closedWith?.code).toBe(1000);
   });
@@ -47,7 +49,9 @@ describe("useTopic", () => {
   it("keeps the socket when the accessor re-runs to the same URL", () => {
     const { setTick } = mount(A);
     setTick(1);
+    flush();
     setTick(2);
+    flush();
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0]?.closedWith).toBeNull();
   });
@@ -55,6 +59,7 @@ describe("useTopic", () => {
   it("closes the socket when the URL becomes null", () => {
     const { setUrl } = mount(A);
     setUrl(null);
+    flush();
     expect(FakeWebSocket.instances[0]?.closedWith?.code).toBe(1000);
   });
 

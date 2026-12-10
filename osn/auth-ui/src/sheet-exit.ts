@@ -1,4 +1,5 @@
-import { onCleanup, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { onCleanup } from "solid-js";
 
 /**
  * How long after closing a sheet hands its outcome over even though its exit

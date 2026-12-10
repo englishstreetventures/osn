@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createIsMobile } from "../../src/lib/useIsMobile";
@@ -53,15 +53,18 @@ describe("createIsMobile", () => {
       "matchMedia",
       vi.fn(() => mql),
     );
-    createRoot((dispose) => {
-      const isMobile = createIsMobile();
-      expect(isMobile()).toBe(false);
-      mql.dispatch(true);
-      expect(isMobile()).toBe(true);
-      mql.dispatch(false);
-      expect(isMobile()).toBe(false);
-      dispose();
-    });
+    const { isMobile, dispose } = createRoot((disposeRoot) => ({
+      isMobile: createIsMobile(),
+      dispose: disposeRoot,
+    }));
+    expect(isMobile()).toBe(false);
+    mql.dispatch(true);
+    flush();
+    expect(isMobile()).toBe(true);
+    mql.dispatch(false);
+    flush();
+    expect(isMobile()).toBe(false);
+    dispose();
   });
 
   it("subscribes and unsubscribes on root disposal", () => {

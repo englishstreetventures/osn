@@ -1,8 +1,8 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -36,6 +36,7 @@ function authedProvider() {
     });
 
   return {
+    sessionError: () => undefined,
     session: asResource({
       accessToken: "tkn",
       idToken: null,
@@ -64,13 +65,9 @@ const suggestion = (overrides: Record<string, unknown>) => ({
 });
 
 function renderDiscover(auth = authedProvider()) {
-  return render(() => (
-    <AuthContext.Provider value={auth}>
-      <MemoryRouter>
-        <Route path="/" component={DiscoverPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt("/", [{ path: "/", component: DiscoverPage }], {
+    wrapper: (props) => <AuthContext value={auth}>{props.children}</AuthContext>,
+  });
 }
 
 beforeEach(() => {

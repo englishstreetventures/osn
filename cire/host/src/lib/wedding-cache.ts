@@ -1,5 +1,6 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /**
@@ -62,7 +63,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   function entryFor(weddingId: string): CacheEntry {
     let entry = cache.get(weddingId);
     if (!entry) {
-      const [value, setValue] = createSignal<T | null>(null);
+      const [value, setValue] = createSharedSignal<T | null>(null);
       entry = { value, setValue };
       cache.set(weddingId, entry);
     }

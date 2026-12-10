@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
@@ -56,7 +56,10 @@ describe("GuestDataBoundBanner", () => {
   const showBanner = () => {
     const [bound, setBound] = createSignal<GuestDataBound | undefined>(BOUND);
     render(() => <GuestDataBoundBanner bound={bound()} callerRole="owner" onFix={() => {}} />);
-    return setBound;
+    return (next: GuestDataBound | undefined) => {
+      setBound(next);
+      flush();
+    };
   };
   const wrapper = () => screen.getByTestId("guest-data-bound").closest(".bound-leave")!;
 

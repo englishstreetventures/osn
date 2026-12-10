@@ -11,7 +11,8 @@ import {
   type CardPadding,
 } from "@shared/ui/ui/card";
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
-import { createSignal, For, onCleanup, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onCleanup } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Mono, Readout, Rule } from "../design-system/chrome.tsx";

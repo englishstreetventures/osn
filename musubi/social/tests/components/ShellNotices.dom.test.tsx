@@ -1,14 +1,16 @@
 import type { OsnAuthRuntime, OsnAuthService, Session } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
   account: null as string | null,
   profile: null as string | null,
+  listFails: false,
+  listHeld: null as Promise<void> | null,
 }));
 
 vi.mock("../../src/lib/api", () => ({ graphClient: {}, orgClient: {}, recommendationClient: {} }));
@@ -37,7 +39,15 @@ function fakeRuntime(): OsnAuthRuntime {
   const service = {
     loadSession: () =>
       Effect.sync(() => (world.account ? sessionFor(world.account, world.profile!) : null)),
-    listProfiles: () => Effect.sync(() => ({ profiles: [], maxProfiles: 5 })),
+    listProfiles: () =>
+      Effect.tryPromise({
+        try: async () => {
+          await world.listHeld;
+          if (world.listFails) throw new Error("list failed");
+          return { profiles: [], maxProfiles: 5 };
+        },
+        catch: (err) => err,
+      }),
     getActiveProfile: () => Effect.sync(() => world.profile),
     switchProfile: (profileId: string) =>
       Effect.sync(() => {
@@ -68,27 +78,20 @@ function fakeRuntime(): OsnAuthRuntime {
 }
 
 async function renderNotices() {
-  const history = createMemoryHistory();
-  history.set({ value: "/" });
   let auth!: ReturnType<typeof useAuth>;
-  render(() => (
-    <MemoryRouter
-      history={history}
-      root={(props) => (
-        <AuthProvider auth={fakeRuntime()}>
-          {(() => {
-            auth = useAuth();
-            return null;
-          })()}
-          <ShellNotices />
-          {props.children}
-        </AuthProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </MemoryRouter>
-  ));
-  await waitFor(() => expect(auth.session.loading).toBe(false));
+  const { history } = renderAt("/", [{ path: "*", component: () => null }], {
+    root: (props) => (
+      <AuthProvider auth={fakeRuntime()}>
+        {(() => {
+          auth = useAuth();
+          return null;
+        })()}
+        <ShellNotices />
+        {props.children}
+      </AuthProvider>
+    ),
+  });
+  await waitFor(() => expect(auth.session()).not.toBeUndefined());
   return { history, auth };
 }
 
@@ -97,6 +100,8 @@ afterEach(() => {
   clearShellError();
   world.account = null;
   world.profile = null;
+  world.listFails = false;
+  world.listHeld = null;
 });
 
 it("takes the line away when the path changes", async () => {
@@ -132,4 +137,22 @@ it("keeps the line through a profile switch, which keeps a session", async () =>
   await auth.switchProfile("prof_c");
   await waitFor(() => expect(auth.session()).not.toBe(before));
   expect(screen.getByRole("alert").textContent).toContain(LINE);
+});
+
+it("hides Try again while the profile list is read again, and takes the line away once it lands", async () => {
+  world.account = "acc_a";
+  world.profile = "prof_a";
+  world.listFails = true;
+  await renderNotices();
+  await screen.findByText(/Your profiles didn't load\./);
+
+  let release!: () => void;
+  world.listHeld = new Promise((resolve) => (release = resolve));
+  world.listFails = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
+  expect(screen.getByText(/Your profiles didn't load\./)).toBeTruthy();
+
+  release();
+  await waitFor(() => expect(screen.queryByText(/Your profiles didn't load\./)).toBeNull());
 });

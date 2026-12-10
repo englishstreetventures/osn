@@ -1,15 +1,6 @@
 import Button from "@cire/ui/button";
 import { bandSlope, readsLinearEasing, settleCurve } from "@shared/ui/lib/spring";
-import {
-  batch,
-  createEffect,
-  createSignal,
-  createUniqueId,
-  on,
-  onCleanup,
-  Show,
-  splitProps,
-} from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, onCleanup, Show, omit } from "solid-js";
 
 import { motionScale } from "../lib/motion-scale";
 import { AnimatedModal } from "./AnimatedModal";
@@ -273,23 +264,17 @@ interface Settle {
  *   one.
  */
 export function EventSheet(props: EventSheetProps) {
-  const [own, rsvp] = splitProps(props, [
-    "event",
-    "panel",
-    "siteUrl",
-    "themeVars",
-    "replied",
-    "onClose",
-  ]);
+  const rsvp = omit(props, "event", "panel", "siteUrl", "themeVars", "replied", "onClose");
 
-  const [active, setActive] = createSignal<EventPanel>(own.panel);
-  const [shown, setShown] = createSignal<ReadonlySet<EventPanel>>(new Set([own.panel]));
+  const [active, setActive] = createSignal<EventPanel>(props.panel);
+  const [shown, setShown] = createSignal<ReadonlySet<EventPanel>>(new Set([props.panel]));
   const [switched, setSwitched] = createSignal(false);
   const [entering, setEntering] = createSignal<EventPanel | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [gesture, setGesture] = createSignal<{ target: EventPanel } | null>(null);
   const [quiet, setQuiet] = createSignal<ReadonlySet<EventPanel>>(new Set());
-  const [zoomed, setZoomed] = createSignal(false);
+  const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
+  const [zoomed, setZoomed] = createSignal((viewport?.scale ?? 1) > 1);
 
   const titleIds = {
     details: createUniqueId(),
@@ -302,14 +287,11 @@ export function EventSheet(props: EventSheetProps) {
   let badgeEl: HTMLButtonElement | undefined;
   let switchToken = 0;
 
-  const rsvpReachable = () => rsvp.closed !== true || own.replied === true;
+  const rsvpReachable = () => rsvp.closed !== true || props.replied === true;
   const leavable = () => (active() === "details" ? rsvpReachable() : !busy());
 
-  let wasReachable = rsvpReachable();
-  createEffect(() => {
-    const reachable = rsvpReachable();
-    const withdrawn = wasReachable && !reachable;
-    wasReachable = reachable;
+  createEffect(rsvpReachable, (reachable, wasReachable) => {
+    const withdrawn = wasReachable === true && !reachable;
     if (!withdrawn || active() !== "details") return;
     const focused = document.activeElement;
     if (!focused || focused === document.body) titles.details.focus();
@@ -325,14 +307,13 @@ export function EventSheet(props: EventSheetProps) {
     const token = ++switchToken;
     const leaving = active();
 
-    batch(() => {
-      setShown((panels) => new Set(panels).add(next));
-      setSwitched(true);
-      setGesture(null);
-      setQuiet((panels) => without(panels, leaving));
-      if (!arrived) setEntering(next);
-      setActive(next);
-    });
+    setShown((panels) => new Set(panels).add(next));
+    setSwitched(true);
+    setGesture(null);
+    setQuiet((panels) => without(panels, leaving));
+    if (!arrived) setEntering(next);
+    setActive(next);
+    flush();
 
     if (scroller) scroller.scrollTop = 0;
     moveFocus(titles[next], quietly, { preventScroll: true });
@@ -344,10 +325,8 @@ export function EventSheet(props: EventSheetProps) {
     }
   }
 
-  const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
   if (viewport) {
     const readZoom = () => setZoomed(viewport.scale > 1);
-    readZoom();
     viewport.addEventListener("resize", readZoom);
     onCleanup(() => viewport.removeEventListener("resize", readZoom));
   }
@@ -394,6 +373,10 @@ export function EventSheet(props: EventSheetProps) {
     disposed = true;
     clearTimeout(swallowTimer);
     rail?.removeEventListener("click", swallowClick, true);
+    rail?.removeEventListener("pointerdown", onPointerDown);
+    rail?.removeEventListener("pointermove", onPointerMove);
+    rail?.removeEventListener("pointerup", onPointerEnd);
+    rail?.removeEventListener("pointercancel", onPointerEnd);
   });
 
   const incomingSide = (target: EventPanel) => (target === "rsvp" ? 1 : -1);
@@ -407,9 +390,11 @@ export function EventSheet(props: EventSheetProps) {
   }
 
   createEffect(
-    on(active, (panel) => setBadgeProgress(restOf(panel), false), {
-      defer: true,
-    }),
+    active,
+    (panel) => {
+      setBadgeProgress(restOf(panel), false);
+    },
+    { defer: true },
   );
 
   function painter(width: number): Paint | null {
@@ -521,10 +506,8 @@ export function EventSheet(props: EventSheetProps) {
       if (commit && !rail?.closest("[data-closing]")) {
         show(target, true);
       } else {
-        batch(() => {
-          setGesture(null);
-          setQuiet((panels) => without(panels, target));
-        });
+        setGesture(null);
+        setQuiet((panels) => without(panels, target));
       }
       setBadgeProgress(restOf(active()), false);
     });
@@ -534,11 +517,10 @@ export function EventSheet(props: EventSheetProps) {
     const target = otherPanel(active());
     const top = scroller?.scrollTop ?? 0;
     const tall = scroller && rail ? scroller.clientHeight - rail.offsetTop : 0;
-    batch(() => {
-      setShown((panels) => new Set(panels).add(target));
-      setQuiet((panels) => new Set(panels).add(target));
-      setGesture({ target });
-    });
+    setShown((panels) => new Set(panels).add(target));
+    setQuiet((panels) => new Set(panels).add(target));
+    setGesture({ target });
+    flush();
     window.getSelection()?.removeAllRanges();
     state.state = "dragging";
     setPhase("dragging");
@@ -681,6 +663,11 @@ export function EventSheet(props: EventSheetProps) {
   function holdRail(el: HTMLDivElement) {
     rail = el;
     el.addEventListener("click", swallowClick, true);
+    // WARNING: bound here, not as onPointerDown props: Solid delegates those to document, where every pointer move on the page would run its dispatcher.
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerEnd);
+    el.addEventListener("pointercancel", onPointerEnd);
   }
 
   function holdBadge(el: HTMLButtonElement) {
@@ -701,7 +688,7 @@ export function EventSheet(props: EventSheetProps) {
         <span class="grid overflow-clip">
           <span
             class={BADGE_LABEL}
-            aria-hidden={active() !== "details" || undefined}
+            aria-hidden={active() !== "details" ? "true" : undefined}
             style={{
               opacity: "calc(1 - var(--badge-progress))",
               transform: "translateX(calc(var(--badge-progress) * -100%))",
@@ -712,7 +699,7 @@ export function EventSheet(props: EventSheetProps) {
           </span>
           <span
             class={BADGE_LABEL}
-            aria-hidden={active() !== "rsvp" || undefined}
+            aria-hidden={active() !== "rsvp" ? "true" : undefined}
             style={{
               opacity: "var(--badge-progress)",
               transform: "translateX(calc((1 - var(--badge-progress)) * 100%))",
@@ -735,7 +722,7 @@ export function EventSheet(props: EventSheetProps) {
         hidden={active() !== "details"}
         class={TITLE}
       >
-        <span class="sr-only">Details,</span> {own.event.name}
+        <span class="sr-only">Details,</span> {props.event.name}
       </h2>
       <h2
         id={titleIds.rsvp}
@@ -744,16 +731,16 @@ export function EventSheet(props: EventSheetProps) {
         hidden={active() !== "rsvp"}
         class={TITLE}
       >
-        <span class="sr-only">{rsvp.closed ? "Your RSVP," : "Respond,"}</span> {own.event.name}
+        <span class="sr-only">{rsvp.closed ? "Your RSVP," : "Respond,"}</span> {props.event.name}
       </h2>
     </>
   );
 
   return (
     <AnimatedModal
-      onClose={own.onClose}
+      onClose={props.onClose}
       labelledBy={titleIds[active()]}
-      themeVars={own.themeVars}
+      themeVars={props.themeVars}
       flushBottom
       scrollRef={(el) => (scroller = el)}
       toolbar
@@ -762,39 +749,39 @@ export function EventSheet(props: EventSheetProps) {
     >
       <div
         ref={holdRail}
-        class="-mx-6 flex grow flex-col px-6"
-        classList={{
-          "touch-pan-y": !zoomed(),
-          "touch-pinch-zoom": !zoomed(),
-          "overflow-x-clip": entering() !== null || gesture() !== null || moving(),
-          relative: gesture() !== null || moving(),
-          "select-none": gesture() !== null || moving(),
-        }}
-        on:pointerdown={onPointerDown}
-        on:pointermove={onPointerMove}
-        on:pointerup={onPointerEnd}
-        on:pointercancel={onPointerEnd}
+        class={[
+          "-mx-6 flex grow flex-col px-6",
+          {
+            "touch-pan-y": !zoomed(),
+            "touch-pinch-zoom": !zoomed(),
+            "overflow-x-clip": entering() !== null || gesture() !== null || moving(),
+            relative: gesture() !== null || moving(),
+            "select-none": gesture() !== null || moving(),
+          },
+        ]}
       >
         <Show when={shown().has("details")}>
           <div
             ref={(el) => (wrappers.details = el)}
             data-panel="details"
-            class="pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-10"
+            class={[
+              "pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-10",
+              {
+                "animate-panel-from-start": switched() && !quiet().has("details"),
+                "pointer-events-none": entering() === "details",
+                absolute: gesture()?.target === "details",
+                "inset-x-6": gesture()?.target === "details",
+                "will-change-transform": gesture() !== null || moving(),
+              },
+            ]}
             hidden={active() !== "details" && gesture()?.target !== "details"}
             inert={gesture()?.target === "details"}
-            classList={{
-              "animate-panel-from-start": switched() && !quiet().has("details"),
-              "pointer-events-none": entering() === "details",
-              absolute: gesture()?.target === "details",
-              "inset-x-6": gesture()?.target === "details",
-              "will-change-transform": gesture() !== null || moving(),
-            }}
           >
             <DetailsPanel
-              event={own.event}
-              siteUrl={own.siteUrl}
+              event={props.event}
+              siteUrl={props.siteUrl}
               members={rsvp.members}
-              replied={own.replied}
+              replied={props.replied}
               rsvpClosed={rsvp.closed}
               rsvpClosedOn={rsvp.closedOn}
             />
@@ -804,21 +791,23 @@ export function EventSheet(props: EventSheetProps) {
           <div
             ref={(el) => (wrappers.rsvp = el)}
             data-panel="rsvp"
-            class="flex grow flex-col"
+            class={[
+              "flex grow flex-col",
+              {
+                "animate-panel-from-end": switched() && !quiet().has("rsvp"),
+                "pointer-events-none": entering() === "rsvp",
+                absolute: gesture()?.target === "rsvp",
+                "inset-x-6": gesture()?.target === "rsvp",
+                "will-change-transform": gesture() !== null || moving(),
+              },
+            ]}
             hidden={active() !== "rsvp" && gesture()?.target !== "rsvp"}
             inert={gesture()?.target === "rsvp"}
-            classList={{
-              "animate-panel-from-end": switched() && !quiet().has("rsvp"),
-              "pointer-events-none": entering() === "rsvp",
-              absolute: gesture()?.target === "rsvp",
-              "inset-x-6": gesture()?.target === "rsvp",
-              "will-change-transform": gesture() !== null || moving(),
-            }}
           >
             <RsvpPanel
               {...rsvp}
-              event={own.event}
-              onClose={own.onClose}
+              event={props.event}
+              onClose={props.onClose}
               active={active() === "rsvp"}
               onBusyChange={setBusy}
             />

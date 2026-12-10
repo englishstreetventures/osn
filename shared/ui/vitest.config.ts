@@ -1,6 +1,6 @@
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
-import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 import {
@@ -33,7 +33,9 @@ export default defineConfig({
         plugins: [solid()],
         test: {
           name: "unit",
-          environment: "node",
+          // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
+          environment: "happy-dom",
+          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", ...SUFFIXED],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
@@ -44,6 +46,7 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "happy-dom",
+          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.dom.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", ...except("**/*.dom.test.{ts,tsx}")],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],

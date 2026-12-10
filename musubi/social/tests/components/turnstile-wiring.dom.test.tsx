@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SITEKEY = "0x4AAAAAAAtestsitekey";
@@ -82,6 +82,7 @@ function signedOutAuth() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -99,12 +100,14 @@ function signedOutAuth() {
 beforeAll(async () => {
   let load: (() => Promise<void>) | undefined;
   const { unmount } = render(() => (
-    <ShellDialogsProvider>
-      {(() => {
-        load = useShellDialogs().load;
-        return null;
-      })()}
-    </ShellDialogsProvider>
+    <AuthContext value={signedOutAuth()}>
+      <ShellDialogsProvider>
+        {(() => {
+          load = useShellDialogs().load;
+          return null;
+        })()}
+      </ShellDialogsProvider>
+    </AuthContext>
   ));
   await load!();
   unmount();
@@ -155,20 +158,22 @@ describe("Turnstile sitekey and product name reach every ceremony call site", ()
   });
 
   it("passes both to the shell's <SignIn /> and <Register /> dialogs", async () => {
-    const result = render(() => (
-      <AuthContext.Provider value={signedOutAuth()}>
-        <MemoryRouter>
-          <Route
-            path="*"
-            component={() => (
-              <ShellDialogsProvider>
-                <Sidebar />
-              </ShellDialogsProvider>
-            )}
-          />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    ));
+    const result = renderAt(
+      "/",
+      [
+        {
+          path: "*",
+          component: () => (
+            <ShellDialogsProvider>
+              <Sidebar />
+            </ShellDialogsProvider>
+          ),
+        },
+      ],
+      {
+        wrapper: (props) => <AuthContext value={signedOutAuth()}>{props.children}</AuthContext>,
+      },
+    );
 
     fireEvent.click(result.getByText("Sign in"));
     await waitFor(() => expect(captured.signIn.length).toBeGreaterThan(0));

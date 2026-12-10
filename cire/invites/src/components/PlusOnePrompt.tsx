@@ -1,7 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { invitedMembers } from "./plus-one";
 import {
@@ -96,7 +96,7 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
         <h3
           id={headingId}
           ref={heading}
-          tabIndex={-1}
+          tabindex={-1}
           class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
         >
           {props.closed ? (rows().length === 1 ? "Your guest" : "Your guests") : "Bringing a guest"}
@@ -262,6 +262,7 @@ function PlusOneRow(props: PlusOneRowProps) {
     } else if (cleared) {
       setNotice(cleared.trim());
     }
+    flush();
     focusNamed();
   }
 
@@ -273,12 +274,14 @@ function PlusOneRow(props: PlusOneRowProps) {
     setError(null);
     setNotice(null);
     setMode("edit");
+    flush();
     firstInput?.focus();
   }
 
   function cancelEdit() {
     setError(null);
     setMode("view");
+    flush();
     focusNamed();
   }
 
@@ -286,11 +289,13 @@ function PlusOneRow(props: PlusOneRowProps) {
     setError(null);
     setNotice(null);
     setMode("confirm");
+    flush();
     keepButton?.focus();
   }
 
   function keep() {
     setMode("view");
+    flush();
     removeButton?.focus();
   }
 
@@ -310,6 +315,7 @@ function PlusOneRow(props: PlusOneRowProps) {
     setLast("");
     setMode("view");
     setNotice(message);
+    flush();
     firstInput?.focus();
   }
 
@@ -395,9 +401,9 @@ function PlusOneRow(props: PlusOneRowProps) {
               value={first()}
               onInput={(e) => setFirst(e.currentTarget.value)}
               name="firstName"
-              maxLength={NAME_MAX}
+              maxlength={NAME_MAX}
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               disabled={busy()}
               aria-describedby={firstRefused() ? errorId : undefined}
               aria-invalid={firstRefused() ? "true" : undefined}
@@ -416,9 +422,9 @@ function PlusOneRow(props: PlusOneRowProps) {
               value={last()}
               onInput={(e) => setLast(e.currentTarget.value)}
               name="lastName"
-              maxLength={NAME_MAX}
+              maxlength={NAME_MAX}
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               disabled={busy()}
             />
           </div>

@@ -79,11 +79,12 @@ export default function DesignPicker(props: {
               <div class={pickerCardClass(checked())}>
                 <button
                   type="button"
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a card that shows its choice; a native radio cannot hold it
                   role="radio"
                   ref={(el) => radioRefs.set(design.id, el)}
-                  aria-checked={checked()}
+                  aria-checked={checked() ? "true" : "false"}
                   aria-disabled={isLocked() || props.saving ? "true" : undefined}
-                  tabIndex={activeDesignIdOrDefault() === design.id ? 0 : -1}
+                  tabindex={activeDesignIdOrDefault() === design.id ? 0 : -1}
                   onClick={() => {
                     if (isLocked()) return;
                     setActiveDesignId(design.id);

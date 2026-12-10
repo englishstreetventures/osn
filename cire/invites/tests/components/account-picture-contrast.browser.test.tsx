@@ -1,6 +1,6 @@
 import { PALETTE_PRESET_KEYS, WCAG_TEXT_MIN } from "@cire/theme";
 import PersonAvatar from "@cire/ui/person-avatar";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";

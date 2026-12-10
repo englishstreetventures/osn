@@ -1,6 +1,6 @@
 import { Modal } from "@shared/ui/ui/modal";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { cdp } from "vitest/browser";
 
@@ -36,6 +36,7 @@ async function closingMs() {
   const running = () => dialog.getAnimations({ subtree: true });
   await Promise.all(running().map((a) => a.finished));
   setOpen(false);
+  flush();
   const ms = Math.max(...running().map((a) => Number(a.effect!.getComputedTiming().duration)));
   await Promise.all(running().map((a) => a.finished));
   cleanup();

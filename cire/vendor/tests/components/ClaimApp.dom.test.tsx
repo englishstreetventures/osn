@@ -1,7 +1,7 @@
 import { proseLinkClass } from "@cire/ui/button";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let mockSession: { profileId: string } | null = { profileId: "usr_1" };
@@ -60,6 +60,8 @@ vi.mock("../../src/components/OrgPicker", () => ({
   ),
 }));
 
+import type { JSX } from "@solidjs/web";
+
 import ClaimApp from "../../src/components/ClaimApp";
 
 function renderClaim(token = "tok-test") {
@@ -84,6 +86,48 @@ describe("ClaimApp", () => {
     await waitFor(() => expect(screen.getByText(/Preview Co/)).toBeInTheDocument());
     expect(window.location.search).not.toContain("abc123");
     expect(window.location.pathname).toBe("/claim/");
+  });
+
+  it("shows only that it is checking while the preview is out, then the listing", async () => {
+    let answer: (preview: { directoryVendorId: string; name: string }) => void = () => {};
+    mockFetchClaimPreview = () => new Promise((resolve) => (answer = resolve));
+    renderClaim("held-token");
+
+    expect(await screen.findByText("Checking invite…")).toBeInTheDocument();
+    expect(screen.queryByText(/you've been invited to claim/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no longer valid/i)).not.toBeInTheDocument();
+
+    answer({ directoryVendorId: "d1", name: "Preview Co" });
+    await waitFor(() => expect(screen.getByText("Preview Co")).toBeInTheDocument());
+    expect(screen.queryByText("Checking invite…")).not.toBeInTheDocument();
+  });
+
+  it("never calls a preview it could not read a dead link, and keeps the token", async () => {
+    let fail: (error: Error) => void = () => {};
+    mockFetchClaimPreview = () => new Promise((_, reject) => (fail = reject));
+    renderClaim("offline-token");
+    expect(await screen.findByText("Checking invite…")).toBeInTheDocument();
+
+    fail(new TypeError("Failed to fetch"));
+    await waitFor(() => expect(screen.queryByText("Checking invite…")).not.toBeInTheDocument());
+    expect(screen.queryByText(/no longer valid/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/you've been invited to claim/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mock-org-picker")).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("cire.vendor.claim-token")).toBe("offline-token");
+  });
+
+  it("calls a visit with no token a dead link without asking the API", async () => {
+    const seen: string[] = [];
+    mockFetchClaimPreview = ((token: string) => {
+      seen.push(token);
+      return Promise.resolve({ directoryVendorId: "d1", name: "Preview Co" });
+    }) as typeof mockFetchClaimPreview;
+    history.replaceState(null, "", "/claim");
+    render(() => <ClaimApp />);
+
+    await waitFor(() => expect(screen.getByText(/no longer valid/i)).toBeInTheDocument());
+    expect(seen).toEqual([]);
+    expect(screen.queryByText("Preview Co")).not.toBeInTheDocument();
   });
 
   it("null preview → shows generic 'no longer valid' message, hides listing preview", async () => {
@@ -176,16 +220,20 @@ describe("ClaimApp", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
 
     button.click();
+    flush();
     expect(button).toHaveTextContent("Connecting to musubi…");
     expect(screen.getByRole("status")).toHaveTextContent("Connecting to musubi…");
     button.click();
+    flush();
     expect(signInMock).toHaveBeenCalledTimes(1);
 
     const restore = new Event("pageshow") as PageTransitionEvent;
     Object.defineProperty(restore, "persisted", { value: true });
     window.dispatchEvent(restore);
+    flush();
     expect(button).toHaveTextContent("Continue with musubi");
     button.click();
+    flush();
     expect(signInMock).toHaveBeenCalledTimes(2);
   });
 

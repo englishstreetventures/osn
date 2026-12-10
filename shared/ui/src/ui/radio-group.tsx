@@ -1,14 +1,14 @@
+import type { JSX } from "@solidjs/web";
 import { clsx } from "clsx";
 import {
   children,
   createContext,
   createUniqueId,
-  onMount,
+  onSettled,
   Show,
-  splitProps,
   useContext,
   type Component,
-  type JSX,
+  omit,
 } from "solid-js";
 
 import {
@@ -74,7 +74,7 @@ type RadioContextValue = {
   touch: () => boolean;
 };
 
-const RadioContext = createContext<RadioContextValue>();
+const RadioContext = createContext<RadioContextValue | null>(null);
 
 const ROOT = {
   horizontal: "base:flex base:flex-wrap base:gap-x-4 base:gap-y-2",
@@ -92,7 +92,8 @@ const ROOT_TOUCH = `max-md:base:gap-y-0 ${TOUCH_PULL}`;
  * `aria-labelledby` pointing at the legend or heading above it.
  */
 const RadioGroup: Component<RadioGroupProps> = (props) => {
-  const [local, others] = splitProps(props, [
+  const others = omit(
+    props,
     "class",
     "value",
     "onChange",
@@ -103,51 +104,53 @@ const RadioGroup: Component<RadioGroupProps> = (props) => {
     "orientation",
     "touch",
     "children",
-  ]);
+  );
   const fallbackName = createUniqueId();
-  const name = () => local.name ?? fallbackName;
+  const name = () => props.name ?? fallbackName;
   let root: HTMLDivElement | undefined;
 
   const restore = () => {
     for (const radio of root?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []) {
-      if (radio.name === name()) radio.checked = radio.value === local.value;
+      if (radio.name === name()) radio.checked = radio.value === props.value;
     }
   };
 
-  onMount(restore);
+  onSettled(() => {
+    restore();
+  });
 
   const choose = (input: HTMLInputElement) => {
     const next = input.value;
     restore();
-    local.onChange?.(next);
+    props.onChange?.(next);
   };
 
   return (
-    <RadioContext.Provider
+    <RadioContext
       value={{
         name,
-        value: () => local.value,
+        value: () => props.value,
         choose,
-        disabled: () => local.disabled === true,
-        box: () => local.box ?? "drawn",
-        size: () => local.size ?? "md",
-        touch: () => local.touch === true,
+        disabled: () => props.disabled === true,
+        box: () => props.box ?? "drawn",
+        size: () => props.size ?? "md",
+        touch: () => props.touch === true,
       }}
     >
       <div
         ref={root}
         role="radiogroup"
         class={clsx(
-          ROOT[local.orientation ?? "horizontal"],
-          DRAWN_TEXT[local.size ?? "md"],
-          local.touch && ROOT_TOUCH,
-          local.class,
+          ROOT[props.orientation ?? "horizontal"],
+          DRAWN_TEXT[props.size ?? "md"],
+          props.touch && ROOT_TOUCH,
+          props.class,
         )}
         {...others}
       >
-        {local.children}
+        {props.children}
       </div>
-    </RadioContext.Provider>
+    </RadioContext>
   );
 };
 
@@ -165,22 +168,23 @@ type RadioGroupItemProps = Omit<SafeProps<"label">, "children"> & {
 };
 
 const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
-  const [local, others] = splitProps(props, [
+  const others = omit(
+    props,
     "class",
     "value",
     "label",
     "description",
     "disabled",
     "aria-describedby",
-  ]);
+  );
   const group = useContext(RadioContext);
   if (!group) throw new Error("RadioGroupItem renders inside a RadioGroup");
   const titleId = createUniqueId();
   const descriptionId = createUniqueId();
-  const description = children(() => local.description);
+  const description = children(() => props.description);
   const hasDescription = () => present(description());
-  const chosen = () => group.value() === local.value;
-  const off = () => local.disabled === true || group.disabled();
+  const chosen = () => group.value() === props.value;
+  const off = () => props.disabled === true || group.disabled();
   const native = () => group.box() === "native";
   const flag = (on: boolean) => (on ? "" : undefined);
 
@@ -189,11 +193,11 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
       type="radio"
       class={native() ? NATIVE_RADIO : "peer base:sr-only"}
       name={group.name()}
-      value={local.value}
+      value={props.value}
       checked={chosen()}
       disabled={off()}
       aria-labelledby={hasDescription() ? titleId : undefined}
-      aria-describedby={idList(local["aria-describedby"], hasDescription() && descriptionId)}
+      aria-describedby={idList(props["aria-describedby"], hasDescription() && descriptionId)}
       onClick={(event) => {
         event.currentTarget.focus();
       }}
@@ -227,16 +231,16 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
         native() ? NATIVE_ROW : DRAWN_ROW,
         native() ? NATIVE_TEXT[group.size()] : DRAWN_TEXT[group.size()],
         group.touch() && TOUCH_ROW,
-        local.class,
+        props.class,
       )}
       data-disabled={flag(off())}
       {...others}
     >
       <span class={FIRST_LINE}>{box()}</span>
       <span class="base:min-w-0">
-        <Show when={hasDescription()} fallback={local.label}>
+        <Show when={hasDescription()} fallback={props.label}>
           <span id={titleId} class="base:block">
-            {local.label}
+            {props.label}
           </span>
           <span id={descriptionId} class={DESCRIPTION}>
             {description()}

@@ -9,7 +9,8 @@ import {
   DialogClose,
 } from "@shared/ui/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
-import { createSignal, For, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, Show } from "solid-js";
 
 import { recordShareInvoked } from "../lib/rsvps";
 import { withShareSource, type ShareSource } from "../lib/shareSource";

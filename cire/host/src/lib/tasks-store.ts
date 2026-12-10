@@ -1,6 +1,7 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
 import { createRereadCache } from "./reread-cache";
+import { createSharedSignal } from "./shared-signal";
 import { invalidateStarterPreview } from "./starter-store";
 import { taskWrites } from "./task-writes";
 import { isWeddingClosed } from "./wedding-scope";
@@ -73,7 +74,7 @@ const seats = new Map<string, SeatEntry>();
 function seatFor(weddingId: string): SeatEntry {
   let entry = seats.get(weddingId);
   if (!entry) {
-    const [seat, setSeat] = createSignal<string | null>(null);
+    const [seat, setSeat] = createSharedSignal<string | null>(null);
     entry = { seat, setSeat };
     seats.set(weddingId, entry);
   }

@@ -16,7 +16,7 @@ const TONE = {
 /**
  * The copy glyph — two overlapping rounded squares — that leads the words of
  * every control that copies to the clipboard, in every product. It is
- * lucide's `copy` (lucide-solid 1.66.0), the shape the cire host portal draws
+ * lucide's `copy` (lucide 1.77.0), the shape the cire host portal draws
  * through lucide itself, at the same 1.75 stroke; `cire/host`'s
  * `tests/components/copy-glyph.dom.test.tsx` holds the two equal.
  *

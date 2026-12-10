@@ -106,11 +106,14 @@ function armAfterConsent(
 ): () => void {
   hydrateConsent();
   const disposeRoot = createRoot((dispose) => {
-    createEffect(() => {
-      if (consentRecord() === null) return;
-      arm();
-      dispose();
-    });
+    createEffect(
+      () => consentRecord() !== null,
+      (recorded) => {
+        if (!recorded) return;
+        arm();
+        dispose();
+      },
+    );
     return dispose;
   });
   const fallback = win.setTimeout(() => {

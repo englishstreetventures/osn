@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1071,6 +1072,7 @@ describe("the popover from the keyboard", () => {
     const { dialog, listbox } = await openPopover("Book venue");
     await waitFor(() => expect(document.activeElement).toBe(dialog));
     fireEvent.keyDown(dialog, { key: "Tab" });
+    fireEvent.keyUp(listbox, { key: "Tab" });
     expect(document.activeElement).toBe(listbox);
 
     fireEvent.keyDown(listbox, key);
@@ -1186,6 +1188,7 @@ describe("people picked while a write is out", () => {
     expect(sent()).toEqual(["PUT a whost_jo"]);
     expect(calls("/tasks")).toHaveLength(0);
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })]);
+    flush();
     expect(ticked(listbox)).toEqual(["@jo"]);
   });
 

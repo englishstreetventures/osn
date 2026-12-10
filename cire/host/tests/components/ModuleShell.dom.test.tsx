@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { batch, createEffect, createSignal, type JSX, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createEffect, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
@@ -78,7 +79,11 @@ vi.mock("../../src/components/RsvpView", () => ({
 }));
 let builderMounts = 0;
 let builderReplacesTabs = false;
-const [pillMounted, setPillMounted] = createSignal(false);
+const [pillMounted, setPillShown] = createSignal(false);
+const setPillMounted = (mounted: boolean) => {
+  setPillShown(mounted);
+  flush();
+};
 vi.mock("../../src/components/InviteBuilder", async () => {
   const { useViewBar } = await import("../../src/components/ViewBar");
   return {
@@ -93,13 +98,13 @@ vi.mock("../../src/components/InviteBuilder", async () => {
       builderMounts += 1;
       if (builderReplacesTabs) {
         const bar = useViewBar();
-        createEffect(() => {
-          if (!pillMounted()) return;
+        createEffect(pillMounted, (mounted) => {
+          if (!mounted) return;
           const first = bar?.replaceTabs();
           const second = bar?.replaceTabs();
           first?.();
           first?.();
-          onCleanup(() => second?.());
+          return () => second?.();
         });
       }
       return (
@@ -272,20 +277,18 @@ function renderShell(opts: {
   const [sub, setSub] = createSignal(opts.sub ?? "index");
   const onModule = vi.fn((m: Module, next?: string) => {
     if (opts.refuseModule) return;
-    batch(() => {
-      setModule(m);
-      setSub(
-        next !== undefined && isSubOf(m, next)
-          ? next
-          : m === "guests" || m === "registry"
-            ? "list"
-            : m === "invite"
-              ? "template"
-              : m === "settings"
-                ? "wedding"
-                : "index",
-      );
-    });
+    setModule(m);
+    setSub(
+      next !== undefined && isSubOf(m, next)
+        ? next
+        : m === "guests" || m === "registry"
+          ? "list"
+          : m === "invite"
+            ? "template"
+            : m === "settings"
+              ? "wedding"
+              : "index",
+    );
   });
   const onSub = vi.fn((s: string) => setSub(s));
   const utils = render(() => (
@@ -311,7 +314,19 @@ function renderShell(opts: {
       onRsvpEvent={opts.onRsvpEvent}
     />
   ));
-  return { ...utils, onModule, onSub, setModule, setSub };
+  return {
+    ...utils,
+    onModule,
+    onSub,
+    setModule: (m: Module) => {
+      setModule(m);
+      flush();
+    },
+    setSub: (s: string) => {
+      setSub(s);
+      flush();
+    },
+  };
 }
 
 describe("ModuleShell", () => {
@@ -340,6 +355,17 @@ describe("ModuleShell", () => {
     fireEvent.click(within(rail()).getByRole("button", { name: /Events/ }));
     expect(onModule).toHaveBeenCalledWith("events");
     expect(screen.getByTestId("events")).toBeTruthy();
+  });
+
+  it("holds the panel a screen tall across a module switch, and not on first load", async () => {
+    renderShell({});
+    const minHeight = (id: string) => document.getElementById(id)!.style.minHeight;
+    expect(minHeight("subpanel-overview")).toBe("");
+
+    fireEvent.click(within(rail()).getByRole("button", { name: /Events/ }));
+    flush();
+    expect(minHeight("subpanel-events")).toBe("100svh");
+    await waitFor(() => expect(minHeight("subpanel-events")).toBe(""));
   });
 
   it("moves an Overview card's target module and sub in one step", () => {
@@ -859,6 +885,7 @@ describe("ModuleShell", () => {
       ));
       expect(screen.queryByTestId("budget")).toBeNull();
       setTier("gold");
+      flush();
       expect(screen.getByTestId("budget")).toBeTruthy();
     });
   });

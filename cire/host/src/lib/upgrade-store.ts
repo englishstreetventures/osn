@@ -1,5 +1,6 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import type { Catalogue } from "./upgrade-api";
 import { isWeddingClosed } from "./wedding-scope";
 
@@ -13,7 +14,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [catalogue, setCatalogueSignal] = createSignal<Catalogue | null>(null);
+    const [catalogue, setCatalogueSignal] = createSharedSignal<Catalogue | null>(null);
     entry = { catalogue, setCatalogue: setCatalogueSignal };
     cache.set(weddingId, entry);
   }

@@ -3,34 +3,31 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import { Popover } from "@kobalte/core/popover";
 import { Tooltip } from "@kobalte/core/tooltip";
-import LayoutGrid from "lucide-solid/icons/layout-grid";
-import Lock from "lucide-solid/icons/lock";
-import PanelLeftClose from "lucide-solid/icons/panel-left-close";
-import PanelLeftOpen from "lucide-solid/icons/panel-left-open";
+import { Portal, type ComponentProps, type JSX } from "@solidjs/web";
 import {
-  type ComponentProps,
   createEffect,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  type JSX,
   lazy,
-  on,
+  Loading,
+  omit,
   onCleanup,
+  onSettled,
   Show,
-  splitProps,
-  Suspense,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import type { Module } from "../lib/dashboard-route";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import { isModuleLocked, MODULE_NAV, type ModuleDef, moduleDef } from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
+import { createPanelFocus } from "../lib/popover-open";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { type Tier, TIER_LABEL } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
+import { LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
@@ -112,12 +109,12 @@ function RailTip(props: {
 }
 
 function ToggleButton(props: ComponentProps<"button">) {
-  const [, rest] = splitProps(props, ["aria-describedby"]);
+  const rest = omit(props, "aria-describedby");
   return <button {...rest} />;
 }
 
 function LockedTrigger(props: ComponentProps<typeof Popover.Trigger>) {
-  const [, rest] = splitProps(props, ["aria-describedby"]);
+  const rest = omit(props, "aria-describedby");
   return <Popover.Trigger {...rest} />;
 }
 
@@ -157,9 +154,22 @@ function LockedRow(props: {
     armLeave: () => open() && preview(),
   });
 
-  createEffect(on(open, (isOpen) => props.onCardChange?.(isOpen)));
+  createEffect(open, (isOpen) => {
+    props.onCardChange?.(isOpen);
+  });
 
   const controls = () => (card ? [...card.querySelectorAll<HTMLElement>(CARD_CONTROLS)] : []);
+
+  const focus = createPanelFocus(open, {
+    trigger: () => row,
+    target: (panel) =>
+      untrack(preview) ? null : (panel.querySelector<HTMLElement>(CARD_CONTROLS) ?? panel),
+    giveBack: () => {
+      const leaving = closingOnLeave;
+      closingOnLeave = false;
+      return !leaving;
+    },
+  });
 
   const onRowKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || event.shiftKey || !open()) return;
@@ -213,16 +223,12 @@ function LockedRow(props: {
 
       <Popover.Portal>
         <Popover.Content
-          ref={card}
+          ref={(el: HTMLDivElement) => {
+            card = el;
+            focus.panel(el);
+          }}
           data-kb-top-layer=""
-          onOpenAutoFocus={(event) => {
-            if (untrack(preview)) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (!closingOnLeave) return;
-            closingOnLeave = false;
-            event.preventDefault();
-          }}
+          onInteractOutside={focus.onInteractOutside}
           onFocusIn={() => setPreview(false)}
           onPointerEnter={(event: PointerEvent) => {
             if (props.dwell) dwell.enterCard(event);
@@ -316,9 +322,9 @@ export default function ModuleSidebar(props: {
   const [sheetOpen, setSheetOpen] = createSignal(false);
   const [narrow, setNarrow] = createSignal(true);
   const [probed, setProbed] = createSignal(typeof ResizeObserver === "undefined");
-  createEffect(() => {
+  createEffect(narrow, (isNarrow) => {
     if (typeof document === "undefined") return;
-    document.documentElement.toggleAttribute("data-tab-bar", narrow());
+    document.documentElement.toggleAttribute("data-tab-bar", isNarrow);
   });
   onCleanup(() => {
     if (typeof document !== "undefined") document.documentElement.removeAttribute("data-tab-bar");
@@ -351,6 +357,7 @@ export default function ModuleSidebar(props: {
 
   const endUpgrade = () => {
     setUpgrading(null);
+    flush();
     upgradeOpener?.focus();
     upgradeOpener = undefined;
   };
@@ -378,8 +385,10 @@ export default function ModuleSidebar(props: {
     setSheetOpen(false);
   };
 
-  const watchNarrowSurface = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
+  let narrowProbe: HTMLElement | undefined;
+  onSettled(() => {
+    const el = narrowProbe;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const box = entry?.contentRect;
       if (!box) return;
@@ -389,8 +398,8 @@ export default function ModuleSidebar(props: {
       if (!shown) setSheetOpen(false);
     });
     observer.observe(el);
-    onCleanup(() => observer.disconnect());
-  };
+    return () => observer.disconnect();
+  });
 
   return (
     <>
@@ -409,7 +418,7 @@ export default function ModuleSidebar(props: {
             <Tooltip.Trigger
               as={ToggleButton}
               aria-label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed()}
+              aria-expanded={!collapsed() ? "true" : "false"}
               aria-controls={navId}
               onClick={toggleRail}
               class={`${rowIdle} transition-ui-colors flex w-fit items-center rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)`}
@@ -508,7 +517,7 @@ export default function ModuleSidebar(props: {
       </div>
 
       <span
-        ref={watchNarrowSurface}
+        ref={narrowProbe}
         aria-hidden="true"
         class="pointer-events-none invisible absolute size-px @2xl/shell:hidden"
       />
@@ -546,7 +555,7 @@ export default function ModuleSidebar(props: {
                   type="button"
                   ref={sheetTrigger}
                   aria-haspopup="dialog"
-                  aria-expanded={sheetOpen()}
+                  aria-expanded={sheetOpen() ? "true" : "false"}
                   onClick={() => setSheetOpen(true)}
                   aria-label={`${moreWord()}, open wedding navigation`}
                   class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
@@ -559,7 +568,7 @@ export default function ModuleSidebar(props: {
                   </span>
                 </button>
                 <Show when={probed()}>
-                  <Suspense>
+                  <Loading>
                     <MenuSheet
                       open={sheetOpen()}
                       onOpenChange={(open) => {
@@ -630,7 +639,7 @@ export default function ModuleSidebar(props: {
                         </ul>
                       </nav>
                     </MenuSheet>
-                  </Suspense>
+                  </Loading>
                 </Show>
               </li>
             </ul>

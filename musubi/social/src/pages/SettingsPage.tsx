@@ -7,8 +7,8 @@ import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
-import { A, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, lazy, Show, Suspense } from "solid-js";
+import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, lazy, Loading, Show } from "solid-js";
 
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
@@ -84,9 +84,12 @@ export function SettingsPage() {
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
 
-  createEffect(() => {
-    if (session()) preloadCreateProfile();
-  });
+  createEffect(
+    () => Boolean(session()),
+    (signedIn) => {
+      if (signedIn) preloadCreateProfile();
+    },
+  );
 
   return (
     <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
@@ -185,12 +188,12 @@ export function SettingsPage() {
               <p class="text-muted-foreground text-body mt-1 mb-3">
                 Delete your account, its profiles and handles. You have 7 days to change your mind.
               </p>
-              <A
+              <a
                 href="/settings/delete-account"
                 class={clsx(buttonVariants({ variant: "ghostDanger", size: "sm" }), "max-md:h-10")}
               >
                 Delete account…
-              </A>
+              </a>
             </section>
           </Card>
         </Show>
@@ -204,13 +207,13 @@ export function SettingsPage() {
               }
             >
               {(profileId) => (
-                <Suspense fallback={<SecurityLoading />}>
+                <Loading fallback={<SecurityLoading />}>
                   <SecuritySection
                     profileId={profileId()}
                     onUnsavedCodesChange={setUnsavedCodes}
                     onEmailChanged={emailChanged}
                   />
-                </Suspense>
+                </Loading>
               )}
             </Show>
           </Card>
@@ -222,9 +225,9 @@ export function SettingsPage() {
               Apps you have signed in to with your {PRODUCT_NAME} account. Revoking removes an app's
               access; it will ask for your consent again the next time you sign in there.
             </p>
-            <Suspense fallback={<ConnectedAppsLoading />}>
+            <Loading fallback={<ConnectedAppsLoading />}>
               <ConnectedAppsSection />
-            </Suspense>
+            </Loading>
           </Card>
         </Show>
       </Show>

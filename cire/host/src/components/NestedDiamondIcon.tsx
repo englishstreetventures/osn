@@ -1,21 +1,22 @@
-import type { LucideProps } from "lucide-solid";
-import { splitProps } from "solid-js";
+import { omit } from "solid-js";
+
+import type { IconProps } from "./lucide-icon";
 
 /** Overview's mark: the portal's original `◈`, redrawn on lucide's 24-unit grid
  *  so it takes the same stroke, caps and sizing as the rest of the module set.
  *  Lucide has no nested diamond. It takes lucide's props, so `ModuleIcon`
  *  renders it like any other icon. */
-export default function NestedDiamondIcon(props: LucideProps) {
-  const [local, rest] = splitProps(props, ["strokeWidth", "size", "color", "absoluteStrokeWidth"]);
+export default function NestedDiamondIcon(props: IconProps) {
+  const rest = omit(props, "strokeWidth", "size", "color");
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width={local.size ?? 24}
-      height={local.size ?? 24}
+      width={props.size ?? 24}
+      height={props.size ?? 24}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={local.color ?? "currentColor"}
-      stroke-width={local.strokeWidth ?? 2}
+      stroke={props.color ?? "currentColor"}
+      stroke-width={props.strokeWidth ?? 2}
       stroke-linecap="round"
       stroke-linejoin="round"
       {...rest}

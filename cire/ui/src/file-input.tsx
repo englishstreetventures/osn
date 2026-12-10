@@ -1,5 +1,6 @@
 import type { SafeProps } from "@shared/ui/ui/props";
-import { splitProps, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { omit } from "solid-js";
 
 export type FileInputProps = Omit<SafeProps<"input">, "type">;
 
@@ -44,11 +45,11 @@ const FILE_INPUT =
  * it; it does not restyle it.
  */
 export default function FileInput(props: FileInputProps): JSX.Element {
-  const [local, others] = splitProps(props, ["class"]);
+  const others = omit(props, "class");
   return (
     <input
       type="file"
-      class={`${FILE_INPUT} ${FILE_BUTTON}${local.class ? ` ${local.class}` : ""}`}
+      class={`${FILE_INPUT} ${FILE_BUTTON}${props.class ? ` ${props.class}` : ""}`}
       {...others}
     />
   );

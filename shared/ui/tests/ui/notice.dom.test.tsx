@@ -1,5 +1,5 @@
-import { cleanup, render } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Notice } from "../../src/ui/notice";

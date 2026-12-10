@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockFetch = vi.fn();
@@ -7,6 +7,20 @@ vi.mock("../../src/lib/rsvps", () => ({
 }));
 
 import { RsvpModal } from "../../src/components/RsvpModal";
+import type { Rsvp } from "../../src/lib/rsvps";
+
+function rsvp(id: string, displayName: string, status: Rsvp["status"]): Rsvp {
+  return {
+    id,
+    eventId: "evt_1",
+    profileId: `usr_${id}`,
+    status,
+    invitedByProfileId: null,
+    isCloseFriend: false,
+    createdAt: "2030-06-01T10:00:00.000Z",
+    profile: { id: `usr_${id}`, handle: id, displayName, avatarUrl: null },
+  };
+}
 
 const baseEvent = {
   id: "evt_1",
@@ -50,5 +64,23 @@ describe("RsvpModal", () => {
     ));
     expect(screen.queryByText("This event's guest list is private.")).toBeNull();
     await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+  });
+
+  it("shows only the loading line while another tab's people are read", async () => {
+    const notGoing = Promise.withResolvers<Rsvp[]>();
+    mockFetch.mockImplementation((_eventId: string, status: string) =>
+      status === "going" ? Promise.resolve([rsvp("ana", "Ana Going", "going")]) : notGoing.promise,
+    );
+    render(() => <RsvpModal event={baseEvent} currentProfileId="usr_dan" onClose={() => {}} />);
+    await screen.findByText("Ana Going");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Not going" }));
+    await waitFor(() => expect(screen.getByText("Loading…")).toBeTruthy());
+    expect(screen.queryByText("Ana Going")).toBeNull();
+
+    notGoing.resolve([rsvp("ben", "Ben Not Going", "not_going")]);
+    expect(await screen.findByText("Ben Not Going")).toBeTruthy();
+    expect(screen.queryByText("Ana Going")).toBeNull();
+    expect(screen.queryByText("Loading…")).toBeNull();
   });
 });

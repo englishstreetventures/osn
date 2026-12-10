@@ -3,7 +3,8 @@ import {
   type ConfirmLinkPurpose,
   type ConfirmOutcome,
 } from "@osn/auth-ui/ConfirmLinkPage";
-import { For, type JSX, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, onSettled, Show } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Eyebrow, Gallery, Mono } from "../design-system/chrome.tsx";
@@ -48,7 +49,9 @@ function failOnceThenConfirm(): (pick: string | null) => Promise<ConfirmOutcome>
 
 function Pressed(props: { children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
-  onMount(() => box?.querySelector("button")?.click());
+  onSettled(() => {
+    queueMicrotask(() => box?.querySelector("button")?.click());
+  });
   return <div ref={box}>{props.children}</div>;
 }
 
@@ -209,11 +212,13 @@ export const ErrorRetry = state(
 
 function Declining(props: { children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
-  onMount(() =>
-    Array.from(box?.querySelectorAll("button") ?? [])
-      .find((button) => button.textContent === "I didn't ask for this")
-      ?.click(),
-  );
+  onSettled(() => {
+    queueMicrotask(() =>
+      Array.from(box?.querySelectorAll("button") ?? [])
+        .find((button) => button.textContent === "I didn't ask for this")
+        ?.click(),
+    );
+  });
   return <div ref={box}>{props.children}</div>;
 }
 
@@ -262,7 +267,7 @@ export const OpensConfirmed = state(
 
 function TypedIn(props: { value: string; children: JSX.Element }) {
   let box: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const input = box?.querySelector("input");
     if (!input) return;
     input.value = props.value;

@@ -1,16 +1,15 @@
 import Eyebrow from "@cire/ui/eyebrow";
 import { Toaster } from "@shared/toast";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
-  lazy,
-  onCleanup,
-  onMount,
-  Show,
-  Suspense,
+  flush,
   For,
+  lazy,
+  Loading,
+  onSettled,
+  Show,
 } from "solid-js";
 
 import { awaitEventCards } from "../../components/await-event-cards";
@@ -98,25 +97,24 @@ export default function InvitePage(props: InvitePageProps) {
   const [restoredSession, setRestoredSession] = createSignal(false);
   const [revealed, setRevealed] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     const cancels = [
       prefetchOnIdle(() => import("./UnlockReveal.motion")),
       prefetchOnIdle(() => EventSheet.preload()),
       prefetchOnIdle(() => EventCard.preload()),
     ];
-    onCleanup(() => cancels.forEach((cancel) => cancel()));
+    return () => cancels.forEach((cancel) => cancel());
   });
 
   createSessionRestore({
     apiUrl: props.apiUrl,
     slug: props.slug,
     result: claimResult,
-    onRestored: (result) =>
-      batch(() => {
-        setRestoredSession(true);
-        setRevealed(true);
-        setClaimResult(result);
-      }),
+    onRestored: (result) => {
+      setRestoredSession(true);
+      setRevealed(true);
+      setClaimResult(result);
+    },
   });
 
   const siteUrl = () =>
@@ -142,7 +140,12 @@ export default function InvitePage(props: InvitePageProps) {
   const welcomeVars = createMemo(() => sectionVars(liveInvite().theme, "welcome"));
   const welcomeScheme = createMemo(() => sectionScheme(liveInvite().theme, "welcome"));
 
-  createEffect(() => applyPaletteToRoot(liveInvite().theme));
+  createEffect(
+    () => liveInvite().theme,
+    (theme) => {
+      applyPaletteToRoot(theme);
+    },
+  );
 
   const detailsEyebrow = () => liveInvite().details?.eyebrow ?? DEFAULT_DETAILS_EYEBROW;
   const detailsHeading = () => liveInvite().details?.heading ?? DEFAULT_DETAILS_HEADING;
@@ -183,7 +186,10 @@ export default function InvitePage(props: InvitePageProps) {
       if (welcomeRef && eventsSectionRef) {
         const { unlockRevealSequence } = await import("./UnlockReveal.motion");
         await unlockRevealSequence(welcomeRef, eventsSectionRef, {
-          onFormHidden: () => setRevealed(true),
+          onFormHidden: () => {
+            setRevealed(true);
+            flush();
+          },
           waitForEvents: () =>
             awaitEventCards(
               () => cardsReady,
@@ -206,11 +212,9 @@ export default function InvitePage(props: InvitePageProps) {
   }
 
   function handleSignOut() {
-    batch(() => {
-      setRevealed(false);
-      setRestoredSession(false);
-      setClaimResult(null);
-    });
+    setRevealed(false);
+    setRestoredSession(false);
+    setClaimResult(null);
   }
 
   return (
@@ -235,8 +239,10 @@ export default function InvitePage(props: InvitePageProps) {
         {(data) => (
           <section
             ref={eventsSectionRef}
-            class="border-border border-y px-6 py-16 md:px-8 md:py-20"
-            classList={{ "opacity-0": !restoredSession() }}
+            class={[
+              "border-border border-y px-6 py-16 md:px-8 md:py-20",
+              { "opacity-0": !restoredSession() },
+            ]}
             style={{
               ...filterThemeVars(detailsVars()),
               "background-color": "var(--invite-section-bg)",
@@ -256,7 +262,7 @@ export default function InvitePage(props: InvitePageProps) {
                 class="mb-3 text-center"
               />
               <div class="flex flex-col gap-5 text-left">
-                <Suspense fallback={null}>
+                <Loading fallback={null}>
                   <For each={data().events}>
                     {(event, index) => (
                       <div data-event-card>
@@ -277,7 +283,7 @@ export default function InvitePage(props: InvitePageProps) {
                       </div>
                     )}
                   </For>
-                </Suspense>
+                </Loading>
               </div>
             </div>
           </section>
@@ -290,9 +296,9 @@ export default function InvitePage(props: InvitePageProps) {
           const entries = createMemo(() => faqEntries(faq()?.entries));
           return (
             <Show when={faqState(faq()?.visible, entries()) === "shown"}>
-              <Suspense fallback={null}>
+              <Loading fallback={null}>
                 <FaqSection entries={entries()} themeVars={filterThemeVars(detailsVars())} />
-              </Suspense>
+              </Loading>
             </Show>
           );
         }}
@@ -314,7 +320,7 @@ export default function InvitePage(props: InvitePageProps) {
 
       <Show when={sheet()} keyed>
         {(open) => (
-          <Suspense fallback={null}>
+          <Loading fallback={null}>
             <EventSheet
               event={open.event}
               panel={open.panel}
@@ -341,7 +347,7 @@ export default function InvitePage(props: InvitePageProps) {
                 if (current) setClaimResult({ ...current, member: null });
               }}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
       <Toaster

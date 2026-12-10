@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -368,6 +368,7 @@ describe("SeatingView in Chromium", () => {
     await renderChart();
     expect(document.querySelector("body > [data-print-sheet]")).toBeNull();
     window.dispatchEvent(new Event("beforeprint"));
+    expect(document.querySelector("body > [data-print-sheet]")).not.toBeNull();
     await commands.emulateMedia({ media: "print" });
 
     const sheet = document.querySelector("body > [data-print-sheet]") as HTMLElement;

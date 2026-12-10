@@ -6,7 +6,7 @@ import {
   type RpAuthConfig,
 } from "@shared/rp-auth";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 
 import Button from "./button";
 import { createSignInPress } from "./sign-in-press";
@@ -93,7 +93,7 @@ export default function SignInPanel(props: { apiBase: string; auth?: SignInAuth 
   const [error, setError] = createSignal<string | null>(null);
   const signIn = createSignInPress(() => auth().startSignIn(config(), resumeTarget()));
 
-  onMount(() => {
+  onSettled(() => {
     const marker = auth().readAuthError();
     if (marker) {
       setError(errorCopy(marker));

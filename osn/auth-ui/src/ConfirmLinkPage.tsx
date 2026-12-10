@@ -3,16 +3,16 @@ import { Card } from "@shared/ui/ui/card";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import {
-  batch,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  type JSX,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -304,16 +304,17 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
     heading?.focus();
   }
 
-  onMount(() => heading?.focus());
+  onSettled(() => {
+    heading?.focus();
+  });
   onCleanup(stopSlowTimer);
 
   async function send(pick: string | null, from: Pressed) {
-    batch(() => {
-      setAttempt({ pick });
-      setPressed(from);
-      setSlow(false);
-      setStatus("confirming");
-    });
+    setAttempt({ pick });
+    setPressed(from);
+    setSlow(false);
+    setStatus("confirming");
+    flush();
     if (document.activeElement?.getAttribute("aria-busy") !== "true") heading?.focus();
     slowTimer = setTimeout(() => {
       slowTimer = undefined;
@@ -537,7 +538,7 @@ export function ConfirmLinkPage(props: ConfirmLinkPageProps) {
                     fill="ink"
                     inputmode="numeric"
                     autocomplete="off"
-                    spellcheck={false}
+                    spellcheck="false"
                     maxlength="6"
                     translate="no"
                     value={entry()}

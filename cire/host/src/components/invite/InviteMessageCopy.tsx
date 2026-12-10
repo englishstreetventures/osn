@@ -2,9 +2,15 @@ import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Select } from "@shared/ui/ui/select";
-import Copy from "lucide-solid/icons/copy";
-import { createEffect, createSignal, createUniqueId, For, on, Show } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+  createStore,
+  reconcile,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import {
@@ -15,6 +21,7 @@ import {
 } from "../../lib/households-store";
 import { buildInviteMessage, copyToClipboard } from "../../lib/invite-message";
 import { markHouseholdShared } from "../../lib/mark-shared";
+import { Copy } from "../icons";
 
 const CODE_PLACEHOLDER = "[household code]";
 
@@ -87,7 +94,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
       if (!loaded && !retried) return await loadHouseholds(true);
       const rows = householdsAccessor(props.weddingId)();
       if (!loaded || !rows) throw new Error("households unavailable");
-      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), { key: "familyId" }));
+      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), "familyId"));
       setStatus("ready");
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -95,13 +102,11 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
     }
   }
   createEffect(
-    on(
-      () => props.codesRevision,
-      (_revision, before) => {
-        if (before !== undefined) invalidateHouseholds(props.weddingId);
-        void loadHouseholds();
-      },
-    ),
+    () => props.codesRevision,
+    (_revision, before) => {
+      if (before !== undefined) invalidateHouseholds(props.weddingId);
+      void loadHouseholds();
+    },
   );
 
   const pickerNote = () =>

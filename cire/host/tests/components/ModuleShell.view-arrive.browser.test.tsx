@@ -1,5 +1,5 @@
-import { cleanup, screen, within } from "@solidjs/testing-library";
-import { createResource } from "solid-js";
+import { cleanup, screen, within } from "@tools/solid-testing";
+import { createMemo } from "solid-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -53,7 +53,7 @@ vi.mock("@cire/invite-designs", () => ({
 }));
 vi.mock("../../src/components/SeatingView", () => ({
   default: () => {
-    const [landed] = createResource(seatingGate.next);
+    const landed = createMemo(() => seatingGate.next());
     const view = document.createElement("div");
     view.dataset.testid = "seating-view";
     view.textContent = "Seating";
@@ -317,7 +317,7 @@ describe("a view arriving in the module panel", () => {
     );
   });
 
-  it("fades the new view in on a module change to a view with no Suspense", async () => {
+  it("fades the new view in on a module change to a view with no Loading", async () => {
     await page.viewport(1280, 800);
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");
@@ -337,7 +337,7 @@ describe("a view arriving in the module panel", () => {
     expectPass("module: never falls back on the way", rising(seen));
   });
 
-  it("fades a view in as it takes over from its Suspense fallback", async () => {
+  it("fades a view in as it takes over from its Loading fallback", async () => {
     await page.viewport(1280, 800);
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");

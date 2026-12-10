@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createRenderEffect } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -14,9 +14,12 @@ const emulate = (media: Media) =>
   (commands as unknown as { emulateMedia: (m: Media) => Promise<void> }).emulateMedia(media);
 
 function Restore(props: { holder: () => HTMLElement | undefined }) {
-  createRenderEffect(() => {
-    for (const input of props.holder()?.querySelectorAll("input") ?? []) input.checked = true;
-  });
+  createRenderEffect(
+    () => props.holder(),
+    (holder) => {
+      for (const input of holder?.querySelectorAll("input") ?? []) input.checked = true;
+    },
+  );
   return null;
 }
 

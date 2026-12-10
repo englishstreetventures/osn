@@ -47,6 +47,19 @@ async function pulseWrite(
   return response;
 }
 
+const SESSION_PROBE = "GET pulse-api /api/auth/session ";
+
+async function headerSignedIn(flow: Flow, page: Page, where: string): Promise<void> {
+  const header = page.locator("header");
+  await expect(header.getByRole("button", { name: "Create new event" })).toBeVisible();
+  await expect(avatarTrigger(page)).toBeVisible();
+  flow.check(
+    `guest: the header on ${where} has no sign-in button`,
+    0,
+    await header.getByRole("button", { name: "Continue with musubi" }).count(),
+  );
+}
+
 function answers(response: Response, method: string, url: string): boolean {
   const { origin, pathname } = new URL(response.url());
   return response.request().method() === method && `${origin}${pathname}` === url;
@@ -143,6 +156,10 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
   );
   await exploreLayout(flow, guestPage, "guest");
   await signInToPulse(flow, guestPage, "guest", "stay");
+  await flow.step("guest: a deep link before onboarding goes to /welcome", async () => {
+    await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}`);
+    await expect(guestPage).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
+  });
   await walkPulseOnboarding(flow, guestPage, PEOPLE.pulseGuest);
 
   const hostAccount = accountIdFor(PEOPLE.pulseHost.handle);
@@ -158,12 +175,15 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
 
   const guestButton = (name: string) => guestPage.getByRole("button", { name });
 
+  const probesBefore = flow.count(SESSION_PROBE);
+
   const exposure = await flow.step("guest: RSVP going", async () => {
     const ping = guestPage.waitForResponse((r) =>
       answers(r, "POST", `${ORIGINS.pulseApi}/events/${eventId}/exposure`),
     );
     await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}?source=whatsapp`);
     await expect(guestPage.getByRole("heading", { name: EVENT_TITLE })).toBeVisible();
+    await headerSignedIn(flow, guestPage, "the event");
     const pinged = (await ping).status();
     await expect(guestPage.getByText("Free", { exact: true })).toBeVisible();
     for (const name of ["I'm going", "Maybe", "Can't make it"]) {
@@ -229,9 +249,15 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     for (const part of ["NOV", "20", "FRI"]) {
       await expect(guestPage.getByText(part, { exact: true }), `rail "${part}"`).toBeVisible();
     }
+    await headerSignedIn(flow, guestPage, "the calendar");
     return status;
   });
   flow.check("guest: GET /events/calendar status", 200, calendar);
+  flow.check(
+    "guest: one session probe from the event's page load to the calendar",
+    1,
+    flow.count(SESSION_PROBE) - probesBefore,
+  );
 
   const guestListId = await flow.step("host: create a guest-list event", () =>
     createThroughForm(

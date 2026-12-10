@@ -1,16 +1,10 @@
-import {
-  createContext,
-  createMemo,
-  onCleanup,
-  type JSX,
-  type ParentProps,
-  useContext,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createContext, createMemo, onCleanup, type ParentProps, useContext } from "solid-js";
 
 import { useDragDropContext } from "./context";
 import type { Id, Sortable, Transform } from "./types";
 
-const GroupContext = createContext<symbol>();
+const GroupContext = createContext<symbol | null>(null);
 
 /**
  * One sortable list. `ids` is the list's order, and is load-bearing twice over:
@@ -27,7 +21,7 @@ export function SortableProvider(props: ParentProps<{ ids: Id[] }>) {
   registry.registerGroup(group, () => props.ids);
   onCleanup(() => registry.unregisterGroup(group));
 
-  return <GroupContext.Provider value={group}>{props.children}</GroupContext.Provider>;
+  return <GroupContext value={group}>{props.children}</GroupContext>;
 }
 
 /**
@@ -63,7 +57,6 @@ export function createSortable(id: Id): Sortable {
         const dy = state.displacement(id);
         return dy === 0 ? null : { x: 0, y: dy };
       },
-      undefined,
       { equals: sameTransform },
     ),
     isActiveDraggable,

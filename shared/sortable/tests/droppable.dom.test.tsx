@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
-import { createSignal, For, Show } from "solid-js";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
+import { createSignal, flush, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -225,6 +225,7 @@ describe("drop zones", () => {
     expect(overOf("A")).toBe("no");
     up(50, 330);
     setShowZoneA(false);
+    flush();
     down(document.querySelector("[data-grip=A]")!, 50, 310);
     move(50, 330);
     move(50, 390);

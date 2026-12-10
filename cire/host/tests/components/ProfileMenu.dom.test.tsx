@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ProfileMenu from "../../src/components/ProfileMenu";
@@ -93,6 +93,7 @@ describe("ProfileMenu", () => {
     expect(trigger.querySelector("img")).toBeNull();
 
     setAvatarUrl("https://avatars.test/new.png");
+    flush();
     const img = trigger.querySelector("img") as HTMLImageElement;
     expect(img.src).toBe("https://avatars.test/new.png");
   });

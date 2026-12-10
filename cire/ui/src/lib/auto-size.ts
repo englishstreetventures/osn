@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, onSettled } from "solid-js";
 
 /** Past this many px, snap instead of animate. Roughly a tall laptop viewport. */
 export const AUTO_SIZE_CAP = 480;
@@ -106,14 +106,14 @@ export function createAutoSize(cap = AUTO_SIZE_CAP): AutoSize {
     observer.observe(contentEl, { box: "border-box" });
   }
 
-  onMount(() => {
+  onSettled(() => {
     start();
     measure();
-    onCleanup(() => {
+    return () => {
       observer?.disconnect();
       frameEl?.removeEventListener("transitionend", onTransitionEnd);
       if (timer !== undefined) clearTimeout(timer);
-    });
+    };
   });
 
   return {

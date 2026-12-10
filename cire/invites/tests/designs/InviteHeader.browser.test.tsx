@@ -1,4 +1,4 @@
-import { cleanup, isInaccessible, render, within } from "@solidjs/testing-library";
+import { cleanup, isInaccessible, render, within } from "@tools/solid-testing";
 import type { Component } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";

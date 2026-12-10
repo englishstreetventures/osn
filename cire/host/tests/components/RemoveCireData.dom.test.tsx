@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch, haptic, navigateTo, isAuthExpired, redirectToLogin } = vi.hoisted(() => ({
@@ -334,6 +334,69 @@ describe("RemoveCireData and a wedding's payout account", () => {
 });
 
 describe("RemoveCireData's answers", () => {
+  it("marks 'delete every wedding' invalid while it is the answer left, past 100 weddings", async () => {
+    serve(
+      [
+        {
+          weddings: [MIA, ROSA],
+          more: 140,
+          openActions: [{ id: "cire:weddings:all", weddingId: null }],
+          confirmed: false,
+        },
+      ],
+      [],
+    );
+    show();
+    const box = await screen.findByRole("checkbox", { name: /Delete every wedding only you own/ });
+    expect(box.getAttribute("aria-invalid")).not.toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
+    expect(await screen.findByText("Tick this to go on, or add another owner first.")).toBeTruthy();
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.click(box);
+    await waitFor(() => expect(box.getAttribute("aria-invalid")).not.toBe("true"));
+  });
+
+  it("marks a wedding's box invalid while its answer is missing, and clears it once ticked", async () => {
+    serve([plan([ROSA], false)], []);
+    show();
+    const box = await waitFor(() => boxOf(ROSA));
+    expect(box.getAttribute("aria-invalid")).not.toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
+    expect(await screen.findByText("Tick this to go on, or add another owner first.")).toBeTruthy();
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.click(box);
+    await waitFor(() => expect(box.getAttribute("aria-invalid")).not.toBe("true"));
+  });
+
+  it("keeps each click's answers as the screen shows them, with no trip to Musubi", async () => {
+    const ROSA_ACTION = `cire:wedding:${ROSA.weddingId}`;
+    serve([plan([ROSA, FOUR[1]!], false)], []);
+    show();
+    const rosa = await waitFor(() => boxOf(ROSA));
+    const all = () => everythingBox() as HTMLInputElement;
+    const onScreen = () => [rosa.checked, all().checked];
+
+    fireEvent.click(rosa);
+    expect(onScreen()).toEqual([true, false]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: false });
+
+    fireEvent.click(all());
+    expect(onScreen()).toEqual([true, true]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: true });
+
+    fireEvent.click(all());
+    expect(onScreen()).toEqual([true, false]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: false });
+
+    fireEvent.click(rosa);
+    expect(onScreen()).toEqual([false, false]);
+    expect(keptAnswers()).toEqual({ answered: [], deleteEverything: false });
+  });
+
   it("drops a kept 'delete every wedding' answer on a plan that does not offer it", async () => {
     keepAnswers({ answered: [], deleteEverything: true });
     serve([plan([ROSA], false)], []);

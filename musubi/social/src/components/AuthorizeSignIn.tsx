@@ -2,7 +2,7 @@ import { Register } from "@osn/auth-ui/Register";
 import { SignIn } from "@osn/auth-ui/SignIn";
 import { AuthProvider } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { createComputed, createSignal, onCleanup, Show } from "solid-js";
+import { createRenderEffect, createSignal, onCleanup, Show } from "solid-js";
 
 import { osnAuth, PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { loginClient, recoveryClient, registrationClient } from "../lib/authClients";
@@ -43,8 +43,12 @@ export function AuthorizeSignIn(props: {
 }) {
   const [mode, setMode] = createSignal<"signIn" | "register">(props.initialMode ?? "signIn");
   const [holdingRecovery, setHoldingRecovery] = createSignal(false);
-  createComputed(() => props.onModeChange?.(mode()));
-  createComputed(() => props.onHoldChange?.(holdingRecovery()));
+  createRenderEffect(mode, (now) => {
+    props.onModeChange?.(now);
+  });
+  createRenderEffect(holdingRecovery, (held) => {
+    props.onHoldChange?.(held);
+  });
   onCleanup(() => {
     props.onModeChange?.(null);
     props.onHoldChange?.(false);

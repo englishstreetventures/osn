@@ -1,6 +1,7 @@
 import { composeControl } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
-import { createSignal, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal } from "solid-js";
 
 import Button from "./button";
 

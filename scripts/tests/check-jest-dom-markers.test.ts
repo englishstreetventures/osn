@@ -16,18 +16,18 @@ function run() {
   return Bun.spawnSync(["bash", GUARD, root], { stdout: "pipe", stderr: "pipe" });
 }
 
-const SOLID_SUPPRESSED = `import solid from "vite-plugin-solid";
+const SOLID_SUPPRESSED = `import solid from "@solidjs/vite-plugin";
 export default { plugins: [solid()], test: { setupFiles: ["../../shared/test-config/no-jest-dom.ts"] } };
 `;
 
-const SOLID_BARE = `import solid from "vite-plugin-solid";
+const SOLID_BARE = `import solid from "@solidjs/vite-plugin";
 export default { plugins: [solid()], test: { environment: "node" } };
 `;
 
 const NO_SOLID = `export default { test: { environment: "node" } };
 `;
 
-const SOLID_IN_A_COMMENT = `// Deliberately without \`vite-plugin-solid\`, which would inject a jest-dom
+const SOLID_IN_A_COMMENT = `// Deliberately without \`@solidjs/vite-plugin\`, which would inject a jest-dom
 // setup file this package has no dependency for.
 export default { test: { environment: "node" } };
 `;
@@ -57,21 +57,32 @@ describe("check-jest-dom-markers", () => {
     expect(result.stderr.toString()).toContain("b/vitest.config.ts");
   });
 
-  it("ignores configs that do not load vite-plugin-solid", async () => {
-    await config("a", NO_SOLID);
+  it("does not count configs that do not load @solidjs/vite-plugin", async () => {
+    await config("a", SOLID_SUPPRESSED);
+    await config("b", NO_SOLID);
     const result = run();
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("0 Solid vitest configs checked");
+    expect(result.stdout.toString()).toContain("1 Solid vitest configs checked");
   });
 
-  it("ignores a config that mentions the plugin only in a comment", async () => {
-    await config("a", SOLID_IN_A_COMMENT);
+  it("does not count a config that mentions the plugin only in a comment", async () => {
+    await config("a", SOLID_SUPPRESSED);
+    await config("b", SOLID_IN_A_COMMENT);
     const result = run();
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("0 Solid vitest configs checked");
+    expect(result.stdout.toString()).toContain("1 Solid vitest configs checked");
+  });
+
+  it("fails when it checks no config at all", async () => {
+    await config("a", NO_SOLID);
+    await config("b", SOLID_IN_A_COMMENT);
+    const result = run();
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("0 Solid vitest configs");
   });
 
   it("skips node_modules", async () => {
+    await config("a", SOLID_SUPPRESSED);
     await config("node_modules/some-dep", SOLID_BARE);
     const result = run();
     expect(result.exitCode).toBe(0);

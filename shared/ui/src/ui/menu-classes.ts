@@ -21,9 +21,7 @@
  * - `accent` — cire's portal look: the raised panel at the 10px corner with
  *   the floating shadow, rows in full ink at cire's 6px, the highlighted row a
  *   10% accent wash with readable accent ink. It opens with a short pop from the
- *   trigger's side, from the shared `--ui-scale-enter`, and closes at once: a menu held mounted for an exit
- *   animation keeps focus inside it, and Kobalte's hand-back to the trigger
- *   then falls to `<body>`.
+ *   trigger's side, from the shared `--ui-scale-enter`, and closes at once.
  *
  * In both looks the separator is a fill, so it draws a top border in a
  * contrast theme alone, and a row's corner is the contract's menu-row role

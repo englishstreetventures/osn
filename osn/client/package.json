@@ -16,7 +16,7 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest --project package",
+    "test": "bunx --bun vitest --project package --project 'unit*'",
     "test:repo": "bunx --bun vitest run --project repo",
     "test:run": "bunx --bun vitest run"
   },
@@ -24,13 +24,16 @@
     "effect": "4.1.7"
   },
   "peerDependencies": {
-    "solid-js": ">=1.0.0"
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
   },
   "devDependencies": {
     "@effect/vitest": "4.1.7",
     "@shared/typescript-config": "workspace:*",
-    "solid-js": "^1.9.18",
-    "vite-plugin-solid": "^2.11.14",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
+    "happy-dom": "^21.0.4",
+    "solid-js": "^2.0.5",
     "vitest": "5.1.2"
   }
 }

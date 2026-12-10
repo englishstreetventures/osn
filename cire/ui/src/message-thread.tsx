@@ -1,18 +1,17 @@
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import {
   createMemo,
-  createSelector,
   createSignal,
   createUniqueId,
   For,
-  Index,
   lazy,
+  Loading as Boundary,
   Show,
-  Suspense,
-  type JSX,
 } from "solid-js";
 
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
+import { createSelected } from "./lib/selected";
 import Loading from "./loading";
 import MessageBubble, { type MessageSpacing, type MessageThreadItem } from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
@@ -94,8 +93,8 @@ function clickPointer(event: MouseEvent, fallback: string): string {
  * thread nobody right-clicks. Its module starts loading the first time a
  * pointer enters the thread or focus lands in it, and until it has arrived a
  * right-click is left to the browser rather than swallowed; a download that
- * fails leaves it with the browser for good. Its own `Suspense` holds the
- * wait, so the boundary a portal wraps its view in never shows its fallback.
+ * fails leaves it with the browser for good. Its own `Loading` boundary holds
+ * the wait, so the boundary a portal wraps its view in never shows its fallback.
  *
  * ## Holding its place
  *
@@ -116,8 +115,8 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     return chosen !== null && byId().has(chosen) ? chosen : (ordered().at(-1)?.id ?? null);
   });
 
-  const isRevealed = createSelector(revealedId);
-  const isCurrent = createSelector(currentId);
+  const isRevealed = createSelected(revealedId);
+  const isCurrent = createSelected(currentId);
 
   const [menuFor, setMenuFor] = createSignal<MessageThreadItem | null>(null);
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
@@ -271,7 +270,10 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
       </Show>
       <Show when={ordered().length > 0}>
         <div
-          ref={root}
+          ref={(el) => {
+            root = el;
+            el.addEventListener("click", onClick);
+          }}
           class="base:flex base:flex-col"
           onPointerEnter={fetchMenu}
           onFocusIn={(event) => {
@@ -280,11 +282,10 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             if (row?.dataset.messageId) setChosenId(row.dataset.messageId);
           }}
           onPointerDown={onPointerDown}
-          on:click={onClick}
           onContextMenu={onContextMenu}
           onKeyDown={onKeyDown}
         >
-          <Index each={segments()}>
+          <For each={segments()} keyed={false}>
             {(segment, segmentIndex) => {
               const labelId = `${idPrefix}-segment-${segmentIndex}`;
               const opensAt = () => byId().get(segment()[0] ?? "")?.sentAt ?? Number.NaN;
@@ -293,7 +294,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
                   <p class="base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary">
                     <time
                       id={labelId}
-                      dateTime={
+                      datetime={
                         usableTime(opensAt()) ? new Date(opensAt()).toISOString() : undefined
                       }
                     >
@@ -319,9 +320,9 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
                 </div>
               );
             }}
-          </Index>
+          </For>
           <Show when={menuReady()}>
-            <Suspense>
+            <Boundary>
               <MessageInfoMenu
                 message={menuFor()}
                 at={menuAt()}
@@ -332,7 +333,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
                   if (fill) window.getSelection()?.selectAllChildren(fill);
                 }}
               />
-            </Suspense>
+            </Boundary>
           </Show>
         </div>
       </Show>

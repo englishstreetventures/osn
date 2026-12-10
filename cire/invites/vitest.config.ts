@@ -1,6 +1,6 @@
+import solidPlugin from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
-import solidPlugin from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 import {
@@ -57,13 +57,16 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  *
  * Every island here is server-rendered by the Worker before it hydrates, and
  * the `unit` project cannot see that render: it compiles JSX for the DOM and
- * resolves `solid-js` to the browser build, where `onMount` runs and
- * `createResource` never reaches its server branch. So a fetch an island makes
- * DURING the server render — a blocking Worker subrequest on the HTML's
- * critical path — passes every unit test. The `ssr` project compiles with
- * `solidPlugin({ ssr: true })` and runs in Node, so `solid-js` resolves to its
- * server build, and a test renders an island the way Astro's Solid renderer
- * does: `renderToStringAsync` around a `Suspense`.
+ * resolves `solid-js` to the browser build, where `onSettled` runs and an
+ * async memo never runs on a server. So a fetch an island makes DURING the
+ * server render — a blocking Worker subrequest on the HTML's critical path —
+ * passes every unit test. The `ssr` project runs in Node with
+ * `environment: "node"`, so `@solidjs/vite-plugin` compiles JSX for the server
+ * and `solid-js` resolves to its server build. It compiles with hydration keys
+ * (`hydratable: true`, which the plugin turns off in tests unless asked), as
+ * Astro's integration compiles islands, and a test renders an island through
+ * Astro's own Solid renderer (`tests/test-support/astro-island.ts`): a stream
+ * render that resolves once every async read has settled.
  *
  * Browser tests are named `*.browser.test.ts(x)` and SSR tests
  * `*.ssr.test.ts(x)`; `unit` excludes both by name and the other two include
@@ -103,7 +106,7 @@ export default defineConfig({
         },
       },
       {
-        plugins: [solidPlugin({ ssr: true })],
+        plugins: [solidPlugin({ ssr: true, solid: { hydratable: true } })],
         test: {
           name: "ssr",
           environment: "node",

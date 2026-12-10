@@ -1,13 +1,13 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import DietaryPresets from "../src/dietary-presets";
 import DietaryPresetsPopover from "../src/dietary-presets-popover";
-import { composite, painted, ratio } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, painted, ratio } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

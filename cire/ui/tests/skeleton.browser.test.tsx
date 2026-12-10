@@ -1,11 +1,11 @@
-import { cleanup, render } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Skeleton, { type SkeletonStandIn } from "../src/skeleton";
-import { composite } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

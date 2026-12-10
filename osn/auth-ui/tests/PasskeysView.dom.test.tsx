@@ -6,8 +6,8 @@ import {
   type StepUpToken,
 } from "@osn/client";
 import { toast } from "@shared/toast";
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
-import { createSignal, Suspense } from "solid-js";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { createSignal, flush, Loading } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { PasskeysView } from "../src/PasskeysView";
@@ -22,14 +22,10 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
 
 vi.mock("@shared/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
-
-withoutAnimations();
-
 interface PasskeysStub {
   list: ReturnType<typeof vi.fn>;
   rename: ReturnType<typeof vi.fn>;
@@ -163,12 +159,12 @@ describe("PasskeysView", () => {
 
   afterEach(() => cleanup());
 
-  it("holds its place under a host's Suspense while the list loads", async () => {
+  it("holds its place under a host's Loading while the list loads", async () => {
     pk.list.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(pk.list).toHaveBeenCalled());
     await Promise.resolve();
@@ -477,6 +473,7 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() =>
       expect(pk.registerBegin).toHaveBeenCalledWith({
@@ -516,6 +513,7 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("We couldn't add that passkey. Try again.");
@@ -547,6 +545,7 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(PASSKEY_NOT_ADDED);
@@ -576,6 +575,7 @@ describe("PasskeysView", () => {
 
     const addButton = screen.getByRole("button", {
       name: /Add a passkey/i,
+      hidden: true,
     }) as HTMLButtonElement;
     expect(addButton.disabled).toBe(true);
   });
@@ -620,8 +620,8 @@ describe("PasskeysView", () => {
     await waitFor(() => screen.getAllByRole("button", { name: /^Remove / }));
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove / })[0]!);
     await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
-    const renameButtons = screen.getAllByRole("button", { name: /^Rename / });
-    const deleteButtons = screen.getAllByRole("button", { name: /^Remove / });
+    const renameButtons = screen.getAllByRole("button", { name: /^Rename /, hidden: true });
+    const deleteButtons = screen.getAllByRole("button", { name: /^Remove /, hidden: true });
     for (const b of [...renameButtons, ...deleteButtons]) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
@@ -642,7 +642,9 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename Work laptop" }));
+    const rename = screen.getByRole("button", { name: "Rename Work laptop" }) as HTMLButtonElement;
+    await waitFor(() => expect(rename.disabled).toBe(false));
+    fireEvent.click(rename);
     fireEvent.input(screen.getByDisplayValue("Work laptop"), { target: { value: "Primary" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
     expect(await dialogDescription("Confirm it's you")).toBe(
@@ -954,6 +956,7 @@ describe("PasskeysView", () => {
       await useThePasskeyFactor();
       await waitFor(() => expect(pk.delete).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerDelete({ success: true, remaining: 1 });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();
@@ -982,6 +985,7 @@ describe("PasskeysView", () => {
       await useThePasskeyFactor();
       await waitFor(() => expect(pk.rename).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerRename({ success: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();
@@ -1010,8 +1014,10 @@ describe("PasskeysView", () => {
       fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
       await screen.findByRole("heading", { name: "Check your email" });
       window.dispatchEvent(new Event("focus"));
+      flush();
       await waitFor(() => expect(pk.registerComplete).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerComplete({ passkeyId: "pk_ccccccccccccc" });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();

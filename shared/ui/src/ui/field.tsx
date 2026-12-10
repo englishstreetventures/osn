@@ -1,4 +1,5 @@
-import { children, createUniqueId, For, Show, untrack, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children, createUniqueId, For, Show, untrack } from "solid-js";
 
 import { LABEL_BASE, LABEL_SIZE_MD, LABEL_TONE_DEFAULT } from "./label-classes";
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,16 +13,16 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 import RsvpChangesCard from "../../src/components/RsvpChangesCard";
-import { createRsvpChangesResource } from "../../src/lib/rsvp-changes";
+import { createRsvpChanges } from "../../src/lib/rsvp-changes";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 function Harness(props: { onNavigate: (module: "guests", sub: string) => void }) {
-  const [changes, { mutate }] = createRsvpChangesResource(authFetchMock, () => "wed_a");
+  const [changes, setChanges] = createRsvpChanges(authFetchMock, () => "wed_a");
   return (
     <RsvpChangesCard
       weddingId="wed_a"
       changes={changes}
-      setChanges={mutate}
+      setChanges={setChanges}
       onNavigate={props.onNavigate}
     />
   );
@@ -99,6 +99,18 @@ describe("RsvpChangesCard", () => {
     render(() => <Harness onNavigate={() => {}} />);
     expect(await screen.findByText("Nothing new since your last visit.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /See the RSVP table/ })).toBeNull();
+  });
+
+  it("holds nothing else on the page back while the feed is still being read", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(() => (
+      <>
+        <p>Rest of the overview</p>
+        <Harness onNavigate={() => {}} />
+      </>
+    ));
+    expect(await screen.findByText("Rest of the overview")).toBeInTheDocument();
+    expect(screen.queryByText("RSVP changes since your last visit")).toBeNull();
   });
 
   it("renders nothing when the feed cannot be read", async () => {

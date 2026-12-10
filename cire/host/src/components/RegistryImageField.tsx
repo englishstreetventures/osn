@@ -58,9 +58,10 @@ export default function RegistryImageField(props: {
   const [url, setUrl] = createSignal("");
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [chosen, setChosen] = createSignal<string | null>(null);
-  const [thumb, setThumb] = createSignal<string | null>(null);
+  const [thumb, setThumb] = createSignal<string | null>(null, { ownedWrite: true });
   const [candidateThumbs, setCandidateThumbs] = createSignal<ReadonlyMap<string, string | null>>(
     new Map(),
+    { ownedWrite: true },
   );
   let thumbGeneration = 0;
   let thumbAbort: AbortController | null = null;
@@ -69,31 +70,34 @@ export default function RegistryImageField(props: {
 
   const candidates = () => (preview()?.images ?? []).filter(isHttpsUrl);
 
-  createEffect(() => {
-    const key = props.imageKey;
-    let live = true;
-    onCleanup(() => {
-      live = false;
-    });
-    if (!key || typeof URL.createObjectURL !== "function") {
-      swapThumb(null);
-      return;
-    }
-    const name = key.slice(key.lastIndexOf("/") + 1);
-    void (async () => {
-      try {
-        const res = await authFetch(
-          apiUrl(`${base()}/image/${encodeURIComponent(name)}?variant=thumb`),
-        );
-        if (!res.ok) throw new Error(`image ${res.status}`);
-        const blob = await res.blob();
-        if (!live) return;
-        swapThumb(URL.createObjectURL(blob));
-      } catch {
-        if (live) swapThumb(null);
+  createEffect(
+    () => props.imageKey,
+    (key) => {
+      let live = true;
+      const stop = () => {
+        live = false;
+      };
+      if (!key || typeof URL.createObjectURL !== "function") {
+        swapThumb(null);
+        return stop;
       }
-    })();
-  });
+      const name = key.slice(key.lastIndexOf("/") + 1);
+      void (async () => {
+        try {
+          const res = await authFetch(
+            apiUrl(`${base()}/image/${encodeURIComponent(name)}?variant=thumb`),
+          );
+          if (!res.ok) throw new Error(`image ${res.status}`);
+          const blob = await res.blob();
+          if (!live) return;
+          swapThumb(URL.createObjectURL(blob));
+        } catch {
+          if (live) swapThumb(null);
+        }
+      })();
+      return stop;
+    },
+  );
 
   function swapThumb(next: string | null) {
     setThumb((prev) => {
@@ -273,8 +277,7 @@ export default function RegistryImageField(props: {
   };
 
   let refs: HTMLButtonElement[] = [];
-  createEffect(() => {
-    candidates();
+  createEffect(candidates, () => {
     refs = [];
   });
   const onKey = (e: KeyboardEvent, index: number) => {
@@ -334,7 +337,7 @@ export default function RegistryImageField(props: {
         <Button
           variant={mode() === "upload" ? "primary" : "outline"}
           size="sm"
-          aria-pressed={mode() === "upload"}
+          aria-pressed={mode() === "upload" ? "true" : "false"}
           disabled={props.disabled}
           onClick={() => {
             setError(null);
@@ -347,7 +350,7 @@ export default function RegistryImageField(props: {
         <Button
           variant={mode() === "link" ? "primary" : "outline"}
           size="sm"
-          aria-pressed={mode() === "link"}
+          aria-pressed={mode() === "link" ? "true" : "false"}
           disabled={props.disabled}
           onClick={() => {
             setError(null);
@@ -398,6 +401,7 @@ export default function RegistryImageField(props: {
           </div>
 
           <Show when={busy() === "preview"}>
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
             <p class="text-text-muted text-ui-sm" role="status">
               Looking for pictures on that page…
             </p>
@@ -429,8 +433,9 @@ export default function RegistryImageField(props: {
                         refs[i()] = el;
                       }}
                       type="button"
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a card that shows its choice; a native radio cannot hold it
                       role="radio"
-                      aria-checked={chosen() === candidate}
+                      aria-checked={chosen() === candidate ? "true" : "false"}
                       aria-label={candidateLabel(preview(), i(), candidates().length)}
                       tabindex={chosen() === candidate || (chosen() === null && i() === 0) ? 0 : -1}
                       disabled={props.disabled || busy() !== null}
@@ -482,6 +487,7 @@ export default function RegistryImageField(props: {
       </Show>
 
       <Show when={busy() === "save" && mode() !== "link"}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
         <p class="text-text-muted text-ui-sm" role="status">
           Saving that picture…
         </p>

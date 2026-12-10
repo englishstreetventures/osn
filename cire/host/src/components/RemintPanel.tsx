@@ -3,7 +3,7 @@ import { cardClass } from "@cire/ui/card";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Fieldset } from "@shared/ui/ui/field";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { BLOCK_CHOSEN, BLOCK_IDLE } from "../lib/chosen-block";
@@ -79,7 +79,9 @@ export default function RemintPanel(props: RemintPanelProps) {
     }
   }
 
-  onMount(() => void loadSharedCount());
+  onSettled(() => {
+    void loadSharedCount();
+  });
 
   async function remint() {
     if (busy()) return;

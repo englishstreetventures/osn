@@ -3,7 +3,7 @@ import Button, { proseLinkClass } from "@cire/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, createUniqueId, on, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
 import { moveFocus, pressedByPointer } from "./quiet-focus";
 import type { FamilyMember, MemberEmail } from "./types";
@@ -130,15 +130,13 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const focusAfterRender = (target: () => HTMLElement | undefined, quiet = false) =>
     queueMicrotask(() => moveFocus(target(), quiet));
 
-  createEffect(
-    on(isClosed, (closed, was) => {
-      if (!closed || was !== false) return;
-      const active = document.activeElement;
-      if (active === null || active === document.body || section?.contains(active)) {
-        moveFocus(heading, false);
-      }
-    }),
-  );
+  createEffect(isClosed, (closed, was) => {
+    if (!closed || was !== false) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body || section?.contains(active)) {
+      moveFocus(heading, false);
+    }
+  });
 
   function startEditing() {
     setDraft(props.email?.address ?? "");
@@ -252,17 +250,19 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       <h3
         id={headingId}
         ref={heading}
-        tabIndex={-1}
+        tabindex={-1}
         class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
       >
         Wedding emails
       </h3>
       <output
-        class="text-text-muted text-ui-sm leading-ui-normal block font-light"
-        classList={{
-          "mb-3":
-            status() !== "" && (!isClosed() || props.email !== null || removedAddress() !== null),
-        }}
+        class={[
+          "text-text-muted text-ui-sm leading-ui-normal block font-light",
+          {
+            "mb-3":
+              status() !== "" && (!isClosed() || props.email !== null || removedAddress() !== null),
+          },
+        ]}
       >
         {status()}
       </output>
@@ -296,8 +296,8 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
                   onBlur={() => setTouched(true)}
                   name="email"
                   autocomplete="email"
-                  spellcheck={false}
-                  readOnly={isClosed()}
+                  spellcheck="false"
+                  readonly={isClosed()}
                   disabled={busy()}
                   aria-invalid={showInvalid() || refused() ? "true" : undefined}
                   aria-describedby={describedBy()}

@@ -6,7 +6,8 @@ import Card, {
   cardClass,
 } from "@cire/ui/card";
 import CireEyebrow from "@cire/ui/eyebrow";
-import { For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import {

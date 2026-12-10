@@ -1,11 +1,10 @@
-import { render } from "@solidjs/testing-library";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import "../../src/app.css";
 import type { EventItem } from "../../src/lib/types";
 import { makeEvent } from "../helpers/events";
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 const feed = vi.hoisted(() => ({ events: [] as EventItem[] }));
 
@@ -209,7 +208,7 @@ function liveTag() {
 async function mount(size: { width: number; height: number }) {
   await page.viewport(size.width, size.height);
   feed.events = events();
-  const view = render(wrapRouter(() => <ExplorePage />));
+  const view = renderRouted(() => <ExplorePage />);
   await view.findByText("Sunday Run Club");
   await document.fonts.ready;
   return view;

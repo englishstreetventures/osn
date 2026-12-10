@@ -31,6 +31,8 @@ export const emulateMedia = defineBrowserCommand<
     {
       reducedMotion?: "reduce" | "no-preference";
       colorScheme?: "light" | "dark" | "no-preference";
+      /** `active` emulates a Windows contrast theme: system colours, no `box-shadow`. */
+      forcedColors?: "active" | "none";
       /** `print` lays the page out as it prints; `null` puts the screen back. */
       media?: "print" | "screen" | null;
     },
@@ -185,6 +187,7 @@ declare module "vitest/browser" {
     emulateMedia: (options: {
       reducedMotion?: "reduce" | "no-preference";
       colorScheme?: "light" | "dark" | "no-preference";
+      forcedColors?: "active" | "none";
       media?: "print" | "screen" | null;
     }) => Promise<void>;
     servePhotos: () => Promise<void>;

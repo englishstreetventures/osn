@@ -1,4 +1,4 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 
 const SUFFIXED = [
@@ -19,7 +19,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          environment: "node",
+          // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
+          environment: "happy-dom",
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: [...configDefaults.exclude, ...SUFFIXED],
         },

@@ -5,7 +5,7 @@ import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { friendlyError } from "../lib/api";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -35,18 +35,21 @@ export default function OrgPicker(props: OrgPickerProps) {
   const { authFetch } = useAuth();
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
-  const [orgs] = createResource(async () => {
-    const handed = props.orgs;
-    if (handed) return handed;
-    try {
-      return await listMyOrgs(authFetch);
-    } catch (err) {
-      setLoadError(friendlyError(err));
-      return [];
-    }
-  });
+  const orgs = createMemo(
+    async () => {
+      const handed = props.orgs;
+      if (handed) return handed;
+      try {
+        return await listMyOrgs(authFetch);
+      } catch (err) {
+        setLoadError(friendlyError(err));
+        return [];
+      }
+    },
+    { loadingValue: undefined },
+  );
 
-  const isEmpty = () => !orgs.loading && !loadError() && (orgs() ?? []).length === 0;
+  const isEmpty = () => orgs() !== undefined && !loadError() && orgs()!.length === 0;
 
   return (
     <div class="flex flex-col gap-6">
@@ -58,7 +61,7 @@ export default function OrgPicker(props: OrgPickerProps) {
         )}
       </Show>
 
-      <Show when={orgs.loading}>
+      <Show when={orgs() === undefined}>
         <Loading label="Loading your organisations…" />
       </Show>
 

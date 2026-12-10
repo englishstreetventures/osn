@@ -1,6 +1,6 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, Show } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -212,8 +212,10 @@ describe("the page's one tooltip", () => {
     control("Reactivate").focus();
     await opened();
     setThere(false);
+    flush();
     await closed();
     setThere(true);
+    flush();
     await userEvent.hover(control("Reactivate"));
     await opened();
     setThere(false);

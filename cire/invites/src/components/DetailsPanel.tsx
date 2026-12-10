@@ -1,5 +1,6 @@
 import Eyebrow from "@cire/ui/eyebrow";
-import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { AddToCalendar } from "./AddToCalendar";
 import { isValidColor, truncateSwatchName } from "./dress-code-render";
@@ -172,7 +173,9 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const gettingThere = () => (hasText(props.event.gettingThere) ? props.event.gettingThere : null);
 
   const [guestZone, setGuestZone] = createSignal<string | null>(null);
-  onMount(() => setGuestZone(browserTimeZone()));
+  onSettled(() => {
+    setGuestZone(browserTimeZone());
+  });
   const localTime = createMemo(() => {
     const theirs = guestZone();
     return theirs ? guestLocalTime(props.event, theirs) : null;
@@ -191,7 +194,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
 
   return (
     <>
-      <header classList={{ "mb-6": props.rsvpClosed === true }}>
+      <header class={{ "mb-6": props.rsvpClosed === true }}>
         <div
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice about the wedding, not the result of anything the guest did.
           role="status"

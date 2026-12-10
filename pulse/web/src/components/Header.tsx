@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { A, useNavigate } from "@solidjs/router";
+import { useNavigate } from "@solidjs/router";
 import { createMemo, createSignal, Show } from "solid-js";
 
 import { setShowCreateForm } from "../lib/createEventSignal";
@@ -27,9 +27,9 @@ export function Header() {
 
   return (
     <header class="flex w-full items-center justify-between px-6 py-4">
-      <A href="/" class="text-foreground text-xl font-bold tracking-tight select-none">
+      <a href="/" class="text-foreground text-xl font-bold tracking-tight select-none">
         Pulse
-      </A>
+      </a>
 
       <div class="flex items-center gap-3">
         <Show

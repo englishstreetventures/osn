@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createWelcomeBack, setReturningHousehold } from "../../src/components/returning-household";
@@ -17,6 +17,7 @@ describe("createWelcomeBack", () => {
       beforeMount = welcomeBack();
       return disposeRoot;
     });
+    flush();
 
     expect(beforeMount).toBe(false);
     expect(welcomeBack()).toBe(true);
@@ -29,6 +30,7 @@ describe("createWelcomeBack", () => {
       welcomeBack = createWelcomeBack();
       return disposeRoot;
     });
+    flush();
 
     expect(welcomeBack()).toBe(false);
     setReturningHousehold(true);

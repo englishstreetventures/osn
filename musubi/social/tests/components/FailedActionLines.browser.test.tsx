@@ -1,7 +1,8 @@
 import { GraphClientError, OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import type { RouteDefinition } from "@solidjs/router";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -47,6 +48,7 @@ function auth() {
     });
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   return {
+    sessionError: () => undefined,
     session: resource({
       accessToken: `e30.${claims}.sig`,
       idToken: null,
@@ -58,15 +60,13 @@ function auth() {
   };
 }
 
-function renderAt(path: string, route: () => ReturnType<typeof Route>) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the pages read
-    <AuthContext.Provider value={auth() as any}>
-      <MemoryRouter history={history}>{route()}</MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function mountAt(path: string, route: RouteDefinition) {
+  renderAt(path, [route], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the pages read
+      <AuthContext value={auth() as any}>{props.children}</AuthContext>
+    ),
+  });
 }
 
 const noDialog = () => waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
@@ -93,7 +93,7 @@ describe("a failed action's line", () => {
     mocks.listConnections.mockResolvedValue({ connections: [] });
     mocks.listPendingRequests.mockResolvedValue({ pending: [carol] });
     mocks.acceptConnection.mockRejectedValue(new GraphClientError("PLANTED", 429, "rate_limited"));
-    renderAt("/", () => <Route path="/" component={ConnectionsPage} />);
+    mountAt("/", { path: "/", component: ConnectionsPage });
     await userEvent.click(await screen.findByRole("button", { name: "Pending" }));
     await screen.findByText("Carol Smith");
     await userEvent.click(screen.getByRole("button", { name: "Accept" }));
@@ -122,9 +122,7 @@ describe("a failed action's line", () => {
       });
       mocks.listMembers.mockResolvedValue({ members: [] });
       mocks.deleteOrg.mockRejectedValue(new OrgClientError("PLANTED", 500, "internal_error"));
-      renderAt("/organisations/acme", () => (
-        <Route path="/organisations/:handle" component={OrgDetailPage} />
-      ));
+      mountAt("/organisations/acme", { path: "/organisations/:handle", component: OrgDetailPage });
       await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
       const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
       await userEvent.click(within(sheet).getByRole("button", { name: "Delete" }));

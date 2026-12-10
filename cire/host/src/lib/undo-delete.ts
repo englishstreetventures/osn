@@ -1,6 +1,7 @@
 import { toast, toasts } from "@shared/toast";
-import { batch, createEffect, createRoot, createSignal } from "solid-js";
+import { createEffect, createRoot, flush as flushWrites, runWithOwner } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { haptic } from "./touch-feedback";
 
 /**
@@ -48,7 +49,7 @@ interface Pending {
 
 const pending = new Map<string, Pending>();
 
-const [returning, setReturning] = createSignal<ReadonlySet<string>>(new Set());
+const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
 
 /**
  * The row is waiting on its toast: hidden, and not yet deleted on the server.
@@ -102,10 +103,9 @@ function undo(entry: Pending): void {
   const active = document.activeElement;
   const lost = !active || active === document.body;
   const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
-  batch(() => {
-    setReturning((keys) => new Set(keys).add(entry.row.key));
-    entry.row.restore();
-  });
+  setReturning((keys) => new Set(keys).add(entry.row.key));
+  entry.row.restore();
+  flushWrites();
   if (handBack) crossOf(entry.row.key)?.focus();
   haptic("commit");
   toast.success(entry.row.restored);
@@ -148,10 +148,16 @@ export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   }
   if (pending.size === 0) window.addEventListener("pagehide", flush);
   pending.set(row.key, entry);
-  createRoot((dispose) => {
-    entry.stop = dispose;
-    createEffect(() => {
-      if (!toasts().some((t) => t.id === entry.toastId)) settle(entry, false);
-    });
-  });
+  flushWrites();
+  runWithOwner(null, () =>
+    createRoot((dispose) => {
+      entry.stop = dispose;
+      createEffect(
+        () => toasts().some((t) => t.id === entry.toastId),
+        (up) => {
+          if (!up) settle(entry, false);
+        },
+      );
+    }),
+  );
 }

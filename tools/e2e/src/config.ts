@@ -1014,3 +1014,30 @@ export const MUSUBI_ORG = {
     name: "Other Org E2E",
   },
 } as const;
+
+/**
+ * The rows `seedPulse` writes, which `pulse-routes` loads cold by id: a public,
+ * uncategorised event that ended before the suite clock starts, so Discover
+ * (which lists from now on) never shows it and the feed and calendar steps in
+ * `pulse-event-rsvp` see only the events that flow makes; a weekly series of
+ * one, whose instance the event is; and a venue under `MUSUBI_ORG.otherOrg`'s
+ * handle that holds the event, with no position, so the explore map pins
+ * nothing. `MUSUBI_ORG.member` hosts the event and the series: no flow deletes
+ * that account, so the account-deletion sweeper never erases them.
+ */
+export const PULSE_SEED = {
+  host: { profileId: MUSUBI_ORG.member.profileId, name: MUSUBI_ORG.member.name },
+  event: {
+    id: "evt_e2e_seed_night",
+    title: "E2E Seeded Night",
+    start: "2026-09-12T19:00:00.000Z",
+    end: "2026-09-12T23:00:00.000Z",
+  },
+  series: { id: "srs_e2e_seed_weekly", title: "E2E Seeded Weekly", rrule: "FREQ=WEEKLY;COUNT=1" },
+  venue: {
+    id: "ven_e2e_seed_hall",
+    orgHandle: MUSUBI_ORG.otherOrg.handle,
+    handle: "e2e-hall",
+    name: "E2E Hall",
+  },
+} as const;

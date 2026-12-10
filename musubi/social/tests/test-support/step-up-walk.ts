@@ -1,4 +1,4 @@
-import { within } from "@solidjs/testing-library";
+import { within } from "@tools/solid-testing";
 import { expect, vi } from "vitest";
 import { page } from "vitest/browser";
 

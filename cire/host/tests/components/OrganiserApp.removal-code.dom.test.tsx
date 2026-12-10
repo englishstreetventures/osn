@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const redirected = vi.hoisted(() => [] as string[]);
@@ -10,7 +10,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
     logout: async () => {},
     session: () => null,
   };
-  const AuthContext = createContext<typeof signedOut>();
+  const AuthContext = createContext<typeof signedOut | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,

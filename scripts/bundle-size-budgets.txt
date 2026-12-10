@@ -47,7 +47,12 @@
 #
 # Blank lines and lines starting with # are ignored.
 
-cire/invites   worker  200900   # measured 190660
+# cire/invites is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's server runtime
+# (@solidjs/web, solid-js, @solidjs/signals, seroval) and its compiler's longer server output, +62331 B on
+# main's 170533, with Solid's unused server-component runtime kept out (src/lib/stub-solid-server-components.ts).
+# The threshold is the measured total rounded up to the next 100 B and no more: Astro writes a random key
+# into each Worker build, which moved the total between 232864 and 232866 over six builds of one tree.
+cire/invites   worker  232900   # measured 232864
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -55,12 +60,28 @@ cire/invites   worker  200900   # measured 190660
 # (wiki/conventions/bundle-size-guards.md has both builds).
 # cire/host is then raised for the household list drawn near the screen (englishstreetventures/osn#2602):
 # @tanstack/solid-virtual and its virtual-core, eager in the portal's first-load chunk.
-cire/host      static  477404   # measured 465704
+# cire/host is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
+# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +42428 B on main's 474812 as measured 2026-12-10. Phase 3
+# (englishstreetventures/osn#2714) brings it back under 477404, or its decision record says why it cannot.
+# cire/host is then raised by 26 B for the date picker's month paging and the removal and invite fixes
+# that save the values they computed (englishstreetventures/osn#2713, 2026-12-11).
+# No headroom: the threshold is the measured total.
+cire/host      static  517266   # measured 517266
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
 # lazy chunk and, in the first-load graph, the organisation view, its shared billing read and the billing store.
-cire/vendor    static  117537   # measured 113198
-cire/landing   static  52425    # measured 40725
-musubi/landing static  26865    # measured 15206
-pulse/landing  static  28366    # measured 16683
+# cire/vendor is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
+# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41602 B on main's 113198. No headroom: the
+# threshold is the measured total. It then rose 62 B for two fixes in shared code it ships: @shared/ui's exit
+# hold waiting for Kobalte 2.1's focus hand-back, and @cire/ui's sign-in press showing its state at once.
+cire/vendor    static  154862   # measured 154862
+# cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
+# (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
+# measured total.
+cire/landing   static  71719    # measured 71719
+# musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
+# client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
+# +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
+musubi/landing static  35325    # measured 35325
+pulse/landing  static  38448    # measured 38448

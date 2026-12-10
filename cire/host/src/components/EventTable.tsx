@@ -6,9 +6,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import MapPin from "lucide-solid/icons/map-pin";
-import Pin from "lucide-solid/icons/pin";
-import { createSignal, lazy, onMount, Show, For, Suspense } from "solid-js";
+import { createSignal, For, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { formatEventWhen } from "../lib/event-display";
@@ -33,6 +31,7 @@ import {
 } from "../lib/image-crop";
 import { hasGuestPolicy, hasRunOfShow, hasText } from "../lib/invite-emptiness";
 import { CsvExportButton } from "./CsvExportButton";
+import { MapPin, Pin } from "./icons";
 import { LINK_PILL_ROW, LinkPill } from "./LinkPill";
 import SectionIntro from "./SectionIntro";
 
@@ -55,23 +54,25 @@ export default function EventTable(props: EventTableProps) {
   const [loading, setLoading] = createSignal(!hasCachedEvents(props.weddingId));
   const [error, setError] = createSignal<string | null>(null);
 
-  onMount(async () => {
-    try {
-      await ensureEventsLoaded(props.weddingId, async () => {
-        const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
-        if (res.status === 401) {
-          redirectToLogin();
-          throw new Error("unauthenticated");
-        }
-        if (!res.ok) throw new Error("Failed to load");
-        return (await res.json()) as EventRow[];
-      });
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setError("Could not load events. Is the API running?");
-    } finally {
-      setLoading(false);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        await ensureEventsLoaded(props.weddingId, async () => {
+          const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
+          if (res.status === 401) {
+            redirectToLogin();
+            throw new Error("unauthenticated");
+          }
+          if (!res.ok) throw new Error("Failed to load");
+          return (await res.json()) as EventRow[];
+        });
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setError("Could not load events. Is the API running?");
+      } finally {
+        setLoading(false);
+      }
+    })();
   });
 
   function patchImage(eventId: string, imageUrl: string | null) {
@@ -372,7 +373,7 @@ function EventImageField(props: {
       </div>
       <Show when={cropping() && absoluteUrl()}>
         {(url) => (
-          <Suspense>
+          <Loading>
             <ImageCropModal
               imageUrl={url()}
               slot="event"
@@ -381,7 +382,7 @@ function EventImageField(props: {
               onReset={() => props.onSaveCrop(null)}
               onClose={() => setCropping(false)}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
     </div>
@@ -394,7 +395,7 @@ function Detail(props: { label: string; value: string; span?: boolean; multiline
       <dt class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         {props.label}
       </dt>
-      <dd class="text-text wrap-anywhere" classList={{ "whitespace-pre-line": props.multiline }}>
+      <dd class={["text-text wrap-anywhere", { "whitespace-pre-line": props.multiline }]}>
         {props.value}
       </dd>
     </div>

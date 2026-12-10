@@ -192,7 +192,7 @@ export default function GettingStarted(props: {
               title="Dismiss getting started"
               class="absolute top-3 right-3"
             >
-              <span aria-hidden>✕</span>
+              <span aria-hidden="true">✕</span>
             </Button>
 
             <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pr-8">
@@ -230,11 +230,13 @@ export default function GettingStarted(props: {
                       <StepMarker n={i() + 1} complete={step.complete} />
                       <span class="flex flex-col gap-0.5">
                         <span
-                          class="font-body text-ui-base"
-                          classList={{
-                            "text-text": !step.complete,
-                            "text-text-muted": step.complete,
-                          }}
+                          class={[
+                            "font-body text-ui-base",
+                            {
+                              "text-text": !step.complete,
+                              "text-text-muted": step.complete,
+                            },
+                          ]}
                         >
                           {step.label}
                         </span>
@@ -257,12 +259,14 @@ export default function GettingStarted(props: {
 function StepMarker(props: { n: number; complete: boolean }) {
   return (
     <span
-      aria-hidden
-      class="font-body text-ui-sm transition-ui-colors mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border duration-(--dur-fast) ease-(--ease-out)"
-      classList={{
-        "border-gold bg-gold text-on-gold": props.complete,
-        "border-gold/40 text-gold-ink group-hover:border-gold/70": !props.complete,
-      }}
+      aria-hidden="true"
+      class={[
+        "font-body text-ui-sm transition-ui-colors mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border duration-(--dur-fast) ease-(--ease-out)",
+        {
+          "border-gold bg-gold text-on-gold": props.complete,
+          "border-gold/40 text-gold-ink group-hover:border-gold/70": !props.complete,
+        },
+      ]}
     >
       {props.complete ? "✓" : props.n}
     </span>

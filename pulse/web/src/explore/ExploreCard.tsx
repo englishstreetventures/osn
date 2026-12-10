@@ -1,5 +1,4 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@shared/ui/ui/avatar";
-import { A } from "@solidjs/router";
 import { Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
@@ -93,14 +92,17 @@ export function ExploreCard(props: {
           </div>
         )}
       </Show>
-      <A
+      <a
         href={`/events/${e().id}`}
-        class="group border-border bg-card hover:border-foreground/20 relative grid cursor-pointer overflow-hidden rounded-2xl border transition-[border-color,translate,box-shadow] duration-(--ui-dur-fast) ease-(--ui-ease-out) hover:-translate-y-px hover:shadow-md"
-        classList={{
-          "grid-cols-[112px_1fr] md:grid-cols-[180px_1fr]": !props.featured,
-          "grid-cols-1": !!props.featured,
-          "rounded-t-none": !!props.series,
-        }}
+        class={[
+          "group border-border bg-card hover:border-foreground/20 relative grid cursor-pointer overflow-hidden rounded-2xl border transition-[border-color,translate,box-shadow] duration-(--ui-dur-fast) ease-(--ui-ease-out) hover:-translate-y-px hover:shadow-md",
+          {
+            // oxlint-disable-next-line shadcn/no-arbitrary-values -- no token sizes the image column of a two-column card
+            "grid-cols-[112px_1fr] md:grid-cols-[180px_1fr]": !props.featured,
+            "grid-cols-1": !!props.featured,
+            "rounded-t-none": !!props.series,
+          },
+        ]}
         style={
           props.hovered
             ? { "border-color": "var(--foreground)", "box-shadow": "var(--shadow-md)" }
@@ -110,11 +112,13 @@ export function ExploreCard(props: {
         onMouseLeave={props.onMouseLeave}
       >
         <div
-          class={`relative overflow-hidden ${ph()}`}
-          classList={{
-            "h-full min-h-[140px]": !props.featured,
-            "h-[220px] w-full": !!props.featured,
-          }}
+          class={[
+            `relative overflow-hidden ${ph()}`,
+            {
+              "h-full min-h-35": !props.featured,
+              "h-55 w-full": !!props.featured,
+            },
+          ]}
         >
           <Show
             when={e().imageUrl}
@@ -240,7 +244,7 @@ export function ExploreCard(props: {
             </span>
           </div>
         </div>
-      </A>
+      </a>
     </div>
   );
 }

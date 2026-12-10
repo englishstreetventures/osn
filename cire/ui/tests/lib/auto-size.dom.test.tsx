@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUTO_SIZE_CAP, autoSizeAnimates, createAutoSize } from "../../src/lib/auto-size";

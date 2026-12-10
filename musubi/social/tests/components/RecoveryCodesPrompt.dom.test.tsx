@@ -1,5 +1,5 @@
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { createSignal, type Accessor } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,13 +15,9 @@ import { markRecoveryCodesSaved } from "../../src/lib/recovery-codes-prompt";
 const HEADING = "Set up recovery codes";
 
 function renderPrompt(profileId: Accessor<string>, path = "/") {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  return render(() => (
-    <MemoryRouter history={history}>
-      <Route path="*" component={() => <RecoveryCodesPrompt profileId={profileId()} />} />
-    </MemoryRouter>
-  ));
+  return renderAt(path, [
+    { path: "*", component: () => <RecoveryCodesPrompt profileId={profileId()} /> },
+  ]);
 }
 
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -22,7 +22,11 @@ let assign: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   assign = vi.fn();
-  vi.stubGlobal("location", { assign, href: "http://localhost/authorize" });
+  vi.stubGlobal("location", {
+    assign,
+    href: "http://localhost/authorize",
+    origin: "http://localhost",
+  });
   mocks.getContext.mockResolvedValue({
     client: {
       clientId: "cli_abc",
@@ -46,17 +50,15 @@ afterEach(() => {
 });
 
 function renderPage() {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize?request=${REQUEST_ID}` });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads no auth context
   const value = {} as any;
-  return render(() => (
-    <AuthContext.Provider value={value}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt(
+    `/authorize?request=${REQUEST_ID}`,
+    [{ path: "/authorize", component: AuthorizePage }],
+    {
+      wrapper: (props) => <AuthContext value={value}>{props.children}</AuthContext>,
+    },
+  );
 }
 
 describe("<AuthorizePage /> when the deletion screen's code fails to load", () => {

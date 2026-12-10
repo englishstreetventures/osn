@@ -21,7 +21,7 @@
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },
   "dependencies": {
-    "@astrojs/solid-js": "7.1.6",
+    "@astrojs/solid-js": "8.0.0",
     "@cire/dietary": "workspace:*",
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
@@ -29,7 +29,7 @@
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cire/waves": "workspace:*",
-    "@kobalte/core": "^0.13.14",
+    "@kobalte/core": "^2.1.0",
     "@shared/db-utils": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
@@ -38,12 +38,13 @@
     "@shared/sortable": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
+    "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.3",
-    "@tanstack/solid-virtual": "3.13.59",
-    "astro": "7.4.12",
+    "@tanstack/virtual-core": "3.19.17",
+    "astro": "7.4.14",
     "cropperjs": "2.3.1",
-    "lucide-solid": "1.77.0",
-    "solid-js": "^1.9.18",
+    "lucide": "1.77.0",
+    "solid-js": "^2.0.5",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
@@ -51,14 +52,14 @@
     "@cire/build-tools": "workspace:*",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "@solidjs/testing-library": "^0.8.10",
+    "@solidjs/vite-plugin": "^3.0.1",
     "@testing-library/jest-dom": "^7.0.1",
+    "@tools/solid-testing": "workspace:*",
     "@vitest/browser-playwright": "5.1.2",
     "happy-dom": "^21.0.4",
     "playwright": "1.64.1",
     "typescript": "7.1.0-beta",
-    "vite": "8.3.8",
-    "vite-plugin-solid": "^2.11.14",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "portless": {

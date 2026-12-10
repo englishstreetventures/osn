@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import { LoadFailed } from "./LoadFailed";
 
@@ -208,21 +208,21 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     show();
   }
 
-  onMount(show);
+  onSettled(() => {
+    show();
+  });
 
   createEffect(
-    on(
-      () => props.theme,
-      () => {
-        if (disposed || !container || solved) return;
-        if (container.contains(document.activeElement)) container.focus();
-        setFailed(false);
-        props.onToken(null);
-        removeWidget();
-        show();
-      },
-      { defer: true },
-    ),
+    () => props.theme,
+    () => {
+      if (disposed || !container || solved) return;
+      if (container.contains(document.activeElement)) container.focus();
+      setFailed(false);
+      props.onToken(null);
+      removeWidget();
+      show();
+    },
+    { defer: true },
   );
 
   onCleanup(() => {

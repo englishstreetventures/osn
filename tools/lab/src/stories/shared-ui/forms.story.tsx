@@ -9,7 +9,8 @@ import { Select } from "@shared/ui/ui/select";
 import { Switch } from "@shared/ui/ui/switch";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { UsernameInput, type UsernameInputStatus } from "@shared/ui/ui/username-input";
-import { createSignal, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { type CireTheme, cireStyle } from "../cire-ui/cire-mapping.ts";

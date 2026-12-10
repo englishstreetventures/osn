@@ -29,15 +29,16 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",
     "@shared/typescript-config": "workspace:*",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
     "happy-dom": "^21.0.4",
     "miniflare": "^4.20260730.0",
-    "solid-js": "^1.9.18",
-    "vite": "8.3.8",
-    "vite-plugin-solid": "^2.11.14",
+    "solid-js": "^2.0.5",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "solid-js": "^1.9.15"
+    "solid-js": "^2.0.0"
   },
   "peerDependenciesMeta": {
     "solid-js": {

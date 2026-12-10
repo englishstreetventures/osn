@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -20,7 +20,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
       expiresAt: "2099-01-01T00:00:00Z",
     }),
   };
-  const AuthContext = createContext<typeof base>();
+  const AuthContext = createContext<typeof base | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,

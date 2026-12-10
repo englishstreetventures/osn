@@ -1,4 +1,4 @@
-import { onMount, type Accessor } from "solid-js";
+import { onSettled, type Accessor } from "solid-js";
 
 import type { ClaimResult } from "./types";
 import { isValidClaimResponse } from "./utils";
@@ -167,7 +167,7 @@ interface SessionRestoreOptions {
  * cannot forward it while rendering.
  */
 export function createSessionRestore(options: SessionRestoreOptions): void {
-  onMount(() => {
+  onSettled(() => {
     if (typeof window !== "undefined" && new URL(window.location.href).searchParams.has("code")) {
       return;
     }

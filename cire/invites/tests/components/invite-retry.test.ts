@@ -1,4 +1,4 @@
-import { createEffect, createRoot, createSignal, type Accessor } from "solid-js";
+import { createEffect, createRoot, createSignal, flush, type Accessor } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -33,6 +33,7 @@ function mount(options: {
       select: options.select ?? ((body) => ({ theme: body.theme?.headingFont ?? null })),
     });
   });
+  flush();
   return { data, dispose };
 }
 
@@ -148,7 +149,9 @@ describe("createInviteRetry", () => {
         fallback: () => ({ theme: "painted" }),
         select: () => ({ theme: "live" }),
       });
-      createEffect(() => seen.push(data()));
+      createEffect(data, (value) => {
+        seen.push(value);
+      });
     });
     await settle();
 
@@ -167,6 +170,7 @@ describe("createInviteRetry", () => {
 
     expect(data()).toEqual({ theme: "before" });
     setTheme("after");
+    flush();
     expect(data()).toEqual({ theme: "after" });
     dispose();
   });

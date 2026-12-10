@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -80,7 +80,9 @@ describe("CheckEmailView — the wait before Resend", () => {
     expect(resend().textContent).toContain("30s");
 
     const shown = Array.from(resend().childNodes).filter(
-      (node) => node.nodeType !== Node.TEXT_NODE || node.textContent !== "",
+      (node) =>
+        node.nodeType !== Node.COMMENT_NODE &&
+        (node.nodeType !== Node.TEXT_NODE || node.textContent !== ""),
     );
     expect(shown).toHaveLength(1);
     expect(shown[0]?.nodeType).toBe(Node.ELEMENT_NODE);
@@ -89,10 +91,12 @@ describe("CheckEmailView — the wait before Resend", () => {
     expect(seconds?.parentElement).not.toBe(resend());
 
     vi.advanceTimersByTime(29_000);
+    flush();
     expect(resend().disabled).toBe(true);
     expect(resend().textContent).toContain("1s");
 
     vi.advanceTimersByTime(1_000);
+    flush();
     expect(resend().disabled).toBe(false);
     expect(resend().textContent).toBe("Resend link");
   });
@@ -104,6 +108,7 @@ describe("CheckEmailView — the wait before Resend", () => {
 
     vi.setSystemTime(Date.now() + 5);
     vi.advanceTimersByTime(29_000);
+    flush();
     expect(resend().disabled).toBe(true);
     expect(resend().textContent).toContain("1s");
   });
@@ -120,8 +125,10 @@ describe("CheckEmailView — the wait before Resend", () => {
     ));
 
     vi.advanceTimersByTime(4_000);
+    flush();
     expect(resend().disabled).toBe(true);
     vi.advanceTimersByTime(1_000);
+    flush();
     expect(resend().disabled).toBe(false);
   });
 
@@ -188,14 +195,17 @@ describe("CheckEmailView — the wait before Resend", () => {
     ));
 
     vi.advanceTimersByTime(30_000);
+    flush();
     fireEvent.click(resend());
     await settle();
     expect(onResend).toHaveBeenCalledTimes(1);
     expect(resend().disabled).toBe(true);
 
     vi.advanceTimersByTime(29_000);
+    flush();
     expect(resend().disabled).toBe(true);
     vi.advanceTimersByTime(1_000);
+    flush();
     expect(resend().disabled).toBe(false);
   });
 
@@ -209,6 +219,7 @@ describe("CheckEmailView — the wait before Resend", () => {
     expect(seconds?.textContent).toBe("30");
 
     vi.advanceTimersByTime(3_000);
+    flush();
     expect(resend().firstElementChild).toBe(label);
     expect(resend().querySelector(".tabular-nums")).toBe(seconds);
     expect(seconds?.textContent).toBe("27");
@@ -220,6 +231,7 @@ describe("CheckEmailView — the wait before Resend", () => {
     ));
 
     vi.advanceTimersByTime(3_000);
+    flush();
     expect(resend().textContent).toContain("27s");
     expect(region().textContent).not.toContain("27s");
     expect(region().contains(resend())).toBe(false);
@@ -232,6 +244,7 @@ describe("CheckEmailView — the wait before Resend", () => {
 
     vi.setSystemTime(Date.now() + 120_000);
     vi.advanceTimersByTime(1_000);
+    flush();
     expect(resend().disabled).toBe(false);
   });
 
@@ -243,14 +256,18 @@ describe("CheckEmailView — the wait before Resend", () => {
     ));
 
     vi.advanceTimersByTime(10_000);
+    flush();
     fireEvent.click(resend());
     await settle();
     setStatus("waiting");
+    flush();
 
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(29_000);
+    flush();
     expect(resend().disabled).toBe(true);
     vi.advanceTimersByTime(1_000);
+    flush();
     expect(resend().disabled).toBe(false);
   });
 
@@ -288,6 +305,7 @@ describe("CheckEmailView — the wait before Resend", () => {
     ));
 
     vi.advanceTimersByTime(5_000);
+    flush();
     expect(vi.getTimerCount()).toBe(1);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
@@ -376,8 +394,10 @@ describe("CheckEmailView — what the live region says", () => {
       region().compareDocumentPosition(errorLine() as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     setMessage(undefined);
+    flush();
     expect(errorLine()?.textContent).toContain("Something went wrong. Try again in a moment.");
     setMessage("   ");
+    flush();
     expect(errorLine()?.textContent).toContain("Something went wrong. Try again in a moment.");
   });
 
@@ -402,6 +422,7 @@ describe("CheckEmailView — what the live region says", () => {
     pending.reject(new Error("down"));
     await settle();
     setStatus("error");
+    flush();
     expect(errorLine()?.textContent).toContain("Too many requests. Try again later.");
     expect(errorLine()).not.toBe(first);
   });
@@ -421,8 +442,10 @@ describe("CheckEmailView — what the live region says", () => {
     expect(errorLine()?.textContent).toContain("Too many requests. Try again later.");
     for (const quiet of ["waiting", "expired"] as const) {
       setStatus("error");
+      flush();
       expect(errorLine()?.textContent).toContain("Too many requests. Try again later.");
       setStatus(quiet);
+      flush();
       expect(errorLine()).toBeNull();
       expect(document.body.textContent).not.toContain("Too many requests. Try again later.");
       expect(document.body.textContent).not.toContain(
@@ -656,11 +679,14 @@ describe("CheckEmailView — the number", () => {
 
     expect(numberParagraph("47")).toBeDefined();
     setStatus("expired");
+    flush();
     expect(screen.queryByText(/Your number/)).toBeNull();
     expect(screen.queryByText(CAPTION)).toBeNull();
 
     setCode("83");
+    flush();
     setStatus("waiting");
+    flush();
     expect(numberParagraph("83")).toBeDefined();
     expect(document.body.textContent).not.toContain("47");
   });
@@ -678,6 +704,7 @@ describe("CheckEmailView — the number", () => {
     ));
 
     setCode("83");
+    flush();
     expect(numberParagraph("83")).toBeDefined();
     expect(document.body.textContent).not.toContain("47");
   });
@@ -713,6 +740,7 @@ describe("CheckEmailView — the number", () => {
 
     expect(numberParagraph("47")).toBeDefined();
     setStatus("waiting");
+    flush();
     fireEvent.click(resend());
     expect(region().textContent).toContain("Sending a new link…");
     expect(numberParagraph("47")).toBeDefined();
@@ -818,6 +846,7 @@ describe("CheckEmailView — controls and focus", () => {
     expect(document.activeElement).toBe(heading());
 
     vi.advanceTimersByTime(5_000);
+    flush();
     resend().focus();
     expect(document.activeElement).toBe(resend());
     fireEvent.click(resend());
@@ -844,6 +873,7 @@ describe("CheckEmailView — controls and focus", () => {
     ));
 
     vi.advanceTimersByTime(5_000);
+    flush();
     fireEvent.click(resend());
     const elsewhere = screen.getByRole("textbox", { name: "elsewhere" });
     elsewhere.focus();
@@ -872,14 +902,18 @@ describe("CheckEmailView — controls and focus", () => {
 
     expect(numberParagraph("47")).toBeDefined();
     vi.advanceTimersByTime(30_000);
+    flush();
     fireEvent.click(resend());
     await settle();
     setStatus("error");
+    flush();
     vi.advanceTimersByTime(30_000);
+    flush();
     fireEvent.click(resend());
     await settle();
     expect(numberParagraph("47")).toBeDefined();
     setStatus("expired");
+    flush();
     unmount();
 
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
@@ -907,9 +941,11 @@ describe("CheckEmailView — where a missing email may be", () => {
       ));
 
       vi.advanceTimersByTime(29_000);
+      flush();
       expect(junkLine()).toBeNull();
 
       vi.advanceTimersByTime(1_000);
+      flush();
       expect(junkLine()?.textContent).toBe(JUNK);
     },
   );
@@ -927,12 +963,14 @@ describe("CheckEmailView — where a missing email may be", () => {
     ));
 
     vi.advanceTimersByTime(30_000);
+    flush();
     fireEvent.click(resend());
     expect(junkLine()?.textContent).toBe(JUNK);
     pending.resolve();
     await settle();
     expect(junkLine()?.textContent).toBe(JUNK);
     vi.advanceTimersByTime(10_000);
+    flush();
     expect(junkLine()?.textContent).toBe(JUNK);
   });
 
@@ -950,6 +988,7 @@ describe("CheckEmailView — where a missing email may be", () => {
     const announced = region().textContent;
 
     vi.advanceTimersByTime(30_000);
+    flush();
     expect(junkLine()).not.toBeNull();
     expect(region().contains(junkLine())).toBe(false);
     expect(region().textContent).toBe(announced);
@@ -969,6 +1008,7 @@ describe("CheckEmailView — where a missing email may be", () => {
       />
     ));
     vi.advanceTimersByTime(30_000);
+    flush();
     const line = junkLine()!;
     const following = line.compareDocumentPosition(resend());
     expect(following & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -983,6 +1023,7 @@ describe("CheckEmailView — where a missing email may be", () => {
       <CheckEmailView email={EMAIL} purpose="recovery" status="waiting" onResend={() => {}} />
     ));
     vi.advanceTimersByTime(120_000);
+    flush();
     expect(junkLine()?.textContent).toBe("Can't find it? Look in your junk or spam folder.");
   });
 
@@ -1011,6 +1052,7 @@ describe("CheckEmailView — where a missing email may be", () => {
       />
     ));
     vi.advanceTimersByTime(120_000);
+    flush();
     expect(junkLine()).toBeNull();
   });
 
@@ -1026,8 +1068,10 @@ describe("CheckEmailView — where a missing email may be", () => {
       />
     ));
     vi.advanceTimersByTime(30_000);
+    flush();
     expect(junkLine()).not.toBeNull();
     setStatus("expired");
+    flush();
     expect(junkLine()).toBeNull();
   });
 });
@@ -1052,6 +1096,7 @@ describe("CheckEmailView — the link limit", () => {
     expect(limitLine()?.closest("[role=alert],[aria-live]")).toBeNull();
 
     vi.advanceTimersByTime(120_000);
+    flush();
     const junk = screen.getByText(/^Can't find it\?/);
     expect(
       limitLine()!.compareDocumentPosition(junk) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1094,6 +1139,7 @@ describe("CheckEmailView — the link limit", () => {
     ));
     expect(limitLine()).not.toBeNull();
     setStatus("expired");
+    flush();
     expect(limitLine()).toBeNull();
   });
 });

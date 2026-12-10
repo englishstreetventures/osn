@@ -1,5 +1,5 @@
-import { render } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { describe, expect, it } from "vitest";
 
 import { EventCard } from "../../src/components/EventCard";
@@ -72,6 +72,7 @@ describe("EventCard — the Respond confirmation, painted", () => {
 
     setResponded(true);
     setJustResponded(true);
+    flush();
 
     const sweep = fill.getAnimations()[0];
     expect(

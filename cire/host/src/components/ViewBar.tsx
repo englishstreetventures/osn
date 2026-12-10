@@ -1,13 +1,5 @@
-import {
-  type Accessor,
-  createContext,
-  createMemo,
-  type JSX,
-  onCleanup,
-  Show,
-  useContext,
-} from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal, type JSX } from "@solidjs/web";
+import { type Accessor, createContext, createMemo, onCleanup, Show, useContext } from "solid-js";
 
 /**
  * The module shell's view bar, as a view sees it.
@@ -55,20 +47,31 @@ export interface ViewBarContextValue {
   replaceTabs: () => () => void;
 }
 
-export const ViewBarContext = createContext<ViewBarContextValue>();
+export const ViewBarContext = createContext<ViewBarContextValue | null>(null);
 
 /** The shell's bar, or `undefined` for a view drawn alone. */
 export function useViewBar(): ViewBarContextValue | undefined {
-  return useContext(ViewBarContext);
+  return useContext(ViewBarContext) ?? undefined;
 }
 
-/** Controls a view lends the module's view bar. */
+/**
+ * Controls a view lends the module's view bar.
+ *
+ * In a mount, the controls sit in one wrapper `div` of their own, which every
+ * mount flattens with `[&>div]:contents`: the wrapper keeps the mount's rule
+ * off the view's own top-level elements, and a mount holding a view's portal
+ * is never `:empty`, even while the controls draw nothing.
+ */
 export function ViewBar(props: { slot: ViewBarSlot; children: JSX.Element }) {
   const bar = useViewBar();
   const mount = () => bar?.mount(props.slot);
   return (
     <Show when={mount()} fallback={props.children} keyed>
-      {(el) => <Portal mount={el}>{props.children}</Portal>}
+      {(el) => (
+        <Portal mount={el}>
+          <div>{props.children}</div>
+        </Portal>
+      )}
     </Show>
   );
 }
@@ -101,12 +104,12 @@ interface CompactLayout {
 export function createCompact(minRem: () => number, alone: () => boolean): CompactLayout {
   const bar = useViewBar();
   if (!bar) return { compact: alone, known: () => true };
-  const compact = createMemo<boolean>((was) => {
+  const compact = createMemo<boolean>((was = false) => {
     const width = bar.panelWidth();
     if (width === null) return was;
     const min = minRem() * REM_PX;
     return was ? width < min + REM_PX : width < min;
-  }, false);
+  });
   return { compact, known: () => bar.panelWidth() !== null };
 }
 

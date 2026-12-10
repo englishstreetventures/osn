@@ -1,13 +1,13 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page as browserPage, userEvent } from "vitest/browser";
 
 import Button, { type ButtonVariant } from "../src/button";
 import { GLASS_FILL } from "../src/lib/glass";
-import { composite, painted, ratio } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, painted, ratio } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];
@@ -267,10 +267,18 @@ describe("glass, one of several", () => {
         <span data-probe-light={props.ramp === "light" ? "" : undefined} />
         <fieldset class="m-0 flex gap-1.5 border-0 p-0">
           <legend class="sr-only">Preview device</legend>
-          <Button variant="glass" size="sm" aria-pressed={props.chosen === "Desktop"}>
+          <Button
+            variant="glass"
+            size="sm"
+            aria-pressed={props.chosen === "Desktop" ? "true" : "false"}
+          >
             Desktop
           </Button>
-          <Button variant="glass" size="sm" aria-pressed={props.chosen === "Phone"}>
+          <Button
+            variant="glass"
+            size="sm"
+            aria-pressed={props.chosen === "Phone" ? "true" : "false"}
+          >
             Phone
           </Button>
         </fieldset>
@@ -417,10 +425,15 @@ describe("an open quiet button", () => {
   it("holds its hover look while what it opens is open", () => {
     render(() => (
       <Ground>
-        <Button variant="quiet" size="icon" aria-label="What the reply icons mean" aria-expanded>
+        <Button
+          variant="quiet"
+          size="icon"
+          aria-label="What the reply icons mean"
+          aria-expanded="true"
+        >
           i
         </Button>
-        <Button variant="quiet" size="icon" aria-label="Closed" aria-expanded={false}>
+        <Button variant="quiet" size="icon" aria-label="Closed" aria-expanded="false">
           i
         </Button>
       </Ground>
@@ -444,10 +457,15 @@ describe("the bar's icon button", () => {
         <Button variant="bar" size="icon" aria-label="Download RSVPs (CSV)">
           ↓
         </Button>
-        <Button variant="bar" size="icon" aria-label="What the reply icons mean" aria-expanded>
+        <Button
+          variant="bar"
+          size="icon"
+          aria-label="What the reply icons mean"
+          aria-expanded="true"
+        >
           i
         </Button>
-        <Button variant="bar" size="icon" aria-label="Closed" aria-expanded={false}>
+        <Button variant="bar" size="icon" aria-label="Closed" aria-expanded="false">
           i
         </Button>
       </Ground>
@@ -605,7 +623,7 @@ describe("the clock each change runs on", () => {
         <Button variant="bar" size="icon" aria-label="Closed">
           i
         </Button>
-        <Button variant="bar" size="icon" aria-label="Open" aria-expanded>
+        <Button variant="bar" size="icon" aria-label="Open" aria-expanded="true">
           i
         </Button>
       </Ground>

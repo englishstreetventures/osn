@@ -1,12 +1,12 @@
 import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import Download from "lucide-solid/icons/download";
 import { createSignal } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { downloadBlob } from "../lib/download";
 import { haptic } from "../lib/touch-feedback";
+import { Download } from "./icons";
 
 /**
  * The portal's one download button: `Button`'s `outline` at `sm`, the 28px

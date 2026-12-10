@@ -145,8 +145,10 @@ function TrackingRow(props: { step: TrackingStep; sample: string; uppercase: boo
       </div>
       <p
         ref={el}
-        class={`${TRACKING[props.step]} text-ui-sm text-ui-ink font-medium`}
-        classList={{ uppercase: props.uppercase }}
+        class={[
+          `${TRACKING[props.step]} text-ui-sm text-ui-ink font-medium`,
+          { uppercase: props.uppercase },
+        ]}
       >
         {props.sample}
       </p>

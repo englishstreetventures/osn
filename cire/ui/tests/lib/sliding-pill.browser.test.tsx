@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 

@@ -1,8 +1,9 @@
 import { DialogContent } from "@shared/ui/ui/dialog";
-import { splitProps, type ComponentProps, type ParentComponent } from "solid-js";
+import type { ComponentProps } from "@solidjs/web";
+import { omit, type ParentComponent } from "solid-js";
 
-type ResponsiveDialogContentProps = Omit<ComponentProps<"div">, "class" | "classList" | "style"> &
-  Pick<ComponentProps<typeof DialogContent>, "onEscapeKeyDown" | "onInteractOutside"> & {
+type ResponsiveDialogContentProps = Omit<ComponentProps<"div">, "class" | "id" | "style"> &
+  Pick<ComponentProps<typeof DialogContent>, "id" | "onEscapeKeyDown" | "onInteractOutside"> & {
     /** Runs as the dialog opens, before Kobalte moves focus into it. */
     onOpenAutoFocus?: (event: Event) => void;
     /**
@@ -37,24 +38,25 @@ type ResponsiveDialogContentProps = Omit<ComponentProps<"div">, "class" | "class
  * edge. Padding and layout go on the children.
  *
  * Focus goes back to the element that had it when the dialog opened, if that
- * element is still in the page. No app dialog has a `Dialog.Trigger`, so
+ * element is still in the page. It is read as the panel mounts, before
+ * anything inside it can take focus. No app dialog has a `Dialog.Trigger`, so
  * without this Kobalte leaves focus on `<body>`. A caller's `onCloseAutoFocus`
  * runs first, and one that calls `preventDefault()` decides instead.
  */
 export const ResponsiveDialogContent: ParentComponent<ResponsiveDialogContentProps> = (props) => {
-  const [local, others] = splitProps(props, ["onOpenAutoFocus", "onCloseAutoFocus"]);
+  const others = omit(props, "onOpenAutoFocus", "onCloseAutoFocus", "ref");
   let opener: HTMLElement | null = null;
 
-  function onOpenAutoFocus(event: Event) {
+  function readOpener(panel: HTMLDivElement) {
     const active = document.activeElement;
     opener = active instanceof HTMLElement && active !== document.body ? active : null;
-    local.onOpenAutoFocus?.(event);
+    const forward = props.ref;
+    if (typeof forward === "function") forward(panel);
   }
 
   function onCloseAutoFocus(event: Event) {
     const target = opener;
-    opener = null;
-    local.onCloseAutoFocus?.(event);
+    props.onCloseAutoFocus?.(event);
     if (event.defaultPrevented || !target?.isConnected) return;
     event.preventDefault();
     target.focus();
@@ -64,7 +66,8 @@ export const ResponsiveDialogContent: ParentComponent<ResponsiveDialogContentPro
     <DialogContent
       presentation="sheet"
       class="md:max-w-sm"
-      onOpenAutoFocus={onOpenAutoFocus}
+      ref={readOpener}
+      onOpenAutoFocus={(event: Event) => props.onOpenAutoFocus?.(event)}
       onCloseAutoFocus={onCloseAutoFocus}
       {...others}
     />

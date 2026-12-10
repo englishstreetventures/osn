@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { tokeniseQuery, tokensPrefixName } from "@shared/db-utils/search";
@@ -18,30 +19,19 @@ import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Switch } from "@shared/ui/ui/switch";
 import { Table, Td, Th } from "@shared/ui/ui/table";
-import Ban from "lucide-solid/icons/ban";
-import Copy from "lucide-solid/icons/copy";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import Eye from "lucide-solid/icons/eye";
-import RotateCcw from "lucide-solid/icons/rotate-ccw";
-import Send from "lucide-solid/icons/send";
-import UserCheck from "lucide-solid/icons/user-check";
-import UserX from "lucide-solid/icons/user-x";
+import type { JSX } from "@solidjs/web";
 import {
-  createComputed,
   createEffect,
-  on,
-  createSelector,
+  createProjection,
   createSignal,
   createUniqueId,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   For,
   createMemo,
-  type JSX,
   untrack,
 } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -81,6 +71,7 @@ import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch } from "./FilterField";
+import { Ban, Copy, Ellipsis, Eye, RotateCcw, Send, UserCheck, UserX } from "./icons";
 import type { InviteCustomisation } from "./invite/model";
 import SectionIntro from "./SectionIntro";
 import { StatusMark } from "./StatusMark";
@@ -320,15 +311,16 @@ export default function GuestTable(props: GuestTableProps) {
   const [togglingId, setTogglingId] = createSignal<string | null>(null);
   const [confirmingId, setConfirmingId] = createSignal<string | null>(null);
 
-  const [families, setFamilies] = createStore<FamilyGroup[]>([]);
-  createComputed(() => setFamilies(reconcile(groupIntoFamilies(guests()), { key: "key" })));
+  const families = createProjection<FamilyGroup[]>(() => groupIntoFamilies(guests()), [], {
+    key: "key",
+  });
 
   const plusOnesShown = createMemo(() =>
     supportsPlusOnes(loading() ? SAMPLE_HOUSEHOLDS.flatMap((family) => family.members) : guests()),
   );
   const canEdit = () => props.canEdit === true;
   const [plusOneBusy, setPlusOneBusy] = createSignal<string | null>(null);
-  const isBusy = createSelector(plusOneBusy);
+  const isBusy = createSelected(plusOneBusy);
   const [pendingRemoval, setPendingRemoval] = createSignal<PendingRemoval | null>(null);
   const shownRemoval = heldWhileClosing(pendingRemoval);
   const removalTitleId = `plus-one-removal-title-${createUniqueId()}`;
@@ -392,38 +384,40 @@ export default function GuestTable(props: GuestTableProps) {
     return (await res.json()) as OrganiserGuestRow[];
   }
 
-  onMount(async () => {
-    try {
-      await Promise.all([
-        ensureGuestsLoaded(props.weddingId, fetchGuests),
-        ensureEventsLoaded(props.weddingId, async () => {
-          const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
-          if (res.status === 401) {
-            redirectToLogin();
-            throw new Error("unauthenticated");
-          }
-          if (!res.ok) throw new Error("Failed to load");
-          return (await res.json()) as CachedEventRow[];
-        }),
-        ensureInviteLoaded(props.weddingId, async () => {
-          const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/invite")));
-          if (res.status === 401) {
-            redirectToLogin();
-            throw new Error("unauthenticated");
-          }
-          if (!res.ok) throw new Error(`invite ${res.status}`);
-          return (await res.json()) as InviteCustomisation;
-        }).catch((err: unknown) => {
-          if (isAuthExpired(err)) throw err;
-        }),
-      ]);
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setError("Could not load guest list. Is the API running?");
-    } finally {
-      setMessageSettled(true);
-      setLoading(false);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        await Promise.all([
+          ensureGuestsLoaded(props.weddingId, fetchGuests),
+          ensureEventsLoaded(props.weddingId, async () => {
+            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
+            if (res.status === 401) {
+              redirectToLogin();
+              throw new Error("unauthenticated");
+            }
+            if (!res.ok) throw new Error("Failed to load");
+            return (await res.json()) as CachedEventRow[];
+          }),
+          ensureInviteLoaded(props.weddingId, async () => {
+            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/invite")));
+            if (res.status === 401) {
+              redirectToLogin();
+              throw new Error("unauthenticated");
+            }
+            if (!res.ok) throw new Error(`invite ${res.status}`);
+            return (await res.json()) as InviteCustomisation;
+          }).catch((err: unknown) => {
+            if (isAuthExpired(err)) throw err;
+          }),
+        ]);
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setError("Could not load guest list. Is the API running?");
+      } finally {
+        setMessageSettled(true);
+        setLoading(false);
+      }
+    })();
   });
 
   function markShared(family: FamilyGroup) {
@@ -655,24 +649,22 @@ export default function GuestTable(props: GuestTableProps) {
   const compact = layout.compact;
 
   const ready = holdUntilReady();
-  createEffect(() => {
-    if (!loading()) ready();
+  createEffect(loading, (isLoading) => {
+    if (!isLoading) ready();
   });
 
   let results: HTMLDivElement | undefined;
   let scrollList: ((delta: number) => void) | undefined;
   createEffect(
-    on(
-      search,
-      () => {
-        if (!results?.isConnected) return;
-        const move = scrollDelta(results.getBoundingClientRect().top, chromeFoot(results));
-        if (move === 0) return;
-        if (scrollList) scrollList(move);
-        else window.scrollBy({ top: move, behavior: "instant" });
-      },
-      { defer: true },
-    ),
+    search,
+    () => {
+      if (!results?.isConnected) return;
+      const move = scrollDelta(results.getBoundingClientRect().top, chromeFoot(results));
+      if (move === 0) return;
+      if (scrollList) scrollList(move);
+      else window.scrollBy({ top: move, behavior: "instant" });
+    },
+    { defer: true },
   );
 
   const [confirmingDialog, setConfirmingDialog] = createSignal<FamilyGroup | null>(null);
@@ -769,7 +761,7 @@ export default function GuestTable(props: GuestTableProps) {
                     variant="quiet"
                     size="icon"
                     label="Allow everyone"
-                    aria-disabled={permission().allowed === permission().total}
+                    aria-disabled={permission().allowed === permission().total ? "true" : "false"}
                     aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
                     onClick={() => requestPermission(householdScope, true)}
                   >
@@ -779,7 +771,7 @@ export default function GuestTable(props: GuestTableProps) {
                     variant="quiet"
                     size="icon"
                     label="Allow no one"
-                    aria-disabled={permission().allowed === 0}
+                    aria-disabled={permission().allowed === 0 ? "true" : "false"}
                     aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
                     onClick={() => requestPermission(householdScope, false)}
                   >
@@ -859,18 +851,19 @@ export default function GuestTable(props: GuestTableProps) {
     const id = menuFamilyId();
     return id === null ? undefined : families.find((f) => f.familyId === id);
   };
-  const isMenuFor = createSelector(() => (menuOpen() ? menuFamilyId() : null));
+  const isMenuFor = createSelected(() => (menuOpen() ? menuFamilyId() : null));
   let householdMenu: DropdownMenuHandleValue | undefined;
   const actionsButton = (familyId: string) =>
     document.querySelector<HTMLElement>(`[data-actions-for="${CSS.escape(familyId)}"]`);
   createEffect(
-    on([visibleFamilies, menuOpen], () => {
+    () => [visibleFamilies(), menuOpen()],
+    () => {
       const id = menuFamilyId();
       if (!menuOpen() || id === null) return;
       queueMicrotask(() => {
         if (menuFamilyId() === id && !actionsButton(id)) householdMenu?.close();
       });
-    }),
+    },
   );
 
   function openMenu(family: FamilyGroup, focus: true | "first" | "last", frames = 12) {
@@ -896,7 +889,7 @@ export default function GuestTable(props: GuestTableProps) {
         class="shrink-0"
         aria-label={`Actions for ${family.familyName}`}
         aria-haspopup="menu"
-        aria-expanded={isMenuFor(family.familyId)}
+        aria-expanded={isMenuFor(family.familyId) ? "true" : "false"}
         data-actions-for={family.familyId}
         onClick={() => open(true)}
         onKeyDown={(e: KeyboardEvent) => {
@@ -1104,7 +1097,9 @@ export default function GuestTable(props: GuestTableProps) {
         <Show when={shownConfirm()}>
           {(family) => {
             let cancel: HTMLButtonElement | undefined;
-            onMount(() => cancel?.focus());
+            onSettled(() => {
+              cancel?.focus();
+            });
             return (
               <div class="flex flex-col gap-4">
                 <p id={confirmTitleId} class="font-display text-text text-ui-md font-light">
@@ -1151,7 +1146,9 @@ export default function GuestTable(props: GuestTableProps) {
         <Show when={shownRemoval()}>
           {(removal) => {
             let cancel: HTMLButtonElement | undefined;
-            onMount(() => cancel?.focus());
+            onSettled(() => {
+              cancel?.focus();
+            });
             const single = () =>
               removal().scope.kind === "guest" && removal().plusOnes.length === 1
                 ? removal().plusOnes[0]!
@@ -1313,7 +1310,7 @@ export default function GuestTable(props: GuestTableProps) {
             index: () => windowed.place(family)?.index,
             top: () => windowed.place(family)?.top ?? 0,
             last: () => windowed.place(family)?.index === p.list().length - 1,
-            ref: (el) => windowed.row(el, family),
+            ref: windowed.row(family),
           })
         }
       </WindowedRows>

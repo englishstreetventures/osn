@@ -4,6 +4,7 @@ import { devPort } from "@shared/dev-urls";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 
+import { stubSolidServerComponents } from "./src/lib/stub-solid-server-components.ts";
 import tierHeaders from "./src/lib/tier-headers.ts";
 
 function minifySsrBuild() {
@@ -28,7 +29,7 @@ export default defineConfig({
   session: false,
   integrations: [solidJs(), minifySsrBuild(), tierHeaders()],
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), stubSolidServerComponents()],
     ssr: { optimizeDeps: { include: ["astro/assets/services/noop", "astro/app/manifest"] } },
     optimizeDeps: { include: ["@cire/envelope > three", "@cire/envelope > web-haptics"] },
   },

@@ -2,7 +2,7 @@ import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
 import PersonAvatar from "@cire/ui/person-avatar";
 import Wordmark from "@cire/ui/wordmark";
 import type { RpSession } from "@shared/rp-auth";
-import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { accountName } from "../lib/account-name";
 import ViewTabs, { type VendorView } from "./ViewTabs";
@@ -40,20 +40,21 @@ export default function TopBar(props: {
   onHome: () => void;
   onSignOut: () => void;
 }) {
-  onMount(() => document.getElementById("boot-chrome")?.remove());
+  onSettled(() => {
+    document.getElementById("boot-chrome")?.remove();
+  });
 
   const [wantMenu, setWantMenu] = createSignal(false);
   const [autoOpen, setAutoOpen] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     const warm = () => void import("./ProfileMenu");
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 3000 });
-      onCleanup(() => cancelIdleCallback(id));
-      return;
+      return () => cancelIdleCallback(id);
     }
     const id = setTimeout(warm, 1500);
-    onCleanup(() => clearTimeout(id));
+    return () => clearTimeout(id);
   });
 
   const AccountPlaceholder = () => (
@@ -89,13 +90,13 @@ export default function TopBar(props: {
 
         <div class="ml-auto flex shrink-0 items-center gap-2">
           <Show when={wantMenu()} fallback={<AccountPlaceholder />}>
-            <Suspense fallback={<AccountPlaceholder />}>
+            <Loading fallback={<AccountPlaceholder />}>
               <ProfileMenu
                 session={props.session}
                 onSignOut={props.onSignOut}
                 autoOpen={autoOpen()}
               />
-            </Suspense>
+            </Loading>
           </Show>
         </div>
       </div>

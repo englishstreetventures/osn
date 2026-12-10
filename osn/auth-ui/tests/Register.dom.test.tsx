@@ -1,4 +1,5 @@
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished } from "vitest";
 
 const hoisted = vi.hoisted(() => {
@@ -42,7 +43,6 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
 
 interface ClientStub {
   checkHandle: ReturnType<typeof vi.fn>;
@@ -531,7 +531,9 @@ describe("Register component", () => {
 
       view.unmount();
       window.dispatchEvent(new Event("focus"));
+      flush();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(60_000);
       expect(stub.registrationStatus.mock.calls.length).toBe(calls);
       expect(vi.getTimerCount()).toBe(0);
@@ -750,6 +752,7 @@ describe("Register component", () => {
       await vi.advanceTimersByTimeAsync(500);
       expect(stub.registrationStatus).not.toHaveBeenCalled();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(0);
       expect(stub.registrationStatus).toHaveBeenCalledTimes(1);
     });
@@ -761,7 +764,9 @@ describe("Register component", () => {
       renderRegister();
       await submitDetailsAs();
       window.dispatchEvent(new Event("focus"));
+      flush();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(2_000);
       expect(stub.registrationStatus).toHaveBeenCalledTimes(1);
       held.resolve({ status: "pending" });
@@ -1504,6 +1509,21 @@ describe("Register component", () => {
       },
     );
 
+    it("moves focus from Send to the line that says why, when a 429 makes it wait", async () => {
+      stub.beginRegistration.mockRejectedValue(
+        apiError("PLANTED-register-429", 429, "rate_limited"),
+      );
+      await fillValidDetails();
+      await waitFor(() => expect(send().disabled).toBe(false));
+      send().focus();
+      fireEvent.click(send());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(WAIT);
+      await waitFor(() => expect(document.activeElement).toBe(alert.parentElement));
+      expect(alert.parentElement!.getAttribute("tabindex")).toBe("-1");
+      expect(send().textContent).toMatch(/Try again in/);
+    });
+
     it("ties a malformed email to its field once the field is left", async () => {
       render(() => (
         <Register
@@ -1644,7 +1664,6 @@ describe("Register component", () => {
 });
 
 describe("Register in a dialog", () => {
-  withoutAnimations();
   afterEach(cleanup);
 
   it("names the dialog by its title, through one element", () => {

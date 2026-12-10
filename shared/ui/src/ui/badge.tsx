@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
-import { splitProps, type Component } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 import type { SafeProps } from "./props";
 
@@ -39,12 +39,12 @@ const badgeVariants = cva(
 type BadgeProps = SafeProps<"div"> & VariantProps<typeof badgeVariants>;
 
 const Badge: Component<BadgeProps> = (props) => {
-  const [local, others] = splitProps(props, ["variant", "treatment", "class"]);
+  const others = omit(props, "variant", "treatment", "class");
   return (
     <div
       class={clsx(
-        badgeVariants({ variant: local.variant, treatment: local.treatment }),
-        local.class,
+        badgeVariants({ variant: props.variant, treatment: props.treatment }),
+        props.class,
       )}
       {...others}
     />

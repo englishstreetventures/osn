@@ -5,7 +5,7 @@ import {
   DragDropProvider,
   SortableProvider,
 } from "@shared/sortable";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import ReorderControls from "../../src/components/ReorderControls";

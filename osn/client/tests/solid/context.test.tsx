@@ -1,5 +1,6 @@
+import { render } from "@solidjs/web";
 import { Effect } from "effect";
-import { createRoot } from "solid-js";
+import { createRoot, flush, isPending, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -88,16 +89,19 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function mount(runtime: OsnAuthRuntime) {
   let auth!: ReturnType<typeof useAuth>;
-  const dispose = createRoot((disposeRoot) => {
-    AuthProvider({
-      auth: runtime,
-      get children() {
-        auth = useAuth();
-        return null;
-      },
-    });
-    return disposeRoot;
-  });
+  function Reader() {
+    auth = useAuth();
+    return null;
+  }
+  const dispose = render(
+    () => (
+      <AuthProvider auth={runtime}>
+        <Reader />
+      </AuthProvider>
+    ),
+    document.body.appendChild(document.createElement("div")),
+  );
+  flush();
   return { auth: () => auth, dispose };
 }
 
@@ -117,6 +121,41 @@ it("F32/F33: a profile reset shows the new profile, reloads the session and list
   expect(after).toContain("loadSession");
   expect(after).not.toContain("listProfiles");
   dispose();
+});
+
+it("draws a reader outside any <Loading> signed out while the first session load runs", () => {
+  const runtime: OsnAuthRuntime = {
+    authFetch: vi.fn(),
+    run: () => new Promise<never>(() => {}),
+    onSessionChange: () => () => undefined,
+  };
+  let auth!: ReturnType<typeof useAuth>;
+  function Header() {
+    auth = useAuth();
+    return (
+      <Show when={auth.session()} fallback={<button type="button">Sign in</button>}>
+        <span data-signed-in="" />
+      </Show>
+    );
+  }
+  const host = document.body.appendChild(document.createElement("div"));
+  const dispose = render(
+    () => (
+      <AuthProvider auth={runtime}>
+        <Header />
+      </AuthProvider>
+    ),
+    host,
+  );
+  flush();
+
+  expect(host.querySelector("button")?.textContent).toBe("Sign in");
+  expect(host.querySelector("[data-signed-in]")).toBeNull();
+  expect(auth.session()).toBeUndefined();
+  expect(auth.sessionError()).toBeUndefined();
+  expect(auth.profiles()).toBeNull();
+  dispose();
+  host.remove();
 });
 
 it("F32: an ended session goes to signed out with nothing sent", async () => {
@@ -559,6 +598,7 @@ describe("renewSession", () => {
     expect(auth().pendingDeletion()).toBe(false);
 
     const renewal = auth().renewSession({ pending: true });
+    flush();
     expect(auth().pendingDeletion()).toBe(true);
 
     aud = "osn-pending-deletion";
@@ -637,6 +677,46 @@ describe("renewSession", () => {
     expect(listProfiles).toHaveBeenCalledTimes(1);
     dispose();
   });
+});
+
+it("a session that fails to load says why, and its read throws that failure", async () => {
+  const { runtime, listProfiles } = listingRuntime([], { failFirstLoad: true });
+  const { auth, dispose } = mount(runtime);
+  await settle();
+
+  expect(auth().sessionError()).toBeInstanceOf(StorageError);
+  expect(() => auth().session()).toThrow(StorageError);
+  expect(auth().activeProfileId()).toBeNull();
+  expect(listProfiles).not.toHaveBeenCalled();
+  dispose();
+});
+
+it("a relist reads as pending until it answers, and a refused relist keeps the list", async () => {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const { runtime } = listingRuntime([
+    () => Effect.succeed(listed(alice)),
+    () => Effect.promise(() => answered).pipe(Effect.flatMap(() => Effect.fail(serverFailure()))),
+  ]);
+  const { auth, dispose } = mount(runtime);
+  await settle();
+  expect(isPending(() => auth().profiles())).toBe(false);
+
+  const relist = auth().refetchProfiles();
+  flush();
+  expect(
+    isPending(() => auth().profiles()),
+    "no cue while the relist is out",
+  ).toBe(true);
+  expect(auth().profiles()).toEqual([alice]);
+
+  answer();
+  await relist;
+  await settle();
+  expect(isPending(() => auth().profiles())).toBe(false);
+  expect(auth().profiles()).toEqual([alice]);
+  expect(auth().profilesError()).toBeInstanceOf(ProfileManagementError);
+  dispose();
 });
 
 describe("updateProfile", () => {

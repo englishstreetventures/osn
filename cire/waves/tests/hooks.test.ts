@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import solid from "@solidjs/vite-plugin";
 import { build, type Rollup } from "vite";
-import solid from "vite-plugin-solid";
 import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -27,7 +27,7 @@ async function bundle(mode: "production" | "development"): Promise<string> {
           },
           formats: ["es"],
         },
-        rollupOptions: { external: [/^solid-js/, /^@shared\//] },
+        rollupOptions: { external: [/^solid-js/, /^@solidjs\/web/, /^@shared\//] },
       },
     })) as Rollup.RollupOutput[];
     return out

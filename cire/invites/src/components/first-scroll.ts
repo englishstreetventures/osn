@@ -1,11 +1,11 @@
-import { createSignal, onCleanup, onMount, type Accessor } from "solid-js";
+import { createSignal, onSettled, type Accessor } from "solid-js";
 
 /**
  * Whether the guest has scrolled the page yet: false until the first scroll
  * that moves the page below its top, then true for good. Scrolling back to the
  * top does not reset it.
  *
- * False in the server render, which never runs `onMount`, so the HTML always
+ * False in the server render, which never runs `onSettled`, so the HTML always
  * carries the unscrolled state. At mount it reads the position once, so a page
  * the browser restored part-way down reads as scrolled without waiting for an
  * event. The listener is passive and is removed as soon as it latches, or when
@@ -22,11 +22,13 @@ export function createFirstScroll(): Accessor<boolean> {
     window.removeEventListener("scroll", onScroll);
   };
 
-  onMount(() => {
-    onScroll();
-    if (scrolled()) return;
+  onSettled(() => {
+    if (window.scrollY > 0) {
+      setScrolled(true);
+      return;
+    }
     window.addEventListener("scroll", onScroll, { passive: true });
-    onCleanup(() => window.removeEventListener("scroll", onScroll));
+    return () => window.removeEventListener("scroll", onScroll);
   });
 
   return scrolled;

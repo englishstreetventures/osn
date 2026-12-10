@@ -7,7 +7,7 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal } from "solid-js";
+import { createSignal, onFlush, refresh } from "solid-js";
 
 import {
   friendlyEnquiryError,
@@ -32,21 +32,39 @@ interface VendorEnquiryThreadProps {
 export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const { authFetch } = useAuth();
 
-  const [messages, { mutate, refetch }] = createResource(() =>
-    getEnquiryMessages(authFetch, props.enquiryId),
+  const [messages, setMessages] = createSignal<
+    { list: VendorEnquiryMessage[] } | { error: unknown } | undefined
+  >(
+    async () => {
+      try {
+        return { list: await getEnquiryMessages(authFetch, props.enquiryId) };
+      } catch (error) {
+        return { error };
+      }
+    },
+    { loadingValue: undefined },
   );
+  const [rereading, setRereading] = createSignal(false);
+  const reading = () => messages() === undefined || rereading();
+  const readFailed = () => {
+    const now = messages();
+    return now !== undefined && "error" in now;
+  };
+  const reread = () => {
+    setRereading(true);
+    onFlush(() => void refresh(messages).finally(() => setRereading(false)));
+  };
 
-  const thread = () =>
-    (messages.state === "ready" || messages.state === "refreshing"
-      ? (messages.latest ?? [])
-      : []
-    ).map((m): MessageThreadItem => ({
+  const thread = () => {
+    const now = messages();
+    return (now && "list" in now ? now.list : []).map((m): MessageThreadItem => ({
       id: m.id,
       from: m.senderProfileId === props.ownProfileId ? "me" : "them",
       body: m.body,
       sentAt: m.createdAt,
       undelivered: m.id === "pending",
     }));
+  };
 
   const [replyError, setReplyError] = createSignal<string | null>(null);
 
@@ -63,8 +81,9 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       throw err;
     }
     haptic("commit");
-    if (messages.state === "ready") mutate((list) => [sent, ...(list ?? [])]);
-    else void refetch();
+    const now = messages();
+    if (now && "list" in now && !reading()) setMessages({ list: [sent, ...now.list] });
+    else reread();
   }
 
   const [quoteAmount, setQuoteAmount] = createSignal("");
@@ -92,7 +111,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       toast.success("Quote sent");
       props.onQuoted?.();
       setQuoteAmount("");
-      void refetch();
+      reread();
     } catch (err) {
       haptic("reject");
       const message = friendlyEnquiryError(err);
@@ -116,8 +135,8 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
 
       <MessageThread
         messages={thread()}
-        loading={messages.loading}
-        error={messages.error ? "Could not load messages. Please refresh." : null}
+        loading={reading()}
+        error={readFailed() ? "Could not load messages. Please refresh." : null}
         emptyHint="Your reply will start the thread."
         reply={{ onSend: send, error: replyError() }}
       />

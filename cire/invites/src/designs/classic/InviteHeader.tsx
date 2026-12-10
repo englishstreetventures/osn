@@ -85,7 +85,9 @@ export default function InviteHeader(props: InviteHeaderProps) {
   const heroVars = () => sectionVars(theme(), "hero");
   const storyVars = () => sectionVars(theme(), "story");
 
-  createEffect(() => applyPaletteToRoot(theme()));
+  createEffect(theme, (value) => {
+    applyPaletteToRoot(value);
+  });
 
   const showHero = () => {
     const h = hero();
@@ -187,11 +189,13 @@ export default function InviteHeader(props: InviteHeaderProps) {
           </Show>
           <div class="relative flex min-h-dvh flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,var(--invite-scrim-from)_0%,var(--invite-scrim-to)_100%)] px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))]">
             <div
-              class="flex max-w-full flex-col items-center gap-4"
-              classList={{
-                "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
-                  showTitleBackdrop(),
-              }}
+              class={[
+                "flex max-w-full flex-col items-center gap-4",
+                {
+                  "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
+                    showTitleBackdrop(),
+                },
+              ]}
               style={
                 showTitleBackdrop()
                   ? {

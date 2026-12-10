@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { createWelcomeBack, HERO_FALLBACK_TITLE, WELCOME_BACK } from "./returning-household";
 

@@ -1,8 +1,8 @@
 import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -50,6 +50,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource({
       accessToken: "tkn",
       idToken: null,
@@ -62,17 +63,19 @@ function authValue() {
 }
 
 function renderOrg(path: string) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/organisations/:handle" component={OrgDetailPage} />
-        <Route path="/organisations" component={() => <p>Organisations list</p>} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  const { history } = renderAt(
+    path,
+    [
+      { path: "/organisations/:handle", component: OrgDetailPage },
+      { path: "/organisations", component: () => <p>Organisations list</p> },
+    ],
+    {
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+        <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+      ),
+    },
+  );
   return history;
 }
 

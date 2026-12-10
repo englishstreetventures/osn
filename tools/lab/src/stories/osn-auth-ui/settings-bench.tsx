@@ -2,7 +2,8 @@ import type { StepUpClient } from "@osn/client";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
-import { createSignal, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, Show } from "solid-js";
 
 /** A request that never settles. */
 export function never<T>(): Promise<T> {

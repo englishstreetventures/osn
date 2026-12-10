@@ -52,5 +52,13 @@ commented out in `.env.production`. Grep `TODO(pulse-hosts)`.
 
 ## Tooling
 
-Vite + `@tailwindcss/vite` (Tailwind v4) + `vite-plugin-solid`. Tests use
-Vitest + happy-dom + `@solidjs/testing-library`.
+Vite + `@tailwindcss/vite` (Tailwind v4) + `@solidjs/vite-plugin` in start
+mode, client only: `solid({ start: true })` in `vite.config.ts`, with no `ssr`
+option. Every path serves `src/Document.tsx`, the HTML shell, with an empty
+`<body>`, and the client renders the app into it. `src/app.tsx` holds the
+route table: one `createRouter` with intent preloading, each page loaded with
+`lazy()` inside its own `<Loading>`. A new page is a file under `src/routes/`
+and a line in that table, whose path is the one the file name gives
+(`index` is `/`, `[id]` is `:id`); nothing finds routes by their file names,
+and `tests/app.node.test.ts` fails when the table and the files disagree.
+Tests use Vitest + happy-dom + `@tools/solid-testing`.

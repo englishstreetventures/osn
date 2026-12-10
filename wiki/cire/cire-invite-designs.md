@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 # Cire invite design selector
 
@@ -125,7 +125,7 @@ household's controls in this order:
    In preview that session is the organiser's portal sign-in, so it stays.
    The pack's `onSignOut` resets only the pack's own state.
 
-The prompt and the account link are `lazy()`, each in its own `Suspense`. Their chunks start downloading when a claim begins (a typed code
+The prompt and the account link are `lazy()`, each in its own `<Loading>`. Their chunks start downloading when a claim begins (a typed code
 or the `?code=` deep link) or, when the restore hint is present, at mount beside
 the session restore — never for a visitor who does not submit a code.
 `tests/components/LoginSection.lazy.test.tsx` fails if an import turns static,
@@ -139,10 +139,10 @@ section.
 **What each pack's `InvitePage` keeps true** (`designs/classic/InvitePage.tsx`, `designs/gala/InvitePage.tsx`):
 
 - `revealed` is the only owner of the code form's and the welcome's `display`. The unlock sequence reports through `onFormHidden` and never writes `display` itself: Solid compares against the last value it wrote, so one imperative write makes it skip later restores ([[frontend-patterns#A reveal's inline end state outlives it, and Solid will not clean it up]]).
-- On a session restore, `restoredSession`, `revealed` and `claimResult` commit in one `batch`, before the events section first renders. Otherwise the section paints at `opacity-0` with nothing queued to reveal it, or the form hides before a claim result exists.
+- On a session restore, `restoredSession`, `revealed` and `claimResult` are written in one synchronous run, which Solid applies in one flush, before the events section first renders. Otherwise the section paints at `opacity-0` with nothing queued to reveal it, or the form hides before a claim result exists.
 - The last write of `revealed` after the unlock sequence checks that the claim is still current. Sign-out can be pressed mid-sequence, and a write landing after its reset would hide the form again with `claimResult` null and no way back.
 - The RSVP-deadline verdict is a memo, not a plain accessor. Each RSVP save spreads a new claim result that keeps `rsvpDeadline` at the same object, so the memo's `===` check stops the deadline timer and its formatters rebuilding on every save.
-- Gala loads its post-claim UI with `lazy()`, declared at module scope so every render shares one chunk promise, and warms it at idle from `onMount`; in the first chunk it competed with the hero image for Largest Contentful Paint. The preload promise gets a no-op `catch` at once, because the real handler in `awaitEventCards` attaches later and an offline guest would otherwise raise an unhandled-rejection report. The FAQ chunk is not warmed: most invites have no FAQ. The idle warm-up (`prefetch-idle.ts`) falls back to a timeout, and that is the common path: Safari before 17, much of the invite's traffic, has no `requestIdleCallback`, though `lib.dom` types it as always there.
+- Gala loads its post-claim UI with `lazy()`, declared at module scope so every render shares one chunk promise, and warms it at idle from `onSettled`; in the first chunk it competed with the hero image for Largest Contentful Paint. The preload promise gets a no-op `catch` at once, because the real handler in `awaitEventCards` attaches later and an offline guest would otherwise raise an unhandled-rejection report. The FAQ chunk is not warmed: most invites have no FAQ. The idle warm-up (`prefetch-idle.ts`) falls back to a timeout, and that is the common path: Safari before 17, much of the invite's traffic, has no `requestIdleCallback`, though `lib.dom` types it as always there.
 - `InvitePage` repaints the root palette on a theme change, as `InviteHeader` does. With the hero hidden it is the only island whose browser-side retry (`invite-retry.ts`) can bring a theme in. That retry URL-encodes the slug, as the server's `fetchInvite` does, so a slug taken from the path stays one path segment on the API origin.
 - The RSVP sheet renders outside the themed section, so the pack sets the section's theme variables again on the modal panel.
 

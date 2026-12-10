@@ -1,17 +1,9 @@
 import { AuthProvider, useAuth } from "@osn/client/solid";
 import { Toaster } from "@shared/toast";
 import { clsx } from "@shared/ui/lib/utils";
-import { Route, Router, useLocation } from "@solidjs/router";
-import {
-  createSignal,
-  lazy,
-  onCleanup,
-  onMount,
-  Show,
-  Suspense,
-  type Component,
-  type JSX,
-} from "solid-js";
+import { createRouter, intentPreload, type RouteSectionProps, useLocation } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
+import { type Component, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { AccountBanners } from "./components/AccountBanners";
 import { DeletionWindowFrame } from "./components/DeletionWindowFrame";
@@ -160,15 +152,17 @@ function AppShell(props: { isMobile: boolean; children?: JSX.Element }) {
 }
 
 function Shell(props: { isMobile: boolean; children?: JSX.Element }) {
-  const { session } = useAuth();
-  const signedOut = () => !session.loading && (session.error !== undefined || !session());
+  const { session, sessionError } = useAuth();
+  const signedOut = () => sessionError() !== undefined || session() === null;
   return (
     <ShellDialogsProvider loadWhen={signedOut}>
       <Show when={props.isMobile} fallback={<Reserved shell={shells.rail} />}>
         <Reserved shell={shells.topBar} />
       </Show>
       <Content padForMobileNav>
-        <ShellNotices />
+        <Loading>
+          <ShellNotices />
+        </Loading>
         <AccountBanners />
         <PageErrorBoundary>{props.children}</PageErrorBoundary>
       </Content>
@@ -187,9 +181,9 @@ function WindowScreen() {
       when={state() === "ready"}
       fallback={<DeletionWindowFrame failed={state() === "failed"} />}
     >
-      <Suspense>
+      <Loading>
         <DeletionWindow />
-      </Suspense>
+      </Loading>
     </Show>
   );
 }
@@ -212,10 +206,10 @@ function Reserved(props: { shell: Shell }) {
 function useIsMobile() {
   const mq = window.matchMedia("(max-width: 767px)");
   const [isMobile, setIsMobile] = createSignal(mq.matches);
-  onMount(() => {
+  onSettled(() => {
     const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
     mq.addEventListener?.("change", onChange);
-    onCleanup(() => mq.removeEventListener?.("change", onChange));
+    return () => mq.removeEventListener?.("change", onChange);
   });
   return isMobile;
 }
@@ -233,50 +227,66 @@ function Content(props: { children?: JSX.Element; padForMobileNav?: boolean }) {
   );
 }
 
+function routePage<Loaded>(
+  Page: Component<RouteSectionProps> & { preload: () => Promise<Loaded> },
+) {
+  return Object.assign(
+    (props: RouteSectionProps) => (
+      <Loading>
+        <Page {...props} />
+      </Loading>
+    ),
+    { preload: Page.preload },
+  );
+}
+
 function preloadFrom<M>(load: () => Promise<M>, start: (module: M) => void) {
   load().then(start, () => undefined);
 }
 
+const Router = createRouter({
+  routes: [
+    {
+      path: "/",
+      component: routePage(ConnectionsPage),
+      preload: () => preloadFrom(connectionsModule, (m) => m.preloadConnections()),
+    },
+    {
+      path: "/connections",
+      component: routePage(ConnectionsPage),
+      preload: () => preloadFrom(connectionsModule, (m) => m.preloadConnections()),
+    },
+    { path: "/search", component: routePage(SearchPage) },
+    {
+      path: "/discover",
+      component: routePage(DiscoverPage),
+      preload: () => preloadFrom(discoverModule, (m) => m.preloadDiscover()),
+    },
+    {
+      path: "/organisations",
+      component: routePage(OrganisationsPage),
+      preload: () => preloadFrom(organisationsModule, (m) => m.preloadOrganisations()),
+    },
+    {
+      path: "/organisations/:handle",
+      component: routePage(OrgDetailPage),
+      preload: ({ params }) => {
+        const handle = params.handle;
+        if (!handle) return;
+        preloadFrom(orgDetailModule, (m) => m.preloadOrganisation(handle));
+      },
+    },
+    { path: "/settings", component: routePage(SettingsPage) },
+    { path: "/settings/delete-account", component: routePage(DeleteAccountPage) },
+    { path: "/confirm/:requestId", component: routePage(ConfirmRequestPage) },
+    { path: "/authorize", component: routePage(AuthorizePage) },
+    { path: "/verify/:requestId", component: routePage(VerifyEmailLinkPage) },
+    { path: "/privacy", component: routePage(PrivacyPage) },
+    { path: "/terms", component: routePage(TermsPage) },
+  ],
+  preloadLinks: intentPreload(),
+});
+
 export default function App() {
-  return (
-    <Router root={Layout}>
-      <Route
-        path="/"
-        component={ConnectionsPage}
-        preload={() => preloadFrom(connectionsModule, (m) => m.preloadConnections())}
-      />
-      <Route
-        path="/connections"
-        component={ConnectionsPage}
-        preload={() => preloadFrom(connectionsModule, (m) => m.preloadConnections())}
-      />
-      <Route path="/search" component={SearchPage} />
-      <Route
-        path="/discover"
-        component={DiscoverPage}
-        preload={() => preloadFrom(discoverModule, (m) => m.preloadDiscover())}
-      />
-      <Route
-        path="/organisations"
-        component={OrganisationsPage}
-        preload={() => preloadFrom(organisationsModule, (m) => m.preloadOrganisations())}
-      />
-      <Route
-        path="/organisations/:handle"
-        component={OrgDetailPage}
-        preload={({ params }) => {
-          const handle = params.handle;
-          if (!handle) return;
-          preloadFrom(orgDetailModule, (m) => m.preloadOrganisation(handle));
-        }}
-      />
-      <Route path="/settings" component={SettingsPage} />
-      <Route path="/settings/delete-account" component={DeleteAccountPage} />
-      <Route path="/confirm/:requestId" component={ConfirmRequestPage} />
-      <Route path="/authorize" component={AuthorizePage} />
-      <Route path="/verify/:requestId" component={VerifyEmailLinkPage} />
-      <Route path="/privacy" component={PrivacyPage} />
-      <Route path="/terms" component={TermsPage} />
-    </Router>
-  );
+  return <Router>{Layout}</Router>;
 }

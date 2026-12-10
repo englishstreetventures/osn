@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import VendorEnquiryInbox from "../../src/components/VendorEnquiryInbox";
@@ -188,7 +188,9 @@ describe("VendorEnquiryInbox", () => {
     await screen.findByText("Kim & Lee");
 
     setShown(false);
+    flush();
     setShown(true);
+    flush();
 
     expect(screen.getByText("Kim & Lee")).toBeInTheDocument();
     await waitFor(() => expect(mockListEnquiries).toHaveBeenCalledTimes(4));

@@ -1,6 +1,7 @@
 import { cardClass } from "@cire/ui/card";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
-import { For, onCleanup, onMount, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, onSettled } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow } from "../design-system/chrome.tsx";
@@ -112,7 +113,7 @@ const FROM_VENDOR = THREAD.map((m) => ({ ...m, from: m.from === "me" ? "them" : 
 
 function Tapped(props: { children: JSX.Element }) {
   let wrap: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const rows = wrap?.querySelectorAll<HTMLElement>("[data-message-id]");
     const last = rows?.item(rows.length - 1);
     last?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
@@ -123,12 +124,9 @@ function Tapped(props: { children: JSX.Element }) {
 
 function RightClicked(props: { theme: CireTheme; children: JSX.Element }) {
   let wrap: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const lent = Object.entries({ ...cireStyle(props.theme), ...MOTION });
     for (const [name, value] of lent) document.body.style.setProperty(name, String(value));
-    onCleanup(() => {
-      for (const [name] of lent) document.body.style.removeProperty(name);
-    });
     const target = wrap?.querySelectorAll<HTMLElement>("[data-message-id]").item(7);
     const thread = target?.closest("ol")?.parentElement?.parentElement;
     thread?.dispatchEvent(new PointerEvent("pointerenter"));
@@ -145,6 +143,9 @@ function RightClicked(props: { theme: CireTheme; children: JSX.Element }) {
         }),
       );
     }, 300);
+    return () => {
+      for (const [name] of lent) document.body.style.removeProperty(name);
+    };
   });
   return <div ref={wrap}>{props.children}</div>;
 }

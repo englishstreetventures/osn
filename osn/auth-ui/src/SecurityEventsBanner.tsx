@@ -8,7 +8,7 @@ import {
 } from "@osn/client";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 
@@ -23,10 +23,10 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  * "Acknowledge" (and completes a step-up ceremony), regardless of whether
  * the notification email was delivered.
  *
- * It renders nothing rather than throwing when the list cannot be read. A
- * Solid resource rethrows its fetch error on read, and a host that mounts
- * this in an application shell has no page-sized blast radius to absorb that:
- * one 429 on a shared address would blank every route.
+ * It renders nothing rather than throwing when the list cannot be read. An
+ * async signal whose read rejects throws to the nearest error boundary, and a
+ * host that mounts this in an application shell has no page-sized boundary to
+ * take it: one 429 on a shared address would blank every route.
  *
  * Design notes
  * ------------
@@ -125,18 +125,21 @@ function headlineFor(kind: string, productName: string): string {
 }
 
 export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
-  const [serverEvents, { mutate }] = createResource(async () => {
-    const res = await props.client.list();
-    return res.events;
-  });
-  const visibleEvents = (): readonly SecurityEventSummary[] => {
-    if (serverEvents.error) return [];
-    return serverEvents() ?? [];
-  };
+  const [serverEvents, setServerEvents] = createSignal<
+    readonly SecurityEventSummary[] | null | undefined
+  >(
+    () =>
+      props.client.list().then(
+        (res) => res.events,
+        () => null,
+      ),
+    { loadingValue: undefined },
+  );
+  const visibleEvents = (): readonly SecurityEventSummary[] => serverEvents() ?? [];
 
-  createEffect(() => {
-    if (serverEvents.loading) return;
-    props.onVisibleCountChange?.(visibleEvents().length);
+  createEffect(serverEvents, (events) => {
+    if (events === undefined) return;
+    props.onVisibleCountChange?.(events?.length ?? 0);
   });
 
   const [error, setError] = createSignal<string | null>(null);
@@ -149,7 +152,7 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
     setError(null);
     try {
       await props.client.acknowledgeAll({ stepUpToken: token.token });
-      mutate((await props.client.list()).events);
+      setServerEvents((await props.client.list()).events);
     } catch (e) {
       setError(describeAuthError(e));
     } finally {

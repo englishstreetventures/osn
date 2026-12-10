@@ -1,15 +1,8 @@
 import type { OrbProps } from "@shared/ui/ui/orb";
+import type { ComponentProps, JSX } from "@solidjs/web";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
-import {
-  createSignal,
-  onMount,
-  Show,
-  splitProps,
-  type Component,
-  type ComponentProps,
-  type JSX,
-} from "solid-js";
+import { createSignal, omit, onSettled, Show, type Component } from "solid-js";
 
 const PRESS = "base:motion-safe:active:not-disabled:not-aria-disabled:scale-97";
 
@@ -155,7 +148,9 @@ function whenIdle(task: () => void) {
 }
 
 const BusyMark: Component = () => {
-  onMount(loadOrb);
+  onSettled(() => {
+    loadOrb();
+  });
   return (
     <Show when={loadedOrb()} keyed fallback={<span aria-hidden="true" class={ROOM} />}>
       {(Orb) => <Orb size={20} state="working" />}
@@ -164,7 +159,9 @@ const BusyMark: Component = () => {
 };
 
 const Button: Component<ButtonProps> = (props) => {
-  const [local, others] = splitProps(props as Flat, [
+  const own = props as Flat;
+  const others = omit(
+    own,
     "variant",
     "size",
     "class",
@@ -173,20 +170,20 @@ const Button: Component<ButtonProps> = (props) => {
     "aria-busy",
     "aria-disabled",
     "children",
-  ]);
+  );
 
-  onMount(() => {
-    if (local.busy === undefined || prefetchQueued || loadedOrb()) return;
+  onSettled(() => {
+    if (own.busy === undefined || prefetchQueued || loadedOrb()) return;
     prefetchQueued = true;
     whenIdle(loadOrb);
   });
 
   const click: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (event) => {
-    if (local.busy) {
+    if (own.busy) {
       event.preventDefault();
       return;
     }
-    const handler = local.onClick;
+    const handler = own.onClick;
     if (typeof handler === "function") handler(event);
     else if (handler) handler[0](handler[1], event);
   };
@@ -195,18 +192,18 @@ const Button: Component<ButtonProps> = (props) => {
     <button
       {...others}
       class={clsx(
-        buttonVariants({ variant: local.variant, size: local.size }),
-        local.busy && BUSY,
-        local.class,
+        buttonVariants({ variant: own.variant, size: own.size }),
+        own.busy && BUSY,
+        own.class,
       )}
-      aria-busy={local.busy ? "true" : local["aria-busy"]}
-      aria-disabled={local.busy ? "true" : local["aria-disabled"]}
+      aria-busy={own.busy ? "true" : own["aria-busy"]}
+      aria-disabled={own.busy ? "true" : own["aria-disabled"]}
       onClick={click}
     >
-      <Show when={local.busy}>
+      <Show when={own.busy}>
         <BusyMark />
       </Show>
-      {local.children}
+      {own.children}
     </button>
   );
 };

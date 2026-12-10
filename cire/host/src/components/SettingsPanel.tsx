@@ -5,7 +5,7 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import type { InAppLink } from "../lib/link-click";
@@ -144,19 +144,21 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     if (!retried) return load(true);
     setLoadError("Could not load the wedding profile. Is the API running?");
   }
-  onMount(async () => {
-    try {
-      await load();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setLoadError(
-        err instanceof Error && err.message.startsWith("Could not load the wedding profile (")
-          ? err.message
-          : "Could not load the wedding profile. Is the API running?",
-      );
-    } finally {
-      setLoading(false);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        await load();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setLoadError(
+          err instanceof Error && err.message.startsWith("Could not load the wedding profile (")
+            ? err.message
+            : "Could not load the wedding profile. Is the API running?",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
   });
 
   function rsvpDeadlineFields(): RsvpDeadlinePatch {
@@ -282,7 +284,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       </Show>
 
       <Show when={!loading() && !loadError()}>
-        <form class="flex flex-col gap-5" noValidate onSubmit={save}>
+        <form class="flex flex-col gap-5" novalidate onSubmit={save}>
           <Show when={readOnly()}>
             <p class={hintClass}>
               Only the wedding&apos;s owner can change these settings.
@@ -297,7 +299,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   size="form"
                   {...field}
                   value={displayName()}
-                  maxLength={120}
+                  maxlength={120}
                   autocomplete="off"
                   onInput={(e) => setDisplayName(e.currentTarget.value)}
                   disabled={disabled()}
@@ -311,7 +313,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               </span>
               <Input
                 size="form"
-                readOnly
+                readonly
                 aria-labelledby="settings-slug-label"
                 aria-describedby="settings-slug-hint"
                 value={slug()}
@@ -389,7 +391,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   size="form"
                   {...field}
                   value={currency()}
-                  maxLength={3}
+                  maxlength={3}
                   autocomplete="off"
                   placeholder="AUD"
                   onInput={(e) => setCurrency(e.currentTarget.value.toUpperCase())}

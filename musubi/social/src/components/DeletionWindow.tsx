@@ -4,7 +4,8 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, Match, onMount, Show, Switch, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, Match, onSettled, Show, Switch } from "solid-js";
 
 import { localDay, statusOf } from "../lib/account-deletion";
 import { accountClient } from "../lib/authClients";
@@ -86,11 +87,12 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     handedBack = true;
     props.onSignedOut();
   };
-  createEffect(() => {
-    if (!props.app) return;
-    const session = auth.session;
-    if (!session.loading && !session.error && session() === null) signedOut();
-  });
+  createEffect(
+    () => Boolean(props.app) && auth.sessionError() === undefined && auth.session() === null,
+    (ended) => {
+      if (ended) signedOut();
+    },
+  );
   const signOut = async () => {
     await logout();
     signedOut();
@@ -133,7 +135,9 @@ export default function DeletionWindow(props: DeletionWindowProps) {
       setStatus({ state: "failed", error: err });
     }
   }
-  onMount(() => void readStatus());
+  onSettled(() => {
+    void readStatus();
+  });
 
   async function keep() {
     if (keeping() || stepUp.open()) return;

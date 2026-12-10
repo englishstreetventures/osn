@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -148,7 +148,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
   it("comes straight back if the browser closes it anyway, and records nothing", () => {
     const { container } = render(() => <ConsentBanner />);
     const first = prompt()!;
-    first.dispatchEvent(new Event("close"));
+    fireEvent(first, new Event("close"));
 
     const second = prompt();
     expect(second).not.toBeNull();
@@ -159,7 +159,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
 
   it("comes back when the preferences dialog is dismissed without saving", () => {
     fireEvent.click(buttonOf(mount(), "Choose"));
-    dialog()!.dispatchEvent(new Event("close"));
+    fireEvent(dialog()!, new Event("close"));
 
     expect(consentPreferencesOpen()).toBe(false);
     expect(prompt()).not.toBeNull();
@@ -185,7 +185,7 @@ describe("ConsentBanner as a dialog (every invite page)", () => {
     expect(prompt()).not.toBeNull();
     writeConsentToDocument(makeConsentRecord(defaultGrants(), new Date()));
 
-    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
 
     expect(prompt()).toBeNull();
   });

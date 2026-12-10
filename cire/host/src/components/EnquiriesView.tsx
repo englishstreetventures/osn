@@ -1,6 +1,6 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import { createResource, createSignal, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
@@ -31,7 +31,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const { authFetch, activeProfileId } = useAuth();
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
-  onMount(() => {
+  onSettled(() => {
     ensureEnquiriesLoaded(props.weddingId, () => fetchEnquiries(authFetch, props.weddingId)).catch(
       (err) => {
         if (isAuthExpired(err)) redirectToLogin();
@@ -64,22 +64,39 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return enquiries().find((e) => e.id === id) ?? null;
   };
 
-  const [messages, { mutate, refetch }] = createResource(selectedId, async (id) => {
+  type Thread =
+    | { enquiryId: string; items: EnquiryMessage[] }
+    | { enquiryId: string; error: unknown };
+  const [messages, setMessages] = createSignal<Thread | null>(null);
+  const [messagesLoading, setMessagesLoading] = createSignal(false);
+  let readSeq = 0;
+  const readThread = async (id: string) => {
+    const mine = ++readSeq;
+    setMessagesLoading(true);
+    let next: Thread;
     try {
-      return { enquiryId: id, items: await fetchMessages(authFetch, props.weddingId, id) };
-    } catch (err) {
-      if (isAuthExpired(err)) redirectToLogin();
-      throw err;
+      next = { enquiryId: id, items: await fetchMessages(authFetch, props.weddingId, id) };
+    } catch (error) {
+      if (isAuthExpired(error)) redirectToLogin();
+      next = { enquiryId: id, error };
     }
+    if (mine !== readSeq) return;
+    setMessages(next);
+    setMessagesLoading(false);
+  };
+  createEffect(selectedId, (id) => {
+    if (id) void readThread(id);
   });
 
   const messagesFor = (enquiryId: string): EnquiryMessage[] => {
-    if (messagesError()) return [];
     const loaded = messages();
-    return loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
+    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
   };
 
-  const messagesError = () => (messages.loading ? undefined : messages.error);
+  const messagesError = () => {
+    const loaded = messages();
+    return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
+  };
 
   const handleSend = async (message: string) => {
     const id = selectedId();
@@ -90,11 +107,11 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
       const now = Date.now();
       upsertCachedEnquiry(props.weddingId, { ...current, lastMessageAt: now, updatedAt: now });
     }
-    const loaded = messagesError() ? undefined : messages();
-    if (loaded && loaded.enquiryId === id && !messages.loading) {
-      mutate({ enquiryId: id, items: [sent, ...loaded.items] });
+    const loaded = messages();
+    if (loaded && "items" in loaded && loaded.enquiryId === id && !messagesLoading()) {
+      setMessages({ enquiryId: id, items: [sent, ...loaded.items] });
     } else if (selectedId() === id) {
-      await refetch();
+      await readThread(id);
     }
   };
 
@@ -112,7 +129,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   return (
     <div class="@container/enquiries flex flex-col gap-4">
       <div class="flex flex-col gap-4 @3xl/enquiries:grid @3xl/enquiries:grid-cols-[minmax(20rem,28rem)_minmax(0,1fr)] @3xl/enquiries:items-start">
-        <div classList={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
+        <div class={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
           <EnquiryInbox
             items={enquiries()}
             currency={props.currency}
@@ -137,7 +154,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
             <EnquiryThread
               enquiry={selectedEnquiry()!}
               messages={messagesFor(enquiryId)}
-              loading={messages.loading}
+              loading={messagesLoading()}
               error={messagesError() ? enquiryErrorMessage(messagesError()) : null}
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}

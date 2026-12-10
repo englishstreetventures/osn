@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DemoRsvp } from "../../../src/components/demo/DemoRsvp";
@@ -52,6 +52,33 @@ describe("DemoRsvp", () => {
       expect(getByText("Please respond for everyone in your party.")).toBeTruthy(),
     );
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens the next event's sheet with no error and no answers left from the last", async () => {
+    const { getAllByText, getByText, queryByText, getByRole } = render(() => <DemoRsvp />);
+
+    fireEvent.click(getAllByText("Respond")[0]!);
+    await waitFor(() => expect(getByText("Send RSVP")).toBeTruthy());
+    fireEvent.click(within(fieldsetFor("Amara")).getByRole("button", { name: "Attending" }));
+    fireEvent.click(getByText("Send RSVP"));
+    await waitFor(() =>
+      expect(getByText("Please respond for everyone in your party.")).toBeTruthy(),
+    );
+    fireEvent.click(getByText("Cancel"));
+    await waitFor(() => expect(queryByText("Send RSVP")).toBeNull());
+
+    fireEvent.click(getAllByText("Respond")[1]!);
+    await waitFor(() =>
+      expect(within(getByRole("dialog")).getByText(/The Reception/)).toBeTruthy(),
+    );
+
+    expect(queryByText("Please respond for everyone in your party.")).toBeNull();
+    const pressed = ["Amara", "Sam"].flatMap((name) =>
+      within(fieldsetFor(name))
+        .getAllByRole("button", { name: /attending/i })
+        .map((button) => button.getAttribute("aria-pressed")),
+    );
+    expect(pressed).toEqual(["false", "false", "false", "false"]);
   });
 
   it("closes the sheet on Cancel", async () => {

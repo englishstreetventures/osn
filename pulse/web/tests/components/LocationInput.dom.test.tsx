@@ -1,4 +1,4 @@
-import { render, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { LocationInput } from "../../src/lib/LocationInput";

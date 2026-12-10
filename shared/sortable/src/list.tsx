@@ -1,4 +1,5 @@
-import { createSignal, createUniqueId, type Accessor, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, createUniqueId, flush, type Accessor } from "solid-js";
 
 import type { Id } from "./types";
 
@@ -85,6 +86,7 @@ export function createSortableList(options: SortableListOptions) {
 
   function announce(id: Id, to: number) {
     setAnnouncement("");
+    flush();
     setAnnouncement(
       `${options.labelFor(id)} moved to position ${to + 1} of ${options.ids().length}.`,
     );

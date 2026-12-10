@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -107,6 +107,11 @@ describe("PlusOnePrompt — who is asked", () => {
   it("renders nothing when nobody may bring a guest and none is named", () => {
     const { container } = renderPrompt(household([cleo]));
     expect(container.innerHTML).toBe("");
+  });
+
+  it("takes focus from code at its heading, which Tab skips", () => {
+    renderPrompt(household([bo]));
+    expect(screen.getByRole("heading", { name: "Bringing a guest" }).tabIndex).toBe(-1);
   });
 
   it("asks a guest on their own in the second person", () => {

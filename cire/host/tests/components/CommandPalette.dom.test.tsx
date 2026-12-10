@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CommandPalette from "../../src/components/CommandPalette";
@@ -39,7 +39,11 @@ function mount(opts: { open?: boolean; wedding?: WeddingSummary | null } = {}) {
       {...spies}
     />
   ));
-  return { ...utils, ...spies, onOpenChange, open, setOpen };
+  const openNow = (next: boolean) => {
+    setOpen(next);
+    flush();
+  };
+  return { ...utils, ...spies, onOpenChange, open, setOpen: openNow };
 }
 
 const input = () => screen.getByRole("combobox", { name: /search commands/i }) as HTMLInputElement;
@@ -65,6 +69,7 @@ describe("CommandPalette", () => {
     expect(toLight.querySelector("svg")!.classList.contains("lucide-sun")).toBe(true);
 
     setThemePreference("light");
+    flush();
     const toDark = screen.getByRole("option", { name: /switch to dark theme/i });
     expect(toDark.querySelector("svg")!.classList.contains("lucide-moon")).toBe(true);
   });
@@ -143,6 +148,17 @@ describe("CommandPalette", () => {
     expect(activeRow()?.textContent).toContain("Overview");
   });
 
+  it("scrolls the highlighted row into view, and marks it alone as selected", () => {
+    mount();
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+    scrolled.mockClear();
+    fireEvent.keyDown(input(), { key: "End" });
+    expect(scrolled.mock.contexts.at(-1)).toBe(activeRow());
+    expect(options().filter((row) => row.getAttribute("aria-selected") === "true")).toEqual([
+      activeRow(),
+    ]);
+  });
+
   it("wraps the highlight at both ends", () => {
     mount();
     const last = () => options().at(-1);
@@ -166,6 +182,34 @@ describe("CommandPalette", () => {
     type("sign out");
     expect(options()).toHaveLength(1);
     expect(activeRow()).toBe(options()[0]);
+  });
+
+  it("keeps a highlight on the last row when the list shrinks under it while open", () => {
+    const [weddings, setWeddings] = createSignal([RUTH, MAYA]);
+    const onSignOut = vi.fn();
+    render(() => (
+      <CommandPalette
+        open
+        onOpenChange={() => {}}
+        wedding={RUTH}
+        weddings={weddings()}
+        onModule={() => {}}
+        onWedding={() => {}}
+        onAll={() => {}}
+        onSecurity={() => {}}
+        onSignOut={onSignOut}
+      />
+    ));
+    fireEvent.keyDown(input(), { key: "End" });
+    const before = options().length;
+
+    setWeddings([RUTH]);
+    flush();
+    expect(options()).toHaveLength(before - 1);
+    expect(activeRow()).toBe(options().at(-1));
+
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
   it("runs the highlighted command on Enter, and closes first", () => {

@@ -1,16 +1,8 @@
-import {
-  createEffect,
-  createMemo,
-  createSelector,
-  For,
-  onCleanup,
-  Show,
-  type Component,
-  type JSX,
-} from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { dynamic, type JSX } from "@solidjs/web";
+import { createEffect, createMemo, For, onCleanup, Show, type Component } from "solid-js";
 
 import { GLASS_FILL, GLASS_WORD } from "./lib/glass";
+import { createSelected } from "./lib/selected";
 import { createSlidingPill } from "./lib/sliding-pill";
 
 /**
@@ -140,10 +132,10 @@ const ROLE = { tabs: "tablist", radio: "radiogroup", current: "group" } as const
 export default function SegmentedTabs<V extends string>(props: SegmentedTabsProps<V>) {
   const pill = createSlidingPill(() => props.value, { ease: "spring" });
   const byValue = createMemo(() => new Map(props.items.map((item) => [item.value, item])));
-  const values = createMemo(() => props.items.map((item) => item.value), undefined, {
+  const values = createMemo(() => props.items.map((item) => item.value), {
     equals: (a, b) => a.length === b.length && a.every((value, i) => value === b[i]),
   });
-  const isChosen = createSelector(() => props.value);
+  const isChosen = createSelected(() => props.value);
   const unmatched = createMemo(() => !values().includes(props.value));
   const refs = new Map<V, HTMLButtonElement>();
   let scroller: HTMLDivElement | undefined;
@@ -159,7 +151,12 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
     }
   }
 
-  createEffect(() => reveal(refs.get(props.value)));
+  createEffect(
+    () => props.value,
+    (value) => {
+      reveal(refs.get(value));
+    },
+  );
 
   function focusAt(index: number): V | undefined {
     const list = values();
@@ -204,24 +201,35 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
         {(value, index) => {
           const item = () => byValue().get(value)!;
           const chosen = () => isChosen(value);
+          const chosenWord = () => (chosen() ? "true" : "false");
           const wordHidden = () => props.iconOnly === true || item().iconOnly === true;
+          let button: HTMLButtonElement | undefined;
+          onCleanup(() => {
+            if (button && refs.get(value) === button) refs.delete(value);
+          });
+          createEffect(
+            () => {
+              const attribute = props.tipAttribute;
+              return attribute ? { attribute, label: wordHidden() ? item().label : null } : null;
+            },
+            (tip) => {
+              const el = button;
+              if (!tip || !el) return;
+              if (tip.label !== null) el.setAttribute(tip.attribute, tip.label);
+              else el.removeAttribute(tip.attribute);
+              return () => el.removeAttribute(tip.attribute);
+            },
+          );
           return (
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a radio whose choice can be refused cannot be a native one: it has moved its own state by the time the handler runs.
             <button
-              ref={(el) => {
-                refs.set(value, el);
-                onCleanup(() => {
-                  if (refs.get(value) === el) refs.delete(value);
-                });
-                pill.item(value)(el);
-                createEffect(() => {
-                  const attribute = props.tipAttribute;
-                  if (!attribute) return;
-                  if (wordHidden()) el.setAttribute(attribute, item().label);
-                  else el.removeAttribute(attribute);
-                  onCleanup(() => el.removeAttribute(attribute));
-                });
-              }}
+              ref={[
+                (el: HTMLButtonElement) => {
+                  button = el;
+                  refs.set(value, el);
+                },
+                pill.item(value),
+              ]}
               type="button"
               class={ITEM}
               data-chosen={chosen() ? "" : undefined}
@@ -234,8 +242,8 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
               }
               id={props.semantics === "tabs" ? props.tabId?.(value) : undefined}
               aria-controls={props.semantics === "tabs" ? props.panelId?.(value) : undefined}
-              aria-selected={props.semantics === "tabs" ? chosen() : undefined}
-              aria-checked={props.semantics === "radio" ? chosen() : undefined}
+              aria-selected={props.semantics === "tabs" ? chosenWord() : undefined}
+              aria-checked={props.semantics === "radio" ? chosenWord() : undefined}
               aria-current={props.semantics === "current" && chosen() ? "page" : undefined}
               tabindex={
                 props.semantics === "current"
@@ -254,9 +262,10 @@ export default function SegmentedTabs<V extends string>(props: SegmentedTabsProp
               }}
             >
               <Show when={item().icon}>
-                {(icon) => (
-                  <Dynamic component={icon()} aria-hidden="true" strokeWidth={1.75} class={ICON} />
-                )}
+                {(icon) => {
+                  const Icon = dynamic(icon);
+                  return <Icon aria-hidden="true" strokeWidth={1.75} class={ICON} />;
+                }}
               </Show>
               <span data-label={item().label} class={wordHidden() ? "base:sr-only" : WORD}>
                 {item().label}

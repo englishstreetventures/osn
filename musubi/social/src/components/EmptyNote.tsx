@@ -1,5 +1,6 @@
 import { clsx } from "@shared/ui/lib/utils";
-import { children, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children } from "solid-js";
 
 /**
  * Musubi's empty state: a dashed block of muted text at the card corner

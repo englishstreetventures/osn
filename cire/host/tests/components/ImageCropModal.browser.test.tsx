@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import type { CropperImage, CropperSelection } from "cropperjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, page } from "vitest/browser";
@@ -277,6 +277,12 @@ describe("ImageCropModal in Chromium", () => {
     screen.getByRole("button", { name: "1:1" }).click();
     await waitFor(() =>
       expect(Math.abs(boxRect().width - boxRect().height)).toBeLessThanOrEqual(1),
+    );
+    const shapes = ["Original", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16", "Free"].map((name) =>
+      screen.getByRole("button", { name }),
+    );
+    expect(shapes.map((b) => b.getAttribute("aria-pressed"))).toEqual(
+      shapes.map((b) => (b.textContent === "1:1" ? "true" : "false")),
     );
     const box = boxRect();
     expect(Math.abs(box.height - after.height)).toBeLessThanOrEqual(EDGE);

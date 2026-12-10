@@ -1,6 +1,7 @@
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { children as resolveChildren, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children as resolveChildren, Show } from "solid-js";
 
 import { DialogActions } from "./DialogActions";
 

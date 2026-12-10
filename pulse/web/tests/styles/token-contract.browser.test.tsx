@@ -1,7 +1,7 @@
 import { Badge } from "@shared/ui/ui/badge";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/dialog";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 

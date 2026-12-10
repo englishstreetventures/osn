@@ -1,11 +1,11 @@
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import FileSpreadsheet from "lucide-solid/icons/file-spreadsheet";
-import TableProperties from "lucide-solid/icons/table-properties";
-import type { Component, JSX } from "solid-js";
-import { createSignal, createUniqueId, For, lazy, Show, Suspense } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import type { Component } from "solid-js";
+import { createSignal, createUniqueId, For, lazy, Loading, Show } from "solid-js";
 
 import { haptic } from "../lib/touch-feedback";
 import { confirmNavigation } from "../lib/unsaved-guard";
+import { FileSpreadsheet, TableProperties } from "./icons";
 import type { ImportKind } from "./ImportPanel";
 import PanelLoading from "./PanelLoading";
 import {
@@ -138,15 +138,15 @@ export default function EditWorkspace(props: {
 
       <Show when={mode() === "editor"}>
         {editorBar ? (
-          <ViewBarContext.Provider value={editorBar}>{props.editor()}</ViewBarContext.Provider>
+          <ViewBarContext value={editorBar}>{props.editor()}</ViewBarContext>
         ) : (
           props.editor()
         )}
       </Show>
       <Show when={mode() === "import"}>
-        <Suspense fallback={<PanelLoading />}>
+        <Loading fallback={<PanelLoading />}>
           <ImportPanel weddingId={props.weddingId} kind={props.kind} canManage={props.canManage} />
-        </Suspense>
+        </Loading>
       </Show>
     </div>
   );

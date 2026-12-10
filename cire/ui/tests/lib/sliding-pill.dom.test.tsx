@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush, For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -28,6 +28,7 @@ class FakeResizeObserver {
     this.targets.add(el);
   }
   unobserve(el: Element) {
+    if (!(el instanceof Element)) throw new TypeError("parameter 1 is not of type 'Element'");
     this.targets.delete(el);
   }
   disconnect() {
@@ -196,6 +197,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount();
     await settle();
     setActive("two");
+    flush();
     expect(pillEl().style.transform).toBe("translate3d(0px, 52px, 0)");
     expect(pillEl().style.transition).toContain("transform");
   });
@@ -206,6 +208,7 @@ describe("createSlidingPill", () => {
     rects.track = rect(0, 100, 260, 200);
     rects.one = rect(0, 108, 260, 36);
     FakeResizeObserver.fire(screen.getByTestId("track"));
+    flush();
     expect(pillEl().style.width).toBe("260px");
     expect(pillEl().style.transition).toBe("none");
   });
@@ -214,6 +217,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount("spring");
     await settle();
     setActive("two");
+    flush();
     expect(pillEl().style.transition).toContain("--ease-glide");
   });
 
@@ -229,6 +233,7 @@ describe("createSlidingPill", () => {
       const { pillEl, setActive } = mount();
       await settle();
       setActive("two");
+      flush();
       expect(pillEl().style.transform).toBe("translate3d(0px, 52px, 0)");
       expect(pillEl().style.transition).toBe("none");
     } finally {
@@ -240,6 +245,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount();
     await settle();
     setActive("nowhere");
+    flush();
     expect(pillEl().style.opacity).toBe("0");
   });
 
@@ -248,5 +254,112 @@ describe("createSlidingPill", () => {
     expect(FakeResizeObserver.live).toHaveLength(1);
     cleanup();
     expect(FakeResizeObserver.live[0]!.disconnected).toBe(true);
+  });
+
+  it("arrives without sliding when its item comes back from having no size", async () => {
+    const { pillEl } = mount();
+    await settle();
+    const one = screen.getByTestId("one");
+    rects.one = rect(0, 0, 0, 0);
+    FakeResizeObserver.fire(one);
+    flush();
+    expect(pillEl().style.opacity).toBe("0");
+
+    rects.one = rect(0, 108, 220, 36);
+    FakeResizeObserver.fire(one);
+    flush();
+    expect(pillEl().style.transform).toBe("translate3d(0px, 8px, 0)");
+    expect(pillEl().style.transition).toBe("none");
+  });
+
+  it("follows its item when the item changes width on its own", async () => {
+    const { pillEl } = mount();
+    await settle();
+    rects.one = rect(0, 108, 180, 36);
+    FakeResizeObserver.fire(screen.getByTestId("one"));
+    flush();
+    expect(pillEl().style.width).toBe("180px");
+  });
+
+  it("unmounts cleanly when it never had a track or an item to watch", () => {
+    render(() => {
+      createSlidingPill(() => "one");
+      return <div />;
+    });
+    expect(() => cleanup()).not.toThrow();
+  });
+
+  it("unmounts cleanly when an item's element was never made", () => {
+    render(() => {
+      const pill = createSlidingPill(() => "one");
+      pill.item("one");
+      return <div ref={pill.track} />;
+    });
+    expect(() => cleanup()).not.toThrow();
+  });
+});
+
+function mountRows(rows: () => { key: string }[], active: () => string) {
+  rects.track = rect(0, 100, 220, 200);
+  rects.one = rect(0, 108, 220, 36);
+  rects.two = rect(0, 152, 220, 36);
+  rects.three = rect(0, 196, 220, 36);
+  const utils = render(() => {
+    const pill = createSlidingPill(active);
+    return (
+      <div ref={pill.track} data-testid="track">
+        <span data-testid="pill" style={pill.style()} />
+        <For each={rows()}>
+          {(row) => (
+            <button ref={pill.item(row.key)} data-testid={row.key}>
+              {row.key}
+            </button>
+          )}
+        </For>
+      </div>
+    );
+  });
+  return { ...utils, pillEl: () => utils.getByTestId("pill") };
+}
+
+const rowsOf = (...keys: string[]) => keys.map((key) => ({ key }));
+
+describe("createSlidingPill, with rows that come and go", () => {
+  it("stops watching a row's element when the row leaves", () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    mountRows(rows, () => "one");
+    const two = screen.getByTestId("two");
+    const observer = FakeResizeObserver.live[0]!;
+    expect(observer.targets.has(two)).toBe(true);
+
+    setRows(rowsOf("one"));
+    flush();
+    expect(observer.targets.has(two)).toBe(false);
+  });
+
+  it("stays on a row rebuilt under the same key", async () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    const { pillEl } = mountRows(rows, () => "one");
+    await settle();
+
+    setRows(rowsOf("one", "two"));
+    flush();
+    FakeResizeObserver.fire(screen.getByTestId("track"));
+    flush();
+    expect(pillEl().style.opacity).not.toBe("0");
+    expect(pillEl().style.transform).toBe("translate3d(0px, 8px, 0)");
+  });
+
+  it("slides to a row added and chosen in one change", async () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    const [active, setActive] = createSignal("one");
+    const { pillEl } = mountRows(rows, active);
+    await settle();
+
+    setRows(rowsOf("one", "two", "three"));
+    setActive("three");
+    flush();
+    expect(pillEl().style.transform).toBe("translate3d(0px, 96px, 0)");
+    expect(pillEl().style.transition).toContain("transform");
   });
 });

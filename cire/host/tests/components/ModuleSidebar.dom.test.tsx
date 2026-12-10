@@ -1,6 +1,6 @@
 import { buttonClass } from "@cire/ui/button";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
@@ -190,9 +190,11 @@ describe("ModuleSidebar", () => {
       name: /^More, open wedding navigation$/,
     });
     expect(trigger.textContent).toBe("More");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(trigger);
 
     const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const sheetLabels = within(sheet)
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-label") !== "Close modules")
@@ -595,6 +597,7 @@ describe("ModuleSidebar", () => {
       expect(lockedRow().getAttribute("aria-label")).toContain("locked");
 
       setTier("gold");
+      flush();
       const row = within(rail()).getByRole("button", { name: /Registry/ });
       expect(row.getAttribute("aria-label")).toBeNull();
       expect(row.getAttribute("title")).toBe("Your gift list and what has arrived");

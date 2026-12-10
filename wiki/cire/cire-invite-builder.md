@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 # Cire invite builder
 
@@ -702,7 +702,7 @@ background of the fill seconds after every timer has expired, which is the
 property a guest actually reports. See `[[browser-tests]]`.
 
 The fill layer also takes **both** its `scale-x-0` and `scale-x-100` from
-`classList`, so exactly one is ever present. Carrying `scale-x-0` as a static
+one `class` object, so exactly one is ever present. Carrying `scale-x-0` as a static
 class and layering `scale-x-100` on top worked only because Tailwind happened
 to emit them in that order; two conflicting utilities on one element resolve
 by stylesheet order, not class-attribute order, so that arrangement was one
@@ -746,7 +746,7 @@ The warning panel is a **permanently-mounted** `role="status"` with its contents
 conditional, not a `<Show>` wrapping the region: a live region inserted together
 with its content announces unreliably, and this one's trigger is a pointer drag,
 so wrapping it would mount/unmount the region and reflow the sidebar at frame
-rate. Rows use `<Index>`, not `<For>` — `For` reconciles by item reference and
+rate. Rows use `<For keyed={false}>`, which keeps rows by index — a keyed `For` reconciles by item reference and
 `paletteContrastWarnings` allocates fresh objects from a token map whose
 identity changes every frame, so every row would be torn down and rebuilt per
 pointermove. The ratios themselves are `aria-hidden`, since `role="status"` is
@@ -1120,11 +1120,12 @@ design pack's islands call:
 - A call site passes a `slug` only when it has no payload — the header when its
   `initial` prop is `null`, the page when `Document.astro` sets `inviteMissing`.
   With no `slug` the primitive fetches nothing.
-- The fetch starts in `onMount`, which never runs in Solid's server build, so the
-  Worker never makes it and the HTML never waits on it.
-- The value is a signal filled from `onMount`, not a `createResource`: Astro
-  hydrates each island inside a `Suspense`, and a resource refetched there would
-  swap the island for an empty fallback while the request is in flight.
+- The fetch starts in `onSettled`, which never runs in Solid's server build, so
+  the Worker never makes it and the HTML never waits on it.
+- The value is a signal filled from `onSettled`, not an async memo: an async
+  memo would run during the server render, which Astro's renderer waits for,
+  and one read again in the browser would hold the island's nearest
+  `<Loading>` while the request is in flight.
 - A non-OK response, a thrown fetch or an unparseable body writes nothing, so the
   painted value keeps its identity and no palette effect or memo downstream
   re-runs.
@@ -1139,15 +1140,13 @@ design pack's islands call:
 
 *Measured 2026-09-25 — the built Worker under `wrangler dev --config dist/server/wrangler.json`, a stub API on the baked `PUBLIC_API_URL` counting `GET /api/invite/:slug` (an `Origin` header marks a browser request), and `/<slug>` loaded in Playwright Chromium.*
 
-> [!warning] `createResource` in a server-rendered island fetches in the Worker
-> Solid's server build runs a resource's fetcher during the render unless the
-> resource sets `ssrLoadFrom: "initial"`, and Astro's Solid renderer awaits it
-> (`renderToStringAsync`). Hydration then reuses the serialised value, so the
-> browser never makes the request at all. `ssrLoadFrom: "initial"` does not move
-> the fetch to the browser either: the hydrating client takes `initialValue` and
-> skips the fetcher. The `*.ssr.test.tsx` files in `cire/invites/tests/designs/`
-> render both islands through Solid's server build and fail on any fetch made
-> during the render. General rule: [[frontend-patterns#Server-rendered islands]].
+> [!warning] An async read in a server-rendered island fetches in the Worker
+> Solid's server build runs an async memo during the render, and Astro's Solid
+> renderer waits for every pending read before it sends the island. Hydration
+> then adopts the server's value, so the browser never makes the request at
+> all. The `*.ssr.test.tsx` files in `cire/invites/tests/designs/` render both
+> islands through Astro's Solid renderer and fail on any fetch made during the
+> render. General rule: [[frontend-patterns#Server-rendered islands]].
 
 - `cire/invites/src/designs/<pack>/InviteHeader.tsx` (`client:load`) — the hero +
   "Our Story" sections. Drives the hero **image**, copy, story, and the hero/story
@@ -1181,7 +1180,7 @@ design pack's islands call:
        the server-rendered `<img>` during HTML parse, and its `load` event commonly
        fires **before** the Solid island hydrates and attaches `onLoad` — so
        `onLoad` would never run and the image stayed pinned at opacity 0. The island
-       holds a `ref` and, in `onMount`, checks `img.complete && img.naturalWidth > 0`
+       holds a `ref` and, in `onSettled`, checks `img.complete && img.naturalWidth > 0`
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to

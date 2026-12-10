@@ -7,11 +7,10 @@ import {
   createSignal,
   For,
   lazy,
+  Loading,
   Match,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
   Switch,
 } from "solid-js";
 
@@ -179,7 +178,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
     setMine(await fetchGiftRegistryHousehold(props.apiUrl, props.slug));
   }
 
-  onMount(() => {
+  onSettled(() => {
     const arrived = new URLSearchParams(window.location.search).get("gift");
     if (arrived === "thanks" || arrived === "cancelled") setPayment(arrived);
 
@@ -191,7 +190,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
       void loadHousehold();
     };
     window.addEventListener(CLAIM_SESSION_EVENT, onSessionChange);
-    onCleanup(() => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange));
+    return () => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange);
   });
 
   const items = createMemo(() => sortGiftRegistryItems(registry()?.items ?? []));
@@ -393,7 +392,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
             </output>
 
             <Show when={registry()?.cashGiftsEnabled && signedIn()}>
-              <Suspense fallback={null}>
+              <Loading fallback={null}>
                 <GiftMoneyPanel
                   apiUrl={props.apiUrl}
                   slug={props.slug}
@@ -404,7 +403,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
                   fundImageBase={imageBase}
                   refreshList={() => void loadList()}
                 />
-              </Suspense>
+              </Loading>
             </Show>
 
             <Show

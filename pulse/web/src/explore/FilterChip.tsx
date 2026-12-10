@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 /**
  * A pill in the explore filter rail: category, or "More filters".
@@ -29,7 +29,7 @@ export function FilterChip(props: {
   return (
     <button
       type="button"
-      aria-pressed={props.pressed}
+      aria-pressed={props.pressed ? "true" : "false"}
       class={`text-ui-sm inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 font-medium transition-colors ${
         props.pressed
           ? "border-foreground bg-foreground text-background"

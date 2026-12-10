@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SeatingView from "../../src/components/SeatingView";
@@ -498,9 +498,12 @@ describe("SeatingView — guest menus", () => {
     ));
     await screen.findByRole("region", { name: "Table 1" });
     await choose("Seat Ada Alpha", "Not seated");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     setCanEdit(false);
+    flush();
     setCanEdit(true);
+    flush();
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(screen.queryByRole("menu")).toBeNull();
@@ -991,10 +994,10 @@ describe("SeatingView — print", () => {
     });
     render(() => <SeatingView weddingId={W} weddingSlug="ada-and-bo" canEdit canManage={false} />);
     await screen.findByText("Loading…");
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(document.documentElement.hasAttribute("data-print-sheet")).toBe(false);
     expect(document.body.querySelector("[data-print-sheet]")).toBeNull();
-    window.dispatchEvent(new Event("afterprint"));
+    fireEvent(window, new Event("afterprint"));
     release();
     await screen.findByRole("region", { name: "Table 1" });
   });
@@ -1022,20 +1025,20 @@ describe("SeatingView — print", () => {
     expect(sheet()).toBeNull();
     expect(marked()).toBe(false);
 
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(marked()).toBe(true);
     expect(sheet()!.querySelector("h1")!.textContent).toBe("Reception");
     expect(sections()).toEqual([
       ["Table 1 (2 of 2)", ["Bo Alpha (declined)", "Gwen Gone (invite withdrawn)"]],
       ["Table 2 (0 of 8)", []],
     ]);
-    window.dispatchEvent(new Event("afterprint"));
+    fireEvent(window, new Event("afterprint"));
     expect(sheet()).toBeNull();
     expect(marked()).toBe(false);
 
     await choose("Seat Ada Alpha", /^Table 2/);
     await screen.findByText("Ada Alpha seated at Table 2.");
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(sections()).toEqual([
       ["Table 1 (2 of 2)", ["Bo Alpha (declined)", "Gwen Gone (invite withdrawn)"]],
       ["Table 2 (1 of 8)", ["Ada Alpha"]],
@@ -1043,10 +1046,10 @@ describe("SeatingView — print", () => {
     view.unmount();
     expect(sheet()).toBeNull();
     expect(marked()).toBe(false);
-    window.dispatchEvent(new Event("afterprint"));
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("afterprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(marked()).toBe(false);
-    window.dispatchEvent(new Event("afterprint"));
+    fireEvent(window, new Event("afterprint"));
   });
 
   it("prints the page from its Print button", async () => {
@@ -1754,11 +1757,11 @@ describe("SeatingView — plans", () => {
   it("prints the name of the plan on screen", async () => {
     fakeApi();
     await renderView();
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(document.body.querySelector("[data-print-sheet] p")?.textContent).toBe(
       "Seating chart: Plan 1",
     );
-    window.dispatchEvent(new Event("afterprint"));
+    fireEvent(window, new Event("afterprint"));
   });
 
   it("prints an event with no plan yet as a seating chart with no name", async () => {
@@ -1770,9 +1773,9 @@ describe("SeatingView — plans", () => {
     });
     render(() => <SeatingView weddingId={W} weddingSlug="ada-and-bo" canEdit canManage={false} />);
     await screen.findByText("No tables yet");
-    window.dispatchEvent(new Event("beforeprint"));
+    fireEvent(window, new Event("beforeprint"));
     expect(document.body.querySelector("[data-print-sheet] p")?.textContent).toBe("Seating chart");
-    window.dispatchEvent(new Event("afterprint"));
+    fireEvent(window, new Event("afterprint"));
   });
 
   it("reads a chart from an API before plans as one with no plan, and seats through the event's own address", async () => {

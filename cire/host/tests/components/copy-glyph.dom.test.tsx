@@ -1,7 +1,8 @@
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
-import { cleanup, render } from "@solidjs/testing-library";
-import Copy from "lucide-solid/icons/copy";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { Copy } from "../../src/components/icons";
 
 afterEach(() => cleanup());
 

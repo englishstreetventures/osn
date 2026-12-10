@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@solidjs/testing-library";
+import { fireEvent, screen, within } from "@tools/solid-testing";
 import { expect } from "vitest";
 
 /**

@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -135,6 +136,7 @@ const MOST_FRAMES = 600;
 
 async function editAndWatch(edit: HTMLElement) {
   edit.click();
+  flush();
   const el = findBar();
   const height = el.getBoundingClientRect().height;
   const span = Math.max(
@@ -196,9 +198,11 @@ describe.each(EDITORS)("the unsaved-changes bar in $name", (editor) => {
     editor.mount();
     const edit = await editControl(editor.edit);
     edit.click();
+    flush();
     const shown = findBar();
 
     discard()!.click();
+    flush();
     expect(shown.isConnected).toBe(false);
     await nextFrame();
     expect(discard()).toBeNull();

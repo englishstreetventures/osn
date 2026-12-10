@@ -1,8 +1,9 @@
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
+import { createRead } from "../lib/read";
 import {
   fetchLatestRsvps,
   fetchRsvpCounts,
@@ -39,11 +40,10 @@ export function RsvpSection(props: {
     eventId: props.event.id,
     profileId: props.currentProfileId,
   });
-  const [latest, { refetch: refetchLatest }] = createResource(viewerSource, ({ eventId }) =>
-    fetchLatestRsvps(eventId),
-  );
-  const [counts, { refetch: refetchCounts }] = createResource<RsvpCounts>(() =>
-    fetchRsvpCounts(props.event.id),
+  const latest = createRead(viewerSource, ({ eventId }) => fetchLatestRsvps(eventId));
+  const counts = createRead(
+    () => props.event.id,
+    (eventId): Promise<RsvpCounts> => fetchRsvpCounts(eventId),
   );
   const [submitting, setSubmitting] = createSignal(false);
   const [modalOpen, setModalOpen] = createSignal(false);
@@ -66,8 +66,8 @@ export function RsvpSection(props: {
       }
       if (sourceForThisCall) props.onSourceConsumed?.();
       toast.success("RSVP updated");
-      refetchLatest();
-      refetchCounts();
+      void latest.reread();
+      void counts.reread();
     } finally {
       setSubmitting(false);
     }

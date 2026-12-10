@@ -1,0 +1,6 @@
+---
+"@pulse/web": minor
+"@tools/e2e": minor
+---
+
+Pulse's web app runs on Solid 2 and `@solidjs/router` 2, built by `@solidjs/vite-plugin` in start mode with no server render, in place of SolidStart. The routes are the same ten pages, as one `createRouter` table with intent preloading; links are plain `<a>` elements the router claims, and every path still serves the app shell. Each page loads inside its own `Loading`, so the header draws while a page's code arrives. Reads that were `createResource` go through a small `createRead` helper, which reads nothing when its source re-runs to the same value and never serves one source's value after a failed read for another. Each page draws one state from its read: Explore and the calendar keep their list on screen while they reread after a change, and no shared `Suspense` blanks the page; Explore's "Failed to load events." line now shows when the feed cannot be read; the event, series and venue pages draw a "Couldn't load this …" line when their read fails, and the loading line rather than the last record while another one is read; the series tabs and the guest list never show another tab's rows while a tab is read. The E2E support for the Explore screenshots hides no dev toolbar: start mode draws none.

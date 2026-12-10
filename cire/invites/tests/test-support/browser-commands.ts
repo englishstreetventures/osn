@@ -55,7 +55,7 @@ export const renderGuestFooter = defineBrowserCommand<[{ closing: string | null 
     const config = await getViteConfig(
       {},
       { root, configFile: false, integrations: [solidJs()], logLevel: "error" },
-    )({ mode: "test", command: "serve" });
+    )({ mode: "development", command: "serve" });
     const server = await createViteServer({
       ...config,
       configFile: false,

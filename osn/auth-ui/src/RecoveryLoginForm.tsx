@@ -14,17 +14,16 @@ import { labelVariants } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
+import type { JSX } from "@solidjs/web";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
-  on,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  type JSX,
 } from "solid-js";
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
@@ -224,7 +223,12 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   const turnstileOn = () => turnstileEnabled(props.turnstileSiteKey);
   let resetTurnstile: (() => void) | undefined;
 
-  const [waiting, setWaiting] = createSignal<Waiting | null>(null);
+  const [waiting, setWaitingSignal] = createSignal<Waiting | null>(null);
+  let waitingOn: Waiting | null = null;
+  function setWaiting(next: Waiting | null) {
+    waitingOn = next;
+    setWaitingSignal(next);
+  }
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
@@ -250,17 +254,20 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     const current = held();
     if (current !== null) {
       endOnServer(current.session);
-      props.onHoldChange?.(null);
+      const tell = props.onHoldChange;
+      if (tell) queueMicrotask(() => tell(null));
     }
-    if (waiting() !== null) leaveWait();
+    if (waitingOn !== null) {
+      linkPoll.stop();
+      writeStoredWait(null);
+    }
   });
 
   function show(next: View, focusOn?: () => HTMLElement | undefined) {
-    batch(() => {
-      setError(null);
-      setLeaving(false);
-      setView(next);
-    });
+    setError(null);
+    setLeaving(false);
+    setView(next);
+    flush();
     (focusOn?.() ?? root?.querySelector<HTMLElement>("[data-step-focus]"))?.focus();
   }
 
@@ -269,7 +276,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     props.registrationClient !== undefined &&
     props.runPasskeyRegistration !== undefined;
 
-  onMount(() => {
+  onSettled(() => {
     const resumed = storedWait();
     if (!resumed) return;
     if (!restrictedFactorsAvailable()) {
@@ -375,7 +382,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   async function pollRecovery(): Promise<LinkPollStep> {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return "stop";
     const answer = await props.client.emailRecoveryStatus({
       requestId: request.requestId,
@@ -386,7 +393,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       beginRestricted({ session: answer.session, profile: answer.profile }, request.email);
       return "stop";
     }
-    if (waiting() !== request) return "wait";
+    if (waitingOn !== request) return "wait";
     if (answer.status === "pending") {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
@@ -403,7 +410,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   async function resendLink() {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return;
     if (linkStatus() === "expired") {
       backToIdentify();
@@ -536,7 +543,10 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       setError(line);
     } finally {
       setBusy(false);
-      if (emptied) totpRow?.querySelector<HTMLInputElement>("input")?.focus();
+      if (emptied) {
+        flush();
+        totpRow?.querySelector<HTMLInputElement>("input")?.focus();
+      }
     }
   }
 
@@ -613,7 +623,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   const tie = (field: FieldControlProps) => ({
     id: field.id,
     "aria-describedby": describedBy(field["aria-describedby"], error() && errorId),
-    "aria-invalid": error()?.invalid || undefined,
+    "aria-invalid": error()?.invalid ? ("true" as const) : undefined,
   });
   const codeRow = (labelId: string) => ({
     "aria-labelledby": labelId,
@@ -627,11 +637,13 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
 
   function askToLeave() {
     setLeaving(true);
+    flush();
     root?.querySelector<HTMLElement>(`[aria-describedby~="${leaveQuestionId}"]`)?.focus();
   }
 
   function stay() {
     setLeaving(false);
+    flush();
     root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
   }
 
@@ -663,9 +675,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
 
   const holding = createMemo(() => held() !== null);
   createEffect(
-    on(holding, (isHeld) => props.onHoldChange?.(isHeld ? { cancel: dismiss() } : null), {
-      defer: true,
-    }),
+    holding,
+    (isHeld) => {
+      props.onHoldChange?.(isHeld ? { cancel: dismiss() } : null);
+    },
+    { defer: true },
   );
   const step = (parts: { action?: JSX.Element; links?: JSX.Element; children: JSX.Element }) => (
     <ViewStep
@@ -768,7 +782,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                     <Input
                       autocomplete="username"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       data-step-focus
                       value={identifier()}
                       onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}
@@ -784,7 +798,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       face="code"
                       autocomplete="one-time-code"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       placeholder="xxxx-xxxx-xxxx-xxxx"
                       value={code()}
                       onInput={(e) => typed(setCode)(e.currentTarget.value)}
@@ -826,7 +840,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       type="email"
                       autocomplete="email"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       data-step-focus
                       value={email()}
                       onInput={(e) => typed(setEmail)(e.currentTarget.value)}
@@ -892,7 +906,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   <Input
                     autocomplete="username"
                     autocapitalize="none"
-                    spellcheck={false}
+                    spellcheck="false"
                     data-step-focus
                     value={identifier()}
                     onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}

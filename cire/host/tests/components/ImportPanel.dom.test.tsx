@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const redirectToLoginMock = vi.hoisted(() => vi.fn());
@@ -283,6 +283,30 @@ describe("ImportPanel — single-sheet uploads", () => {
       expect(notice.textContent).toContain(`the server reports a scope of “${other}”`);
     },
   );
+
+  it("asks for the email attestation afresh on each preview, never ticked for the organiser", async () => {
+    const attesting = async () => {
+      const res = previewResponse("guests");
+      const body = (await res.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, emailAttestations: 2 }), { status: 200 });
+    };
+    authFetchMock.mockImplementation(attesting);
+    render(() => <ImportPanel weddingId="wed_a" kind="guests" />);
+    choose(csvFile("guests.csv"));
+    fireEvent.click(previewButton());
+
+    const apply = () => screen.getByRole("button", { name: "Apply import" }) as HTMLButtonElement;
+    const tick = () => screen.getByRole("checkbox") as HTMLInputElement;
+    await waitFor(() => expect(apply()).toBeTruthy());
+    expect([tick().checked, apply().disabled]).toEqual([false, true]);
+
+    fireEvent.click(tick());
+    await waitFor(() => expect(apply().disabled).toBe(false));
+
+    fireEvent.click(previewButton());
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect([tick().checked, apply().disabled]).toEqual([false, true]));
+  });
 
   it("Remove clears the chosen sheet and any preview computed from it", async () => {
     authFetchMock.mockResolvedValueOnce(previewResponse("guests"));

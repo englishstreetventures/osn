@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { batch, createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -608,10 +608,9 @@ describe("the household's email and musubi boxes", () => {
       />
     ));
     await frame();
-    batch(() => {
-      setRevealed(true);
-      setResult({ ...household, member: { guestId: "g-max" } });
-    });
+    setRevealed(true);
+    setResult({ ...household, member: { guestId: "g-max" } });
+    flush();
     const box = await screen.findByRole("region", { name: "Wedding emails" });
     await frame();
     const wrapper = revealOf(box);

@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -32,6 +32,7 @@ function signedOut() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(null),
     profiles: resource(null),
     activeProfileId: () => null,
@@ -44,7 +45,7 @@ async function openDialog(which: "signIn" | "register", width: number, theme: st
   await page.viewport(width, width < 768 ? 844 : 900);
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={signedOut() as any}>
+    <AuthContext value={signedOut() as any}>
       <Button variant="secondary" size="sm">
         Probe secondary
       </Button>
@@ -54,7 +55,7 @@ async function openDialog(which: "signIn" | "register", width: number, theme: st
         showRegister={which === "register"}
         onShowRegisterChange={() => {}}
       />
-    </AuthContext.Provider>
+    </AuthContext>
   ));
   const name = which === "signIn" ? "Sign in to Musubi" : "Create your Musubi account";
   const sheet = await waitFor(() => screen.getByRole("dialog", { name }));

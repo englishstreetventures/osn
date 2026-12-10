@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
@@ -12,11 +12,9 @@ afterEach(() => {
 });
 
 function renderNav() {
-  return render(() => (
-    <MemoryRouter root={(props) => <>{props.children}</>}>
-      <Route path="*" component={MobileNav} />
-    </MemoryRouter>
-  ));
+  return renderAt("/", [{ path: "*", component: MobileNav }], {
+    root: (props) => <>{props.children}</>,
+  });
 }
 
 const labels = () =>

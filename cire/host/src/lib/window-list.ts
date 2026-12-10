@@ -1,21 +1,20 @@
 import {
-  createWindowVirtualizer,
   defaultRangeExtractor,
   observeWindowOffset,
   type Range,
   type VirtualItem,
-} from "@tanstack/solid-virtual";
+} from "@tanstack/virtual-core";
 import {
   type Accessor,
-  batch,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
+  untrack,
 } from "solid-js";
+
+import { createWindowVirtualizer } from "./window-virtualizer";
 
 /**
  * A long list that draws only the rows near the screen.
@@ -23,7 +22,7 @@ import {
  * The page scrolls the window, as it does everywhere in the portal, and the
  * list keeps its full height: a box as tall as every row, with the rows near
  * the screen drawn in it at their places (`cire/host/DESIGN.md` §Long lists
- * draw near the screen). `@tanstack/solid-virtual` works out which rows those
+ * draw near the screen). `@tanstack/virtual-core` works out which rows those
  * are; this wraps it with what a portal list needs on top:
  *
  * - **Rows are kept by key, never by place.** The library keeps its own items
@@ -73,7 +72,7 @@ import {
  * layout, so there the rows stay in flow, and a spacer before a row and one
  * after the last make up the rows not drawn (`flowSpacing`): the box is as
  * tall as every row without a height of its own. Either way each row carries
- * `data-index` from `place(item).index` and passes its ref to `row`. For
+ * `data-index` from `place(item).index` and takes its ref from `row(item)`. For
  * print, every row is drawn in the page's flow: the absolute box is
  * `height: auto` with its rows `position: static`, and the spacers are not
  * drawn.
@@ -145,8 +144,12 @@ export interface WindowList<T> {
   rows: Accessor<T[]>;
   /** Where `item` is drawn: its index in the list, and its top and foot in the box. */
   place: (item: T) => { index: number; top: number; end: number } | undefined;
-  /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
-  row: (el: HTMLElement, item: T) => void;
+  /**
+   * The ref for `item`'s row: measured once drawn, and again when its index or
+   * parts change. Called where the row is made (a `<For>` callback), which owns
+   * what watches it.
+   */
+  row: (item: T) => (el: HTMLElement) => void;
   /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
   reveal(index: number, offset?: number): void;
   /**
@@ -217,10 +220,17 @@ interface Indexed<T> {
 export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let boxEl: HTMLElement | undefined;
   const [boxSeen, setBoxSeen] = createSignal(false);
-  const [margin, setMargin] = createSignal(0);
-  const [active, setActive] = createSignal<string | null>(null);
+  const [active, setActive] = createSignal<string | null>(null, { ownedWrite: true });
   const [printing, setPrinting] = createSignal(false);
   const [fitted, setFitted] = createSignal(0);
+  let fitCount = 0;
+
+  let marginPx = 0;
+  const [marginMoved, setMarginMoved] = createSignal(0);
+  const margin = () => {
+    marginMoved();
+    return marginPx;
+  };
 
   let partsByIndex: number[] = [];
   let listNow: readonly T[] = [];
@@ -245,22 +255,35 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         joined: sizeKeys.join("\n"),
       };
     },
-    undefined,
     {
       equals: (a, b) => a.joined === b.joined && a.list.every((item, i) => item === b.list[i]),
     },
   );
 
+  let keyFn: { sizeKeys: readonly string[]; fit: number; at: (index: number) => string } | null =
+    null;
+  const keyFunction = (sizeKeys: readonly string[]) => {
+    if (keyFn?.sizeKeys !== sizeKeys || keyFn.fit !== fitCount) {
+      keyFn = { sizeKeys, fit: fitCount, at: (index) => sizeKeys[index]! };
+    }
+    return keyFn.at;
+  };
   const getItemKey = createMemo(() => {
     const { sizeKeys } = indexed();
     fitted();
-    return (index: number) => sizeKeys[index]!;
+    return keyFunction(sizeKeys);
   });
+  const itemKeyNow = () => keyFunction(untrack(indexed).sizeKeys);
 
-  createComputed(() => {
-    const key = active();
-    if (key !== null && !indexed().byKey.has(key)) setActive(null);
-  });
+  createEffect(
+    () => {
+      const key = active();
+      return key !== null && !indexed().byKey.has(key);
+    },
+    (gone) => {
+      if (gone) setActive(null);
+    },
+  );
 
   let pinnedNow = new Set<string>();
   const rangeExtractor = createMemo(() => {
@@ -344,7 +367,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   function readMargin() {
     if (!boxEl?.isConnected) return;
     const top = boxEl.getBoundingClientRect().top + boxEl.clientTop + window.scrollY;
-    if (Math.abs(top - margin()) > 0.5) setMargin(top);
+    if (Math.abs(top - marginPx) > 0.5) {
+      marginPx = top;
+      setMarginMoved((n) => n + 1);
+    }
   }
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
@@ -362,34 +388,32 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     pending.add(el);
     if (queued) return;
     queued = true;
-    queueMicrotask(flush);
+    queueMicrotask(measurePending);
   }
 
-  function flush() {
+  function measurePending() {
     queued = false;
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
-    const keyOf = getItemKey();
-    batch(() => {
-      for (const el of els) {
-        virtualizer.measureElement(el);
-        const index = Number(el.getAttribute("data-index") ?? Number.NaN);
-        if (!Number.isInteger(index) || index < 0) continue;
-        const key = keyOf(index);
-        if (virtualizer.itemSizeCache.has(key)) continue;
-        const size = el.getBoundingClientRect().height;
-        virtualizer.resizeItem(index, size);
-        if (!virtualizer.itemSizeCache.has(key)) virtualizer.itemSizeCache.set(key, size);
-      }
-    });
+    const keyOf = itemKeyNow();
+    for (const el of els) {
+      virtualizer.measureElement(el);
+      const index = Number(el.getAttribute("data-index") ?? Number.NaN);
+      if (!Number.isInteger(index) || index < 0) continue;
+      const key = keyOf(index);
+      if (virtualizer.itemSizeCache.has(key)) continue;
+      const size = el.getBoundingClientRect().height;
+      virtualizer.resizeItem(index, size);
+      if (!virtualizer.itemSizeCache.has(key)) virtualizer.itemSizeCache.set(key, size);
+    }
     learn(els);
   }
 
   function learn(els: readonly HTMLElement[]) {
     if (fits.has(layoutNow)) return;
     const seen = samples.get(layoutNow) ?? [];
-    const keyOf = getItemKey();
+    const keyOf = itemKeyNow();
     const pinned = new Set(o.pins());
     for (const el of els) {
       const index = Number(el.getAttribute("data-index") ?? Number.NaN);
@@ -404,49 +428,52 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const fit = fitRows(seen, o.fitFrom ?? 3);
     if (!fit) return;
     fits.set(layoutNow, fit);
-    setFitted((n) => n + 1);
+    fitCount += 1;
+    setFitted(fitCount);
   }
 
-  function row(el: HTMLElement, item: T) {
+  function row(item: T) {
     const key = o.key(item);
-    rowKeys.set(el, key);
-    elements.set(key, el);
+    let el: HTMLElement | undefined;
     const ident = createMemo(() => {
       const { byKey, sizeKeys } = indexed();
       const index = byKey.get(key);
       return index === undefined ? "" : `${index}|${sizeKeys[index]}`;
     });
-    createEffect(
-      on(ident, (now) => {
-        const sizeKey = now.slice(now.indexOf("|") + 1);
-        const before = rowSizeKeys.get(el);
-        if (before !== undefined && before !== sizeKey) {
-          regrown.delete(before);
-          if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
-        }
-        rowSizeKeys.set(el, sizeKey);
-        if (printing()) unmeasured.add(el);
-        else queueMeasure(el);
-      }),
-    );
+    createEffect(ident, (now) => {
+      if (!el) return;
+      const sizeKey = now.slice(now.indexOf("|") + 1);
+      const before = rowSizeKeys.get(el);
+      if (before !== undefined && before !== sizeKey) {
+        regrown.delete(before);
+        if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
+      }
+      rowSizeKeys.set(el, sizeKey);
+      if (untrack(printing)) unmeasured.add(el);
+      else queueMeasure(el);
+    });
     onCleanup(() => {
+      if (!el) return;
       if (elements.get(key) === el) elements.delete(key);
       pending.delete(el);
       unmeasured.delete(el);
       const sizeKey = rowSizeKeys.get(el);
       if (sizeKey !== undefined) regrown.delete(sizeKey);
     });
+    return (next: HTMLElement) => {
+      el = next;
+      rowKeys.set(next, key);
+      elements.set(key, next);
+    };
   }
   createEffect(
-    on(
-      printing,
-      (now) => {
-        if (now) return;
-        for (const el of unmeasured) queueMeasure(el);
-        unmeasured.clear();
-      },
-      { defer: true },
-    ),
+    printing,
+    (now) => {
+      if (now) return;
+      for (const el of unmeasured) queueMeasure(el);
+      unmeasured.clear();
+    },
+    { defer: true },
   );
 
   const placed = createMemo(() => {
@@ -502,13 +529,13 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     offset = 0,
     wait?: RevealWait,
   ): Promise<HTMLElement | undefined> | undefined {
-    flush();
+    measurePending();
     readMargin();
     pad = footPx + offset;
     virtualizer.setOptions({
       ...virtualizer.options,
-      scrollMargin: margin(),
-      getItemKey: getItemKey(),
+      scrollMargin: marginPx,
+      getItemKey: itemKeyNow(),
       scrollPaddingStart: pad,
     });
     virtualizer.scrollToIndex(index, { align: "start" });
@@ -541,85 +568,81 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     });
   }
 
-  let anchor: { key: string; offset: number } | null = null;
-  createComputed(
-    on(
-      o.layout,
-      () => {
-        anchor = null;
-        const foot = stackFoot();
-        if (!boxEl || boxEl.getBoundingClientRect().top >= foot) return;
-        let best: { index: number; key: string; offset: number } | null = null;
-        for (const [key, el] of elements) {
-          const top = el.getBoundingClientRect().top;
-          const index = indexed().byKey.get(key);
-          if (index === undefined || top > foot + AT_FOOT_PX) continue;
-          if (best === null || index > best.index) best = { index, key, offset: top - foot };
-        }
-        anchor = best && {
-          key: best.key,
-          offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
-        };
-      },
-      { defer: true },
-    ),
-  );
-  createEffect(
-    on(
-      o.layout,
-      (layout) => {
-        layoutNow = layout;
-        footPx = stackFoot();
-        virtualizer.measure();
-        for (const el of elements.values()) queueMeasure(el);
-        const held = anchor;
-        anchor = null;
-        const index = held ? indexed().byKey.get(held.key) : undefined;
-        if (held && index !== undefined) reveal(index, held.offset);
-      },
-      { defer: true },
-    ),
-  );
-  layoutNow = o.layout();
-
-  let editAnchor: { key: string; offset: number } | null = null;
-  if (o.inPlace) {
-    createComputed(
-      on(indexed, (_now, before) => {
-        if (editAnchor || !before || !boxEl) return;
-        const foot = footPx;
-        if (boxEl.getBoundingClientRect().top >= foot) return;
-        let best: { index: number; key: string; offset: number } | null = null;
-        for (const child of boxEl.children) {
-          const key = rowKeys.get(child);
-          const index = key === undefined ? undefined : before.byKey.get(key);
-          if (key === undefined || index === undefined) continue;
-          const top = child.getBoundingClientRect().top;
-          if (top > foot + 0.5) continue;
-          if (best === null || index > best.index) best = { index, key, offset: top - foot };
-        }
-        editAnchor = best && { key: best.key, offset: best.offset };
-      }),
+  function layoutAnchor(): { key: string; offset: number } | null {
+    const foot = stackFoot();
+    if (!boxEl || boxEl.getBoundingClientRect().top >= foot) return null;
+    let best: { index: number; key: string; offset: number } | null = null;
+    for (const [key, el] of elements) {
+      const top = el.getBoundingClientRect().top;
+      const index = indexed().byKey.get(key);
+      if (index === undefined || top > foot + AT_FOOT_PX) continue;
+      if (best === null || index > best.index) best = { index, key, offset: top - foot };
+    }
+    return (
+      best && {
+        key: best.key,
+        offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
+      }
     );
+  }
+  let laidOut = false;
+  createEffect(
+    () => {
+      const layout = o.layout();
+      const anchor = laidOut ? untrack(layoutAnchor) : null;
+      laidOut = true;
+      return { layout, anchor };
+    },
+    ({ layout, anchor }) => {
+      layoutNow = layout;
+      footPx = stackFoot();
+      virtualizer.measure();
+      for (const el of elements.values()) queueMeasure(el);
+      const index = anchor ? indexed().byKey.get(anchor.key) : undefined;
+      if (anchor && index !== undefined) reveal(index, anchor.offset);
+    },
+    { defer: true },
+  );
+  layoutNow = untrack(o.layout);
+
+  function editAnchor(before: Indexed<T>): { key: string; offset: number } | null {
+    if (!boxEl) return null;
+    const foot = footPx;
+    if (boxEl.getBoundingClientRect().top >= foot) return null;
+    let best: { index: number; key: string; offset: number } | null = null;
+    for (const child of boxEl.children) {
+      const key = rowKeys.get(child);
+      const index = key === undefined ? undefined : before.byKey.get(key);
+      if (key === undefined || index === undefined) continue;
+      const top = child.getBoundingClientRect().top;
+      if (top > foot + 0.5) continue;
+      if (best === null || index > best.index) best = { index, key, offset: top - foot };
+    }
+    return best && { key: best.key, offset: best.offset };
+  }
+  if (o.inPlace) {
     createEffect(
-      on(
-        indexed,
-        () => {
-          const held = editAnchor;
-          editAnchor = null;
-          const index = held ? indexed().byKey.get(held.key) : undefined;
-          if (!held || index === undefined) return;
-          const item = virtualizer.measurementsCache[index];
-          const top = item ? item.start - window.scrollY : Number.NaN;
-          if (Math.abs(top - (footPx + held.offset)) > 0.5) reveal(index, held.offset);
-        },
-        { defer: true },
-      ),
+      (prev?: { now: Indexed<T>; anchor: { key: string; offset: number } | null }) => {
+        const now = indexed();
+        const before = prev?.now;
+        return { now, anchor: before ? untrack(() => editAnchor(before)) : null };
+      },
+      ({ now, anchor }) => {
+        const index = anchor ? now.byKey.get(anchor.key) : undefined;
+        if (!anchor || index === undefined) return;
+        const item = virtualizer.measurementsCache[index];
+        const top = item ? item.start - window.scrollY : Number.NaN;
+        if (Math.abs(top - (footPx + anchor.offset)) > 0.5) reveal(index, anchor.offset);
+      },
+      { defer: true },
     );
   }
 
+  let moved: MutationObserver | undefined;
+  onCleanup(() => moved?.disconnect());
   function box(el: HTMLElement) {
     boxEl = el;
+    Object.defineProperty(el, "moveBefore", { value: undefined, configurable: true });
     el.addEventListener("focusin", (event) => {
       for (
         let node = event.target as Element | null;
@@ -637,7 +660,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     el.addEventListener("focusout", (event) => {
       blurred = event.relatedTarget === null ? (event.target as Element) : null;
     });
-    const moved = new MutationObserver((records) => {
+    moved?.disconnect();
+    moved = new MutationObserver((records) => {
       if (o.onRowAdded) {
         for (const record of records) {
           for (const node of record.addedNodes) {
@@ -657,10 +681,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       if (wasMoved) target.focus({ preventScroll: true });
     });
     moved.observe(el, { childList: true });
-    onCleanup(() => moved.disconnect());
   }
 
-  onMount(() => {
+  onSettled(() => {
     const el = boxEl;
     if (!el) return;
     const reread = () => {
@@ -672,16 +695,16 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const root = document.documentElement;
     let rootWidth = -1;
     const observer = new ResizeObserver((entries) => {
-      let moved = false;
+      let shifted = false;
       for (const entry of entries) {
-        if (entry.target !== root) moved = true;
+        if (entry.target !== root) shifted = true;
         else {
           const width = entry.contentBoxSize[0]?.inlineSize ?? entry.contentRect.width;
-          if (width !== rootWidth) moved = true;
+          if (width !== rootWidth) shifted = true;
           rootWidth = width;
         }
       }
-      if (moved) reread();
+      if (shifted) reread();
     });
     observer.observe(root);
     for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
@@ -693,11 +716,11 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const after = () => setPrinting(false);
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
-    onCleanup(() => {
+    return () => {
       observer.disconnect();
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
-    });
+    };
   });
 
   return {

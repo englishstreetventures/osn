@@ -1,4 +1,4 @@
-import { createResource } from "solid-js";
+import { createSignal } from "solid-js";
 
 import { apiUrl, weddingPath } from "./api";
 
@@ -189,10 +189,13 @@ export async function setRsvpDigest(
 }
 
 /**
- * The feed as a Solid resource keyed on the wedding: what the Overview starts
- * beside its other reads and hands to the card, so the card's request does not
- * wait for the rest of the page. Resolves to null when the feed cannot be read.
+ * The feed as a writable signal keyed on the wedding, read again when the
+ * wedding changes: `undefined` until the read answers, null when the feed
+ * cannot be read. The setter writes a new feed in place, as a toggle does.
  */
-export function createRsvpChangesResource(authFetch: AuthFetch, weddingId: () => string) {
-  return createResource(weddingId, (id) => fetchRsvpChanges(authFetch, id));
+export function createRsvpChanges(authFetch: AuthFetch, weddingId: () => string) {
+  return createSignal<RsvpChanges | null | undefined>(
+    () => fetchRsvpChanges(authFetch, weddingId()),
+    { loadingValue: undefined },
+  );
 }

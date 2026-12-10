@@ -1,13 +1,11 @@
-import { render as _baseRender, cleanup } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup } from "@tools/solid-testing";
 import { describe, it, expect, afterEach } from "vitest";
 
 import { ExploreCard } from "../../src/explore/ExploreCard";
 import { makeEvent } from "../helpers/events";
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 const baseEvent = makeEvent({
   id: "evt_1",

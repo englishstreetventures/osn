@@ -7,13 +7,13 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import {
-  batch,
-  createComputed,
   createEffect,
+  createRenderEffect,
   createSignal,
   createUniqueId,
+  flush,
   Show,
-  onMount,
+  onSettled,
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
@@ -99,7 +99,11 @@ export function SignIn(props: SignInProps) {
   const client = props.client;
 
   const [webauthnSupported, setWebauthnSupported] = createSignal(false);
-  onMount(() => setWebauthnSupported(browserSupportsWebAuthn()));
+  onSettled(() => {
+    const supported = browserSupportsWebAuthn();
+    setWebauthnSupported(supported);
+    if (supported) void startConditionalPasskey();
+  });
 
   const [view, setView] = createSignal<View>(hasPendingRecovery() ? "recovery" : "passkey");
   const [identifier, setIdentifier] = createSignal("");
@@ -117,12 +121,11 @@ export function SignIn(props: SignInProps) {
   const [waitingOn, setWaitingOn] = createSignal<HTMLElement | null>(null);
 
   function show(next: View) {
-    batch(() => {
-      setError(null);
-      setView(next);
-      if (next !== "passkey") setTurnstileToken(null);
-    });
+    setError(null);
+    setView(next);
+    if (next !== "passkey") setTurnstileToken(null);
     setWaitingOn(null);
+    flush();
     if (next === "passkey" && identifier().trim() && continueButton) {
       if (!continueButton.disabled) {
         continueButton.focus();
@@ -148,18 +151,26 @@ export function SignIn(props: SignInProps) {
     return true;
   }
 
-  createEffect(() => {
-    const held = waitingOn();
-    if (!held || view() !== "passkey" || busy()) return;
-    if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return;
-    setWaitingOn(null);
-    if (document.activeElement === held) continueButton?.focus();
-  });
+  createEffect(
+    () => {
+      const held = waitingOn();
+      if (!held || view() !== "passkey" || busy()) return null;
+      if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return null;
+      return held;
+    },
+    (held) => {
+      if (!held) return;
+      setWaitingOn(null);
+      if (document.activeElement === held) continueButton?.focus();
+    },
+  );
 
-  createComputed(() => {
-    if (busy() || !turnstileOn() || turnstileToken()) return;
-    if (continueButton && document.activeElement === continueButton) holdForContinue();
-  });
+  createRenderEffect(
+    () => !busy() && turnstileOn() && !turnstileToken(),
+    (lost) => {
+      if (lost && continueButton && document.activeElement === continueButton) holdForContinue();
+    },
+  );
 
   function openRecovery() {
     show("recovery");
@@ -240,10 +251,6 @@ export function SignIn(props: SignInProps) {
     } catch {}
   }
 
-  onMount(() => {
-    if (webauthnSupported()) void startConditionalPasskey();
-  });
-
   const title = () =>
     view() === "recovery" ? "Recover your account" : `Sign in to ${props.productName}`;
   const dismiss = () => (props.host === "dialog" ? props.onCancel : undefined);
@@ -316,7 +323,7 @@ export function SignIn(props: SignInProps) {
                     required
                     autocomplete="username webauthn"
                     autocapitalize="none"
-                    spellcheck={false}
+                    spellcheck="false"
                     data-step-focus
                     value={identifier()}
                     onInput={(e) => {
@@ -324,7 +331,7 @@ export function SignIn(props: SignInProps) {
                       setError(null);
                     }}
                     aria-describedby={describedBy(field["aria-describedby"], error() && errorId)}
-                    aria-invalid={error()?.invalid || undefined}
+                    aria-invalid={error()?.invalid ? "true" : undefined}
                   />
                   <Show when={error()}>
                     {(line) => (

@@ -2,11 +2,11 @@ import { contrastRatio } from "@cire/theme";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
+import type { JSX } from "@solidjs/web";
+import { cleanup, render, screen } from "@tools/solid-testing";
 
 import "../../src/styles/global.css";
+import { afterEach, describe, expect, it } from "vitest";
 
 const BOUNDARY_MIN = 3;
 

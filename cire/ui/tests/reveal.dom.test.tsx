@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Reveal from "../src/reveal";
@@ -34,6 +34,7 @@ describe("Reveal", () => {
     ));
     const before = container.firstElementChild;
     setOpen(true);
+    flush();
     expect(container.firstElementChild).toBe(before);
   });
 
@@ -49,6 +50,18 @@ describe("Reveal", () => {
     ]);
   });
 
+  it("opens on the slow token alone at the slow pace", () => {
+    const { container } = render(() => (
+      <Reveal when={false} pace="slow">
+        <input aria-label="Anything else" />
+      </Reveal>
+    ));
+    const wrapper = container.firstElementChild as HTMLElement;
+    expect(wrapper.className.split(/\s+/).filter((c) => c.includes("duration-"))).toEqual([
+      "duration-(--dur-slow,320ms)",
+    ]);
+  });
+
   it("only opens the track when it is open", () => {
     const [open, setOpen] = createSignal(false);
     const { container } = render(() => (
@@ -60,6 +73,7 @@ describe("Reveal", () => {
     expect(wrapper.className).toContain("grid-rows-[0fr]");
     expect(wrapper.className).not.toContain("grid-rows-[1fr]");
     setOpen(true);
+    flush();
     expect(wrapper.className).toContain("grid-rows-[1fr]");
     expect(wrapper.className).not.toContain("grid-rows-[0fr]");
   });

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -263,7 +263,7 @@ describe("the one household menu", () => {
     expect(box.top - button.bottom).toBeLessThanOrEqual(12);
     expect(box.left < button.right && box.right > button.left).toBe(true);
     await closeMenu();
-    expect(document.activeElement).toBe(jones);
+    await vi.waitFor(() => expect(document.activeElement).toBe(jones));
   });
 
   it("mounts no menu or tooltip of Kobalte's per household", async () => {

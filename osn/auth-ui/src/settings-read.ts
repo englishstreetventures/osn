@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js";
+import { createSignal } from "solid-js";
 
 /**
  * How a write ended, for the read whose rows it may have changed.
@@ -80,23 +80,28 @@ export interface SettingsRead<T> {
 /**
  * The read a view makes for itself when its host hands it none: the rows live
  * as long as the view, in plain signals, so a read never joins a host's
- * `Suspense` boundary.
+ * `Loading` boundary.
  */
 export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
-  const [value, setValue] = createSignal<T | undefined>(undefined);
-  const [state, setState] = createSignal<"pending" | "ready" | "errored">("pending");
-  const [error, setError] = createSignal<unknown>(undefined);
+  const [value, setValueSignal] = createSignal<T | undefined>(undefined, { ownedWrite: true });
+  const [state, setState] = createSignal<"pending" | "ready" | "errored">("pending", {
+    ownedWrite: true,
+  });
+  const [error, setError] = createSignal<unknown>(undefined, { ownedWrite: true });
+  let rows: T | undefined;
+  function setValue(next: T | undefined) {
+    rows = next;
+    setValueSignal(() => next);
+  }
   let seq = 0;
   let inFlight: Promise<void> | null = null;
 
   function send(): Promise<void> {
     seq += 1;
     const mine = seq;
-    if (value() === undefined) {
-      batch(() => {
-        setError(undefined);
-        setState("pending");
-      });
+    if (rows === undefined) {
+      setError(undefined);
+      setState("pending");
     }
     let answer: Promise<T>;
     try {
@@ -106,20 +111,16 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
     }
     const land = async () => {
       try {
-        const rows = await answer;
+        const landed = await answer;
         if (mine !== seq) return;
-        batch(() => {
-          setValue(() => rows);
-          setError(undefined);
-          setState("ready");
-        });
+        setValue(landed);
+        setError(undefined);
+        setState("ready");
       } catch (err) {
         if (mine !== seq) return;
-        batch(() => {
-          setValue(undefined);
-          setError(err);
-          setState("errored");
-        });
+        setValue(undefined);
+        setError(err);
+        setState("errored");
       } finally {
         if (mine === seq) inFlight = null;
       }
@@ -144,7 +145,7 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
     failure: () => (state() === "errored" ? { error: error() } : null),
     async settled() {
       await quiet();
-      return value();
+      return rows;
     },
     retry: () => void send(),
     write() {
@@ -152,9 +153,9 @@ export function ownRead<T>(fetch: () => Promise<T>): SettingsRead<T> {
       return (end) => {
         if (ended) return;
         ended = true;
-        const rows = value();
+        const held = rows;
         if (typeof end === "object") {
-          if (rows !== undefined) setValue(() => end.outcome(rows));
+          if (held !== undefined) setValue(end.outcome(held));
         } else if (end === "unknown") {
           setValue(undefined);
         }

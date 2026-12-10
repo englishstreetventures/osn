@@ -2,8 +2,8 @@ import {
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
 } from "@cire/dietary";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
@@ -44,6 +44,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
+import { peekCachedRsvps } from "../../src/lib/rsvps-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 import { mockViewport } from "../test-support/viewport";
 
@@ -256,6 +257,7 @@ describe("RsvpView", () => {
     await waitFor(() => expect(tab("Ceremony").getAttribute("aria-selected")).toBe("true"));
 
     setEvent("evt_2");
+    flush();
     expect(tab("Reception").getAttribute("aria-selected")).toBe("true");
     expect(within(panel()).queryByText("Bo Jones")).toBeNull();
     expect(within(panel()).getByText("Ada Sharma")).toBeTruthy();
@@ -942,6 +944,25 @@ describe("RsvpView", () => {
     const reception = show("Reception");
     const adaThere = within(reception).getByText("Ada Sharma").closest("tr")!;
     expect(within(adaThere).getByText("No reply")).toBeTruthy();
+  });
+
+  it("hands the Overview's cache the saved reply and its tallies, not the row before it", async () => {
+    authFetchMock
+      .mockResolvedValueOnce(json(VIEW))
+      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    render(() => <RsvpView weddingId="wed_a" canEdit />);
+    await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
+    await screen.findByLabelText(/Status/i);
+    fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
+
+    await waitFor(() => expect(tally(panel(), "Attending")).toBe("2"));
+    const ceremony = peekCachedRsvps("wed_a")?.events.find((event) => event.id === "evt_1");
+    expect(ceremony?.attending).toBe(2);
+    expect(ceremony?.noResponse).toBe(0);
+    expect(ceremony?.guests.find((guest) => guest.guestId === "g3")?.status).toBe("attending");
+    expect(authFetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("moves a changed status between the header counts and badges a host's update", async () => {

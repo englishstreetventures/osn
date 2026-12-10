@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const writeText = vi.fn<(t: string) => Promise<void>>();
@@ -103,7 +103,12 @@ function mount(answer: Response | Error = json(HOUSEHOLDS), setup: Setup = {}) {
       draftLine={draftLine()}
     />
   ));
-  return { setDraftLine };
+  return {
+    setDraftLine: (line: string) => {
+      setDraftLine(line);
+      flush();
+    },
+  };
 }
 
 const picker = () => screen.getByLabelText("Household") as HTMLSelectElement;

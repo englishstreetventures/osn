@@ -1,6 +1,7 @@
-import Check from "lucide-solid/icons/check";
-import X from "lucide-solid/icons/x";
-import { type Component, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Component, Show } from "solid-js";
+
+import { Check, X } from "./icons";
 
 /**
  * A state at a glance: a filled circle with a glyph, then a word in tiny caps

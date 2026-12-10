@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,11 +80,13 @@ describe("RegistryImageField — the chooser", () => {
     fireEvent.click(uploadTab);
     expect(screen.getByLabelText("Photo to upload")).toBeInTheDocument();
     expect(uploadTab).toHaveAttribute("aria-pressed", "true");
+    expect(linkTab).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByLabelText("Shop link")).toBeNull();
 
     fireEvent.click(linkTab);
     expect(screen.getByLabelText("Shop link")).toBeInTheDocument();
     expect(linkTab).toHaveAttribute("aria-pressed", "true");
+    expect(uploadTab).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByLabelText("Photo to upload")).toBeNull();
   });
 });

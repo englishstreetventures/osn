@@ -15,7 +15,7 @@ import {
 import Button from "@cire/ui/button";
 import { GLASS_WORD } from "@cire/ui/lib/glass";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, For, Index, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 
 import ColorPicker from "./ColorPicker";
 
@@ -79,7 +79,7 @@ export default function PaletteField(props: {
     props.adjustments ? undefined : paletteAdjustments(seeds()),
   );
   const adjusted = () => props.adjustments ?? internalAdjusted()!;
-  const warnings = createMemo(() => paletteContrastWarnings(tokens()), undefined, {
+  const warnings = createMemo(() => paletteContrastWarnings(tokens()), {
     equals: (a, b) =>
       a.length === b.length && a.every((w, i) => w.id === b[i]!.id && w.ratio === b[i]!.ratio),
   });
@@ -93,6 +93,7 @@ export default function PaletteField(props: {
     <div class="flex flex-col gap-5">
       <div class="flex flex-col gap-2">
         <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">Scheme</span>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
         <div class="flex flex-wrap gap-2" role="group" aria-label="Colour scheme">
           <For each={PALETTE_PRESET_KEYS}>
             {(key) => {
@@ -102,7 +103,7 @@ export default function PaletteField(props: {
                 <Button
                   variant="glass"
                   type="button"
-                  aria-pressed={selected()}
+                  aria-pressed={selected() ? "true" : "false"}
                   aria-label={PRESET_LABELS[key]}
                   onClick={() => choosePreset(key)}
                   class="flex items-center"
@@ -219,6 +220,7 @@ export default function PaletteField(props: {
       </div>
 
       <Show when={adjusted().length > 0}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
         <div role="status">
           <Notice size="sm" tone="accent">
             Adjusted to stay readable:{" "}
@@ -231,13 +233,14 @@ export default function PaletteField(props: {
         </div>
       </Show>
 
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
       <div role="status">
         <Show when={warnings().length > 0}>
           <Notice size="sm" tone="warn">
             <div class="flex flex-col gap-1">
               <span>Some colours are hard to read</span>
               <ul class="flex flex-col gap-0.5">
-                <Index each={warnings()}>
+                <For each={warnings()} keyed={false}>
                   {(warning) => (
                     <li>
                       {warning().message}{" "}
@@ -246,7 +249,7 @@ export default function PaletteField(props: {
                       </span>
                     </li>
                   )}
-                </Index>
+                </For>
               </ul>
               <span>
                 Guests can still read the rest of the invite — try moving your card colour closer to

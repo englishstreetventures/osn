@@ -23,18 +23,19 @@ import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
+import { Portal } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -73,7 +74,7 @@ import {
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
-import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
 import { describeTimeZone, timeZoneGroups, zoneOffset } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
@@ -131,7 +132,12 @@ const UNNAMED_EVENT = "Untitled event";
  */
 export default function EventsEditor(props: { weddingId: string }) {
   const { authFetch } = useAuth();
-  const store = createGuestEventDraft();
+  const store = createGuestEventDraft(
+    untrack(() => {
+      const rows = cachedRows();
+      return rows && { ...rows, guests: [], households: [] };
+    }),
+  );
   let rowsBox!: HTMLDivElement;
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
@@ -209,8 +215,7 @@ export default function EventsEditor(props: { weddingId: string }) {
     }
   }
 
-  const cached = untrack(cachedRows);
-  if (cached) store.load(cached.events, [], [], cached.revision);
+  const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
     gone = true;
@@ -239,6 +244,7 @@ export default function EventsEditor(props: { weddingId: string }) {
         const openId = editingEvent()?.id ?? null;
         setReplayNotes(store.rebase(rows.events, [], [], rows.revision));
         if (openKey !== null) {
+          flush();
           const now = store.draft.events.find((e) =>
             openId ? e.id === openId : e.key === openKey,
           );
@@ -258,25 +264,28 @@ export default function EventsEditor(props: { weddingId: string }) {
     }
   }
 
-  onMount(async () => {
-    onCleanup(registerUnsavedGuard(() => store.dirty()));
-    if (cached) {
-      afterPaint(() => void checkHead());
-      return;
-    }
-    try {
-      await loadInto();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setLoadError("Could not load the schedule. Is the API running?");
-    }
+  onSettled(() => {
+    const unregister = registerUnsavedGuard(() => store.dirty());
+    void (async () => {
+      if (cached) {
+        afterPaint(() => void checkHead());
+        return;
+      }
+      try {
+        await loadInto();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setLoadError("Could not load the schedule. Is the API running?");
+      }
+    })();
+    return unregister;
   });
 
-  createEffect(() => {
-    if (!store.dirty()) return;
+  createEffect(store.dirty, (dirty) => {
+    if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
   const errorsByKey = createMemo(() => {
@@ -546,82 +555,87 @@ export default function EventsEditor(props: { weddingId: string }) {
       </Modal>
 
       <Show when={store.loaded() && store.dirty()}>
-        <Portal>
-          <div
-            ref={(bar) => trackSaveBarHeight(bar, rowsBox)}
-            class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
-          >
-            <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
-              <span class="font-body text-text-muted text-ui-sm">
-                <Show when={hasErrors()} fallback="You have unsaved changes.">
-                  <span class="text-error">
-                    Fix {store.errors().length} {store.errors().length === 1 ? "error" : "errors"}{" "}
-                    before saving.
+        {(_shown) => {
+          const saveBar = saveBarHeight(() => rowsBox);
+          return (
+            <Portal>
+              <div
+                ref={saveBar}
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+              >
+                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                  <span class="font-body text-text-muted text-ui-sm">
+                    <Show when={hasErrors()} fallback="You have unsaved changes.">
+                      <span class="text-error">
+                        Fix {store.errors().length}{" "}
+                        {store.errors().length === 1 ? "error" : "errors"} before saving.
+                      </span>
+                    </Show>
                   </span>
-                </Show>
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    store.undo();
-                    reorder.clearAnnouncement();
-                  }}
-                  disabled={!store.canUndo() || busy()}
-                >
-                  Undo
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    store.discard();
-                    reorder.clearAnnouncement();
-                    setEditingKey(null);
-                    setReplayNotes([]);
-                  }}
-                  disabled={busy()}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleSave()}
-                  disabled={busy() || hasErrors()}
-                >
-                  {busy() ? "Working…" : "Save changes"}
-                </Button>
-              </div>
-            </div>
-            <Show when={store.warnings().length > 0 && !hasErrors()}>
-              <div class="page-frame pb-3">
-                <Notice tone="warn" size="inline">
-                  {store.warnings().join(" ")}
-                </Notice>
-              </div>
-            </Show>
-            <Show when={saveError()}>
-              <div class="page-frame pb-3">
-                <Notice tone="danger" alert>
-                  <p>{saveError()}</p>
-                  <Show when={stale()}>
+                  <div class="flex flex-wrap items-center gap-2">
                     <Button
-                      class="mt-3"
-                      variant="outline"
+                      variant="quiet"
                       size="sm"
-                      onClick={() => void handleKeepEdits()}
+                      onClick={() => {
+                        store.undo();
+                        reorder.clearAnnouncement();
+                      }}
+                      disabled={!store.canUndo() || busy()}
+                    >
+                      Undo
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        store.discard();
+                        reorder.clearAnnouncement();
+                        setEditingKey(null);
+                        setReplayNotes([]);
+                      }}
                       disabled={busy()}
                     >
-                      Reload and keep my edits
+                      Discard changes
                     </Button>
-                  </Show>
-                </Notice>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleSave()}
+                      disabled={busy() || hasErrors()}
+                    >
+                      {busy() ? "Working…" : "Save changes"}
+                    </Button>
+                  </div>
+                </div>
+                <Show when={store.warnings().length > 0 && !hasErrors()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="warn" size="inline">
+                      {store.warnings().join(" ")}
+                    </Notice>
+                  </div>
+                </Show>
+                <Show when={saveError()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="danger" alert>
+                      <p>{saveError()}</p>
+                      <Show when={stale()}>
+                        <Button
+                          class="mt-3"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleKeepEdits()}
+                          disabled={busy()}
+                        >
+                          Reload and keep my edits
+                        </Button>
+                      </Show>
+                    </Notice>
+                  </div>
+                </Show>
               </div>
-            </Show>
-          </div>
-        </Portal>
+            </Portal>
+          );
+        }}
       </Show>
     </div>
   );
@@ -655,14 +669,16 @@ function EventRowCard(props: {
     <li
       ref={sortable.ref}
       style={maybeTransformStyle(sortable.transform())}
-      class={EVENT_ROW_CLASS}
-      classList={{
-        "border-error/50": props.hasError,
-        "border-warn/50": props.hasStored && !props.hasError,
-        "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
-        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-          dndState.dragging() && !sortable.isActiveDraggable(),
-      }}
+      class={[
+        EVENT_ROW_CLASS,
+        {
+          "border-error/50": props.hasError,
+          "border-warn/50": props.hasStored && !props.hasError,
+          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
+          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+            dndState.dragging() && !sortable.isActiveDraggable(),
+        },
+      ]}
     >
       <div class="flex items-center">
         <Button
@@ -781,6 +797,7 @@ function EventDrawer(props: {
     props.onPatch({
       dressCodePalette: props.event.dressCodePalette.filter((_, idx) => idx !== i),
     });
+    flush();
     const names = palette?.querySelectorAll<HTMLElement>("[data-swatch-name]") ?? [];
     (names[i] ?? names[i - 1] ?? palette?.querySelector<HTMLElement>("[data-swatch-add]"))?.focus();
   };
@@ -1156,6 +1173,7 @@ function RunOfShowField(props: {
     const item = runOfShowItem(items().at(-1)?.time ?? "");
     setFresh(new Set([...fresh(), item.key]));
     patch([...items(), item]);
+    flush();
     focusIn("[data-ros-name]", items().length - 1);
   };
   const update = (key: string, change: Partial<Pick<DraftRunOfShowItem, "time" | "label">>) => {
@@ -1169,6 +1187,7 @@ function RunOfShowField(props: {
     const at = items().findIndex((item) => item.key === key);
     left(key);
     patch(items().filter((item) => item.key !== key));
+    flush();
     const grips = root?.querySelectorAll<HTMLElement>("[data-ros-grip]") ?? [];
     (grips[at] ?? grips[at - 1] ?? root?.querySelector<HTMLElement>("[data-ros-add]"))?.focus();
   };
@@ -1248,12 +1267,14 @@ function RunOfShowRow(props: {
     <li
       ref={sortable.ref}
       style={maybeTransformStyle(sortable.transform())}
-      class="flex flex-col gap-1"
-      classList={{
-        "relative z-10": sortable.isActiveDraggable(),
-        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-          dndState.dragging() && !sortable.isActiveDraggable(),
-      }}
+      class={[
+        "flex flex-col gap-1",
+        {
+          "relative z-10": sortable.isActiveDraggable(),
+          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+            dndState.dragging() && !sortable.isActiveDraggable(),
+        },
+      ]}
       onFocusOut={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) props.onLeave();
       }}
@@ -1319,7 +1340,7 @@ function RunOfShowRow(props: {
                 {...field}
                 data-ros-name
                 value={props.item.label}
-                maxLength={MAX_RUN_OF_SHOW_LABEL}
+                maxlength={MAX_RUN_OF_SHOW_LABEL}
                 placeholder="Ceremony"
                 onInput={(e) => props.onLabel(e.currentTarget.value)}
               />

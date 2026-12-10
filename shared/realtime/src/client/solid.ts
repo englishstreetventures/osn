@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createMemo, on, onCleanup } from "solid-js";
+import { type Accessor, createEffect, createMemo } from "solid-js";
 
 import {
   createTopicSubscription,
@@ -18,11 +18,9 @@ export function useTopic(
   options?: SubscriptionOptions,
 ): void {
   const target = createMemo(() => url() ?? null);
-  createEffect(
-    on(target, (current) => {
-      if (current === null) return;
-      const subscription = createTopicSubscription(current, onSignal, options);
-      onCleanup(() => subscription.close());
-    }),
-  );
+  createEffect(target, (current) => {
+    if (current === null) return;
+    const subscription = createTopicSubscription(current, onSignal, options);
+    return () => subscription.close();
+  });
 }

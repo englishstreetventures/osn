@@ -1,16 +1,14 @@
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
+import { Portal, type JSX } from "@solidjs/web";
 import {
-  batch,
+  type Accessor,
   createEffect,
   createSignal,
-  on,
-  onCleanup,
-  onMount,
+  flush,
+  onFlush,
+  onSettled,
   untrack,
-  type Accessor,
-  type JSX,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
@@ -114,16 +112,19 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
   let scrolled: number | null = null;
   let viaDistortion = false;
 
-  createEffect(() => {
-    if (options.kind !== "distortion" || !options.previewable()) return;
-    loadDistortion().then(
-      (mod) => setDistortion(() => mod),
-      () => setDistortion(null),
-    );
-  });
+  createEffect(
+    () => options.kind === "distortion" && options.previewable(),
+    (warm) => {
+      if (!warm) return;
+      loadDistortion().then(
+        (mod) => setDistortion(() => mod),
+        () => setDistortion(null),
+      );
+    },
+  );
 
-  createEffect(() => {
-    if (!mounted()) return;
+  createEffect(mounted, (up) => {
+    if (!up) return;
     let frame = 0;
     const follow = () => {
       cancelAnimationFrame(frame);
@@ -131,11 +132,11 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     };
     window.addEventListener("resize", follow, { passive: true });
     window.addEventListener("scroll", follow, { passive: true });
-    onCleanup(() => {
+    return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", follow);
       window.removeEventListener("scroll", follow);
-    });
+    };
   });
 
   const focusButton = () => {
@@ -149,22 +150,27 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     handle?.reset();
     scrolled = null;
     viaDistortion = false;
-    batch(() => {
-      setWanted(false);
-      setRevealed(false);
-      setMounted(false);
-      setLabelBack(false);
-      setAway(false);
-    });
+    setWanted(false);
+    setRevealed(false);
+    setMounted(false);
+    setLabelBack(false);
+    setAway(false);
   }
 
-  createEffect(on(options.place, () => untrack(closeAtOnce), { defer: true }));
-  createEffect(() => {
-    if (!options.previewable()) untrack(closeAtOnce);
+  createEffect(
+    options.place,
+    () => {
+      closeAtOnce();
+    },
+    { defer: true },
+  );
+  createEffect(options.previewable, (previewable) => {
+    if (!previewable) closeAtOnce();
   });
 
   async function open() {
     setWanted(true);
+    flush();
     if (options.kind === "distortion" && distortion() && handle) {
       viaDistortion = true;
       setLabelBack(true);
@@ -179,13 +185,11 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     viaDistortion = false;
     const mod = options.kind === "gilded" ? await loadGilded().catch(() => null) : null;
     if (!wanted()) return;
-    batch(() => {
-      setAway(true);
-      setBox(frameBox(button(), builder));
-      setGilded(() => mod);
-      setMounted(true);
-      setRevealed(true);
-    });
+    setAway(true);
+    setBox(frameBox(button(), builder));
+    setGilded(() => mod);
+    setMounted(true);
+    setRevealed(true);
   }
 
   function close() {
@@ -227,7 +231,7 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
         return;
       }
       setAway(false);
-      focusButton();
+      onFlush(focusButton);
     },
     onGildedFinish(shown) {
       if (!shown) setMounted(false);
@@ -274,33 +278,41 @@ export function PreviewView(props: PreviewPaneProps) {
 export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Element }) {
   let frame!: HTMLElement;
   const p = props.preview;
-  onMount(() => {
+  const [wave, setWave] = createSignal<InstanceType<GildedModule["GildedWave"]> | null>();
+  onSettled(() => {
     p.setRegion(frame);
     frame.addEventListener("keydown", p.onKeyDown);
     const Wave = untrack(p.gilded)?.GildedWave;
     if (!Wave) {
-      createEffect(() => {
-        const shown = p.revealed();
-        frame.hidden = !shown;
-        untrack(() => {
-          p.onGildedHandover(shown);
-          p.onGildedFinish(shown);
-        });
-      });
+      setWave(null);
       return;
     }
-    const wave = new Wave(frame);
-    onCleanup(() => wave.destroy());
-    wave.update({ revealed: false });
-    createEffect(() =>
-      wave.update({
-        revealed: p.revealed(),
-        source: p.button() ?? null,
+    const made = new Wave(frame);
+    made.update({ revealed: false });
+    setWave(made);
+    return () => made.destroy();
+  });
+  createEffect(
+    () => {
+      const now = wave();
+      return { now, revealed: p.revealed(), source: now ? (p.button() ?? null) : null };
+    },
+    ({ now, revealed, source }) => {
+      if (now === undefined) return;
+      if (now === null) {
+        frame.hidden = !revealed;
+        p.onGildedHandover(revealed);
+        p.onGildedFinish(revealed);
+        return;
+      }
+      now.update({
+        revealed,
+        source,
         onHandover: p.onGildedHandover,
         onFinish: p.onGildedFinish,
-      }),
-    );
-  });
+      });
+    },
+  );
   return (
     <Portal>
       <section
@@ -308,7 +320,7 @@ export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Elem
         hidden
         data-preview-frame
         aria-label={PREVIEW_REGION}
-        tabIndex={-1}
+        tabindex={-1}
         class={`bg-bg fixed bottom-(--foot-h) z-30 overflow-y-auto overscroll-contain px-4 pt-4 pb-8 ${PREVIEW_REGION_FOCUS}`}
         style={{
           top: `${p.box().top}px`,

@@ -2,7 +2,8 @@ import { describeAuthError } from "@osn/client";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, Show } from "solid-js";
 
 import { statusOf } from "../lib/account-deletion";
 import { accountClient } from "../lib/authClients";

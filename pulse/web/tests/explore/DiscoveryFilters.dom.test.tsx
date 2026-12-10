@@ -1,4 +1,4 @@
-import { render, cleanup, screen } from "@solidjs/testing-library";
+import { render, cleanup, screen } from "@tools/solid-testing";
 import { describe, it, expect, afterEach } from "vitest";
 
 import {

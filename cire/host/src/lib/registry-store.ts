@@ -1,5 +1,6 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** Why guests are offered no money gift and no cash fund, as the API names it.
@@ -251,7 +252,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [snapshot, setSnapshot] = createSignal<RegistrySnapshot | null>(null);
+    const [snapshot, setSnapshot] = createSharedSignal<RegistrySnapshot | null>(null);
     entry = { snapshot, setSnapshot };
     cache.set(weddingId, entry);
   }

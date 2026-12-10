@@ -1,5 +1,5 @@
 import { LEGAL_ENTITY, draftPending, isPlaceholder } from "@shared/legal";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 /**
  * Pulse's own terms, at `/terms`. The account underneath is governed by the

@@ -2,11 +2,12 @@ import { DismissButton } from "@osn/auth-ui/DismissButton";
 import { clsx } from "@shared/ui/lib/utils";
 import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { A, useLocation } from "@solidjs/router";
-import { createResource, createSignal, Show } from "solid-js";
+import { useLocation } from "@solidjs/router";
+import { createSignal, Show } from "solid-js";
 
 import { PRODUCT_NAME } from "../lib/auth";
 import { recoveryClient } from "../lib/authClients";
+import { createRead } from "../lib/read";
 import {
   dismissRecoveryPrompt,
   isRecoveryPromptDismissed,
@@ -51,7 +52,7 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
     return justDismissed() === id || isRecoveryPromptDismissed(id);
   };
 
-  const [status] = createResource(
+  const status = createRead(
     () => (dismissed() ? null : props.profileId),
     () => recoveryClient.getRecoveryCodesStatus(),
   );
@@ -63,7 +64,7 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
     !dismissed() &&
     !onSettings() &&
     !recoveryCodesSaved(props.profileId) &&
-    status.state === "ready" &&
+    status.state() === "ready" &&
     status()?.generatedAt === null;
 
   function dismiss() {
@@ -84,12 +85,12 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
           email or another device. You get ten single-use codes to keep somewhere safe.
         </p>
         <div class="flex justify-end">
-          <A
+          <a
             href="/settings#security"
             class={clsx(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-10")}
           >
             Go to Security settings
-          </A>
+          </a>
         </div>
       </Card>
     </Show>

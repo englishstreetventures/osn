@@ -1,4 +1,5 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -9,25 +10,21 @@ import { Input } from "@shared/ui/ui/input";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent } from "@shared/ui/ui/popover";
-import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
-import Plus from "lucide-solid/icons/plus";
+import { Portal } from "@solidjs/web";
 import {
   type Accessor,
-  createComputed,
   createEffect,
   createMemo,
-  createSelector,
   createSignal,
   createUniqueId,
   For,
   onCleanup,
-  onMount,
+  onFlush,
+  onSettled,
   Show,
-  splitProps,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { afterPaint } from "../lib/after-paint";
 import { allAuthFirst, apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -69,7 +66,8 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
-import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
+import { createPanelFocus } from "../lib/popover-open";
+import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { createWindowList } from "../lib/window-list";
@@ -81,6 +79,7 @@ import ChangePreview, {
   type ChangePlan,
   type ClearedHalves,
 } from "./ChangePreview";
+import { Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
@@ -145,16 +144,13 @@ export default function GuestsEditor(props: {
   compact?: boolean;
 }) {
   const { authFetch } = useAuth();
-  const store = createGuestEventDraft();
+  const store = createGuestEventDraft(untrack(cachedRows));
   let rowsBox!: HTMLDivElement;
   const { compact } = createCompact(
     () => NARROW_BAR_REM,
     () => props.compact ?? false,
   );
   const ready = holdUntilReady();
-  createEffect(() => {
-    if (store.loaded() || loadError()) ready();
-  });
 
   const [pendingFocus, setPendingFocus] = createSignal<PendingFocus | null>(null);
   let cards:
@@ -183,29 +179,35 @@ export default function GuestsEditor(props: {
     if (card?.isConnected) want.pick(card)?.focus();
   }
 
-  createEffect(() => {
-    const want = pendingFocus();
+  createEffect(pendingFocus, (want) => {
     if (!want) return;
     const drop = () => setPendingFocus(null);
     const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const kind of kinds) {
       window.addEventListener(kind, drop, { capture: true, passive: true });
     }
-    onCleanup(() => {
+    return () => {
       for (const kind of kinds) window.removeEventListener(kind, drop, { capture: true });
       want.stop.abort();
-    });
+    };
   });
-  createComputed(() => {
-    const want = pendingFocus();
-    if (want && !store.draft.families.some((f) => cardKey(f) === want.key)) {
-      setPendingFocus(null);
-    }
-  });
+  createEffect(
+    () => {
+      const want = pendingFocus();
+      return want !== null && !store.draft.families.some((f) => cardKey(f) === want.key);
+    },
+    (gone) => {
+      if (gone) setPendingFocus(null);
+    },
+  );
 
   function addHousehold() {
     const key = store.addFamily();
-    focusCard(key, (card) => card.querySelector<HTMLElement>("input[aria-label='Household name']"));
+    onFlush(() =>
+      focusCard(key, (card) =>
+        card.querySelector<HTMLElement>("input[aria-label='Household name']"),
+      ),
+    );
   }
 
   const sideways = new Map<string, number>();
@@ -217,7 +219,7 @@ export default function GuestsEditor(props: {
     if (box) box.scrollLeft = left;
     if (strip) strip.scrollLeft = left;
   }
-  onMount(() => {
+  onSettled(() => {
     const follow = (event: Event) => {
       const box = event.target;
       if (!(box instanceof HTMLElement) || !box.matches("[data-edit-card] section")) return;
@@ -231,7 +233,7 @@ export default function GuestsEditor(props: {
       else sideways.delete(key);
     };
     document.addEventListener("scroll", follow, { capture: true, passive: true });
-    onCleanup(() => document.removeEventListener("scroll", follow, { capture: true }));
+    return () => document.removeEventListener("scroll", follow, { capture: true });
   });
 
   const [clipped, setClipped] = createSignal<ReadonlySet<string>>(new Set());
@@ -254,7 +256,9 @@ export default function GuestsEditor(props: {
   }
   let headObserver: ResizeObserver | undefined;
   onCleanup(() => headObserver?.disconnect());
-  onMount(() => void document.fonts?.ready.then(measureHeads));
+  onSettled(() => {
+    void document.fonts?.ready.then(measureHeads);
+  });
 
   const [openHead, setOpenHead] = createSignal<{
     el: HTMLElement;
@@ -262,9 +266,18 @@ export default function GuestsEditor(props: {
     key: string;
   } | null>(null);
   const shownHead = heldWhileClosing(openHead);
-  const isOpenHead = createSelector<HTMLElement | undefined, HTMLElement | undefined>(
-    () => openHead()?.el,
-  );
+  const headKeys = new WeakMap<HTMLElement, number>();
+  let headCount = 0;
+  const headKey = (el: HTMLElement) => {
+    let key = headKeys.get(el);
+    if (key === undefined) headKeys.set(el, (key = ++headCount));
+    return key;
+  };
+  const openHeadKey = createSelected(() => {
+    const el = openHead()?.el;
+    return el ? headKey(el) : null;
+  });
+  const isOpenHead = (el: HTMLElement | undefined) => el !== undefined && openHeadKey(headKey(el));
   function toggleHead(el: HTMLElement, name: string) {
     const key = el.closest<HTMLElement>("[data-family-key]")?.dataset.familyKey ?? "";
     setOpenHead((now) => (now?.el === el ? null : { el, name, key }));
@@ -275,9 +288,18 @@ export default function GuestsEditor(props: {
     setOpenHead(null);
     sideways.clear();
   }
-  let leftForElsewhere = false;
+  const headFocus = createPanelFocus(() => openHead() !== null, {
+    trigger: () => shownHead()?.el,
+    giveBack: () => shownHead()?.el.isConnected ?? false,
+  });
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
+  createEffect(
+    () => store.loaded() || loadError() !== null,
+    (done) => {
+      if (done) ready();
+    },
+  );
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [stale, setStale] = createSignal(false);
@@ -375,8 +397,7 @@ export default function GuestsEditor(props: {
     }
   }
 
-  const cached = untrack(cachedRows);
-  if (cached) store.load(cached.events, cached.guests, cached.households, cached.revision);
+  const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
     gone = true;
@@ -415,25 +436,28 @@ export default function GuestsEditor(props: {
     }
   }
 
-  onMount(async () => {
-    onCleanup(registerUnsavedGuard(() => store.dirty()));
-    if (cached) {
-      afterPaint(() => void checkHead());
-      return;
-    }
-    try {
-      await loadInto();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setLoadError("Could not load the guest list. Is the API running?");
-    }
+  onSettled(() => {
+    const unregister = registerUnsavedGuard(() => store.dirty());
+    void (async () => {
+      if (cached) {
+        afterPaint(() => void checkHead());
+        return;
+      }
+      try {
+        await loadInto();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setLoadError("Could not load the guest list. Is the API running?");
+      }
+    })();
+    return unregister;
   });
 
-  createEffect(() => {
-    if (!store.dirty()) return;
+  createEffect(store.dirty, (dirty) => {
+    if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
   const eventColumns = () => store.draft.events;
@@ -520,33 +544,36 @@ export default function GuestsEditor(props: {
         }}
         data-edit-rows=""
       >
-        {(family) => (
-          <div
-            ref={(el) => {
-              windowed.row(el, family);
-              queueMicrotask(() => {
-                if (!firstStrip?.isConnected) measureHeads();
-              });
-            }}
-            data-index={windowed.place(family)?.index}
-            data-family-key={cardKey(family)}
-            class={`${WINDOW_ROW}${
-              windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
-            }`}
-            style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
-          >
-            <FamilyCard
-              family={family}
-              events={eventColumns()}
-              errorsByKey={errorsByKey()}
-              store={store}
-              compact={compact}
-              clipped={clipped}
-              onHead={toggleHead}
-              isOpenHead={isOpenHead}
-            />
-          </div>
-        )}
+        {(family) => {
+          const measure = windowed.row(family);
+          return (
+            <div
+              ref={(el) => {
+                measure(el);
+                queueMicrotask(() => {
+                  if (!firstStrip?.isConnected) measureHeads();
+                });
+              }}
+              data-index={windowed.place(family)?.index}
+              data-family-key={cardKey(family)}
+              class={`${WINDOW_ROW}${
+                windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
+              }`}
+              style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
+            >
+              <FamilyCard
+                family={family}
+                events={eventColumns()}
+                errorsByKey={errorsByKey()}
+                store={store}
+                compact={compact}
+                clipped={clipped}
+                onHead={toggleHead}
+                isOpenHead={isOpenHead}
+              />
+            </div>
+          );
+        }}
       </WindowedRows>
     );
   }
@@ -744,16 +771,11 @@ export default function GuestsEditor(props: {
         placement="bottom"
       >
         <PopoverContent
+          ref={headFocus.panel}
           aria-label={`Event: ${shownHead()?.name ?? ""}`}
           onInteractOutside={(e) => {
             if (openHead()?.el.contains(e.target as Node)) e.preventDefault();
-            else leftForElsewhere = true;
-          }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            const head = shownHead()?.el;
-            if (!leftForElsewhere && head?.isConnected) head.focus({ preventScroll: true });
-            leftForElsewhere = false;
+            else headFocus.onInteractOutside();
           }}
         >
           {shownHead()?.name}
@@ -790,91 +812,96 @@ export default function GuestsEditor(props: {
       </Modal>
 
       <Show when={store.loaded() && store.dirty()}>
-        <Portal>
-          <div
-            ref={(bar) => trackSaveBarHeight(bar, rowsBox)}
-            class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
-          >
-            <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
-              <span class="font-body text-text-muted text-ui-sm">
-                <Show when={hasErrors()} fallback="You have unsaved changes.">
-                  <span class="text-error">
-                    <Show
-                      when={errorsOnCards()}
-                      fallback={
-                        <>
-                          Fix {store.errors().length}{" "}
-                          {store.errors().length === 1 ? "error" : "errors"} before saving.
-                        </>
-                      }
-                    >
-                      <button
-                        type="button"
-                        class={proseLinkClass({ tone: "danger" })}
-                        onClick={fixFirstError}
-                      >
-                        Fix {store.errors().length}{" "}
-                        {store.errors().length === 1 ? "error" : "errors"}
-                      </button>{" "}
-                      before saving.
+        {(_shown) => {
+          const saveBar = saveBarHeight(() => rowsBox);
+          return (
+            <Portal>
+              <div
+                ref={saveBar}
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+              >
+                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                  <span class="font-body text-text-muted text-ui-sm">
+                    <Show when={hasErrors()} fallback="You have unsaved changes.">
+                      <span class="text-error">
+                        <Show
+                          when={errorsOnCards()}
+                          fallback={
+                            <>
+                              Fix {store.errors().length}{" "}
+                              {store.errors().length === 1 ? "error" : "errors"} before saving.
+                            </>
+                          }
+                        >
+                          <button
+                            type="button"
+                            class={proseLinkClass({ tone: "danger" })}
+                            onClick={fixFirstError}
+                          >
+                            Fix {store.errors().length}{" "}
+                            {store.errors().length === 1 ? "error" : "errors"}
+                          </button>{" "}
+                          before saving.
+                        </Show>
+                      </span>
                     </Show>
                   </span>
-                </Show>
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    haptic("step");
-                    store.undo();
-                  }}
-                  disabled={!store.canUndo() || busy()}
-                >
-                  Undo
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    haptic("dismiss");
-                    store.discard();
-                    setReplayNotes([]);
-                  }}
-                  disabled={busy()}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleSave()}
-                  disabled={busy() || hasErrors()}
-                >
-                  {busy() ? "Working…" : "Save changes"}
-                </Button>
-              </div>
-            </div>
-            <Show when={saveError()}>
-              <div class="page-frame pb-3">
-                <Notice tone="danger" alert>
-                  <p>{saveError()}</p>
-                  <Show when={stale()}>
+                  <div class="flex flex-wrap items-center gap-2">
                     <Button
-                      class="mt-3"
-                      variant="outline"
+                      variant="quiet"
                       size="sm"
-                      onClick={() => void handleKeepEdits()}
+                      onClick={() => {
+                        haptic("step");
+                        store.undo();
+                      }}
+                      disabled={!store.canUndo() || busy()}
+                    >
+                      Undo
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        haptic("dismiss");
+                        store.discard();
+                        setReplayNotes([]);
+                      }}
                       disabled={busy()}
                     >
-                      Reload and keep my edits
+                      Discard changes
                     </Button>
-                  </Show>
-                </Notice>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleSave()}
+                      disabled={busy() || hasErrors()}
+                    >
+                      {busy() ? "Working…" : "Save changes"}
+                    </Button>
+                  </div>
+                </div>
+                <Show when={saveError()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="danger" alert>
+                      <p>{saveError()}</p>
+                      <Show when={stale()}>
+                        <Button
+                          class="mt-3"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleKeepEdits()}
+                          disabled={busy()}
+                        >
+                          Reload and keep my edits
+                        </Button>
+                      </Show>
+                    </Notice>
+                  </div>
+                </Show>
               </div>
-            </Show>
-          </div>
-        </Portal>
+            </Portal>
+          );
+        }}
       </Show>
     </div>
   );
@@ -896,26 +923,26 @@ function EditorColumns(props: { events: { key: string }[] }) {
   );
 }
 
-function ClippedHead(
-  props: Omit<SafeProps<"button">, "type" | "onClick"> & {
-    name: string;
-    onHead: (el: HTMLElement, name: string) => void;
-    isOpenHead: (el: HTMLElement | undefined) => boolean;
-  },
-) {
-  const [own, rest] = splitProps(props, ["name", "onHead", "isOpenHead"]);
+function ClippedHead(props: {
+  eventHead: string;
+  label: string;
+  name: string;
+  onHead: (el: HTMLElement, name: string) => void;
+  isOpenHead: (el: HTMLElement | undefined) => boolean;
+}) {
   let el: HTMLButtonElement | undefined;
   return (
     <button
       ref={el}
       type="button"
-      {...rest}
+      data-event-head={props.eventHead}
+      aria-label={props.label}
       aria-haspopup="dialog"
-      aria-expanded={own.isOpenHead(el)}
-      onClick={(e) => own.onHead(e.currentTarget, own.name)}
+      aria-expanded={props.isOpenHead(el) ? "true" : "false"}
+      onClick={(e) => props.onHead(e.currentTarget, props.name)}
       class="block w-full truncate uppercase underline decoration-dotted underline-offset-4"
     >
-      {own.name}
+      {props.name}
     </button>
   );
 }
@@ -991,7 +1018,7 @@ function FamilyCard(props: {
             value={props.family.familyName}
             aria-label="Household name"
             placeholder="Household name"
-            aria-invalid={famErrors().length > 0}
+            aria-invalid={famErrors().length > 0 ? "true" : "false"}
             onInput={(e) => props.store.renameFamily(props.family.key, e.currentTarget.value)}
             class="min-w-0 flex-1"
           />
@@ -1033,8 +1060,8 @@ function FamilyCard(props: {
                         }
                       >
                         <ClippedHead
-                          data-event-head={evt.key}
-                          aria-label={`Event: ${eventName(evt)}`}
+                          eventHead={evt.key}
+                          label={`Event: ${eventName(evt)}`}
                           name={eventName(evt)}
                           onHead={props.onHead}
                           isOpenHead={props.isOpenHead}
@@ -1131,7 +1158,7 @@ function GuestEmailCell(props: {
             autocomplete="off"
             value={props.guest.email ?? ""}
             aria-label="Email"
-            aria-invalid={props.invalid}
+            aria-invalid={props.invalid ? "true" : "false"}
             aria-describedby={props.describedBy}
             placeholder="—"
             onInput={(e) =>
@@ -1193,7 +1220,7 @@ function GuestRow(props: {
             size="form-compact"
             value={props.guest.firstName}
             aria-label="First name"
-            aria-invalid={props.errors.length > 0}
+            aria-invalid={props.errors.length > 0 ? "true" : "false"}
             onInput={(e) =>
               props.store.updateGuest(props.guest.key, { firstName: e.currentTarget.value })
             }

@@ -1,13 +1,15 @@
+import type { ComponentProps, JSX } from "@solidjs/web";
 import { clsx } from "clsx";
 import {
   createEffect,
+  createMemo,
   createSignal,
+  omit,
   onCleanup,
+  onSettled,
   Show,
-  splitProps,
+  untrack,
   type Accessor,
-  type ComponentProps,
-  type JSX,
 } from "solid-js";
 
 export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "children"> & {
@@ -204,16 +206,12 @@ function injectModalStyle(): void {
 export function heldWhileClosing<T>(
   source: Accessor<T | null | undefined>,
 ): Accessor<T | undefined> {
-  const [held, setHeld] = createSignal<T | undefined>(source() ?? undefined);
-  createEffect(() => {
-    const value = source();
-    if (value != null) setHeld(() => value);
-  });
-  return held;
+  return createMemo<T | undefined>((prev) => source() ?? prev);
 }
 
 export function Modal(props: ModalProps) {
-  const [own, rest] = splitProps(props, [
+  const rest = omit(
+    props,
     "open",
     "onClose",
     "label",
@@ -224,7 +222,7 @@ export function Modal(props: ModalProps) {
     "surface",
     "class",
     "children",
-  ]);
+  );
 
   let ref: HTMLDialogElement | undefined;
 
@@ -232,21 +230,24 @@ export function Modal(props: ModalProps) {
 
   let closingToken = 0;
 
-  const [rendered, setRendered] = createSignal(props.open);
+  const [rendered, setRendered] = createSignal(untrack(() => props.open));
 
-  createEffect(() => {
-    const dialog = ref;
-    if (!dialog) return;
+  createEffect(
+    () => props.open,
+    (wanted) => {
+      const dialog = ref;
+      if (!dialog) return;
 
-    if (own.open) {
-      closingToken++;
-      setRendered(true);
-      dialog.removeAttribute("data-closing");
-      if (!dialog.open) open(dialog);
-    } else if (dialog.open) {
-      void closeWhenAnimationsFinish(dialog);
-    }
-  });
+      if (wanted) {
+        closingToken++;
+        setRendered(true);
+        dialog.removeAttribute("data-closing");
+        if (!dialog.open) open(dialog);
+      } else if (dialog.open) {
+        void closeWhenAnimationsFinish(dialog);
+      }
+    },
+  );
 
   function open(dialog: HTMLDialogElement): void {
     if (typeof dialog.showModal === "function") dialog.showModal();
@@ -283,13 +284,13 @@ export function Modal(props: ModalProps) {
     setRendered(false);
   }
 
-  createEffect(() => {
+  onSettled(() => {
     const dialog = ref;
     if (!dialog) return;
 
-    const handleClose = () => own.onClose();
+    const handleClose = () => props.onClose();
     dialog.addEventListener("close", handleClose);
-    onCleanup(() => dialog.removeEventListener("close", handleClose));
+    return () => dialog.removeEventListener("close", handleClose);
   });
 
   onCleanup(() => {
@@ -301,10 +302,10 @@ export function Modal(props: ModalProps) {
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
-      aria-label={own.labelledBy ? undefined : own.label}
-      aria-labelledby={own.labelledBy}
+      aria-label={props.labelledBy ? undefined : props.label}
+      aria-labelledby={props.labelledBy}
       onClick={(event) => {
-        if (own.dismissable === false) return;
+        if (props.dismissable === false) return;
         if (event.target !== event.currentTarget) return;
         const box = event.currentTarget.getBoundingClientRect();
         const inside =
@@ -312,23 +313,23 @@ export function Modal(props: ModalProps) {
           event.clientX <= box.right &&
           event.clientY >= box.top &&
           event.clientY <= box.bottom;
-        if (!inside) own.onClose();
+        if (!inside) props.onClose();
       }}
       class={clsx(
         "ui-modal",
         "base:w-full base:max-w-ui-sm",
-        MODAL_PRESENTATION[own.presentation ?? "centred"],
-        MODAL_SURFACE[own.surface ?? PRESENTATION_SURFACE[own.presentation ?? "centred"]],
+        MODAL_PRESENTATION[props.presentation ?? "centred"],
+        MODAL_SURFACE[props.surface ?? PRESENTATION_SURFACE[props.presentation ?? "centred"]],
         "base:border base:border-ui-hairline",
         "base:text-ui-ink base:shadow-[var(--ui-elev-2)]",
-        own.frame
+        props.frame
           ? "base:flex base:flex-col base:overflow-clip base:p-0"
-          : `base:overflow-y-auto ${MODAL_PADDING[own.presentation ?? "centred"]}`,
-        own.class,
+          : `base:overflow-y-auto ${MODAL_PADDING[props.presentation ?? "centred"]}`,
+        props.class,
       )}
       {...rest}
     >
-      <Show when={rendered()}>{own.children}</Show>
+      <Show when={rendered()}>{props.children}</Show>
     </dialog>
   );
 }

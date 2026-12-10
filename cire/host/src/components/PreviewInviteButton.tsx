@@ -67,7 +67,7 @@ export default function PreviewInviteButton(props: { weddingId: string }) {
       type="button"
       onClick={() => void preview()}
       disabled={loading()}
-      aria-busy={loading()}
+      aria-busy={loading() ? "true" : "false"}
       class="h-9 disabled:cursor-default"
     >
       <span aria-hidden="true" class="text-ui-sm leading-none @2xl/frame:hidden">

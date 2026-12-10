@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { avatarTriggerClass } from "../src/avatar-trigger-class";

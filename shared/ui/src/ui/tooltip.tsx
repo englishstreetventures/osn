@@ -1,10 +1,11 @@
 import { Tooltip as KobalteTooltip } from "@kobalte/core/tooltip";
-import { batch, createSignal, splitProps, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, omit } from "solid-js";
 
 import type { SafeProps } from "./props";
 
 function TriggerSpan(props: SafeProps<"span"> & { type?: string }) {
-  const [, rest] = splitProps(props, ["type", "aria-describedby"]);
+  const rest = omit(props, "type", "aria-describedby");
   return <span {...rest} />;
 }
 
@@ -65,11 +66,10 @@ export function Tooltip(props: TooltipProps) {
   const [open, setOpen] = createSignal(false);
   const [instant, setInstant] = createSignal(false);
   let arrivedAt = Number.NEGATIVE_INFINITY;
-  const onOpenChange = (next: boolean) =>
-    batch(() => {
-      setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
-      setOpen(next);
-    });
+  const onOpenChange = (next: boolean) => {
+    setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
+    setOpen(next);
+  };
   return (
     <KobalteTooltip
       placement="top"

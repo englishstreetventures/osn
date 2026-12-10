@@ -1,5 +1,5 @@
-import { render } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { render } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
@@ -53,6 +53,7 @@ function celebratingCard() {
     <EventCard event={event} justResponded={justResponded()} onRespond={noop} onDetails={noop} />
   ));
   setJustResponded(true);
+  flush();
   const respond = [...container.querySelectorAll("button")].find(
     (b) => b.textContent === "RSVP given",
   )!;

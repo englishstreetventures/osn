@@ -13,7 +13,7 @@ import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { createCopy } from "./clipboard";
@@ -213,30 +213,29 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
 
   let reported = false;
   createEffect(
-    on(
-      unsaved,
-      (now) => {
-        if (now === reported) return;
-        reported = now;
-        props.onUnsavedChange?.(now ? unsavedCodes : null);
-      },
-      { defer: true },
-    ),
+    unsaved,
+    (now) => {
+      if (now === reported) return;
+      reported = now;
+      props.onUnsavedChange?.(now ? unsavedCodes : null);
+    },
+    { defer: true },
   );
 
-  createEffect(
-    on(unsaved, (now) => {
-      if (typeof window === "undefined") return;
-      if (now) window.addEventListener("beforeunload", handleBeforeUnload);
-      else window.removeEventListener("beforeunload", handleBeforeUnload);
-    }),
-  );
+  createEffect(unsaved, (now) => {
+    if (typeof window === "undefined") return;
+    if (now) window.addEventListener("beforeunload", handleBeforeUnload);
+    else window.removeEventListener("beforeunload", handleBeforeUnload);
+  });
 
   onCleanup(() => {
     disposed = true;
-    answer(false);
+    const settle = settleAsk;
+    settleAsk = null;
+    settle?.(false);
     leaving?.();
-    if (reported) props.onUnsavedChange?.(null);
+    const tell = props.onUnsavedChange;
+    if (reported && tell) queueMicrotask(() => tell(null));
     if (typeof window === "undefined") return;
     window.removeEventListener("beforeunload", handleBeforeUnload);
   });
@@ -268,6 +267,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       await status.settled();
     } finally {
       setChecking(false);
+      flush();
     }
     if (locked()) return;
     if (mayHaveCodes()) {
@@ -355,7 +355,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         when={codes() !== null}
         fallback={
           <>
-            <div aria-busy={firstLoad() || undefined} class="flex flex-col gap-3">
+            <div aria-busy={firstLoad() ? "true" : undefined} class="flex flex-col gap-3">
               <Show
                 when={!firstLoad()}
                 fallback={<Skeleton standsFor="line" width={56} height={5} />}

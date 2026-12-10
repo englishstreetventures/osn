@@ -1,7 +1,8 @@
 import { OsnApiError, type PasskeySummary, type SessionSummary } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createRoot, createSignal, Show } from "solid-js";
+import { render as solidRender } from "@solidjs/web";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const server = vi.hoisted(() => ({
@@ -178,14 +179,14 @@ const device = (id: string, uaLabel: string, isCurrent: boolean): SessionSummary
   isCurrent,
 });
 
-const [session, setSession] = createSignal<object | null>(null);
+const [session, writeSession] = createSignal<object | null>(null);
+const setSession = (next: object | null) => {
+  writeSession(() => next);
+  flush();
+};
 const auth = {
-  session: Object.defineProperties(() => session(), {
-    state: { get: () => "ready" },
-    latest: { get: () => session() },
-    loading: { get: () => false },
-    error: { get: () => undefined },
-  }),
+  session,
+  sessionError: () => undefined,
 };
 
 const [shown, setShown] = createSignal(true);
@@ -193,19 +194,21 @@ const [shown, setShown] = createSignal(true);
 function mountTab() {
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the cache reads
-    <AuthContext.Provider value={auth as any}>
+    <AuthContext value={auth as any}>
       <Show when={shown()}>
         <SecuritySection profileId="prof_1" />
       </Show>
-    </AuthContext.Provider>
+    </AuthContext>
   ));
 }
 
 function leave() {
   setShown(false);
+  flush();
 }
 function comeBack() {
   setShown(true);
+  flush();
 }
 
 async function release(name?: string) {
@@ -876,19 +879,21 @@ describe("a write's end, told once", () => {
 
 describe("what never enters the cache", () => {
   function held<T>(query: { use: (args: () => [] | undefined) => () => T | undefined }) {
-    return createRoot((dispose) => {
-      let value: T | undefined;
-      AuthContext.Provider({
+    let value: T | undefined;
+    const dispose = solidRender(
+      () => (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the cache reads
-        value: auth as any,
-        get children() {
-          value = query.use(() => [])();
-          return null;
-        },
-      });
-      dispose();
-      return JSON.stringify(value ?? null);
-    });
+        <AuthContext value={auth as any}>
+          {(() => {
+            value = query.use(() => [])();
+            return null;
+          })()}
+        </AuthContext>
+      ),
+      document.createElement("div"),
+    );
+    dispose();
+    return JSON.stringify(value ?? null);
   }
 
   it("F17: the authenticator's setup key and new recovery codes", async () => {

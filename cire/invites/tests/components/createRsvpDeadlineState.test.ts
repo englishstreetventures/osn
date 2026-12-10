@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createRsvpDeadlineState } from "../../src/components/createRsvpDeadlineState";
@@ -20,6 +20,7 @@ function mount(get: () => RsvpDeadline | null) {
     dispose = d;
     state = createRsvpDeadlineState(get);
   });
+  flush();
   return { state, dispose };
 }
 
@@ -46,6 +47,8 @@ describe("createRsvpDeadlineState", () => {
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(61_000);
+
+    flush();
     expect(state()).toBe("closed");
     dispose();
   });
@@ -79,10 +82,14 @@ describe("createRsvpDeadlineState", () => {
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(23 * 24 * 60 * 60 * 1000 + 2000);
+
+    flush();
     expect(state()).toBe("closing-soon");
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(7 * 24 * 60 * 60 * 1000 + 2000);
+
+    flush();
     expect(state()).toBe("closed");
     expect(vi.getTimerCount()).toBe(0);
     dispose();

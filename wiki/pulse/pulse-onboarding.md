@@ -6,7 +6,7 @@ related:
   - "[[identity-model]]"
   - "[[arc-tokens]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Pulse Onboarding
@@ -89,7 +89,7 @@ ARC-protected with the **dedicated `graph:resolve-account` scope** (audience `os
 - Stepper: `pulse/web/src/components/onboarding/OnboardingStepper.tsx` — owns step index + captured state, calls `/complete` on finish.
 - Step components: `Step1Welcome` … `Step6Finish` — one file per step, each composes the shared `StepShell`.
 - First-run gate: `OnboardingGate` in `pulse/web/src/components/OnboardingGate.tsx` — fetches status while a session exists; if `completedAt === null` and the user isn't on `/welcome` and the session isn't already resolved, redirects to `/welcome`. **Fetch source is keyed only on the signed-in profile id** (`session()?.osnProfileId`, not the pathname): signing in as someone else checks again, and moving between routes never re-fetches, where a pathname key would fetch on every move to and from `/welcome`. The pathname check lives in the redirect effect, which also reads `isOnboardingResolvedThisSession(profileId)` itself, since nothing tracks `sessionStorage`.
-- Resolved-this-session: `markOnboardingResolvedThisSession(profileId)` / `isOnboardingResolvedThisSession(profileId)` in `pulse/web/src/lib/onboarding.ts`, backed by `sessionStorage` (key `pulse:onboarding-resolved`, holding the profile id it was set for). Another profile signed in on the same tab is not covered, so the gate fetches its status, which writes that profile's mapping. Set on BOTH skip and completion — the gate's `createResource` is keyed on the profile and caches the pre-complete status, so without this flag a successful `POST /me/onboarding/complete` followed by `navigate("/")` would bounce the user back to `/welcome` (the redirect-loop fix). Server-side state stays authoritative — next session boot fetches fresh and sees `completedAt` set.
+- Resolved-this-session: `markOnboardingResolvedThisSession(profileId)` / `isOnboardingResolvedThisSession(profileId)` in `pulse/web/src/lib/onboarding.ts`, backed by `sessionStorage` (key `pulse:onboarding-resolved`, holding the profile id it was set for). Another profile signed in on the same tab is not covered, so the gate fetches its status, which writes that profile's mapping. Set on BOTH skip and completion — the gate's read (`createRead`, `pulse/web/src/lib/read.ts`) is keyed on the profile and keeps the pre-complete status, so without this flag a successful `POST /me/onboarding/complete` followed by `navigate("/")` would bounce the user back to `/welcome` (the redirect-loop fix). Server-side state stays authoritative — next session boot fetches fresh and sees `completedAt` set.
 - End to end: `pulse-event-rsvp` ([[testing-patterns#The end-to-end suite]]) has the host press "Skip for now" and the guest walk all six steps with location and notifications granted, then reads the guest's `pulse_account_onboarding` row (interests, both opt-ins, both permission outcomes) and checks the host has none. Back, the step-2 skip, denied or unsupported permissions, the eight-interest cap and the failure toast stay with the web unit tests.
 
 ## Themed illustrations

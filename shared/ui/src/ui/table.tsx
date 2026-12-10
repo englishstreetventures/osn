@@ -1,4 +1,5 @@
-import { splitProps, type ComponentProps } from "solid-js";
+import type { ComponentProps } from "@solidjs/web";
+import { omit } from "solid-js";
 
 import type { SafeProps } from "./props";
 
@@ -142,25 +143,25 @@ export type ThProps = Omit<SafeProps<"th">, "align"> & {
  * guess which cells a header governs, and in a wide table it guesses wrong.
  */
 export function Th(props: ThProps) {
-  const [own, rest] = splitProps(props, ["align", "pin", "srOnly", "class", "children"]);
+  const rest = omit(props, "align", "pin", "srOnly", "class", "children");
   return (
     <th
       scope="col"
       {...rest}
       class={`base:font-ui-body base:text-ui-accent-ink ${
-        own.srOnly
+        props.srOnly
           ? "base:border-0 base:p-0"
           : "base:border-ui-hairline base:border-b base:px-4 base:py-3"
       } ${
-        ALIGN[own.align ?? "start"]
+        ALIGN[props.align ?? "start"]
       } base:text-ui-xs base:font-normal base:tracking-ui-wider base:whitespace-nowrap base:uppercase${
-        own.pin ? ` ${TH_PIN[own.pin]}` : ""
-      }${own.class ? ` ${own.class}` : ""}`}
+        props.pin ? ` ${TH_PIN[props.pin]}` : ""
+      }${props.class ? ` ${props.class}` : ""}`}
     >
-      {own.srOnly ? (
-        <span class="base:sr-only base:normal-case">{own.children}</span>
+      {props.srOnly ? (
+        <span class="base:sr-only base:normal-case">{props.children}</span>
       ) : (
-        own.children
+        props.children
       )}
     </th>
   );
@@ -208,28 +209,19 @@ const TD_TONE = {
 } as const;
 
 export function Td(props: TdProps) {
-  const [own, rest] = splitProps(props, [
-    "numeric",
-    "code",
-    "indent",
-    "align",
-    "tone",
-    "valign",
-    "pin",
-    "class",
-  ]);
+  const rest = omit(props, "numeric", "code", "indent", "align", "tone", "valign", "pin", "class");
   return (
     <td
       {...rest}
       class={`base:border-ui-hairline/40 base:border-b base:px-4 base:py-3 base:text-ui-base ${
-        TD_TONE[own.tone ?? "default"]
-      } ${own.valign === "middle" ? "base:align-middle" : ""} ${
-        own.indent ? "base:pl-8" : ""
-      } ${own.code ? "base:font-ui-mono base:tracking-ui-wide" : ""} ${
-        own.numeric
+        TD_TONE[props.tone ?? "default"]
+      } ${props.valign === "middle" ? "base:align-middle" : ""} ${
+        props.indent ? "base:pl-8" : ""
+      } ${props.code ? "base:font-ui-mono base:tracking-ui-wide" : ""} ${
+        props.numeric
           ? "base:text-right base:font-ui-mono base:tabular-nums"
-          : ALIGN[own.align ?? "start"]
-      }${own.pin ? ` ${TD_PIN[own.pin]}` : ""}${own.class ? ` ${own.class}` : ""}`}
+          : ALIGN[props.align ?? "start"]
+      }${props.pin ? ` ${TD_PIN[props.pin]}` : ""}${props.class ? ` ${props.class}` : ""}`}
     />
   );
 }

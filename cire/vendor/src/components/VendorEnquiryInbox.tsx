@@ -4,7 +4,7 @@ import Loading from "@cire/ui/loading";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import type { VendorEnquiryListItem } from "../lib/enquiries-store";
 import type { EnquiryInbox } from "../lib/enquiry-inbox";
@@ -39,7 +39,9 @@ const ROW_CLASS = `${cardClass({ interactive: true, padding: "sm" })} w-full gap
 const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD" });
 
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
-  onMount(() => void props.inbox.refresh());
+  onSettled(() => {
+    void props.inbox.refresh();
+  });
   const rows = () => props.inbox.rows();
 
   const rowButtons = new Map<string, HTMLButtonElement>();

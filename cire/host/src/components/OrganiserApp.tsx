@@ -9,16 +9,15 @@ import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
 import {
   createEffect,
-  createResource,
+  createMemo,
   createSignal,
   lazy,
-  on,
+  Loading as LoadingBoundary,
   onCleanup,
-  onMount,
+  onSettled,
   type ParentProps,
   type Setter,
   Show,
-  Suspense,
   untrack,
 } from "solid-js";
 
@@ -105,8 +104,8 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
 function RequireAuth(props: ParentProps) {
   const { session } = useAuth();
 
-  createEffect(() => {
-    if (session() === null) redirectToLogin();
+  createEffect(session, (now) => {
+    if (now === null) redirectToLogin();
   });
 
   return (
@@ -190,11 +189,11 @@ function WeddingCacheScope(props: ParentProps<{ weddingId: string; tier?: Tier }
   openWeddingCaches(weddingId);
   onCleanup(() => dropWeddingCaches(weddingId));
   createEffect(
-    on(
-      () => props.tier,
-      () => invalidateInvite(weddingId),
-      { defer: true },
-    ),
+    () => props.tier,
+    () => {
+      invalidateInvite(weddingId);
+    },
+    { defer: true },
   );
   return <>{props.children}</>;
 }
@@ -217,14 +216,14 @@ function RunSheetSeat(props: {
         <Show when={props.askedForExport}>
           <OwnerOnlyNote />
         </Show>
-        <Suspense fallback={<PanelLoading />}>
+        <LoadingBoundary fallback={<PanelLoading />}>
           <RunSheetView
             weddingId={props.weddingId}
             tier={tierOf(props.wedding)}
             callerRole={props.wedding.role}
             canEdit={false}
           />
-        </Suspense>
+        </LoadingBoundary>
         <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
       </div>
     </WeddingCacheScope>
@@ -317,8 +316,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
     if (stillWanted() && appliedSeq <= since) {
-      setWeddings(body.weddings.map(withKnownRole));
+      const list = body.weddings.map(withKnownRole);
+      setWeddings(list);
       setDeletedWeddings(deletedWeddingsOf(body));
+      return list;
     }
     return untrack(weddings) ?? [];
   }
@@ -348,7 +349,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     await readsSince(newest);
   }
 
-  onMount(() => {
+  onSettled(() => {
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
       shownAt = performance.now();
@@ -356,10 +357,12 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
       recheckIfDue();
     };
     document.addEventListener("visibilitychange", onVisibility);
-    onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   });
 
-  onMount(() => onCleanup(onScheduleChanged(() => void recheckWeddings(Date.now()))));
+  onSettled(() => {
+    return onScheduleChanged(() => void recheckWeddings(Date.now()));
+  });
 
   const watchedAuth = {
     ...auth,
@@ -387,15 +390,14 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
 
   createCommandShortcut(() => setPalette(!paletteOpen()));
 
-  onMount(() => {
+  onSettled(() => {
     const warm = () => void import("./CommandPalette");
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
-      onCleanup(() => cancelIdleCallback(id));
-    } else {
-      const id = setTimeout(warm, 2000);
-      onCleanup(() => clearTimeout(id));
+      return () => cancelIdleCallback(id);
     }
+    const id = setTimeout(warm, 2000);
+    return () => clearTimeout(id);
   });
 
   function setRoute(next: DashboardRoute, mode: "push" | "replace" = "replace") {
@@ -413,7 +415,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("hashchange", onHashChange);
     const canonical = serializeRoute(parseRoute(window.location.hash));
     if (window.location.hash !== canonical) {
@@ -430,7 +432,13 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
 
   const view = () => route().view;
 
-  createEffect(on(route, recheckIfDue, { defer: true }));
+  createEffect(
+    route,
+    () => {
+      recheckIfDue();
+    },
+    { defer: true },
+  );
 
   function selectView(next: "weddings" | "security" | "remove-data") {
     if (next === "weddings") setRoute(LIST_ROUTE, "push");
@@ -490,27 +498,30 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     setRoute({ ...r, rsvpEvent }, "replace");
   }
 
-  const [loaded] = createResource<WeddingsState>(async () => {
-    try {
-      const res = await authFetch(apiUrl("/api/organiser/weddings"));
-      if (res.status === 401) {
-        redirectToLogin();
-        return { kind: "ready", weddings: [] };
+  const loaded = createMemo<WeddingsState | undefined>(
+    async () => {
+      try {
+        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        if (res.status === 401) {
+          redirectToLogin();
+          return { kind: "ready", weddings: [] };
+        }
+        if (!res.ok) return { kind: "error", message: `Could not load weddings (${res.status}).` };
+        const body = (await res.json()) as { weddings: WeddingSummary[] };
+        const loadedWeddings = body.weddings.map(withKnownRole);
+        setWeddings(loadedWeddings);
+        setDeletedWeddings(deletedWeddingsOf(body));
+        return { kind: "ready", weddings: loadedWeddings };
+      } catch (err) {
+        if (isAuthExpired(err)) {
+          redirectToLogin();
+          return { kind: "ready", weddings: [] };
+        }
+        return { kind: "error", message: "Could not load weddings. Is the API running?" };
       }
-      if (!res.ok) return { kind: "error", message: `Could not load weddings (${res.status}).` };
-      const body = (await res.json()) as { weddings: WeddingSummary[] };
-      const loadedWeddings = body.weddings.map(withKnownRole);
-      setWeddings(loadedWeddings);
-      setDeletedWeddings(deletedWeddingsOf(body));
-      return { kind: "ready", weddings: loadedWeddings };
-    } catch (err) {
-      if (isAuthExpired(err)) {
-        redirectToLogin();
-        return { kind: "ready", weddings: [] };
-      }
-      return { kind: "error", message: "Could not load weddings. Is the API running?" };
-    }
-  });
+    },
+    { loadingValue: undefined },
+  );
 
   const loadError = () => {
     const state = loaded();
@@ -572,15 +583,21 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     { onFallback: reportRealtimeFallback },
   );
 
-  createEffect(() => {
-    const r = route();
-    if (r.view !== "weddings" || r.weddingId === null) return;
-    const list = weddings();
-    if (!list) return;
-    if (!list.some((w) => w.id === r.weddingId)) setRoute(LIST_ROUTE, "replace");
-  });
+  createEffect(
+    () => {
+      const r = route();
+      if (r.view !== "weddings" || r.weddingId === null) return false;
+      const list = weddings();
+      if (!list) return false;
+      return !list.some((w) => w.id === r.weddingId);
+    },
+    (gone) => {
+      if (gone) setRoute(LIST_ROUTE, "replace");
+    },
+  );
 
   function handleWeddingUpdated(weddingId: string, patch: { displayName: string; slug: string }) {
+    // oxlint-disable-next-line oxc/no-map-spread
     setWeddings((prev) => (prev ?? []).map((w) => (w.id === weddingId ? { ...w, ...patch } : w)));
   }
 
@@ -648,7 +665,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     setWeddings((prev) => (prev ?? []).filter((w) => w.id !== weddingId));
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const outcome = readStripeConnectReturn(window.location.search);
     if (!outcome) return;
@@ -657,7 +674,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     toast[words.tone](words.text);
   });
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const receipt = readUpgradeReturn(window.location.search);
     if (!receipt) return;
@@ -665,10 +682,6 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
 
     let cancelled = false;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    onCleanup(() => {
-      cancelled = true;
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-    });
 
     void (async () => {
       // oxlint-disable no-await-in-loop, no-unmodified-loop-condition
@@ -733,6 +746,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
         toast.info("Your payment is still being confirmed. This page will show it once it is.");
       }
     })();
+    return () => {
+      cancelled = true;
+      if (pollTimer !== undefined) clearTimeout(pollTimer);
+    };
   });
 
   function handleCreated(wedding: WeddingSummary) {
@@ -759,9 +776,9 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   };
 
   return (
-    <AuthContext.Provider value={watchedAuth}>
-      <MembersChangedContext.Provider value={membersChanged}>
-        <TasksChangedContext.Provider value={tasksChanged}>
+    <AuthContext value={watchedAuth}>
+      <MembersChangedContext value={membersChanged}>
+        <TasksChangedContext value={tasksChanged}>
           <div class="chrome-scope contents">
             <TopBar
               session={session()}
@@ -777,7 +794,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
             />
 
             <Show when={paletteSummoned()}>
-              <Suspense>
+              <LoadingBoundary>
                 <CommandPalette
                   open={paletteOpen()}
                   onOpenChange={setPalette}
@@ -789,7 +806,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                   onSecurity={() => selectView("security")}
                   onSignOut={() => void signOut()}
                 />
-              </Suspense>
+              </LoadingBoundary>
             </Show>
 
             <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
@@ -798,7 +815,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </Show>
 
               <Show when={view() === "remove-data"}>
-                <Suspense fallback={<PanelLoading />}>
+                <LoadingBoundary fallback={<PanelLoading />}>
                   <RemoveCireData
                     code={takeArrivedCode()}
                     canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId) ?? false}
@@ -810,7 +827,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                     onCancel={backToList}
                     onDone={props.onRemoved}
                   />
-                </Suspense>
+                </LoadingBoundary>
               </Show>
 
               <Show when={view() === "weddings"}>
@@ -882,9 +899,9 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </Show>
             </main>
           </div>
-        </TasksChangedContext.Provider>
-      </MembersChangedContext.Provider>
-    </AuthContext.Provider>
+        </TasksChangedContext>
+      </MembersChangedContext>
+    </AuthContext>
   );
 }
 
@@ -893,8 +910,12 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
  * SolidJS context across islands, so AuthProvider wraps everything here.
  */
 export default function OrganiserApp() {
-  onMount(() => onCleanup(initTheme()));
-  onMount(() => onCleanup(reloadOnRestore()));
+  onSettled(() => {
+    return initTheme();
+  });
+  onSettled(() => {
+    return reloadOnRestore();
+  });
   const [removed, setRemoved] = createSignal(false);
   const removalCode = takeRemovalCode();
 

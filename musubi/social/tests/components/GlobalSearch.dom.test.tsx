@@ -1,6 +1,6 @@
 import { GraphClientError } from "@osn/client";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -40,12 +40,10 @@ const results = (
 ) => ({ people, organisations });
 
 function renderSearch() {
-  return render(() => (
-    <MemoryRouter>
-      <Route path="/" component={() => <GlobalSearch />} />
-      <Route path="/organisations/:handle" component={() => <p>org detail</p>} />
-    </MemoryRouter>
-  ));
+  return renderAt("/", [
+    { path: "/", component: () => <GlobalSearch /> },
+    { path: "/organisations/:handle", component: () => <p>org detail</p> },
+  ]);
 }
 
 async function type(value: string) {

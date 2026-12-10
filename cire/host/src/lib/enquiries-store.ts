@@ -1,5 +1,6 @@
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One enquiry row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -60,8 +61,8 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [enquiries, setEnquiries] = createSignal<EnquiryListItem[] | null>(null);
-    const [nextCursor, setNextCursor] = createSignal<string | null>(null);
+    const [enquiries, setEnquiries] = createSharedSignal<EnquiryListItem[] | null>(null);
+    const [nextCursor, setNextCursor] = createSharedSignal<string | null>(null);
     entry = { enquiries, setEnquiries, nextCursor, setNextCursor };
     cache.set(weddingId, entry);
   }

@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -30,7 +30,7 @@ vi.mock("../../src/components/UpgradeDialog", () => ({
 const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 
 import HostsPanel from "../../src/components/HostsPanel";
 import {
@@ -1534,14 +1534,23 @@ describe("HostsPanel", () => {
     );
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+    expect(handleInput().getAttribute("aria-expanded")).toBe("false");
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("listbox")).toBeTruthy());
+    expect(handleInput().getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("@alina")).toBeTruthy();
     expect(screen.getByText("@zoe")).toBeTruthy();
     expect(screen.getByText("From your OSN connections")).toBeTruthy();
     const [url] = authFetchMock.mock.calls[1]!;
     expect(String(url)).toBe("https://api.test/api/organiser/handle-search?q=");
+
+    const selected = () =>
+      screen.getAllByRole("option").map((o) => o.getAttribute("aria-selected"));
+    fireEvent.keyDown(handleInput(), { key: "ArrowDown" });
+    await waitFor(() => expect(selected()).toEqual(["true", "false"]));
+    fireEvent.keyDown(handleInput(), { key: "ArrowDown" });
+    await waitFor(() => expect(selected()).toEqual(["false", "true"]));
   });
 
   it("fetches the connections list once per focus cycle, not on every focus", async () => {
@@ -2046,6 +2055,18 @@ describe("HostsPanel", () => {
       );
     });
 
+    function watchFocusForAlert(): boolean[] {
+      const seen: boolean[] = [];
+      const onFocus = (event: FocusEvent) => {
+        const target = event.target as HTMLElement;
+        if (target.getAttribute("tabindex") !== "-1") return;
+        seen.push(target.querySelector('[role="alert"]') !== null);
+      };
+      document.addEventListener("focusin", onFocus);
+      onTestFinished(() => document.removeEventListener("focusin", onFocus));
+      return seen;
+    }
+
     it("moves focus to the offer and announces it when a refused add takes the form away", async () => {
       quietSearch();
       authFetchMock.mockResolvedValueOnce(
@@ -2058,12 +2079,14 @@ describe("HostsPanel", () => {
       await waitFor(() => expect(screen.getByText(/5 of 6 people/)).toBeTruthy());
 
       typeHandle("bob");
+      const alertOnFocus = watchFocusForAlert();
       fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("reached its plan's limit of 6 people");
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement?.contains(alert)).toBe(true);
+      expect(alertOnFocus).toEqual([true]);
     });
 
     it("moves focus to the offer when an add fills the last place", async () => {
@@ -2078,11 +2101,13 @@ describe("HostsPanel", () => {
       await waitFor(() => expect(screen.getByText(/5 of 6 people/)).toBeTruthy());
 
       typeHandle("bob");
+      const alertOnFocus = watchFocusForAlert();
       fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
       const alert = await screen.findByRole("alert");
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement?.contains(alert)).toBe(true);
+      expect(alertOnFocus).toEqual([true]);
     });
 
     it("does not announce a limit that was already there when the panel opened", async () => {
@@ -2144,11 +2169,14 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
   function renderWithSignal() {
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="viewer" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
-    return () => setChanged((n) => n + 1);
+    return () => {
+      setChanged((n) => n + 1);
+      flush();
+    };
   }
 
   it("reads again on the next opening after a signal's read is refused", async () => {
@@ -2235,9 +2263,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ removed: true }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2265,9 +2293,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ hosts: [carol, { ...bob, role: "viewer" }, dee] }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2302,9 +2330,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ error: "down" }, 500));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2328,9 +2356,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ hosts: [{ ...bob, role: "viewer" }, carol] }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2362,9 +2390,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
     function renderAsOwner() {
       const [changed, setChanged] = createSignal(0);
       render(() => (
-        <MembersChangedContext.Provider value={changed}>
+        <MembersChangedContext value={changed}>
           <HostsPanel weddingId="wed_a" callerRole="owner" />
-        </MembersChangedContext.Provider>
+        </MembersChangedContext>
       ));
       return () => setChanged((n) => n + 1);
     }
@@ -2542,9 +2570,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockReturnValueOnce(new Promise<Response>((resolve) => (releaseNewer = resolve)));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
