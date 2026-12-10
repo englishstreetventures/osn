@@ -17,7 +17,7 @@ related:
   - "[[passkey-primary]]"
   - "[[rate-limiting]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Social
@@ -143,16 +143,19 @@ goes stale. Settings' Security tab keeps its count in the page cache for the
 session and reads it again on every visit ([[#Page data]]). See
 [[recovery-codes]].
 
-`AccountBanners` wraps the pair in an `ErrorBoundary` that renders nothing. Both
-banners read endpoints limited to 30 requests a minute **per IP**, a Solid
-resource rethrows its fetch error on read, and shell code has no page-sized
-blast radius: one 429 on a shared address would otherwise blank every route.
+`AccountBanners` wraps the pair in an `Errored` that renders nothing, with
+their lazy chunk inside a `<Loading>` of its own. Both banners read endpoints
+limited to 30 requests a minute **per IP**, and shell code has no page-sized
+blast radius: one 429 on a shared address, or a chunk that fails to load,
+would otherwise blank every route. Each banner also keeps a failed read as a
+value and draws nothing for it, rather than throwing.
 
 Each route renders inside `PageErrorBoundary` (`src/components/PageErrorBoundary.tsx`),
 below the banners, so a page that throws while it renders shows "This page
 didn't load." with Try again in the content column, and the rail, the tab bar
-and the banners stay drawn. It resets on its own when the path changes, never
-shows the error's text, and imports nothing from `@osn/client`: it is in the
+and the banners stay drawn. Try again mounts the page afresh, so its reads go
+out again ([[frontend-patterns#`<Errored>`'s reset reruns only what threw]]).
+It resets on its own when the path changes, never shows the error's text, and imports nothing from `@osn/client`: it is in the
 entry chunk `/authorize` downloads too.
 
 Above the banners, `ShellNotices` (`src/components/ShellNotices.tsx`, loaded
@@ -181,7 +184,7 @@ How each looks: `musubi/social/DESIGN.md` §Empty states and failed loads and
 The rail (`GlobalSearch`) and the page (`SearchPage`) render the same results under different accessibility contracts, because the two patterns are mutually exclusive:
 
 - **Rail = combobox + listbox.** Activation runs through virtual focus (`aria-activedescendant` + Enter), and an ARIA listbox option may not contain operable descendants — assistive tech flattens an option to its accessible name, so a nested button or link is announced as text and cannot be triggered. So the option **is** the target (click or Enter), the Connect/Accept text is a non-interactive label, and each option carries an `aria-label` naming what activating it does ("Alice A, @alice, accept connection request"). An option cannot take focus, so the results panel cancels `mousedown`: a press keeps focus in the field, the field's `focusout` does not close the panel, and the click lands on the option. A press outside the panel still blurs the field and closes it.
-- **Page = plain list.** No virtual focus, no listbox constraint, so it keeps real `<Button>`s and a real `<A>` per row.
+- **Page = plain list.** No virtual focus, no listbox constraint, so it keeps real `<Button>`s and a real `<a>` per row.
 
 A refused Connect or Accept is one line from `useSearchActions` (`SearchFailure`): first in the rail's panel, outside the listbox, where closing the panel takes it away and a refusal that answers after it closed says nothing; on the page under the field, above the results. A long handle in it breaks anywhere, so it stays inside the rail's 215px panel.
 
@@ -399,7 +402,7 @@ Per-user limiters on the two recommendations endpoints, both fail-closed — 20 
 
 ## Testing
 
-`musubi/social/tests/` covers the sidebar mount path under `AuthContext` + `MemoryRouter` using `@solidjs/testing-library` + `happy-dom`. The tests do not assert the full open-and-click interaction for the Kobalte dropdown: Kobalte's trigger relies on pointer-capture behaviour that happy-dom does not reproduce.
+`musubi/social/tests/` covers the sidebar mount path under `AuthContext` and an in-memory router (`renderAt`) using `@tools/solid-testing` + `happy-dom` ([[testing-patterns#Solid component tests]]). The tests do not assert the full open-and-click interaction for the Kobalte dropdown: Kobalte's trigger relies on pointer-capture behaviour that happy-dom does not reproduce.
 
 `tests/lib/search.dom.test.ts` drives `createSearchController` directly, covering three properties no component test can reach: it searches only while enabled (signed in) and never handles a token, the previous page stays on screen while the next loads, and disposal aborts the in-flight request.
 

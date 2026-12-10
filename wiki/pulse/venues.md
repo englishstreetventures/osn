@@ -56,7 +56,7 @@ Services are Effect-based with `pulse.venue.*` spans. Metrics (`pulse.venue.deta
 ## Frontend (`@pulse/web`)
 
 - **`VenueDetailPage`** (`/venues/:orgHandle/:venueHandle`): vertical mono-time lineup timeline (`VenueLineupTimeline`), snap-scroll event carousel (`VenueEventCarousel`), real-time open/closed badge computed in the venue's timezone (`computeOpenStatus` handles midnight-crossing windows), "Open in Maps" (`venueMapsUrl`), website + Instagram icon links. Fetches `scope=upcoming`; falls back to `scope=past&limit=1` only when no upcoming nights exist. It never asks for `scope=all`: a long history would crowd the upcoming nights out of the server's `LIMIT`. `website_url` / `hero_image_url` render through `safeHttpUrl()`, which drops non-http(s) schemes.
-- **Explore map venue layer**: diamond venue pins wrapped in `<A>` links. When a visible event pin sits at the same venue, the diamond is hidden and the event popover gains a "See venue →" CTA. Event pins are focusable `<button>`s — the popover opens on focus as well as hover (grace-timer dismiss, Escape closes), so the venue link stays keyboard-reachable.
+- **Explore map venue layer**: diamond venue pins wrapped in `<a>` links the router claims. When a visible event pin sits at the same venue, the diamond is hidden and the event popover gains a "See venue →" CTA. Event pins are focusable `<button>`s — the popover opens on focus as well as hover (grace-timer dismiss, Escape closes), so the venue link stays keyboard-reachable.
 - Client fetchers in `pulse/web/src/lib/venues.ts` are fail-soft (null / `[]` on error) and `encodeURIComponent` every path segment.
 - `Icon` was promoted from `explore/` to `components/` with `globe` + `instagram` glyphs added.
 

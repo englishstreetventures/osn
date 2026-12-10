@@ -113,7 +113,7 @@ musubi/                # Musubi — our implementation of OSN
   billing-api/         # @musubi/billing-api — the billing Worker: every product's Stripe subscriptions, asked over a service binding
   infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, the billing Worker and its D1, musubi social, musubi landing
 pulse/
-  web/                 # @pulse/web — SolidStart app, client-rendered
+  web/                 # @pulse/web — Solid 2 app, @solidjs/vite-plugin start mode, client-rendered
     src/               #   SolidJS frontend
   api/                 # @pulse/api — Elysia + Eden events server (port 3001)
   db/                  # @pulse/db — Drizzle + SQLite (events, RSVPs)

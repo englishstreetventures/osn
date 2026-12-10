@@ -26,12 +26,12 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Frontend Patterns
 
-**The frontends do not use Effect.** Effect is the backend's (every API, the shared packages and `@osn/client`). Whether the Solid apps adopt it stays open until they move to Solid v2, and gets decided then.
+**The frontends do not use Effect.** Effect is the backend's (every API, the shared packages and `@osn/client`). The Solid apps run on Solid 2 ([[#Solid 2]]); whether they adopt Effect is not yet decided.
 
 ## Component Library
 
@@ -86,23 +86,72 @@ An app imports these from `@osn/auth-ui/*` and injects clients from `@osn/client
 
 ## Lazy Loading
 
-Route-level components (`EventDetailPage`, `SettingsPage`) are `lazy()`-loaded in `App.tsx` to reduce the initial bundle. Components with heavy dependencies (like `MapPreview` with Leaflet at ~150KB) dynamic-import their dependencies inside `onMount` so pages that don't need them never load the chunk.
+Route-level components are `lazy()`-loaded in the route table to reduce the initial bundle: `@musubi/social`'s `App.tsx` and `@pulse/web`'s `app.tsx` wrap each page in its own `<Loading>` (`routePage`), so while a page's chunk loads only the page's area is blank. Without a boundary, a lazy component in Solid 2 holds the whole root until its chunk lands, and the shell draws nothing ([[#A read that must not suspend sets `loadingValue`]]). Components with heavy dependencies (like `MapPreview` with Leaflet at ~150KB) dynamic-import their dependencies inside `onSettled` so pages that don't need them never load the chunk.
 
-**A lazy shell needs a frame, and the frame is not a `Suspense` fallback.** A lazy component with no `Suspense` above it renders nothing until its chunk lands, so a page beside a lazy rail paints first and then jumps sideways. `@musubi/social` draws a frame of the shell's box instead (`Reserved` in its `App.tsx`): it calls the lazy component's `preload()` and the shell dialogs' `load()`, shows the frame until both resolve (so no Sign in shows before its dialog can open), and only then renders the component, which by then holds the module and renders at once. A `Suspense` fallback would work on the cold load and then come back on every refetch: the shell reads `createResource` values, and a resource read in flight outside a transition raises the nearest `Suspense` count. A rejection from either is handled in the same place — the frame stays and says to reload — so a missing chunk never reaches an error boundary or blanks the app. `lazy` keeps no failed load, so the next `preload()` (the other shell's, after a crossing) fetches the chunk again. `musubi/social/DESIGN.md` §Layout has the frame's look.
+**A lazy shell needs a frame of its own.** `@musubi/social` draws a frame of the shell's box while the rail's chunk loads (`Reserved` in its `App.tsx`), so a page beside the rail does not paint first and then jump sideways: it calls the lazy component's `preload()` and the shell dialogs' `load()`, shows the frame until both resolve (so no Sign in shows before its dialog can open), and only then renders the component, which by then holds the module and renders at once, so it never suspends. A rejection from either is handled in the same place — the frame stays and says to reload — so a missing chunk never reaches an error boundary or blanks the app. `lazy` keeps no failed load, so the next `preload()` (the other shell's, after a crossing) fetches the chunk again. `musubi/social/DESIGN.md` §Layout has the frame's look.
 
 On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the page's layout shift goes from 0.167 to 0 (phone: 0.058 to 0).
 
 *Measured 2026-11-09 — `vite build` and `vite preview` of `@musubi/social`, Playwright Chromium at 1440×900 and 390×844, the shell chunk's request delayed 400ms by `page.route`, summing buffered `layout-shift` entries.*
 
-**A view that may sit under someone else's `Suspense` reads its resource's `state` first.** A component that calls `resource()` while the read is out, inside a render-phase tracking scope (a `Show`'s `when`, a memo, JSX; not a `createEffect`), raises the nearest `Suspense` above it, which may be the host page's: Musubi's Settings wraps its lazy Security section in one, so a list read in `@osn/auth-ui`'s `PasskeysView` swapped the whole tab for Settings' fallback, and the view's own placeholder never showed. `resource.latest` is no way out before the first read lands: until then it is the same read (solid-js 1.9, `dist/solid.js`, the `latest` getter). So such a view reads `resource.state` (and `.loading`, `.error`, which never suspend) and touches the value only once a read has landed, through `.latest`: `state === "ready" || state === "refreshing" ? resource.latest : undefined` keeps a landed list on screen through a refetch, `state === "ready"` hides it. That also never throws a failed read. `@osn/auth-ui`'s settings panels read this way (`osn/auth-ui/DESIGN.md` §6); Musubi's page reads hold their rows in signals, which never suspend ([[#Page data: one cache, keyed by the session]]).
+**A view that may sit under someone else's `<Loading>` holds its read in signals.** An async read that is still out, read in a render-phase tracking scope (a `Show`'s `when`, a memo, JSX), suspends to the nearest `<Loading>` above it, which may be the host page's: Musubi's Settings puts its lazy Security section under one, so a list read there that suspended would swap the whole tab for Settings' fallback, and the view's own placeholder would never show. `@osn/auth-ui`'s settings panels take their read as a `SettingsRead`, or make their own with `ownRead` (`osn/auth-ui/src/settings-read.ts`), whose value, state and error are plain signals, so nothing they read suspends and a failed read never throws (`osn/auth-ui/DESIGN.md` §6). Musubi's page reads hold their rows in signals too ([[#Page data: one cache, keyed by the session]]); an async memo that must not suspend sets `loadingValue` ([[#A read that must not suspend sets `loadingValue`]]).
 
-**A resource keeps its last value when its source goes falsy.** Turning the source off stops the next fetch but does not take back the answer already in hand. `musubi/social`'s `RecoveryCodesPrompt` checks `dismissed()` where it renders as well as in the source, or a dismissed prompt would stay drawn.
+**A read keeps its last value when its source goes falsy.** Turning the source off stops the next fetch but does not take back the answer already in hand: `createRead` (`musubi/social/src/lib/read.ts`) returns its last answer while the source is `null`, `undefined` or `false`. `musubi/social`'s `RecoveryCodesPrompt` checks `dismissed()` where it renders as well as in the source, or a dismissed prompt would stay drawn.
 
 **Group dialogs that load together into one dynamic import.** In `@musubi/social`, two `lazy()` dialogs imported from two modules made the bundler split the entry chunk in two and keep client code it otherwise drops. With the shell frames and the dialogs' provider added, the entry closure grew 2.0 KB gzipped that way, and 1.0 KB with both dialogs behind one module (`ShellDialogSet.tsx`).
 
 *Measured 2026-11-09 — `vite build` of `@musubi/social` with and without the split, gzip -9 of every chunk the entry imports statically.*
 
 **Import a lazy module's types with a whole `import type` statement.** Under `verbatimModuleSyntax` an inline specifier (`import { type X } from "./Panel"`) leaves a bare import of the module behind, which pulls the lazy chunk into the eager bundle. In `cire/host`, `ModuleShell.tsx` warms a panel's chunk on hover from `PANEL_LOADERS`, keyed by `module:sub`. A key naming a module or sub that no longer exists raises no error and only loses the warming, so `ModuleShell.test.tsx` checks the sub half, which types cannot reach.
+
+## Solid 2
+
+Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2 and `@kobalte/core` 2.1. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
+
+### A write shows after the flush
+
+Solid 2 applies a signal or store write on the next microtask flush, not at once. A handler that writes and then reads the same state, measures what the write draws, or focuses it, gets the old value. Call `flush()` from `solid-js` between the two. `cire/host`'s `RsvpView` patches its store with a saved reply, calls `flush()`, and only then reads the event back for the Overview's cache; read before the flush, the event still lacked the reply and the Overview counted one guest attending fewer. `flush()` belongs in an event handler or an async continuation: inside an effect's callback or `onSettled` the flush is already running, and the dev build throws.
+
+Module state written from anywhere and read straight back, such as a theme preference or a busy flag, keeps its value in a plain variable behind a version signal, so a read returns the last write while every computation still tracks the signal: `createSharedSignal` (`musubi/social/src/lib/shared-signal.ts`, with copies in `cire/host` and `cire/invites`).
+
+### A press that shows a pending state flushes before it hands off
+
+A handler that sets a pending label and then starts something that takes the page away draws nothing unless it flushes first: the page leaves before the next flush. `@cire/ui`'s `createSignInPress` sets "Connecting to musubi…" on the button and its status line, calls `flush()`, and only then calls `start()`, which sends the page to the sign-in leg (`cire/ui/src/sign-in-press.ts`).
+
+### `refresh()` holds the writes made in its frame
+
+Writes made in the same frame as a `refresh` are held until the refresh lands, so a "Sending…" cleared beside it stays on screen until the read comes back. Start the read again in `onFlush`, in a flush of its own: `createRead`'s `reread` (`musubi/social/src/lib/read.ts`) and `cire/vendor`'s `VendorEnquiryThread` do.
+
+### A read that must not suspend sets `loadingValue`
+
+An async memo read while its first answer is out suspends to the nearest `<Loading>`; with none above it, it holds the whole root, and so does a `lazy()` component whose chunk has not landed. A memo given `loadingValue: undefined` reads as that value until the first answer, and nothing suspends. `createRead` (`musubi/social/src/lib/read.ts`, copied to `pulse/web/src/lib/read.ts`) is built on one: it never suspends, keeps a failure as a value rather than throwing it, and keeps the last answer while it reads again, so each page draws its own placeholder, error line and pending cue. The session providers in `@osn/client` and `@shared/rp-auth` work the same way: `session()` is `undefined` until the first probe answers, so a header outside any `<Loading>` draws its signed-out state meanwhile rather than nothing.
+
+### `<Errored>`'s reset reruns only what threw
+
+The `reset` an `<Errored>` fallback receives reruns the computation that threw, not the component around it. A read that stored its failure throws the same failure again with no new request, so a "Try again" built on `reset()` alone shows the error again. A Try again that must read again remounts its children: `musubi/social`'s `PageErrorBoundary` draws them under a `<Show keyed>` on an attempt counter, which Try again bumps before it calls `reset()`.
+
+### Under the components
+
+- **`Portal` inserts its children bare**, with no wrapper `div` of its own, and takes no `ref`. A mount that flattened that wrapper with `[&>div]:contents` flattens the view's own top-level `div` instead: `cire/host`'s `ViewBar` puts its controls in one wrapper `div` inside its `Portal`.
+- **The reconciler moves nodes with `moveBefore`** where the parent has it. Chromium keeps focus on a moved element and scrolls it into view, so a list that keeps a focused row drawn off screen moves the page to it ([[#A long list drawn near the screen keeps rows by key, and moves the page itself]]).
+- **A plain `ref` is set after a spread.** The compiler sets it after `spread()`, whose effect reads its attributes at once, so an attribute in the spread that reads the element sees it unset and tracks nothing. Pass such attributes as props, as `cire/host`'s `ClippedHead` does.
+- **`true` is written as an empty attribute, and `false` removes it.** A bare `data-x` is `data-x=""`, where Solid 1 wrote `"true"`, and `aria-pressed={true}` is `aria-pressed=""`. Write ARIA states as the strings `"true"` and `"false"`.
+- **A write inside a computation, a component body or a cleanup throws** in the dev build (`REACTIVE_WRITE_IN_OWNED_SCOPE`); a signal written there on purpose takes `ownedWrite: true`, and module state written from anywhere uses `createSharedSignal`. `onCleanup` inside `onSettled` throws (`CLEANUP_IN_FORBIDDEN_SCOPE`): `onSettled` returns its cleanup instead.
+- **An effect is two functions**, `createEffect(compute, apply)`: the compute tracks, the apply acts and returns a cleanup or nothing. An arrow apply that returns the value of a call it makes (`(h) => props.onHoldChange?.(h)`) fails in the dev build with "effect callback returned an invalid cleanup value"; give it a block body.
+
+### Kobalte 2.1
+
+- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+- **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
+- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** A non-modal popover that should take focus as it opens and give it back as it closes uses `cire/host`'s `createPanelFocus` (`src/lib/popover-open.ts`).
+- **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
+
+### The toolchain
+
+- **`@solidjs/vite-plugin` 3 compiles Solid**, through `@solidjs/compiler`; no package uses `vite-plugin-solid` or Babel 7. In a Vitest project whose `environment` is `node` it compiles for the server, where effects never run again ([[testing-patterns#Solid component tests]]).
+- **Its dev server render keeps workspace TypeScript out of Vite.** It treats a workspace package that peers on `solid-js` (`@cire/ui`) as a Solid package and puts that package's own dependencies on Vite's server-render external list. Node then imports one of them, `@cire/dietary`, from its TypeScript source, fails on an extensionless import, and `astro dev` answers 500. `cire/landing`'s `astro.config.mjs` keeps every `@cire/*` and `@shared/*` package in Vite's pipeline with `vite: { ssr: { noExternal: [/^@(?:cire|shared)\//] } }`. The build never externalised them, and the other Astro apps have not failed this way; the same line fixes one that does.
+- **Astro's Solid renderer carries an upstream fix as a patch.** withastro/astro#18923, which makes islands hydrate one at a time so typing into an island that hydrates after another keeps its text and focus, is merged upstream but in no release of `@astrojs/solid-js-renderer` 0.2.0 or `@astrojs/runtime` 0.1.3, so both carry it as `patchedDependencies` (`patches/`). Its queue hands each island to the next on a `setTimeout`, which an end-to-end flow on a paused clock has to step ([[testing-patterns#The end-to-end suite]]).
+- **`seroval` is held by a root `overrides` entry.** `solid-js` and `@solidjs/web` serialise server data for hydration with it. The entry (`~1.8.6`, the version `solid-js` 2.0.5 resolves) keeps the advisory patch englishstreetventures/osn#1416 brought in, and keeps one resolved version: `bun pm ls seroval` lists one.
 
 ## Supported browsers
 
@@ -185,7 +234,7 @@ agree. The `auto-grid` / `page-frame` utilities use this pattern.
 ### A component prop is a getter, so a call written in the JSX runs on every read
 
 Solid compiles `<Inbox store={createStore()} />` to a prop *getter*: each
-`props.store` inside the component calls `createStore()` again, so `onMount`
+`props.store` inside the component calls `createStore()` again, so `onSettled`
 fills one store and the render reads another, empty one. Nothing errors; the
 view just never leaves its loading state. Build the value first and pass the
 variable — `const store = createStore(); return <Inbox store={store} />;` — as
@@ -271,7 +320,7 @@ does for both packs' reveal.
 ### Anything a choreography animates must be in the DOM before it runs
 
 Cire's post-claim components are `lazy`, so on a cold cache their chunk is still in
-flight when the claim resolves, `<Suspense fallback={null}>` renders no cards, and
+flight when the claim resolves, `<Loading fallback={null}>` renders no cards, and
 the reveal animates an empty section with nothing to stagger. The cards then slam
 into the layout at full opacity when the chunk lands. `awaitEventCards`
 (`cire/invites` `components/await-event-cards.ts`) is the fix: the sequence awaits
@@ -517,35 +566,35 @@ and the fix belongs at the cause rather than here.
 
 ### An exit animation on a keyboard-driven menu loses the focus hand-back
 
-Kobalte keeps a closing popover or menu mounted until a `[data-closed]`
-animation with its own name has run. Focus stays inside the closing panel for
-that time, and when it unmounts the hand-back to the trigger falls to `<body>`:
-Escape from a menu leaves the organiser nowhere, and a dialog opened from the
-panel may not close. jsdom runs no animation, so only the browser tier sees it
-(`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard` tests catch it).
-Animate a menu's opening only (`menu-pop`). The checklist row's
-`droplet-popover` keeps its exit and its keyboard browser test still passes, so
-the rule is to run a panel's keyboard test in the browser tier before giving it
-an exit, not to forbid one.
-
-Only a CSS animation holds it, never a transition, and only one whose name
-differs from the last animation that started on the panel: the presence that
-Kobalte keeps (`solid-presence`) lives in the popover's root across openings
-and compares names. A panel that moves on transitions, so a close caught
-mid-opening can go on from where it is, needs a keyframe that changes nothing
-on each side — `droplet-open` while it opens and `droplet-close` for the
-length of the exit (`cire/host` `global.css`, `droplet-popover`).
+A popover or menu held on the page for its exit keeps focus inside the closing
+panel for that time, and when it unmounts the hand-back to the trigger can
+fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
+dialog opened from the panel may not close. Kobalte 2.1 unmounts a closed
+panel at once and gives focus back two frames after the close, so an exit is
+held only by `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`),
+which waits on the panel's own running animations and then, while the panel
+still holds focus, up to three frames more for Kobalte's hand-back
+([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
+tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
+tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
+goes through the hold: the checklist row's `droplet-popover`
+(`TaskHolders.tsx`) keeps its exit and its keyboard browser test still
+passes, so the rule is to run a panel's keyboard test in the browser tier
+before giving it an exit, not to forbid one.
 
 ### A Kobalte popover focuses its first field as it opens, and Chromium rings it
 
-Kobalte's focus scope focuses the first tabbable element in a popover or dialog
-a tick after it mounts. Chromium matches `:focus-visible` on that focus even
+Kobalte's focus trap, on for a dialog and a modal popover, focuses the first
+tabbable element in the panel shortly after it opens. Chromium matches `:focus-visible` on that focus even
 when a mouse click opened the panel, so a select or a list wears the focus ring
 the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
 opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
 `Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
-(`cire/host`'s `lib/popover-open.ts`, `musubi/social`'s `AuthDialogs`). Then
+(`focusPanelOnOpen` in `cire/host`'s `lib/popover-open.ts`, `musubi/social`'s
+`AuthDialogs`). Kobalte moves no focus into a non-modal popover and fires no
+`onOpenAutoFocus` for one; `createPanelFocus` in the same file focuses its
+panel a frame after it opens. Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
@@ -553,7 +602,7 @@ so only the browser tier sees the ring
 
 ### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
 
-When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` after the exit motion, so that is where a dialog that links to a second one opens it. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
+When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` as the close starts, before the exit motion, so a dialog that links to a second one opens it from there only once the first has left the page: `AuthDialogs`' `openAfterClose` watches for that with a `MutationObserver`, or both sheets would show at once. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
 
 ### A listbox option that cannot take focus loses its click to the field's blur
 
@@ -669,11 +718,15 @@ browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 A list of hundreds of rows — the households, the guest editor's cards and the
 RSVP replies in `cire/host` — draws only the rows near the screen, through
 [`createWindowList`](../../cire/host/src/lib/window-list.ts) on
-`@tanstack/solid-virtual` with the window as the scroller. The library hands
+`@tanstack/virtual-core` with the window as the scroller, through the
+portal's own Solid wrapper
+[`createWindowVirtualizer`](../../cire/host/src/lib/window-virtualizer.ts),
+which applies changed options before the items are read, so a change of count
+or key lays the rows out in the pass that draws them. The library hands
 back items by index and leaves the rest to the caller; each of these went
 wrong once on the way to the households, and the helper handles it:
 
-- **Key the rows by the list's objects.** solid-virtual reconciles its items by
+- **Key the rows by the list's objects.** The library hands its items back by
   index, so a `<For>` over them keeps row 4 when a search puts another household
   at index 4, and the row goes on drawing the old one. Map each item back to the
   list's object by its key and `<For>` over those; map by the family key, not the
@@ -774,7 +827,8 @@ wrong once on the way to the households, and the helper handles it:
   the row across the stack's foot before the rows redraw and moves the page by
   however far it went (`WindowedReplies` in `RsvpView.tsx`). A second change in
   the same flush (the read, then the editor it closes) keeps the first place.
-  Batch the writes that open an editor, so the old editor never redraws with
+  Make the writes that open an editor in one turn, with no `flush()` between
+  them, so Solid applies them together and the old editor never redraws with
   the new fields before it closes.
 - **Measure nothing for print.** Print reads no place from the library, and
   each row measured makes the library place every row after it again: 300 rows
@@ -792,11 +846,15 @@ wrong once on the way to the households, and the helper handles it:
 - **Keep a menu's row without counting on focus.** A click on a button need not
   focus it (Safari's does not), so the row whose menu is open stays drawn by
   the menu, until focus is back on its trigger, not by focus alone.
-- **Put focus back after `<For>` moves a row.** Solid's reconciliation can take
-  a row out of the document and put it back to reorder the rows around it; the
-  control inside it is blurred, with focus left on `<body>`. A
-  `MutationObserver` on the box hands focus back when focus went nowhere and the
-  control's row was among the rows moved.
+- **Move rows with `insertBefore`, and put focus back after.** Solid 2's
+  reconciler moves a node with `moveBefore` where its parent has it, and
+  Chromium keeps focus on a node moved that way and scrolls it into view, so
+  a focused row kept drawn off screen pulled the page to it when it moved one
+  place. The list's box sets an own `moveBefore` of `undefined`, so its rows
+  move with `insertBefore`, which takes a row out of the document and puts it
+  back; the control inside it is blurred, with focus left on `<body>`. A
+  `MutationObserver` on the box hands focus back, without a scroll, when focus
+  went nowhere and the control's row was among the rows moved.
 
 The household list does not pass `inPlace`: its search moves the page itself,
 after any hold would, so a hold there would change where no search lands. A
@@ -810,14 +868,13 @@ more things hold:
   by identity as well as by key, so a reload that hands back new objects under
   the same keys draws the new objects.
 - **Hold the reader's row through an edit.** Undo, Discard or a reload can put a
-  row back far above the reader. Before the rows redraw (a `createComputed`,
-  which runs before Solid's render effects), read the row across the stack's foot
-  from the box's children, still the old list's; after, if it is still in the
-  list and moved, `reveal` it back to the same offset. A row that left the list
-  holds nothing, so a deleted row is closed over. Read the list before the
-  change from `on`'s second argument, and not with `defer: true`: a deferred `on`
-  records no input on its first run, and the first edit would find no list
-  before it.
+  row back far above the reader. One effect does it: its compute, which runs
+  before the DOM is written, reads the row across the stack's foot from the
+  box's children, still the old list's; its apply, after, `reveal`s that row
+  back to the same offset if it is still in the list and moved. A row that left
+  the list holds nothing, so a deleted row is closed over. The compute takes
+  the list before the change from its own `prev` argument, so the first edit
+  finds a list before it.
 - **A row on screen that gains a part grows at its foot.** Its size key changes
   with its part count, so the library sees a row never measured and, its top
   above the stack's foot, moves the page by its whole estimate error. The list
@@ -1048,27 +1105,27 @@ runs that render, and some primitives behave differently there than the unit tie
 shows. A `client:only` island (the `@cire/host` and `@cire/vendor` apps) never
 renders on the server, so none of this applies to it.
 
-### `createResource` fetches in the Worker, and the browser never does
+### An async read fetches in the Worker, and the browser never does
 
-Solid's server build calls a resource's fetcher during the render unless the
-resource sets `ssrLoadFrom: "initial"`, and Astro's Solid renderer awaits it
-(`renderToStringAsync`). The HTML waits on that request, and hydration reuses the
-serialised value, so the "fetch on mount" the code reads as never reaches the
-browser. `ssrLoadFrom: "initial"` does not move it there either: the hydrating
-client takes `initialValue` and skips the fetcher.
+Solid's server build runs an async memo during the render, and Astro's Solid
+renderer (`@astrojs/solid-js-renderer`, through `renderToStream`) waits for
+every pending read before it sends the island. The HTML waits on that request,
+and hydration adopts the server's value, so the "fetch on mount" the code reads
+as never reaches the browser.
 
-For a request that belongs in the browser, start it in `onMount` (a no-op in the
-server build) and write the result to a signal. Not a resource refetched after
-hydration: Astro wraps every hydrated island in a `Suspense`, so a resource going
-back to loading swaps the whole island for an empty fallback. Better still, pass
-data the page's route already fetched down as props and fetch nothing.
-`cire/invites/src/components/invite-retry.ts` is the worked example
+For a request that belongs in the browser, start it in `onSettled` (a no-op in
+the server build) and write the result to a signal. Not an async memo read
+again after hydration either: the renderer adds no boundary of its own, so a
+read going back to pending holds the island's nearest `<Loading>`. Better
+still, pass data the page's route already fetched down as props and fetch
+nothing. `cire/invites/src/components/invite-retry.ts` is the worked example
 ([[cire-invite-builder#Guest rendering (SSR)]]).
 
-The unit tier cannot see any of this: it resolves `solid-js` to the browser build.
-`@cire/invites` has an `ssr` Vitest project for it (`*.ssr.test.tsx`, see
-[[testing-patterns]] and [[cire-development#Tests]]), which renders an island the
-way Astro does and can assert that no fetch ran.
+The unit tier cannot see any of this: its happy-dom projects compile Solid for
+the browser. `@cire/invites` has an `ssr` Vitest project for it
+(`*.ssr.test.tsx`, see [[testing-patterns]] and [[cire-development#Tests]]),
+which renders an island through Astro's own Solid renderer and can assert that
+no fetch ran.
 
 ### Sharing state between islands
 
@@ -1083,11 +1140,11 @@ rules make that safe.
   The setter returns early when `typeof window === "undefined"`.
 - **Hold it back until the reader has mounted.** Hydration keeps the server's
   text node for a string an island renders, rather than writing it, and keeps
-  the server's attributes too: Solid's `setAttribute` and `className` return
-  early while hydrating (`classList` and `style` do not). So an island whose
+  the server's attributes too: `@solidjs/web`'s `setAttribute`, `className`
+  and `style` return early while hydrating. So an island whose
   first client render reads a value the server did not have keeps the
-  server's words, or its `class` and `aria-*`, with nothing to change them
-  later. Gate the read on a `mounted` signal set in `onMount`.
+  server's words, or its `class`, `style` and `aria-*`, with nothing to change
+  them later. Gate the read on a `mounted` signal set in `onSettled`.
 
 The other way across is a payload-less window event that tells listeners to
 re-read the server (`CLAIM_SESSION_EVENT` in `cire/invites`). Use the event
@@ -1137,8 +1194,10 @@ app's removal link is taller.
   route). Not
   `activeProfileId`: it lags the session it belongs to and is `null` for a
   moment after every sign-in.
-- **Plain signals, not a resource.** A read never raises a `Suspense`
-  boundary (see [[#Lazy Loading]] on resources under `Suspense`), so a cached
+- **Plain fields and version signals, not an async memo.** The cache keeps
+  its rows in plain fields behind version signals written with `ownedWrite`,
+  so a read never suspends to a `<Loading>` (see
+  [[#Lazy Loading]] on reads under someone else's `<Loading>`), and a cached
   page paints with the navigation's own commit. An answer that repeats rows
   already held keeps those row objects (`keepSame`), so `<For>` keeps their
   elements and focus. A read behind rows on screen sets no `aria-busy`; a
@@ -1147,7 +1206,7 @@ app's removal link is taller.
   scope changes — joins a read already out, or sends one: a first read with a
   placeholder when nothing has landed, a read behind the rows otherwise. A
   change of the entry's state is never a show, so a failed read is not sent
-  again by itself. Each visit costs one read, as a mount-time resource did.
+  again by itself. Each visit costs one read, as a read made on mount would.
   A route's `preload` (hover at rest 20 ms, focus or touch of a link, and
   navigation, through `@solidjs/router`'s anchor listeners) sends a read only
   for rows never read: landed rows are read again when shown, and a failed
@@ -1162,11 +1221,11 @@ app's removal link is taller.
   a first load. A row action (`src/lib/row-actions.ts`) is busy from its
   press, waits for a read in flight (`settled()`) and acts only on a row still
   there.
-- **Why not the router's `query()`.** `@solidjs/router` 1.0's `query()`
+- **Why not the router's `query()`.** `@solidjs/router` 2's `query()`
   reuses an entry for five seconds outside back and forward, then waits on
-  the network again through `createAsync`, a resource; it has no notion of a
-  session and sweeps entries after three minutes. The router still drives
-  preloading.
+  the network again; it has no notion of a session and sweeps entries after
+  three minutes (`PRELOAD_TIMEOUT` and `CACHE_TIMEOUT` in its
+  `dist/data/query.js`). The router still drives preloading.
 
 - **A view from another package.** `@osn/auth-ui`'s Security views take
   their read as a `SettingsRead` (`osn/auth-ui/src/settings-read.ts`); without

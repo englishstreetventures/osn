@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 # Host Portal Layout System
 
@@ -240,11 +240,13 @@ component was previously reading a container it did not live in.
   by the same. `cire/host/DESIGN.md` §5 The bar at the foot, on a phone holds
   the design.
 - **Module icons** — every mark for a module is an inline SVG. All but one
-  come from `lucide-solid`, imported one icon at a time
-  (`lucide-solid/icons/<name>`) so only the icons in use ship. Overview's is
+  come from the `lucide` package's icon nodes, imported by name in
+  `src/components/icons.ts` so only the icons in use ship, and drawn by the
+  portal's own Solid component (`lucideIcon` in `src/components/lucide-icon.tsx`),
+  which draws the markup `lucide-solid` drew. Overview's is
   `NestedDiamondIcon`, the portal's original `◈` redrawn on lucide's 24-unit
-  grid and stroke, because lucide has no nested diamond; it takes lucide's
-  props, so nothing downstream treats it differently. `MODULE_NAV` (`src/lib/module-nav.ts`) holds each
+  grid and stroke, because lucide has no nested diamond; it takes the same
+  `IconProps`, so nothing downstream treats it differently. `MODULE_NAV` (`src/lib/module-nav.ts`) holds each
   module's icon, and every surface that marks a module — the rail, the phone's bar and
   menu, the command palette, Overview's agenda — draws it through
   `ModuleIcon`, which sets the size (`size-icon`, from `--size-icon: 1.125rem` in
@@ -333,11 +335,12 @@ component was previously reading a container it did not live in.
      tests `children.length`). A zero-argument `{() => …}` is returned as a plain
      child, so `keyed` silently does nothing — which is exactly how the first fix
      failed. The children function consumes the keyed id.
-  3. `messages` is a `createResource` keyed on the selection, and reading a
-     resource mid-refetch yields the **previous** value. The resolved value
-     therefore carries its own `enquiryId`, and `messagesFor(id)` refuses
-     messages that aren't the named enquiry's — otherwise A's correspondence
-     renders under B's name for a round-trip. Re-fetching the *same* enquiry
+  3. `messages` is a signal `readThread` writes, read again by an effect on
+     the selection, and while the next read is out it still holds the
+     **previous** thread. So the value carries its own `enquiryId`, and
+     `messagesFor(id)` refuses messages that aren't the named enquiry's —
+     otherwise A's correspondence renders under B's name for a round-trip; a
+     read that a later one overtook is dropped (`readSeq`). Re-fetching the *same* enquiry
      (after sending) still matches, so the thread doesn't blank.
   4. `handleSend` refreshes the list with `setCachedEnquiries` — it
      already holds the new row, so writing it straight in skips a pointless

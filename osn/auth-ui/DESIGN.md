@@ -701,10 +701,10 @@ this device is on every list.
 `PasskeysView`, `TotpView`, `RecoveryCodesView` and `SessionsView` read through a
 `SettingsRead` (`src/settings-read.ts`): the host's, when it passes `read`
 (Musubi's page cache, which draws what it last had at once and reads it again
-behind it), or their own. It is plain signals, so a read never joins a host's
-`Suspense` boundary (a loading resource read in a component raises its
-nearest boundary; Musubi's Settings would show its own fallback for the whole
-tab) and never throws a failed read. A read behind rows already shown changes
+behind it), or their own. It is plain signals, so a read never suspends to a host's
+`<Loading>` boundary (an async read still out, read in a component, suspends
+to its nearest boundary; Musubi's Settings would show its own fallback for the
+whole tab) and never throws a failed read. A read behind rows already shown changes
 nothing on screen. After a write, no view shows a row the write may have
 changed: a rename or a removal writes its outcome at once (the new name, the
 row gone); a write the server refused keeps what was shown; anything else —
@@ -1156,7 +1156,8 @@ host a short-lived token through `onToken`.
   is sent. An authenticator app ("Use your authenticator app", `outline`) where the `purpose`
   admits it, the host passes `totpClient`, and the account has one
   (`GET /totp/status`; a failed read hides the factor, and so does one still
-  out, read by `state` so the sheet never joins its host's `Suspense`). By `purpose`:
+  out: an async memo with `loadingValue: undefined`, so the sheet never
+  suspends to its host's `<Loading>`). By `purpose`:
   `passkey_delete` and the three purposes that remove an app's data
   (`pulse_app_delete`, `zap_app_delete`, `cire_app_delete`) admit the passkey
   only; `email_change` the passkey and the emailed link; every other purpose
@@ -1650,7 +1651,7 @@ As built:
   for its one line (`PasskeysView`, `TotpView`, `RecoveryCodesView`,
   `SecurityEventsBanner`, `ChangeEmailForm`).
 - **Loading in the package tests.** `PasskeysView`, `TotpView`,
-  `RecoveryCodesView` and `SessionsView` mounted under a `Suspense` whose
+  `RecoveryCodesView` and `SessionsView` mounted under a `<Loading>` whose
   fallback is the host's show their own placeholder, never the host's, while a
   read is out, and `StepUpDialog` its factors while `GET /totp/status` is out.
   `RecoveryCodesView` and `SessionsView` hold the placeholder in a busy region
@@ -1692,7 +1693,7 @@ As built:
   a list with no sign-in time. The names the server gives, and the transports it keeps, are
   `osn/api/tests/routes/passkey-default-name.test.ts`'s.
   `RecoveryCodesView.dom.test.tsx` fails a status read under a host's
-  `Suspense`: the panel's own line with Try again, no fallback, the generate
+  `<Loading>`: the panel's own line with Try again, no fallback, the generate
   button kept, and Try again reading the count. `ProfileOnboarding.dom.test.tsx`
   holds when the card shows, its dismiss and the dismissal it keeps, and that
   "Create profile" calls the host's `onCreate`.
@@ -1830,7 +1831,7 @@ As built:
   `musubi/social/tests/pages/SettingsPage.recovery-codes.browser.test.tsx`
   walks Settings → Security's recovery codes with the real `SettingsPage`,
   `SecuritySection` and `RecoveryCodesView`, the shell's prompt and an in-app
-  link in the root layout, under `MemoryRouter`: new codes left unsaved are
+  link in the root layout, under the in-memory router `renderAt` builds: new codes left unsaved are
   asked about before a link, a Settings tab, and a move the router is asked
   for while the question is open, which is refused; a link pressed while
   Generate's request is out waits for the codes and asks; Cancel and Escape

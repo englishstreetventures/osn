@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Guards with a threshold
@@ -236,20 +236,24 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
-| cire/host | static | 465704 B | 477404 B *(re-baselined, englishstreetventures/osn#2602 — see below)* |
-| cire/vendor | static | 113198 B | 117537 B *(re-baselined, englishstreetventures/osn#1176 — see below)* |
-| cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
-| musubi/landing | static | 15206 B | 26865 B |
-| pulse/landing | static | 16683 B | 28366 B |
+| cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
+| cire/host | static | 517240 B | 517240 B *(raised for Solid 2 — see below)* |
+| cire/vendor | static | 154800 B | 154800 B *(raised for Solid 2 — see below)* |
+| cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
+| musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
+| pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
 
 *Measured 2026-09-06 — clean `bun run build` at the worktree root with no
 `PUBLIC_*` vars set, then `scripts/guard-bundle-size.sh --all`, which prints
 each app's gzip total. Each row now mirrors its `# measured` comment in
-`scripts/bundle-size-budgets.txt`, which moves with the threshold: the raises
-below carry their own measurements, and cire/vendor's and cire/landing's moved
-with the changes that file's comment names. That file is still the one the
-guard reads; this table only mirrors it.*
+`scripts/bundle-size-budgets.txt`, which moves with the threshold: every row
+was last raised for Solid 2, whose section below carries its measurements.
+That file is still the one the guard reads; this table only mirrors it.*
+
+The Solid 2 raises left no headroom: each threshold is its measured total,
+except cire/invites', rounded up to the next 100 B. So the ~11.7 KB rule
+above caps headroom rather than granting it, and the next intentional change
+to any of these apps re-baselines.
 
 `cire/landing` carries no animation or 3D library: its hero seal is CSS and
 its motion is CSS transitions. Its threshold follows the build down whenever a
@@ -259,6 +263,52 @@ the guard exists to catch rather than banking the gap.
 *Measured 2026-10-29 — `bun run --cwd cire/landing build`, which ends with
 `guard-bundle-size.sh .` printing `cire/landing dist/_astro gzip total: 40725
 bytes across 6 files`.*
+
+### Every Astro app raised for Solid 2
+
+Solid 2's client runtime is larger than Solid 1's: `@solidjs/signals`,
+`@solidjs/web` and `solid-js` together, against Solid 1's `solid-js` alone.
+Every Astro app loads it on its first page, so every budget rose
+(englishstreetventures/osn#2713). The rule was to trim first and raise only
+what no kept trim could take. Each threshold is the measured total with no
+headroom, except cire/invites': Astro writes a random key into each Worker
+build, which moved its total between 232864 and 232866 over six builds of one
+tree, so its threshold is the total rounded up to the next 100 B.
+
+| App | Main before | Solid 2 | Change | Where the bytes went |
+|---|---:|---:|---:|---|
+| cire/invites (Worker) | 170533 B | 232864 B | +62331 B | Solid 2's server runtime (`@solidjs/web`, `solid-js`, `@solidjs/signals`, `seroval`) +37985 B; the new compiler's longer server output +22359 B |
+| cire/host | 474812 B | 517240 B | +42428 B | client runtime about +34 KB; Kobalte 2.1 about +4.2 KB; the compiler's output about +5.4 KB; the icon swap from `lucide-solid` to `lucide` about −2 KB |
+| cire/vendor | 113198 B | 154800 B | +41602 B | client runtime about +34 KB; Kobalte 2.1 about +3.5 KB |
+| cire/landing | 48227 B | 71719 B | +23492 B | client runtime, and the store the Astro Solid renderer's client loads for island props (`store/thin.js` alone about 7 KB) |
+| musubi/landing | 15387 B | 35325 B | +19938 B | the same |
+| pulse/landing | 17057 B | 38448 B | +21391 B | the same, and `<For>`'s `map.js` |
+
+*Measured 2026-12-09 (cire/invites, cire/landing) and 2026-12-10 (the rest) —
+each app built on the Solid 2 tree and on `main` before it in a scratch
+worktree, reading the total `scripts/guard-bundle-size.sh` prints. The splits
+come from a build with source maps on: each source's share of its chunk's raw
+bytes times the chunk's gzip size. cire/host's and cire/vendor's splits were
+taken on 2026-12-09, against totals of +42317 B and +41164 B.*
+
+One trim was kept. In cire/invites, Astro's Solid renderer imports Solid's
+server-component runtime (`@solidjs/web/frames` and
+`@solidjs/web/server-functions`, with the `seroval` chunks they load) behind a
+flag that is off here, and the bundler kept it: 47028 B the Worker never ran.
+`stubSolidServerComponents` hands the renderer a module that throws in its
+place, which the renderer catches (279892 B to 232864 B;
+[[cire-development#Guest-site SSR bundle size]]).
+
+Three trims were measured and not kept. Turning off the compiler's `hoistProps`
+for the server build took 15555 B more off cire/invites. Swapping the
+renderer's client island-props store for a plain object, through a Vite
+plugin, took musubi/landing to 26162 B and pulse/landing to 29229 B, and
+writing pulse/landing's `<For>` as `.map()` took it to 27290 B with the store
+swap. The owner raised the budgets instead: the store swap forks upstream code
+and turns off its restart path, and cire/landing's same store was raised.
+
+cire/host's raise is not the end: englishstreetventures/osn#2714 brings it back
+under 477404 B, or its decision record says why it cannot.
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

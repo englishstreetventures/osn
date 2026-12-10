@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Component Library (Zaidan)
@@ -345,7 +345,7 @@ needs explaining sits in `Tooltip` (below). A chip that has to be pressed is a
 ### `CopyGlyph` — the mark every copy action leads with
 
 `<CopyGlyph tone class>` is the copy glyph — two overlapping rounded squares,
-lucide's `copy` (lucide-solid 1.66.0) at a 1.75 stroke — in
+lucide's `copy` at a 1.75 stroke — in
 [copy-glyph.tsx](../../shared/ui/src/ui/copy-glyph.tsx). Every button or menu
 row that copies to the clipboard, in every product, leads its words with it:
 
@@ -371,8 +371,8 @@ layout `class` and `tone` and nothing else, unlike the `SafeProps` spread of
 §Adding a new component: nothing else about the glyph is the caller's.
 
 Two kinds of test hold it. `cire/host/tests/components/copy-glyph.dom.test.tsx`
-renders it beside lucide's own `Copy` — the host portal depends on both — and
-fails when their shapes, frame, stroke or hidden state differ, as a lucide
+renders it beside the host portal's own `Copy`, drawn from the `lucide`
+package's icon node through `src/components/icons.ts`, and fails when their shapes, frame, stroke or hidden state differ, as a lucide
 upgrade that redraws `copy` would. Each control's own browser test holds the
 glyph where it is drawn: its first `svg`, hidden, 14px at stroke 1.75, 8px
 before its words and centred on their line, through `expectCopyGlyph` (one
@@ -401,10 +401,8 @@ these out turns a browser test red:
   leaves the tree.
 - **The trigger carries no `aria-describedby`.** Kobalte's trigger points it at
   the open panel, and Chrome exposes a node referenced that way as the
-  trigger's description even when the node is `aria-hidden`. Kobalte sets the
-  attribute before the caller's props, and Solid's `mergeProps` skips
-  `undefined`, so a call site cannot clear it. The trigger renders through a
-  `TriggerSpan` that drops it.
+  trigger's description even when the node is `aria-hidden`. The trigger
+  renders through a `TriggerSpan` that drops it with `omit`.
 - **The hidden copy is `normal-case`**, so a trigger inside an `uppercase` run,
   such as a `Th`, does not reach a screen reader in capitals.
 
@@ -700,8 +698,8 @@ passes none, emits the chunk and never requests it. Until the module arrives a
 20px `aria-hidden` box holds the orb's room, so the label does not move when it
 lands. If the fetch fails the box stays and the label and ARIA still say busy;
 the next button to turn busy asks for the module again, and Chromium fetches it
-anew. No `lazy()` or `Suspense`: a lazy component suspends the nearest
-`Suspense` above it, which in musubi is the route's, and blanks the page while
+anew. No `lazy()` or `<Loading>`: a lazy component suspends to the nearest
+`<Loading>` above it, which in musubi is the route's, and blanks the page while
 the chunk loads.
 
 *Measured 2026-11-07 — `vite build` of a page holding one busy `Button`: the orb chunk is 16.99 kB, 7.03 kB gzip, as in musubi's build. Served by `vite preview`, the 20px box shows before the orb for 7–11 ms unthrottled, 77–79 ms at 9 Mbps / 60 ms, 193–195 ms at 1.6 Mbps / 150 ms and 539–570 ms at 400 kbps / 400 ms (Chrome network emulation, Playwright, 3 runs each), for a button busy from its first render. A button that mounts first and turns busy after idle time draws the orb at once (`button-busy-preload.browser.test.tsx`).*
@@ -1145,20 +1143,22 @@ clsx("px-4 py-2", isActive && "font-bold", props.class);
 
 ## Performance guidelines
 
-### Prefer `classList` for reactive class toggles
+### Prefer a `class` object for reactive class toggles
 
-SolidJS's `classList` directive performs fine-grained DOM updates — it adds/removes individual classes without touching the rest of the class string. When using `clsx()` inside a `class` attribute binding, every signal change recomputes the entire class string and replaces the full `className`.
+Solid 2's `class` takes a string, an object or an array. Given an object, or an array of strings and objects, Solid adds and removes each class on its own as its key's value changes, without touching the rest; a key or string with spaces names each class in it. Given a string, as a `clsx()` call returns, every signal change recomputes the whole string and writes the whole `class` attribute.
 
-For static or low-cardinality elements (a few buttons, a card header), `clsx()` is fine. But inside `<For>` loops or any hot path that renders many items, prefer `classList`:
+For static or low-cardinality elements (a few buttons, a card header), `clsx()` is fine. But inside `<For>` loops or any hot path that renders many items, prefer an array of the fixed classes and a toggle object:
 
 ```tsx
 // Prefer this in <For> loops:
 <button
-  class="rounded-ui-md px-3 py-1.5 text-ui-sm font-medium"
-  classList={{
-    "bg-ui-accent text-ui-on-accent": isActive(),
-    "bg-ui-ground text-ui-ink": !isActive(),
-  }}
+  class={[
+    "rounded-ui-md px-3 py-1.5 text-ui-sm font-medium",
+    {
+      "bg-ui-accent text-ui-on-accent": isActive(),
+      "bg-ui-ground text-ui-ink": !isActive(),
+    },
+  ]}
 >
 
 // Avoid this in <For> loops:
@@ -1320,12 +1320,27 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/
 
 Key behaviours you get by default:
 
-- **Dialog** — portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped. Under happy-dom a closed panel stays mounted, in `data-closed`, unless the test file turns animations off, as `osn/auth-ui/tests/helpers/motion.ts`'s `withoutAnimations()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
-- **Popover** — portaled, auto-positioned, outside click/Escape dismisses
+- **Dialog** — portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
+- **Popover** — portaled, auto-positioned, outside click/Escape dismisses. Focus moves into the panel and back to its trigger only when it is `modal`; a non-modal popover that should take focus uses `cire/host`'s `createPanelFocus` ([[frontend-patterns#Solid 2]])
 - **DropdownMenu** — portaled, roving focus by arrow keys, typeahead; §`DropdownMenu` above for its looks and rows
 - **Tabs** — `role="tablist"` / `role="tab"` / `role="tabpanel"`, keyboard arrow navigation
 - **Tooltip** — hover only, panel hidden from assistive technology; §`Tooltip` above says why
 - **Switch** — not Kobalte: a native `<input type="checkbox" role="switch">`, visually hidden inside its label beside a painted track, so Space toggles it and it is announced as a switch. The element carries everything a switch needs, and it renders on the organiser portal, whose bundle budget had no room for Kobalte's form-control layer (~0.9 KB gzip there). Controlled: it shows `checked` and nothing else. Use it where flipping it *is* the action, and a `Checkbox` for a choice saved later with a form. `readOnly` is for someone who may read the setting but not change it — it stays in the tab order, announced as read-only, at full contrast — and `busy` holds it read-only and announced as busy while a change saves, so it keeps focus. `disabled` removes it from the tab order; prefer `readOnly` whenever the state is worth reading
+
+**A closing panel stays drawn through its exit animation.** Kobalte 2.1
+unmounts an overlay's parts the moment it closes, so `Dialog`, `Popover` and
+`DropdownMenu` keep theirs through `createExitHold`
+([exit-hold.ts](../../shared/ui/src/ui/exit-hold.ts)). Each part registers
+itself with `useExitPart`; on close the hold keeps the parts drawn, in
+`data-closed`, until the animations running on the parts themselves have
+finished (not one running inside them, such as a countdown), for at most 10
+seconds; a reopen while they leave takes over at once. While a closed part still holds focus it waits up to three frames
+more, until Kobalte has handed focus back, so focus never falls to `<body>`
+([[frontend-patterns#Solid 2]]). With no animation running (reduced motion)
+it lets go a microtask after the close, and under happy-dom, which has no
+`CSSAnimation`, in the same flush. A component outside `@shared/ui` that animates its own Kobalte exit
+calls `createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
+`TaskHolders` do.
 
 **`DialogTitle`'s weight is the contract's title weight.** It reads
 `--ui-weight-title` through `font-ui-title`, which falls back to 600, so an app
@@ -1654,10 +1669,10 @@ of their own:
 changes to `error`), focus box 1 one task later (`setTimeout(0)`), and only if box 1 is connected and enabled then. Every
 caller sets the state that disables the boxes and the state that asks for focus
 in one synchronous run and clears its busy flag in a `finally`, so a focus
-call in `onMount` or in the effect lands on a disabled box and does nothing.
-Inside a Kobalte `Dialog` the focus scope queues its own first-focus as a 0ms
-timer before the boxes mount, so the boxes' timer runs after it and wins. If
-box 1 is still disabled when the timer runs, focus does not move.
+call in `onSettled` or in the effect lands on a disabled box and does nothing.
+Inside `DialogContent` the dialog's own first focus comes after the boxes'
+timer and leaves focus on box 1. If box 1 is still disabled when the timer
+runs, focus does not move.
 
 The focus mark matches the ground-fill text field's ring (`GROUND_HEAD` and
 `GROUND_TAIL` in `control.ts`), written out again in `otp-input.tsx`; a unit
@@ -1778,7 +1793,7 @@ block. A row that is taller at one width takes one block per width, each
 hidden at the other (`md:hidden`, `max-md:hidden`): whether a block takes a
 place is placement, and Musubi's `ResponsiveSkeleton` draws the pair. No other
 prop reaches the block. That is a
-deliberate exception to step 2 of §Adding a new component (`splitProps`,
+deliberate exception to step 2 of §Adding a new component (`omit`,
 `...others`, `SafeProps<"div">`), as `Meter` is: no role, handler, title or
 child should be able to turn a placeholder into something a reader reaches.
 
@@ -3001,7 +3016,7 @@ answer, the typed field and two 320px phones ([[component-lab]]).
 A primitive, in `@shared/ui`:
 
 1. Create the file at `shared/ui/src/ui/<name>.tsx`.
-2. Follow the existing pattern: `splitProps` for `class`, write `base:` prefixed defaults literally in the class string, use `clsx()` to compose them with `local.class`, spread `...others`. Type the rest props as `SafeProps<"div">` (from `./props`) rather than Solid's own attributes.
+2. Follow the existing pattern: `const others = omit(props, "class")`, write `base:` prefixed defaults literally in the class string, use `clsx()` to compose them with `props.class`, spread `...others`. Type the rest props as `SafeProps<"div">` (from `./props`) rather than Solid's own attributes.
 3. Colour it with contract tokens — `bg-ui-surface`, `text-ui-ink`, `border-ui-hairline` — never an app's own name. See [[design-tokens]].
 4. For interactive components, use Kobalte primitives from `@kobalte/core/<name>`. Weigh the bundle cost first if the component has to render on a cire surface — and if only _some_ callers need the heavy dependency, **give them a separate file to import**, not a prop. A `<Show>`, a `createMemo` or a `shell` prop does not help: a bundler follows the static import, so every caller pays for the branch none of them took. Kobalte's popover is ~18.7 KB gzip, which is enough on its own to put `@cire/invites` over its budget in [[bundle-size-guards]]. `cire/ui/src/dietary-presets.tsx` (fields, no Kobalte) and `dietary-presets-popover.tsx` (the same fields behind a trigger) are the worked pair.
 5. For a text control, reach for `controlClass` in `./control` instead of writing a box.
@@ -3050,7 +3065,7 @@ the neutral fallbacks collapse several roles onto one value, which is exactly
 what a "tone is not carried by hue alone" assertion needs to tell apart. See
 [[browser-tests]].
 
-- Components render standard HTML — tests use `@solidjs/testing-library` with role/label queries
+- Components render standard HTML — tests use `@tools/solid-testing` with role/label queries ([[testing-patterns#Solid component tests]])
 - **Kobalte portals**: Dialog, Popover and Tooltip content is portaled to `<body>`. Use `screen.queryByText()` (searches full document) instead of `container.querySelector()` (searches render container only)
 - **`Tooltip`'s panel is `aria-hidden`**, so `getByRole("tooltip")` skips it: find it with `document.querySelector('[role="tooltip"]')`. While it is open its words are in the document twice, the hidden copy and the panel, so `getByText(<its text>)` throws
 - **`base:` prefixed class selectors**: Component default classes are prefixed with `base:` in the DOM (e.g. `base:relative` instead of `relative`). CSS selectors must escape the colon: `span.base\\:relative`. Consumer-provided classes (via `class` prop) are NOT prefixed and can be selected normally

@@ -329,7 +329,7 @@ A test file's name sets its Vitest environment. No file carries a
 
 | Name | Environment | Project |
 |---|---|---|
-| `*.test.ts(x)` | the package's default, usually `node` | `unit` |
+| `*.test.ts(x)` | the package's default: a DOM in a Solid package, usually `node` elsewhere | `unit` |
 | `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
 | `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
 | `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
@@ -340,6 +340,18 @@ Each package's `vitest.config.ts` declares the projects its files need, and ever
 Package scripts that filter projects use `--project 'unit*'`, so a new `unit-…`
 project runs without a script change. Check where a file lands with
 `bunx --bun vitest list --json`.
+
+A Solid package's default is a DOM because `@solidjs/vite-plugin` compiles a
+project whose environment is `node` for the server, where an effect runs once
+and never again: a reactive test there passes on code that never updates. Its
+plain `*.test.*` files run on happy-dom (jsdom in `cire/invites`' `unit`
+project and the Musubi and Pulse landings), and a file that needs Node (one
+that reads files through `import.meta.url`, or a server test whose `Request`
+must keep its headers) takes the `*.node.test.*` name. Most of these configs
+say so in a `// WARNING:` line above the default `environment`. Only
+`cire/invites`' `ssr` project (`*.ssr.test.tsx`) runs Solid's server build on
+purpose, and `cire/waves`' `unit` project, which loads no Solid plugin, stays on
+`node`. [[#Solid component tests]] has the rest.
 
 ### Tests that read files outside their package
 
@@ -459,17 +471,61 @@ describe("events routes", () => {
 
 - **Move a `TestClock` only once the sleep has started.** `TestClock.adjust` wakes only the sleeps already waiting. A sleep that starts after a promise settles has not started when the test adjusts at once, and then never wakes. Wait, by macrotask turns rather than by time, until the fiber has started the sleep, then adjust (`onTestClock` in `shared/realtime/tests/server/publish.test.ts`).
 
-- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `vite-plugin-solid` prepends `@testing-library/jest-dom/vitest` to `setupFiles` for every run, and only two things stop it — one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), or a browser-mode project, which it skips because Vitest's browser assertions carry the matchers already. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. Since 2026-08 all 13 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: `cire/host`'s browser project has no `setupFiles` and still takes the injection, which is harmless there because that package imports the matchers in eighteen files anyway.
+- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `@solidjs/vite-plugin` prepends `@testing-library/jest-dom/vitest` to `setupFiles` whenever it can resolve `@testing-library/jest-dom` from the package, and only three things stop it: one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), a browser-mode project, whose assertions carry the matchers already, or a project whose `environment` is `node`, which it compiles for the server. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. All 20 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: a DOM project that leaves `setupFiles` out of a config that names the marker elsewhere still takes the injection.
 
-- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`shared/coordination/vitest.config.ts`). A Solid package's config also keeps `vite-plugin-solid`: the plugin makes `solid-js` resolve to its browser build, where effects run; the node build never runs them (`shared/realtime/vitest.config.ts`).
+- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`shared/coordination/vitest.config.ts`). A Solid package's config also keeps `@solidjs/vite-plugin` on its DOM projects: there the plugin compiles Solid for the browser and inlines `solid-js` and `@solidjs/web`, so their browser builds load, where effects run; the server build never runs them again (`shared/realtime/vitest.config.ts`, [[#Test environments]]).
 
 - **When tests need a wider type surface than the shipped source, give them `tests/tsconfig.json`.** It extends `../tsconfig.json`, widens what the tests need (`bun-types`, a later `lib`), and the package's `typecheck` script runs it, with `bun check`, after the main config. The package's own `tsconfig.json` then covers only shipped source, so the compiler rejects what the runtime lacks. Name it `tests/tsconfig.json`, not `tsconfig.test.json` beside the main one: the editor looks for a file named `tsconfig.json` in the nearest ancestor directory, so a sibling config leaves test files on the repo-root `tsconfig.json`, which has no JSX or DOM settings. `cire/api`, `cire/invites`, `cire/dietary`, `cire/theme`, `shared/color`, `shared/db-utils`, `shared/design-tokens` and `shared/ui` use it — [[cire-development#Type-check configs]].
 
-- **Import the matchers where you assert with them, and declare the dependency only there.** A test that uses `toHaveAttribute` or `toBeInTheDocument` writes `import "@testing-library/jest-dom/vitest";` at the top of the file, and its package lists `@testing-library/jest-dom` in `devDependencies`. Three packages do — `cire/host`, `cire/vendor` and `pulse/web`. Ten others declared it while importing no matcher and were pruned. Bun's install layout is not hoisted, so an undeclared dependency is unresolvable rather than quietly satisfied: the failure is a red `Cannot find module`, not a green suite. `tsconfig.json` already has the test files in `include`, so the matcher types resolve across a package from any one import. `tools/lab` is the deliberate exception — it leaves the plugin out entirely, so nothing injects and it needs no marker; the guard matches the import statement rather than the plugin's name so its comment about the plugin does not trip it.
+- **Import the matchers where you assert with them, and declare the dependency only there.** A test that uses `toHaveAttribute` or `toBeInTheDocument` writes `import "@testing-library/jest-dom/vitest";` at the top of the file, and its package lists `@testing-library/jest-dom` in `devDependencies`. Five packages do — `cire/host`, `cire/ui`, `cire/vendor`, `pulse/web` and `shared/ui`. Bun's install layout is not hoisted, so an undeclared dependency is unresolvable rather than quietly satisfied: the failure is a red `Cannot find module`, not a green suite. `tsconfig.json` already has the test files in `include`, so the matcher types resolve across a package from any one import.
 
-- **A file that renders calls `afterEach(cleanup)`.** No Vitest config here turns on `globals`, and `@solidjs/testing-library` registers its own cleanup only when `afterEach` is a global. Without the call, each test's render stays mounted into the next: its effects and timers keep running, and `screen` queries find it. The queries `render()` returns are bound to that render's container, so a file that uses only those passes without the call and still leaks. A file in `@shared/ui`'s browser tier leaves it out: the setup file its config names calls it after every test ([[browser-tests#Putting the page back]]).
+- **A file that renders calls `afterEach(cleanup)`.** No Vitest config here turns on `globals`, and `@tools/solid-testing` registers its own cleanup only when `afterEach` is a global. Without the call, each test's render stays mounted into the next: its effects and timers keep running, and `screen` queries find it. The queries `render()` returns are bound to that render's container, so a file that uses only those passes without the call and still leaks. A file in `@shared/ui`'s browser tier leaves it out: the setup file its config names calls it after every test ([[browser-tests#Putting the page back]]).
 
 - **Check the Bun version before you believe a failure that names no code you touched.** CI installs the Bun that `.bun-version` pins, so a different local Bun can fail a test on its own wording or behaviour while CI stays green. Compare `bun --version` with `.bun-version` first; a `SessionStart` hook runs [check-bun-version.sh](../../scripts/check-bun-version.sh), which warns at the start of every session when they differ. To rerun under the pin without changing the installed Bun, put that version's binary first on `PATH`. Most CLI tests under `scripts/tests/` start their child `bun` by name, so a binary run by its path alone leaves those children on the installed one; the few that start `process.execPath` follow whichever Bun runs the suite.
+
+## Solid component tests
+
+Every Solid package renders its components in tests with `@tools/solid-testing`
+([`tools/solid-testing/src/index.ts`](../../tools/solid-testing/src/index.ts)),
+the repository's own helper over `@testing-library/dom`, declared as a
+`workspace:*` dev dependency. It is written for Solid 2, which applies a write
+on the next flush rather than at once.
+
+| Import | From | Does |
+|---|---|---|
+| `render(() => <View />, options?)` | `@tools/solid-testing` | mounts the component, calls `flush()`, and returns the queries bound to its container, with `container`, `baseElement`, `asFragment` and `unmount` |
+| `fireEvent`, `fireEvent.click(…)` and the other methods | `@tools/solid-testing` | fires the event and calls `flush()`, so what the handler wrote is on the page when the next line looks |
+| `cleanup()` | `@tools/solid-testing` | disposes every tree `render` drew and takes out the containers it made |
+| `screen`, `waitFor`, `within`, `isInaccessible` | `@tools/solid-testing` | `@testing-library/dom`'s, unchanged |
+| `renderAt(path, routes, { root })` | `@tools/solid-testing/router` | mounts route definitions at `path` in an in-memory router (`memoryHistory`) and returns its `history` as well |
+
+`renderAt` sits on its own entry so a package without `@solidjs/router` can
+import the main one. The routed page tests in `@musubi/social` and
+`@pulse/web` mount through it.
+
+- **A write the test makes itself shows after `flush()`.** A test that sets a
+  signal or a store, or awaits a promise whose handler writes, calls `flush()`
+  from `solid-js` before it reads the page. An event fired through
+  `fireEvent` needs no call; one dispatched by hand (`el.dispatchEvent`) does.
+  A `waitFor` gets there too, a poll later, but a `flush()` says what the test
+  waits for.
+- **A happy-dom project that renders Kobalte inlines `@solid-primitives`.**
+  The plugin runs through Vite only the Solid packages it finds in the test
+  package's own dependencies, so Node loads Kobalte's `@solid-primitives/*`
+  against `@solidjs/web`'s server build, where `isServer` holds: no Escape,
+  focus trap, scroll lock or hiding of the page outside. Each such project
+  sets `server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } }`
+  (`shared/ui/vitest.config.ts`).
+- **happy-dom misreads an unquoted attribute.** The compiler leaves the
+  quotes off a template attribute where HTML allows it, and happy-dom parses
+  `<a href=/>` as `href=""`. A package whose tests read a link's `href`
+  passes the plugin `omitQuotes: false` in its happy-dom projects, as
+  `musubi/social/vitest.config.ts` does.
+- **A file that renders calls `afterEach(cleanup)`** ([[#Rules]]).
+- **happy-dom writes no text for a falsy `textContent`**, so Solid 2's lone
+  `0` child would draw nothing. The helper patches the setter under happy-dom
+  to write `String(value)`; a test that mounts without it sees an empty
+  element where the browser shows `0`.
 
 ## Assertions that cannot fail
 
@@ -785,11 +841,10 @@ What the configs depend on, and what breaks without it:
   vitest packages' tests run under Node during a mutation run, not under
   `bunx --bun`. None of them use a `bun:` module today; one that does cannot be
   mutation-tested through the vitest runner.
-- **Stryker's instrumenter runs on Babel 8, the Solid toolchain on Babel 7.**
-  Both resolve side by side because every Babel range in the lockfile is a
-  strict `^7` or `^8`. A root `overrides` entry for `@babel/core` forces one
-  version on both and breaks one of them: under `^7` Stryker crashes while
-  instrumenting.
+- **Stryker's instrumenter runs on Babel 8**, the only `@babel/core` in the
+  lockfile: Solid compiles through `@solidjs/compiler`, which needs no Babel.
+  Leave `@babel/core` out of the root `overrides`: under `^7` Stryker crashes
+  while instrumenting.
 - **The vitest runner must be 10.1.1 or later.** Stryker filters the tests to
   run per mutant by name, and Vitest 5 joins a test's suite chain with ` > `;
   an earlier runner joins it with a space, so every mutant runs no tests and
@@ -885,15 +940,16 @@ suite failed in file order and under two of three seeds.
 
 *Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 
-A closed overlay also stays mounted under happy-dom. Kobalte keeps a closing
-panel in the page until its exit animation ends, and solid-presence reads
-happy-dom's `animationName`, which is `""` rather than `none`, as an animation
-still running, so the panel stays in `data-closed` for the rest of the test.
-A component that acts once its panel has gone (`@osn/auth-ui`'s
-`StepUpDialog` hands its host the outcome then) never gets there. A rule that
-sets every animation to `none` is the reduced-motion path, where the panel
-unmounts at once: `osn/auth-ui/tests/helpers/motion.ts` adds one in a
-`beforeEach` and removes it after.
+A closed overlay leaves the page in the same flush under happy-dom.
+`@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`) keeps a closing
+panel drawn only while it has a running CSS animation, and happy-dom defines
+no `CSSAnimation`, so the hold lets go at once, as on the reduced-motion path.
+A test of what happens while an exit runs makes one that never ends:
+`exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` defines
+`CSSAnimation` and gives every dialog a running animation whose `finished`
+never settles, so the hold keeps it drawn. `@osn/auth-ui`'s `StepUpDialog`
+tests use it to check that the host still gets its outcome within 300 ms, and
+no second one, while the sheet never leaves.
 
 ## A `lazy()` component's first render in a test
 
@@ -928,7 +984,7 @@ beforeAll(async () => {
 
 The hook's budget, ten seconds (thirty in the browser tier), covers the
 transform. The test still renders
-through `lazy()` and its `Suspense` boundary, so it waits only for the swap.
+through `lazy()` and its `<Loading>` boundary, so it waits only for the swap.
 Raising the first test's `waitFor` budget instead covers that test alone: run
 another with `-t` and it pays the load inside its own one-second wait. A module
 the file replaces with `vi.mock` loads the mock and needs no warming.

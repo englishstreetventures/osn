@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Cire development guide
@@ -298,9 +298,11 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way
   the guest site's Worker does before hydration (`@cire/invites` only, its `ssr`
-  Vitest project: Node environment, `solidPlugin({ ssr: true })`). Use it for
-  anything the island does during the server render, above all a request: the
-  `unit` project resolves `solid-js` to the browser build and cannot see one. It
+  Vitest project: Node environment,
+  `solidPlugin({ ssr: true, solid: { hydratable: true } })`, rendering through
+  Astro's own Solid renderer). Use it for anything the island does during the
+  server render, above all a request: the `unit` project compiles Solid for
+  the browser and cannot see one. It
   runs in `bun run --cwd cire/invites test` beside `unit`. Why it matters:
   [[frontend-patterns#Server-rendered islands]].
 - **`*.browser.test.tsx` runs in real Chromium**, not jsdom, for anything needing
@@ -990,8 +992,8 @@ bytes, motion's cost back when the build was unminified. The arithmetic is
 spelled out in the comment above `threshold=` so the next reader can check it
 without rebuilding.
 
-Three choices keep the bundle small; together they took it from 285 KB to
-163 KB gzip:
+Four choices keep the bundle small. The first three took it from 285 KB to
+163 KB gzip; the fourth keeps 47028 B of Solid 2's server runtime out:
 
 - **Sessions off.** Astro's session config accepts `session: false`
   (`astro/dist/core/session/config.js`), and `@astrojs/cloudflare`'s
@@ -1036,6 +1038,23 @@ Three choices keep the bundle small; together they took it from 285 KB to
   > anyone who asks. `guard-bundle-size.sh` fails the build if a source map
   > appears under `dist/client`, as a `.map` file or inlined into a script or
   > stylesheet.
+- **Solid's server-component runtime stubbed.** `@astrojs/solid-js-renderer`'s
+  server entry imports `@solidjs/web/frames` and
+  `@solidjs/web/server-functions` with `import()` behind a flag it reads at
+  run time, off here because `solidJs()` is given no `serverFunctions`. The
+  bundler cannot see the flag, so both, and the `seroval` chunks they load,
+  would ship in `dist/server` and never run. `stubSolidServerComponents`, a
+  Vite plugin in
+  [`src/lib/stub-solid-server-components.ts`](../../cire/invites/src/lib/stub-solid-server-components.ts)
+  that `astro.config.mjs` adds to `vite.plugins`, resolves the renderer's
+  import of either to a module that throws; the renderer catches that and
+  renders without server components. Any other importer gets the real
+  module. The client build is the same byte for byte. Remove the plugin
+  before turning server components on.
+
+  *Measured 2026-12-09 — `bun run --cwd cire/invites build` with and without
+  the plugin, reading the total `guard-bundle-size.sh` prints: 279892 B
+  without, 232864 B with ([[bundle-size-guards#Every Astro app raised for Solid 2]]).*
 - **`zod` stays.** Traced to Astro's own actions request handler
   (`actions/handler.js` → `actions/runtime/server.js`, top-level
   `import * as z from "zod/v4/core"`), which `core/routing/handler.js` calls

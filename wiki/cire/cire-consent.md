@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-landing]]"
   - "[[cire-envelope]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 # Cire site-wide consent framework
 
@@ -290,7 +290,7 @@ guest towards consent.
 ## Hydration rule
 
 `record()` starts `null` and is only populated in `hydrateConsent()`, which runs
-from `onMount`. This keeps the server-rendered markup and the first client
+from `onSettled`. This keeps the server-rendered markup and the first client
 render identical (both show the un-consented state), and nothing third-party can
 load in the gap because gates deny until the same hydration completes. Every
 gate calls `hydrateConsent` itself rather than depending on a prompt having
