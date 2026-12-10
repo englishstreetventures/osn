@@ -46,6 +46,7 @@ last-reviewed: 2026-12-10
 | **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api-cire), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
 | **Cloudflare Pages** | nothing: every production site is a Worker | the Workers |
 | **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]) | — |
+| **Cloudflare Queues** | dev only: `billing-api-cire-dev` sends purchase changes to `billing-events-cire-dev` (no consumer yet) and drops a tick on `billing-tick-dev`, which it consumes itself ([[billing-worker#The tick]]) | production, until wedding upgrades go live; cire-api, osn-api, zap-api |
 | **Cloudflare Durable Objects** | **cire-api** `REALTIME_HUB` (`TopicHub`, realtime push — [[realtime]]); **osn-api** `COORDINATION` (`CoordinationStore`, the limiters longer than a minute, ceremonies, single-use claims and lockouts — [[coordination-store]]) | zap-api |
 | **Turnstile** (widget live; the cire gate is inert — see the 2026-07-20 incident below) | osn-api register + passkey-login, cire-api guest claim + RSVP — gated only while the Worker secret is set | — |
 
@@ -77,7 +78,7 @@ is on Workers Paid (see Upgrade path below).
 | WebSocket connections | each connection to a Worker is **one request**; messages over it are **not** requests |
 | Cron Triggers | **5 / account** (Workers Paid: 1,000 / account) |
 
-**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and the billing Worker's `*/15 * * * *` on `billing-api-cire-dev` ([[billing-worker#Cron]]). The billing Worker's dev Worker from before it moved to the cire stack holds the same cron until the owner deletes it, the day the cire stack's first dev deploy of it passes; until then the account holds five, its whole allowance, and if that first deploy is refused at the cap the owner deletes the old Worker first ([[cire-billing#Retiring the old billing Workers]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy.
+**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and the billing Worker's `*/15 * * * *` on `billing-api-cire-dev` ([[billing-worker#Cron]]). The billing Worker's dev Worker from before it moved to the cire stack holds the same cron until the owner deletes it, the day the cire stack's first dev deploy of it passes; until then the account holds five, its whole allowance, and if that first deploy is refused at the cap the owner deletes the old Worker first ([[cire-billing#Retiring the old billing Workers]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy. The billing Worker's purchases run takes no trigger: its cron drops a message on a queue the Worker consumes (§Cloudflare Queues).
 
 *Measured 2026-11-27 — dev account, before cire-api's second trigger: `GET /accounts/<dev account>/workers/scripts`, then `GET …/workers/scripts/<name>/schedules` for each Worker: `cire-api-dev ["0 4 * * *"]`, `osn-api-dev ["0 */6 * * *"]`, none on the other nine. Production not read; its count is the stacks' declarations.*
 
@@ -135,6 +136,33 @@ metric vs the 100K line; per-Worker invocation statuses showing
 default, far higher subrequest ceilings. The production account runs it; the
 release checklist confirms the plan before a release ([[production-deploy]]
 §5.5). Dev would move with no code change. Re-verify pricing.
+
+---
+
+## Cloudflare Queues
+
+**Source:** [queues pricing](https://developers.cloudflare.com/queues/platform/pricing/) · [limits](https://developers.cloudflare.com/queues/platform/limits/) — re-verify. Queues run on Workers Free.
+
+| Limit | Free value (re-verify) |
+|---|---|
+| Operations | **10,000 / day** (per account) |
+| What one operation is | one write, read or delete of up to 64 KB of one message |
+| One delivered message | about **3 operations**: the write, the read, the delete |
+| A retry | one more read |
+| A message no consumer reads | a write, and a delete when it expires |
+| Retention | **24 hours**, fixed on Free |
+| Queues | 10,000 / account |
+| Batch | at most 100 messages |
+| Message size | 128 KB |
+| Consumer wall clock | 15 minutes / invocation |
+
+Only the dev account declares queues, and only on the `dev` stage; an investigation stage declares none, so it sells nothing ([[cire-billing#Queues]]). `billing-api-cire-dev` drops one tick on `billing-tick-dev` each 15-minute cron run and consumes it itself: 96 messages and about **288 operations a day**, 3% of the allowance. It sends each purchase change to `billing-events-cire-dev`, which has no consumer until cire-api takes it: each message costs a write and, 24 hours later, a delete. Dev keeps `BILLING_PURCHASE_ENABLED` off, so it starts no purchase and sends no change. With purchases on and no consumer, nothing acknowledges a change, so a waiting purchase is sent again every 15 minutes for 2 hours and then every 6 hours: at most 13 sends and 26 operations its first day, and 8 operations each day after.
+
+**The stack never declares `messageRetentionPeriod`.** Workers Free refuses a change to it, so a queue that declared one would fail its deploy.
+
+**What happens at the cap.** Past 10,000 operations a day a send fails. The billing Worker logs a failed tick send and counts it (`osn.billing_worker.cron.steps{step="tick",outcome="error"}`), and a failed change send waits for the next tick's re-send; neither fails the cron's other steps or Stripe's webhook.
+
+**Upgrade path:** **Workers Paid** — 1,000,000 operations a month included, then billed. The production account runs it; production declares its queues when wedding upgrades go live ([[billing-worker#Configuration]]). Re-verify pricing.
 
 ---
 
@@ -343,6 +371,10 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 **The billing Worker's 15-minute cron shares one invocation.** `runCron` (`shared/billing-worker/src/cron.ts`, `CRON_LIMITS`) reconciles at most 2 subscriptions, sweeps at most 3 customers and prunes at most 100 webhook claims, in that order. That is at most 1 + 2 × 9 + 1 + 3 × 4 + 1 = **33 of the 50 queries**, and **49** when both reconciled customers' leases stay busy through all seven polls ([[billing#Cron costs]]), and at most 4 Stripe subrequests (2 for each row reconciled). A webhook write landing on a customer while its row decides adds 5 more; a query past the 50th fails, and that step logs it and leaves the rest to the next run. The prune writes up to 3 rows a claim, so 300 a run at most, and only as many as the webhook events received 30 days before. It runs 96 times a day on dev and on production, which takes the same limits ([[billing-worker#Cron]]).
 
 *Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `shared/billing-worker`, which counts every statement one run makes on bun:sqlite over a database that fills each limit, with no lease busy, one and two.*
+
+**The billing Worker's purchases run is an invocation of its own.** The cron's last step drops a tick on the tick queue, and the Worker's `queue` handler runs `reconcilePurchases` once a batch (`shared/billing-worker/src/purchase-queue.ts`, `PURCHASE_LIMITS`): it checks at most 12 due purchases and sends at most 20 waiting changes again. That is at most 1 + 2 × 12 + 1 = **26 of the 50 queries** (one claim of the due purchases, at most two writes each, one claim of the changes to send again), at most **36 Stripe subrequests** of the 50 external (a refund listing, a refund create and a second listing for each purchase) and at most **13 queue sends** of the 1,000 to Cloudflare's services (one for each checked purchase whose status moves, one batch for the re-send). The cron run gains one queue send and no query. Selling nothing, the run touches no table and sends nothing. The production Worker declares no tick queue until wedding upgrades go live, so it runs no purchases run ([[billing-worker#The tick]]).
+
+*Counted from the code on 2026-12-10 (`shared/billing/src/billing/purchase-cron.ts`, `purchases.ts`), every statement singly.*
 
 **One erasure call from osn-api is one cire-api invocation.** `POST /internal/account-deleted` makes at most 1 read of the weddings the person owns, 1 statement ending the person's organiser sessions, 3 statements for each of at most `MAX_OWNED_WEDDINGS_PER_CALL` = 3 of them, and the 22-statement account batch on the call that finishes: 33 of the 50, counting every statement singly (`cire/api/src/services/account-erasure.ts`). A wedding whose payout account holder the call takes, with another owner left, adds the owners' email in the same invocation: the owners' read and the email budget's 2-statement batch, and 2 subrequests (osn-api's address lookup and Resend). At the cap that is 42 of the 50, and 6 subrequests, 7 when the isolate has yet to fetch osn-api's ARC key. A person who owns more weddings takes one more call per three, and one with more than 200 seats below owner one more call per 200 (`MAX_LOWER_SEATS_PER_CALL`), since osn-api calls again on its next pass. The call's deletion record adds two R2 writes to the bucket bound as `DELETION_RECORDS`, the record before the erasure and its outcome after, and a third when the outcome's write is tried again ([[backup-dr#Deletion records outside the databases]]). Each email to a wedding's remaining owners adds two R2 calls to the same bucket, a read of its mark before the send and a write after, and a second read when the first fails: 6 at the cap, 9 when every first read fails. When the mark already holds every owner, the notice makes only the owners' read, 1 statement, and no lookup, budget or send. R2 calls count against the 1,000 subrequests to Cloudflare services, not the 50 external.
 
