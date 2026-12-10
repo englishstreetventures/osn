@@ -92,8 +92,8 @@ export interface AppDeps {
   authRateLimiters: CoordinationStores["authRateLimiters"];
   /** Per-user graph write rate limiter. */
   graphRateLimiter: CoordinationStores["graphRateLimiter"];
-  /** Per-user org write rate limiter. */
-  orgRateLimiter: CoordinationStores["orgRateLimiter"];
+  /** Per-user org write limiter; per-account invite and invite-email limiters. */
+  orgRateLimiters: CoordinationStores["orgRateLimiters"];
   /** Per-IP profile rate limiters. */
   profileRateLimiters: CoordinationStores["profileRateLimiters"];
   /** Per-user recommendation rate limiters. */
@@ -238,7 +238,7 @@ export function createApp(deps: AppDeps) {
     appRuntime,
     authRateLimiters,
     graphRateLimiter,
-    orgRateLimiter,
+    orgRateLimiters,
     profileRateLimiters,
     recommendationRateLimiters,
     accountExportLimiter,
@@ -370,7 +370,7 @@ export function createApp(deps: AppDeps) {
         sharedAuthConfig,
         dbAndEmailLayer,
         observabilityLayer,
-        orgRateLimiter,
+        orgRateLimiters,
         appRuntime,
         organisationBilling,
       ),

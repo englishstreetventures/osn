@@ -11,6 +11,7 @@ import {
   oauthAuthorizationCodes,
   oauthClients,
   oauthConsents,
+  organisationInvites,
   organisationMembers,
   organisations,
   passkeys,
@@ -23,7 +24,7 @@ import {
 } from "@osn/db/schema";
 import type { DeletionJob } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
-import { commitBatchResults, jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService, type EmailServiceImpl, type SendEmailInput } from "@shared/email";
 import type { KeptAfterDeletion } from "@shared/email/templates";
 import type { AppEnrollmentApp } from "@shared/observability/metrics";
@@ -48,7 +49,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { alias, type AnySQLiteColumn, type SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Cause, Data, Effect, Option, Result } from "effect";
 
-import { canBatch } from "../lib/batch";
+import { canBatch, commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
 import type { HeldHandleDigest } from "../lib/handle-hold";
 import {
@@ -77,6 +78,7 @@ import {
 } from "./deletion-apps";
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
 import { queueBillingForgets } from "./organisation-billing";
+import { dropInvitesOfAccount } from "./organisation-invite-rules";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 const ACCOUNT_DELETION_GRACE_SECONDS = 7 * 24 * 60 * 60;
@@ -350,8 +352,8 @@ export const requestErasure = <E = never>(
         .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
     );
 
-    const statements: BatchItem<"sqlite">[] = [
-      db
+    const statements = {
+      job: db
         .insert(deletionJobs)
         .select(
           db
@@ -402,7 +404,7 @@ export const requestErasure = <E = never>(
         )
         .onConflictDoNothing({ target: deletionJobs.accountId }),
 
-      db
+      redactProfiles: db
         .update(users)
         .set({
           handle: redactedHandle,
@@ -412,26 +414,22 @@ export const requestErasure = <E = never>(
         })
         .where(and(eq(users.accountId, accountId), jobStands)),
 
-      ...(held.length > 0
-        ? [
-            db
-              .delete(handleHolds)
-              .where(and(inArray(handleHolds.handle, jsonEachIn(held)), jobStands)),
-            db.insert(handleHolds).select(
-              db
-                .select({
-                  handle: sql<string>`held.value`.as("handle"),
-                  accountId: bound(accountId, handleHolds.accountId),
-                  releaseAt: bound(null, handleHolds.releaseAt),
-                  createdAt: bound(now, handleHolds.createdAt),
-                })
-                .from(sql`json_each(${JSON.stringify(held)}) held`)
-                .where(jobStands),
-            ),
-          ]
-        : []),
+      releaseHolds: db
+        .delete(handleHolds)
+        .where(and(inArray(handleHolds.handle, jsonEachIn(held)), jobStands)),
+      holdHandles: db.insert(handleHolds).select(
+        db
+          .select({
+            handle: sql<string>`held.value`.as("handle"),
+            accountId: bound(accountId, handleHolds.accountId),
+            releaseAt: bound(null, handleHolds.releaseAt),
+            createdAt: bound(now, handleHolds.createdAt),
+          })
+          .from(sql`json_each(${JSON.stringify(held)}) held`)
+          .where(jobStands),
+      ),
 
-      cancel
+      sessions: cancel
         ? db
             .delete(sessions)
             .where(
@@ -443,7 +441,7 @@ export const requestErasure = <E = never>(
             )
         : db.delete(sessions).where(and(eq(sessions.accountId, accountId), jobStands)),
 
-      cancel
+      rotatedSessions: cancel
         ? db
             .delete(rotatedSessions)
             .where(
@@ -457,7 +455,7 @@ export const requestErasure = <E = never>(
             .delete(rotatedSessions)
             .where(and(eq(rotatedSessions.accountId, accountId), jobStands)),
 
-      db.insert(securityEvents).select(
+      securityEvent: db.insert(securityEvents).select(
         db
           .select({
             id: bound(newId("sev_"), securityEvents.id),
@@ -470,24 +468,26 @@ export const requestErasure = <E = never>(
           .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
       ),
 
-      db
+      leaveApps: db
         .update(appEnrollments)
         .set({ leftAt: now })
         .where(
           and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt), jobStands),
         ),
 
-      db
+      dropInvites: dropInvitesOfAccount(db, accountId, jobStands),
+
+      tombstone: db
         .update(accounts)
         .set({ deletedAt: now })
         .where(and(eq(accounts.id, accountId), jobStands)),
-    ];
+    };
 
     const batch = yield* Effect.tryPromise({
-      try: () => commitBatchResults(db, statements),
+      try: () => commitNamedBatch(db, statements),
       catch: (cause) => new AccountErasureDbError({ cause }),
     }).pipe(
-      Effect.map((results) => rowsChanged(results.at(-1)) > 0),
+      Effect.map((results) => rowsChanged(results.tombstone) > 0),
       Effect.result,
     );
     if (Result.isFailure(batch) || !batch.success) {
@@ -1712,16 +1712,22 @@ const hardDeleteWithOutcome = (
       .select({ id: organisations.id })
       .from(organisations)
       .where(inArray(organisations.ownerId, profiles));
-    const dropMemberships = db
-      .delete(organisationMembers)
-      .where(inArray(organisationMembers.organisationId, stillOwned));
-    const dropOrganisations = db
-      .delete(organisations)
-      .where(inArray(organisations.ownerId, profiles))
-      .returning({ id: organisations.id });
-
-    const rest: BatchItem<"sqlite">[] = [
-      db
+    const purge = {
+      readOwned,
+      promote,
+      transfer,
+      queueForgets,
+      dropMemberships: db
+        .delete(organisationMembers)
+        .where(inArray(organisationMembers.organisationId, stillOwned)),
+      dropOrganisationInvites: db
+        .delete(organisationInvites)
+        .where(inArray(organisationInvites.organisationId, stillOwned)),
+      dropOrganisations: db
+        .delete(organisations)
+        .where(inArray(organisations.ownerId, profiles))
+        .returning({ id: organisations.id }),
+      connections: db
         .delete(connections)
         .where(
           or(
@@ -1729,71 +1735,59 @@ const hardDeleteWithOutcome = (
             inArray(connections.addresseeId, profiles),
           ),
         ),
-      db
+      blocks: db
         .delete(blocks)
         .where(or(inArray(blocks.blockerId, profiles), inArray(blocks.blockedId, profiles))),
-      db.delete(organisationMembers).where(inArray(organisationMembers.profileId, profiles)),
-      db.delete(oauthConsents).where(eq(oauthConsents.accountId, accountId)),
-      db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.accountId, accountId)),
-      db.delete(users).where(eq(users.accountId, accountId)),
-      db.delete(sessions).where(eq(sessions.accountId, accountId)),
-      db.delete(rotatedSessions).where(eq(rotatedSessions.accountId, accountId)),
-      db.delete(passkeys).where(eq(passkeys.accountId, accountId)),
-      db.delete(recoveryCodes).where(eq(recoveryCodes.accountId, accountId)),
-      db.delete(totpCredentials).where(eq(totpCredentials.accountId, accountId)),
-      db.delete(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
-      db
+      memberships: db
+        .delete(organisationMembers)
+        .where(inArray(organisationMembers.profileId, profiles)),
+      invites: db
+        .delete(organisationInvites)
+        .where(
+          or(
+            inArray(organisationInvites.profileId, profiles),
+            inArray(organisationInvites.invitedBy, profiles),
+          ),
+        ),
+      oauthConsents: db.delete(oauthConsents).where(eq(oauthConsents.accountId, accountId)),
+      oauthCodes: db
+        .delete(oauthAuthorizationCodes)
+        .where(eq(oauthAuthorizationCodes.accountId, accountId)),
+      users: db.delete(users).where(eq(users.accountId, accountId)),
+      sessions: db.delete(sessions).where(eq(sessions.accountId, accountId)),
+      rotatedSessions: db.delete(rotatedSessions).where(eq(rotatedSessions.accountId, accountId)),
+      passkeys: db.delete(passkeys).where(eq(passkeys.accountId, accountId)),
+      recoveryCodes: db.delete(recoveryCodes).where(eq(recoveryCodes.accountId, accountId)),
+      totp: db.delete(totpCredentials).where(eq(totpCredentials.accountId, accountId)),
+      appEnrollments: db.delete(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
+      releaseHolds: db
         .update(handleHolds)
         .set({ accountId: null, releaseAt: nowSec + HANDLE_HOLD_AFTER_ERASURE_SECONDS })
         .where(eq(handleHolds.accountId, accountId)),
-      db.delete(deletionJobs).where(and(eq(deletionJobs.accountId, accountId), allAppsDone())),
-      db
+      deletionJob: db
+        .delete(deletionJobs)
+        .where(and(eq(deletionJobs.accountId, accountId), allAppsDone())),
+      oauthClients: db
         .update(oauthClients)
         .set({
           disabledAt: sql`COALESCE(${oauthClients.disabledAt}, ${Math.floor(Date.now() / 1_000)})`,
           ownerAccountId: null,
         })
         .where(eq(oauthClients.ownerAccountId, accountId)),
-    ];
-    const dropAccount = db
-      .delete(accounts)
-      .where(eq(accounts.id, accountId))
-      .returning({ id: accounts.id });
+      dropAccount: db
+        .delete(accounts)
+        .where(eq(accounts.id, accountId))
+        .returning({ id: accounts.id }),
+    };
 
-    const { owned, transfers, dropped, removed } = yield* Effect.tryPromise({
-      try: async () => {
-        if (canBatch(db)) {
-          const results = await db.batch([
-            readOwned,
-            promote,
-            transfer,
-            queueForgets,
-            dropMemberships,
-            dropOrganisations,
-            ...rest,
-            dropAccount,
-          ]);
-          const [read, , moved, , , gone] = results;
-          const account = results.at(-1) as ReadonlyArray<{ id: string }>;
-          return {
-            owned: read,
-            transfers: moved,
-            dropped: gone.length,
-            removed: account.length > 0,
-          };
-        }
-        const read = await readOwned;
-        await promote;
-        const moved = await transfer;
-        await queueForgets;
-        await dropMemberships;
-        const gone = await dropOrganisations;
-        await inOrder(rest);
-        const account = await dropAccount;
-        return { owned: read, transfers: moved, dropped: gone.length, removed: account.length > 0 };
-      },
+    const results = yield* Effect.tryPromise({
+      try: () => commitNamedBatch(db, purge),
       catch: (cause) => new AccountErasureDbError({ cause }),
     });
+    const owned = results.readOwned;
+    const transfers = results.transfer;
+    const dropped = results.dropOrganisations.length;
+    const removed = results.dropAccount.length > 0;
     return {
       result: { deleted: true, transfers, orgsDeleted: dropped },
       owned,

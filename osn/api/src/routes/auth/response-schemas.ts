@@ -339,6 +339,11 @@ export const accountDeletionOpenAction = t.Object({
 export const accountDeletionPreviewResponse = t.Object({
   open_actions: t.Array(accountDeletionOpenAction),
   could_not_check: t.Array(t.String()),
+  pending_invites: t.Integer({
+    minimum: 0,
+    description:
+      "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
+  }),
 });
 
 /**

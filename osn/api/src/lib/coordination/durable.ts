@@ -267,7 +267,11 @@ export function createDurableCoordination(
     backend: "durable_object",
     authRateLimiters,
     graphRateLimiter: named(OSN_RATE_LIMITS.graphWrite),
-    orgRateLimiter: named(OSN_RATE_LIMITS.orgWrite),
+    orgRateLimiters: {
+      write: named(OSN_RATE_LIMITS.orgWrite),
+      invite: named(OSN_RATE_LIMITS.orgInvite),
+      inviteEmail: named(OSN_RATE_LIMITS.orgInviteEmail),
+    },
     profileRateLimiters: {
       profileCreate: named(OSN_RATE_LIMITS.profileCreate),
       profileDelete: named(OSN_RATE_LIMITS.profileDelete),

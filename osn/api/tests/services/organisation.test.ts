@@ -12,6 +12,7 @@ import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
@@ -184,7 +185,7 @@ describe("updateOrganisation", () => {
     Effect.gen(function* () {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "member");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, bob.id, "member");
       const error = yield* Effect.flip(
         org.updateOrganisation(organisation.id, bob.id, { name: "Hacked" }),
       );
@@ -218,7 +219,7 @@ describe("deleteOrganisation", () => {
     Effect.gen(function* () {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, bob.id, "admin");
       const error = yield* Effect.flip(org.deleteOrganisation(organisation.id, bob.id));
       expect(error._tag).toBe("OrgError");
       expect(error.message).toContain("owner");
@@ -258,95 +259,12 @@ describe("listProfileOrganisations", () => {
   );
 });
 
-describe("addMember", () => {
-  it.effect("adds a user as a member", () =>
-    Effect.gen(function* () {
-      const { alice, organisation } = yield* setupOrgWithOwner;
-      const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
-
-      const role = yield* org.getMemberRole(organisation.id, bob.id);
-      expect(role).toBe("member");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("fails when caller is not admin", () =>
-    Effect.gen(function* () {
-      const { organisation } = yield* setupOrgWithOwner;
-      const bob = yield* registerProfile("bob@example.com", "bob");
-      const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "member");
-
-      const error = yield* Effect.flip(org.addMember(organisation.id, bob.id, carol.id, "member"));
-      expect(error._tag).toBe("OrgError");
-      expect(error.message).toContain("admin");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("fails when user is already a member", () =>
-    Effect.gen(function* () {
-      const { alice, organisation } = yield* setupOrgWithOwner;
-      const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
-
-      const error = yield* Effect.flip(org.addMember(organisation.id, alice.id, bob.id, "member"));
-      expect(error._tag).toBe("OrgError");
-      expect(error.message).toContain("already a member");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("fails when target user does not exist", () =>
-    Effect.gen(function* () {
-      const { alice, organisation } = yield* setupOrgWithOwner;
-      const error = yield* Effect.flip(
-        org.addMember(organisation.id, alice.id, "usr_nonexistent", "member"),
-      );
-      expect(error._tag).toBe("OrgError");
-      expect(error.message).toContain("Target profile not found");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("owner can grant admin", () =>
-    Effect.gen(function* () {
-      const { alice, organisation } = yield* setupOrgWithOwner;
-      const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
-      const role = yield* org.getMemberRole(organisation.id, bob.id);
-      expect(role).toBe("admin");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("non-owner admin cannot grant admin (owner-only role gate)", () =>
-    Effect.gen(function* () {
-      const { alice, organisation } = yield* setupOrgWithOwner;
-      const bob = yield* registerProfile("bob@example.com", "bob");
-      const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
-      const error = yield* Effect.flip(org.addMember(organisation.id, bob.id, carol.id, "admin"));
-      expect(error._tag).toBe("OrgError");
-      expect(error.message).toContain("owner");
-      yield* org.addMember(organisation.id, bob.id, carol.id, "member");
-      expect(yield* org.getMemberRole(organisation.id, carol.id)).toBe("member");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
-  it.effect("fails when org does not exist", () =>
-    Effect.gen(function* () {
-      const alice = yield* registerProfile("alice@example.com", "alice");
-      const error = yield* Effect.flip(
-        org.addMember("org_nonexistent", alice.id, alice.id, "member"),
-      );
-      expect(error._tag).toBe("NotFoundError");
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-});
-
 describe("removeMember", () => {
   it.effect("removes a member", () =>
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "member");
       yield* org.removeMember(organisation.id, alice.id, bob.id);
 
       const role = yield* org.getMemberRole(organisation.id, bob.id);
@@ -368,8 +286,8 @@ describe("removeMember", () => {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "member");
-      yield* org.addMember(organisation.id, organisation.ownerId, carol.id, "member");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, bob.id, "member");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, carol.id, "member");
 
       const error = yield* Effect.flip(org.removeMember(organisation.id, bob.id, carol.id));
       expect(error._tag).toBe("OrgError");
@@ -391,8 +309,8 @@ describe("removeMember", () => {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
-      yield* org.addMember(organisation.id, alice.id, carol.id, "admin");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, alice.id, carol.id, "admin");
       const error = yield* Effect.flip(org.removeMember(organisation.id, bob.id, carol.id));
       expect(error._tag).toBe("OrgError");
       expect(error.message).toContain("owner");
@@ -406,8 +324,8 @@ describe("removeMember", () => {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
-      yield* org.addMember(organisation.id, alice.id, carol.id, "member");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, alice.id, carol.id, "member");
       yield* org.removeMember(organisation.id, bob.id, carol.id);
       expect(yield* org.getMemberRole(organisation.id, carol.id)).toBeNull();
     }).pipe(Effect.provide(createTestLayer())),
@@ -427,7 +345,7 @@ describe("updateMemberRole", () => {
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "member");
       yield* org.updateMemberRole(organisation.id, alice.id, bob.id, "admin");
 
       const role = yield* org.getMemberRole(organisation.id, bob.id);
@@ -439,7 +357,7 @@ describe("updateMemberRole", () => {
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "admin");
       yield* org.updateMemberRole(organisation.id, alice.id, bob.id, "member");
 
       const role = yield* org.getMemberRole(organisation.id, bob.id);
@@ -452,8 +370,8 @@ describe("updateMemberRole", () => {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "admin");
-      yield* org.addMember(organisation.id, organisation.ownerId, carol.id, "member");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, carol.id, "member");
 
       const error = yield* Effect.flip(
         org.updateMemberRole(organisation.id, bob.id, carol.id, "admin"),
@@ -501,7 +419,7 @@ describe("listMembers", () => {
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "member");
 
       const members = yield* org.listMembers(organisation.id);
       expect(members).toHaveLength(2);
@@ -549,8 +467,8 @@ describe("multi-org membership", () => {
       const { alice, bob } = yield* setupTwoUsers;
       const org1 = yield* org.createOrganisation(alice.id, "org_one", "Org One");
       const org2 = yield* org.createOrganisation(alice.id, "org_two", "Org Two");
-      yield* org.addMember(org1.id, alice.id, bob.id, "member");
-      yield* org.addMember(org2.id, alice.id, bob.id, "admin");
+      yield* joinOrg(org, org1.id, alice.id, bob.id, "member");
+      yield* joinOrg(org, org2.id, alice.id, bob.id, "admin");
 
       const bobOrgs = yield* org.listProfileOrganisations(bob.id);
       expect(bobOrgs).toHaveLength(2);
@@ -604,8 +522,8 @@ describe("a membership write holds only while what it checked still holds", () =
     const bob = yield* registerProfile("bob@example.com", "bob");
     const carol = yield* registerProfile("carol@example.com", "carol");
     const dave = yield* registerProfile("dave@example.com", "dave");
-    yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
-    yield* org.addMember(organisation.id, alice.id, carol.id, "member");
+    yield* joinOrg(org, organisation.id, alice.id, bob.id, "admin");
+    yield* joinOrg(org, organisation.id, alice.id, carol.id, "member");
     return { alice, bob, carol, dave, orgId: organisation.id };
   });
 
@@ -695,51 +613,6 @@ describe("a membership write holds only while what it checked still holds", () =
         org.deleteOrganisation(orgId, alice.id),
       );
       expect(removed).toBe("Organisation not found");
-    }).pipe(Effect.provide(h.layer));
-  });
-
-  it.live("an admin demoted since its check adds no one", () => {
-    const h = held();
-    return Effect.gen(function* () {
-      const { alice, bob, dave, orgId } = yield* setupTeam;
-      const added = yield* across(
-        h,
-        /^insert into "organisation_members"/,
-        org.addMember(orgId, bob.id, dave.id, "member"),
-        org.updateMemberRole(orgId, alice.id, bob.id, "member"),
-      );
-      expect(added).toBe("Only admins can add members");
-      expect(h.membershipRows(orgId, dave.id)).toBe(0);
-    }).pipe(Effect.provide(h.layer));
-  });
-
-  it.live("of two adds of one profile at once, the second answers as a repeat would", () => {
-    const h = held();
-    return Effect.gen(function* () {
-      const { alice, bob, dave, orgId } = yield* setupTeam;
-      const added = yield* across(
-        h,
-        /^insert into "organisation_members"/,
-        org.addMember(orgId, bob.id, dave.id, "member"),
-        org.addMember(orgId, alice.id, dave.id, "member"),
-      );
-      expect(added).toBe("Profile is already a member");
-      expect(h.membershipRows(orgId, dave.id)).toBe(1);
-    }).pipe(Effect.provide(h.layer));
-  });
-
-  it.live("an add to an organisation deleted since answers that it is gone", () => {
-    const h = held();
-    return Effect.gen(function* () {
-      const { alice, bob, dave, orgId } = yield* setupTeam;
-      const added = yield* across(
-        h,
-        /^insert into "organisation_members"/,
-        org.addMember(orgId, bob.id, dave.id, "member"),
-        org.deleteOrganisation(orgId, alice.id),
-      );
-      expect(added).toBe("Organisation not found");
-      expect(h.membershipRows(orgId, dave.id)).toBe(0);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -848,7 +721,7 @@ describe("a membership write holds only while what it checked still holds", () =
         const { alice, organisation } = yield* setupOrgWithOwner;
         const bob = yield* registerProfile("bob@example.com", "bob");
         const heir = yield* createProfileService(auth).createProfile(bob.accountId, "bobtwo");
-        yield* org.addMember(organisation.id, alice.id, heir.id, "admin");
+        yield* joinOrg(org, organisation.id, alice.id, heir.id, "admin");
         yield* inheritedNow(organisation.id);
         const deleted = yield* across(
           h,
@@ -856,7 +729,9 @@ describe("a membership write holds only while what it checked still holds", () =
           createProfileService(auth).deleteProfile(bob.accountId, heir.id),
           declineById(organisation.id, alice.id),
         );
-        expect(deleted).toBe("Delete the organisations this profile owns before deleting it");
+        expect(deleted).toBe(
+          "Hand over or delete the organisations this profile owns before deleting it",
+        );
         expect((yield* org.getOrganisation(organisation.id)).ownerId).toBe(heir.id);
         expect(yield* org.getMemberRole(organisation.id, heir.id)).toBe("admin");
       }).pipe(Effect.provide(h.layer));
@@ -934,8 +809,8 @@ describe("declineOwnership", () => {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
       const carol = yield* registerProfile("carol@example.com", "carol");
-      yield* org.addMember(organisation.id, alice.id, bob.id, bobRole);
-      yield* org.addMember(organisation.id, alice.id, carol.id, carolRole);
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, bobRole);
+      yield* joinOrg(org, organisation.id, alice.id, carol.id, carolRole);
       yield* joinedAt(organisation.id, bob.id, 100);
       yield* joinedAt(organisation.id, carol.id, 200);
       yield* inheritedNow(organisation.id);
@@ -982,7 +857,7 @@ describe("declineOwnership", () => {
             sql`INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at) VALUES (${own}, ${alice.accountId}, 'alicetwo', 0, 0, 0)`,
           ),
         );
-        yield* org.addMember(organisation.id, alice.id, own, "admin");
+        yield* joinOrg(org, organisation.id, alice.id, own, "admin");
         yield* inheritedNow(organisation.id);
 
         expect(yield* declineById(organisation.id, alice.id)).toEqual({
@@ -1019,7 +894,7 @@ describe("declineOwnership", () => {
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "admin");
       expect(yield* declineById(organisation.id, alice.id)).toEqual({
         outcome: "not_declinable",
       });
@@ -1114,7 +989,7 @@ describe("the billing forget queue", () => {
     Effect.gen(function* () {
       const { organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, organisation.ownerId, bob.id, "admin");
+      yield* joinOrg(org, organisation.id, organisation.ownerId, bob.id, "admin");
       yield* Effect.flip(org.deleteOrganisation(organisation.id, bob.id));
       expect(yield* queuedForgets).toEqual([]);
     }).pipe(Effect.provide(createTestLayer())),
@@ -1135,7 +1010,7 @@ describe("the billing forget queue", () => {
     Effect.gen(function* () {
       const { alice, organisation } = yield* setupOrgWithOwner;
       const bob = yield* registerProfile("bob@example.com", "bob");
-      yield* org.addMember(organisation.id, alice.id, bob.id, "member");
+      yield* joinOrg(org, organisation.id, alice.id, bob.id, "member");
       yield* inheritedNow(organisation.id);
       expect((yield* declineById(organisation.id, alice.id)).outcome).toBe("passed");
       expect(yield* queuedForgets).toEqual([]);

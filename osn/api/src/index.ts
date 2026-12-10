@@ -38,6 +38,7 @@ import {
 import {
   runEmailChangeSweep,
   runHandleHoldSweep,
+  runOrganisationInviteSweep,
   runSecurityEventSweep,
 } from "./services/retention";
 
@@ -256,6 +257,11 @@ export const handler: OsnWorkerHandler = {
     setRuntimeTier(env.OSN_ENV);
     if (!env.DB) return;
     const dbLayer = makeDbD1Live(env.DB);
+    const running: Promise<unknown>[] = [];
+    const started = (work: Promise<unknown>) => {
+      running.push(work);
+      ctx.waitUntil(work);
+    };
     const stopBucket =
       env.DELETION_RECORDS ??
       (isNonLocal(env) ? { head: () => Promise.reject(new Error("no bucket bound")) } : undefined);
@@ -294,12 +300,12 @@ export const handler: OsnWorkerHandler = {
       const publishing = publishOutboundKeyInBackground(config.arc, (effect) =>
         runOsn(effect.pipe(Effect.provide(dbLayer))),
       );
-      if (publishing) ctx.waitUntil(publishing);
+      if (publishing) started(publishing);
     }
 
     if (deletionApps !== null) {
       const config = deletionApps;
-      ctx.waitUntil(
+      started(
         stopped.then((stop) =>
           stop
             ? undefined
@@ -340,7 +346,7 @@ export const handler: OsnWorkerHandler = {
     };
     const billing = organisationBillingConfig(env, env.BILLING ?? null);
     const billingPasses = billingForgetMaxPasses(env.OSN_BILLING_FORGET_MAX_PASSES);
-    ctx.waitUntil(
+    started(
       stopped.then((stop) =>
         stop
           ? undefined
@@ -367,7 +373,7 @@ export const handler: OsnWorkerHandler = {
       ),
     );
 
-    ctx.waitUntil(
+    started(
       runOsn(
         runExpiredAuthCodeSweep().pipe(
           Effect.catch((err) =>
@@ -379,7 +385,7 @@ export const handler: OsnWorkerHandler = {
     );
 
     const sweepChunks = rotatedSweepMaxChunks(env.OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS);
-    ctx.waitUntil(
+    started(
       runOsn(
         Effect.gen(function* () {
           if (sweepChunks === "invalid") {
@@ -399,7 +405,7 @@ export const handler: OsnWorkerHandler = {
       ),
     );
 
-    ctx.waitUntil(
+    started(
       runOsn(
         runSecurityEventSweep().pipe(
           Effect.catch((err) =>
@@ -410,7 +416,7 @@ export const handler: OsnWorkerHandler = {
       ),
     );
 
-    ctx.waitUntil(
+    started(
       runOsn(
         runEmailChangeSweep().pipe(
           Effect.catch((err) =>
@@ -421,13 +427,28 @@ export const handler: OsnWorkerHandler = {
       ),
     );
 
-    ctx.waitUntil(
+    started(
       runOsn(
         runHandleHoldSweep().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled handle-hold sweep failed", { reason: String(err) }),
           ),
           Effect.provide(dbLayer),
+        ),
+      ),
+    );
+
+    ctx.waitUntil(
+      Promise.allSettled(running).then(() =>
+        runOsn(
+          runOrganisationInviteSweep().pipe(
+            Effect.catch((err) =>
+              Effect.logError("scheduled organisation-invite sweep failed", {
+                reason: String(err),
+              }),
+            ),
+            Effect.provide(dbLayer),
+          ),
         ),
       ),
     );

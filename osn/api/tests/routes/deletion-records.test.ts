@@ -16,6 +16,7 @@ import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -298,7 +299,7 @@ describe("DELETE /account records the person's answers", () => {
     );
     await runOn(
       h.layer,
-      orgs.addMember(shared.id, h.eraser.profile.id, h.bystander.profile.id, "member"),
+      joinOrg(orgs, shared.id, h.eraser.profile.id, h.bystander.profile.id, "member"),
     );
     const res = await h.del({
       confirm_handle: "eraser",

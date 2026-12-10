@@ -32,6 +32,7 @@ import type {
   OidcClientKind,
   OidcTokenResult,
   OrgAction,
+  OrgInviteKind,
   OrgMemberAction,
   OriginGuardRejectionReason,
   PasskeyAction,
@@ -126,6 +127,7 @@ export const OSN_METRICS = {
   graphBlockOps: "osn.graph.block.operations",
   orgOps: "osn.org.operations",
   orgMemberOps: "osn.org.member.operations",
+  orgInviteEmailSkipped: "osn.org.invite.email_skipped",
   orgBillingForgets: "osn.org.billing.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
@@ -255,6 +257,17 @@ const orgMemberOps = createCounter<OrgMemberAttrs>({
   description: "Organisation membership state changes",
   unit: "{operation}",
 });
+
+const orgInviteEmailSkipped = createCounter<{ kind: OrgInviteKind }>({
+  name: OSN_METRICS.orgInviteEmailSkipped,
+  description:
+    "Invites and ownership offers written without their email: the account's daily email budget was spent or could not be read",
+  unit: "{invite}",
+});
+
+/** An invite or offer of `kind` was written, and its email not sent. */
+export const metricOrgInviteEmailSkipped = (kind: OrgInviteKind): void =>
+  orgInviteEmailSkipped.inc({ kind });
 
 const profileSwitchAttempts = createCounter<ProfileSwitchAttrs>({
   name: OSN_METRICS.profileSwitchAttempts,
@@ -474,6 +487,17 @@ export const withOrgOp =
       ),
     );
 
+const isOrgRefusal = (e: unknown): boolean =>
+  typeof e === "object" &&
+  e !== null &&
+  "_tag" in e &&
+  (e._tag === "OrgError" || e._tag === "NotFoundError");
+
+/**
+ * Wraps a membership write: span `org.member.<action>`, a count of each
+ * outcome, and an error log for a database failure only. A refusal the
+ * caller can act on (`OrgError`, `NotFoundError`) is counted, not logged.
+ */
 export const withOrgMemberOp =
   (action: OrgMemberAction) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
@@ -483,7 +507,9 @@ export const withOrgMemberOp =
       Effect.tapError((e) =>
         Effect.all([
           Effect.sync(() => orgMemberOps.inc({ action, result: classifyError(e) })),
-          Effect.logError("org.member operation failed", { action, ...safeErrorSummary(e) }),
+          isOrgRefusal(e)
+            ? Effect.void
+            : Effect.logError("org.member operation failed", { action, ...safeErrorSummary(e) }),
         ]),
       ),
     );
@@ -751,7 +777,8 @@ export type RetentionTable =
   | "rotated_sessions"
   | "security_events"
   | "email_changes"
-  | "handle_holds";
+  | "handle_holds"
+  | "organisation_invites";
 
 type RetentionAttrs = { table: RetentionTable };
 

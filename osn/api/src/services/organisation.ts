@@ -1,72 +1,42 @@
 import { accounts, organisations, organisationMembers, users } from "@osn/db/schema";
-import { Db, type DbService } from "@osn/db/service";
+import { Db } from "@osn/db/service";
 import { commitBatch, driverErrorText, rowsChanged } from "@shared/db-utils";
 import { and, eq, exists, gt, isNotNull, sql } from "drizzle-orm";
-import { alias, unionAll } from "drizzle-orm/sqlite-core";
-import { Data, Effect } from "effect";
+import { unionAll } from "drizzle-orm/sqlite-core";
+import { Effect } from "effect";
 
-import { canBatch } from "../lib/batch";
-import { bound } from "../lib/bound";
+import { commitNamedBatch } from "../lib/batch";
 import { handleArms, type HeldHandleDigest } from "../lib/handle-hold";
 import { withOrgMemberOp, withOrgOp } from "../metrics";
 import { isReservedHandle } from "./auth/constants";
 import { queueBillingForgets } from "./organisation-billing";
+import {
+  adminOf,
+  clampLimit,
+  DatabaseError,
+  genId,
+  NotFoundError,
+  OrgError,
+  ownedOrganisation,
+  ownerOf,
+} from "./organisation-guards";
+import {
+  dropAdminInvitesOfFormerOwner,
+  dropInvitesOfFormerAdmin,
+  dropInvitesOfOrganisation,
+  dropOfferToFormerMember,
+} from "./organisation-invite-rules";
+import { createOrganisationInviteService } from "./organisation-invites";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
-
-class OrgError extends Data.TaggedError("OrgError")<{
-  readonly message: string;
-}> {}
-
-class NotFoundError extends Data.TaggedError("NotFoundError")<{
-  readonly message: string;
-}> {}
-
-class DatabaseError extends Data.TaggedError("DatabaseError")<{
-  readonly cause: unknown;
-}> {}
 
 interface ListOptions {
   limit?: number;
   offset?: number;
 }
 
-function genId(prefix: string): string {
-  return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-}
-
 function now(): Date {
   return new Date();
 }
-
-function clampLimit(limit: number | undefined): number {
-  return Math.min(Math.max(limit ?? 50, 1), 100);
-}
-
-const callerMembership = alias(organisationMembers, "caller_membership");
-
-const adminOf = (db: DbService["db"], orgId: string, profileId: string) =>
-  exists(
-    db
-      .select({ one: sql`1` })
-      .from(callerMembership)
-      .where(
-        and(
-          eq(callerMembership.organisationId, orgId),
-          eq(callerMembership.profileId, profileId),
-          eq(callerMembership.role, "admin"),
-        ),
-      ),
-  );
-
-const ownedOrganisation = alias(organisations, "owned_organisation");
-
-const ownerOf = (db: DbService["db"], orgId: string, profileId: string) =>
-  exists(
-    db
-      .select({ one: sql`1` })
-      .from(ownedOrganisation)
-      .where(and(eq(ownedOrganisation.id, orgId), eq(ownedOrganisation.ownerId, profileId))),
-  );
 
 /** What a decline did, or why it did nothing. */
 export type DeclineOwnershipResult =
@@ -98,6 +68,7 @@ export interface OrganisationServiceOptions {
 }
 
 export function createOrganisationService({ heldHandleDigest }: OrganisationServiceOptions = {}) {
+  const invites = createOrganisationInviteService();
   const readOrganisation = (orgId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -363,25 +334,22 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         );
       }
 
-      const dropMembers = db
-        .delete(organisationMembers)
-        .where(and(eq(organisationMembers.organisationId, orgId), ownerOf(db, orgId, callerId)));
       const deleting = and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId));
-      const queueForget = queueBillingForgets(db, deleting, Math.floor(Date.now() / 1_000));
-      const dropOrganisation = db
-        .delete(organisations)
-        .where(deleting)
-        .returning({ id: organisations.id });
-      const gone = yield* Effect.tryPromise({
-        try: async () => {
-          if (canBatch(db)) {
-            const [, , dropped] = await db.batch([dropMembers, queueForget, dropOrganisation]);
-            return dropped;
-          }
-          await dropMembers;
-          await queueForget;
-          return await dropOrganisation;
-        },
+      const { dropOrganisation: gone } = yield* Effect.tryPromise({
+        try: () =>
+          commitNamedBatch(db, {
+            dropMembers: db
+              .delete(organisationMembers)
+              .where(
+                and(eq(organisationMembers.organisationId, orgId), ownerOf(db, orgId, callerId)),
+              ),
+            dropInvites: dropInvitesOfOrganisation(db, orgId, ownerOf(db, orgId, callerId)),
+            queueForget: queueBillingForgets(db, deleting, Math.floor(Date.now() / 1_000)),
+            dropOrganisation: db
+              .delete(organisations)
+              .where(deleting)
+              .returning({ id: organisations.id }),
+          }),
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (gone.length === 0) {
@@ -474,8 +442,8 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         gt(organisations.ownerInheritedAt, cutoff),
       );
 
-      const statements = [
-        db
+      const statements = {
+        leave: db
           .delete(organisationMembers)
           .where(
             and(
@@ -484,7 +452,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
               stillHeld,
             ),
           ),
-        db
+        promote: db
           .update(organisationMembers)
           .set({ role: "admin" })
           .where(
@@ -495,7 +463,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
               stillHeld,
             ),
           ),
-        db
+        transfer: db
           .update(organisations)
           .set({ ownerId: next, ownerInheritedAt: nowSec, updatedAt: new Date(nowSec * 1_000) })
           .where(
@@ -507,45 +475,32 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
             ),
           )
           .returning({ ownerId: organisations.ownerId }),
-        db
+        dropSent: dropInvitesOfFormerAdmin(db, orgId, callerId),
+        dropAdminInvites: dropAdminInvitesOfFormerOwner(db, orgId),
+        dropMemberships: db
           .delete(organisationMembers)
           .where(and(eq(organisationMembers.organisationId, orgId), stillHeld)),
-        queueBillingForgets(db, declining, nowSec),
-        db.delete(organisations).where(declining).returning({ id: organisations.id }),
-        db
+        dropInvites: dropInvitesOfOrganisation(db, orgId, stillHeld),
+        queueForget: queueBillingForgets(db, declining, nowSec),
+        dropOrganisation: db
+          .delete(organisations)
+          .where(declining)
+          .returning({ id: organisations.id }),
+        ownerNow: db
           .select({ ownerId: organisations.ownerId, email: accounts.email })
           .from(organisations)
           .leftJoin(users, eq(users.id, organisations.ownerId))
           .leftJoin(accounts, eq(accounts.id, users.accountId))
           .where(eq(organisations.id, orgId))
           .limit(1),
-      ] as const;
+      };
 
-      const [leave, promote, transfer, dropMemberships, queueForget, dropOrganisation, ownerNow] =
-        statements;
-      const { passed, deleted, after } = yield* Effect.tryPromise({
-        try: async () => {
-          if (canBatch(db)) {
-            const [, , moved, , , gone, owner] = await db.batch([
-              leave,
-              promote,
-              transfer,
-              dropMemberships,
-              queueForget,
-              dropOrganisation,
-              ownerNow,
-            ]);
-            return { passed: moved, deleted: gone, after: owner };
-          }
-          await leave;
-          await promote;
-          const moved = await transfer;
-          await dropMemberships;
-          await queueForget;
-          const gone = await dropOrganisation;
-          const owner = await ownerNow;
-          return { passed: moved, deleted: gone, after: owner };
-        },
+      const {
+        transfer: passed,
+        dropOrganisation: deleted,
+        ownerNow: after,
+      } = yield* Effect.tryPromise({
+        try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       });
 
@@ -597,103 +552,6 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
 
       return rows;
     }).pipe(Effect.withSpan("org.list_by_profile"));
-
-  const addMember = (
-    orgId: string,
-    callerId: string,
-    targetProfileId: string,
-    role: "admin" | "member",
-  ): Effect.Effect<void, OrgError | NotFoundError | DatabaseError, Db> =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-
-      const [orgRows, callerMember, targetRows, existing] = yield* Effect.tryPromise({
-        try: () =>
-          Promise.all([
-            db.select().from(organisations).where(eq(organisations.id, orgId)).limit(1),
-            db
-              .select()
-              .from(organisationMembers)
-              .where(
-                and(
-                  eq(organisationMembers.organisationId, orgId),
-                  eq(organisationMembers.profileId, callerId),
-                  eq(organisationMembers.role, "admin"),
-                ),
-              )
-              .limit(1),
-            db.select({ id: users.id }).from(users).where(eq(users.id, targetProfileId)).limit(1),
-            db
-              .select()
-              .from(organisationMembers)
-              .where(
-                and(
-                  eq(organisationMembers.organisationId, orgId),
-                  eq(organisationMembers.profileId, targetProfileId),
-                ),
-              )
-              .limit(1),
-          ]),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-
-      if (orgRows.length === 0) {
-        return yield* Effect.fail(new NotFoundError({ message: "Organisation not found" }));
-      }
-      if (callerMember.length === 0) {
-        return yield* Effect.fail(new OrgError({ message: "Only admins can add members" }));
-      }
-      if (role === "admin" && orgRows[0].ownerId !== callerId) {
-        return yield* Effect.fail(new OrgError({ message: "Only the owner can grant admin" }));
-      }
-      if (targetRows.length === 0) {
-        return yield* Effect.fail(new OrgError({ message: "Target profile not found" }));
-      }
-      if (existing.length > 0) {
-        return yield* Effect.fail(new OrgError({ message: "Profile is already a member" }));
-      }
-
-      const inserted = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .insert(organisationMembers)
-            .select(
-              db
-                .select({
-                  id: bound(genId("orgm_"), organisationMembers.id),
-                  organisationId: bound(orgId, organisationMembers.organisationId),
-                  profileId: bound(targetProfileId, organisationMembers.profileId),
-                  role: bound(role, organisationMembers.role),
-                  createdAt: bound(now(), organisationMembers.createdAt),
-                })
-                .from(callerMembership)
-                .where(
-                  and(
-                    eq(callerMembership.organisationId, orgId),
-                    eq(callerMembership.profileId, callerId),
-                    eq(callerMembership.role, "admin"),
-                  ),
-                ),
-            )
-            .onConflictDoNothing({
-              target: [organisationMembers.organisationId, organisationMembers.profileId],
-            }),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (rowsChanged(inserted) === 0) {
-        const [orgNow, adminNow] = yield* Effect.all(
-          [readOrganisation(orgId), readAdmin(orgId, callerId)],
-          { concurrency: 2 },
-        );
-        if (orgNow.length === 0) {
-          return yield* Effect.fail(new NotFoundError({ message: "Organisation not found" }));
-        }
-        if (adminNow.length === 0) {
-          return yield* Effect.fail(new OrgError({ message: "Only admins can add members" }));
-        }
-        return yield* Effect.fail(new OrgError({ message: "Profile is already a member" }));
-      }
-    }).pipe(withOrgMemberOp("add"));
 
   const removeMember = (
     orgId: string,
@@ -764,19 +622,23 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
       }
 
       const isOwner = orgRows[0].ownerId === callerId;
-      const removed = yield* Effect.tryPromise({
+      const { removed } = yield* Effect.tryPromise({
         try: () =>
-          db
-            .delete(organisationMembers)
-            .where(
-              and(
-                eq(organisationMembers.id, targetMember[0].id),
-                eq(organisationMembers.organisationId, orgId),
-                eq(organisationMembers.profileId, targetProfileId),
-                isOwner ? ownerOf(db, orgId, callerId) : eq(organisationMembers.role, "member"),
-                isOwner ? undefined : adminOf(db, orgId, callerId),
+          commitNamedBatch(db, {
+            removed: db
+              .delete(organisationMembers)
+              .where(
+                and(
+                  eq(organisationMembers.id, targetMember[0].id),
+                  eq(organisationMembers.organisationId, orgId),
+                  eq(organisationMembers.profileId, targetProfileId),
+                  isOwner ? ownerOf(db, orgId, callerId) : eq(organisationMembers.role, "member"),
+                  isOwner ? undefined : adminOf(db, orgId, callerId),
+                ),
               ),
-            ),
+            dropSent: dropInvitesOfFormerAdmin(db, orgId, targetProfileId),
+            dropOffer: dropOfferToFormerMember(db, orgId, targetProfileId),
+          }),
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (rowsChanged(removed) === 0) {
@@ -848,24 +710,27 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         return yield* Effect.fail(new NotFoundError({ message: "Member not found" }));
       }
 
-      const changed = yield* Effect.tryPromise({
+      const { changed } = yield* Effect.tryPromise({
         try: () =>
-          db
-            .update(organisationMembers)
-            .set({ role: newRole })
-            .where(
-              and(
-                eq(organisationMembers.id, targetMember[0].id),
-                eq(organisationMembers.organisationId, orgId),
-                eq(organisationMembers.profileId, targetProfileId),
-                exists(
-                  db
-                    .select({ one: sql`1` })
-                    .from(organisations)
-                    .where(and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId))),
+          commitNamedBatch(db, {
+            changed: db
+              .update(organisationMembers)
+              .set({ role: newRole })
+              .where(
+                and(
+                  eq(organisationMembers.id, targetMember[0].id),
+                  eq(organisationMembers.organisationId, orgId),
+                  eq(organisationMembers.profileId, targetProfileId),
+                  exists(
+                    db
+                      .select({ one: sql`1` })
+                      .from(organisations)
+                      .where(and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId))),
+                  ),
                 ),
               ),
-            ),
+            dropSent: dropInvitesOfFormerAdmin(db, orgId, targetProfileId),
+          }),
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (rowsChanged(changed) === 0) {
@@ -981,10 +846,10 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
     declineOwnership,
     declineOwnershipStatus,
     listProfileOrganisations,
-    addMember,
     removeMember,
     updateMemberRole,
     listMembers,
     getMemberRole,
+    ...invites,
   };
 }

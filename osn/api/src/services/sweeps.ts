@@ -11,7 +11,12 @@ import {
   NO_ORGANISATION_BILLING,
   type OrganisationBillingConfig,
 } from "./organisation-billing";
-import { runEmailChangeSweep, runHandleHoldSweep, runSecurityEventSweep } from "./retention";
+import {
+  runEmailChangeSweep,
+  runHandleHoldSweep,
+  runOrganisationInviteSweep,
+  runSecurityEventSweep,
+} from "./retention";
 
 const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
   sweep.pipe(
@@ -22,8 +27,8 @@ const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
 /**
  * One pass of every sweep, in order: the deletion fan-out retry, the hard
  * delete, the billing forget of deleted organisations, expired OIDC codes,
- * rotated sessions, then the security-event, email-change and handle-hold
- * retention sweeps. A sweep that fails is logged
+ * rotated sessions, then the security-event, email-change, handle-hold and
+ * organisation-invite retention sweeps. A sweep that fails is logged
  * and the next one still runs, so one broken sweep never stops the hard
  * delete or a retention sweep after it.
  *
@@ -54,4 +59,5 @@ export const runLocalSweeps = (
     yield* isolated("security-event sweep failed", runSecurityEventSweep());
     yield* isolated("email-change sweep failed", runEmailChangeSweep());
     yield* isolated("handle-hold sweep failed", runHandleHoldSweep());
+    yield* isolated("organisation-invite sweep failed", runOrganisationInviteSweep());
   });

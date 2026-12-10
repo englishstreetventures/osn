@@ -83,14 +83,48 @@ export const organisationSummary = t.Object({
  * profile id, because membership is managed by handle throughout.
  *
  * `role` is the same closed union the `organisation_members.role` column
- * declares, and the same one the add/update-role request bodies accept — a
- * client can round-trip a value it read here straight back into a PATCH.
+ * declares, and the same one the invite and update-role request bodies accept
+ * — a client can round-trip a value it read here straight back into a PATCH.
  */
 export const organisationMemberSummary = t.Object({
   handle: t.String(),
   displayName: t.Union([t.String(), t.Null()]),
   role: t.Union([t.Literal("admin"), t.Literal("member")]),
   joinedAt: t.String({ format: "date-time" }),
+});
+
+/**
+ * A live invite or ownership offer to the caller's profile, as `GET
+ * /organisations` lists it. `kind: "ownership"` offers the organisation
+ * itself to a member; `role` is then always `admin`. Every name but the
+ * organisation's is a handle.
+ */
+export const organisationPendingInvite = t.Object({
+  kind: t.Union([t.Literal("member"), t.Literal("ownership")]),
+  role: t.Union([t.Literal("admin"), t.Literal("member")]),
+  expiresAt: t.String({ format: "date-time" }),
+  organisation: t.Object({
+    handle: t.String(),
+    name: t.String(),
+    avatarUrl: t.Union([t.String(), t.Null()]),
+  }),
+  inviter: t.Object({
+    handle: t.String(),
+    displayName: t.Union([t.String(), t.Null()]),
+  }),
+});
+
+/** A live invite or ownership offer of an organisation, as its admins list it. */
+export const organisationInviteListing = t.Object({
+  kind: t.Union([t.Literal("member"), t.Literal("ownership")]),
+  role: t.Union([t.Literal("admin"), t.Literal("member")]),
+  expiresAt: t.String({ format: "date-time" }),
+  createdAt: t.String({ format: "date-time" }),
+  invitee: t.Object({
+    handle: t.String(),
+    displayName: t.Union([t.String(), t.Null()]),
+  }),
+  inviterHandle: t.String(),
 });
 
 /**

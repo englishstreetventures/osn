@@ -41,6 +41,7 @@ import {
   type AppPreview,
   type DeletionAppsConfig,
 } from "../services/deletion-apps";
+import { countPendingInvitesOfAccount } from "../services/organisation-invites";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import {
   accountDeletionBadRequestResponse,
@@ -344,8 +345,11 @@ export function createAccountErasureRoutes(
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
-          return previewBody(owned, apps, candidates);
+          const [[{ owned, candidates }, apps], pendingInvites] = await Promise.all([
+            run(preview(profile.accountId)),
+            run(countPendingInvitesOfAccount(profile.accountId)),
+          ]);
+          return { ...previewBody(owned, apps, candidates), pending_invites: pendingInvites };
         } catch (e) {
           const { status, body: errBody } = handleError(e);
           set.status = status;

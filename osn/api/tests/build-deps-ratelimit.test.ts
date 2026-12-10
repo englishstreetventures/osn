@@ -167,7 +167,8 @@ describe("buildAppDeps native rate-limit binding selection", () => {
       }),
     );
     await built.deps.graphRateLimiter.check("usr_1");
-    await built.deps.orgRateLimiter.check("usr_1");
+    await built.deps.orgRateLimiters.write.check("usr_1");
+    await built.deps.orgRateLimiters.invite.check("acc_1");
     await built.deps.recommendationRateLimiters.suggest.check("usr_1");
     await built.deps.recommendationRateLimiters.search.check("usr_1");
     await built.deps.profileRateLimiters.profileCreate.check("9.9.9.9");
@@ -176,6 +177,7 @@ describe("buildAppDeps native rate-limit binding selection", () => {
     expect(seen).toEqual([
       "graph.write:usr_1",
       "org.write:usr_1",
+      "org.invite:acc_1",
       "recs.read:usr_1",
       "recs.search:usr_1",
       "profile.create:9.9.9.9",
@@ -189,6 +191,7 @@ describe("buildAppDeps native rate-limit binding selection", () => {
     }
     await built.deps.accountExportLimiter.check("acc_1");
     await built.deps.accountErasureRateLimiters.accountDelete.check("acc_1");
+    await built.deps.orgRateLimiters.inviteEmail.check("acc_1");
     expect(seen).toEqual([]);
   });
 });

@@ -31,7 +31,9 @@ interface Slot {
 const OSN_LIMITERS: Record<keyof typeof OSN_RATE_LIMITS, (b: CoordinationStores) => Slot["check"]> =
   {
     graphWrite: (b) => (k) => b.graphRateLimiter.check(k),
-    orgWrite: (b) => (k) => b.orgRateLimiter.check(k),
+    orgWrite: (b) => (k) => b.orgRateLimiters.write.check(k),
+    orgInvite: (b) => (k) => b.orgRateLimiters.invite.check(k),
+    orgInviteEmail: (b) => (k) => b.orgRateLimiters.inviteEmail.check(k),
     recommendationSuggest: (b) => (k) => b.recommendationRateLimiters.suggest.check(k),
     recommendationSearch: (b) => (k) => b.recommendationRateLimiters.search.check(k),
     profileCreate: (b) => (k) => b.profileRateLimiters.profileCreate.check(k),

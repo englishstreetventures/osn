@@ -76,6 +76,28 @@ describe("the 6-hourly cron's retention sweeps on D1", () => {
                   (printf('%-64s', 'hold_pending'), 'acc_pending', NULL, 0)`,
         )
         .bind(nowSec - 60, nowSec + day),
+      d1
+        .prepare(
+          `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+           VALUES ('usr_owner', 'acc_pending', 'owner', 1, 0, 0),
+                  ('usr_late', 'acc_pending', 'late', 0, 0, 0),
+                  ('usr_open', 'acc_pending', 'open', 0, 0, 0)`,
+        )
+        .bind(),
+      d1
+        .prepare(
+          `INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at)
+           VALUES ('org_acme', 'acme', 'Acme', 'usr_owner', 0, 0)`,
+        )
+        .bind(),
+      d1
+        .prepare(
+          `INSERT INTO organisation_invites
+             (id, organisation_id, profile_id, invited_by, kind, role, created_at, expires_at)
+           VALUES ('orgi_expired', 'org_acme', 'usr_late', 'usr_owner', 'member', 'member', 0, ?1),
+                  ('orgi_live', 'org_acme', 'usr_open', 'usr_owner', 'member', 'member', 0, ?2)`,
+        )
+        .bind(nowSec - 60, nowSec + day),
     ]);
     const pending: Promise<unknown>[] = [];
     const ctx = {
@@ -98,5 +120,6 @@ describe("the 6-hourly cron's retention sweeps on D1", () => {
       "hold_erased",
       "hold_pending",
     ]);
+    expect(await keys("SELECT id AS k FROM organisation_invites")).toEqual(["orgi_live"]);
   });
 });

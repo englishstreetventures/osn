@@ -22,6 +22,7 @@ import { settledHandle } from "../helpers/background";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { appStandIns, everyAppDone, type AppAnswer, type AppCall } from "../helpers/deletion-apps";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -440,7 +441,10 @@ describe("account-erasure routes refuse a missing, forged or recovery bearer", (
       method: "GET",
       path: "/account/deletion-preview",
       body: undefined,
-      admitted: { status: 200, body: { open_actions: [], could_not_check: [] } },
+      admitted: {
+        status: 200,
+        body: { open_actions: [], could_not_check: [], pending_invites: 0 },
+      },
     },
   ];
 
@@ -728,7 +732,7 @@ describe("the organisations an account owns", () => {
     const orgs = createOrganisationService({ heldHandleDigest: seeded.auth.heldHandleDigest });
     const bob = await runOn(layer, seeded.auth.registerProfile("bob@example.com", "bob"));
     const acme = await runOn(layer, orgs.createOrganisation(seeded.profile.id, "acme", "Acme"));
-    await runOn(layer, orgs.addMember(acme.id, seeded.profile.id, bob.id, "member"));
+    await runOn(layer, joinOrg(orgs, acme.id, seeded.profile.id, bob.id, "member"));
     return { ...seeded, layer, orgs, bob, acme };
   }
 
@@ -751,8 +755,8 @@ describe("the organisations an account owns", () => {
       h.layer,
       h.orgs.createOrganisation(h.profile.id, "withadmin", "With Admin"),
     );
-    await runOn(h.layer, h.orgs.addMember(withAdmin.id, h.profile.id, dave.id, "member"));
-    await runOn(h.layer, h.orgs.addMember(withAdmin.id, h.profile.id, carol.id, "admin"));
+    await runOn(h.layer, joinOrg(h.orgs, withAdmin.id, h.profile.id, dave.id, "member"));
+    await runOn(h.layer, joinOrg(h.orgs, withAdmin.id, h.profile.id, carol.id, "admin"));
     const alone = await runOn(h.layer, h.orgs.createOrganisation(h.profile.id, "alone", "Alone"));
 
     const res = await preview(h.app, h.authed);
@@ -826,7 +830,7 @@ describe("the organisations an account owns", () => {
       h.layer,
       createProfileService(h.auth).createProfile(h.profile.accountId, "erasertwo"),
     );
-    await runOn(h.layer, h.orgs.addMember(h.acme.id, h.profile.id, ownOther.id, "admin"));
+    await runOn(h.layer, joinOrg(h.orgs, h.acme.id, h.profile.id, ownOther.id, "admin"));
     const token = await stepUpFor(h.auth, h.profile.accountId, "account_delete", h.layer);
     const attempt = (choices?: unknown[]) =>
       requestDeletion(h.app, h.authed, {
@@ -911,7 +915,7 @@ describe("the organisations an account owns", () => {
     const h = await owner();
     const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
     const beta = await runOn(h.layer, h.orgs.createOrganisation(h.profile.id, "beta", "Beta"));
-    await runOn(h.layer, h.orgs.addMember(beta.id, h.profile.id, carol.id, "member"));
+    await runOn(h.layer, joinOrg(h.orgs, beta.id, h.profile.id, carol.id, "member"));
     const acmeAction = `osn:organisation:${h.acme.id}`;
     const betaAction = `osn:organisation:${beta.id}`;
     const token = await stepUpFor(h.auth, h.profile.accountId, "account_delete", h.layer);
@@ -1056,6 +1060,7 @@ describe("the apps' open actions", () => {
         },
       ],
       could_not_check: [],
+      pending_invites: 0,
     });
     const call = callsTo("/internal/account-deletion-preview", p.profile.id).find(
       (c) => c.app === "pulse",
@@ -1071,7 +1076,11 @@ describe("the apps' open actions", () => {
     const res = await p.app.handle(
       new Request("http://localhost/account/deletion-preview", { headers: p.authed }),
     );
-    expect(await res.json()).toEqual({ open_actions: [], could_not_check: ["zap"] });
+    expect(await res.json()).toEqual({
+      open_actions: [],
+      could_not_check: ["zap"],
+      pending_invites: 0,
+    });
   });
 
   it("DELETE /account refuses answers with delete everything before asking any app", async () => {

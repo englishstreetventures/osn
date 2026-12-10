@@ -1,4 +1,4 @@
-import { emailChanges, handleHolds, securityEvents } from "@osn/db/schema";
+import { emailChanges, handleHolds, organisationInvites, securityEvents } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
 import { inArray, lte, type SQL, sql } from "drizzle-orm";
@@ -184,5 +184,28 @@ export const runHandleHoldSweep = (
       maxChunks: RETENTION_SWEEP_MAX_CHUNKS,
       span: "retention.sweep.handle_holds",
       fullChunkWarning: "retention.sweep.handle_holds ended on a full chunk",
+    }),
+  );
+
+/**
+ * Deletes `organisation_invites` rows from the second they expire
+ * (`expires_at <= now`), over `org_invites_expires_idx`. From that second an
+ * invite is refused and no list shows it, so deleting it changes no answer.
+ * One chunk a pass, one D1 query: the cron's other sweeps leave no more of
+ * Workers Free's 50, and anything left goes on the next run.
+ */
+export const runOrganisationInviteSweep = (
+  opts: { nowMs?: number } = {},
+): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
+  Effect.suspend(() =>
+    runRetentionSweep({
+      table: "organisation_invites",
+      chunk: expiredChunk(
+        organisationInvites,
+        lte(organisationInvites.expiresAt, nowSeconds(opts.nowMs)),
+      ),
+      maxChunks: 1,
+      span: "retention.sweep.organisation_invites",
+      fullChunkWarning: "retention.sweep.organisation_invites ended on a full chunk",
     }),
   );

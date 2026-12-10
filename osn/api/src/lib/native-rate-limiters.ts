@@ -8,6 +8,7 @@ import type { AccountErasureRateLimiters } from "../routes/account-erasure";
 import type { ArcJwksRateLimiters } from "../routes/arc-jwks";
 import type { AuthRateLimiters } from "../routes/auth";
 import { AUTH_RATE_LIMITS, MINUTE_MS, OSN_RATE_LIMITS } from "../routes/auth/limiters";
+import type { OrganisationRateLimiters } from "../routes/organisation";
 import type { ProfileRateLimiters } from "../routes/profile";
 import type { RecommendationRateLimiters } from "../routes/recommendations";
 
@@ -156,7 +157,7 @@ export function selectAuthRateLimiters(
 /** The non-auth limiters a native binding can carry: every one-minute one. */
 interface OsnMinuteLimiters {
   readonly graphRateLimiter: RateLimiterBackend;
-  readonly orgRateLimiter: RateLimiterBackend;
+  readonly orgRateLimiters: OrganisationRateLimiters;
   readonly profileRateLimiters: ProfileRateLimiters;
   readonly recommendationRateLimiters: RecommendationRateLimiters;
   readonly healthProbeLimiter: RateLimiterBackend;
@@ -168,6 +169,7 @@ interface OsnMinuteLimiters {
 type OsnMinuteBudget =
   | "graphWrite"
   | "orgWrite"
+  | "orgInvite"
   | "recommendationSuggest"
   | "recommendationSearch"
   | "profileCreate"
@@ -181,7 +183,8 @@ type OsnMinuteBudget =
 
 /**
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
- * organisation, recommendations) take an `RL_USER_*` tier; profile create,
+ * organisation, recommendations) and the per-account organisation invite
+ * budget take an `RL_USER_*` tier; profile create,
  * delete, set-default and display-name change, `GET /health/coordination`,
  * the account export's IP guard, `GET /account/deletion-status` and the
  * minute budget of `GET /.well-known/arc-jwks.json` are keyed per IP, so they
@@ -191,6 +194,7 @@ type OsnMinuteBudget =
 export const NATIVE_BINDING_FOR_OSN_LIMITER = {
   graphWrite: "RL_USER_60_60",
   orgWrite: "RL_USER_60_60",
+  orgInvite: "RL_USER_20_60",
   recommendationSuggest: "RL_USER_20_60",
   recommendationSearch: "RL_USER_60_60",
   profileCreate: "RL_AUTH_IP_5_60",
@@ -230,7 +234,11 @@ export function selectOsnLimiters(
   };
   return {
     graphRateLimiter: pick("graphWrite", fallback.graphRateLimiter),
-    orgRateLimiter: pick("orgWrite", fallback.orgRateLimiter),
+    orgRateLimiters: {
+      ...fallback.orgRateLimiters,
+      write: pick("orgWrite", fallback.orgRateLimiters.write),
+      invite: pick("orgInvite", fallback.orgRateLimiters.invite),
+    },
     profileRateLimiters: {
       profileCreate: pick("profileCreate", fallback.profileRateLimiters.profileCreate),
       profileDelete: pick("profileDelete", fallback.profileRateLimiters.profileDelete),

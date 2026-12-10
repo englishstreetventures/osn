@@ -454,7 +454,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     appRuntime,
     authRateLimiters,
     graphRateLimiter: minuteLimiters.graphRateLimiter,
-    orgRateLimiter: minuteLimiters.orgRateLimiter,
+    orgRateLimiters: minuteLimiters.orgRateLimiters,
     profileRateLimiters: minuteLimiters.profileRateLimiters,
     recommendationRateLimiters: minuteLimiters.recommendationRateLimiters,
     accountExportLimiter: stores.accountExportLimiter,

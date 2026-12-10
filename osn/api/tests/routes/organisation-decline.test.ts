@@ -7,7 +7,10 @@ import { Effect, type Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
-import { createOrganisationRoutes } from "../../src/routes/organisation";
+import {
+  createDefaultOrgRateLimiters,
+  createOrganisationRoutes,
+} from "../../src/routes/organisation";
 import { requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -15,6 +18,7 @@ import { organisationBillingConfig } from "../../src/services/organisation-billi
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
+import { joinOrg } from "../helpers/join-org";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -45,7 +49,7 @@ async function seed(limiter: RateLimiterBackend = allow, members = true) {
   const alice = await runOn(layer, auth.registerProfile("alice@example.com", "alice"));
   const bob = await runOn(layer, auth.registerProfile("bob@example.com", "bob"));
   const acme = await runOn(layer, orgs.createOrganisation(alice.id, "acme", "Acme"));
-  if (members) await runOn(layer, orgs.addMember(acme.id, alice.id, bob.id, "member"));
+  if (members) await runOn(layer, joinOrg(orgs, acme.id, alice.id, bob.id, "member"));
   const inherit = () =>
     db
       .update(organisations)
@@ -65,7 +69,14 @@ async function seed(limiter: RateLimiterBackend = allow, members = true) {
         ),
       )
     ).accessToken;
-  const app = createOrganisationRoutes(config, layer, undefined, limiter, undefined, billing);
+  const app = createOrganisationRoutes(
+    config,
+    layer,
+    undefined,
+    { ...createDefaultOrgRateLimiters(), write: limiter },
+    undefined,
+    billing,
+  );
   const decline = (handle: string, token: string | null) =>
     settledHandle(
       app,

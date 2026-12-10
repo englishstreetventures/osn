@@ -9,6 +9,7 @@ import { createAuthService } from "../../src/services/auth";
 import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
+import { joinOrg } from "../helpers/join-org";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -144,7 +145,7 @@ describe("recommendations routes", () => {
       }).createOrganisation(alice.profileId, "acme", "Acme Inc"),
     );
     await runWithLayer(
-      createOrganisationService().addMember(org.id, alice.profileId, bob.profileId, "member"),
+      joinOrg(createOrganisationService(), org.id, alice.profileId, bob.profileId, "member"),
     );
 
     const res = await recsApp.handle(

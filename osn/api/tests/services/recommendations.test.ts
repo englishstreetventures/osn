@@ -12,6 +12,7 @@ import { createOrganisationService } from "../../src/services/organisation";
 import { createRecommendationService } from "../../src/services/recommendations";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
+import { joinOrg } from "../helpers/join-org";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
@@ -48,7 +49,7 @@ describe("suggestConnections", () => {
       const carol = yield* auth.registerProfile("carol@example.com", "carol");
       yield* connect(bob.id, carol.id);
       const org = yield* orgs.createOrganisation(bob.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, bob.id, carol.id, "member");
+      yield* joinOrg(orgs, org.id, bob.id, carol.id, "member");
       const result = yield* recs.suggestConnections(alice.id);
       expect(result).toEqual([]);
     }).pipe(Effect.provide(createTestLayer())),
@@ -204,7 +205,7 @@ describe("suggestConnections", () => {
       const alice = yield* auth.registerProfile("a@e.com", "alice");
       const bob = yield* auth.registerProfile("b@e.com", "bob");
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
 
       const result = yield* recs.suggestConnections(alice.id);
       expect(result).toHaveLength(1);
@@ -224,7 +225,7 @@ describe("suggestConnections", () => {
       yield* connect(alice.id, bob.id);
       yield* connect(bob.id, dana.id);
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, erin.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, erin.id, "member");
 
       const result = yield* recs.suggestConnections(alice.id);
       expect(result.map((s) => s.handle)).toEqual(["dana", "erin"]);
@@ -239,7 +240,7 @@ describe("suggestConnections", () => {
       yield* connect(alice.id, bob.id);
       yield* connect(bob.id, dana.id);
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, dana.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, dana.id, "member");
 
       const result = yield* recs.suggestConnections(alice.id);
       expect(result).toHaveLength(1);
@@ -255,8 +256,8 @@ describe("suggestConnections", () => {
       const cara = yield* auth.registerProfile("c@e.com", "cara");
       const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
       const beta = yield* orgs.createOrganisation(alice.id, "beta", "Beta Ltd");
-      yield* orgs.addMember(acme.id, alice.id, bob.id, "member");
-      yield* orgs.addMember(beta.id, alice.id, cara.id, "member");
+      yield* joinOrg(orgs, acme.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, beta.id, alice.id, cara.id, "member");
 
       const result = yield* recs.suggestConnections(alice.id);
       const byHandle = new Map(result.map((x) => [x.handle, x.sharedOrganisation]));
@@ -276,9 +277,9 @@ describe("suggestConnections", () => {
 
       const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
       const beta = yield* orgs.createOrganisation(alice.id, "beta", "Beta Ltd");
-      yield* orgs.addMember(acme.id, alice.id, bob.id, "member");
-      yield* orgs.addMember(beta.id, alice.id, cara.id, "member");
-      yield* orgs.addMember(beta.id, alice.id, erin.id, "member");
+      yield* joinOrg(orgs, acme.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, beta.id, alice.id, cara.id, "member");
+      yield* joinOrg(orgs, beta.id, alice.id, erin.id, "member");
       yield* connect(alice.id, cara.id);
       yield* connect(cara.id, dana.id);
 
@@ -321,7 +322,7 @@ describe("suggestConnections", () => {
       yield* connect(alice.id, bob.id);
       yield* connect(bob.id, dana.id);
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, dana.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, dana.id, "member");
 
       yield* deleteOrganisationRowOnly(org.id);
 
@@ -338,7 +339,7 @@ describe("suggestConnections", () => {
       const alice = yield* auth.registerProfile("a@e.com", "alice");
       const bob = yield* auth.registerProfile("b@e.com", "bob");
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
 
       expect((yield* recs.suggestConnections(alice.id)).map((x) => x.handle)).toEqual(["bob"]);
 
@@ -353,7 +354,7 @@ describe("suggestConnections", () => {
       const alice = yield* auth.registerProfile("a@e.com", "alice");
       const bob = yield* auth.registerProfile("b@e.com", "bob");
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
       yield* graph.blockProfile(alice.id, bob.id);
 
       const result = yield* recs.suggestConnections(alice.id);
@@ -561,7 +562,7 @@ describe("searchProfiles", () => {
       yield* connect(alice.id, connected.id);
       yield* graph.sendConnectionRequest(pending.id, alice.id);
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, colleague.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, colleague.id, "member");
 
       const result = yield* recs.searchProfiles(alice.id, "zeta");
       expect(result.map((r) => r.handle)).toEqual(["zeta_d", "zeta_c", "zeta_b", "zeta_a"]);
@@ -705,7 +706,7 @@ describe("searchProfiles", () => {
       yield* auth.registerProfile("b@e.com", "bella");
       const colleague = yield* auth.registerProfile("c@e.com", "bezoe");
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
-      yield* orgs.addMember(org.id, alice.id, colleague.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, colleague.id, "member");
 
       expect((yield* recs.searchProfiles(alice.id, "be")).map((r) => r.handle)).toEqual([
         "bezoe",
@@ -755,7 +756,7 @@ describe("searchProfiles", () => {
       const alice = yield* auth.registerProfile("a@e.com", "alice");
       const org = yield* orgs.createOrganisation(alice.id, "acme", "Acme Inc");
       const bob = yield* auth.registerProfile("b@e.com", "bob");
-      yield* orgs.addMember(org.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
       yield* graph.blockProfile(alice.id, bob.id);
 
       expect(yield* recs.searchProfiles(alice.id, "bob")).toEqual([]);
@@ -1039,7 +1040,7 @@ describe("searchOrganisations", () => {
       yield* orgs.createOrganisation(bob.id, "acorn", "Acorn Ltd");
       yield* orgs.createOrganisation(bob.id, "acme", "Acme Inc");
       const mine = yield* orgs.createOrganisation(bob.id, "acrid", "Acrid Ltd");
-      yield* orgs.addMember(mine.id, bob.id, alice.id, "member");
+      yield* joinOrg(orgs, mine.id, bob.id, alice.id, "member");
 
       const result = yield* recs.searchOrganisations(alice.id, "ac");
       expect(result[0]!.handle).toBe("acrid");

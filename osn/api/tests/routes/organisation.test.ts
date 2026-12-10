@@ -53,6 +53,29 @@ describe("organisation routes", () => {
     return { profileId: user.id, token: tokens.accessToken };
   }
 
+  async function joinAcme(
+    ownerToken: string,
+    inviteeToken: string,
+    handle: string,
+    role: "admin" | "member",
+  ): Promise<void> {
+    const invited = await orgApp.handle(
+      new Request(`http://localhost/organisations/acme/invites/${handle}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      }),
+    );
+    expect(invited.status).toBe(201);
+    const joined = await orgApp.handle(
+      new Request("http://localhost/organisations/acme/invite-accept", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${inviteeToken}` },
+      }),
+    );
+    expect(joined.status).toBe(200);
+  }
+
   async function acmeMembers(token: string): Promise<{ handle: string; role: string }[]> {
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members", {
@@ -183,13 +206,7 @@ describe("organisation routes", () => {
         body: JSON.stringify({ handle: "acme", name: "Acme Corp" }),
       }),
     );
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${alice.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "member");
 
     const callerOf = async (token: string) => {
       const res = await orgApp.handle(
@@ -384,16 +401,7 @@ describe("organisation routes", () => {
       }),
     );
 
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "member");
 
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme", {
@@ -423,16 +431,7 @@ describe("organisation routes", () => {
       }),
     );
 
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "admin" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "admin");
 
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme", {
@@ -527,37 +526,9 @@ describe("organisation routes", () => {
     expect(queued).toEqual([]);
   });
 
-  it("POST /organisations/:handle/members/:profileHandle → 201 adds a member", async () => {
-    const alice = await registerAndGetToken("alice@example.com", "alice");
-    await registerAndGetToken("bob@example.com", "bob");
-
-    await orgApp.handle(
-      new Request("http://localhost/organisations", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ handle: "acme", name: "Acme Corp" }),
-      }),
-    );
-
-    const res = await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
-    expect(res.status).toBe(201);
-  });
-
   it("DELETE /organisations/:handle/members/:profileHandle removes a member", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
-    await registerAndGetToken("bob@example.com", "bob");
+    const bob = await registerAndGetToken("bob@example.com", "bob");
 
     await orgApp.handle(
       new Request("http://localhost/organisations", {
@@ -570,16 +541,7 @@ describe("organisation routes", () => {
       }),
     );
 
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "member");
 
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/bob", {
@@ -593,7 +555,7 @@ describe("organisation routes", () => {
 
   it("PATCH /organisations/:handle/members/:profileHandle updates role", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
-    await registerAndGetToken("bob@example.com", "bob");
+    const bob = await registerAndGetToken("bob@example.com", "bob");
 
     await orgApp.handle(
       new Request("http://localhost/organisations", {
@@ -606,16 +568,7 @@ describe("organisation routes", () => {
       }),
     );
 
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "member");
 
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/bob", {
@@ -628,13 +581,13 @@ describe("organisation routes", () => {
       }),
     );
     expect(res.status).toBe(200);
-    const bob = (await acmeMembers(alice.token)).find((m) => m.handle === "bob");
-    expect(bob?.role).toBe("admin");
+    const bobRow = (await acmeMembers(alice.token)).find((m) => m.handle === "bob");
+    expect(bobRow?.role).toBe("admin");
   });
 
   it("GET /organisations/:handle/members lists members", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
-    await registerAndGetToken("bob@example.com", "bob");
+    const bob = await registerAndGetToken("bob@example.com", "bob");
 
     await orgApp.handle(
       new Request("http://localhost/organisations", {
@@ -647,16 +600,7 @@ describe("organisation routes", () => {
       }),
     );
 
-    await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/bob", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
+    await joinAcme(alice.token, bob.token, "bob", "member");
 
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members", {
@@ -695,33 +639,6 @@ describe("organisation routes", () => {
     expect(res.status).toBe(403);
   });
 
-  it("POST /organisations/:handle/members/:profileHandle → 404 for unknown profile", async () => {
-    const alice = await registerAndGetToken("alice@example.com", "alice");
-
-    await orgApp.handle(
-      new Request("http://localhost/organisations", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ handle: "acme", name: "Acme Corp" }),
-      }),
-    );
-
-    const res = await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/nobody", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${alice.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ role: "member" }),
-      }),
-    );
-    expect(res.status).toBe(404);
-  });
-
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter on write operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
@@ -729,7 +646,7 @@ describe("organisation routes", () => {
         config,
         layer,
         Layer.empty,
-        rejectAll,
+        { write: rejectAll, invite: rejectAll, inviteEmail: rejectAll },
         undefined,
         NO_ORGANISATION_BILLING,
       );
@@ -756,7 +673,7 @@ describe("organisation routes", () => {
         config,
         layer,
         Layer.empty,
-        rejectAll,
+        { write: rejectAll, invite: rejectAll, inviteEmail: rejectAll },
         undefined,
         NO_ORGANISATION_BILLING,
       );
@@ -778,7 +695,7 @@ describe("organisation routes", () => {
         config,
         layer,
         Layer.empty,
-        failing,
+        { write: failing, invite: failing, inviteEmail: failing },
         undefined,
         NO_ORGANISATION_BILLING,
       );

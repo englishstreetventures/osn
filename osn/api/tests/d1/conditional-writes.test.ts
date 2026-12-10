@@ -8,7 +8,9 @@ import {
   deletionJobs,
   emailChanges,
   handleHolds,
+  organisationInvites,
   organisationMembers,
+  organisations,
   securityEvents,
   sessions,
   users,
@@ -35,6 +37,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settle } from "../helpers/background";
 import { appStandIns } from "../helpers/deletion-apps";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 import { registerWithPasskey } from "../helpers/passkey-row";
 import { latestLinkTo } from "../helpers/registration";
 import { confirmedEmailChange, NO_LIVE_SESSION } from "../helpers/step-up-link";
@@ -369,8 +372,8 @@ describe("graph and organisation writes on D1", () => {
     expect(await run(graph.isBlocked(bob!.id, alice!.id))).toBe(false);
 
     const organisation = await run(org.createOrganisation(alice!.id, "d1org", "D1 Org"));
-    await run(org.addMember(organisation.id, alice!.id, bob!.id, "member"));
-    await run(org.addMember(organisation.id, alice!.id, carol!.id, "member"));
+    await run(joinOrg(org, organisation.id, alice!.id, bob!.id, "member"));
+    await run(joinOrg(org, organisation.id, alice!.id, carol!.id, "member"));
     const [membership] = await db
       .select()
       .from(organisationMembers)
@@ -390,6 +393,104 @@ describe("graph and organisation writes on D1", () => {
     expect(await run(org.getMemberRole(organisation.id, carol!.id))).toBeNull();
     await run(org.removeMember(organisation.id, alice!.id, bob!.id));
     expect(await run(org.getMemberRole(organisation.id, bob!.id))).toBeNull();
+  });
+});
+
+describe("organisation invites on D1", () => {
+  const invitesOf = async (orgId: string) =>
+    (
+      await db
+        .select({ profileId: organisationInvites.profileId, kind: organisationInvites.kind })
+        .from(organisationInvites)
+        .where(eq(organisationInvites.organisationId, orgId))
+    ).map((row) => `${row.kind}:${row.profileId}`);
+
+  it("each success answers ok and changes its row; a spent invite answers not found", async () => {
+    const [alice, bob, carol, dave] = await Promise.all(
+      ["d1ialice", "d1ibob", "d1icarol", "d1idave"].map((handle) =>
+        run(auth.registerProfile(`${handle}@example.com`, handle)),
+      ),
+    );
+    const organisation = await run(org.createOrganisation(alice!.id, "d1iorg", "D1 Invites"));
+
+    const sent = await run(org.inviteMember(organisation.id, alice!.id, bob!.id, "admin"));
+    expect(sent.inviteeHandle).toBe("d1ibob");
+    expect(await invitesOf(organisation.id)).toEqual([`member:${bob!.id}`]);
+    expect(await run(org.acceptInvite(organisation.id, bob!.id))).toEqual({ kind: "member" });
+    expect(await run(org.getMemberRole(organisation.id, bob!.id))).toBe("admin");
+    expect(await invitesOf(organisation.id)).toEqual([]);
+    const again = await outcomeOf(org.acceptInvite(organisation.id, bob!.id));
+    expect(again._tag === "Failure" && again.failure.message).toBe("Invite not found");
+
+    await run(org.inviteMember(organisation.id, bob!.id, carol!.id, "member"));
+    await run(org.declineInvite(organisation.id, carol!.id));
+    expect(await invitesOf(organisation.id)).toEqual([]);
+    await run(org.inviteMember(organisation.id, bob!.id, carol!.id, "member"));
+    await run(org.withdrawInvite(organisation.id, bob!.id, carol!.id));
+    expect(await invitesOf(organisation.id)).toEqual([]);
+
+    await run(org.inviteMember(organisation.id, bob!.id, dave!.id, "member"));
+    await run(org.leaveOrganisation(organisation.id, bob!.id));
+    expect(await run(org.getMemberRole(organisation.id, bob!.id))).toBeNull();
+    expect(await invitesOf(organisation.id)).toEqual([]);
+
+    await run(joinOrg(org, organisation.id, alice!.id, carol!.id, "member"));
+    expect((await run(org.offerOwnership(organisation.id, alice!.id, carol!.id))).outcome).toBe(
+      "offered",
+    );
+    expect(await run(org.acceptInvite(organisation.id, carol!.id))).toEqual({
+      kind: "ownership",
+    });
+    expect((await run(org.getOrganisation(organisation.id))).ownerId).toBe(carol!.id);
+    expect(await run(org.getMemberRole(organisation.id, carol!.id))).toBe("admin");
+    expect(await run(org.getMemberRole(organisation.id, alice!.id))).toBe("admin");
+    expect(await invitesOf(organisation.id)).toEqual([]);
+  });
+
+  it("an accept whose offer was replaced while its batch was held changes no owner", async () => {
+    const [alice, bob, carol] = await Promise.all(
+      ["d1halice", "d1hbob", "d1hcarol"].map((handle) =>
+        run(auth.registerProfile(`${handle}@example.com`, handle)),
+      ),
+    );
+    const organisation = await run(org.createOrganisation(alice!.id, "d1horg", "D1 Hand"));
+    await run(joinOrg(org, organisation.id, alice!.id, bob!.id, "member"));
+    await run(joinOrg(org, organisation.id, alice!.id, carol!.id, "member"));
+    await run(org.offerOwnership(organisation.id, alice!.id, bob!.id));
+
+    const gate = hold(/^update "organisations"/);
+    const accepted = outcomeOf(org.acceptInvite(organisation.id, bob!.id));
+    await gate.reached;
+    await run(org.withdrawInvite(organisation.id, alice!.id, bob!.id));
+    gate.release();
+    const answer = await accepted;
+
+    expect(answer._tag === "Failure" && answer.failure.message).toBe("Invite not found");
+    expect((await run(org.getOrganisation(organisation.id))).ownerId).toBe(alice!.id);
+    expect(await run(org.getMemberRole(organisation.id, bob!.id))).toBe("member");
+  });
+
+  it("deleting an organisation, or declining it to deletion, leaves no invite of it", async () => {
+    const [alice, bob] = await Promise.all(
+      ["d1dalice", "d1dbob"].map((handle) =>
+        run(auth.registerProfile(`${handle}@example.com`, handle)),
+      ),
+    );
+    const deleted = await run(org.createOrganisation(alice!.id, "d1dgone", "Gone"));
+    await run(org.inviteMember(deleted.id, alice!.id, bob!.id, "member"));
+    await run(org.deleteOrganisation(deleted.id, alice!.id));
+    expect(await run(org.getOrganisationByHandle("d1dgone"))).toBeNull();
+    expect(await invitesOf(deleted.id)).toEqual([]);
+
+    const declined = await run(org.createOrganisation(alice!.id, "d1ddecl", "Declined"));
+    await run(org.inviteMember(declined.id, alice!.id, bob!.id, "member"));
+    await db
+      .update(organisations)
+      .set({ ownerInheritedAt: Math.floor(Date.now() / 1000) })
+      .where(eq(organisations.id, declined.id));
+    expect((await run(org.declineOwnership("d1ddecl", alice!.id))).outcome).toBe("deleted");
+    expect(await run(org.getOrganisationByHandle("d1ddecl"))).toBeNull();
+    expect(await invitesOf(declined.id)).toEqual([]);
   });
 });
 

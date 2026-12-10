@@ -11,6 +11,7 @@ import {
   RETENTION_SWEEP_PAUSE_MS,
   runEmailChangeSweep,
   runHandleHoldSweep,
+  runOrganisationInviteSweep,
   runSecurityEventSweep,
   SECURITY_EVENT_RETENTION_SECONDS,
 } from "../../src/services/retention";
@@ -172,6 +173,78 @@ describe.each(SWEEPS)("the $table sweep", ({ table, sweep, cutoff, seed, keys })
       expect(JSON.stringify(exit)).toContain("DatabaseError");
       expect(recorded.mock.calls).toEqual([[table, 0, expect.any(Number)]]);
     }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("the organisation_invites sweep", () => {
+  const seedInvites = (sqlite: Sqlite, count: number, expiresAt: number, from = 1) => {
+    sqlite.run(
+      `INSERT OR IGNORE INTO accounts (id, email, passkey_user_id, created_at, updated_at)
+       VALUES ('acc_inv', 'inv@example.com', 'pk-user-inv', 0, 0)`,
+    );
+    sqlite.run(
+      `INSERT OR IGNORE INTO users (id, account_id, handle, is_default, created_at, updated_at)
+       VALUES ('usr_owner', 'acc_inv', 'owner', 1, 0, 0)`,
+    );
+    sqlite.run(
+      `INSERT OR IGNORE INTO organisations (id, handle, name, owner_id, created_at, updated_at)
+       VALUES ('org_inv', 'acme', 'Acme', 'usr_owner', 0, 0)`,
+    );
+    sqlite.run(
+      `${numbered}
+       INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+       SELECT 'usr_' || (i + ?), 'acc_inv', 'invitee_' || (i + ?), 0, 0, 0 FROM n`,
+      [count, from - 1, from - 1],
+    );
+    sqlite.run(
+      `${numbered}
+       INSERT INTO organisation_invites
+         (id, organisation_id, profile_id, invited_by, kind, role, created_at, expires_at)
+       SELECT 'orgi_' || (i + ?), 'org_inv', 'usr_' || (i + ?), 'usr_owner', 'member', 'member', 0, ?
+       FROM n`,
+      [count, from - 1, from - 1, expiresAt],
+    );
+  };
+  const inviteKeys = (sqlite: Sqlite) =>
+    (
+      sqlite.query("SELECT id AS k FROM organisation_invites ORDER BY id").all() as {
+        k: string;
+      }[]
+    ).map((r) => r.k);
+
+  it.effect("deletes invites from the second they expire, and keeps live ones", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    return Effect.gen(function* () {
+      seedInvites(sqlite, 2, NOW_SEC - 1, 1);
+      seedInvites(sqlite, 1, NOW_SEC, 3);
+      seedInvites(sqlite, 2, NOW_SEC + 1, 4);
+
+      const result = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+
+      expect(result.deleted).toBe(3);
+      expect(inviteKeys(sqlite)).toEqual(["orgi_4", "orgi_5"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("deletes at most one chunk a pass, and warns when the chunk came back full", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    const log = capture("organisation_invites");
+    return Effect.gen(function* () {
+      seedInvites(sqlite, RETENTION_SWEEP_CHUNK + 1, NOW_SEC - 1);
+
+      const first = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+      expect(first.deleted).toBe(RETENTION_SWEEP_CHUNK);
+      expect(inviteKeys(sqlite)).toHaveLength(1);
+      expect(log.warnings()).toHaveLength(1);
+      expect(log.warnings()[0]!.annotations).toEqual({
+        chunks: 1,
+        deleted: RETENTION_SWEEP_CHUNK,
+      });
+
+      const second = yield* runOrganisationInviteSweep({ nowMs: NOW_MS });
+      expect(second.deleted).toBe(1);
+      expect(inviteKeys(sqlite)).toEqual([]);
+    }).pipe(Effect.provide(layer), Effect.provide(log.layer));
   });
 });
 
