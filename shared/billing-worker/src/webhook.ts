@@ -1,7 +1,6 @@
+import type { Billing } from "@shared/billing";
 import { billingWebhookHandler } from "@shared/billing/webhook";
 import type { Effect } from "effect";
-
-import type { VendorBilling } from "./billing";
 
 export const WEBHOOK_PATH = "/webhook";
 
@@ -11,7 +10,7 @@ export interface WebhookApp {
 
 /** `POST /webhook` reaches the billing webhook; every other request answers 404. */
 export const createWebhookApp = (
-  billing: Pick<VendorBilling, "handleWebhook">,
+  billing: Pick<Billing<string, string>, "handleWebhook">,
   run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>,
 ): WebhookApp => {
   const webhook = billingWebhookHandler(billing, { run });

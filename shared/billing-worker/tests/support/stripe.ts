@@ -1,4 +1,4 @@
-import { plans } from "../../src/plans";
+import { TEST_PLANS } from "./catalogue";
 
 export interface StripeCall {
   readonly method: string;
@@ -15,7 +15,7 @@ export const WEBHOOK_SECRET = "whsec_billing_api_test";
 const error = (status: number, code: string) =>
   Response.json({ error: { code, message: `scripted ${code}` } }, { status });
 
-const priceOf = (plan: (typeof plans)[number]): Json => {
+const priceOf = (plan: (typeof TEST_PLANS)[number]): Json => {
   const options = Object.fromEntries(
     Object.entries(plan.price.amounts).map(([currency, amount]) => [
       currency.toLowerCase(),
@@ -114,7 +114,7 @@ export function scriptedStripe() {
   const route = (call: StripeCall): Response => {
     const { method, path, form } = call;
     if (method === "GET" && path === "/v1/prices") {
-      return Response.json({ object: "list", data: plans.map(priceOf), has_more: false });
+      return Response.json({ object: "list", data: TEST_PLANS.map(priceOf), has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
       const id = `cus_${++seq}`;
@@ -203,7 +203,7 @@ export async function signedDelivery(
   secret = WEBHOOK_SECRET,
 ): Promise<Request> {
   const t = Math.floor(now.getTime() / 1000);
-  return new Request("https://billing.musubi.example.test/webhook", {
+  return new Request("https://billing.example.test/webhook", {
     method: "POST",
     headers: {
       "content-type": "application/json",

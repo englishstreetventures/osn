@@ -1,16 +1,12 @@
 import { defineFeature, definePlan } from "@shared/billing";
 
-/** What a vendor subscription grants, in every product that gates on it. */
+import type { BillingCatalogue } from "../../src/catalogue";
+
+/** The feature every test plan grants. */
 export const FEATURE_VENDOR_PRO = defineFeature({ id: "vendor_pro" });
 
-/** The currencies checkout accepts; any other is refused before Stripe is called. */
-export const CURRENCIES = ["AUD", "INR"] as const;
-export type Currency = (typeof CURRENCIES)[number];
-
-export const isCurrency = (value: string): value is Currency =>
-  (CURRENCIES as readonly string[]).includes(value);
-
-export const plans = [
+/** The plans every test sells: a monthly and an annual plan, priced in AUD and INR. */
+export const TEST_PLANS = [
   definePlan({
     id: "vendor_pro_monthly",
     name: "Vendor Pro, monthly",
@@ -41,5 +37,10 @@ export const plans = [
   }),
 ] as const;
 
-export type VendorPlanId = (typeof plans)[number]["id"];
-export type VendorFeatureId = typeof FEATURE_VENDOR_PRO.id;
+/** The catalogue every test's Worker sells. */
+export const TEST_CATALOGUE: BillingCatalogue<typeof TEST_PLANS> = {
+  serviceName: "billing-worker-test",
+  plans: TEST_PLANS,
+  currencies: ["AUD", "INR"],
+  tax: { automatic: true, collectTaxIds: true, requireTaxId: false },
+};

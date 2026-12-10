@@ -2,6 +2,7 @@ import type {
   AccessBusy,
   AccessHookError,
   AlreadySubscribed,
+  Billing,
   BillingProviderError,
   BillingStatus,
   BillingStorageError,
@@ -16,15 +17,24 @@ import type {
 } from "@shared/billing";
 import { Data, Effect } from "effect";
 
-import type { VendorBilling } from "./billing";
 import { metricCall, type BindingMethod, type CallRefusal } from "./metrics";
-import { isCurrency, type VendorFeatureId, type VendorPlanId } from "./plans";
 import { InvalidCustomerRef, parseCustomerRef } from "./refs";
 
 export type { BindingMethod, CallRefusal } from "./metrics";
 
-export interface ServiceDeps {
-  readonly billing: VendorBilling;
+/** The billing calls the binding's methods make. */
+export type ServiceBilling<
+  PlanId extends string = string,
+  FeatureId extends string = string,
+> = Pick<
+  Billing<PlanId, FeatureId>,
+  "check" | "status" | "checkout" | "portal" | "catalogue" | "forgetCustomer"
+>;
+
+export interface ServiceDeps<PlanId extends string = string, FeatureId extends string = string> {
+  readonly billing: ServiceBilling<PlanId, FeatureId>;
+  /** The catalogue's currencies, upper case; `checkout` refuses any other. */
+  readonly currencies: readonly string[];
   /** `BILLING_CHECKOUT_ENABLED` is `true`; `checkout` refuses otherwise. */
   readonly checkoutEnabled: boolean;
   /** Runs a call that cannot fail, with the Worker's logger and tracer. */
@@ -47,10 +57,44 @@ export interface CheckAnswer {
   readonly until: number | null;
 }
 
-export interface CheckoutRequest {
+/** Every subscription, grant and feature answer the Worker holds for an organisation. */
+export type StatusAnswer<
+  PlanId extends string = string,
+  FeatureId extends string = string,
+> = Answer<BillingStatus<PlanId, FeatureId>>;
+
+export type CheckoutAnswer = Answer<{ readonly url: string; readonly reused: boolean }>;
+
+export type PortalAnswer = Answer<{ readonly url: string }>;
+
+export type CatalogueAnswer<PlanId extends string = string> = Answer<{
+  readonly plans: readonly CatalogueEntry<PlanId>[];
+}>;
+
+export type ForgetAnswer = Answer<{ readonly forgotten: boolean }>;
+
+/** The calls a binding to `BillingService` makes. */
+export interface BillingServiceCalls<
+  PlanId extends string = string,
+  FeatureId extends string = string,
+> {
+  check(ref: string, feature: FeatureId): Promise<Answer<CheckAnswer>>;
+  status(ref: string): Promise<StatusAnswer<PlanId, FeatureId>>;
+  checkout(input: CheckoutRequest<PlanId>): Promise<CheckoutAnswer>;
+  portal(input: PortalRequest): Promise<PortalAnswer>;
+  catalogue(): Promise<CatalogueAnswer<PlanId>>;
+  forget(ref: string): Promise<ForgetAnswer>;
+}
+
+/** The one call a binding to `BillingErasure` makes. */
+export interface BillingErasureCalls {
+  forget(ref: string): Promise<ForgetAnswer>;
+}
+
+export interface CheckoutRequest<PlanId extends string = string> {
   readonly ref: string;
-  readonly plan: VendorPlanId;
-  /** `AUD` or `INR`, either case; any other is refused before Stripe is called. */
+  readonly plan: PlanId;
+  /** One of the catalogue's currencies, either case; any other is refused before Stripe is called. */
   readonly currency: string;
   readonly successUrl: string;
   readonly cancelUrl: string;
@@ -164,10 +208,10 @@ const decodeRef = (ref: unknown): Effect.Effect<string, InvalidCustomerRef> =>
   });
 
 /** Does this organisation hold this feature? The database only. */
-export const check = (
-  deps: ServiceDeps,
+export const check = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
   ref: string,
-  feature: VendorFeatureId,
+  feature: FeatureId,
 ): Promise<Answer<CheckAnswer>> =>
   deps.run(
     call(
@@ -186,10 +230,10 @@ export const check = (
   );
 
 /** Every subscription, grant and feature answer the Worker holds for this organisation. */
-export const status = (
-  deps: ServiceDeps,
+export const status = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
   ref: string,
-): Promise<Answer<BillingStatus<VendorPlanId, VendorFeatureId>>> =>
+): Promise<StatusAnswer<PlanId, FeatureId>> =>
   deps.run(
     call(
       "status",
@@ -202,13 +246,13 @@ export const status = (
 
 /**
  * A Stripe Checkout URL for a subscription. Refused, before Stripe is called,
- * while checkout is off, for a currency other than AUD or INR, and for a
- * return URL off the allowed origins.
+ * while checkout is off, for a currency the catalogue does not list, and for
+ * a return URL off the allowed origins.
  */
-export const checkout = (
-  deps: ServiceDeps,
-  input: CheckoutRequest,
-): Promise<Answer<{ readonly url: string; readonly reused: boolean }>> =>
+export const checkout = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
+  input: CheckoutRequest<PlanId>,
+): Promise<CheckoutAnswer> =>
   deps.run(
     call(
       "checkout",
@@ -218,7 +262,7 @@ export const checkout = (
           return yield* Effect.fail(new Refused({ reason: "checkout_disabled" }));
         }
         const currency = typeof input.currency === "string" ? input.currency.toUpperCase() : "";
-        if (!isCurrency(currency)) {
+        if (!deps.currencies.includes(currency)) {
           return yield* Effect.fail(new Refused({ reason: "currency_refused" }));
         }
         const session = yield* deps.billing.checkout({
@@ -234,10 +278,10 @@ export const checkout = (
   );
 
 /** A Stripe customer portal URL for an organisation that has been to Checkout. */
-export const portal = (
-  deps: ServiceDeps,
+export const portal = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
   input: PortalRequest,
-): Promise<Answer<{ readonly url: string }>> =>
+): Promise<PortalAnswer> =>
   deps.run(
     call(
       "portal",
@@ -250,9 +294,9 @@ export const portal = (
   );
 
 /** Every plan with the amounts, currencies and tax behaviour Stripe holds. Cached per isolate. */
-export const catalogue = (
-  deps: ServiceDeps,
-): Promise<Answer<{ readonly plans: readonly CatalogueEntry<VendorPlanId>[] }>> =>
+export const catalogue = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
+): Promise<CatalogueAnswer<PlanId>> =>
   deps.run(
     call(
       "catalogue",
@@ -269,10 +313,10 @@ export const catalogue = (
  * repeat after a success finds. `unavailable` leaves every row, so calling
  * again finishes the erasure.
  */
-export const forget = (
-  deps: ServiceDeps,
+export const forget = <PlanId extends string, FeatureId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId>,
   ref: string,
-): Promise<Answer<{ readonly forgotten: boolean }>> =>
+): Promise<ForgetAnswer> =>
   deps.run(
     call(
       "forget",

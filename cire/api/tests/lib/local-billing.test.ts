@@ -39,7 +39,7 @@ describe("localBillingBinding", () => {
 
   it("refuses anything that is not this machine, naming the variable and never the value", () => {
     for (const value of [
-      "https://billing.musubi.social",
+      "https://billing.cireweddings.com",
       "http://127.0.0.1.evil.example:4595",
       "http://user:pass@127.0.0.1:4595",
       "http://user@127.0.0.1:4595",

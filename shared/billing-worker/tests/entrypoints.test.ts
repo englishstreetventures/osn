@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { BillingErasure, BillingService } from "../src/entry";
-import type { Env } from "../src/index";
+import { billingEntrypoints } from "../src/entrypoints";
+import { createBillingWorker, type Env } from "../src/index";
+import { TEST_CATALOGUE } from "./support/catalogue";
+
+const { BillingErasure, BillingService } = billingEntrypoints(createBillingWorker(TEST_CATALOGUE));
 
 const methodsOf = (entrypoint: { prototype: object }) =>
   Object.getOwnPropertyNames(entrypoint.prototype)

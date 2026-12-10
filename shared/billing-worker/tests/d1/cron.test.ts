@@ -3,8 +3,11 @@ import { describe, expect, it } from "bun:test";
 import { createD1Db } from "@shared/db-utils";
 
 import { billingWebhookEvents } from "../../src/db/schema";
-import worker, { type Env } from "../../src/index";
+import { createBillingWorker, type Env } from "../../src/index";
+import { TEST_CATALOGUE } from "../support/catalogue";
 import { d1Database } from "../support/d1";
+
+const worker = createBillingWorker(TEST_CATALOGUE).handler;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCHEDULED = Date.parse("2025-06-01T04:00:00.000Z");

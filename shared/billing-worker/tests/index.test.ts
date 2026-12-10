@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import worker, { serviceDepsFor, type Env } from "../src/index";
+import { createBillingWorker, type Env } from "../src/index";
+import { TEST_CATALOGUE } from "./support/catalogue";
+
+const { handler: worker, serviceDepsFor } = createBillingWorker(TEST_CATALOGUE);
 
 const unusedDb = {} as D1Database;
 
@@ -26,7 +29,7 @@ describe("a Worker missing its configuration", () => {
     ],
   ])("without %s answers 503 to Stripe and serves no call over the binding", async (_name, env) => {
     const response = await worker.fetch(
-      new Request("https://billing.musubi.example.test/webhook", { method: "POST", body: "{}" }),
+      new Request("https://billing.example.test/webhook", { method: "POST", body: "{}" }),
       env,
       ctx,
     );
@@ -38,7 +41,7 @@ describe("a Worker missing its configuration", () => {
 describe("a configured Worker", () => {
   it("answers the dev smoke check's unsigned POST /webhook with 400 invalid_signature", async () => {
     const response = await worker.fetch(
-      new Request("https://billing.musubi.example.test/webhook", {
+      new Request("https://billing.example.test/webhook", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",

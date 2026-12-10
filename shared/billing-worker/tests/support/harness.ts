@@ -1,10 +1,11 @@
-import type { Tuning } from "@shared/billing";
+import type { FeatureIdOf, PlanIdOf, Tuning } from "@shared/billing";
 import { createDrizzleClient } from "@shared/db-utils";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { createVendorBilling } from "../../src/billing";
+import { createWorkerBilling } from "../../src/billing";
 import type { ServiceDeps } from "../../src/service";
+import { TEST_CATALOGUE, TEST_PLANS } from "./catalogue";
 import { migrationStatements } from "./migrations";
 import { scriptedStripe, WEBHOOK_SECRET } from "./stripe";
 
@@ -28,7 +29,8 @@ export async function harness(
   const db = await createDrizzleClient(":memory:");
   for (const statement of migrationStatements()) db.run(sql.raw(statement));
   const stripe = scriptedStripe();
-  const billing = createVendorBilling(
+  const billing = createWorkerBilling(
+    TEST_CATALOGUE,
     {
       db,
       secretKey: "sk_test_billing_api",
@@ -42,8 +44,9 @@ export async function harness(
       tuning: options.tuning,
     },
   );
-  const deps: ServiceDeps = {
+  const deps: ServiceDeps<PlanIdOf<typeof TEST_PLANS>, FeatureIdOf<typeof TEST_PLANS>> = {
     billing,
+    currencies: TEST_CATALOGUE.currencies,
     checkoutEnabled: options.checkoutEnabled ?? true,
     run: Effect.runPromise,
   };

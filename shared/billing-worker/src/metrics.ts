@@ -1,8 +1,8 @@
 import { createCounter } from "@shared/observability/metrics";
 
-export const BILLING_API_METRICS = {
-  calls: "musubi.billing_api.calls",
-  cronSteps: "musubi.billing_api.cron.steps",
+export const BILLING_WORKER_METRICS = {
+  calls: "osn.billing_worker.calls",
+  cronSteps: "osn.billing_worker.cron.steps",
 } as const;
 
 /** The methods `BillingService` exposes over the binding; `BillingErasure` exposes `forget` alone. */
@@ -25,13 +25,13 @@ export type CallRefusal =
 export type CronStep = "reconcile" | "sweep" | "prune";
 
 const calls = createCounter<{ method: BindingMethod; outcome: "ok" | CallRefusal }>({
-  name: BILLING_API_METRICS.calls,
+  name: BILLING_WORKER_METRICS.calls,
   description: "Calls over the billing binding by method and outcome",
   unit: "{call}",
 });
 
 const cronSteps = createCounter<{ step: CronStep; outcome: "ok" | "error" }>({
-  name: BILLING_API_METRICS.cronSteps,
+  name: BILLING_WORKER_METRICS.cronSteps,
   description: "Billing cron steps by step and outcome",
   unit: "{step}",
 });
