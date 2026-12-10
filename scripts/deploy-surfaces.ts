@@ -65,7 +65,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_api",
     paths:
-      /^(cire\/api\/|cire\/billing\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-designs\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
+      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-designs\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
     stack: "cire",
     production: { id: "record-cire-api", name: "Record cire/api — production" },
     dev: { id: "deploy-cire-api-dev", name: "Deploy cire/api — dev" },

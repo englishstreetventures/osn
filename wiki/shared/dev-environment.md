@@ -183,7 +183,10 @@ at most 4 jobs ([[account-deletion#The app contract]]).
    alone.
    [`scripts/tests/deploy-surface-map.test.ts`](../../scripts/tests/deploy-surface-map.test.ts)
    fails when a surface's `package.json` gains a `@cire/*` dependency whose
-   manifest or entry its paths do not name. The production release reads the same map, so the two tiers
+   manifest or entry its paths do not name, unless every line of the surface's
+   shipped files that names it is a whole `import type … from` statement,
+   which the bundler erases: cire-api reads `@cire/billing` that way, so a
+   change to the billing Worker's catalogue deploys the billing Worker alone. The production release reads the same map, so the two tiers
    agree on what a change touches.
 2. **`build`** — install, `bun run build`, `bun run test`, `bun run test:d1`.
    Everything below `needs:` it, so nothing ships from a broken tree.
