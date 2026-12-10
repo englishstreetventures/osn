@@ -89,9 +89,12 @@ else, the product decides; Cire's enquiry routing treats it as a subscriber
 Every call that takes a reference decodes it first, so a malformed one is
 refused before any read. `checkout` then refuses, before Stripe is called and
 before any row is written: while `BILLING_CHECKOUT_ENABLED` is not exactly
-`true`, or while the Worker runs with `OSN_ENV=production` and a key that is not
-live-mode (`sk_live_` or `rk_live_`): a test-mode key there would let Stripe's
-test cards buy a paid plan, and any other value fails closed; for a currency
+`true`, or while the key is not live-mode (`sk_live_` or `rk_live_`) and
+`OSN_ENV` is neither `dev` nor `local`: a test-mode key on production would let
+Stripe's test cards buy a paid plan, so a missing or misspelt `OSN_ENV` turns
+checkout off rather than skipping the check. It logs
+`billing_api: checkout left off: no live-mode Stripe key outside dev and local`
+at error once per isolate. Then for a currency
 the catalogue's `currencies` does not list; for a return URL off
 `BILLING_RETURN_ORIGINS`.
 
@@ -103,22 +106,35 @@ holds: Cire's Worker sells to `cire` ([[cire-billing#Products]]). The package
 does the work ([[billing#Products and purchases]]); `forgetPurchase` is not
 served over the binding, and `BillingErasure` serves no purchase call.
 
-The Worker sells only when the catalogue has products, `BILLING_EVENTS` is
-bound and `BILLING_PURCHASE_RETURN_ORIGINS` names at least one origin. Missing
-either, it logs `billing_api: purchases off; selling nothing` once per isolate
-at info and builds without products: every purchase call answers
-`purchases_off`, the webhook and cron never read `billing_purchases`, and the
-vendor calls run as before. A product that fails to build, such as one whose
-return origin is not `https`, or one that names another consumer, is dropped
-the same way, logged at error as `billing_api: products refused; selling
-nothing`; checkout, status and the webhook keep working.
+The Worker sells only when the catalogue has products, `BILLING_EVENTS` and
+`BILLING_TICK` are both bound and `BILLING_PURCHASE_RETURN_ORIGINS` names at
+least one origin: without the tick queue no purchases run would retry a refund
+or send a change again. Missing any, it logs
+`billing_api: purchases off; selling nothing` once per isolate at info, with
+`events`, `tick` and `returnOrigins` saying which, and builds without products:
+every purchase call answers `purchases_off`, the cron and queue read no
+purchase, and the vendor calls run as before. A product that fails to build,
+such as one whose return origin is not `https`, one that names another
+consumer, or one `createBilling` refuses (a lookup key a plan already uses), is
+dropped the same way, logged at error as `billing_api: products refused;
+selling nothing`; checkout, status and the webhook keep working.
+
+Selling nothing, the webhook still reads `billing_purchases` once for each
+purchase event, by its Checkout session or payment intent. No row there: 200
+`ignored`, which is what production's empty table answers to a vendor
+subscription's `charge.refunded`. A row there: 500 `selling_off` before any
+claim, so Stripe delivers it again until the Worker sells once more and the
+event moves the purchase. Answering 200 would lose a person's refund or a bank
+return on a purchase already settled, since the tick's run reads back only
+`open`, `refunding` and `refund_failed` purchases
+([[billing#The webhook]]).
 
 Each purchase call checks, in this order: the Worker sells (`purchases_off`);
 `reference`, and `replaces` when given, match `^[A-Za-z0-9_-]{1,128}$`
 (`invalid_reference`); for `acknowledgePurchase`, `status` is a purchase
 status (`invalid_status`). `purchase` then refuses with `purchase_disabled`
-while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or on
-`OSN_ENV=production` with a key that is not live-mode, as checkout does. All of
+while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or with a key that is
+not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does. All of
 these answer before Stripe or D1. The other purchase calls answer whatever
 the flag says, so a purchase made while it was on can still be refunded and
 acknowledged.
@@ -189,8 +205,8 @@ its own page ([[cire-billing#Configuration]]).
 | `BILLING_PURCHASE_ENABLED` | var, optional | `"true"` turns `purchase` on; any other value, or none, leaves it off |
 | `BILLING_PURCHASE_RETURN_ORIGINS` | var, optional | comma-separated origins a purchase may send a buyer back to; none sells nothing |
 | `BILLING_EVENTS` | queue producer, optional | the consumer's queue, which each purchase change goes to; unbound sells nothing |
-| `BILLING_TICK` | queue producer, optional | the queue the cron drops a tick on; the Worker consumes it ([[#The tick]]) |
-| `OSN_ENV` | var | `production` turns on the live-mode key checks above |
+| `BILLING_TICK` | queue producer, optional | the queue the cron drops a tick on; the Worker consumes it ([[#The tick]]); unbound sells nothing |
+| `OSN_ENV` | var | the tier. Only `dev` and `local` let checkout or `purchase` turn on with a test-mode key; any other value, or none, needs a live-mode one |
 
 Billing's key is its own, never cire-api's `STRIPE_SECRET_KEY`: cire-api's
 moves money on connected accounts, which `@shared/billing` never handles, and
@@ -223,7 +239,13 @@ prune, the cron sends `{ kind: "tick", at }`, `at` its scheduled time in epoch
 ms, to `BILLING_TICK`, when the Worker sells and the queue is bound. The
 Worker consumes that queue: a batch holding at least one tick runs
 `reconcilePurchases` once, with `PURCHASE_LIMITS` of 12 due purchases checked
-and 20 waiting changes sent again. Every message is acked whatever the run
+and 20 waiting changes sent again. The run reads the clock when it starts,
+which drifts a little past the cron's schedule from one tick to the next, so
+the Worker builds billing with each purchase gap a minute short of the ticks
+(`PURCHASE_TUNING`): a change waits 14 minutes before it is sent again, and an
+open page or a refund 59 minutes before it is checked again. Each therefore
+falls due by the next tick, every 15 minutes or every hour, rather than one
+tick later. Every message is acked whatever the run
 does, so a failed run costs no queue read and the next tick runs it again. A
 batch holding no tick is acked and logged at error. A failed tick send logs at
 error and counts `tick` `error`; the three steps before it have run.
@@ -237,6 +259,14 @@ the separate 1,000 calls to Cloudflare services. What the queues cost a day is
 in [[free-tier-limits#Cloudflare Queues]].
 
 *Measured 2026-12-10 — `bunx --bun vitest run tests/purchase-queue.test.ts` in `shared/billing-worker`, on a database holding 13 due refunds and 21 waiting changes, every refund taking its longest path.*
+
+Its CPU time is not measured. Workers Free allows 10 ms an invocation, and a
+run that overruns it stops part way, after its claims have pushed back the
+next check of every claimed purchase. After the first dev deploy, read the
+queue invocations' `cpuTime` in Workers Logs and record it here; lower
+`PURCHASE_LIMITS.check` only if it comes near 10 ms.
+
+*Unverified — no tick run has been deployed; the figure comes from Workers Logs after the first dev deploy.*
 
 ## Observability
 

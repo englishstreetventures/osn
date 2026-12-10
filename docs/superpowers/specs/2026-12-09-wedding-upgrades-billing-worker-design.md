@@ -92,9 +92,9 @@ Settled pairs (`refunded` with record `auto_refunded`, `refund_failed` with reco
 
 ### Purchase statuses (Worker)
 
-- `open → paid → completed`; `open → expired`.
+- `open → paid → completed`; `open → expired`; `open → refunded_by_person` when people refunded the whole payment before its completion was written (the paid write never lands, so Cire never reads `paid`).
 - `paid → refunding → refunded | refund_failed`; `refund_failed → refunded` when the Worker's own refund succeeds late; `refunded → refund_failed` (the bank returned it).
-- On `charge.refunded` the Worker lists the payment's refunds at Stripe (events on the pinned API version carry no refund list). A refund is the Worker's own when its metadata names the purchase. A **full** refund that is not its own moves `paid | refunding | refund_failed | completed → refunded_by_person`. A **partial** one records the amount refunded and changes no status; it is logged at error and counted for a person. A `charge.refunded` whose payment matches no purchase (a vendor subscription's) is ignored; with no products configured the Worker does not read the purchase table at all.
+- On `charge.refunded` the Worker lists the payment's refunds at Stripe (events on the pinned API version carry no refund list). A refund is the Worker's own when its metadata names the purchase. A **full** refund that is not its own moves `paid | refunding | refund_failed | completed → refunded_by_person`. A **partial** one records the amount refunded and changes no status; it is logged at error and counted for a person. A `charge.refunded` whose payment matches no purchase (a vendor subscription's) is ignored. With no products configured, the Worker reads the purchase table once for a purchase event, by session or payment intent: no purchase there is ignored, and a purchase there answers 500 before any claim, so Stripe delivers it again once the Worker sells.
 - `purchaseStatus` answers `expired` for an `open` purchase past its session's `expires_at`, so a page Stripe has closed is never handed back.
 - `paid → refunded_by_person` means Cire never grants: settle sees no `paid`.
 - Every status write names the prior status in its WHERE.
