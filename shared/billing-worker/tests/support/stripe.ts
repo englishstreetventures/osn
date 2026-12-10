@@ -1,10 +1,12 @@
-import type { AnyPlan } from "@shared/billing";
+import type { AnyPlan, AnyProduct } from "@shared/billing";
 
 import { TEST_PLANS } from "./catalogue";
 
 export interface StripeCall {
   readonly method: string;
   readonly path: string;
+  /** The query string, where GET and DELETE parameters go. */
+  readonly query: URLSearchParams;
   /** The decoded form body, keys as Stripe reads them (`a[b]`). */
   readonly form: Readonly<Record<string, string>>;
 }
@@ -36,6 +38,25 @@ const priceOf = (plan: AnyPlan): Json => {
     metadata: { plan_id: plan.id },
     recurring: { interval: plan.price.interval },
     currency_options: options,
+  };
+};
+
+const productPriceOf = (product: AnyProduct): Json => {
+  const currency = product.price.currency.toLowerCase();
+  return {
+    id: `price_${product.id}`,
+    object: "price",
+    active: true,
+    currency,
+    unit_amount: product.price.amount,
+    tax_behavior: product.price.taxBehavior,
+    lookup_key: product.lookupKey,
+    product: `billing_${product.id}`,
+    metadata: { product_id: product.id },
+    recurring: null,
+    currency_options: {
+      [currency]: { unit_amount: product.price.amount, tax_behavior: product.price.taxBehavior },
+    },
   };
 };
 
@@ -105,18 +126,27 @@ export const paidInvoiceJson = (input: {
   },
 });
 
-export function scriptedStripe(plans: readonly AnyPlan[] = TEST_PLANS) {
+export function scriptedStripe(
+  plans: readonly AnyPlan[] = TEST_PLANS,
+  products: readonly AnyProduct[] = [],
+) {
   const calls: StripeCall[] = [];
   const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
+  const sessions = new Map<string, Json>();
+  const paymentIntents = new Map<string, Json>();
+  const refunds: Json[] = [];
+  const prices = [...plans.map(priceOf), ...products.map(productPriceOf)];
   let seq = 0;
   let intercept: Intercept = () => undefined;
+
+  const chargeOf = (intent: Json) => intent.latest_charge as Json;
 
   const route = (call: StripeCall): Response => {
     const { method, path, form } = call;
     if (method === "GET" && path === "/v1/prices") {
-      return Response.json({ object: "list", data: plans.map(priceOf), has_more: false });
+      return Response.json({ object: "list", data: prices, has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
       const id = `cus_${++seq}`;
@@ -131,15 +161,81 @@ export function scriptedStripe(plans: readonly AnyPlan[] = TEST_PLANS) {
     }
     if (method === "POST" && path === "/v1/checkout/sessions") {
       const id = `cs_${++seq}`;
-      return Response.json({
+      const price = prices.find((p) => p.id === form["line_items[0][price]"]);
+      const session: Json = {
         id,
         object: "checkout.session",
         status: "open",
         url: `https://checkout.stripe.test/${id}`,
         mode: form.mode,
-        customer: form.customer,
+        customer: form.customer ?? null,
         subscription: null,
+        metadata:
+          form["metadata[billing_purchase]"] === undefined
+            ? {}
+            : { billing_purchase: form["metadata[billing_purchase]"] },
+        currency: form.currency ?? null,
+        payment_status: "unpaid",
+        amount_total: price === undefined ? null : Number(price.unit_amount),
+        total_details: { amount_tax: 0 },
+        payment_intent: null,
+      };
+      sessions.set(id, session);
+      return Response.json(session);
+    }
+    const expire = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(path);
+    if (method === "POST" && expire !== null) {
+      const session = sessions.get(decodeURIComponent(expire[1] ?? ""));
+      if (session === undefined) return error(404, "resource_missing");
+      if (session.status !== "open") return error(400, "checkout_session_not_open");
+      Object.assign(session, { status: "expired", url: null });
+      return Response.json(session);
+    }
+    const checkoutSession = /^\/v1\/checkout\/sessions\/([^/]+)$/.exec(path);
+    if (method === "GET" && checkoutSession !== null) {
+      const session = sessions.get(decodeURIComponent(checkoutSession[1] ?? ""));
+      if (session === undefined) return error(404, "resource_missing");
+      const intent =
+        typeof session.payment_intent === "string"
+          ? paymentIntents.get(session.payment_intent)
+          : undefined;
+      const expanded = [...call.query.values()].includes("payment_intent.latest_charge");
+      return Response.json(expanded && intent ? { ...session, payment_intent: intent } : session);
+    }
+    const paymentIntent = /^\/v1\/payment_intents\/([^/]+)$/.exec(path);
+    if (method === "GET" && paymentIntent !== null) {
+      const intent = paymentIntents.get(decodeURIComponent(paymentIntent[1] ?? ""));
+      return intent === undefined ? error(404, "resource_missing") : Response.json(intent);
+    }
+    if (method === "GET" && path === "/v1/refunds") {
+      const intent = call.query.get("payment_intent");
+      return Response.json({
+        object: "list",
+        data: refunds.filter((refund) => intent === null || refund.payment_intent === intent),
+        has_more: false,
       });
+    }
+    if (method === "POST" && path === "/v1/refunds") {
+      const intent = paymentIntents.get(form.payment_intent ?? "");
+      if (intent === undefined) return error(404, "resource_missing");
+      const charge = chargeOf(intent);
+      if (Number(charge.amount_refunded) >= Number(intent.amount)) {
+        return error(400, "charge_already_refunded");
+      }
+      const refund: Json = {
+        id: `re_${++seq}`,
+        object: "refund",
+        amount: Number(intent.amount) - Number(charge.amount_refunded),
+        status: "succeeded",
+        payment_intent: intent.id,
+        metadata:
+          form["metadata[billing_purchase]"] === undefined
+            ? {}
+            : { billing_purchase: form["metadata[billing_purchase]"] },
+      };
+      charge.amount_refunded = Number(intent.amount);
+      refunds.unshift(refund);
+      return Response.json(refund);
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {
       return Response.json({ id: `bps_${++seq}`, url: `https://billing.stripe.test/p/${seq}` });
@@ -163,6 +259,7 @@ export function scriptedStripe(plans: readonly AnyPlan[] = TEST_PLANS) {
     const call: StripeCall = {
       method: init?.method ?? "GET",
       path: url.pathname,
+      query: url.searchParams,
       form: Object.fromEntries(body?.entries() ?? []),
     };
     calls.push(call);
@@ -175,11 +272,59 @@ export function scriptedStripe(plans: readonly AnyPlan[] = TEST_PLANS) {
     customers,
     subscriptions,
     invoices,
+    sessions,
+    paymentIntents,
+    refunds,
+    answer: route,
     setIntercept(fn: Intercept) {
       intercept = fn;
     },
     callsTo(method: string, path: string) {
       return calls.filter((call) => call.method === method && call.path === path);
+    },
+    pay(sessionId: string, input: { readonly amountTax?: number } = {}): Json {
+      const session = sessions.get(sessionId);
+      if (session === undefined) throw new Error(`scripted stripe: no session ${sessionId}`);
+      const intentId = `pi_${++seq}`;
+      paymentIntents.set(intentId, {
+        id: intentId,
+        object: "payment_intent",
+        amount: Number(session.amount_total ?? 0),
+        metadata: session.metadata,
+        latest_charge: { id: `ch_${intentId}`, object: "charge", amount_refunded: 0 },
+      });
+      Object.assign(session, {
+        status: "complete",
+        payment_status: "paid",
+        payment_intent: intentId,
+        url: null,
+        total_details: { amount_tax: input.amountTax ?? 0 },
+      });
+      return structuredClone(session);
+    },
+    addPaymentIntent(id: string, purchaseId: string, amount: number) {
+      paymentIntents.set(id, {
+        id,
+        object: "payment_intent",
+        amount,
+        metadata: { billing_purchase: purchaseId },
+        latest_charge: { id: `ch_${id}`, object: "charge", amount_refunded: 0 },
+      });
+    },
+    personRefund(paymentIntentId: string, amount: number) {
+      const intent = paymentIntents.get(paymentIntentId);
+      if (intent === undefined)
+        throw new Error(`scripted stripe: no payment intent ${paymentIntentId}`);
+      const charge = chargeOf(intent);
+      charge.amount_refunded = Number(charge.amount_refunded) + amount;
+      refunds.unshift({
+        id: `re_${++seq}`,
+        object: "refund",
+        amount,
+        status: "succeeded",
+        payment_intent: paymentIntentId,
+        metadata: {},
+      });
     },
   };
 }

@@ -65,3 +65,32 @@ describe("billing_subscriptions.status", () => {
     expect(inserted.success).toBe(true);
   });
 });
+
+const insertPurchase = async (id: string, reference: string, status: string) =>
+  (await boot())
+    .prepare(
+      "INSERT INTO billing_purchases (id, consumer, reference, product_id, currency, price_id, return_hash, automatic_tax, status, expires_at, status_changed_at, created_at) VALUES (?, 'cire', ?, 'wedding_gold', 'AUD', 'price_gold', 'hash', 1, ?, 1, 1, 1)",
+    )
+    .bind(id, reference, status)
+    .run();
+
+describe("billing_purchases", () => {
+  it("holds a purchase in each status the package writes", async () => {
+    for (const [index, status] of ["open", "paid", "refunding", "refunded_by_person"].entries()) {
+      expect((await insertPurchase(`bpur_${index}`, `upg_${index}`, status)).success).toBe(true);
+    }
+  });
+
+  it("refuses a status outside the set", async () => {
+    await expect(insertPurchase("bpur_1", "upg_1", "shipped")).rejects.toThrow(
+      /CHECK constraint failed/,
+    );
+  });
+
+  it("refuses a second purchase on one consumer's reference", async () => {
+    await insertPurchase("bpur_1", "upg_1", "open");
+    await expect(insertPurchase("bpur_2", "upg_1", "open")).rejects.toThrow(
+      /UNIQUE constraint failed/,
+    );
+  });
+});

@@ -45,6 +45,8 @@ async function worker() {
     billing,
     currencies: TEST_CATALOGUE.currencies,
     checkoutEnabled: true,
+    purchases: null,
+    purchaseEnabled: false,
     run: Effect.runPromise,
   };
   const app = createWebhookApp(billing, Effect.runPromise);

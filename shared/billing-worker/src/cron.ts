@@ -15,7 +15,11 @@ export type CronBilling = Pick<
   "reconcile" | "sweepAccess" | "pruneWebhookEvents"
 >;
 
-const step = <A, E extends { readonly _tag: string }>(
+/**
+ * Runs one cron step: logs its report, or its failure's tag, and counts the
+ * outcome. Never fails.
+ */
+export const step = <A, E extends { readonly _tag: string }>(
   name: CronStep,
   effect: Effect.Effect<A, E>,
 ): Effect.Effect<void> =>
@@ -41,7 +45,15 @@ const step = <A, E extends { readonly _tag: string }>(
     Effect.withSpan(`billing_api.cron.${name}`),
   );
 
-export const runCron = (billing: CronBilling, now: Date): Effect.Effect<void> =>
+/**
+ * One cron run: reconcile, sweep and prune, then `tick`, which drops the
+ * message that starts the purchases run, when the Worker sells.
+ */
+export const runCron = (
+  billing: CronBilling,
+  now: Date,
+  options: { readonly tick?: Effect.Effect<void, { readonly _tag: string }> | undefined } = {},
+): Effect.Effect<void> =>
   Effect.gen(function* () {
     yield* step("reconcile", billing.reconcile({ limit: CRON_LIMITS.reconcile }));
     yield* step("sweep", billing.sweepAccess({ limit: CRON_LIMITS.sweep }));
@@ -52,4 +64,5 @@ export const runCron = (billing: CronBilling, now: Date): Effect.Effect<void> =>
         limit: CRON_LIMITS.prune,
       }),
     );
+    if (options.tick !== undefined) yield* step("tick", options.tick);
   }).pipe(Effect.withSpan("billing_api.cron"));

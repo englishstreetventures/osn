@@ -1,13 +1,23 @@
 import { BillingStorageError } from "@shared/billing";
-import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { Data, Effect, Logger, References } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CRON_LIMITS, runCron, type CronBilling } from "../src/cron";
 import { billingCustomers, billingSubscriptions, billingWebhookEvents } from "../src/db/schema";
+import { metricCronStep } from "../src/metrics";
 import { customerRef } from "../src/refs";
 import { harness, ISSUER } from "./support/harness";
 import { recordStatements } from "./support/statements";
 import { paidInvoiceJson, subscriptionJson } from "./support/stripe";
+
+vi.mock("../src/metrics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/metrics")>();
+  return { ...actual, metricCronStep: vi.fn(actual.metricCronStep) };
+});
+
+afterEach(() => {
+  vi.mocked(metricCronStep).mockClear();
+});
 
 type Step = "reconcile" | "sweepAccess" | "pruneWebhookEvents";
 
@@ -72,6 +82,62 @@ describe("runCron", () => {
       "reconcile",
       "sweepAccess",
       "pruneWebhookEvents",
+    ]);
+  });
+});
+
+class ScriptedSendFailure extends Data.TaggedError("ScriptedSendFailure")<{}> {}
+
+describe("T6: the tick", () => {
+  const logged = () => {
+    const entries: { readonly level: string; readonly step: unknown }[] = [];
+    const layer = Logger.layer([
+      Logger.make(({ logLevel, fiber }) => {
+        entries.push({
+          level: logLevel,
+          step: fiber.getRef(References.CurrentLogAnnotations).step,
+        });
+      }),
+    ]);
+    return { entries, layer };
+  };
+
+  it("is sent once, after the three steps", async () => {
+    const { billing, calls } = recordingBilling();
+    const order: string[] = [];
+    const tick = Effect.sync(() => {
+      order.push(`tick after ${calls.length} steps`);
+    });
+    await Effect.runPromise(runCron(billing, NOW, { tick }));
+    expect(order).toEqual(["tick after 3 steps"]);
+    expect(metricCronStep).toHaveBeenCalledWith("tick", "ok");
+  });
+
+  it("logs a failed send at error and counts it, after every step ran, and the run does not fail", async () => {
+    const { billing, calls } = recordingBilling();
+    const { entries, layer } = logged();
+    await expect(
+      Effect.runPromise(
+        runCron(billing, NOW, { tick: Effect.fail(new ScriptedSendFailure()) }).pipe(
+          Effect.provide(layer),
+        ),
+      ),
+    ).resolves.toBeUndefined();
+    expect(calls).toHaveLength(3);
+    expect(entries.filter((entry) => entry.step === "tick")).toEqual([
+      { level: "Error", step: "tick" },
+    ]);
+    expect(metricCronStep).toHaveBeenCalledWith("tick", "error");
+    expect(metricCronStep).not.toHaveBeenCalledWith("tick", "ok");
+  });
+
+  it("is not a step when there is none to send", async () => {
+    const { billing } = recordingBilling();
+    await Effect.runPromise(runCron(billing, NOW));
+    expect(vi.mocked(metricCronStep).mock.calls.map(([step]) => step)).toEqual([
+      "reconcile",
+      "sweep",
+      "prune",
     ]);
   });
 });

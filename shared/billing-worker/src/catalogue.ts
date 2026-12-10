@@ -20,9 +20,13 @@ export interface BillingCatalogue<
   readonly currencies: readonly string[];
   readonly tax: TaxOptions;
   /**
-   * One-off products, handed to `createBilling` as they are. `createBilling`
-   * refuses any product while no `hooks.onPurchaseChanges` is given, and the
-   * factory gives none, so a catalogue with a product builds no Worker.
+   * The one-off products the Worker sells, all to one consumer. Absent, the
+   * Worker sells nothing and every purchase call answers `purchases_off`.
    */
-  readonly products?: Products;
+  readonly purchases?: {
+    /** The consumer every purchase call acts for; never taken from a call's input. */
+    readonly consumer: Products[number]["consumer"];
+    /** The products, sending buyers back to `returnOrigins` (`BILLING_PURCHASE_RETURN_ORIGINS`). */
+    readonly products: (returnOrigins: readonly string[]) => Products;
+  };
 }
