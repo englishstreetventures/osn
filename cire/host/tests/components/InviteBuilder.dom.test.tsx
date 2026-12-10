@@ -2295,6 +2295,11 @@ describe("InviteBuilder FAQ section (migration 0064)", () => {
     );
   });
 
+  it("caches the entries its first load brought, before any edit", async () => {
+    await renderWith({ ...EMPTY_CUSTOMISATION, faqs: FAQS });
+    expect(inviteAccessor("wed_1")()?.faqs).toEqual(FAQS);
+  });
+
   it("sits between Events and Closing, and shows 'Shown' once it has an entry", async () => {
     await renderWith({ ...EMPTY_CUSTOMISATION, faqs: FAQS });
     const tabs = within(sectionStrip())

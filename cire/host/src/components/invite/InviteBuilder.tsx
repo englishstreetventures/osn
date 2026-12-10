@@ -215,7 +215,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     return body;
   }
   function keep(body: InviteCustomisation) {
-    setFreshInvite(props.weddingId, structuredClone({ ...body, faqs: untrack(faqs) }));
+    setFreshInvite(props.weddingId, structuredClone({ ...body, faqs: untrack(faqs) ?? body.faqs }));
   }
   function commit(body: InviteCustomisation) {
     setData(body);
