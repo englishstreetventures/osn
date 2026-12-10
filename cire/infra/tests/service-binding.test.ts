@@ -39,3 +39,40 @@ describe("a service binding to a Worker the cire stack declares", () => {
     ).toEqual(["BILLING"]);
   });
 });
+
+describe("a queue binding", () => {
+  const QUEUES = {
+    BILLING_EVENTS: { kind: "queue", queue: "billingEvents" },
+    BILLING_TICK: { kind: "queue", queue: "billingTick" },
+  } as const;
+
+  test.each([
+    [
+      "the stack declares no queue",
+      undefined,
+      /queue binding BILLING_EVENTS names the queue billingEvents/,
+    ],
+    [
+      "the stack declares the other queue alone",
+      { billingEvents: {} as Cloudflare.Queues.Queue },
+      /queue binding BILLING_TICK names the queue billingTick/,
+    ],
+  ])("SB4: refuses when %s", (_label, queues, refusal) => {
+    expect(() => toBindings(QUEUES, { databases: {}, buckets: {}, services: {}, queues })).toThrow(
+      refusal,
+    );
+  });
+
+  test("SB5: binds the queue the stack declares under that key", () => {
+    const events = {} as Cloudflare.Queues.Queue;
+    const tick = {} as Cloudflare.Queues.Queue;
+    expect(
+      toBindings(QUEUES, {
+        databases: {},
+        buckets: {},
+        services: {},
+        queues: { billingEvents: events, billingTick: tick },
+      }),
+    ).toEqual({ BILLING_EVENTS: events, BILLING_TICK: tick });
+  });
+});

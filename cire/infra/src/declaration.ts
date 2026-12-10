@@ -7,6 +7,7 @@ import {
   adoptedBucketOf,
   deletionRecordsBucket,
   adoptedWorkerOf,
+  isLongLivedStage,
   origin,
   physicalName,
   PRODUCTION_HOST_HOLDS,
@@ -15,6 +16,7 @@ import {
   productionSiteKinds,
   refuseProductionTier,
   siteDomain,
+  tierOf,
   type AdoptedResources,
   type ApiSurface,
   type ApiWorkerInput,
@@ -47,7 +49,27 @@ export type BindingDescription =
       readonly limit: number;
       readonly period: 10 | 60;
     }
-  | { readonly kind: "service"; readonly target: ServiceTarget };
+  | { readonly kind: "service"; readonly target: ServiceTarget }
+  | { readonly kind: "queue"; readonly queue: BillingQueue };
+
+/** The billing Worker's two queues, by the key a queue binding names. */
+export type BillingQueue = "billingEvents" | "billingTick";
+
+/**
+ * The billing Worker's queues: purchase changes for cire, and the cron's
+ * tick, which the Worker consumes itself. A queue declares its name alone,
+ * never a retention period, which a Workers Free account refuses to change.
+ */
+export interface BillingQueues {
+  readonly billingEvents: { readonly name: string };
+  readonly billingTick: { readonly name: string };
+  /** How the billing Worker reads its tick queue: a failed run waits for the next tick, so none is retried. */
+  readonly tickConsumer: {
+    readonly batchSize: number;
+    readonly maxRetries: number;
+    readonly maxWaitTimeMs: number;
+  };
+}
 
 /** cire-api's Worker input apart from the values only the stack holds: resources and secrets. */
 interface CireApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
@@ -63,6 +85,8 @@ interface CireDeclaration {
   /** Cire's billing Worker: Stripe subscriptions for Cire's organisations, reached over a service binding. */
   readonly billingApi: CireApiDeclaration;
   readonly billingDb: RetainedD1Input;
+  /** The billing Worker's queues; `null` on an investigation stage, whose billing Worker sells nothing. */
+  readonly billingQueues: BillingQueues | null;
   readonly cireAssets: RetainedBucketInput;
   readonly cireSheets: RetainedBucketInput;
   /** Where cire-api records each erasure request it accepts, outside `cire-db`. */
@@ -109,6 +133,34 @@ const BILLING_DB_NAMES: StageNames = {
   dev: "billing-db-dev",
   production: "billing-db-prod",
 };
+
+const BILLING_EVENTS_QUEUE_NAMES: StageNames = {
+  base: "billing-events-cire",
+  dev: "billing-events-cire-dev",
+  production: "billing-events-cire",
+};
+
+const BILLING_TICK_QUEUE_NAMES: StageNames = {
+  base: "billing-tick",
+  dev: "billing-tick-dev",
+  production: "billing-tick",
+};
+
+function devBillingVars(hosts: StageHosts, sells: boolean) {
+  const vars = {
+    OSN_ENV: "dev",
+    // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land.
+    BILLING_CHECKOUT_ENABLED: "false",
+    BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
+  };
+  if (!sells) return vars;
+  return {
+    ...vars,
+    // DEFER: purchase stays off until englishstreetventures/osn#1177 lands.
+    BILLING_PURCHASE_ENABLED: "false",
+    BILLING_PURCHASE_RETURN_ORIGINS: origin(hosts.cireHost),
+  };
+}
 
 /**
  * The billing Worker's database migrations, which `@shared/billing-worker`
@@ -579,6 +631,7 @@ export function cireDeclaration(input: {
   const api = origin(hosts.cireApi);
   const ownerSeat = join(generatedDir, "seeds", "cire-owner-seat.sql");
   const invitesServer = join(generatedDir, "invites-server");
+  const sells = tierOf(stage) === "dev" && isLongLivedStage(stage);
   return {
     cireApi: {
       worker: "cire-api",
@@ -665,13 +718,14 @@ export function cireDeclaration(input: {
       workersDev: false,
       // DEFER: preview URLs stay off, since no Access application covers their public hosts, until englishstreetventures/osn#1578 lands.
       previewUrls: false,
-      vars: {
-        OSN_ENV: "dev",
-        // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land.
-        BILLING_CHECKOUT_ENABLED: "false",
-        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
-      },
-      bindings: { DB: { kind: "d1" } },
+      vars: devBillingVars(hosts, sells),
+      bindings: sells
+        ? {
+            DB: { kind: "d1" },
+            BILLING_EVENTS: { kind: "queue", queue: "billingEvents" },
+            BILLING_TICK: { kind: "queue", queue: "billingTick" },
+          }
+        : { DB: { kind: "d1" } },
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -681,6 +735,13 @@ export function cireDeclaration(input: {
         issues: true,
       },
     },
+    billingQueues: sells
+      ? {
+          billingEvents: { name: physicalName(BILLING_EVENTS_QUEUE_NAMES, stage) },
+          billingTick: { name: physicalName(BILLING_TICK_QUEUE_NAMES, stage) },
+          tickConsumer: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
+        }
+      : null,
     billingDb: {
       name: physicalName(BILLING_DB_NAMES, stage),
       stage,

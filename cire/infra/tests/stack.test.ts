@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type * as Cloudflare from "@alchemy.run/cloudflare";
 import {
   archivedPlaceholder,
   CIRE_BILLING_SERVICE,
@@ -123,6 +124,8 @@ const WORKERS = [
   "CireLanding",
 ];
 const STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords", "BillingDb"];
+const QUEUES = ["BillingEvents", "BillingTick", "BillingTickConsumer"];
+const QUEUE_TYPES = new Set(["Cloudflare.Queues.Queue", "Cloudflare.Queues.Consumer"]);
 
 const SITE_ORIGINS = [
   {
@@ -176,7 +179,9 @@ describe("the cire stack, evaluated offline", () => {
   test("K1: each Worker, database and bucket takes today's dev name, and each Worker its host under DEV_DOMAIN", async () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
-    expect(Object.keys(resources).toSorted()).toEqual([...WORKERS, ...STORAGE].toSorted());
+    expect(Object.keys(resources).toSorted()).toEqual(
+      [...WORKERS, ...STORAGE, ...QUEUES].toSorted(),
+    );
     expect(
       Object.fromEntries(
         Object.entries(resources).map(([logicalId, resource]) => [logicalId, resource.Props.name]),
@@ -193,6 +198,9 @@ describe("the cire stack, evaluated offline", () => {
       CireSheets: "cire-sheets-dev",
       CireDeletionRecords: "cire-deletion-records-dev",
       BillingDb: "billing-db-dev",
+      BillingEvents: "billing-events-cire-dev",
+      BillingTick: "billing-tick-dev",
+      BillingTickConsumer: undefined,
     });
     expect(
       Object.fromEntries(
@@ -386,11 +394,18 @@ describe("the cire stack, evaluated offline", () => {
     }
   });
 
-  test("K5: every resource the dev stage keeps is retained on destroy and replacement", () => {
-    const resources = resourcesOf(dev);
+  test("K5: every resource the dev stage keeps is retained on destroy and replacement; its queues and their consumer, whose lost messages are sent again, are not", () => {
+    const resources = Object.values(resourcesOf(dev));
+    const kept = resources.filter((resource) => !QUEUE_TYPES.has(resource.Type));
+    expect(kept.map((resource) => [resource.LogicalId, resource.RemovalPolicy])).toEqual(
+      kept.map((resource) => [resource.LogicalId, "retain"]),
+    );
     expect(
-      Object.values(resources).map((resource) => [resource.LogicalId, resource.RemovalPolicy]),
-    ).toEqual(Object.keys(resources).map((logicalId) => [logicalId, "retain"]));
+      resources
+        .filter((resource) => QUEUE_TYPES.has(resource.Type))
+        .map((resource) => [resource.LogicalId, resource.RemovalPolicy])
+        .toSorted(),
+    ).toEqual(QUEUES.map((logicalId) => [logicalId, "destroy"]).toSorted());
   });
 
   test("K6: the dev buckets take production's settings; cire-db-dev takes production's read replication in oc, migrated from the long-lived chain; an investigation stage from the baseline", async () => {
@@ -515,7 +530,7 @@ describe("the cire stack, evaluated offline", () => {
   test("SB9: site output holding exactly the origins each dev build bakes in is accepted", async () => {
     const accepted = await evaluateCire({ stage: "dev", env: stackEnv(), sites: fixtures() });
     expect(Object.keys(resourcesOf(accepted)).toSorted()).toEqual(
-      [...WORKERS, ...STORAGE].toSorted(),
+      [...WORKERS, ...STORAGE, ...QUEUES].toSorted(),
     );
     expect(accepted.fetches).toEqual([]);
   });
@@ -1120,18 +1135,25 @@ describe("the billing Worker", () => {
     );
   };
 
-  test("BW1: on dev, keeps checkout off, sends buyers back to the vendor portal alone, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
-    const props = resourcesOf(dev).BillingApiCire?.Props;
+  test("BW1: on dev, keeps checkout and purchase off, sends vendors back to the vendor portal and hosts to the host site, binds its two queues, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
+    const resources = resourcesOf(dev);
+    const props = resources.BillingApiCire?.Props;
     const env = props?.env ?? {};
     expect({
       OSN_ENV: env.OSN_ENV,
       BILLING_CHECKOUT_ENABLED: env.BILLING_CHECKOUT_ENABLED,
       BILLING_RETURN_ORIGINS: env.BILLING_RETURN_ORIGINS,
+      BILLING_PURCHASE_ENABLED: env.BILLING_PURCHASE_ENABLED,
+      BILLING_PURCHASE_RETURN_ORIGINS: env.BILLING_PURCHASE_RETURN_ORIGINS,
     }).toEqual({
       OSN_ENV: "dev",
       BILLING_CHECKOUT_ENABLED: "false",
       BILLING_RETURN_ORIGINS: `https://vendor.cire.${DEV_DOMAIN}`,
+      BILLING_PURCHASE_ENABLED: "false",
+      BILLING_PURCHASE_RETURN_ORIGINS: `https://host.cire.${DEV_DOMAIN}`,
     });
+    expect(env.BILLING_EVENTS).toBe(resources.BillingEvents);
+    expect(env.BILLING_TICK).toBe(resources.BillingTick);
     expect(
       Object.fromEntries(
         ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"].map((name) => [
@@ -1246,6 +1268,62 @@ describe("the billing Worker", () => {
         .map((file) => file.name)
         .toSorted(),
     ).toEqual(chain.toSorted());
+  });
+
+  const referenceOf = (value: unknown): [string | undefined, string | undefined] => {
+    const reference = value as {
+      readonly identifier?: string;
+      readonly expr?: { readonly src?: { readonly LogicalId?: string } };
+    };
+    return [reference.expr?.src?.LogicalId, reference.identifier];
+  };
+
+  test("BQ1: on dev, the purchase-change and tick queues take their dev names and declare no setting, so a Workers Free account never refuses a change", () => {
+    const resources = resourcesOf(dev);
+    expect({
+      events: resources.BillingEvents?.Props,
+      tick: resources.BillingTick?.Props,
+    }).toEqual({
+      events: { name: "billing-events-cire-dev" },
+      tick: { name: "billing-tick-dev" },
+    });
+    expect(boundTo(dev, "BillingEvents")).toEqual(["BillingApiCire.BILLING_EVENTS"]);
+    expect(boundTo(dev, "BillingTick")).toEqual(["BillingApiCire.BILLING_TICK"]);
+  });
+
+  test("BQ2: on dev, the billing Worker consumes its tick queue alone, ten to a batch, never retrying, and nothing consumes the purchase-change queue yet", () => {
+    const resources = resourcesOf(dev);
+    const consumers = Object.values(resources).filter(
+      (resource) => resource.Type === "Cloudflare.Queues.Consumer",
+    );
+    expect(consumers.map((consumer) => consumer.LogicalId)).toEqual(["BillingTickConsumer"]);
+    const props = resources.BillingTickConsumer?.Props as
+      | Partial<Cloudflare.Queues.ConsumerProps>
+      | undefined;
+    expect(props?.settings).toEqual({ batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 });
+    expect(referenceOf(props?.queueId)).toEqual(["BillingTick", "queueId"]);
+    expect(referenceOf(props?.scriptName)).toEqual(["BillingApiCire", "workerName"]);
+  });
+
+  test("BQ3: an investigation stage and production declare no queue or consumer, and their billing Workers sell nothing", async () => {
+    const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
+    for (const evaluation of [investigation, production]) {
+      const resources = resourcesOf(evaluation);
+      expect(
+        Object.values(resources)
+          .filter((resource) => QUEUE_TYPES.has(resource.Type))
+          .map((resource) => resource.LogicalId),
+      ).toEqual([]);
+      const env = resources.BillingApiCire?.Props.env ?? {};
+      expect(
+        Object.keys(env).filter(
+          (name) =>
+            name.startsWith("BILLING_PURCHASE_") ||
+            name === "BILLING_EVENTS" ||
+            name === "BILLING_TICK",
+        ),
+      ).toEqual([]);
+    }
   });
 
   test("BP3: the billing Worker binds no Worker of this stack, and no Worker but cire-api binds it", () => {

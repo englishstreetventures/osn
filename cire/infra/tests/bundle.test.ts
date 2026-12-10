@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,19 @@ describe("cire-api's bundle", () => {
   }, 60_000);
 });
 
+const billingMigrationStatements = (): string[] => {
+  const dir = fileURLToPath(new URL("../../../shared/billing-worker/migrations/", import.meta.url));
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .toSorted()
+    .flatMap((name) =>
+      readFileSync(join(dir, name), "utf8")
+        .split("--> statement-breakpoint")
+        .map((statement) => statement.trim())
+        .filter((statement) => statement !== ""),
+    );
+};
+
 const buildBillingBundle = async () => {
   const evaluation = await evaluateCire({ stage: "dev", env: stackEnv() });
   const props = resourcesOf(evaluation).BillingApiCire?.Props;
@@ -102,6 +115,7 @@ const buildBillingBundle = async () => {
 const CALLER = `
 const REF = "https://id.musubi.example.test:org_vendor";
 const RETURN = "https://vendor.cire.example.test/billing";
+const HOST = "https://host.cire.example.test/upgrade";
 const refused = async (call) => {
   try {
     await call();
@@ -123,9 +137,18 @@ export default {
         cancelUrl: RETURN,
       }),
       forget: await env.BILLING.forget("not a ref"),
+      purchase: await env.BILLING.purchase({
+        reference: "upg_1",
+        product: "wedding_gold",
+        successUrl: HOST,
+        cancelUrl: HOST,
+      }),
+      purchaseStatus: await env.BILLING.purchaseStatus({ reference: "upg_1" }),
+      malformedStatus: await env.BILLING.purchaseStatus({ reference: "upg:1" }),
       erasureForget: await env.ERASURE.forget("not a ref"),
       erasureCheck: await refused(() => env.ERASURE.check(REF, "vendor_pro")),
       erasureStatus: await refused(() => env.ERASURE.status(REF)),
+      erasurePurchaseStatus: await refused(() => env.ERASURE.purchaseStatus({ reference: "upg_1" })),
     });
   },
 };
@@ -161,7 +184,7 @@ describe("the billing Worker's bundle", () => {
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
   });
 
-  test("KB4: in workerd, a binding to BillingService reaches every call, one to BillingErasure reaches forget alone, and the default export serves Stripe's webhook", async () => {
+  test("KB4: in workerd, a binding to BillingService reaches every call, purchases included, one to BillingErasure reaches forget alone, the default export serves Stripe's webhook, and the queue handler acks a tick batch", async () => {
     const { props, bundle } = built;
     const dir = mkdtempSync(join(tmpdir(), "billing-bundle-"));
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
@@ -189,25 +212,43 @@ describe("the billing Worker's bundle", () => {
           compatibilityDate: props.compatibility?.date,
           compatibilityFlags: props.compatibility?.flags,
           d1Databases: ["DB"],
+          queueProducers: {
+            BILLING_EVENTS: "billing-events-cire-dev",
+            BILLING_TICK: "billing-tick-dev",
+          },
+          queueConsumers: { "billing-tick-dev": { maxBatchSize: 10, maxRetries: 0 } },
           bindings: {
             BILLING_STRIPE_SECRET_KEY: "rk_test_billing_bundle",
             STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_bundle",
             BILLING_RETURN_ORIGINS: "https://vendor.cire.example.test",
             BILLING_CHECKOUT_ENABLED: "true",
+            BILLING_PURCHASE_ENABLED: "false",
+            BILLING_PURCHASE_RETURN_ORIGINS: "https://host.cire.example.test",
           },
         },
       ],
     });
     try {
+      const d1 = await mf.getD1Database("DB", "billing");
+      for (const statement of billingMigrationStatements()) await d1.prepare(statement).run();
       const answers = await (await mf.dispatchFetch("https://caller.example.test/")).json();
       expect(answers).toEqual({
         check: { ok: false, error: "invalid_ref" },
         checkout: { ok: false, error: "currency_refused" },
         forget: { ok: false, error: "invalid_ref" },
+        purchase: { ok: false, error: "purchase_disabled" },
+        purchaseStatus: { ok: false, error: "purchase_not_found" },
+        malformedStatus: { ok: false, error: "invalid_reference" },
         erasureForget: { ok: false, error: "invalid_ref" },
         erasureCheck: "refused",
         erasureStatus: "refused",
+        erasurePurchaseStatus: "refused",
       });
+      const billing = await mf.getWorker("billing");
+      const ticked = await billing.queue("billing-tick-dev", [
+        { id: "tick_1", timestamp: new Date(0), body: { kind: "tick", at: 0 }, attempts: 1 },
+      ]);
+      expect(ticked).toMatchObject({ outcome: "ok", ackAll: true, retryBatch: { retry: false } });
       const webhook = await mf.dispatchFetch("https://billing.cire.example.test/webhook", {
         method: "POST",
         headers: { "content-type": "application/json" },
