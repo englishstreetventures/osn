@@ -393,6 +393,7 @@ describe.each([390, 1440])("the deletion flow's step 2 placeholder at %ipx", (wi
         },
       ],
       could_not_check: [],
+      pending_invites: 0,
     });
     const heading = await screen.findByRole("heading", { level: 3, name: "Pulse" });
     await waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());

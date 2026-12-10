@@ -222,7 +222,7 @@ export function DeleteAccountPage() {
 
   function land(err: unknown, again: boolean) {
     if (err instanceof AccountDeletionRefusedError) {
-      const current = preview() ?? { open_actions: [], could_not_check: [] };
+      const current = preview() ?? { open_actions: [], could_not_check: [], pending_invites: 0 };
       switch (err.code) {
         case "open_actions": {
           const open = err.openActions ?? [];

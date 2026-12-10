@@ -5,7 +5,9 @@ import {
   createOrgClient,
   type OrgCaller,
   type OrgClient,
+  type OrgInvite,
   type OrgMember,
+  type OrgPendingInvite,
   type OrgSummary,
 } from "../src/organisations";
 import { authFetchSpy, expectAllThroughAuthFetch } from "./helpers/auth-fetch-spy";
@@ -70,11 +72,17 @@ const CALLS: Record<keyof OrgClient, () => Promise<unknown>> = {
   updateOrg: () => client.updateOrg("acme", { name: "Acme", description: "d" }),
   deleteOrg: () => client.deleteOrg("acme"),
   listMembers: () => client.listMembers("acme", { limit: 5, offset: 10 }),
-  addMember: () => client.addMember("acme", "alice", "member"),
   removeMember: () => client.removeMember("acme", "alice"),
   updateMemberRole: () => client.updateMemberRole("acme", "alice", "admin"),
   declineOwnership: () => client.declineOwnership("acme"),
   declineOwnershipStatus: () => client.declineOwnershipStatus("acme"),
+  invite: () => client.invite("acme", "alice", "admin"),
+  listInvites: () => client.listInvites("acme", { limit: 5, offset: 10 }),
+  withdrawInvite: () => client.withdrawInvite("acme", "alice"),
+  acceptInvite: () => client.acceptInvite("acme"),
+  declineInvite: () => client.declineInvite("acme"),
+  leave: () => client.leave("acme"),
+  offerOwnership: () => client.offerOwnership("acme", "alice"),
 };
 
 function successBody(method: string, template: string): Schema {
@@ -106,9 +114,41 @@ const ORG_MEMBER: Record<keyof OrgMember, true> = {
 
 const ORG_CALLER: Record<keyof OrgCaller, true> = { role: true, owner: true };
 
+const ORG_PENDING_INVITE: Record<keyof OrgPendingInvite, true> = {
+  kind: true,
+  role: true,
+  expiresAt: true,
+  organisation: true,
+  inviter: true,
+};
+const PENDING_ORGANISATION: Record<keyof OrgPendingInvite["organisation"], true> = {
+  handle: true,
+  name: true,
+  avatarUrl: true,
+};
+const PENDING_INVITER: Record<keyof OrgPendingInvite["inviter"], true> = {
+  handle: true,
+  displayName: true,
+};
+
+const ORG_INVITE: Record<keyof OrgInvite, true> = {
+  kind: true,
+  role: true,
+  expiresAt: true,
+  createdAt: true,
+  invitee: true,
+  inviterHandle: true,
+};
+const INVITEE: Record<keyof OrgInvite["invitee"], true> = { handle: true, displayName: true };
+
 type Body<K extends keyof OrgClient> = Awaited<ReturnType<OrgClient[K]>>;
 
-const LIST_MY_ORGS: Record<keyof Body<"listMyOrgs">, true> = { organisations: true };
+const LIST_MY_ORGS: Record<keyof Body<"listMyOrgs">, true> = {
+  organisations: true,
+  invites: true,
+};
+const LIST_INVITES: Record<keyof Body<"listInvites">, true> = { invites: true };
+const ACCEPT: Record<keyof Body<"acceptInvite">, true> = { ok: true, kind: true };
 const GET_ORG: Record<keyof Body<"getOrg">, true> = { organisation: true, caller: true };
 const CREATE_ORG: Record<keyof Body<"createOrg">, true> = { ok: true, organisation: true };
 const UPDATE_ORG: Record<keyof Body<"updateOrg">, true> = { ok: true, organisation: true };
@@ -133,7 +173,7 @@ describe("organisations client against shared/openapi/osn.json", () => {
   });
 
   it.each(
-    (["createOrg", "updateOrg", "addMember", "updateMemberRole"] as const).map(
+    (["createOrg", "updateOrg", "invite", "updateMemberRole"] as const).map(
       (name) => [name, CALLS[name]] as const,
     ),
   )("%s sends a body its route accepts", async (_name, run) => {
@@ -182,6 +222,19 @@ describe("organisations client against shared/openapi/osn.json", () => {
     ).toEqual(keysOf(ORG_MEMBER));
   });
 
+  it("OrgPendingInvite names the fields of an invite the caller's list carries", () => {
+    const invite = successBody("get", "/organisations/").properties?.invites?.items;
+    expect(fieldsOf(invite)).toEqual(keysOf(ORG_PENDING_INVITE));
+    expect(fieldsOf(invite?.properties?.organisation)).toEqual(keysOf(PENDING_ORGANISATION));
+    expect(fieldsOf(invite?.properties?.inviter)).toEqual(keysOf(PENDING_INVITER));
+  });
+
+  it("OrgInvite names the fields of an invite an admin's list carries", () => {
+    const invite = successBody("get", "/organisations/{handle}/invites").properties?.invites?.items;
+    expect(fieldsOf(invite)).toEqual(keysOf(ORG_INVITE));
+    expect(fieldsOf(invite?.properties?.invitee)).toEqual(keysOf(INVITEE));
+  });
+
   it("each read and write declares the body its route answers with", () => {
     expect(fieldsOf(successBody("get", "/organisations/"))).toEqual(keysOf(LIST_MY_ORGS));
     expect(fieldsOf(successBody("get", "/organisations/{handle}"))).toEqual(keysOf(GET_ORG));
@@ -195,6 +248,12 @@ describe("organisations client against shared/openapi/osn.json", () => {
     );
     expect(fieldsOf(successBody("get", "/organisations/{handle}/members"))).toEqual(
       keysOf(LIST_MEMBERS),
+    );
+    expect(fieldsOf(successBody("get", "/organisations/{handle}/invites"))).toEqual(
+      keysOf(LIST_INVITES),
+    );
+    expect(fieldsOf(successBody("post", "/organisations/{handle}/invite-accept"))).toEqual(
+      keysOf(ACCEPT),
     );
   });
 });

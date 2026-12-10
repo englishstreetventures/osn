@@ -108,7 +108,7 @@ const EVENT: AccountDeletionOpenAction = {
 const preview = (
   open_actions: AccountDeletionOpenAction[],
   could_not_check: string[] = [],
-): AccountDeletionPreview => ({ open_actions, could_not_check });
+): AccountDeletionPreview => ({ open_actions, could_not_check, pending_invites: 0 });
 
 const ACCESS_TOKEN = `header.${btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }))}.sig`;
 
