@@ -31,6 +31,7 @@ export const PURCHASE_TUNING = {
   resendEarlyGapMs: 14 * 60_000,
   openCheckRetryMs: 59 * 60_000,
   refundRetryMs: 59 * 60_000,
+  resendLateGapMs: 359 * 60_000,
 } as const;
 
 const SEND_BATCH_MAX = 100;
