@@ -113,6 +113,42 @@ test("pulse-routes", async ({ page, flow }) => {
     await flow.step(`open ${route.path} signed out`, () => openRoute(flow, page, route));
   }
 
+  await flow.step("switch the series between its upcoming and past nights", async () => {
+    await cold(page, `/series/${PULSE_SEED.series.id}`);
+    await expect(heading(page, PULSE_SEED.series.title)).toBeVisible();
+    const night = page.locator(`a[href="/events/${PULSE_SEED.event.id}"]`);
+    const noUpcoming = page.getByText("No upcoming instances.", { exact: true });
+    await expect(noUpcoming).toBeVisible();
+    flow.check("series upcoming: no night listed", 0, await night.count());
+
+    await page.getByRole("tab", { name: "Past", exact: true }).click();
+    await expect(night).toBeVisible();
+    flow.check("series past: the seeded night", 1, await night.count());
+    await expect(night).toContainText(PULSE_SEED.event.title);
+    flow.check(
+      "series past: no empty line",
+      0,
+      await page.getByText("No past instances.", { exact: true }).count(),
+    );
+    await shoot(page, "series-past");
+
+    await page.getByRole("tab", { name: "Upcoming", exact: true }).click();
+    await expect(noUpcoming).toBeVisible();
+    flow.check("series upcoming again: no night listed", 0, await night.count());
+  });
+
+  await flow.step("open a series that does not exist", async () => {
+    const status = await cold(page, "/series/srs_e2e_missing");
+    flow.check("/series/srs_e2e_missing: the server answers", 200, status);
+    await expect(page.getByText("Series not found.", { exact: true })).toBeVisible();
+    flow.check(
+      "/series/srs_e2e_missing: no loading or failure line",
+      0,
+      await page.getByText(/^(Loading…|Couldn't load this series\.)$/).count(),
+    );
+    await shoot(page, "series-missing");
+  });
+
   await flow.step("open a path no route matches", async () => {
     const status = await cold(page, "/nope");
     flow.check("/nope: the server answers", 200, status);
