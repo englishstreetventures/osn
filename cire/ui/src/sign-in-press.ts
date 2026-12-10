@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup, onSettled } from "solid-js";
+import { type Accessor, createSignal, flush, onCleanup, onSettled } from "solid-js";
 
 /**
  * How long a press waits for the browser to leave before the button answers
@@ -19,7 +19,7 @@ export interface SignInPress {
   label: Accessor<string>;
   /** What the hidden status line says: empty until a press. */
   status: Accessor<string>;
-  /** The button's handler: runs `start` once, and only announces a press while connecting. */
+  /** The button's handler: draws the pending words, then runs `start` once, and only announces a press while connecting. */
   press: () => void;
 }
 
@@ -66,6 +66,7 @@ export function createSignInPress(start: () => void): SignInPress {
     }
     setPending(true);
     setStatus(PENDING_LABEL);
+    flush();
     reset = setTimeout(settle, SIGN_IN_PENDING_RESET_MS);
     start();
   };

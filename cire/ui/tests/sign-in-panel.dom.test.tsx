@@ -226,6 +226,16 @@ describe("SignInPanel", () => {
     expect(screen.getByRole("status").textContent).toBe("Still connecting to musubi…");
   });
 
+  it("draws the connecting words before it leaves for the start leg", () => {
+    const button = renderPanel();
+    const drawn: string[] = [];
+    auth.startSignIn.mockImplementationOnce(() => {
+      drawn.push(button.textContent ?? "", screen.getByRole("status").textContent ?? "");
+    });
+    button.click();
+    expect(drawn).toEqual(["Connecting to musubi…", "Connecting to musubi…"]);
+  });
+
   it("comes back usable when the page is restored from the back-forward cache", () => {
     const button = renderPanel();
     fireEvent.click(button);
