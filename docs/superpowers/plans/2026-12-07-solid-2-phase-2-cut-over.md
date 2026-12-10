@@ -93,6 +93,8 @@
 - [ ] **Step 7: Audit.** Run `lefthook.yml`'s audit command as written (`bun audit --audit-level=high --ignore=GHSA-fc5q-39xc-vjpf`, lines 127-129). ~~Astro and vite are upgraded, so the ignore's rule applies: redo its reachability search on the new build output.~~ Struck (owner, 2026-12-09): `main` dropped the ignore (#2745), and the audit passes without it on the merged tree, so there is no ignore to justify. Owner approval is needed only for a new ignore. `seroval` resolves to one `1.8.x` version (`bun pm ls seroval`).
 - [ ] **Step 8:** Commit, not pushed. Gates are expected red until Task 7; say so in the commit body.
 
+**Failures the review's tests hold (Step 6).** `tools/solid-testing/tests/render.test.tsx`: a lone `0` drawn as an element's only child reads back `""` under happy-dom without the `textContent` patch (`src/index.ts:15-27`; fails with the patch's condition false); the plain `fireEvent(element, event)` form shows the event's result only after a later flush (fails with `flushed(fireOnce)` replaced by `fireOnce`, `:44`).
+
 ### Task 3: Shared libraries green on Solid 2
 
 **Packages:** `shared/ui`, `shared/toast`, `shared/sortable`, `shared/realtime`, `shared/rp-auth`, `osn/client`, `osn/auth-ui`, `cire/ui`, `cire/waves`.
@@ -103,6 +105,8 @@
 - [ ] **Step 4:** In `shared/rp-auth` and `osn/client`, a test each that mounts a consumer outside any `<Loading>` while the session probe is pending and asserts it draws today's pre-probe state (Global Constraints §Session first paint); see it fail by suspending the read, then pass.
 - [ ] **Step 5:** All nine packages: gates per the Global Constraints table; `cire/ui` and `cire/waves` mutation run on behaviour-changed files.
 - [ ] **Step 6:** Commit, not pushed.
+
+**Failures the review's tests hold (Steps 2-3).** `shared/ui/tests/ui/exit-hold.browser.test.tsx`, through `Popover`: an endless or a paused animation on a closing part holds it until the 10 s limit (fails with the `endTime === Infinity` or `playState === "paused"` skip removed, `src/ui/exit-hold.ts:56,58`); a part whose animation never ends is never let go, or let go early (fails with the limit's `setTimeout` body emptied, `:79`, and with `EXIT_LIMIT_MS` doubled or halved, `:36`). In `cire/ui`, `selected.dom`, `dietary-presets-popover.server.node` and `reveal.browser` were deleted: no caller's key is `"null"` or `"undefined"`, no server render reaches the popover, and three browser files in `cire/host` and `cire/invites` fail when the reveal's base classes go.
 
 ### Task 4: Cire apps green on Solid 2
 
@@ -116,6 +120,13 @@
 - [ ] **Step 6:** Bundle sizes vs `scripts/bundle-size-budgets.txt`; raise `cire/host` only as Global Constraints allow. If `cire/invites` (190660 of 200900) or `cire/vendor` (104196 of 108535) goes over, stop with `NEEDS INPUT` and the measured overage.
 - [ ] **Step 7:** Write `tools/e2e/tests/flows/cire-reorder.flow.ts` (run in Task 7): drag one row in `cire/host`'s Checklist view (`@shared/sortable`, `cire/host/src/components/ChecklistView.tsx`) and assert the new order survives a reload; trace and screenshot. No flow drags a sortable today, and Review Focus 6 needs one.
 - [ ] **Step 8:** Commit, not pushed.
+
+**Failures the review's tests hold (Steps 3-6).**
+
+- `cire/vendor`: `ClaimApp` shows only "Checking invite…" while the preview is out, draws a preview it could not read as neither a dead link nor a claim card and keeps the parked token, and calls a token-less visit a dead link without asking the API (fails with `previewLoading` false, `previewReady` always true, the catch's `ready: true`, the no-token `if` false; `ClaimApp.tsx:47,51,56,57`). `ListingEditor` shows a failed read as an error with no form, and only "Loading listing…" while the read is out (fails with `listingError` false, the catch returning `{}`, `listingLoading` false, either `&&` of the form gate turned `||`; `ListingEditor.tsx:54,63,66,195`). `VendorEnquiryThread`'s re-read clears its loading cue when it lands, and a reply sent after a failed read reads the thread again (fails with the re-read's `finally` setting `true` or nothing, `:55`, and with `:85`'s condition weakened). `OrgPicker` shows only its loading line while the list is out and only the error after a failed list (fails with the loading `Show` always on, `isEmpty` always true, the catch returning a row; `OrgPicker.tsx:46,52,64`).
+- `cire/landing`: `DemoRsvp` opens the next event's sheet with no error left from the last (fails with `setError(null)` removed, `DemoRsvp.tsx:153`). `VineCanvas` regrows its vines for the page and turns on its animated mode on mount, draws each vine to the growth front on the first frame, follows a scroll, regrows and redraws after a resize that widens the page, and keeps its vines through a resize of a few pixels (fails with `regen()`, `setAnimated(true)`, the first frame, the scroll listener, the resize listener, the resize's frame or its 24 px threshold removed or bent; `VineCanvas.tsx:35,36,65,66,70,71,72`).
+- `cire/invites`: the envelope waits for the consent answer before it arms, and arms on it (`cire-invite-envelope` fails at "waits for the consent answer" with `envelope-mount.ts:110`'s compute `() => true`, and at `cire-invite-envelope.flow.ts:338` with `arm()` removed, `:113`). `consent/store.node.test.ts` stays: a Worker render never claims the preferences dialog (a refusal), and a store that starts hydrated never reads a returning guest's cookie (the only test that fails with `store.ts:18`'s `false` turned `true`, unit and browser tiers). `build` fails when Solid's server-component runtime reaches `dist/server` (`scripts/guard-no-server-components-in-server.sh`; fails on a build without `stubSolidServerComponents`). `shared-signal.test.ts` was deleted: no caller writes a function.
+- `cire/host`: `ViewBar.dom`, `NarrowPreview.dom` and `lucide-icon.dom` were deleted: `GuestsStack.browser`'s 1280 case fails when `createCompact` starts compact, `cire-soft-shapes` fails at "preview wave: on Distortion's page with its module refused, the frame opens bare" when `NarrowPreview.tsx:173`'s `flush()` goes, and `lucide-markup.dom` holds the class case while no icon is named or given children.
 
 ### Task 5: Musubi, `pulse/landing` and tools green on Solid 2
 
