@@ -45,6 +45,11 @@ export function RsvpModal(props: {
     fetchRsvpsByStatus(eventId, selectedTab as RsvpStatus),
   );
 
+  const list = () => {
+    if (rsvps.loading()) return "loading";
+    return (rsvps()?.length ?? 0) === 0 ? "empty" : "shown";
+  };
+
   const isOrganiser = () => props.currentProfileId === props.event.createdByProfileId;
   const locked = () => props.event.guestListVisibility === "private" && !isOrganiser();
 
@@ -96,29 +101,31 @@ export function RsvpModal(props: {
               </div>
             }
           >
-            <Show when={rsvps.loading()}>
+            <Show when={list() === "loading"}>
               <p class="text-muted-foreground py-4 text-center text-sm">Loading…</p>
             </Show>
-            <Show when={!rsvps.loading() && (rsvps()?.length ?? 0) === 0}>
+            <Show when={list() === "empty"}>
               <p class="text-muted-foreground py-4 text-center text-sm">No one here yet.</p>
             </Show>
-            <ul class="flex flex-col gap-2">
-              <For each={rsvps() ?? []}>
-                {(rsvp: Rsvp) => (
-                  <li class="flex items-center gap-3">
-                    <RsvpAvatar rsvp={rsvp} />
-                    <div class="min-w-0 flex-1">
-                      <p class="text-foreground truncate text-sm font-medium">
-                        {rsvp.profile?.displayName ?? `@${rsvp.profile?.handle ?? "unknown"}`}
-                      </p>
-                      <Show when={rsvp.profile?.handle && rsvp.profile?.displayName}>
-                        <p class="text-muted-foreground text-xs">@{rsvp.profile!.handle}</p>
-                      </Show>
-                    </div>
-                  </li>
-                )}
-              </For>
-            </ul>
+            <Show when={list() === "shown"}>
+              <ul class="flex flex-col gap-2">
+                <For each={rsvps() ?? []}>
+                  {(rsvp: Rsvp) => (
+                    <li class="flex items-center gap-3">
+                      <RsvpAvatar rsvp={rsvp} />
+                      <div class="min-w-0 flex-1">
+                        <p class="text-foreground truncate text-sm font-medium">
+                          {rsvp.profile?.displayName ?? `@${rsvp.profile?.handle ?? "unknown"}`}
+                        </p>
+                        <Show when={rsvp.profile?.handle && rsvp.profile?.displayName}>
+                          <p class="text-muted-foreground text-xs">@{rsvp.profile!.handle}</p>
+                        </Show>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
           </Show>
         </div>
       </DialogContent>
