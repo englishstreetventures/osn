@@ -15,7 +15,7 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { exitThatNeverEnds, withoutAnimations } from "./helpers/motion";
+import { exitThatNeverEnds } from "./helpers/motion";
 
 interface ClientStub {
   passkeyBegin: ReturnType<typeof vi.fn>;
@@ -59,8 +59,6 @@ const assertion: AuthenticationResponseJSON = {
 };
 
 let stub: ClientStub;
-
-withoutAnimations();
 
 beforeEach(() => {
   stub = makeStub();

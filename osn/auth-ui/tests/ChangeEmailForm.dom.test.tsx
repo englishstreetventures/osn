@@ -6,10 +6,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ChangeEmailForm } from "../src/ChangeEmailForm";
 import { dialogDescription } from "./helpers/dialog";
 import { DETAILS, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface AccountStub {
   changeEmailBegin: ReturnType<typeof vi.fn>;
   changeEmailStatus: ReturnType<typeof vi.fn>;

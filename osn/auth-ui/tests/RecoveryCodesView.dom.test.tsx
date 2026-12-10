@@ -11,9 +11,7 @@ import {
 } from "../src/RecoveryCodesView";
 import { dialogDescription } from "./helpers/dialog";
 import { WAIT, alertsText, apiError } from "./helpers/errors";
-import { exitThatNeverEnds, withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
+import { exitThatNeverEnds } from "./helpers/motion";
 
 interface ClientStub {
   generateRecoveryCodes: ReturnType<typeof vi.fn>;

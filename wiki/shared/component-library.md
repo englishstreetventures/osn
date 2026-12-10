@@ -873,9 +873,7 @@ row, label and separator inside it, so one menu cannot mix two looks:
   the edge of a scrolling panel and the panel would clip a ring drawn outside
   it. The panel pops from its trigger's side — the shared `--ui-scale-enter`
   and a fade on the app's `--dur-fast` and `--ease-out`, under `motion-safe:`
-  — and has no exit:
-  a menu held mounted for an exit animation keeps focus inside it, and focus
-  then falls to `<body>` instead of going back to the trigger. The colour fade
+  — and has no exit: it closes at once. The colour fade
   names its properties, so the ring never fades in.
 
 `DropdownMenuSeparator` draws its line as the 1px `--ui-hairline` fill in both

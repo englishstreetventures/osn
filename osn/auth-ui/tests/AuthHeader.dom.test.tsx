@@ -5,9 +5,6 @@ import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthHeader } from "../src/AuthHeader";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
 afterEach(cleanup);
 
 function OpenDialog(props: { children: JSX.Element; onOpenChange?: (open: boolean) => void }) {

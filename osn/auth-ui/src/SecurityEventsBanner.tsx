@@ -23,10 +23,10 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  * "Acknowledge" (and completes a step-up ceremony), regardless of whether
  * the notification email was delivered.
  *
- * It renders nothing rather than throwing when the list cannot be read. A
- * Solid resource rethrows its fetch error on read, and a host that mounts
- * this in an application shell has no page-sized blast radius to absorb that:
- * one 429 on a shared address would blank every route.
+ * It renders nothing rather than throwing when the list cannot be read. An
+ * async signal whose read rejects throws to the nearest error boundary, and a
+ * host that mounts this in an application shell has no page-sized boundary to
+ * take it: one 429 on a shared address would blank every route.
  *
  * Design notes
  * ------------

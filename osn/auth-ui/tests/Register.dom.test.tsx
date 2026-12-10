@@ -43,7 +43,6 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
 
 interface ClientStub {
   checkHandle: ReturnType<typeof vi.fn>;
@@ -1650,7 +1649,6 @@ describe("Register component", () => {
 });
 
 describe("Register in a dialog", () => {
-  withoutAnimations();
   afterEach(cleanup);
 
   it("names the dialog by its title, through one element", () => {

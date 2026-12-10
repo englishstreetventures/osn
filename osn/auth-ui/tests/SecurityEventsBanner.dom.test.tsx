@@ -11,10 +11,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecurityEventsBanner } from "../src/SecurityEventsBanner";
 import { dialogDescription } from "./helpers/dialog";
 import { SERVER, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface ClientStub {
   list: ReturnType<typeof vi.fn>;
   acknowledge: ReturnType<typeof vi.fn>;

@@ -7,10 +7,6 @@ import { SessionsView } from "../src/SessionsView";
 import type { SettingsRead, WriteEnd } from "../src/settings-read";
 import { dialogDescription } from "./helpers/dialog";
 import { SERVER, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface ClientStub {
   list: ReturnType<typeof vi.fn>;
   revoke: ReturnType<typeof vi.fn>;

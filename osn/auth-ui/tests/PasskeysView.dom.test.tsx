@@ -22,14 +22,10 @@ import {
   apiError,
   ceremonyError,
 } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
 
 vi.mock("@shared/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
-
-withoutAnimations();
-
 interface PasskeysStub {
   list: ReturnType<typeof vi.fn>;
   rename: ReturnType<typeof vi.fn>;

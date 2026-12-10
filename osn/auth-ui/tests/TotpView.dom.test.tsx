@@ -14,10 +14,6 @@ import { TotpView } from "../src/TotpView";
 import { enterCode, expectTied } from "./helpers/code";
 import { dialogDescription } from "./helpers/dialog";
 import { CODE, WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
-
 interface TotpStub {
   enrollBegin: ReturnType<typeof vi.fn>;
   enrollComplete: ReturnType<typeof vi.fn>;

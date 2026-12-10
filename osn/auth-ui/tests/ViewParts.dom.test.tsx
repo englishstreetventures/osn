@@ -5,9 +5,6 @@ import { Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ViewStep } from "../src/ViewParts";
-import { withoutAnimations } from "./helpers/motion";
-
-withoutAnimations();
 afterEach(cleanup);
 
 function inSheet(children: JSX.Element) {
