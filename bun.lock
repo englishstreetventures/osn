@@ -405,7 +405,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.35.7",
+      "version": "0.35.8",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",

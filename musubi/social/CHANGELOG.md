@@ -1,5 +1,26 @@
 # @osn/social
 
+## 0.36.0
+
+### Minor Changes
+
+- d2a9e58: On Solid 2 and `@solidjs/router` 2, with the same routes, markup and first paint. Routes are one `createRouter` table with intent preloading, and links are plain `<a>` elements the router claims. Each page and the shell's notices load inside their own `Loading`, so the shell draws while a page's code arrives, as it did. Reads that were `createResource` go through a small `createRead` helper that keeps the last answer while it reads again, reads nothing when its source re-runs to the same value, drops the last answer when a read for another source fails, and never suspends. Each page's route wrapper carries the page's preload, so hovering or focusing a link starts the page's code download, as it did. `PageErrorBoundary` is built on Solid 2's `Errored`, whose reset reruns only what threw, so its Try again mounts the failed page anew and the page reads again, as it did.
+- d2a9e58: Tests import `render` and the testing-library queries from `@tools/solid-testing` in place of `@solidjs/testing-library`. Routed tests mount their pages with `renderAt` from `@tools/solid-testing/router` in place of a hand-built `MemoryRouter`.
+
+### Patch Changes
+
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+  - @osn/client@5.2.0
+  - @shared/ui@0.25.0
+  - @shared/toast@0.4.0
+  - @osn/auth-ui@7.8.0
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+
 ## 0.35.8
 
 ### Patch Changes

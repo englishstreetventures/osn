@@ -1,5 +1,18 @@
 # @tools/e2e
 
+## 0.1.0
+
+### Minor Changes
+
+- d2a9e58: Pulse's web app runs on Solid 2 and `@solidjs/router` 2, built by `@solidjs/vite-plugin` in start mode with no server render, in place of SolidStart. The routes are the same ten pages, as one `createRouter` table with intent preloading; links are plain `<a>` elements the router claims, and every path still serves the app shell. Each page loads inside its own `Loading`, so the header draws while a page's code arrives. Reads that were `createResource` go through a small `createRead` helper, which reads nothing when its source re-runs to the same value and never serves one source's value after a failed read for another. Each page draws one state from its read: Explore and the calendar keep their list on screen while they reread after a change, and no shared `Suspense` blanks the page; Explore's "Failed to load events." line now shows when the feed cannot be read; the event, series and venue pages draw a "Couldn't load this …" line when their read fails, and the loading line rather than the last record while another one is read; the series tabs and the guest list never show another tab's rows while a tab is read. The E2E support for the Explore screenshots hides no dev toolbar: start mode draws none.
+- d2a9e58: The Pulse seed writes one finished public event, a weekly series and a venue, hosted by a seeded member no flow deletes. A new `pulse-routes` flow opens each of Pulse's ten pages signed out, and an unknown path; `pulse-event-rsvp` checks the onboarding gate's redirect on a deep link, the signed-in header, and that the session is probed once from the event's page load to the calendar. Two new cire flows: `cire-island-hydration` types into the invitation's code field before its island hydrates and checks the field keeps the text and the focus, and `cire-reorder` drags a checklist task and checks the new order survives a reload. In `cire-invite-envelope`, the step whose scene never paints steps the paused page clock 1 ms at a time until the overlay attaches, failing at 500 ms: Astro's Solid 2 renderer starts islands one at a time behind a timer, which a paused clock does not reliably fire.
+
+### Patch Changes
+
+- @osn/db@0.33.7
+  - @pulse/db@0.20.37
+  - @shared/dev-urls@0.2.4
+
 ## 0.0.174
 
 ### Patch Changes

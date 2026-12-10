@@ -1,5 +1,16 @@
 # @pulse/landing
 
+## 0.2.0
+
+### Minor Changes
+
+- d2a9e58: On Solid 2, with the same markup and motion. `@pulse/landing`'s background field finds its dots on the first frame after it redraws them, since Solid 2 draws a write on its next flush. In `@tools/lab`, a canvas story's `setup` runs under the canvas component, so the effects it makes follow the story's args and stop when it unmounts, and the stories that press a button on mount press it a microtask later. `@tools/metrics` charts redraw when their width changes, as before.
+- d2a9e58: Tests import `render` and the testing-library queries from `@tools/solid-testing` in place of `@solidjs/testing-library`.
+
+### Patch Changes
+
+- @shared/legal@0.2.3
+
 ## 0.1.43
 
 ### Patch Changes
