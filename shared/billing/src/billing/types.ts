@@ -3,6 +3,8 @@ import type { Effect } from "effect";
 import type {
   AccessBusy,
   AccessHookError,
+  AcknowledgementRefused,
+  PurchaseStateRefused,
   AlreadySubscribed,
   BillingProviderError,
   BillingStorageError,
@@ -10,21 +12,31 @@ import type {
   CurrencyNotOffered,
   NoBillingCustomer,
   PlanUnavailable,
+  ProductUnavailable,
+  PurchaseNotFound,
+  PurchaseUnsettled,
+  ReferenceRetryChanged,
+  ReferenceUsed,
   ReturnUrlRefused,
   UnknownFeature,
   UnknownPlan,
+  UnknownProduct,
 } from "../errors";
 import type { WebhookOutcome } from "../metrics";
 import type { AnyPlan, FeatureIdOf, PlanIdOf } from "../plans";
 import type { AccessPolicy, FeatureAccess } from "../policy";
+import type { AnyProduct, PurchaseStatus } from "../products";
 import type { BillingProvider, TaxOptions } from "../provider/port";
 import type { BillingStorage } from "../storage/port";
 
 /**
  * Timings, with defaults sized to fit a webhook inside Stripe's 20 s. Every
  * value is a finite number above zero, and `createBilling` throws unless
- * `leaseMs` exceeds `hookTimeoutMs + accessBudgetMs` and `eventLeaseMs` exceeds
- * that plus one provider call (`BillingProvider.callTimeoutMs`).
+ * `leaseMs` exceeds `hookTimeoutMs + accessBudgetMs`, `eventLeaseMs` exceeds
+ * that plus one provider call (`BillingProvider.callTimeoutMs`), and
+ * `purchaseSessionMs` is within its bounds. With products it also throws
+ * unless `eventLeaseMs` exceeds `webhookBudgetMs`, and that exceeds
+ * `purchaseHookTimeoutMs`.
  */
 export interface Tuning {
   /** How long an access lease lasts. Longer than the hook timeout plus the budget. */
@@ -55,6 +67,32 @@ export interface Tuning {
   /** An active period not yet confirmed paid is reconciled once older than the first, until the second. */
   readonly unconfirmedMinAgeMs: number;
   readonly unconfirmedMaxAgeMs: number;
+  /**
+   * How long a purchase's Checkout page stays open, fixed on the purchase when
+   * it is first started. Between 60 min and 23 h 50 min: Stripe allows 30 min
+   * to 24 h from its own clock.
+   */
+  readonly purchaseSessionMs: number;
+  /** A refund whose create failed or is still pending is tried again after this. */
+  readonly refundRetryMs: number;
+  /** A refund not succeeded this long after it was asked for is reported `refund_failed`. */
+  readonly refundGiveUpMs: number;
+  /** An open purchase whose page Stripe still calls open past its expiry is checked again after this. */
+  readonly openCheckRetryMs: number;
+  /** For this long after a purchase's status changes, it is sent again every `resendEarlyGapMs`. */
+  readonly resendEarlyWindowMs: number;
+  readonly resendEarlyGapMs: number;
+  /** After the early window, an unacknowledged purchase is sent again every this long. */
+  readonly resendLateGapMs: number;
+  /** An unacknowledged purchase this long after its status changed is logged and counted as stuck. */
+  readonly stuckAfterMs: number;
+  /**
+   * The most a purchase event's handling may take from receipt, inside
+   * Stripe's 20 s. Every Stripe call and the purchase hook fit in what is left.
+   */
+  readonly webhookBudgetMs: number;
+  /** The most `onPurchaseChanges` may take. */
+  readonly purchaseHookTimeoutMs: number;
 }
 
 export const DEFAULT_TUNING: Tuning = {
@@ -74,6 +112,16 @@ export const DEFAULT_TUNING: Tuning = {
   reconcileRetryMs: 60 * 60_000,
   unconfirmedMinAgeMs: 2 * 60 * 60_000,
   unconfirmedMaxAgeMs: 7 * 24 * 60 * 60_000,
+  purchaseSessionMs: 23 * 60 * 60_000,
+  refundRetryMs: 60 * 60_000,
+  refundGiveUpMs: 13 * 24 * 60 * 60_000,
+  openCheckRetryMs: 60 * 60_000,
+  resendEarlyWindowMs: 2 * 60 * 60_000,
+  resendEarlyGapMs: 15 * 60_000,
+  resendLateGapMs: 6 * 60 * 60_000,
+  stuckAfterMs: 48 * 60 * 60_000,
+  webhookBudgetMs: 18_000,
+  purchaseHookTimeoutMs: 3_000,
 };
 
 export interface PaidPeriodStatus {
@@ -145,16 +193,45 @@ export interface AccessHookContext {
   readonly signal: AbortSignal;
 }
 
+/** A purchase's new status, for the consumer that started it. Carries no amount, URL or Stripe id. */
+export interface PurchaseChange {
+  readonly consumer: string;
+  readonly reference: string;
+  readonly status: PurchaseStatus;
+}
+
+export interface PurchaseHookContext {
+  /** Aborted when the hook runs past its timeout. */
+  readonly signal: AbortSignal;
+}
+
 export interface BillingHooks<FeatureId extends string, PlanId extends string> {
   /** Idempotent: called with the current decision on every write and every sweep visit. */
   readonly onAccess?: (
     decision: AccessDecision<FeatureId, PlanId>,
     context: AccessHookContext,
   ) => Effect.Effect<void, unknown>;
+  /**
+   * Hands each purchase change to its consumer once the change has committed.
+   * One call carries one consumer's changes, so a hook that forwards a batch
+   * whole never hands one consumer another's. Required when products are
+   * configured. A failure or a timeout never fails the caller: the change
+   * waits for the cron's re-send, so the hook must accept a change it has
+   * seen before.
+   */
+  readonly onPurchaseChanges?: (
+    changes: readonly PurchaseChange[],
+    context: PurchaseHookContext,
+  ) => Effect.Effect<void, unknown>;
 }
 
-export interface BillingOptions<Plans extends readonly AnyPlan[]> {
+export interface BillingOptions<
+  Plans extends readonly AnyPlan[],
+  Products extends readonly AnyProduct[] = readonly [],
+> {
   readonly plans: Plans;
+  /** One-off products. With none, purchase events and the purchase cron never touch storage. */
+  readonly products?: Products;
   readonly storage: BillingStorage;
   readonly provider: BillingProvider;
   readonly policy?: Partial<AccessPolicy>;
@@ -226,6 +303,24 @@ export interface ReconcileReport {
   readonly missing: number;
   readonly failed: number;
 }
+/** What one `reconcilePurchases` run did, in purchases. */
+export interface PurchaseReconcileReport {
+  /** Due purchases claimed and checked. */
+  readonly checked: number;
+  readonly expired: number;
+  readonly paid: number;
+  readonly refunded: number;
+  readonly refundFailed: number;
+  readonly refundedByPerson: number;
+  /** Refund creates the cron made again. */
+  readonly refundRetried: number;
+  /** Purchases handed to `onPurchaseChanges` again and accepted. */
+  readonly resent: number;
+  /** Re-sent purchases unacknowledged past `stuckAfterMs`. */
+  readonly stuck: number;
+  /** Checks that failed, and re-sent purchases the hook did not accept. */
+  readonly failed: number;
+}
 export interface ReapplyReport {
   readonly applied: number;
   /** The refs whose application failed; retry them. */
@@ -248,11 +343,134 @@ export type PortalError =
   | BillingStorageError
   | BillingProviderError;
 
+export interface PurchaseInput<ProductId extends string> {
+  /** The consumer's own id for this purchase, unique per consumer. Never reused once spent. */
+  readonly reference: string;
+  readonly productId: ProductId;
+  /** On one of the product's `returnOrigins`. */
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+  /**
+   * An earlier reference whose page this purchase replaces: its open page is
+   * closed first, and a paid one refuses the call with `PurchaseUnsettled`.
+   */
+  readonly replaces?: string;
+}
+
+export interface PurchaseRef {
+  readonly reference: string;
+}
+
+export interface PurchaseStarted {
+  /** The Checkout page; the same page for every call on one reference while it is open. */
+  readonly url: string;
+  readonly reused: boolean;
+  /** When the page closes. */
+  readonly expiresAt: Date;
+}
+
+export interface PurchaseView<ProductId extends string = string> {
+  readonly reference: string;
+  readonly productId: ProductId;
+  /** `expired` for an open purchase whose page has closed, before any write says so. */
+  readonly status: PurchaseStatus;
+  readonly acknowledgedStatus: PurchaseStatus | null;
+  readonly currency: string;
+  /** Minor units, tax included; `null` until paid. */
+  readonly amountTotal: number | null;
+  readonly amountTax: number | null;
+  readonly amountRefundedByPerson: number;
+  readonly expiresAt: Date;
+}
+
+export type RefundAnswer = "refunding" | "refunded" | "refund_failed" | "refunded_by_person";
+
+export type PurchaseError =
+  | UnknownProduct
+  | ReturnUrlRefused
+  | ProductUnavailable
+  | ReferenceUsed
+  | ReferenceRetryChanged
+  | PurchaseUnsettled
+  | BillingStorageError
+  | BillingProviderError;
+
 export type ApplyError = AccessBusy | AccessHookError | BillingStorageError;
 
 export type ForgetError = ApplyError | BillingProviderError;
 
-export interface Billing<PlanId extends string, FeatureId extends string> {
+/**
+ * One consumer's purchase calls, from `Billing.forConsumer`. Each reads and
+ * writes that consumer's purchases only; another consumer's reference does
+ * not exist to them.
+ */
+export interface PurchaseCalls<ProductId extends string = string> {
+  /**
+   * Opens, or answers again, the Checkout page for one purchase. One page per
+   * reference: a retry answers the open page, and a reference whose page
+   * closed is spent.
+   */
+  purchase(input: PurchaseInput<ProductId>): Effect.Effect<PurchaseStarted, PurchaseError>;
+  /** Database only. */
+  purchaseStatus(
+    input: PurchaseRef,
+  ): Effect.Effect<PurchaseView<ProductId>, PurchaseNotFound | BillingStorageError>;
+  /**
+   * The consumer has delivered what was paid for: `paid` becomes `completed`,
+   * after which it can no longer be refunded through billing. A repeat
+   * changes nothing. Notifies no one.
+   */
+  completePurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: "completed" },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Refunds a `paid` purchase in full, once. Answers where the refund stands;
+   * a Stripe failure leaves it `refunding` for the cron, never an error. A
+   * repeat makes no Stripe call.
+   */
+  refundPurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: RefundAnswer },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Records that the consumer has acted on a waiting status (`paid`,
+   * `refunded`, `refund_failed`, `refunded_by_person`), which stops its
+   * re-send. `acknowledged` is false when the purchase has moved on.
+   */
+  acknowledgePurchase(
+    input: PurchaseRef & { readonly status: PurchaseStatus },
+  ): Effect.Effect<
+    { readonly status: PurchaseStatus; readonly acknowledged: boolean },
+    PurchaseNotFound | AcknowledgementRefused | BillingStorageError
+  >;
+  /**
+   * Erasure. Deletes the purchase's row: its reference, Stripe ids and
+   * amounts. True when the reference held a purchase and now holds none;
+   * false when it held none. Refuses an `open` or `refunding` purchase with
+   * `PurchaseStateRefused`, since money may still move on it: an open page
+   * closes by its expiry, and the cron settles a refund.
+   */
+  forgetPurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<boolean, PurchaseStateRefused | BillingStorageError>;
+}
+
+/** The ids of the products one consumer buys. */
+export type ProductIdFor<Product extends AnyProduct, Consumer extends string> = Extract<
+  Product,
+  { readonly consumer: Consumer }
+>["id"];
+
+export interface Billing<
+  PlanId extends string,
+  FeatureId extends string,
+  Product extends AnyProduct = never,
+> {
   checkout(
     input: CheckoutInput<PlanId>,
   ): Effect.Effect<{ readonly url: string; readonly reused: boolean }, CheckoutError>;
@@ -278,6 +496,16 @@ export interface Billing<PlanId extends string, FeatureId extends string> {
   }): Effect.Effect<boolean, UnknownFeature | ApplyError>;
   /** Cron, before `sweepAccess`: re-fetch subscriptions whose stored state may be stale. */
   reconcile(input: { readonly limit: number }): Effect.Effect<ReconcileReport, BillingStorageError>;
+  /**
+   * Cron: checks up to `checkLimit` due purchases (open past their page's
+   * expiry, refunds to retry or watch), then sends up to `resendLimit`
+   * unacknowledged changes to `onPurchaseChanges` again. With no products,
+   * touches nothing.
+   */
+  reconcilePurchases(input: {
+    readonly checkLimit: number;
+    readonly resendLimit: number;
+  }): Effect.Effect<PurchaseReconcileReport, BillingStorageError>;
   /** Cron, after `reconcile`: re-apply access for customers whose boundary has passed. */
   sweepAccess(input: { readonly limit: number }): Effect.Effect<SweepReport, BillingStorageError>;
   /** One-shot: apply the current decision to each ref, creating rows as needed. */
@@ -300,4 +528,12 @@ export interface Billing<PlanId extends string, FeatureId extends string> {
    * failure leaves every row, so calling again finishes the erasure.
    */
   forgetCustomer(input: { readonly customerRef: string }): Effect.Effect<boolean, ForgetError>;
+  /**
+   * The purchase calls of one consumer, typed to the consumers the configured
+   * products name. The consumer is fixed here, never taken from a call's
+   * input; a host serving several consumers picks it from who is calling.
+   */
+  forConsumer<Consumer extends Product["consumer"]>(
+    consumer: Consumer,
+  ): PurchaseCalls<ProductIdFor<Product, Consumer>>;
 }

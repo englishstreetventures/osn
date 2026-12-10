@@ -1,5 +1,11 @@
 # @osn/social
 
+## 0.35.8
+
+### Patch Changes
+
+- 9c62288: DESIGN.md says when Musubi takes glass surfaces.
+
 ## 0.35.7
 
 ### Patch Changes

@@ -148,7 +148,7 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
-  /** The billing Worker stand-in cire-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
+  /** The billing Worker stand-in cire-api's and osn-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
   billing: 4595,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
@@ -601,9 +601,10 @@ export const CIRE_ORGANISER = {
 
 /**
  * The customer reference the billing Worker knows an organisation by, as
- * cire-api builds it: the OSN issuer's origin, a colon, the organisation id
- * (`cire/api/src/services/billing.ts`). The stack's cire-api trusts the
- * stack's osn-api.
+ * cire-api and osn-api build it: the OSN issuer's origin, a colon, the
+ * organisation id (`cire/api/src/services/billing.ts`,
+ * `osn/api/src/services/organisation-billing.ts`). The stack's cire-api trusts
+ * the stack's osn-api, whose issuer is its own origin.
  */
 export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
 

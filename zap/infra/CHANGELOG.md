@@ -1,5 +1,12 @@
 # @zap/infra
 
+## 0.4.13
+
+### Patch Changes
+
+- Updated dependencies [fe07abc]
+  - @shared/infra@0.15.4
+
 ## 0.4.12
 
 ### Patch Changes

@@ -48,8 +48,15 @@ export type NewPulseAccountOnboarding = typeof pulseAccountOnboarding.$inferInse
  * Cached `profileId → accountId` mapping. The mapping is immutable from
  * Pulse's perspective (OSN does not move profiles between accounts), so
  * a cache hit is authoritative. Populated lazily by the onboarding
- * service on first need; the row also lets future Pulse features that
- * key by account avoid an extra S2S round-trip.
+ * service on first need, and by a leave from the account osn-api's step-up
+ * answer names; the row also lets future Pulse features that key by account
+ * avoid an extra S2S round-trip.
+ *
+ * A row marks a profile that uses Pulse. A leave asks osn-api to close the
+ * account's Pulse enrolment, and the hard delete removes the account's
+ * onboarding row, only when no other profile of the account is mapped here
+ * with no leave pending. The row goes at its profile's hard delete or the
+ * account's erasure.
  */
 export const pulseProfileAccounts = sqliteTable(
   "pulse_profile_accounts",

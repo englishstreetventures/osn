@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { DB_FILES, MUSUBI_ORG, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { billingRef, DB_FILES, MUSUBI_ORG, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { watchPlaceholders } from "../support/draw-watch";
 import {
   expect,
@@ -42,6 +42,34 @@ async function hold(page: Page, url: string): Promise<() => void> {
     await route.continue();
   });
   return release;
+}
+
+async function forgottenRefs(): Promise<string[]> {
+  const calls = (await (await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)).json()) as Array<{
+    method: string;
+    ref: string;
+  }>;
+  return calls.filter((call) => call.method === "forget").map((call) => call.ref);
+}
+
+async function billed(ref: string): Promise<boolean> {
+  const response = await fetch(`${ORIGINS.billing}/check`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([ref, "vendor_pro"]),
+  });
+  const answer = (await response.json()) as { ok: boolean; allowed?: boolean };
+  return answer.ok && answer.allowed === true;
+}
+
+function queuedForgets(orgId: string): number {
+  return (
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT count(*) AS n FROM organisation_billing_forgets WHERE organisation_id = ?",
+      orgId,
+    )?.n ?? -1
+  );
 }
 
 function memberRows(): number {
@@ -485,6 +513,22 @@ test("musubi-org-detail", async ({ page, flow }) => {
   );
   flow.check("no stale roster refusal while the roster loads", 0, staleRefusals);
 
+  const orgId =
+    queryOne<{ id: string }>(
+      DB_FILES.osn,
+      "SELECT id FROM organisations WHERE handle = ?",
+      org.handle,
+    )?.id ?? "";
+  const subscribed = await flow.step("turn the organisation's subscription on", async () => {
+    const response = await fetch(`${ORIGINS.billing}/__e2e/billing/state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ref: billingRef(orgId), active: true }),
+    });
+    expect(response.status).toBe(204);
+    return billed(billingRef(orgId));
+  });
+  flow.check("the organisation is billed before the delete", true, subscribed);
   await flow.step("delete the organisation", async () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page
@@ -501,6 +545,21 @@ test("musubi-org-detail", async ({ page, flow }) => {
       "SELECT count(*) AS n FROM organisations WHERE handle = ?",
       org.handle,
     )?.n ?? -1,
+  );
+  const forget = await flow.step("osn-api forgets the organisation's billing", async () => {
+    await expect.poll(async () => (await forgottenRefs()).includes(billingRef(orgId))).toBe(true);
+    await expect.poll(() => queuedForgets(orgId)).toBe(0);
+    return {
+      sent: (await forgottenRefs()).includes(billingRef(orgId)),
+      queued: queuedForgets(orgId),
+    };
+  });
+  flow.check("billing forget sent for the deleted organisation", true, forget.sent);
+  flow.check("no billing forget left queued for it", 0, forget.queued);
+  flow.check(
+    "the billing stand-in no longer bills the deleted organisation",
+    false,
+    await billed(billingRef(orgId)),
   );
   flow.check(
     "remove and delete asked in the app's sheets, no browser dialog",

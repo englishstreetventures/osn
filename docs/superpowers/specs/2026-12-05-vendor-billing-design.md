@@ -62,7 +62,7 @@ Vendors pay one recurring subscription, as an OSN organisation, to run their bus
 - Introductions, leads, per-booking fees, commissions and customer booking fees.
 - Currencies other than AUD and INR.
 - Stripe Connect. Gift payments stay in Cire. `@shared/billing` never handles Connect.
-- Moving Cire's wedding upgrades onto the Worker (#1180). It follows once the Worker is stable.
+- Moving Cire's wedding upgrades onto the Worker (#1180). It follows once the Worker is stable. Its design: `2026-12-09-wedding-upgrades-billing-worker-design.md`.
 - The planner work (#2018), which waits on this and #1180.
 - Building any roadmap feature.
 
@@ -120,7 +120,7 @@ I recommend service bindings. The Worker's only public routes are the Stripe web
 2. **Cire's backend** (#1175, rewritten). The Cire side: the binding, checkout and portal routes for a vendor organisation's admins, the gate on the enquiry thread, the free-vendor email path, and Cire's two flags: `VENDOR_BILLING_CHECKOUT_ENABLED` mounts the routes and `VENDOR_BILLING_ENFORCED` turns the gate on. With the gate off, every claimed vendor keeps an in-app thread as today. No listing is hidden or changed.
 3. **The vendor portal billing screen** (#1176, adjusted). Plan, trial, next charge, Stripe portal link, and the free-tier state.
 
-#1180 (one-off purchases, and wedding upgrades onto the Worker) and #2018 (the planner) follow, each its own design.
+#1180 (one-off purchases, and wedding upgrades onto the Worker) and #2018 (the planner) follow, each its own design. #1180's is `2026-12-09-wedding-upgrades-billing-worker-design.md`.
 
 Phases 1 and 2 are two pull requests stacked in that order. Phase 3 follows them.
 

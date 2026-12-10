@@ -10,6 +10,7 @@ import { bound } from "../lib/bound";
 import { handleArms, type HeldHandleDigest } from "../lib/handle-hold";
 import { withOrgMemberOp, withOrgOp } from "../metrics";
 import { isReservedHandle } from "./auth/constants";
+import { queueBillingForgets } from "./organisation-billing";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 class OrgError extends Data.TaggedError("OrgError")<{
@@ -75,7 +76,7 @@ export type DeclineOwnershipResult =
       readonly newOwnerEmail: string | null;
       readonly declineUntil: number;
     }
-  | { readonly outcome: "deleted" }
+  | { readonly outcome: "deleted"; readonly orgId: string }
   | { readonly outcome: "not_owner" }
   | { readonly outcome: "not_declinable" }
   | { readonly outcome: "not_found" };
@@ -365,17 +366,20 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
       const dropMembers = db
         .delete(organisationMembers)
         .where(and(eq(organisationMembers.organisationId, orgId), ownerOf(db, orgId, callerId)));
+      const deleting = and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId));
+      const queueForget = queueBillingForgets(db, deleting, Math.floor(Date.now() / 1_000));
       const dropOrganisation = db
         .delete(organisations)
-        .where(and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId)))
+        .where(deleting)
         .returning({ id: organisations.id });
       const gone = yield* Effect.tryPromise({
         try: async () => {
           if (canBatch(db)) {
-            const [, dropped] = await db.batch([dropMembers, dropOrganisation]);
+            const [, , dropped] = await db.batch([dropMembers, queueForget, dropOrganisation]);
             return dropped;
           }
           await dropMembers;
+          await queueForget;
           return await dropOrganisation;
         },
         catch: (cause) => new DatabaseError({ cause }),
@@ -464,6 +468,11 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           .where(held),
       );
       const next = successorRow("profile_id", organisations.id, accountId);
+      const declining = and(
+        eq(organisations.id, orgId),
+        eq(organisations.ownerId, callerId),
+        gt(organisations.ownerInheritedAt, cutoff),
+      );
 
       const statements = [
         db
@@ -501,16 +510,8 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         db
           .delete(organisationMembers)
           .where(and(eq(organisationMembers.organisationId, orgId), stillHeld)),
-        db
-          .delete(organisations)
-          .where(
-            and(
-              eq(organisations.id, orgId),
-              eq(organisations.ownerId, callerId),
-              gt(organisations.ownerInheritedAt, cutoff),
-            ),
-          )
-          .returning({ id: organisations.id }),
+        queueBillingForgets(db, declining, nowSec),
+        db.delete(organisations).where(declining).returning({ id: organisations.id }),
         db
           .select({ ownerId: organisations.ownerId, email: accounts.email })
           .from(organisations)
@@ -520,15 +521,17 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           .limit(1),
       ] as const;
 
-      const [leave, promote, transfer, dropMemberships, dropOrganisation, ownerNow] = statements;
+      const [leave, promote, transfer, dropMemberships, queueForget, dropOrganisation, ownerNow] =
+        statements;
       const { passed, deleted, after } = yield* Effect.tryPromise({
         try: async () => {
           if (canBatch(db)) {
-            const [, , moved, , gone, owner] = await db.batch([
+            const [, , moved, , , gone, owner] = await db.batch([
               leave,
               promote,
               transfer,
               dropMemberships,
+              queueForget,
               dropOrganisation,
               ownerNow,
             ]);
@@ -538,6 +541,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           await promote;
           const moved = await transfer;
           await dropMemberships;
+          await queueForget;
           const gone = await dropOrganisation;
           const owner = await ownerNow;
           return { passed: moved, deleted: gone, after: owner };
@@ -554,7 +558,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           declineUntil: nowSec + OWNERSHIP_DECLINE_WINDOW_SECONDS,
         } as const;
       }
-      if (deleted.length > 0) return { outcome: "deleted" } as const;
+      if (deleted.length > 0) return { outcome: "deleted", orgId } as const;
       if (!ownerAfter) return { outcome: "not_found" } as const;
       if (ownerAfter.ownerId !== callerId) return { outcome: "not_owner" } as const;
       return { outcome: "not_declinable" } as const;

@@ -4,10 +4,13 @@ import { UnknownFeature } from "../errors";
 import { metricAccessChecked } from "../metrics";
 import { assertDistinctPlans, type AnyPlan, type FeatureIdOf, type PlanIdOf } from "../plans";
 import { decideFeature } from "../policy";
+import { assertDistinctCatalogue, type AnyProduct } from "../products";
 import { applyAccess, decideStatus, forgetCustomer, readState } from "./access";
 import { createCatalogue, createCheckout } from "./checkout";
 import { createContext, type BillingContext } from "./context";
 import { reapplyAll, reconcile, sweepAccess } from "./cron";
+import { reconcilePurchases } from "./purchase-cron";
+import { createPurchases } from "./purchases";
 import type { Billing, BillingOptions } from "./types";
 import { handleWebhook } from "./webhook";
 
@@ -16,12 +19,19 @@ import { handleWebhook } from "./webhook";
  * the catalogue cache lives on it. Every method returns an Effect that needs
  * no services, so it runs on the consumer's own `ManagedRuntime`.
  */
-export function createBilling<const Plans extends readonly AnyPlan[]>(
-  options: BillingOptions<Plans>,
-): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>> {
+export function createBilling<
+  const Plans extends readonly AnyPlan[],
+  const Products extends readonly AnyProduct[] = readonly [],
+>(
+  options: BillingOptions<Plans, Products>,
+): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]> {
+  const products: readonly AnyProduct[] = options.products ?? [];
   assertDistinctPlans(options.plans);
+  assertDistinctCatalogue(options.plans, products);
   const ctx: BillingContext = createContext({
     plans: options.plans,
+    products,
+    onPurchaseChanges: options.hooks?.onPurchaseChanges,
     storage: options.storage,
     provider: options.provider,
     policy: options.policy,
@@ -34,13 +44,14 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
   });
   const catalogue = createCatalogue(ctx);
   const { checkout, portal } = createCheckout(ctx, catalogue);
+  const forConsumer = createPurchases(ctx);
 
   const knownFeature = (featureId: string) =>
     ctx.featureIds.includes(featureId)
       ? Effect.void
       : Effect.fail(new UnknownFeature({ featureId }));
 
-  const billing: Billing<string, string> = {
+  const billing: Billing<string, string, AnyProduct> = {
     checkout,
     portal,
     catalogue,
@@ -104,6 +115,7 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
       }).pipe(Effect.withSpan("billing.revoke_grant")),
 
     reconcile: (input) => reconcile(ctx, input.limit),
+    reconcilePurchases: (input) => reconcilePurchases(ctx, input),
     sweepAccess: (input) => sweepAccess(ctx, input.limit),
     reapplyAll: (input) => reapplyAll(ctx, input.customerRefs),
     pruneWebhookEvents: (input) =>
@@ -112,6 +124,8 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
         .pipe(Effect.withSpan("billing.prune_webhook_events")),
 
     forgetCustomer: (input) => forgetCustomer(ctx, input.customerRef),
+
+    forConsumer,
   };
-  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>>;
+  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, Products[number]>;
 }

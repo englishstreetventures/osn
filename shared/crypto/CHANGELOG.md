@@ -1,5 +1,19 @@
 # @osn/crypto
 
+## 0.18.5
+
+### Patch Changes
+
+- Updated dependencies [0c23f92]
+  - @osn/db@0.33.7
+
+## 0.18.4
+
+### Patch Changes
+
+- Updated dependencies [fe07abc]
+  - @osn/db@0.33.6
+
 ## 0.18.3
 
 ### Patch Changes

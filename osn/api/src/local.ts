@@ -10,6 +10,7 @@ import { createApp, type App } from "./app";
 import { buildAppDeps, type BuiltDeps, SERVICE_NAME } from "./build-deps";
 import { createInMemoryCoordination } from "./lib/coordination/memory";
 import { selectEmailLayer } from "./lib/email-layer";
+import { localBillingBinding } from "./lib/local-billing";
 import { keepSentClientAddress, type RequestAddress } from "./lib/local-client-address";
 import { DELETION_SWEEP_DEFAULT_MAX_JOBS, deletionSweepMaxJobs } from "./services/account-erasure";
 import { frontendOrigin } from "./services/auth/helpers";
@@ -46,6 +47,7 @@ export async function buildAppDeps_Bun(): Promise<
     includeObservabilityPlugin: true,
     deletionRecords: r2DeletionRecordStore(bucket),
     deletionRecordBucket: bucket,
+    billing: localBillingBinding(env),
   });
   const noticesFile = env.OSN_CHANGE_NOTICES_FILE;
   if (noticesFile && !built.envNonLocal) {
@@ -124,6 +126,7 @@ export function startBunServer(
           built.deps.deletionApps,
           maxJobs === "invalid" ? DELETION_SWEEP_DEFAULT_MAX_JOBS : maxJobs,
           notices,
+          built.deps.organisationBilling,
         ),
       )
       .catch(() => undefined)

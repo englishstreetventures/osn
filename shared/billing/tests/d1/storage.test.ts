@@ -37,10 +37,14 @@ storageContract(
       "billing_subscriptions",
       "billing_webhook_events",
       "billing_customers",
+      "billing_purchases",
     ]) {
       await d1.prepare(`DELETE FROM "${table}"`).run();
     }
-    return { storage: createSqliteBillingStorage({ db: createD1Db(d1), schema }) };
+    return {
+      storage: createSqliteBillingStorage({ db: createD1Db(d1), schema }),
+      raw: async (statement: string) => void (await d1.prepare(statement).run()),
+    };
   },
   { describe, it, expect } as unknown as Runner,
 );

@@ -134,7 +134,7 @@ marked **TBD** blocks the deploy.
 | cire/host `PUBLIC_CIRE_API_URL`, `PUBLIC_OSN_ACCOUNT_URL`, `PUBLIC_CIRE_WEB_URL`, `PUBLIC_MARKETING_URL` (build-time) | cire/host static build (§5.3) | **DONE — `https://api.cireweddings.com` / `https://musubi.social` / `https://invite.cireweddings.com` / `https://cireweddings.com`** (set in `production-release.yml`). `PUBLIC_OSN_ISSUER_URL` is **gone** as of the 2026-07-27 OIDC swap — the frontends never call the issuer |
 | `CIRE_OIDC_CLIENT_SECRET` + the `oauth_clients` row for cire | cire-api (secret) + osn D1 | **DONE 2026-07-27** — client `cid_cire` seeded in prod D1, secret set on the production cire-api Worker (§3.2, §6.3). The row's `redirect_uris` still lists the dead `api-preview` callback; pruning it is an open prod-D1 write |
 | cire's `manage_data_url` (Musubi's "Remove my data from Cire" link) | osn D1 | **Owner step, not yet run** — dispatch and approve the production operator action `set-cire-manage-data-link`, after the release that ships the column (§3.5, "Set cire's manage-your-data link"). Until then Connected apps shows cire's row with no link |
-| Display names stored before the display-name rule | osn D1 | **Owner step, not yet run** — after the release that ships the display-name run, dispatch and approve the production operator action `normalise-display-names`: a dry run, then an applied run, then a second applied run at least 7 days after the first finished; again after any restore of `osn-db-prod` (§3.6) |
+| Display names stored before the display-name rule | osn D1 | **Dry run and applied run DONE 2026-12-07.** **One applied run still due**: dispatch and approve the production operator action `normalise-display-names` once production osn-api puts back a cancelled deletion's display names by the rule, and not before 2026-12-14T14:38:18Z, when the window of the last deletion begun before the applied run ends. Then again after any restore of `osn-db-prod` (§3.6) |
 | musubi/social `VITE_OSN_ISSUER_URL` (build-time) | musubi/social static build (`osn-social`) | **DONE — `https://id.musubi.social`** (set in `production-release.yml`, job `sites`) |
 | musubi/social `VITE_TURNSTILE_SITEKEY` (build-time) | musubi/social static build (`osn-social`) | **DONE — `${{ vars.PUBLIC_TURNSTILE_SITEKEY }}`** in the `sites` job. **Not optional**: osn-api holds `TURNSTILE_SECRET_KEY`, and musubi.social is now the only origin running the OSN ceremonies, so a blank sitekey means `400 turnstile_failed` on every sign-in and registration (this is exactly what broke on 2026-07-27). [[turnstile]] |
 | `OSN_AUTHORIZE_UI_URL` (OIDC consent screen) | osn-api wrangler.toml | **DONE — `https://musubi.social/authorize`**. Needs the apex to serve `@musubi/social`, which the `osn-social` Worker does (§5.3) |
@@ -558,6 +558,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 | `PULSE_API_URL` / `ZAP_API_URL` / `CIRE_API_URL` | `[env.production.vars]` (dev: the musubi stack) | `ZAP_API_URL` set: `https://zap.cireweddings.com`; `CIRE_API_URL` set: `https://api.cireweddings.com`; `PULSE_API_URL` unset | Where the account deletion's preview, fan-out and session end, and the account export, reach each app (`services/deletion-apps.ts`). No fallback: a deployed tier with neither an app's URL nor its name in `OSN_DELETION_ABSENT_APPS` holds every deletion (409 `could_not_check`), and a URL that is not `https:` fails the Worker's boot (503). [[account-deletion#The app contract]] |
 | `OSN_DELETION_ABSENT_APPS` | `[env.production.vars]` (dev: the musubi stack) | Set: `pulse` | Apps this tier does not run, comma-separated: the deletion skips them. A name that is no app fails the boot (503), and so does an app both given a URL and listed. pulse-api has no Worker on any tier. `musubi/infra/tests/deletion-apps.test.ts` holds the stack's values to the tier's hosts. |
 | `OSN_DELETION_FANOUT_MAX_JOBS` | `[env.production.vars]` | Set: `50` | Deletion jobs one fan-out pass reaches, and accounts one hard-delete pass erases, from 1 to 200 (`index.ts` `scheduled`). Unset, as on dev, it is 4, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). |
+| `OSN_BILLING_FORGET_MAX_PASSES` | `[env.production.vars]` | Set: `3` | Passes of the billing forget queue one cron run makes, from 1 to 3, each up to 8 `forget` calls to the billing Worker; another pass runs only while the last was full and the Worker answered `ok: true` for at least one (`index.ts` `scheduled`). Unset, as on dev, it is 1, inside Workers Free's 50 D1 queries a cron run ([[free-tier-limits]]). A value outside 1 to 3 is logged and one pass made. [[account-deletion#Organisation billing]] |
 | `CIRE_OIDC_CLIENT_ID` | `[env.production.vars]` | Set: `cid_cire` | cire's OIDC client id, which every cire organiser-session revoke needs: it finds the account's profiles that signed in to cire by their consent to this client. Ending them goes to `CIRE_API_URL` (row above), which with this must equal cire-api's own `CIRE_API_ORIGIN` / `CIRE_OIDC_CLIENT_ID`; `cire/infra/tests/cross-stack.test.ts` holds them equal. Nothing is sent while `CIRE_INTERNAL_REVOKE_SECRET` is unset or shorter than 32 characters: each sign out everywhere else, each revoke of cire's connection and each soft delete of an account logs `cire organiser sessions not revoked: back-channel unconfigured` instead. |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put` | Optional; set on production 2026-11-19 | The bearer cire-api's organiser-session revoke checks, at least 32 characters (osn-api treats a shorter one as unset). Same value on cire-api; how to set it is in the pre-deploy table at the top of this page. |
 | `OSN_ARC_KID_SECRET` | `wrangler secret put` (§5.11) | **Yes** | Keys the MAC on osn-api's outbound ARC key ids, held for that alone. osn-api answers 503 while it equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or shorter than 32 characters. Same value on zap-api and cire-api; check it before the put, as §5.11 says. |
@@ -859,18 +860,20 @@ gh workflow run production-operator.yml --repo englishstreetventures/osn --ref m
 ```
 
 Read the dry run's counts in the run summary, then dispatch again with `-f dry_run=false`.
-Then run the applied action twice more:
+Run the applied action again **after any restore of `osn-db-prod`**, which can bring back
+names stored before the rule ([[backup-dr#Runbook: replay the deletion records after a restore]],
+step 12).
 
-1. **At least 7 days after the first applied run finished**, by the time its run
-   summary shows, and see this run finish too.
-2. **After any restore of `osn-db-prod`**, which can bring back names stored before the
-   rule.
+A cancelled account deletion puts back each profile's display name by the rule in force
+when it cancels (`cancelErasure` in
+[`osn/api/src/services/account-erasure.ts`](../../osn/api/src/services/account-erasure.ts)),
+so a name held in a pending deletion's restore record needs no run of its own.
 
 [`.github/workflows/production-operator.yml`](../../.github/workflows/production-operator.yml)
 and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
 
 - The `check` job, which holds no secret, says in the run summary what approving does:
-  it counts, or it changes names, and, for an applied run, the two later runs.
+  it counts, or it changes names, and, for an applied run, the run after a restore.
 - The approved job holds `OSN_CHANGE_NOTICE_SECRET` in one step. It calls the route until
   osn-api says the run is finished. osn-api reads at most 200 profiles a call and changes
   at most 25, keeps the run's place in its own `display_name_sweeps` table, and answers
@@ -973,7 +976,7 @@ values, with the live endpoint and its ten events, is in
 
 Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the gate that sends an enquiry to a vendor without a subscription by email. cire-api holds no Stripe key for it; it asks the billing Worker over the `BILLING` service binding ([[billing-api]]). Production declares neither the binding nor the three flags, so production mounts no billing route and routes every enquiry as for a subscriber. The system, the order of the steps and what each waits on: [[cire-vendor-billing#Launch order]].
 
-**Before anything here:** the billing Worker exists in production ([[billing-api#Production]]), and [#2732](https://github.com/englishstreetventures/osn/issues/2732) has shipped, so deleting an organisation erases its billing. Production checkout stays off until it has.
+**Before anything here:** a musubi production release has deployed the billing Worker ([[billing-api#Production]]) and osn-api's `BILLING` binding to its `BillingErasure`, so deleting an organisation erases its billing ([[account-deletion#Organisation billing]]). Production checkout stays off until it has.
 
 **Then, each in its own release:**
 

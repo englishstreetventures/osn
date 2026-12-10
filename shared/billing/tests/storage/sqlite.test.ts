@@ -7,9 +7,50 @@ import { describe, expect, it } from "vitest";
 
 import { createSqliteBillingStorage } from "../../src/storage/sqlite";
 import { createTestStorage } from "../support/db";
+import { recordStatements } from "../support/statements";
 import { storageContract, subscriptionWrite } from "./contract";
 
-storageContract("bun:sqlite", async () => createTestStorage(), { describe, it, expect });
+storageContract(
+  "bun:sqlite",
+  async () => {
+    const { db, storage } = await createTestStorage();
+    return { storage, raw: async (statement) => void db.run(sql.raw(statement)) };
+  },
+  { describe, it, expect },
+);
+
+describe("the purchase claims' query plans", () => {
+  it("read each claim's partial index and never scan the purchases table", async () => {
+    const { db, storage } = await createTestStorage();
+    const client = (db as unknown as { $client: Database }).$client;
+    const recorded = recordStatements(db);
+    const now = new Date("2030-06-01T00:00:00.000Z");
+    await Effect.runPromise(
+      storage.purchases!.claimPurchasesToResend({
+        now,
+        limit: 20,
+        earlyWindowMs: 7_200_000,
+        earlyGapMs: 900_000,
+        lateGapMs: 21_600_000,
+      }),
+    );
+    await Effect.runPromise(
+      storage.purchases!.claimDuePurchases({ now, limit: 2, openRetryAt: now, refundRetryAt: now }),
+    );
+    expect(recorded).toHaveLength(2);
+    const plans = recorded.map(({ sql: text }) =>
+      client
+        .query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${text}`)
+        .all()
+        .map((row) => row.detail),
+    );
+    expect(plans[0]!.some((step) => step.includes("billing_purchases_waiting_idx"))).toBe(true);
+    expect(plans[1]!.some((step) => step.includes("billing_purchases_due_idx"))).toBe(true);
+    for (const plan of plans) {
+      expect(plan.filter((step) => /^SCAN billing_purchases(?! USING)/.test(step))).toEqual([]);
+    }
+  });
+});
 
 describe("createBillingSqliteSchema", () => {
   it("prefixes every table and index, so two instances share one database", async () => {

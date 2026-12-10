@@ -5,6 +5,7 @@ import {
 } from "@shared/observability/metrics";
 
 import { isKnownStatus, type AccessReason, type KnownStatus } from "./policy";
+import { isPurchaseStatus, type PurchaseStatus, type WaitingStatus } from "./products";
 
 export const BILLING_METRICS = {
   checkoutStarted: "osn.billing.checkout.started",
@@ -15,9 +16,17 @@ export const BILLING_METRICS = {
   accessApplied: "osn.billing.access.applied",
   providerRequestDuration: "osn.billing.provider.request.duration",
   reconcileSubscriptions: "osn.billing.reconcile.subscriptions",
+  purchaseStarted: "osn.billing.purchase.started",
+  purchaseTransitions: "osn.billing.purchase.transitions",
+  refundOutcomes: "osn.billing.refund.outcomes",
+  purchaseNotify: "osn.billing.purchase.notify",
+  purchaseResend: "osn.billing.purchase.resend",
+  purchaseStuck: "osn.billing.purchase.stuck",
 } as const;
 
 const HANDLED_EVENT_TYPES = [
+  "refund.failed",
+  "charge.refunded",
   "checkout.session.completed",
   "checkout.session.expired",
   "customer.subscription.created",
@@ -41,6 +50,10 @@ type StatusAttr = KnownStatus | "none" | "other";
 export const bucketStatus = (status: string | null): StatusAttr =>
   status === null ? "none" : isKnownStatus(status) ? status : "other";
 
+type PurchaseStatusAttr = PurchaseStatus | "none" | "other";
+export const bucketPurchaseStatus = (status: string | null): PurchaseStatusAttr =>
+  status === null ? "none" : isPurchaseStatus(status) ? status : "other";
+
 /** Every Stripe call the package makes, runtime and sync. */
 export type StripeOp =
   | "create_customer"
@@ -49,6 +62,10 @@ export type StripeOp =
   | "create_checkout_session"
   | "retrieve_checkout_session"
   | "expire_checkout_session"
+  | "create_refund"
+  | "list_refunds"
+  | "retrieve_refund"
+  | "retrieve_payment_intent"
   | "create_portal_session"
   | "retrieve_subscription"
   | "retrieve_invoice"
@@ -91,6 +108,31 @@ export type WebhookOutcome =
 export type AccessSource = "webhook" | "sweep" | "reconcile" | "grant" | "reapply";
 type AccessAppliedOutcome = "applied" | "busy" | "hook_failed" | "error";
 type ReconcileOutcome = "refreshed" | "missing" | "error";
+export type PurchaseOutcome =
+  | "created"
+  | "reused"
+  | "unknown_product"
+  | "return_url_refused"
+  | "product_unavailable"
+  | "reference_used"
+  | "retry_changed"
+  | "unsettled"
+  | "error";
+export type PurchaseTrigger = "purchase" | "replace" | "webhook" | "complete" | "refund" | "cron";
+export type RefundOutcome =
+  | "succeeded"
+  | "pending"
+  | "failed"
+  | "retry"
+  | "adopted"
+  | "gave_up"
+  | "returned"
+  | "person_full"
+  | "person_partial"
+  | "person_failed"
+  | "listing_truncated";
+export type NotifySource = "transition" | "resend";
+export type NotifyOutcome = "sent" | "failed" | "timeout" | "deferred";
 
 const checkoutStarted = createCounter<{ outcome: CheckoutOutcome }>({
   name: BILLING_METRICS.checkoutStarted,
@@ -134,7 +176,58 @@ const reconcileSubscriptions = createCounter<{ outcome: ReconcileOutcome }>({
   unit: "{subscription}",
 });
 
+const purchaseStarted = createCounter<{ outcome: PurchaseOutcome }>({
+  name: BILLING_METRICS.purchaseStarted,
+  description: "One-off purchase starts by outcome",
+  unit: "{attempt}",
+});
+const purchaseTransitions = createCounter<{
+  from: PurchaseStatusAttr;
+  to: PurchaseStatusAttr;
+  trigger: PurchaseTrigger;
+}>({
+  name: BILLING_METRICS.purchaseTransitions,
+  description: "Stored purchase status changes by trigger",
+  unit: "{transition}",
+});
+const refundOutcomes = createCounter<{ outcome: RefundOutcome }>({
+  name: BILLING_METRICS.refundOutcomes,
+  description: "Purchase refunds and refunds found at the provider, by outcome",
+  unit: "{refund}",
+});
+const purchaseNotify = createCounter<{ source: NotifySource; outcome: NotifyOutcome }>({
+  name: BILLING_METRICS.purchaseNotify,
+  description: "onPurchaseChanges calls by source and outcome",
+  unit: "{call}",
+});
+const purchaseResend = createCounter<{ status: WaitingStatus }>({
+  name: BILLING_METRICS.purchaseResend,
+  description: "Purchase changes sent again to a consumer that has not acknowledged them",
+  unit: "{purchase}",
+});
+const purchaseStuck = createCounter<{ status: WaitingStatus }>({
+  name: BILLING_METRICS.purchaseStuck,
+  description: "Purchases still unacknowledged past the stuck threshold, counted at each re-send",
+  unit: "{purchase}",
+});
+
 export const metricCheckout = (outcome: CheckoutOutcome) => checkoutStarted.inc({ outcome });
+export const metricPurchaseStarted = (outcome: PurchaseOutcome) => purchaseStarted.inc({ outcome });
+export const metricPurchaseTransition = (
+  from: PurchaseStatus | null,
+  to: PurchaseStatus,
+  trigger: PurchaseTrigger,
+) =>
+  purchaseTransitions.inc({
+    from: bucketPurchaseStatus(from),
+    to: bucketPurchaseStatus(to),
+    trigger,
+  });
+export const metricRefund = (outcome: RefundOutcome) => refundOutcomes.inc({ outcome });
+export const metricPurchaseNotify = (source: NotifySource, outcome: NotifyOutcome) =>
+  purchaseNotify.inc({ source, outcome });
+export const metricPurchaseResend = (status: WaitingStatus) => purchaseResend.inc({ status });
+export const metricPurchaseStuck = (status: WaitingStatus) => purchaseStuck.inc({ status });
 export const metricPortal = (outcome: PortalOutcome) => portalOpened.inc({ outcome });
 export const metricWebhook = (type: string, outcome: WebhookOutcome) =>
   webhookReceived.inc({ type: bucketEventType(type), outcome });

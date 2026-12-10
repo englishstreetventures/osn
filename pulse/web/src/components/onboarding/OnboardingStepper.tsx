@@ -24,8 +24,13 @@ const TOTAL_STEPS = 6;
 
 interface OnboardingStepperProps {
   displayName: string | null;
-  /** Called after a successful POST /me/onboarding/complete. Caller invalidates the resource and navigates home. */
-  onCompleted: () => void;
+  profileId: string;
+  /**
+   * Called after a successful POST /me/onboarding/complete with the profile
+   * that started it, read before the request. Caller marks it resolved and
+   * navigates home.
+   */
+  onCompleted: (profileId: string) => void;
 }
 
 export function OnboardingStepper(props: OnboardingStepperProps) {
@@ -50,7 +55,7 @@ export function OnboardingStepper(props: OnboardingStepperProps) {
   };
 
   const skipAll = () => {
-    markOnboardingResolvedThisSession();
+    markOnboardingResolvedThisSession(props.profileId);
     navigate("/", { replace: true });
   };
 
@@ -76,9 +81,10 @@ export function OnboardingStepper(props: OnboardingStepperProps) {
       notificationsPerm: notificationsPerm(),
       locationPerm: locationPerm(),
     };
+    const profileId = props.profileId;
     try {
       await completeOnboarding(payload);
-      props.onCompleted();
+      props.onCompleted(profileId);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't finish setup");
       setBusy(false);

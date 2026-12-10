@@ -111,7 +111,7 @@ A script test that needs no install but waits out seconds is named out of `bun t
 2. Clears `e2e-artifacts/`, so nothing from an earlier run survives.
 3. Checks that the shared clock reaches a Bun child and a Node child: `Date.now()`, `new Date()` and `Date()` each.
 4. Builds fresh SQLite files from each package's `applySchema` and seeds fixed rows: Pulse and the cire organiser portal are registered with osn-api as first-party OIDC clients, and osn-api gets one profile with no passkey (`e2e_member`) and an organisation it owns (`e2e_other_org`), for `musubi-org-detail` (`MUSUBI_ORG` in `config.ts`). A seeded person whose session a flow uses (`DELETION_PERSON`, its heir, `CIRE_REMOVAL_PERSON`) also holds a seeded passkey, since osn-api renews no ordinary session of an account with none ([[sessions#An ordinary session needs a passkey]]). Its key pair derives from the passkey's id (`tools/e2e/src/passkey.ts`): the seed writes the public half, and a flow that signs in or steps up with it gives its page's virtual authenticator the private half (`addVirtualAuthenticator(page).hold(passkeyId, passkeyUserId)`). A seeded passkey is stamped `webauthn`, as an account's first passkey is, so no 72-hour hold refuses its step-ups; a passkey a flow enrolled from an ordinary session would need a step-up and be held. `musubi-step-up-email` writes one for the dev principal the same way, with `writeRow`. osn-api also holds the public half of an ARC key for cire-api, made fresh each run with the `account:email-read` scope (`generateCireArcKey` in `src/seed.ts`), and cire-api gets the private half, so it can look up the owners' addresses for its owner notices. Each cire-api seeds its own file at boot (`CIRE_LOCAL_DB_PATH`).
-5. Starts a stand-in for the Resend API (port 4590), which osn-api and cire-api both send to, one for Stripe (port 4591, `tools/e2e/src/stripe.ts`), one for the Email Verification API's mail provider (port 4592, `tools/e2e/src/issuer.ts`), one for the billing Worker (port 4595, `tools/e2e/src/billing.ts`) and one for Zap's internal chat routes (port 4596, `tools/e2e/src/zap.ts`), then every app at once except pulse-api. cire-api enforces the vendor gate against the billing stand-in, which says an organisation holds `vendor_pro` only when its reference is in `BILLING_ACTIVE_AT_BOOT` (`config.ts`) or a flow has switched it on ([[cire-vendor-billing#End to end]]); the Zap stand-in holds the one seeded vendor chat, `SEEDED_CHAT`. pulse-api registers two keys with osn-api at boot, its graph-bridge key and its leave-app key, so it starts once osn-api answers, and counts as ready once both are in osn-api's database (`pulseKeysRegistered` in `tools/e2e/src/launcher.ts`). A wait that runs out says how many arrived: pulse-api keeps running when its leave-app registration fails. An app with a build step (Musubi) runs it to the end first, into its own log; a build that fails stops the run.
+5. Starts a stand-in for the Resend API (port 4590), which osn-api and cire-api both send to, one for Stripe (port 4591, `tools/e2e/src/stripe.ts`), one for the Email Verification API's mail provider (port 4592, `tools/e2e/src/issuer.ts`), one for the billing Worker (port 4595, `tools/e2e/src/billing.ts`) and one for Zap's internal chat routes (port 4596, `tools/e2e/src/zap.ts`), then every app at once except pulse-api. cire-api enforces the vendor gate against the billing stand-in, which says an organisation holds `vendor_pro` only when its reference is in `BILLING_ACTIVE_AT_BOOT` (`config.ts`) or a flow has switched it on ([[cire-vendor-billing#End to end]]), and osn-api sends it each deleted organisation's `forget` ([[account-deletion#Organisation billing]]); the Zap stand-in holds the one seeded vendor chat, `SEEDED_CHAT`. pulse-api registers two keys with osn-api at boot, its graph-bridge key and its leave-app key, so it starts once osn-api answers, and counts as ready once both are in osn-api's database (`pulseKeysRegistered` in `tools/e2e/src/launcher.ts`). A wait that runs out says how many arrived: pulse-api keeps running when its leave-app registration fails. An app with a build step (Musubi) runs it to the end first, into its own log; a build that fails stops the run.
 6. Stops the run, naming each API that answers, if any API accepts a connection at the machine's first IPv4 address that is not loopback (`apisOnLoopbackAlone` in `tools/e2e/src/launcher.ts`). A machine with no such address skips the check and says so.
 7. Runs Playwright, serially and with no retries. CI's retry runs the launcher again, so a second run starts from step 1.
 8. Stops every process group, the Playwright runner's included, whether the run passed, failed or was interrupted. A `SIGINT` or `SIGTERM` sent to the launcher alone stops them too.
@@ -1028,6 +1028,7 @@ Reach for these before hand-rolling setup:
 | `pulse/web/tests/helpers/toast.ts` → `toastMock()` | Same idea for the Pulse app. |
 | `cire/invites/tests/test-support/consent.ts` → `seedConsentForTest()` / `resetConsentForTest()` | A returning guest's consent cookie, written with the app's own record encoder under the http name `cire_consent` (an https origin reads only `__Host-cire_consent`, so it ignores the seed), and a reset that deletes both consent cookie names and returns the store to before hydration. For any `cire/invites` suite that renders a consent-gated component on the default http origin. See [[cire-consent]]. |
 | `cire/api/tests/test-helpers/metrics-harness.ts` → `counterValue()` | Reading a counter back in a `@cire/api` test. See [[#Asserting a metric]]. |
+| `shared/billing/tests/support/metrics.ts` → `counterValue()`, `counterDelta()` | Reading a counter back in a `@shared/billing` test, loaded by Vitest's `setupFiles`. See [[#Asserting a metric]]. |
 
 Call `makeAccessTokenSigner()` once per suite in `beforeAll` — there is no reason to re-key per test.
 
@@ -1149,6 +1150,19 @@ Two things deliberately avoided, both for the same one-process reason:
 Constructing a raw OTel provider is allowed here because it is test code under
 `tests/`. Source may still only reach instruments through
 `@shared/observability/metrics` — see [[overview]].
+
+`@shared/billing` has the same harness for Vitest,
+[`shared/billing/tests/support/metrics.ts`](../../shared/billing/tests/support/metrics.ts),
+loaded through `setupFiles` in its `vitest.config.ts`, so every file a worker
+runs reads the one provider. Beside `counterValue` it exports
+`counterDelta(name, attrs)`, which reads now and answers how far the counter
+has moved since:
+
+```typescript
+const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
+await reconcile(h);
+expect(await gaveUp()).toBe(1);
+```
 
 `@osn/api`, `@pulse/api` and `@zap/api` have the same blind spot and no harness
 yet; their metric suites today assert only that a call does not throw.

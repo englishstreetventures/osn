@@ -1,12 +1,16 @@
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { BillingProviderError, WebhookSignatureError } from "../errors";
 import type {
   BillingProvider,
+  PaymentCheckoutInput,
   ProviderCheckoutSession,
   ProviderEvent,
+  ProviderPaymentSession,
   ProviderPrice,
+  ProviderRefund,
   ProviderSubscription,
+  RefundStatus,
   SubscriptionCheckoutInput,
 } from "../provider/port";
 import {
@@ -23,8 +27,13 @@ import {
   StripeEventEnvelope,
   StripeIdOnly,
   StripeInvoice,
+  StripePaymentIntent,
+  StripePaymentSession,
   StripePortalSession,
   StripePriceList,
+  StripeRefund,
+  StripeRefundEventObject,
+  StripeRefundList,
   StripeSubscription,
   type StripePrice,
 } from "./schemas";
@@ -59,6 +68,7 @@ export function toProviderPrice(price: StripePrice): ProviderPrice {
     lookupKey: str(price.lookup_key),
     productId: price.product,
     planIdMetadata: str(price.metadata?.plan_id),
+    productIdMetadata: str(price.metadata?.product_id),
     currency: price.currency.toUpperCase(),
     unitAmount: price.unit_amount ?? null,
     taxBehavior: str(price.tax_behavior),
@@ -99,8 +109,71 @@ function checkoutForm(input: SubscriptionCheckoutInput): StripeFormParams {
   };
 }
 
-const sessionStatus = (status: string | null | undefined): ProviderCheckoutSession["status"] =>
-  status === "open" ? "open" : status === "complete" ? "complete" : "expired";
+function paymentCheckoutForm(input: PaymentCheckoutInput): StripeFormParams {
+  return {
+    mode: "payment",
+    line_items: [{ price: input.priceId, quantity: 1 }],
+    currency: input.currency.toLowerCase(),
+    success_url: input.successUrl,
+    cancel_url: input.cancelUrl,
+    client_reference_id: input.purchaseId,
+    metadata: { billing_purchase: input.purchaseId },
+    payment_intent_data: { metadata: { billing_purchase: input.purchaseId } },
+    payment_method_types: ["card"],
+    automatic_tax: input.automaticTax ? { enabled: true } : undefined,
+    expires_at: Math.floor(input.expiresAt.getTime() / 1000),
+    submit_type: "pay",
+  };
+}
+
+const SESSION_STATUSES: ReadonlySet<string> = new Set(["open", "complete", "expired"]);
+
+const sessionStatus = (
+  status: string | null | undefined,
+): Effect.Effect<ProviderCheckoutSession["status"], BillingProviderError> =>
+  typeof status === "string" && SESSION_STATUSES.has(status)
+    ? Effect.succeed(status as ProviderCheckoutSession["status"])
+    : Effect.fail(new BillingProviderError({ reason: "unexpected_payload" }));
+
+const REFUND_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "requires_action",
+  "succeeded",
+  "failed",
+  "canceled",
+]);
+
+const toProviderRefund = (refund: StripeRefund): ProviderRefund => ({
+  id: refund.id,
+  status:
+    typeof refund.status === "string" && REFUND_STATUSES.has(refund.status)
+      ? (refund.status as RefundStatus)
+      : "pending",
+  amount: refund.amount ?? 0,
+  purchaseId: str(refund.metadata?.billing_purchase),
+});
+
+const toPaymentSession = (
+  session: typeof StripePaymentSession.Type,
+  status: ProviderPaymentSession["status"],
+): ProviderPaymentSession => {
+  const intent = session.payment_intent;
+  const charge = typeof intent === "object" && intent !== null ? intent.latest_charge : null;
+  return {
+    id: session.id,
+    status,
+    paymentStatus: str(session.payment_status),
+    purchaseId: str(session.metadata?.billing_purchase),
+    amountTotal: session.amount_total ?? null,
+    amountTax: session.total_details?.amount_tax ?? null,
+    currency: typeof session.currency === "string" ? session.currency.toUpperCase() : null,
+    paymentIntentId: typeof intent === "string" ? str(intent) : (intent?.id ?? null),
+    amountRefunded:
+      typeof charge === "object" && charge !== null ? (charge.amount_refunded ?? 0) : 0,
+  };
+};
+
+const decodeRefundObject = Schema.decodeUnknownOption(StripeRefundEventObject);
 
 export function createStripeProvider(config: StripeProviderConfig): BillingProvider {
   const request = createStripeRequest(config);
@@ -153,7 +226,27 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
             kind: "checkout_expired",
             ...base,
             sessionId: session.id,
+            mode: session.mode ?? "",
             customerId: str(session.customer),
+          } as const;
+        }
+        case "refund.failed": {
+          const refund = decodeRefundObject(object);
+          if (Option.isNone(refund)) return { kind: "ignored", ...base } as const;
+          return {
+            kind: "refund_failed",
+            ...base,
+            refundId: refund.value.id,
+            paymentIntentId: refund.value.payment_intent,
+          } as const;
+        }
+        case "charge.refunded": {
+          const charge = decodeRefundObject(object);
+          if (Option.isNone(charge)) return { kind: "ignored", ...base } as const;
+          return {
+            kind: "charge_refunded",
+            ...base,
+            paymentIntentId: charge.value.payment_intent,
           } as const;
         }
         case "customer.subscription.created":
@@ -254,11 +347,11 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         "retrieve_checkout_session",
         request("GET", `/v1/checkout/sessions/${encodeURIComponent(id)}`).pipe(
           Effect.flatMap(decodeStripe(StripeCheckoutSession)),
-          Effect.map((session) => ({
-            id: session.id,
-            status: sessionStatus(session.status),
-            url: str(session.url),
-          })),
+          Effect.flatMap((session) =>
+            sessionStatus(session.status).pipe(
+              Effect.map((status) => ({ id: session.id, status, url: str(session.url) })),
+            ),
+          ),
         ),
       ),
 
@@ -276,6 +369,87 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
             session.status === "expired"
               ? Effect.void
               : Effect.fail(new BillingProviderError({ reason: "not_expired" })),
+          ),
+        ),
+      ),
+
+    createPaymentCheckout: (input) =>
+      stripeCall(
+        "create_checkout_session",
+        request("POST", "/v1/checkout/sessions", paymentCheckoutForm(input), {
+          idempotencyKey: input.idempotencyKey,
+        }).pipe(
+          Effect.flatMap(decodeStripe(StripeCheckoutSession)),
+          Effect.flatMap((session) =>
+            session.url
+              ? Effect.succeed({ id: session.id, url: session.url })
+              : Effect.fail(new BillingProviderError({ reason: "unexpected_payload" })),
+          ),
+        ),
+      ),
+
+    readPaymentSession: (id) =>
+      stripeCall(
+        "retrieve_checkout_session",
+        request("GET", `/v1/checkout/sessions/${encodeURIComponent(id)}`, {
+          expand: ["payment_intent.latest_charge"],
+        }).pipe(
+          Effect.flatMap(decodeStripe(StripePaymentSession)),
+          Effect.flatMap((session) =>
+            sessionStatus(session.status).pipe(
+              Effect.map((status) => toPaymentSession(session, status)),
+            ),
+          ),
+        ),
+      ),
+
+    listRefunds: (paymentIntentId) =>
+      stripeCall(
+        "list_refunds",
+        request("GET", "/v1/refunds", { payment_intent: paymentIntentId, limit: 100 }).pipe(
+          Effect.flatMap(decodeStripe(StripeRefundList)),
+          Effect.map((page) => ({
+            refunds: page.data.map(toProviderRefund),
+            hasMore: page.has_more === true,
+          })),
+        ),
+      ),
+
+    createRefund: (input) =>
+      stripeCall(
+        "create_refund",
+        request(
+          "POST",
+          "/v1/refunds",
+          {
+            payment_intent: input.paymentIntentId,
+            reason: "requested_by_customer",
+            metadata: { billing_purchase: input.purchaseId },
+          },
+          { idempotencyKey: input.idempotencyKey },
+        ).pipe(Effect.flatMap(decodeStripe(StripeRefund)), Effect.map(toProviderRefund)),
+      ),
+
+    retrieveRefund: (id) =>
+      stripeCall(
+        "retrieve_refund",
+        request("GET", `/v1/refunds/${encodeURIComponent(id)}`).pipe(
+          Effect.flatMap(decodeStripe(StripeRefund)),
+          Effect.map(toProviderRefund),
+          Effect.catchTag("StripeError", (error) =>
+            error.status === 404 ? Effect.succeed(null) : Effect.fail(error),
+          ),
+        ),
+      ),
+
+    retrievePaymentIntent: (id) =>
+      stripeCall(
+        "retrieve_payment_intent",
+        request("GET", `/v1/payment_intents/${encodeURIComponent(id)}`).pipe(
+          Effect.flatMap(decodeStripe(StripePaymentIntent)),
+          Effect.map((intent) => ({ purchaseId: str(intent.metadata?.billing_purchase) })),
+          Effect.catchTag("StripeError", (error) =>
+            error.status === 404 ? Effect.succeed(null) : Effect.fail(error),
           ),
         ),
       ),

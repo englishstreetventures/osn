@@ -14,8 +14,9 @@ import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
  *
  *   DELETE /account             — soft-delete this profile's Pulse data,
  *                                 cancel hosted events for 14 days, schedule
- *                                 hard-delete at +7 days, and tell osn-api
- *                                 the account left Pulse.
+ *                                 hard-delete at +7 days, and, when no other
+ *                                 profile of the account uses Pulse, tell
+ *                                 osn-api the account left Pulse.
  *   POST   /account/restore     — cancel a pending leave (un-cancels events
  *                                 still in their cancellation window), and
  *                                 tell osn-api the account is back.
@@ -79,7 +80,9 @@ export const createAccountRoutes = (
           metricPulseAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
           metricPulseHostCancelled("ok");
 
-          void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);
+          if (result.asked) {
+            void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);
+          }
 
           set.status = 202;
           return {

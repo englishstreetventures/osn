@@ -227,6 +227,123 @@ describe("the cron's deletion sweeps on D1", () => {
   });
 });
 
+describe("the cron's billing forget, on D1", () => {
+  function billingWorker(held: string[]) {
+    const holding = new Set(held);
+    const calls: string[] = [];
+    const binding = {
+      forget: async (ref: string) => {
+        calls.push(ref);
+        return { ok: true, forgotten: holding.delete(ref) };
+      },
+    };
+    return { calls, holding, binding: binding as unknown as Env["BILLING"] };
+  }
+
+  async function ownsOrganisation(name: string): Promise<void> {
+    await d1.batch([
+      d1
+        .prepare(
+          `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at) VALUES (?1, ?2, ?3, 1, 0, 0)`,
+        )
+        .bind(`usr_${name}`, `acc_${name}`, `deleted_${name}`),
+      d1
+        .prepare(
+          `INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 0, 0)`,
+        )
+        .bind(`org_${name}`, `${name}org`, `Org ${name}`, `usr_${name}`),
+      d1
+        .prepare(
+          `INSERT INTO organisation_members (id, organisation_id, profile_id, role, created_at) VALUES (?1, ?2, ?3, 'admin', 1)`,
+        )
+        .bind(`orgm_${name}`, `org_${name}`, `usr_${name}`),
+    ]);
+  }
+
+  const queuedNow = async (): Promise<string[]> =>
+    (
+      await d1
+        .prepare("SELECT organisation_id AS id FROM organisation_billing_forgets ORDER BY id")
+        .all<{ id: string }>()
+    ).results.map((row) => row.id);
+
+  const ISSUER = "https://id.musubi.social/";
+  const ref = (orgId: string) => `https://id.musubi.social:${orgId}`;
+
+  it("forgets the billing of the organisation the hard delete removed, and of no live one", async () => {
+    await dueAccount("gone", true);
+    await ownsOrganisation("gone");
+    await d1
+      .prepare(
+        "INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at) VALUES ('acc_live', 'live@example.com', 'pku_live', 0, 0)",
+      )
+      .run();
+    await ownsOrganisation("live");
+    const billing = billingWorker([ref("org_gone"), ref("org_live")]);
+
+    await runCron({ BILLING: billing.binding, OSN_ISSUER_URL: ISSUER });
+
+    expect(billing.calls).toEqual([ref("org_gone")]);
+    expect(await queuedNow()).toEqual([]);
+    expect([...billing.holding]).toEqual([ref("org_live")]);
+  });
+
+  it.each([
+    [undefined, 8],
+    ["3", 20],
+    ["9", 8],
+  ] as const)(
+    "with OSN_BILLING_FORGET_MAX_PASSES %s, sends %i of 20 queued forgets a run",
+    async (setting, sent) => {
+      const insert = d1.prepare(
+        "INSERT INTO organisation_billing_forgets (organisation_id, queued_at) VALUES (?1, ?2)",
+      );
+      await d1.batch(
+        Array.from({ length: 20 }, (_, i) => insert.bind(`org_q${String(i).padStart(2, "0")}`, i)),
+      );
+      const billing = billingWorker([]);
+
+      await runCron({
+        BILLING: billing.binding,
+        OSN_ISSUER_URL: ISSUER,
+        ...(setting === undefined ? {} : { OSN_BILLING_FORGET_MAX_PASSES: setting }),
+      });
+
+      expect(billing.calls).toHaveLength(sent);
+      expect(new Set(billing.calls).size).toBe(sent);
+      expect(await queuedNow()).toHaveLength(20 - sent);
+    },
+  );
+
+  it("sends nothing while the stop object is in the bucket, and every queued forget once it is gone", async () => {
+    const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
+    await dueAccount("stopped", true);
+    await ownsOrganisation("stopped");
+    await d1
+      .prepare(
+        "INSERT INTO organisation_billing_forgets (organisation_id, queued_at) VALUES ('org_earlier', 1)",
+      )
+      .run();
+    const billing = billingWorker([ref("org_stopped"), ref("org_earlier")]);
+    const env = {
+      BILLING: billing.binding,
+      OSN_ISSUER_URL: ISSUER,
+      DELETION_RECORDS: bucket as unknown as Env["DELETION_RECORDS"],
+    };
+    await bucket.put("sweep/stop", "restore");
+
+    await runCron(env);
+    expect(billing.calls).toEqual([]);
+    expect(await queuedNow()).toEqual(["org_earlier"]);
+
+    await bucket.delete("sweep/stop");
+    await runCron(env);
+    expect(billing.calls.toSorted()).toEqual([ref("org_earlier"), ref("org_stopped")]);
+    expect(await queuedNow()).toEqual([]);
+    expect(billing.holding.size).toBe(0);
+  });
+});
+
 describe("the cron's hard delete mails, on D1", () => {
   function mailStandIn() {
     const sent: Array<{ to: string[]; subject: string; text: string }> = [];

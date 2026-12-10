@@ -1,12 +1,18 @@
-import { organisationMembers } from "@osn/db/schema";
+import { organisationBillingForgets, organisationMembers, organisations } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { createOrganisationRoutes } from "../../src/routes/organisation";
 import { createAuthService } from "../../src/services/auth";
+import {
+  NO_ORGANISATION_BILLING,
+  organisationBillingConfig,
+} from "../../src/services/organisation-billing";
 import { makeTestAuthConfig } from "../helpers/auth-config";
+import { settledHandle } from "../helpers/background";
 import { createTestLayer, makeLogEmailLive } from "../helpers/db";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -22,7 +28,14 @@ describe("organisation routes", () => {
 
   beforeEach(() => {
     layer = createTestLayer();
-    orgApp = createOrganisationRoutes(config, layer);
+    orgApp = createOrganisationRoutes(
+      config,
+      layer,
+      undefined,
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
+    );
     auth = createAuthService(config);
   });
 
@@ -244,6 +257,9 @@ describe("organisation routes", () => {
           logs.push(line);
         }),
       ]),
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
     );
 
     const res = await failing.handle(
@@ -457,6 +473,60 @@ describe("organisation routes", () => {
     expect(getRes.status).toBe(404);
   });
 
+  it("DELETE /organisations/:handle forgets the organisation's billing, and no other's", async () => {
+    const calls: string[] = [];
+    const billing = organisationBillingConfig(
+      { OSN_ISSUER_URL: "https://id.musubi.social" },
+      {
+        forget: async (ref) => {
+          calls.push(ref);
+          return { ok: true, forgotten: true };
+        },
+      },
+    );
+    const app = createOrganisationRoutes(config, layer, undefined, undefined, undefined, billing);
+    const alice = await registerAndGetToken("alice@example.com", "alice");
+    for (const handle of ["acme", "globex"]) {
+      await app.handle(
+        new Request("http://localhost/organisations", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${alice.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ handle, name: handle }),
+        }),
+      );
+    }
+    const acmeId = await runWithLayer(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        const rows = yield* Effect.promise(() =>
+          db
+            .select({ id: organisations.id })
+            .from(organisations)
+            .where(eq(organisations.handle, "acme")),
+        );
+        return rows[0]!.id;
+      }),
+    );
+
+    const res = await settledHandle(
+      app,
+      new Request("http://localhost/organisations/acme", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${alice.token}` },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([`https://id.musubi.social:${acmeId}`]);
+    const queued = await runWithLayer(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        return yield* Effect.promise(() => db.select().from(organisationBillingForgets));
+      }),
+    );
+    expect(queued).toEqual([]);
+  });
+
   it("POST /organisations/:handle/members/:profileHandle → 201 adds a member", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await registerAndGetToken("bob@example.com", "bob");
@@ -655,7 +725,14 @@ describe("organisation routes", () => {
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter on write operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, rejectAll);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        rejectAll,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(
@@ -675,7 +752,14 @@ describe("organisation routes", () => {
 
     it("does not rate-limit read operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, rejectAll);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        rejectAll,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(
@@ -690,7 +774,14 @@ describe("organisation routes", () => {
       const failing: RateLimiterBackend = {
         check: () => Promise.reject(new Error("store unreachable")),
       };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, failing);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        failing,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { displayNameRefusal, trimDisplayName } from "@osn/db/display-name";
 import {
   accounts,
   appEnrollments,
@@ -60,6 +61,7 @@ import {
   safeErrorSummary,
   withAccountDeletion,
 } from "../metrics";
+import { heldProfiles } from "./account-export";
 import { leaveApp } from "./app-enrollments";
 import {
   appTarget,
@@ -74,6 +76,7 @@ import {
   type KeptItem,
 } from "./deletion-apps";
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
+import { queueBillingForgets } from "./organisation-billing";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 const ACCOUNT_DELETION_GRACE_SECONDS = 7 * 24 * 60 * 60;
@@ -519,6 +522,17 @@ export const requestErasure = <E = never>(
 const restoredField = (record: string, field: "handle" | "displayName" | "avatarUrl"): SQL =>
   sql`(SELECT json_extract(r.value, ${sql.raw(`'$.${field}'`)}) FROM json_each(${record}, '$.profiles') r WHERE json_extract(r.value, '$.id') = ${users.id})`;
 
+const ruledDisplayNames = (record: string): string =>
+  JSON.stringify({
+    profiles: Array.from(heldProfiles(record), ([id, { displayName }]) => ({
+      id,
+      displayName:
+        displayName === null || displayNameRefusal(displayName) !== undefined
+          ? null
+          : trimDisplayName(displayName),
+    })),
+  });
+
 const otherProfile = alias(users, "other_profile");
 
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
@@ -530,9 +544,10 @@ const firstEnrolment = alias(appEnrollments, "first_enrolment");
  * what the soft delete took from the job's `restore` record — each profile's
  * handle, display name and avatar, the app enrolments it closed — and
  * releases the account's handle holds, then clears `accounts.deleted_at` and
- * records the cancel. The route admits a caller holding a live session
- * of the account and a step-up token for `account_restore`; nothing here
- * checks either again.
+ * records the cancel. Each display name comes back by the display-name rule
+ * ({@link ruledDisplayNames}), whatever the record holds. The route admits a
+ * caller holding a live session of the account and a step-up token for
+ * `account_restore`; nothing here checks either again.
  * Idempotent: returns `{ cancelled: false }` when no job exists, and when
  * the account is not tombstoned: a job alone is a soft delete still part way.
  *
@@ -628,7 +643,7 @@ export const cancelErasure = <E = never>(
           .update(users)
           .set({
             handle,
-            displayName: restoredField(record, "displayName"),
+            displayName: restoredField(ruledDisplayNames(record), "displayName"),
             avatarUrl: restoredField(record, "avatarUrl"),
             updatedAt: new Date(now * 1_000),
           })
@@ -1601,8 +1616,9 @@ export const runHardDeleteSweep = (
  * a member from another account, else to the longest-standing admin from
  * another account, else to the longest-standing member from another account,
  * who is made admin; an organisation with no such member, or with a `delete`
- * choice, is deleted with its memberships. The account's own other profiles
- * are never chosen.
+ * choice, is deleted with its memberships, and its billing forget is queued
+ * in the same batch (`services/organisation-billing.ts`). The account's own
+ * other profiles are never chosen.
  *
  * Neither audit table has a foreign key to `accounts` (each outlives its
  * parent by design), so the surviving rows stay queryable by accountId. The
@@ -1691,6 +1707,7 @@ const hardDeleteWithOutcome = (
         ),
       )
       .returning({ orgId: organisations.id, ownerProfileId: organisations.ownerId });
+    const queueForgets = queueBillingForgets(db, inArray(organisations.ownerId, profiles), nowSec);
     const stillOwned = db
       .select({ id: organisations.id })
       .from(organisations)
@@ -1750,12 +1767,13 @@ const hardDeleteWithOutcome = (
             readOwned,
             promote,
             transfer,
+            queueForgets,
             dropMemberships,
             dropOrganisations,
             ...rest,
             dropAccount,
           ]);
-          const [read, , moved, , gone] = results;
+          const [read, , moved, , , gone] = results;
           const account = results.at(-1) as ReadonlyArray<{ id: string }>;
           return {
             owned: read,
@@ -1767,6 +1785,7 @@ const hardDeleteWithOutcome = (
         const read = await readOwned;
         await promote;
         const moved = await transfer;
+        await queueForgets;
         await dropMemberships;
         const gone = await dropOrganisations;
         await inOrder(rest);

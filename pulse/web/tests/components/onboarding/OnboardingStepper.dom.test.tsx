@@ -61,7 +61,7 @@ describe("OnboardingStepper", () => {
   function mount(displayName: string | null = "Sarah") {
     const onCompleted = vi.fn();
     const view = render(() => (
-      <OnboardingStepper displayName={displayName} onCompleted={onCompleted} />
+      <OnboardingStepper displayName={displayName} profileId="usr_test" onCompleted={onCompleted} />
     ));
     return { view, onCompleted };
   }
@@ -76,7 +76,7 @@ describe("OnboardingStepper", () => {
   it("Skip for now (step 1) navigates home and marks the session", () => {
     const { view } = mount();
     fireEvent.click(view.getByText("Skip for now"));
-    expect(mockMarkSkipped).toHaveBeenCalled();
+    expect(mockMarkSkipped).toHaveBeenCalledWith("usr_test");
     expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
   });
 
@@ -84,7 +84,7 @@ describe("OnboardingStepper", () => {
     const { view } = mount();
     fireEvent.click(view.getByText("Get started"));
     fireEvent.click(view.getByText("Skip for now"));
-    expect(mockMarkSkipped).toHaveBeenCalled();
+    expect(mockMarkSkipped).toHaveBeenCalledWith("usr_test");
     expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
   });
 
@@ -113,7 +113,7 @@ describe("OnboardingStepper", () => {
       notificationsPerm: "denied",
       locationPerm: "denied",
     });
-    await waitFor(() => expect(onCompleted).toHaveBeenCalled());
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith("usr_test"));
   });
 
   it("finish surfaces a toast error and does NOT navigate when completeOnboarding rejects", async () => {

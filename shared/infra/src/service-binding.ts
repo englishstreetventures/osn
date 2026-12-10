@@ -3,7 +3,12 @@ import * as Effect from "effect/Effect";
 
 import type { StackKey } from "./stacks";
 
-/** A Worker another stack deploys, and the entrypoint class a binding to it reaches. */
+/**
+ * A Worker a stack deploys, and the entrypoint class a binding to it reaches.
+ * A Worker in another stack binds it with {@link serviceBinding}; a Worker in
+ * the same stack binds the resource itself, since a fresh stage of that stack
+ * has no state to resolve it from (`musubi/infra/alchemy.run.ts`).
+ */
 export interface ServiceTarget {
   readonly stack: StackKey;
   /** The Worker's logical id in that stack, which keys its state row. */
@@ -17,6 +22,17 @@ export const BILLING_SERVICE: ServiceTarget = {
   stack: "musubi",
   worker: "BillingApi",
   entrypoint: "BillingService",
+};
+
+/**
+ * The billing Worker's `BillingErasure`, `forget` alone, which osn-api binds
+ * to erase a deleted organisation's billing. Both are in the musubi stack, so
+ * it is bound in-stack, never through {@link serviceBinding}.
+ */
+export const BILLING_ERASURE: ServiceTarget = {
+  stack: "musubi",
+  worker: "BillingApi",
+  entrypoint: "BillingErasure",
 };
 
 /**

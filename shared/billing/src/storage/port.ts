@@ -1,6 +1,7 @@
 import type { Effect } from "effect";
 
 import type { BillingStorageError } from "../errors";
+import type { PurchaseStatus } from "../products";
 
 type E = BillingStorageError;
 
@@ -78,7 +79,181 @@ export interface ReconcileSelection {
   readonly unconfirmedTo: Date;
 }
 
+export interface PurchaseRecord {
+  readonly id: string;
+  readonly consumer: string;
+  /** The consumer's own id for the purchase; unique per consumer. */
+  readonly reference: string;
+  readonly productId: string;
+  /** Upper-case ISO 4217, fixed when the purchase is first started. */
+  readonly currency: string;
+  /** Minor units, tax included, as Stripe read the paid session back. */
+  readonly amountTotal: number | null;
+  readonly amountTax: number | null;
+  /** Refunds not made by billing, pending or succeeded, in minor units. Only rises. */
+  readonly amountRefundedByPerson: number;
+  /** The Stripe price every Checkout create for this purchase sends. */
+  readonly priceId: string;
+  /** The first 16 hex of SHA-256 over the success and cancel URLs the purchase was started with. */
+  readonly returnHash: string;
+  /** Whether every Checkout create for this purchase turns Stripe Tax on. */
+  readonly automaticTax: boolean;
+  readonly providerSessionId: string | null;
+  readonly providerPaymentIntentId: string | null;
+  readonly providerRefundId: string | null;
+  readonly status: PurchaseStatus;
+  /** The last status the consumer acknowledged; cleared by every status change. */
+  readonly acknowledgedStatus: PurchaseStatus | null;
+  /** When the Checkout page closes, in whole seconds: exactly the `expires_at` sent to Stripe. */
+  readonly expiresAt: Date;
+  readonly statusChangedAt: Date;
+  /** When the purchase's change was last handed to its consumer. */
+  readonly lastNotifiedAt: Date | null;
+  /** When the cron next checks it; meaningful while `open`, `refunding`, or `refund_failed` with a refund pending. */
+  readonly nextCheckAt: Date | null;
+  readonly refundRequestedAt: Date | null;
+  readonly refundAttempts: number;
+  readonly createdAt: Date;
+}
+
+/** A new purchase. It starts `open`, due for the cron at `expiresAt`. */
+export interface PurchaseInsert {
+  readonly id: string;
+  readonly consumer: string;
+  readonly reference: string;
+  readonly productId: string;
+  readonly currency: string;
+  readonly priceId: string;
+  readonly returnHash: string;
+  readonly automaticTax: boolean;
+  readonly expiresAt: Date;
+  readonly now: Date;
+}
+
+/** Columns a status change writes in its own statement. An omitted one keeps its value. */
+export interface PurchaseColumns {
+  /** Omitted, the acknowledgement is cleared. */
+  readonly acknowledgedStatus?: PurchaseStatus;
+  readonly providerPaymentIntentId?: string;
+  readonly providerRefundId?: string;
+  readonly amountTotal?: number;
+  readonly amountTax?: number | null;
+  readonly amountRefundedByPerson?: number;
+  readonly refundRequestedAt?: Date;
+  readonly nextCheckAt?: Date | null;
+}
+
+export interface PurchaseTransition {
+  readonly id: string;
+  /** The statuses the purchase may move from; any other leaves it unchanged. */
+  readonly from: readonly PurchaseStatus[];
+  readonly to: PurchaseStatus;
+  readonly now: Date;
+  /** When given, the purchase moves only while this is its stored session; `null`, only while it has none. */
+  readonly sessionId?: string | null;
+  readonly set?: PurchaseColumns;
+}
+
+export interface ResendSelection {
+  readonly now: Date;
+  readonly limit: number;
+  /** For this long after its status changed, a purchase is due `earlyGapMs` after its last send. */
+  readonly earlyWindowMs: number;
+  readonly earlyGapMs: number;
+  /** Afterwards, `lateGapMs` after its last send. */
+  readonly lateGapMs: number;
+}
+
+export interface DueSelection {
+  readonly now: Date;
+  readonly limit: number;
+  /** Where an `open` purchase's check moves to before it is made. */
+  readonly openRetryAt: Date;
+  /** Where a refund's check moves to before it is made. */
+  readonly refundRetryAt: Date;
+}
+
+/**
+ * One-off purchases. Every status write is a compare-and-set that names the
+ * prior status, and stamps `status_changed_at` and `last_notified_at`.
+ */
+export interface PurchaseStorage {
+  /**
+   * Inserts the purchase, or answers the one already holding its consumer and
+   * reference, in one statement. Concurrent calls agree on one row, which may
+   * be another call's: compare what comes back.
+   */
+  insertPurchase(row: PurchaseInsert): Effect.Effect<PurchaseRecord, E>;
+  findPurchase(input: {
+    readonly consumer: string;
+    readonly reference: string;
+  }): Effect.Effect<PurchaseRecord | null, E>;
+  /** The consumer's purchases under any of these references, in one read. */
+  findPurchases(input: {
+    readonly consumer: string;
+    readonly references: readonly string[];
+  }): Effect.Effect<readonly PurchaseRecord[], E>;
+  findPurchaseById(id: string): Effect.Effect<PurchaseRecord | null, E>;
+  findPurchaseByPaymentIntent(paymentIntentId: string): Effect.Effect<PurchaseRecord | null, E>;
+  findPurchaseBySession(sessionId: string): Effect.Effect<PurchaseRecord | null, E>;
+  /** Stores the Checkout session, only while `open` and holding none or this one. */
+  setPurchaseSession(input: {
+    readonly id: string;
+    readonly sessionId: string;
+  }): Effect.Effect<boolean, E>;
+  /** The moved purchase, or `null` when its status or session no longer allowed the move. */
+  transitionPurchase(input: PurchaseTransition): Effect.Effect<PurchaseRecord | null, E>;
+  /** Raises the amount refunded by a person; never lowers it. */
+  recordPersonRefund(input: {
+    readonly id: string;
+    readonly amount: number;
+  }): Effect.Effect<boolean, E>;
+  /**
+   * Records the acknowledgement on the consumer's reference, only while the
+   * status equals it and it is not recorded yet.
+   */
+  acknowledgePurchase(input: {
+    readonly consumer: string;
+    readonly reference: string;
+    readonly status: PurchaseStatus;
+  }): Effect.Effect<boolean, E>;
+  /**
+   * Deletes the consumer's purchase under this reference, only while it is
+   * neither `open` nor `refunding`. True when a row was deleted.
+   */
+  forgetPurchase(input: {
+    readonly consumer: string;
+    readonly reference: string;
+  }): Effect.Effect<boolean, E>;
+  /**
+   * Counts a refund create and moves the next check, only while `refunding`;
+   * stores `refundId` only while none or the same one is stored.
+   */
+  recordRefundAttempt(input: {
+    readonly id: string;
+    readonly refundId: string | null;
+    readonly nextCheckAt: Date;
+  }): Effect.Effect<boolean, E>;
+  /** Ends the cron's checks of a purchase, only while it holds `status`; nothing else changes. */
+  stopPurchaseChecks(input: {
+    readonly id: string;
+    readonly status: PurchaseStatus;
+  }): Effect.Effect<boolean, E>;
+  /**
+   * Selects up to `limit` purchases waiting on their consumer and due by their
+   * gap, oldest send first, and stamps each one's send, in one statement.
+   */
+  claimPurchasesToResend(selection: ResendSelection): Effect.Effect<readonly PurchaseRecord[], E>;
+  /**
+   * Selects up to `limit` due purchases, earliest first, and moves each one's
+   * next check by its status, in one statement, before any is acted on.
+   */
+  claimDuePurchases(selection: DueSelection): Effect.Effect<readonly PurchaseRecord[], E>;
+}
+
 export interface BillingStorage {
+  /** Present exactly when the consumer migrated the purchases table. */
+  readonly purchases?: PurchaseStorage;
   /** The customer's row, created when absent. Concurrent calls agree on one row. */
   ensureCustomer(customerRef: string, now: Date): Effect.Effect<CustomerRecord, E>;
   findCustomer(customerRef: string): Effect.Effect<CustomerRecord | null, E>;

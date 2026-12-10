@@ -67,6 +67,8 @@ cire/invites   worker  232900   # measured 232864
 cire/host      static  517129   # measured 517129
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
+# cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
+# lazy chunk and, in the first-load graph, the organisation view, its shared billing read and the billing store.
 # cire/vendor is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41164 B on main's 104542. No headroom: the
 # threshold is the measured total.

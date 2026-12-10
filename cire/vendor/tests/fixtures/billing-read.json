@@ -1,0 +1,54 @@
+{
+  "status": {
+    "subscriptions": [
+      {
+        "planId": "vendor_pro_monthly",
+        "status": "trialing",
+        "interval": "month",
+        "currency": "AUD",
+        "currentPeriodEnd": "2026-12-15T00:00:00.000Z",
+        "trialEnd": "2026-12-15T00:00:00.000Z",
+        "cancelAtPeriodEnd": false,
+        "pastDueSince": null,
+        "currentPeriodPaid": false
+      }
+    ],
+    "grants": [],
+    "features": {
+      "vendor_pro": {
+        "allowed": true,
+        "reason": "trial",
+        "status": "trialing",
+        "until": "2026-12-17T00:00:00.000Z"
+      }
+    }
+  },
+  "plans": [
+    {
+      "planId": "vendor_pro_monthly",
+      "name": "Vendor Pro, monthly",
+      "interval": "month",
+      "available": true,
+      "taxBehavior": "exclusive",
+      "defaultCurrency": "AUD",
+      "prices": [
+        { "currency": "AUD", "unitAmount": 4900 },
+        { "currency": "INR", "unitAmount": 199900 }
+      ]
+    },
+    {
+      "planId": "vendor_pro_annual",
+      "name": "Vendor Pro, annual",
+      "interval": "year",
+      "available": true,
+      "taxBehavior": "exclusive",
+      "defaultCurrency": "AUD",
+      "prices": [
+        { "currency": "AUD", "unitAmount": 49000 },
+        { "currency": "INR", "unitAmount": 1999000 }
+      ]
+    }
+  ],
+  "canManage": true,
+  "enforced": false
+}

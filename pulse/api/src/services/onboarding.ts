@@ -5,7 +5,7 @@ import {
   type PulseAccountOnboarding,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { commitBatch } from "@shared/db-utils";
+import { commitBatch, commitBatchResults, rowsChanged } from "@shared/db-utils";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
@@ -14,7 +14,12 @@ import {
   metricOnboardingProfileAccountResolved,
   metricOnboardingStatusFetched,
 } from "../metrics";
-import { askJoinedOnOnboarding, sendPendingEnrollmentNotice } from "./enrollmentNotices";
+import {
+  askJoinedOnArrival,
+  askJoinedOnOnboarding,
+  mapProfile,
+  sendPendingEnrollmentNotice,
+} from "./enrollmentNotices";
 import { getAccountIdForProfile, GraphBridgeError, ProfileNotFoundError } from "./graphBridge";
 
 class DatabaseError extends Data.TaggedError("OnboardingDatabaseError")<{
@@ -85,6 +90,11 @@ const DEFAULT_STATUS: OnboardingStatus = {
  * profiles between accounts), so a cache hit is authoritative — no
  * staleness handling is needed.
  *
+ * A miss stores the mapping, which marks the profile as one that uses Pulse,
+ * unless Pulse has erased the account, and in the same batch asks osn-api to reopen the account's Pulse enrolment
+ * when its last ask is `left` and this profile has no leave pending
+ * (`askJoinedOnArrival`); that ask is sent in the background.
+ *
  * Privacy invariant: `accountId` is server-side-only (see
  * `osn/api/tests/privacy.test.ts`). It must never appear in HTTP responses
  * or any value that crosses back to the client.
@@ -120,14 +130,17 @@ export const resolveAccountId = (
       ),
     );
 
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () =>
-        db
-          .insert(pulseProfileAccounts)
-          .values({ profileId, accountId, fetchedAt: new Date() })
-          .onConflictDoNothing(),
+        commitBatchResults(db, [
+          mapProfile(db, profileId, accountId, new Date()),
+          askJoinedOnArrival(db, accountId, profileId, Math.floor(Date.now() / 1_000)),
+        ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
+    if (rowsChanged(results[1]) > 0) {
+      yield* Effect.forkDetach(sendPendingEnrollmentNotice(accountId));
+    }
     metricOnboardingProfileAccountResolved("bridge", "ok");
     return accountId;
   }).pipe(Effect.withSpan("pulse.onboarding.profile_account.resolve"));
@@ -250,7 +263,7 @@ export const completeOnboarding = (
               locationPerm: validated.locationPerm,
             })
             .onConflictDoNothing(),
-          askJoinedOnOnboarding(db, accountId, Math.floor(now.getTime() / 1_000)),
+          askJoinedOnOnboarding(db, accountId, profileId, Math.floor(now.getTime() / 1_000)),
           db.delete(pulseAccountOnboarding).where(
             and(
               eq(pulseAccountOnboarding.accountId, accountId),

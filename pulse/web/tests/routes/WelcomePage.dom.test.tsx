@@ -23,14 +23,18 @@ vi.mock("@solidjs/router", async () => {
 
 const mockMarkResolved = vi.fn();
 vi.mock("../../src/lib/onboarding", () => ({
-  markOnboardingResolvedThisSession: () => mockMarkResolved(),
+  markOnboardingResolvedThisSession: (...a: unknown[]) => mockMarkResolved(...a),
 }));
 
 vi.mock("../../src/components/onboarding/OnboardingStepper", () => ({
-  OnboardingStepper: (props: { displayName: string | null; onCompleted: () => void }) => (
+  OnboardingStepper: (props: {
+    displayName: string | null;
+    profileId: string;
+    onCompleted: (profileId: string) => void;
+  }) => (
     <div data-testid="stepper">
-      stepper:{props.displayName ?? "anon"}
-      <button data-testid="complete" onClick={() => props.onCompleted()}>
+      stepper:{props.displayName ?? "anon"}:{props.profileId}
+      <button data-testid="complete" onClick={() => props.onCompleted("usr_started")}>
         complete
       </button>
     </div>
@@ -53,7 +57,7 @@ describe("WelcomePage", () => {
   it("falls back to @handle when the session carries no displayName", () => {
     authState.session = fakeSession({ displayName: null, handle: "sarah" });
     const { getByText } = render(() => <WelcomePage />);
-    expect(getByText("stepper:@sarah")).toBeTruthy();
+    expect(getByText("stepper:@sarah:usr_test")).toBeTruthy();
   });
 
   it("shows the sign-in fallback when no session is present", () => {
@@ -67,6 +71,7 @@ describe("WelcomePage", () => {
     const { getByTestId } = render(() => <WelcomePage />);
     fireEvent.click(getByTestId("complete"));
     expect(mockMarkResolved).toHaveBeenCalledTimes(1);
+    expect(mockMarkResolved).toHaveBeenCalledWith("usr_started");
     expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
     const markOrder = mockMarkResolved.mock.invocationCallOrder[0];
     const navOrder = mockNavigate.mock.invocationCallOrder[0];

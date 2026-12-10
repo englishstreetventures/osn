@@ -68,6 +68,10 @@ export function startBillingServer(port: number, activeAtBoot: Iterable<string>)
       const feature = method === "check" && typeof list[1] === "string" ? list[1] : "";
       calls.push({ method, ref, feature });
       if (method === "check") return Response.json(checkAnswer(active, ref, feature));
+      if (method === "forget") {
+        if (!wellFormedRef(ref)) return Response.json({ ok: false, error: "invalid_ref" });
+        return Response.json({ ok: true, forgotten: active.delete(ref) });
+      }
       return Response.json(UNAVAILABLE);
     },
   });

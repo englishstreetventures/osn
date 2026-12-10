@@ -1,5 +1,19 @@
-import { commitBatch, rowsChanged, type Db } from "@shared/db-utils";
-import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { commitBatch, jsonEachIn, rowsChanged, type Db } from "@shared/db-utils";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { Effect } from "effect";
 
 import { BillingStorageError } from "../errors";
@@ -9,13 +23,260 @@ import type {
   CustomerRecord,
   EventClaim,
   GrantRecord,
+  PurchaseRecord,
+  PurchaseStorage,
   SubscriptionRecord,
 } from "./port";
-import { LIVE_STATUS, type BillingSqliteSchema } from "./sqlite-schema";
+import {
+  LIVE_STATUS,
+  PURCHASE_DUE,
+  PURCHASE_WAITING,
+  type BillingSqliteSchema,
+} from "./sqlite-schema";
 
 export interface SqliteBillingStorageConfig {
   readonly db: Db;
-  readonly schema: BillingSqliteSchema;
+  /** Without `billingPurchases`, `purchases` is undefined and no product may be configured. */
+  readonly schema: Omit<BillingSqliteSchema, "billingPurchases"> & {
+    readonly billingPurchases?: BillingSqliteSchema["billingPurchases"];
+  };
+}
+
+type Query = <A>(
+  operation: string,
+  run: () => A | Promise<A>,
+) => Effect.Effect<A, BillingStorageError>;
+
+function createPurchaseStorage(
+  db: Db,
+  t: BillingSqliteSchema["billingPurchases"],
+  q: Query,
+): PurchaseStorage {
+  const first = (rows: readonly PurchaseRecord[]) => rows[0] ?? null;
+  const findWhere = (operation: string, where: SQL | undefined) =>
+    q(operation, () => db.select().from(t).where(where).limit(1).all()).pipe(Effect.map(first));
+
+  return {
+    insertPurchase: (row) =>
+      q("insert_purchase", () =>
+        db
+          .insert(t)
+          .values({
+            id: row.id,
+            consumer: row.consumer,
+            reference: row.reference,
+            productId: row.productId,
+            currency: row.currency,
+            priceId: row.priceId,
+            returnHash: row.returnHash,
+            automaticTax: row.automaticTax,
+            status: "open",
+            expiresAt: row.expiresAt,
+            statusChangedAt: row.now,
+            nextCheckAt: row.expiresAt,
+            createdAt: row.now,
+          })
+          .onConflictDoUpdate({
+            target: [t.consumer, t.reference],
+            set: { consumer: sql`${t.consumer}` },
+          })
+          .returning()
+          .all(),
+      ).pipe(
+        Effect.flatMap((rows) =>
+          rows[0]
+            ? Effect.succeed(rows[0])
+            : Effect.fail(
+                new BillingStorageError({
+                  operation: "insert_purchase",
+                  message: "row missing after insert",
+                }),
+              ),
+        ),
+      ),
+
+    findPurchase: (input) =>
+      findWhere(
+        "find_purchase",
+        and(eq(t.consumer, input.consumer), eq(t.reference, input.reference)),
+      ),
+    findPurchases: (input) =>
+      q("find_purchases", () =>
+        db
+          .select()
+          .from(t)
+          .where(
+            and(eq(t.consumer, input.consumer), inArray(t.reference, jsonEachIn(input.references))),
+          )
+          .all(),
+      ),
+    findPurchaseById: (id) => findWhere("find_purchase_by_id", eq(t.id, id)),
+    findPurchaseByPaymentIntent: (paymentIntentId) =>
+      findWhere("find_purchase_by_payment_intent", eq(t.providerPaymentIntentId, paymentIntentId)),
+    findPurchaseBySession: (sessionId) =>
+      findWhere("find_purchase_by_session", eq(t.providerSessionId, sessionId)),
+
+    setPurchaseSession: (input) =>
+      q("set_purchase_session", () =>
+        db
+          .update(t)
+          .set({ providerSessionId: input.sessionId })
+          .where(
+            and(
+              eq(t.id, input.id),
+              eq(t.status, "open"),
+              or(isNull(t.providerSessionId), eq(t.providerSessionId, input.sessionId)),
+            ),
+          )
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    transitionPurchase: (input) =>
+      q("transition_purchase", () =>
+        db
+          .update(t)
+          .set({
+            ...input.set,
+            status: input.to,
+            statusChangedAt: input.now,
+            lastNotifiedAt: input.now,
+            acknowledgedStatus: input.set?.acknowledgedStatus ?? null,
+          })
+          .where(
+            and(
+              eq(t.id, input.id),
+              inArray(t.status, jsonEachIn(input.from)),
+              input.sessionId === undefined
+                ? undefined
+                : input.sessionId === null
+                  ? isNull(t.providerSessionId)
+                  : eq(t.providerSessionId, input.sessionId),
+            ),
+          )
+          .returning()
+          .all(),
+      ).pipe(Effect.map(first)),
+
+    recordPersonRefund: (input) =>
+      q("record_person_refund", () =>
+        db
+          .update(t)
+          .set({ amountRefundedByPerson: input.amount })
+          .where(and(eq(t.id, input.id), lt(t.amountRefundedByPerson, input.amount)))
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    acknowledgePurchase: (input) =>
+      q("acknowledge_purchase", () =>
+        db
+          .update(t)
+          .set({ acknowledgedStatus: input.status })
+          .where(
+            and(
+              eq(t.consumer, input.consumer),
+              eq(t.reference, input.reference),
+              eq(t.status, input.status),
+              sql`${t.acknowledgedStatus} IS NOT ${input.status}`,
+            ),
+          )
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    forgetPurchase: (input) =>
+      q("forget_purchase", () =>
+        db
+          .delete(t)
+          .where(
+            and(
+              eq(t.consumer, input.consumer),
+              eq(t.reference, input.reference),
+              notInArray(t.status, ["open", "refunding"]),
+            ),
+          )
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    recordRefundAttempt: (input) =>
+      q("record_refund_attempt", () =>
+        db
+          .update(t)
+          .set({
+            refundAttempts: sql`${t.refundAttempts} + 1`,
+            nextCheckAt: input.nextCheckAt,
+            providerRefundId: sql`COALESCE(${input.refundId}, ${t.providerRefundId})`,
+          })
+          .where(
+            and(
+              eq(t.id, input.id),
+              eq(t.status, "refunding"),
+              input.refundId === null
+                ? undefined
+                : or(isNull(t.providerRefundId), eq(t.providerRefundId, input.refundId)),
+            ),
+          )
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    stopPurchaseChecks: (input) =>
+      q("stop_purchase_checks", () =>
+        db
+          .update(t)
+          .set({ nextCheckAt: null })
+          .where(and(eq(t.id, input.id), eq(t.status, input.status)))
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    claimPurchasesToResend: (sel) => {
+      const now = sel.now.getTime();
+      const earlyCutoff = now - sel.earlyGapMs;
+      return q("claim_purchases_to_resend", () =>
+        db
+          .update(t)
+          .set({ lastNotifiedAt: sel.now })
+          .where(
+            inArray(
+              t.id,
+              db
+                .select({ id: t.id })
+                .from(t)
+                .where(
+                  and(
+                    PURCHASE_WAITING(t.status, t.acknowledgedStatus),
+                    lte(t.lastNotifiedAt, new Date(earlyCutoff)),
+                    sql`${t.lastNotifiedAt} <= CASE WHEN ${t.statusChangedAt} > ${now - sel.earlyWindowMs} THEN ${earlyCutoff} ELSE ${now - sel.lateGapMs} END`,
+                  ),
+                )
+                .orderBy(asc(t.lastNotifiedAt))
+                .limit(sel.limit),
+            ),
+          )
+          .returning()
+          .all(),
+      );
+    },
+
+    claimDuePurchases: (sel) =>
+      q("claim_due_purchases", () =>
+        db
+          .update(t)
+          .set({
+            nextCheckAt: sql`CASE ${t.status} WHEN 'open' THEN ${sel.openRetryAt.getTime()} ELSE ${sel.refundRetryAt.getTime()} END`,
+          })
+          .where(
+            inArray(
+              t.id,
+              db
+                .select({ id: t.id })
+                .from(t)
+                .where(and(PURCHASE_DUE(t.status, t.nextCheckAt), lte(t.nextCheckAt, sel.now)))
+                .orderBy(asc(t.nextCheckAt))
+                .limit(sel.limit),
+            ),
+          )
+          .returning()
+          .all(),
+      ),
+  };
 }
 
 const newCustomerId = () => `bcus_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -41,10 +302,7 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
     billingGrants: g,
   } = config.schema;
 
-  const q = <A>(
-    operation: string,
-    run: () => A | Promise<A>,
-  ): Effect.Effect<A, BillingStorageError> =>
+  const q: Query = (operation, run) =>
     Effect.tryPromise({
       try: () => Promise.resolve(run()),
       catch: (cause) =>
@@ -110,7 +368,7 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
     pendingCheckoutStartedAt: null,
   } as const;
 
-  return {
+  const storage: BillingStorage = {
     ensureCustomer: (customerRef, now) =>
       q("ensure_customer", () =>
         db
@@ -525,4 +783,8 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
         return left === null;
       }),
   };
+  const { billingPurchases } = config.schema;
+  return billingPurchases === undefined
+    ? storage
+    : { ...storage, purchases: createPurchaseStorage(db, billingPurchases, q) };
 }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
   profile: { id: "p1" },
@@ -21,18 +21,7 @@ vi.mock("../../src/lib/vendor-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/vendor-store")>();
   return {
     ...actual,
-    listMyOrgs: vi.fn().mockResolvedValue([
-      {
-        id: "o1",
-        handle: "acme",
-        name: "Acme",
-        description: null,
-        avatarUrl: null,
-        ownerId: "p1",
-        createdAt: "",
-        updatedAt: "",
-      },
-    ]),
+    listMyOrgs: vi.fn(),
     fetchListing: vi.fn().mockResolvedValue(null),
   };
 });
@@ -44,6 +33,10 @@ vi.mock("../../src/lib/enquiries-store", async (importOriginal) => {
     getEnquiryMessages: vi.fn().mockResolvedValue([]),
   };
 });
+vi.mock("../../src/lib/billing-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/billing-store")>();
+  return { ...actual, fetchBilling: vi.fn(), pollUntilActive: vi.fn() };
+});
 vi.mock("../../src/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/api")>();
   return {
@@ -53,12 +46,30 @@ vi.mock("../../src/lib/api", async (importOriginal) => {
   };
 });
 
+import { AuthExpiredError } from "@shared/rp-auth";
+
 import VendorApp from "../../src/components/VendorApp";
 import { redirectToLogin, signOutToLogin } from "../../src/lib/api";
+import {
+  type BillingRead,
+  BillingRequestError,
+  fetchBilling,
+  pollUntilActive,
+} from "../../src/lib/billing-store";
 import { listEnquiries, type VendorEnquiryListItem } from "../../src/lib/enquiries-store";
-import { fetchListing, type Listing, seedClaimedListing } from "../../src/lib/vendor-store";
+import {
+  fetchListing,
+  type Listing,
+  listMyOrgs,
+  type OrgSummary,
+  seedClaimedListing,
+} from "../../src/lib/vendor-store";
 
 const CLAIMED_LISTING_KEY = "cire.vendor.claimed-listing";
+const BILLING_TRIP_KEY = "cire.vendor.billing-trip";
+
+const noteTrip = (orgId: string, startedAt = Date.now()) =>
+  sessionStorage.setItem(BILLING_TRIP_KEY, JSON.stringify({ orgId, startedAt }));
 
 const claimedListing: Listing = {
   id: "dv1",
@@ -97,6 +108,63 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     weddingName,
   }) satisfies VendorEnquiryListItem;
 
+const billingRead = (status: Partial<BillingRead["status"]> = {}): BillingRead => ({
+  status: {
+    subscriptions: [],
+    grants: [],
+    features: { vendor_pro: { allowed: false, reason: "none", status: null, until: null } },
+    ...status,
+  },
+  plans: [],
+  canManage: true,
+  enforced: false,
+});
+
+const PAST_DUE = billingRead({
+  subscriptions: [
+    {
+      planId: "vendor_pro_monthly",
+      status: "past_due",
+      interval: "month",
+      currency: "AUD",
+      currentPeriodEnd: "2027-01-01T12:00:00.000Z",
+      trialEnd: null,
+      cancelAtPeriodEnd: false,
+      pastDueSince: "2026-12-05T12:00:00.000Z",
+      currentPeriodPaid: false,
+    },
+  ],
+  features: {
+    vendor_pro: {
+      allowed: true,
+      reason: "grace",
+      status: "past_due",
+      until: "2099-12-12T12:00:00.000Z",
+    },
+  },
+});
+
+const org = (id: string, name: string): OrgSummary => ({
+  id,
+  handle: name.toLowerCase(),
+  name,
+  description: null,
+  avatarUrl: null,
+  ownerId: "p1",
+  createdAt: "",
+  updatedAt: "",
+});
+const ACME = org("o1", "Acme");
+const BRAMBLE = org("o2", "Bramble");
+
+beforeEach(() => {
+  vi.mocked(listMyOrgs).mockResolvedValue([ACME, BRAMBLE]);
+  vi.mocked(fetchBilling).mockImplementation(() =>
+    Promise.reject(new BillingRequestError(404, null)),
+  );
+  vi.mocked(pollUntilActive).mockImplementation(() => new Promise(() => {}));
+});
+
 beforeAll(async () => {
   await import("../../src/components/ProfileMenu");
 });
@@ -107,6 +175,7 @@ afterEach(() => {
   history.replaceState(null, "", "/");
   mockSession = () => ({ profile: { id: "p1" } });
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("VendorApp", () => {
@@ -143,9 +212,6 @@ describe("VendorApp", () => {
       render(() => <VendorApp />);
 
       expect(sessionStorage.getItem(CLAIMED_LISTING_KEY)).toBeNull();
-
-      const acme = await screen.findByRole("button", { name: /Acme/ });
-      fireEvent.click(acme);
 
       await waitFor(() => expect(screen.getByDisplayValue("Rosewood Barn")).toBeInTheDocument());
       expect(fetchListing).not.toHaveBeenCalled();
@@ -213,6 +279,304 @@ describe("VendorApp", () => {
       expect(screen.queryByRole("button", { name: /Back to enquiries/ })).not.toBeInTheDocument();
 
       expect(await screen.findByRole("button", { name: /Alex & Sam/ })).toBeInTheDocument();
+    });
+  });
+
+  describe("billing", () => {
+    const billingTab = () => screen.getByRole("button", { name: "Billing" });
+
+    it("F17 F24 back from Checkout this tab started, strips ?billing in one replaceState, opens billing and confirms", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=done&x=1");
+      const replace = vi.spyOn(history, "replaceState");
+      const push = vi.spyOn(history, "pushState");
+
+      render(() => <VendorApp />);
+
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith(null, "", "/?x=1#/orgs/o1/billing");
+      expect(location.search).toBe("?x=1");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
+
+      expect(await screen.findByText("Confirming your subscription…")).toBeInTheDocument();
+      expect(pollUntilActive).toHaveBeenCalledWith(expect.anything(), "o1", expect.anything());
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledTimes(1);
+    });
+
+    it("F18 back from a cancelled Checkout, opens billing and says so, with no poll", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=cancelled");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText("Checkout closed. Nothing was charged.")).toBeInTheDocument();
+      expect(location.pathname).toBe("/");
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F19 back for an organisation the vendor is not in, shows the picker with the parameter gone", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      noteTrip("zz");
+      history.replaceState(null, "", "/?billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(fetchBilling).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "zz",
+        expect.any(AbortSignal),
+      );
+      expect(vi.mocked(fetchBilling).mock.calls[0]![2]!.aborted).toBe(true);
+      expect(pollUntilActive).not.toHaveBeenCalled();
+      expect(listMyOrgs).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads an organisation's billing beside the list call that confirms it, once", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      let list: (orgs: OrgSummary[]) => void = () => {};
+      vi.mocked(listMyOrgs).mockReturnValueOnce(new Promise((resolve) => (list = resolve)));
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(fetchBilling).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "o1",
+        expect.any(AbortSignal),
+      );
+      list([ACME]);
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(fetchBilling).mock.calls[0]![2]!.aborted).toBe(false);
+    });
+
+    it("F23 a ?billing=done this tab did not start opens nothing, reads nothing and confirms nothing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+      expect(pollUntilActive).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Confirming|still confirming/)).not.toBeInTheDocument();
+    });
+
+    it("F23 a ?billing=done beside an organisation's own address is a plain visit: one read, no poll", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?billing=done#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+      expect(pollUntilActive).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Confirming|still confirming/)).not.toBeInTheDocument();
+    });
+
+    it("F25 a trip noted more than a day ago is not honoured, and is deleted", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      noteTrip("o1", Date.now() - 25 * 60 * 60 * 1000);
+      history.replaceState(null, "", "/?billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+      expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F27 a ?billing= word Stripe never sends opens nothing, and spends the trip", async () => {
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=evil");
+
+      render(() => <VendorApp />);
+
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+    });
+
+    it("keeps the trip on a visit with no ?billing=, so Back from Stripe and Forward to pay still lands", async () => {
+      noteTrip("o1");
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).not.toBeNull();
+    });
+
+    it("F20 a reload on #/orgs/o1/billing opens o1's billing, and the listing shares its read", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead({ subscriptions: [] }));
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(fetchBilling).toHaveBeenCalledWith(expect.anything(), "o1", expect.anything());
+
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      expect(location.hash).toBe("#/orgs/o1");
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      fireEvent.click(billingTab());
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides the listing while billing shows, and keeps an edit not yet saved through the trip", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead({ subscriptions: [] }));
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      fireEvent.input(screen.getByLabelText("Description"), {
+        target: { value: "Not saved yet" },
+      });
+      fireEvent.click(billingTab());
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save listing" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Description")).toHaveValue("Not saved yet");
+    });
+
+    it("F21 warns on the listing view when a payment is past due, and opens billing from it", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(PAST_DUE);
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(
+        await screen.findByText(/Your last Vendor Pro payment didn't go through/),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open billing" }));
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(await screen.findByRole("button", { name: "Manage billing" })).toBeInTheDocument();
+    });
+
+    it("F21 says on the listing view when Vendor Pro is off until billing is sorted out", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue({
+        ...PAST_DUE,
+        status: {
+          ...PAST_DUE.status,
+          subscriptions: [{ ...PAST_DUE.status.subscriptions[0]!, status: "unpaid" }],
+          features: {
+            vendor_pro: { allowed: false, reason: "none", status: "unpaid", until: null },
+          },
+        },
+      });
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(
+        await screen.findByText(/Vendor Pro is off until billing is sorted out/),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open billing" }));
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+    });
+
+    it("goes back to every organisation from an organisation's billing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      fireEvent.click(await screen.findByRole("button", { name: /All organisations/ }));
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(location.hash).toBe("");
+    });
+
+    it("F21 shows nothing about billing on the listing view where billing is not mounted", async () => {
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      await waitFor(() => expect(fetchBilling).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Vendor Pro|isn't available/)).not.toBeInTheDocument();
+    });
+
+    it("follows Back between an organisation's two views, and to another organisation's billing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+
+      history.replaceState(null, "", "/#/orgs/o1");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+
+      history.replaceState(null, "", "/#/orgs/o2/billing");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(await screen.findByRole("heading", { name: "Bramble" })).toBeInTheDocument();
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(fetchBilling).toHaveBeenCalledTimes(2);
+      expect(fetchBilling).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "o2",
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("opens nothing for an address that only starts like an organisation's billing", async () => {
+      history.replaceState(null, "", "/#/orgs/o1/billingX");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+    });
+
+    it("opening straight on billing reads no listing until the Listing view is asked for", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchListing).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      await waitFor(() => expect(fetchListing).toHaveBeenCalledWith(expect.anything(), "o1"));
+    });
+
+    it("signs the vendor in again when the billing read finds the session expired", async () => {
+      vi.mocked(fetchBilling).mockRejectedValue(new AuthExpiredError());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
     });
   });
 

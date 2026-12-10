@@ -1,5 +1,31 @@
 # @osn/api
 
+## 0.30.30
+
+### Patch Changes
+
+- 417840d: Pulse: while another profile of the account still uses Pulse, one profile's leave keeps the account's Pulse enrolment at osn-api and the account's onboarding. Only the account's last profile to leave asks `left`, and only its hard delete removes the onboarding row. A leave records its profile's account mapping; a profile Pulse maps while the last ask is `left` asks `joined`; a `left` ask still standing at the last leave's hard delete becomes a `joined` ask when another profile uses Pulse. The web onboarding flag now holds the profile id it was set for.
+- Updated dependencies [417840d]
+  - @pulse/db@0.20.37
+
+## 0.30.29
+
+### Patch Changes
+
+- Updated dependencies [0c23f92]
+  - @osn/db@0.33.7
+  - @shared/crypto@0.18.5
+  - @shared/osn-auth-client@0.8.23
+
+## 0.30.28
+
+### Patch Changes
+
+- Updated dependencies [fe07abc]
+  - @osn/db@0.33.6
+  - @shared/crypto@0.18.4
+  - @shared/osn-auth-client@0.8.22
+
 ## 0.30.27
 
 ### Patch Changes

@@ -12,6 +12,10 @@ import { safeErrorSummary } from "../metrics";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { frontendOrigin } from "../services/auth/helpers";
 import { createOrganisationService } from "../services/organisation";
+import {
+  drainOrganisationBilling,
+  type OrganisationBillingConfig,
+} from "../services/organisation-billing";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import {
   errorResponse,
@@ -79,7 +83,8 @@ export function createOrganisationRoutes(
   dbLayer: Layer.Layer<Db | EmailService> = Layer.merge(DbLive, makeLogEmailLive().layer),
   loggerLayer: Layer.Layer<never> = Layer.empty,
   rateLimiter: RateLimiterBackend = createDefaultOrgRateLimiter(),
-  runtime?: AppRuntime,
+  runtime: AppRuntime | undefined,
+  billing: OrganisationBillingConfig,
 ) {
   if (typeof rateLimiter?.check !== "function") {
     throw new Error("Org rateLimiter must have a check() method");
@@ -307,7 +312,15 @@ export function createOrganisationRoutes(
         if (!organisation) return { error: "Organisation not found" };
 
         try {
-          await run(org.deleteOrganisation(organisation.id, caller.profileId));
+          await run(
+            org
+              .deleteOrganisation(organisation.id, caller.profileId)
+              .pipe(
+                Effect.andThen(
+                  forkBackground(drainOrganisationBilling(billing, { only: organisation.id })),
+                ),
+              ),
+          );
           return { ok: true };
         } catch (e) {
           set.status = 400;
@@ -389,6 +402,9 @@ export function createOrganisationRoutes(
           if (result.outcome === "not_declinable") {
             set.status = 409;
             return { error: "not_declinable" };
+          }
+          if (result.outcome === "deleted") {
+            await run(forkBackground(drainOrganisationBilling(billing, { only: result.orgId })));
           }
           if (result.outcome === "passed" && result.newOwnerEmail !== null) {
             const to = result.newOwnerEmail;
