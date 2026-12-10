@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 517240 B | 517240 B *(raised for Solid 2 — see below)* |
+| cire/host | static | 517266 B | 517266 B *(raised for Solid 2, then the date picker — see below)* |
 | cire/vendor | static | 154800 B | 154800 B *(raised for Solid 2 — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -247,7 +247,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 `PUBLIC_*` vars set, then `scripts/guard-bundle-size.sh --all`, which prints
 each app's gzip total. Each row now mirrors its `# measured` comment in
 `scripts/bundle-size-budgets.txt`, which moves with the threshold: every row
-was last raised for Solid 2, whose section below carries its measurements.
+was last raised on the Solid 2 branch, whose section below carries its measurements.
 That file is still the one the guard reads; this table only mirrors it.*
 
 The Solid 2 raises left no headroom: each threshold is its measured total,
@@ -290,6 +290,14 @@ worktree, reading the total `scripts/guard-bundle-size.sh` prints. The splits
 come from a build with source maps on: each source's share of its chunk's raw
 bytes times the chunk's gzip size. cire/host's and cire/vendor's splits were
 taken on 2026-12-09, against totals of +42317 B and +41164 B.*
+
+cire/host then rose 26 B more, to 517266 B, for the date picker's month
+paging (PageUp and PageDown keep the focused day) and two handlers that
+save the values they computed rather than read a signal back.
+
+*Measured 2026-12-11 — `bun run --cwd cire/host build` twice, which ends with
+`guard-bundle-size.sh .` printing `cire/host dist/_astro gzip total: 517266
+bytes across 107 files`.*
 
 One trim was kept. In cire/invites, Astro's Solid renderer imports Solid's
 server-component runtime (`@solidjs/web/frames` and
