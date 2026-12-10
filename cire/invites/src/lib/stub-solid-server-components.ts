@@ -10,8 +10,10 @@ const SERVER_COMPONENT_ENTRIES = new Set(["@solidjs/web/frames", "@solidjs/web/s
  * cannot see that, so without this plugin both, and the serializers they load,
  * ship in `dist/server` and never run. Here the renderer's import of either
  * resolves to a module that throws, which the renderer catches and treats as
- * no server components. Any other importer gets the real module. Remove the
- * plugin before turning server components on.
+ * no server components. Any other importer gets the real module.
+ * `scripts/guard-no-server-components-in-server.sh` fails the build when the
+ * stub is missing from `dist/server` or either real module is in it. Remove the
+ * plugin and that guard together before turning server components on.
  */
 export function stubSolidServerComponents() {
   return {

@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 
 # Cire development guide
@@ -1049,8 +1049,14 @@ Four choices keep the bundle small. The first three took it from 285 KB to
   that `astro.config.mjs` adds to `vite.plugins`, resolves the renderer's
   import of either to a module that throws; the renderer catches that and
   renders without server components. Any other importer gets the real
-  module. The client build is the same byte for byte. Remove the plugin
-  before turning server components on.
+  module. The client build is the same byte for byte. `build` then runs
+  [`scripts/guard-no-server-components-in-server.sh`](../../cire/invites/scripts/guard-no-server-components-in-server.sh),
+  which fails when `dist/server` lacks the stub's message or holds
+  `solid.frames.shell` or `Cannot call server function outside of a
+  request`, strings only the two real modules carry. Remove the plugin and
+  the guard together before turning server components on, or when a
+  renderer upgrade stops importing the two modules, which the guard reports
+  as a missing stub.
 
   *Measured 2026-12-09 — `bun run --cwd cire/invites build` with and without
   the plugin, reading the total `guard-bundle-size.sh` prints: 279892 B
