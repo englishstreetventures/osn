@@ -73,8 +73,9 @@ cire/host      static  517266   # measured 517266
 # lazy chunk and, in the first-load graph, the organisation view, its shared billing read and the billing store.
 # cire/vendor is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41602 B on main's 113198. No headroom: the
-# threshold is the measured total.
-cire/vendor    static  154800   # measured 154800
+# threshold is the measured total. It then rose 62 B for two fixes in shared code it ships: @shared/ui's exit
+# hold waiting for Kobalte 2.1's focus hand-back, and @cire/ui's sign-in press showing its state at once.
+cire/vendor    static  154862   # measured 154862
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

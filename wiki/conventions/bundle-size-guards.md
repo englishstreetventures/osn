@@ -238,7 +238,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
 | cire/host | static | 517266 B | 517266 B *(raised for Solid 2, then the date picker — see below)* |
-| cire/vendor | static | 154800 B | 154800 B *(raised for Solid 2 — see below)* |
+| cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
@@ -298,6 +298,15 @@ save the values they computed rather than read a signal back.
 *Measured 2026-12-11 — `bun run --cwd cire/host build` twice, which ends with
 `guard-bundle-size.sh .` printing `cire/host dist/_astro gzip total: 517266
 bytes across 107 files`.*
+
+cire/vendor then rose 62 B, to 154862 B, for two fixes in shared code it
+ships: `@shared/ui`'s exit hold now waits for Kobalte 2.1's focus hand-back
+before it lets a closed panel go, and `@cire/ui`'s sign-in press shows that it
+is connecting at once.
+
+*Measured 2026-12-11 — `bun run --cwd cire/vendor build` twice, which ends with
+`guard-bundle-size.sh .` printing `cire/vendor dist/_astro gzip total: 154862
+bytes across 24 files`.*
 
 One trim was kept. In cire/invites, Astro's Solid renderer imports Solid's
 server-component runtime (`@solidjs/web/frames` and
