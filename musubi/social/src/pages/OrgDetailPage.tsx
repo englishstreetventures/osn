@@ -26,6 +26,7 @@ import {
   myOrganisations,
   organisationDetail,
   organisationMembers,
+  organisationOffers,
   suggestions,
 } from "../lib/page-data";
 import { usePageTitle } from "../lib/page-title";
@@ -80,7 +81,16 @@ export function OrgDetailPage() {
   const caller = () => detail()?.caller ?? null;
   const { session } = useAuth();
   const reader = createMemo(() => getTokenClaims(session()?.accessToken ?? null).handle);
-  const memberRows = () => (landed(members.state) ? members()?.members : undefined);
+  const owner = () => caller()?.owner === true;
+  const offers = organisationOffers.use(() =>
+    owner() && params.handle ? [params.handle] : undefined,
+  );
+  const offersSettled = () => landed(offers.state) || offers.state === "errored";
+  const standingOffer = () => (landed(offers.state) ? offers()?.[0] : undefined);
+  const mayHandOver = (member: OrgMember) =>
+    owner() && offersSettled() && !standingOffer() && member.handle !== reader();
+  const memberRows = () =>
+    landed(members.state) && (!owner() || offersSettled()) ? members()?.members : undefined;
   usePageTitle(() => orgReady()?.name ?? "Organisations");
 
   const [showEdit, setShowEdit] = createSignal(false);
@@ -270,8 +280,11 @@ export function OrgDetailPage() {
       setRemoveOpen(false);
       if (!deleting()) setConfirmDelete(false);
       if (!saving()) setShowEdit(false);
+      if (!leaving()) setLeaveOpen(false);
+      if (!offering()) setHandOverOpen(false);
       setRemoveError(null);
       setDeclineError(null);
+      setWithdrawError(null);
     },
     { defer: true },
   );
@@ -293,6 +306,11 @@ export function OrgDetailPage() {
             }),
             mark,
           );
+          organisationOffers.update(
+            [handle],
+            (standing) => standing.filter((offer) => offer.invitee.handle !== profileHandle),
+            mark,
+          );
           suggestions.invalidate();
         } catch (err) {
           if (stillOn(handle)) {
@@ -301,6 +319,125 @@ export function OrgDetailPage() {
         }
       },
     );
+  }
+
+  const [leaveTarget, setLeaveTarget] = createSignal<{ handle: string; name: string } | null>(null);
+  const [leaveOpen, setLeaveOpen] = createSignal(false);
+  const [leaving, setLeaving] = createSignal(false);
+  const [leaveError, setLeaveError] = createSignal<string | null>(null);
+
+  function openLeave() {
+    const o = orgReady();
+    if (!o) return;
+    setLeaveError(null);
+    setLeaveTarget({ handle: o.handle, name: o.name });
+    setLeaveOpen(true);
+  }
+
+  async function handleLeave() {
+    const target = leaveTarget();
+    if (leaving() || !leaveOpen() || !target) return;
+    setLeaveError(null);
+    setLeaving(true);
+    const { handle } = target;
+    try {
+      const mark = scopeMark();
+      await orgClient.leave(handle);
+      setLeaveOpen(false);
+      toast.success(`Left ${target.name}`);
+      navigate("/organisations");
+      organisationDetail.drop(handle);
+      organisationMembers.drop(handle);
+      myOrganisations.update(
+        [],
+        (value) => ({
+          ...value,
+          organisations: value.organisations.filter((o) => o.handle !== handle),
+        }),
+        mark,
+      );
+      myOrganisations.invalidate();
+      suggestions.invalidate();
+    } catch (err) {
+      if (stillOn(handle)) {
+        setLeaveError(`Couldn't leave @${handle}. ${describeAuthError(err)}`);
+      } else setLeaveOpen(false);
+    } finally {
+      setLeaving(false);
+    }
+  }
+
+  const [handOverTarget, setHandOverTarget] = createSignal<{
+    org: string;
+    handle: string;
+  } | null>(null);
+  const [handOverOpen, setHandOverOpen] = createSignal(false);
+  const [offering, setOffering] = createSignal(false);
+  const [offerError, setOfferError] = createSignal<string | null>(null);
+
+  function requestHandOver(member: OrgMember) {
+    const o = orgReady();
+    if (!o) return;
+    setOfferError(null);
+    setHandOverTarget({ org: o.handle, handle: member.handle });
+    setHandOverOpen(true);
+  }
+
+  async function handleOffer() {
+    const target = handOverTarget();
+    if (offering() || !handOverOpen() || !target) return;
+    setOfferError(null);
+    setOffering(true);
+    try {
+      await orgClient.offerOwnership(target.org, target.handle);
+      await organisationOffers.refresh(target.org);
+      setHandOverOpen(false);
+      toast.success(`Offer sent to @${target.handle}`);
+    } catch (err) {
+      if (stillOn(target.org)) {
+        setOfferError(`Couldn't send the offer to @${target.handle}. ${describeAuthError(err)}`);
+        const status = statusOf(err);
+        if (status === 404) organisationMembers.invalidate(target.org);
+        if (status === 403 || status === 409) {
+          organisationDetail.invalidate(target.org);
+          organisationOffers.invalidate(target.org);
+        }
+      } else setHandOverOpen(false);
+    } finally {
+      setOffering(false);
+    }
+  }
+
+  const [withdrawing, setWithdrawing] = createSignal(false);
+  const [withdrawError, setWithdrawError] = createSignal<string | null>(null);
+
+  async function handleWithdraw(orgHandle: string, inviteeHandle: string) {
+    if (withdrawing()) return;
+    setWithdrawError(null);
+    setWithdrawing(true);
+    try {
+      const mark = scopeMark();
+      await orgClient.withdrawInvite(orgHandle, inviteeHandle);
+      toast.success(`Withdrew the offer to @${inviteeHandle}`);
+      organisationOffers.update(
+        [orgHandle],
+        (standing) => standing.filter((offer) => offer.invitee.handle !== inviteeHandle),
+        mark,
+      );
+    } catch (err) {
+      if (!stillOn(orgHandle)) return;
+      if (statusOf(err) === 404) {
+        organisationDetail.invalidate(orgHandle);
+        organisationMembers.invalidate(orgHandle);
+        organisationOffers.invalidate(orgHandle);
+        return;
+      }
+      setWithdrawError(
+        `Couldn't withdraw the offer to @${inviteeHandle}. ${describeAuthError(err)}`,
+      );
+    } finally {
+      setWithdrawing(false);
+    }
   }
 
   return (
@@ -343,12 +480,26 @@ export function OrgDetailPage() {
                     </Show>
                   </div>
                 </div>
-                <Show when={caller()?.role === "admin"}>
+                <Show when={caller()}>
                   <div class="flex gap-1.5">
-                    <Button variant="secondary" size="sm" class="max-md:h-10" onClick={openEdit}>
-                      Edit
-                    </Button>
-                    <Show when={caller()?.owner}>
+                    <Show when={caller()?.role === "admin"}>
+                      <Button variant="secondary" size="sm" class="max-md:h-10" onClick={openEdit}>
+                        Edit
+                      </Button>
+                    </Show>
+                    <Show
+                      when={owner()}
+                      fallback={
+                        <Button
+                          variant="ghostDanger"
+                          size="sm"
+                          class="max-md:h-10"
+                          onClick={openLeave}
+                        >
+                          Leave
+                        </Button>
+                      }
+                    >
                       <Button
                         variant="ghostDanger"
                         size="sm"
@@ -399,6 +550,35 @@ export function OrgDetailPage() {
                   </Button>
                 </Card>
               </Show>
+              <Show when={standingOffer()}>
+                {(offer) => (
+                  <Card padding="md" class="mb-8 flex flex-col gap-3">
+                    <h2 class="text-foreground text-title font-medium wrap-anywhere">
+                      Offer sent to @{offer().invitee.handle}
+                    </h2>
+                    <p class="text-muted-foreground text-body">
+                      They become owner if they accept by{" "}
+                      {formatDay(Date.parse(offer().expiresAt) / 1_000)}. You stay an admin.
+                    </p>
+                    <Show when={withdrawError()}>
+                      {(line) => (
+                        <Notice tone="danger" size="inline" alert>
+                          {line()}
+                        </Notice>
+                      )}
+                    </Show>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      class="self-start max-md:h-10"
+                      busy={withdrawing()}
+                      onClick={() => void handleWithdraw(orgData().handle, offer().invitee.handle)}
+                    >
+                      {withdrawing() ? "Withdrawing…" : "Withdraw offer"}
+                    </Button>
+                  </Card>
+                )}
+              </Show>
 
               <div>
                 <div class="mb-3 flex items-center justify-between">
@@ -432,7 +612,13 @@ export function OrgDetailPage() {
                           {Array.from({ length: members.rows }, () => (
                             <ResponsiveSkeleton
                               height={14}
-                              phoneHeight={caller()?.role === "admin" ? 15 : 14}
+                              phoneHeight={
+                                owner() && !standingOffer()
+                                  ? 26
+                                  : caller()?.role === "admin"
+                                    ? 15
+                                    : 14
+                              }
                             />
                           ))}
                         </div>
@@ -441,21 +627,40 @@ export function OrgDetailPage() {
                       <div class="flex flex-col gap-1">
                         <For each={memberRows()}>
                           {(member) => (
-                            <div class="hover:bg-muted/50 active:bg-muted/50 transition-ui-colors flex items-center gap-3 rounded-lg px-3 py-2.5">
-                              <ProfileAvatar profile={member} class="size-8" decorative />
-                              <div class="min-w-0 flex-1">
-                                <p class="text-foreground text-title truncate font-medium">
-                                  {member.displayName || `@${member.handle}`}
-                                </p>
-                                <Show when={member.displayName}>
-                                  <p class="text-muted-foreground text-meta truncate">
-                                    @{member.handle}
+                            <div
+                              class="hover:bg-muted/50 active:bg-muted/50 transition-ui-colors flex items-center gap-3 rounded-lg px-3 py-2.5"
+                              classList={{ "max-md:flex-wrap max-md:gap-y-2": mayHandOver(member) }}
+                            >
+                              <div
+                                class="flex min-w-0 flex-1 items-center gap-3"
+                                classList={{ "max-md:basis-full": mayHandOver(member) }}
+                              >
+                                <ProfileAvatar profile={member} class="size-8" decorative />
+                                <div class="min-w-0 flex-1">
+                                  <p class="text-foreground text-title truncate font-medium">
+                                    {member.displayName || `@${member.handle}`}
                                   </p>
-                                </Show>
+                                  <Show when={member.displayName}>
+                                    <p class="text-muted-foreground text-meta truncate">
+                                      @{member.handle}
+                                    </p>
+                                  </Show>
+                                </div>
+                                <Chip variant="outline" treatment="tag">
+                                  {ROLE_LABEL[member.role]}
+                                </Chip>
                               </div>
-                              <Chip variant="outline" treatment="tag">
-                                {ROLE_LABEL[member.role]}
-                              </Chip>
+                              <Show when={mayHandOver(member)}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  class="h-7 max-md:ml-auto max-md:h-10"
+                                  aria-label={`Hand over to @${member.handle}`}
+                                  onClick={() => requestHandOver(member)}
+                                >
+                                  Hand over
+                                </Button>
+                              </Show>
                               <Show when={mayRemove(caller(), reader(), member)}>
                                 <Button
                                   variant="ghostDanger"
@@ -539,6 +744,76 @@ export function OrgDetailPage() {
               onClick={() => void confirmRemove()}
             >
               Remove
+            </Button>
+          </DialogActions>
+        </ResponsiveDialogContent>
+      </Dialog>
+
+      <Dialog
+        open={leaveOpen()}
+        onOpenChange={(open) => {
+          if (!open && !leaving()) setLeaveOpen(false);
+        }}
+      >
+        <ResponsiveDialogContent dismissible={!leaving()}>
+          <AuthHeader host="dialog" title={`Leave ${leaveTarget()?.name ?? ""}?`} />
+          <div class="flex flex-col gap-3 p-4">
+            <DialogDescription>An admin will need to invite you again.</DialogDescription>
+            <Show when={leaveError()}>
+              {(line) => (
+                <Notice tone="danger" size="inline" alert>
+                  {line()}
+                </Notice>
+              )}
+            </Show>
+          </div>
+          <DialogActions onCancel={() => setLeaveOpen(false)} cancelDisabled={leaving()}>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              class="max-md:h-10"
+              busy={leaving()}
+              onClick={() => void handleLeave()}
+            >
+              {leaving() ? "Leaving…" : "Leave"}
+            </Button>
+          </DialogActions>
+        </ResponsiveDialogContent>
+      </Dialog>
+
+      <Dialog
+        open={handOverOpen()}
+        onOpenChange={(open) => {
+          if (!open && !offering()) setHandOverOpen(false);
+        }}
+      >
+        <ResponsiveDialogContent dismissible={!offering()}>
+          <AuthHeader
+            host="dialog"
+            title={`Offer @${handOverTarget()?.org ?? ""} to @${handOverTarget()?.handle ?? ""}?`}
+          />
+          <div class="flex flex-col gap-3 p-4">
+            <DialogDescription>
+              They become owner when they accept. You stay an admin.
+            </DialogDescription>
+            <Show when={offerError()}>
+              {(line) => (
+                <Notice tone="danger" size="inline" alert>
+                  {line()}
+                </Notice>
+              )}
+            </Show>
+          </div>
+          <DialogActions onCancel={() => setHandOverOpen(false)} cancelDisabled={offering()}>
+            <Button
+              type="button"
+              size="sm"
+              class="max-md:h-10"
+              busy={offering()}
+              onClick={() => void handleOffer()}
+            >
+              {offering() ? "Sending…" : "Send offer"}
             </Button>
           </DialogActions>
         </ResponsiveDialogContent>

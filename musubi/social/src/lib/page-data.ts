@@ -39,7 +39,11 @@ export const suggestions = pageQuery(
   (value) => value.suggestions.length,
 );
 
-/** The organisations this profile belongs to. */
+/**
+ * The organisations this profile belongs to, and the invites and ownership
+ * offers waiting on it. The placeholder count is the organisations' alone:
+ * the invites draw above them, in a section of their own.
+ */
 export const myOrganisations = pageQuery(
   PAGE_DATA.myOrganisations,
   () => orgClient.listMyOrgs(),
@@ -61,6 +65,20 @@ export const organisationMembers = pageQuery(
   PAGE_DATA.organisationMembers,
   (handle: string) => orgClient.listMembers(handle),
   (value) => value.members.length,
+);
+
+/**
+ * The ownership offer an organisation's owner has standing, by handle: the
+ * organisation's live invites, of which the page draws the `ownership` one
+ * alone. Read only for its owner; refused (403) to anyone not an admin.
+ */
+export const organisationOffers = pageQuery(
+  PAGE_DATA.organisationOffers,
+  async (handle: string) =>
+    (await orgClient.listInvites(handle, { limit: 100 })).invites.filter(
+      (invite) => invite.kind === "ownership",
+    ),
+  (value) => value.length,
 );
 
 /**

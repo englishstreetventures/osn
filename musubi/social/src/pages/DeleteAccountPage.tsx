@@ -287,6 +287,7 @@ export function DeleteAccountPage() {
 
   const groups = createMemo(() => groupByApp(preview()?.open_actions ?? []));
   const unreached = () => preview()?.could_not_check ?? [];
+  const pendingInvites = () => preview()?.pending_invites ?? 0;
 
   return (
     <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
@@ -488,6 +489,9 @@ export function DeleteAccountPage() {
                     We sign you out on your other devices now, and delete your account once 7 days
                     have passed. Until then, you can sign in and keep it.
                   </p>
+                  <Show when={pendingInvites() > 0}>
+                    <p class="text-foreground text-body">{pendingInvitesLine(pendingInvites())}</p>
+                  </Show>
                   <Show when={everything()}>
                     <p class="text-muted-foreground text-body">
                       You chose to delete everything in each app.
@@ -546,6 +550,12 @@ export function DeleteAccountPage() {
       </Show>
     </main>
   );
+}
+
+function pendingInvitesLine(count: number): string {
+  return count === 1
+    ? "We also cancel 1 open organisation invite or ownership offer to or from your profiles now. Keeping your account won't bring it back."
+    : `We also cancel ${count} open organisation invites and ownership offers to or from your profiles now. Keeping your account won't bring them back.`;
 }
 
 function loadDetail(err: unknown): string {
