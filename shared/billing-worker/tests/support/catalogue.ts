@@ -62,18 +62,60 @@ export const USD_PLANS = [
   }),
 ] as const;
 
-/** A one-off product, priced in USD, that no catalogue here sells. */
-export const USD_PRODUCT = defineProduct({
-  kind: "one_time",
-  id: "studio_print",
-  name: "Studio print",
-  consumer: "studio",
-  lookupKey: "studio_print_v1",
-  price: { currency: "USD", amount: 2500, taxBehavior: "inclusive" },
-  returnOrigins: ["https://studio.example.test"],
-  tax: { automatic: false },
-  paymentMethods: ["card"],
-});
+/** The consumer every test product names. */
+export const CONSUMER = "cire";
+
+/** The one origin a test purchase may send a buyer back to. */
+export const PURCHASE_ORIGIN = "https://host.cire.example.test";
+
+/** Two one-off products for {@link CONSUMER}, priced in AUD, tax included, sending buyers back to `returnOrigins`. */
+export const testProducts = (returnOrigins: readonly string[]) =>
+  [
+    defineProduct({
+      kind: "one_time",
+      id: "wedding_gold",
+      name: "Gold",
+      consumer: CONSUMER,
+      lookupKey: "wedding_gold_v1",
+      price: { currency: "AUD", amount: 7900, taxBehavior: "inclusive" },
+      returnOrigins,
+      tax: { automatic: true },
+      paymentMethods: ["card"],
+    }),
+    defineProduct({
+      kind: "one_time",
+      id: "wedding_crimson",
+      name: "Crimson",
+      consumer: CONSUMER,
+      lookupKey: "crimson_v1",
+      price: { currency: "AUD", amount: 14_900, taxBehavior: "inclusive" },
+      returnOrigins,
+      tax: { automatic: true },
+      paymentMethods: ["card"],
+    }),
+  ] as const;
+
+export type TestProducts = ReturnType<typeof testProducts>;
+
+/** The test plans, with {@link testProducts} for sale to {@link CONSUMER}. */
+export const SELLING_CATALOGUE: BillingCatalogue<typeof TEST_PLANS, TestProducts> = {
+  ...TEST_CATALOGUE,
+  purchases: { consumer: CONSUMER, products: testProducts },
+};
+
+/** A one-off product, priced in USD, for the consumer `studio`. */
+export const usdProduct = (returnOrigins: readonly string[]) =>
+  defineProduct({
+    kind: "one_time",
+    id: "studio_print",
+    name: "Studio print",
+    consumer: "studio",
+    lookupKey: "studio_print_v1",
+    price: { currency: "USD", amount: 2500, taxBehavior: "inclusive" },
+    returnOrigins,
+    tax: { automatic: false },
+    paymentMethods: ["card"],
+  });
 
 /**
  * A catalogue unlike Cire's in every input but products: its own service name

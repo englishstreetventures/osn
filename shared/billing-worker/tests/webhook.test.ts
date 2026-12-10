@@ -1,9 +1,12 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { billingCustomers, billingSubscriptions } from "../src/db/schema";
+import { billingCustomers, billingPurchases, billingSubscriptions } from "../src/db/schema";
+import { purchase } from "../src/service";
 import { createWebhookApp } from "../src/webhook";
+import { PURCHASE_ORIGIN } from "./support/catalogue";
 import { harness } from "./support/harness";
+import { recordStatements } from "./support/statements";
 import { eventBody, signedDelivery, subscriptionJson } from "./support/stripe";
 
 const DAY_S = 24 * 60 * 60;
@@ -87,6 +90,93 @@ describe("POST /webhook", () => {
     expect(((await response.json()) as { outcome: string }).outcome).toBe("ignored");
     expect(await db.select().from(billingCustomers)).toEqual([]);
     expect(await db.select().from(billingSubscriptions)).toEqual([]);
+  });
+});
+
+describe("T5: a purchase's payment", () => {
+  async function paid() {
+    const h = await harness({ selling: true });
+    const started = await purchase(h.deps, {
+      reference: "upg_1",
+      product: "wedding_gold",
+      successUrl: `${PURCHASE_ORIGIN}/upgrade/done`,
+      cancelUrl: `${PURCHASE_ORIGIN}/upgrade`,
+    });
+    expect(started.ok).toBe(true);
+    const [row] = await h.db.select().from(billingPurchases);
+    const sessionId = row?.providerSessionId ?? "";
+    h.stripe.pay(sessionId, { amountTax: 718 });
+    const delivery = await signedDelivery(
+      eventBody({
+        id: "evt_paid",
+        type: "checkout.session.completed",
+        object: {
+          id: sessionId,
+          object: "checkout.session",
+          mode: "payment",
+          status: "complete",
+          customer: null,
+          subscription: null,
+        },
+      }),
+      new Date(),
+    );
+    return { ...h, delivery, app: createWebhookApp(h.billing, Effect.runPromise) };
+  }
+
+  it("sends the consumer one batch holding the purchase's reference and new status, and nothing else", async () => {
+    const { app, delivery, events, db } = await paid();
+    const response = await app.handle(delivery);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { outcome: string }).outcome).toBe("processed");
+    expect(events.batches).toEqual([[{ reference: "upg_1", status: "paid" }]]);
+    expect(events.batches.flat().map((body) => Object.keys(body).toSorted())).toEqual([
+      ["reference", "status"],
+    ]);
+    expect((await db.select().from(billingPurchases)).map((row) => row.status)).toEqual(["paid"]);
+  });
+
+  it("answers Stripe 200 when the send throws, and leaves the purchase waiting for the re-send", async () => {
+    const { app, delivery, events, db, billing } = await paid();
+    events.fail();
+    const response = await app.handle(delivery);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { outcome: string }).outcome).toBe("processed");
+    expect(events.batches).toEqual([]);
+    const [row] = await db.select().from(billingPurchases);
+    expect([row?.status, row?.acknowledgedStatus]).toEqual(["paid", null]);
+
+    events.fail(false);
+    const earlier = new Date(Date.now() - 20 * 60_000);
+    await db.update(billingPurchases).set({ statusChangedAt: earlier, lastNotifiedAt: earlier });
+    const report = await Effect.runPromise(
+      billing.reconcilePurchases({ checkLimit: 12, resendLimit: 20 }),
+    );
+    expect(report.resent).toBe(1);
+    expect(events.batches).toEqual([[{ reference: "upg_1", status: "paid" }]]);
+  });
+});
+
+describe("T3: a Worker that sells nothing", () => {
+  it("handles a charge.refunded without reading the purchase table or asking Stripe", async () => {
+    const { billing, db, stripe } = await harness();
+    const app = createWebhookApp(billing, Effect.runPromise);
+    const statements = recordStatements(db);
+    const response = await app.handle(
+      await signedDelivery(
+        eventBody({
+          id: "evt_charge_refunded",
+          type: "charge.refunded",
+          object: { id: "ch_1", object: "charge", payment_intent: "pi_1", amount_refunded: 100 },
+        }),
+        new Date(),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(statements.filter((statement) => statement.sql.includes("billing_purchases"))).toEqual(
+      [],
+    );
+    expect(stripe.calls).toEqual([]);
   });
 });
 

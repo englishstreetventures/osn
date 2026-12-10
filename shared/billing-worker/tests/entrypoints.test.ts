@@ -12,11 +12,31 @@ const methodsOf = (entrypoint: { prototype: object }) =>
     .toSorted();
 
 describe("BillingErasure", () => {
-  it("serves forget alone", () => {
+  it("serves forget alone, and BillingService the vendor and purchase calls with no way to forget a purchase", () => {
     expect(methodsOf(BillingErasure)).toEqual(["forget"]);
     expect(methodsOf(BillingService)).toEqual(
-      ["catalogue", "check", "checkout", "forget", "portal", "status"].toSorted(),
+      [
+        "acknowledgePurchase",
+        "catalogue",
+        "check",
+        "checkout",
+        "completePurchase",
+        "forget",
+        "portal",
+        "purchase",
+        "purchaseStatus",
+        "refundPurchase",
+        "status",
+      ].toSorted(),
     );
+  });
+
+  it("answers unavailable to a purchase call on a Worker missing its configuration", async () => {
+    const service = new BillingService({} as ExecutionContext, {});
+    expect(await service.purchaseStatus({ reference: "upg_1" })).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
   });
 
   it("hands a configured Worker's forget to the billing service", async () => {
