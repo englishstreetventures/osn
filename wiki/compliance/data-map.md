@@ -335,14 +335,17 @@ is no direct child-account creation surface. Guest age handling folds into
 the platform-wide age-gate rollout when it lands ([[coppa]]); cire needs
 no gate of its own until then. Light-touch by design.
 
-## Billing (`billing-api-cire` — `billing_customers`, `billing_subscriptions`, `billing_grants`, `billing_webhook_events`)
+## Billing (`billing-api-cire` — `billing_customers`, `billing_subscriptions`, `billing_grants`, `billing_webhook_events`, `billing_purchases`)
 
-The billing Worker's D1 database, holding Cire's vendor subscriptions:
+The billing Worker's D1 database, holding Cire's vendor subscriptions and its
+wedding upgrade purchases:
 `billing-db-dev` on dev and `billing-db-prod` on production ([[cire-billing]],
 [[billing-worker]]). While production checkout is
 off, `billing-db-prod` holds no customer, subscription or grant row: only a
 checkout creates a customer, and the webhook ignores a Stripe customer the
-Worker never made. A customer is an organisation, named by its customer
+Worker never made. `billing-db-prod` holds an empty `billing_purchases`: its
+Worker sells nothing until the upgrades go live there
+([[billing-worker#Purchases]]). A customer is an organisation, named by its customer
 reference, `<issuer>:<organisation id>`: an opaque id, but personal data where
 the organisation is a sole trader, as a vendor often is. The tables hold no
 name, email, address, tax id, card or amount; Stripe collects those on its own
@@ -353,6 +356,7 @@ Checkout and portal pages.
 | `billing_customers` (`id`, `customer_ref`, `provider_customer_id`, `trial_used_at`, the pending checkout's session id, plan, currency, nonce and start, the access lease, versions and next boundary, `created_at`) | Ties an organisation to the one Stripe customer made for it, so its checkout and portal reach the right customer, and holds the checkout in progress | Art. 6(1)(b) — contract (the organisation buying a subscription) | While the organisation is a customer; `forget` deletes the Stripe customer first, then this row with the organisation's subscriptions and grants in one batch. osn-api queues a `forget` when it deletes the organisation, and calls it once englishstreetventures/osn#2773's second pull request binds osn-api's `BILLING`; until then the forget stays queued. No sweep ([[retention]]) | `billing-api-cire`; the product asking about its own organisation over the service binding; Stripe holds the customer, with only `metadata[billing_customer]` from us | [[cire-billing]], [[billing]] |
 | `billing_subscriptions` (`provider_subscription_id`, `customer_ref`, plan, price, interval, status, currency, period start and end, trial end, past due since, cancel at period end, paid period, fetch and reconcile times) | Answers whether an organisation holds a paid feature from our own database, without a Stripe call per request | Art. 6(1)(b) — contract | As `billing_customers`; deleted by `forget`, and refused for a customer already erased (foreign keys) | `billing-api-cire`; the asking product sees its own organisation's `status` and `check` answers | [[cire-billing]], [[billing]] |
 | `billing_grants` (`customer_ref`, `feature_id`, `source`, `granted_by`, expiry) | A feature given without a subscription. No call over the binding writes one | Art. 6(1)(b) — contract; Art. 6(1)(f) for an operator's grant (internal audit) | As `billing_customers`; deleted by `forget` | `billing-api-cire` only | [[billing]] |
+| `billing_purchases` (`id`, `consumer`, `reference`, `product_id`, currency, amount paid, tax and amount refunded by hand, the Stripe price, a hash of the return URLs, the Stripe session, payment intent and refund ids, status and acknowledged status, the page's expiry, check, send and refund times, `created_at`) | Cire's one-off sale of a wedding upgrade, cire as merchant: what was bought, what was paid and refunded, and where the change stands for cire-api. `reference` is cire's own id for the purchase and names no wedding, person or organisation; the Stripe ids open the buyer's charge, card and email in billing's Stripe dashboard, so the row is pseudonymous | Art. 6(1)(b) — contract (the host buying the upgrade); Art. 6(1)(c) for keeping it as the record of a sale | 7 years from `created_at`, as cire's financial record of money taken and returned; nothing ends it yet (englishstreetventures/osn#2789, [[retention]]). No call over the binding deletes one | `billing-api-cire`; cire-api, for its own consumer's purchases, over the service binding: the reference and status on its queue, and a purchase's product, status, amounts and expiry when it asks. Stripe holds the session, charge and refund, with only `metadata[billing_purchase]` from us | [[cire-billing]], [[billing-worker]] |
 | `billing_webhook_events` (`event_id`, `type`, `outcome`, the claim's lease, received at) | Stops a Stripe event applying twice. No payload, no customer | Art. 6(1)(f) — legitimate interest in applying each payment event once | 30 days: the 15-minute cron prunes older claims | `billing-api-cire` only | [[cire-billing]] |
 | Stripe webhook bodies to `POST /webhook` (not stored) | Keep the tables in step with Stripe. An `invoice.paid` body carries the buyer's name, email and address | Art. 6(1)(b) — contract | None: held in the Worker's memory for the request; the body is never logged, and its customer fields are on the redaction list ([[logging]]) | `billing-api-cire` only, transiently | [[billing]] |
 

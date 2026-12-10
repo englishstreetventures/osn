@@ -29,19 +29,21 @@ last-reviewed: 2026-12-10
 
 `billing-api-cire` is Cire's deployment of the billing Worker
 ([[billing-worker]]): the shared Worker run with Cire's catalogue, the vendor
-plans. The cire stack declares it, its database and cire-api's binding to it.
+plans and the wedding upgrades. The cire stack declares it, its database, its
+queues on dev and cire-api's binding to it.
 What cire-api does with its answers — the vendor billing routes and the enquiry
 gate — is in [[cire-vendor-billing]].
 
 | | |
 |---|---|
-| Package | `@cire/billing` ([`cire/billing`](../../cire/billing)): the plans, the catalogue and the Worker's entry module |
-| Catalogue | `CIRE_BILLING` in [`src/catalogue.ts`](../../cire/billing/src/catalogue.ts): the vendor plans, AUD and INR, Stripe Tax on, service name `billing-api-cire` |
+| Package | `@cire/billing` ([`cire/billing`](../../cire/billing)): the plans, the products, the catalogue and the Worker's entry module |
+| Catalogue | `CIRE_BILLING` in [`src/catalogue.ts`](../../cire/billing/src/catalogue.ts): the vendor plans, AUD and INR, Stripe Tax on, service name `billing-api-cire`, and the wedding products, sold to the consumer `cire` |
 | Entry | [`src/entry.ts`](../../cire/billing/src/entry.ts): the handler, `BillingService` and `BillingErasure` |
 | Worker | `billing-api-cire-dev` on dev, `billing-api-cire-<stage>` on an investigation stage, `billing-api-cire-production` on production ([[#Production]]) |
 | Host | `billing.cire.<DEV_DOMAIN>` on dev (`hosts.cireBilling`), `billing.cireweddings.com` on production |
 | Database | `billing-db-dev`, `billing-db-<stage>`, `billing-db-prod` on production; logical id `BillingDb`, migrated from `shared/billing-worker/migrations` (`BILLING_DB_MIGRATIONS`) |
 | Stack | `cire/infra`, logical id `BillingApiCire` on every stage, declared before cire-api |
+| Queues | dev only: `billing-events-cire-dev` and `billing-tick-dev` ([[#Queues]]) |
 
 ## Consumers
 
@@ -54,7 +56,10 @@ binding is made inside the cire stack, which declares the billing Worker before
 cire-api, so it needs no other stack's state. No production cire-api binds it.
 cire-api builds each reference from its `OSN_ISSUER_URL`'s origin and a
 listing's `owner_org_id`, calls `check`, `status`, `checkout`, `portal` and
-`catalogue`, and bounds each call at 3 seconds. It does not call `forget`.
+`catalogue`, and bounds each call at 3 seconds. It does not call `forget`, and
+calls no purchase method yet: cire-api moves the wedding upgrades onto them
+under englishstreetventures/osn#1180, and consumes `billing-events-cire-dev`
+then.
 
 **osn-api** calls `forget` alone, over `BillingErasure` (`CIRE_BILLING_ERASURE`),
 for each organisation it deletes ([[account-deletion#Organisation billing]]).
@@ -97,6 +102,26 @@ key. A changed amount takes a new versioned lookup key (`_v2`, as
 `src/plans.ts` asks). A plan id names its Stripe product, `billing_<id>`, so a
 plan id never changes once synced.
 
+## Products
+
+Three wedding upgrades a host buys once, sold to the consumer `cire` alone,
+each in AUD with tax included, by card, with Stripe Tax on under the tax code
+`txcd_10103000`, software as a service for personal use
+([`src/products.ts`](../../cire/billing/src/products.ts)):
+
+| Product | Lookup key | AUD |
+|---|---|---|
+| `wedding_gold` | `gold_v1` | 79.00 |
+| `wedding_crimson` | `crimson_v1` | 149.00 |
+| `wedding_crimson_from_gold` | `crimson_from_gold_v1` | 70.00 |
+
+`weddingProducts(returnOrigins)` builds them for the origins the Worker reads
+from `BILLING_PURCHASE_RETURN_ORIGINS`. `src/plans.ts` also exports them as
+`products`, built for production's host site, `https://host.cireweddings.com`;
+the plan sync reads that export beside `plans`, so the command above creates
+their one-time prices and the `billing_<id>` products with the tax code too.
+A changed amount takes a new lookup key, as a plan's does.
+
 ## Configuration
 
 The names are the billing Worker's ([[billing-worker#Configuration]]).
@@ -108,7 +133,32 @@ The names are the billing Worker's ([[billing-worker#Configuration]]).
 | `BILLING_CHECKOUT_ENABLED` | `"false"` until the launch checklist (englishstreetventures/osn#1177) turns it on | `"false"`, the same |
 | `BILLING_RETURN_ORIGINS` | Cire's vendor portal origin, `https://vendor.cire.<DEV_DOMAIN>` | `https://vendor.cireweddings.com` |
 | `BILLING_PORTAL_CONFIGURATION` | unset | unset |
+| `BILLING_PURCHASE_ENABLED` | `"false"` until englishstreetventures/osn#1177 turns it on | unset |
+| `BILLING_PURCHASE_RETURN_ORIGINS` | Cire's host site origin, `https://host.cire.<DEV_DOMAIN>` | unset |
+| `BILLING_EVENTS` | `billing-events-cire-dev` | unbound |
+| `BILLING_TICK` | `billing-tick-dev` | unbound |
 | `OSN_ENV` | `dev` | `production` |
+
+With no queue bound, production's Worker sells nothing and every purchase
+call answers `purchases_off` ([[billing-worker#Purchases]]). An investigation
+stage declares neither queue nor the purchase vars, and sells nothing either.
+
+## Queues
+
+The dev stage alone declares two queues in the cire stack, each with its name
+and no other setting: Workers Free fixes retention at 24 hours and refuses a
+change ([[free-tier-limits#Cloudflare Queues]]).
+
+| Queue | Logical id | Producer | Consumer |
+|---|---|---|---|
+| `billing-events-cire-dev` | `BillingEvents` | the billing Worker, `BILLING_EVENTS`: one message per purchase change | none yet; cire-api, under englishstreetventures/osn#1180. Until then each message expires after 24 hours |
+| `billing-tick-dev` | `BillingTick` | the billing Worker's cron, `BILLING_TICK`: one tick every 15 minutes | the billing Worker itself (`BillingTickConsumer`): 10 to a batch, no retry, 5 seconds' wait ([[billing-worker#The tick]]) |
+
+Neither queue nor the consumer is retained on destroy or replacement: a lost
+change is sent again by the next tick's run, and a lost tick waits for the
+next cron. The dev deploy token needs `Queues: Edit` to make them
+([[dev-environment#Two accounts, two Environments]]). Production declares no queue until the upgrades go
+live there.
 
 The Stripe webhook endpoint for dev is
 `https://billing.cire.<DEV_DOMAIN>/webhook`, on "Your account", subscribed to

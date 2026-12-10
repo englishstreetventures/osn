@@ -18,7 +18,10 @@ name: E2E Stripe test mode
 # branch may deploy from, and never at repository or organisation scope, where
 # `secrets.` would find a key of the same name for any branch's job:
 #   - secret `STRIPE_TEST_SECRET_KEY`: a Stripe sandbox's test-mode key
-#     (`sk_test_`, or `rk_test_`), a sandbox used for nothing else;
+#     (`sk_test_`, or `rk_test_`). The dev billing Worker's test-mode key
+#     is on the same sandbox and sells from its platform account; this job
+#     charges only the connected account below, so it never touches
+#     billing's customers, subscriptions or purchases;
 #   - variable `STRIPE_TEST_CONNECTED_ACCOUNT`: that sandbox's Australian
 #     connected account the gift is charged on.
 # With neither value set the job skips, successfully, with a notice in its

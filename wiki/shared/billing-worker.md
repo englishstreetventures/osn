@@ -24,10 +24,10 @@ last-reviewed: 2026-12-10
 # The billing Worker
 
 `@shared/billing-worker` is a Worker that holds a product's Stripe
-subscriptions in one place: one Worker, one D1 database, one Stripe key. It
-runs [[billing|`@shared/billing`]] with a catalogue the deploying product
-supplies. Products never hold a Stripe billing key or a billing table; they ask
-the Worker over a Cloudflare service binding.
+subscriptions, and its one-off purchases, in one place: one Worker, one D1
+database, one Stripe key. It runs [[billing|`@shared/billing`]] with a
+catalogue the deploying product supplies. Products never hold a Stripe billing
+key or a billing table; they ask the Worker over a Cloudflare service binding.
 
 The package holds no plan. A product deploys it from a package of its own,
 which holds the catalogue and the Worker's entry module. One deployment exists:
@@ -35,11 +35,12 @@ Cire's, `billing-api-cire`, in the cire stack ([[cire-billing]]).
 
 | | |
 |---|---|
-| Factory | `createBillingWorker(catalogue)` in [`src/index.ts`](../../shared/billing-worker/src/index.ts): the fetch and cron handler, and the service functions the entrypoints call |
+| Factory | `createBillingWorker(catalogue)` in [`src/index.ts`](../../shared/billing-worker/src/index.ts): the fetch, cron and queue handler, and the service functions the entrypoints call |
 | Entrypoints | `billingEntrypoints(worker)` in [`src/entrypoints.ts`](../../shared/billing-worker/src/entrypoints.ts): `BillingService`, every call, and `BillingErasure`, `forget` alone |
-| Catalogue | `BillingCatalogue` in [`src/catalogue.ts`](../../shared/billing-worker/src/catalogue.ts): `serviceName`, `plans`, `currencies`, `tax`, and `products`, which the factory hands to `createBilling` as they are. `createBilling` refuses a product while no purchase hook (`hooks.onPurchaseChanges`) is given, and the factory gives none, so a catalogue with a product builds no Worker |
-| Database | the four `billing_*` tables, migrated from [`migrations/`](../../shared/billing-worker/migrations) |
-| Calls | [`src/service.ts`](../../shared/billing-worker/src/service.ts), generic over the catalogue's plan and feature ids |
+| Catalogue | `BillingCatalogue` in [`src/catalogue.ts`](../../shared/billing-worker/src/catalogue.ts): `serviceName`, `plans`, `currencies`, `tax`, and `purchases`, the one consumer the Worker sells to and its products, built from the purchase return origins ([[#Purchases]]) |
+| Database | the five `billing_*` tables, `billing_purchases` among them, migrated from [`migrations/`](../../shared/billing-worker/migrations) |
+| Calls | [`src/service.ts`](../../shared/billing-worker/src/service.ts), generic over the catalogue's plan, feature and product ids |
+| Queues | [`src/purchase-queue.ts`](../../shared/billing-worker/src/purchase-queue.ts): the hook that sends each purchase change to the consumer's queue, and the tick that runs the purchase cron ([[#The tick]]) |
 
 A product's entry module builds the Worker once, extends both entrypoint
 classes under the names the stack binds, and default-exports the handler;
@@ -68,12 +69,18 @@ organisation).
 | `portal({ ref, returnUrl })` | D1 and Stripe | `{ url }` |
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |
 | `forget(ref)` | Stripe, then D1 | `{ forgotten }`, false when the Worker held nothing for `ref`. See [[#Erasure]] |
+| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, expiresAt }`, `expiresAt` in epoch ms |
+| `purchaseStatus({ reference })` | D1 only | the purchase's product, status, acknowledged status, currency, amounts and `expiresAt` in epoch ms |
+| `completePurchase({ reference })` | D1 only | `{ status: "completed" }` |
+| `refundPurchase({ reference })` | D1, then Stripe | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person` |
+| `acknowledgePurchase({ reference, status })` | D1 only | `{ status, acknowledged }` |
 
 Every call answers `{ ok: true, ... }` or `{ ok: false, error }` and never
 throws. `error` is one of `invalid_ref`, `unknown_feature`, `unknown_plan`,
 `checkout_disabled`, `currency_refused`, `return_url_refused`,
 `already_subscribed`, `checkout_in_flight`, `plan_unavailable`,
-`no_billing_customer` and `unavailable`. A product never opens paid tools on
+`no_billing_customer` and `unavailable`; a purchase call adds those in
+[[#Purchases]]. A product never opens paid tools on
 `unavailable`, or on a binding call that fails outright: an outage drops a
 customer to free for them. Where "free" would cost a paying customer something
 else, the product decides; Cire's enquiry routing treats it as a subscriber
@@ -87,6 +94,45 @@ live-mode (`sk_live_` or `rk_live_`): a test-mode key there would let Stripe's
 test cards buy a paid plan, and any other value fails closed; for a currency
 the catalogue's `currencies` does not list; for a return URL off
 `BILLING_RETURN_ORIGINS`.
+
+## Purchases
+
+A catalogue that sells one-off products names one consumer in `purchases`,
+and every purchase call acts for that consumer alone, whatever its input
+holds: Cire's Worker sells to `cire` ([[cire-billing#Products]]). The package
+does the work ([[billing#Products and purchases]]); `forgetPurchase` is not
+served over the binding, and `BillingErasure` serves no purchase call.
+
+The Worker sells only when the catalogue has products, `BILLING_EVENTS` is
+bound and `BILLING_PURCHASE_RETURN_ORIGINS` names at least one origin. Missing
+either, it logs `billing_api: purchases off; selling nothing` once per isolate
+at info and builds without products: every purchase call answers
+`purchases_off`, the webhook and cron never read `billing_purchases`, and the
+vendor calls run as before. A product that fails to build, such as one whose
+return origin is not `https`, or one that names another consumer, is dropped
+the same way, logged at error as `billing_api: products refused; selling
+nothing`; checkout, status and the webhook keep working.
+
+Each purchase call checks, in this order: the Worker sells (`purchases_off`);
+`reference`, and `replaces` when given, match `^[A-Za-z0-9_-]{1,128}$`
+(`invalid_reference`); for `acknowledgePurchase`, `status` is a purchase
+status (`invalid_status`). `purchase` then refuses with `purchase_disabled`
+while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or on
+`OSN_ENV=production` with a key that is not live-mode, as checkout does. All of
+these answer before Stripe or D1. The other purchase calls answer whatever
+the flag says, so a purchase made while it was on can still be refunded and
+acknowledged.
+
+The package's own refusals map to `unknown_product`, `product_unavailable`,
+`reference_used`, `retry_changed`, `purchase_unsettled`,
+`purchase_not_found`, `purchase_state_refused`, `acknowledgement_refused` and
+`return_url_refused`; a Stripe or D1 failure answers `unavailable`.
+
+Each change goes to `BILLING_EVENTS` as `{ reference, status }` and nothing
+else, at most 100 messages to a `sendBatch`. A send that throws fails the
+package's hook, which never fails the call or the webhook: the purchase waits
+unacknowledged, and the tick's run sends it again. The consumer must accept a
+change it has seen before, and calls `acknowledgePurchase` once it has acted.
 
 ## Erasure
 
@@ -140,7 +186,11 @@ its own page ([[cire-billing#Configuration]]).
 | `BILLING_CHECKOUT_ENABLED` | var | `"true"` turns checkout on; any other value leaves it off |
 | `BILLING_RETURN_ORIGINS` | var | comma-separated origins Checkout and the portal may send a buyer back to |
 | `BILLING_PORTAL_CONFIGURATION` | var, optional | the portal configuration id the plan sync prints; Stripe's default while unset |
-| `OSN_ENV` | var | `production` turns on the live-mode key check above |
+| `BILLING_PURCHASE_ENABLED` | var, optional | `"true"` turns `purchase` on; any other value, or none, leaves it off |
+| `BILLING_PURCHASE_RETURN_ORIGINS` | var, optional | comma-separated origins a purchase may send a buyer back to; none sells nothing |
+| `BILLING_EVENTS` | queue producer, optional | the consumer's queue, which each purchase change goes to; unbound sells nothing |
+| `BILLING_TICK` | queue producer, optional | the queue the cron drops a tick on; the Worker consumes it ([[#The tick]]) |
+| `OSN_ENV` | var | `production` turns on the live-mode key checks above |
 
 Billing's key is its own, never cire-api's `STRIPE_SECRET_KEY`: cire-api's
 moves money on connected accounts, which `@shared/billing` never handles, and
@@ -163,16 +213,45 @@ on Workers Paid's 1,000 queries it could take larger ones.
 
 *Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `shared/billing-worker`, which counts every statement on a database that fills each limit, with no lease busy, one and two.*
 
+A Worker that sells adds a fourth step, `tick`, which sends no query.
+
+## The tick
+
+The purchase cron (`reconcilePurchases`) does not fit beside the three steps
+in one invocation's 50 queries, so it runs in an invocation of its own. After
+prune, the cron sends `{ kind: "tick", at }`, `at` its scheduled time in epoch
+ms, to `BILLING_TICK`, when the Worker sells and the queue is bound. The
+Worker consumes that queue: a batch holding at least one tick runs
+`reconcilePurchases` once, with `PURCHASE_LIMITS` of 12 due purchases checked
+and 20 waiting changes sent again. Every message is acked whatever the run
+does, so a failed run costs no queue read and the next tick runs it again. A
+batch holding no tick is acked and logged at error. A failed tick send logs at
+error and counts `tick` `error`; the three steps before it have run.
+
+At its limits the run makes **26 D1 statements**, **36 Stripe calls** and
+**13 queue sends**: one claim of due purchases, at most two writes for each
+of the 12, one claim of waiting changes, at most three Stripe calls and one
+send for each of the 12, and one send for the 20. That is inside Workers
+Free's 50 queries and 50 external subrequests, and the sends count against
+the separate 1,000 calls to Cloudflare services. What the queues cost a day is
+in [[free-tier-limits#Cloudflare Queues]].
+
+*Measured 2026-12-10 — `bunx --bun vitest run tests/purchase-queue.test.ts` in `shared/billing-worker`, on a database holding 13 due refunds and 21 waiting changes, every refund taking its longest path.*
+
 ## Observability
 
 The catalogue's `serviceName` goes into the Worker's observability config, whose
 tier and level alone its logger reads; Workers Logs and Cloudflare's traces name
 the script (`billing-api-cire-dev`, `billing-api-cire-production`), which tells
 deployments apart.
-Spans `billing_api.<call>` for each binding call and `billing_api.cron` with
-one child per step. Metrics `osn.billing_worker.calls` (`method`, `outcome`) and
-`osn.billing_worker.cron.steps` (`step`, `outcome`), [[metrics]]. Refusals a
-buyer's own state explains (`already_subscribed`, `checkout_in_flight`,
-`no_billing_customer`) log at info; every other refusal and failure logs an
-error naming the call and the error's tag, never the reference. The package
+Spans `billing_api.<call>` for each binding call, `billing_api.cron` with
+one child per step, and `billing_api.queue` with the child
+`billing_api.cron.purchases`. Metrics `osn.billing_worker.calls` (`method`,
+`outcome`) and `osn.billing_worker.cron.steps` (`step`: `reconcile`, `sweep`,
+`prune`, `tick`, `purchases`; `outcome`), [[metrics]]. Refusals a buyer's own
+state explains (`already_subscribed`, `checkout_in_flight`,
+`no_billing_customer`, `reference_used`, `purchase_unsettled`,
+`purchase_state_refused`, `acknowledgement_refused`, `purchase_disabled`) log
+at info; every other refusal and failure logs an error naming the call and the
+error's tag, never the reference. The package
 logs and counts its own webhook outcomes ([[billing#Observability]]).
