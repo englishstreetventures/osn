@@ -20,7 +20,7 @@ related:
 packages:
   - "@shared/coordination"
   - "@osn/api"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-10
 ---
 # Coordination store
 
@@ -28,7 +28,7 @@ osn-api keeps its short-lived shared state in one Durable Object class,
 `CoordinationStore` from `@shared/coordination`, bound to the Worker as
 `COORDINATION`. Every isolate of the deployed Worker sees the same state:
 
-- the rate limiters no native binding carries: the hour-window auth limiters, the per-account export limiter, the per-IP deletion and restore limiters, and the per-account caps (on the Bun dev server, every limiter);
+- the rate limiters no native binding carries: the hour-window auth limiters, the per-account export limiter, the per-account organisation invite email budget (`org.invite_email`, 100 a day), the per-IP deletion and restore limiters, and the per-account caps (on the Bun dev server, every limiter);
 - the ceremony entries: identified passkey challenges, pending registrations and the emailed-link requests of sign-up and recovery ([[email-links]]), emailed step-up codes, pending email changes and TOTP enrolments, cross-device requests, parked `/authorize` requests, recovery disown tokens. A tab waiting on a sign-up or recovery link polls its request at 2, 5, 9.5, 16.25 and 26.25 seconds, then every 10: about 62 polls over the link's ten minutes. Each poll is one Worker request and one store read, and the browser adds at most one CORS preflight per ten minutes (`maxAge: 600` in `osn/api/src/app.ts`). Each time the person comes back to the tab adds about four store calls;
 - each code ceremony's guess count, kept on its entry;
 - the step-up token ids already used, and the discoverable passkey challenges already used, by nonce;
@@ -125,7 +125,7 @@ eleven ceremony stores (`reg_challenge`, `login_challenge`, `pending_registratio
 `step_up_link_lockout`); `step_up_jti`;
 `passkey_challenge_claim`; `health_probe`; and one per limiter, named in the budget table
 in `osn/api/src/routes/auth/limiters.ts` (`auth.<endpoint>` for the auth
-limiters, `account.export`, `auth.profile_switch_cap` and the like for the rest).
+limiters, `account.export`, `org.invite_email`, `auth.profile_switch_cap` and the like for the rest).
 The same name is the `store` attribute on every metric and log line, so a store
 outside the union cannot be built, measured or logged.
 

@@ -20,7 +20,7 @@ related:
 packages:
   - "@osn/api"
   - "@osn/db"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-10
 ---
 
 # Social Graph
@@ -60,6 +60,7 @@ Without that tab a sent request appears on no page the sender can see.
 A block is a one-way action. When A blocks B:
 - The block removes any existing connection between A and B, in one batch: the block is inserted first, then the connections are deleted, so a request that lands while the block is written is removed by the delete or refused by its own block check
 - An unblock deletes the block it read, and answers `Block not found` when another unblock removed it first
+- The block's batch also deletes any pending organisation invite or ownership offer between A and B, either way, and from then on neither can invite the other or offer them an organisation: an invite is refused as for an unknown handle, an offer as for a non-member ([[identity-model#Organisation Invites]]). A block reaches the two profiles alone, not an organisation either one runs or the person's other profiles (englishstreetventures/osn#2781)
 - B cannot send connection requests to A
 - Neither can add the other as a co-host on a cire wedding: cire-api asks `GET /graph/internal/either-blocked` before it seats anyone, and checks only the owner doing the adding ([[cire-auth#Equal owners]])
 - Neither is suggested to the other by the internal handle search: `GET /graph/internal/profile-search` given a `requesterId` leaves out that profile and everyone with a block against it, either way round, and cire's co-host autocomplete always passes the signed-in organiser

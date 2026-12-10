@@ -13,7 +13,7 @@ related:
   - "[[pulse]]"
   - "[[zap]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Account deletion
@@ -79,6 +79,7 @@ Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose
    - deletes every session and rotation record of the account but those of the requesting device's family;
    - writes an `account_deletion_scheduled` security event;
    - closes every open app enrolment;
+   - deletes every pending organisation invite and ownership offer to or from the account's profiles; a cancel does not bring them back ([[identity-model#Organisation Invites]]);
    - sets `accounts.deleted_at`, last: a job and a tombstone together mean the whole batch ran.
 
    A deletion counts as pending only when the job and the tombstone both stand. The job is written only while the account has no tombstone, no job, and no profile whose handle the request's read did not see, so the holds cover every profile the batch redacts; every later statement writes only while this request's job stands. So a request that meets another deletion, a cancel, a hard delete or a new profile writes nothing from that statement on. The tombstone's change count is the answer: written, the request scheduled the deletion; not written, it answers the deletion that stands, or, when none does, is refused (`ErasureRaceLostError`, 400 `invalid_request`, its record deleted). On D1 the batch is atomic. On bun:sqlite, which runs a batch one statement at a time, and a cancel's and a hard delete's too, a request can land among another call's statements: one that lands while a cancel puts the profiles back, or while another request's batch runs, is refused that way, and the other call finishes. A cancel deletes the job only while the account is tombstoned, so it never takes the job of a soft delete still part way: it answers `{ cancelled: false }`, and the soft delete finishes. A batch that fails part way answers the failure and leaves its job alone, and every retry is refused while that job remains. Tests: `osn/api/tests/services/account-erasure.test.ts` ("a soft delete that fails at its redaction answers the failure, and a retry writes nothing", "account-erasure: a soft delete that meets a cancel" and "account-erasure: a soft delete that meets another write"), `osn/api/tests/routes/deletion-records.test.ts` ("keeps no record for a request that meets a cancel under way, and the cancel finishes").
@@ -103,7 +104,7 @@ Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose
 
 3. **Hard delete** (`hardDeleteAccount`), once the window has passed and the fan-out has finished with every app. One batch, with no read before it:
    - each organisation a profile of the account owns passes on or goes ([[#Organisations the person owns]]), and the forget of a deleted one's billing is queued ([[#Organisation billing]]);
-   - deleted: connections, blocks, the account's memberships, OIDC consents and authorization codes, the profiles, sessions, rotation records, passkeys, recovery codes, TOTP, every `app_enrollments` row of the account, open or closed, the `deletion_jobs` row, and the `accounts` row;
+   - deleted: connections, blocks, the account's memberships, the organisation invites to or from its profiles and every invite of an organisation it deletes, OIDC consents and authorization codes, the profiles, sessions, rotation records, passkeys, recovery codes, TOTP, every `app_enrollments` row of the account, open or closed, the `deletion_jobs` row, and the `accounts` row;
    - OIDC clients the account registered are disabled and unlinked;
    - the handle holds lose their account id and are released 30 days on;
    - kept, as security records (Art. 6(1)(c)+(f), [[data-map]]): `security_events` (12 months) and `email_changes` (90 days), with the account id they name.
@@ -183,7 +184,7 @@ Every app takes part in an account deletion through two ARC calls, signed with o
 
 Only `account-deleted` carries the account id, which keys the app's record of the erasure; the preview and Pulse's session end at the soft delete (`POST /internal/account-sessions/revoke`, `{ profileIds }`, scope `account:sessions-revoke`) carry the profile ids alone ([[identity-model]]).
 
-**Preview.** `GET /account/deletion-preview` asks every app at once (8 s each) beside the organisations, and answers `{ open_actions, could_not_check }`: each app action in the route's field names (`choices[].erased_on`, `default_choice`, `link`), and each app that did not answer in time, answered an error or a 404, or answered outside the contract (an id of another app, an action twice, a default not among its choices, a link that is not https). An action with no choices is shown for information only.
+**Preview.** `GET /account/deletion-preview` asks every app at once (8 s each) beside the organisations, and answers `{ open_actions, could_not_check, pending_invites }`: each app action in the route's field names (`choices[].erased_on`, `default_choice`, `link`); each app that did not answer in time, answered an error or a 404, or answered outside the contract (an id of another app, an action twice, a default not among its choices, a link that is not https); and the count of live organisation invites and ownership offers the account's profiles sent or received, which the request drops for good (`countPendingInvitesOfAccount`). `DELETE /account`'s `could_not_check` and `stale_choices` refusals carry the same three fields. An action with no choices is shown for information only.
 
 **Delete.** `DELETE /account` asks every app again. In order: `delete_everything` together with `choices` is 400 `choices_with_delete_everything`, before any app is asked; any app that cannot be checked is 409 `{ error: "could_not_check", open_actions, could_not_check }`; an answer twice, a choice an action does not offer, or a successor who is not a member is 400 `invalid_choice`; an answer to an app action the fresh preview does not list is 409 `stale_choices` with the fresh preview, so no answer is dropped silently; an action with choices and no default, unanswered, is 409 `open_actions`. An answer to an organisation id the account does not own, or to an id of no known app, is ignored. With `delete_everything` nothing is stored but the flag: each app takes, for each action it has, the choice that erases the person's data soonest, and each organisation passes to a successor where one exists (rules 2 to 4 above). Tests: `osn/api/tests/routes/account-erasure.test.ts` ("the apps' open actions").
 

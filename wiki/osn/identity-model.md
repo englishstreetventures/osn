@@ -12,7 +12,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 # Identity Model
 
@@ -111,7 +111,7 @@ Organisations are independent entities that are **composed of profiles, not acco
 | `handle` | `text UNIQUE` | Shared namespace with user handles |
 | `name` | `text` | Display name |
 | `ownerId` | `text FK → users.id` | A profile, not an account |
-| `ownerInheritedAt` | `integer`, nullable | Unix seconds when the owner received it by succession (below); NULL for an owner who created it |
+| `ownerInheritedAt` | `integer`, nullable | Unix seconds when the owner received it by succession (below); NULL for an owner who created it or took it by accepting an offer |
 
 ### Organisation Members
 
@@ -134,10 +134,57 @@ Never rewrite the file to recover. By then `osn-db-dev` has almost always applie
 
 **Key invariants:**
 - Multiple profiles from the same account **can be in the same org** — one might be admin, another a member. This is by design.
-- Org ownership is per-profile, and it changes in two places only, both by succession. The hard delete of the owner's account passes each organisation it owns to the successor the person named, else the longest-standing other admin, else the longest-standing other member (made admin), and deletes it when there is none or the person chose `delete` ([[account-deletion#Organisations the person owns]]). And the member it passed to may **decline** it (`POST /organisations/:handle/decline-ownership`, `declineOwnership`) within 30 days of receiving it, as `owner_inherited_at` records (`GET` on the same path answers whether the caller may, and until when, with the same refusals, writing nothing): it passes on by the same order, leaving out the decliner's own account, or is deleted when there is none, and the decliner leaves it. Each new owner by succession gets `owner_inherited_at` = now and an email with the decline link ([[account-deletion#Emails]]). An owner who created the organisation cannot decline it (409 `not_declinable`), and nor can one who received it more than 30 days ago; either can delete it. No route hands an organisation to a member of the owner's choosing, and `deleteProfile` refuses a profile that owns an organisation, and deletes nothing once its profile has become an owner since its read (each statement carries the check).
+- Org ownership is per-profile, and it changes in three places: two by succession, and an accepted offer. The hard delete of the owner's account passes each organisation it owns to the successor the person named, else the longest-standing other admin, else the longest-standing other member (made admin), and deletes it when there is none or the person chose `delete` ([[account-deletion#Organisations the person owns]]). And the member it passed to may **decline** it (`POST /organisations/:handle/decline-ownership`, `declineOwnership`) within 30 days of receiving it, as `owner_inherited_at` records (`GET` on the same path answers whether the caller may, and until when, with the same refusals, writing nothing): it passes on by the same order, leaving out the decliner's own account, or is deleted when there is none, and the decliner leaves it. Each new owner by succession gets `owner_inherited_at` = now and an email with the decline link ([[account-deletion#Emails]]). An owner who created the organisation cannot decline it (409 `not_declinable`), and nor can one who received it more than 30 days ago; either can delete it. The owner may also offer it to another member, one of their own other profiles included, and it moves only when that member accepts ([[#Organisation Invites]]); the account-deletion succession rule, another account's member, is unchanged. `deleteProfile` refuses a profile that owns an organisation, and deletes nothing once its profile has become an owner since its read (each statement carries the check).
 - An organisation is never deleted without the forget of its billing queued: the owner's delete, a decline with no one to pass to, and the hard delete each queue it in the batch that deletes the organisation, on the same condition, and osn-api calls the billing Worker's `forget` until it answers `ok: true` ([[account-deletion#Organisation billing]]). That erases what the Worker holds when the forget answers. A checkout cire-api allowed just before the deletion that reaches the Worker afterwards makes a customer nothing forgets, so production checkout stays off until the Worker refuses to create a customer again under a reference it has forgotten ([[account-deletion-laws#What the proofs and the tests do not show]]).
 - The `listMembers` service return **never includes `accountId`** — defence in depth against correlation leakage.
-- Admins add and remove plain members; only the owner grants admin, removes an admin or changes a role, and the owner itself cannot be removed. Each membership write (`addMember`, `removeMember`, `updateMemberRole`, `updateOrganisation` in `osn/api/src/services/organisation.ts`) checks in one statement and writes in another, so the write carries what the checks read: the caller's admin row (a non-owner's add, removal or update), the member's row and, for a non-owner's removal, its plain-member role. A caller demoted, or a member promoted or removed, in between changes nothing, and the write is refused with the message the checks would give now. `ownerId` changes only by succession — the hard delete of the owner's account, or a decline — each in a batch that also deletes the old owner's membership rows (the decline deletes the decliner's row first, while the owner is still the decliner, so the guard every statement carries still holds). So `addMember`'s owner-only admin grant, which inserts from the caller's own admin row, grants nothing after a stale read of the owner; `updateMemberRole` writes only while `organisations.owner_id` is still the caller; and the owner's own `removeMember` and `deleteOrganisation` write only while the caller still owns the organisation: an old owner's write in flight across a decline changes nothing and is refused with the message the checks give now. Tests: `osn/api/tests/services/organisation.test.ts` ("an old owner's removal held across a decline…", "…delete held across a decline…", `declineOwnership`), and on D1 `osn/api/tests/d1/account-hard-delete.test.ts` ("a decline of an organisation received by succession, on D1").
+- Admins invite and remove plain members; only the owner invites an admin, removes an admin, changes a role or offers the organisation, and the owner itself can be neither removed nor leave. Each membership write (`inviteMember`, `leaveOrganisation` and `offerOwnership` in [`organisation-invites.ts`](../../osn/api/src/services/organisation-invites.ts); `removeMember`, `updateMemberRole` and `updateOrganisation` in [`organisation.ts`](../../osn/api/src/services/organisation.ts)) checks in one statement and writes in another, so the write carries what the checks read: the caller's admin row (an invite, a non-owner's removal or an update), the member's row and, for a non-owner's removal, its plain-member role. A caller demoted, or a member promoted or removed, in between changes nothing, and the write is refused with the message the checks would give now. Each write only the owner may make — an admin invite, the owner's `removeMember`, `updateMemberRole`, `offerOwnership` and `deleteOrganisation` — writes only while `organisations.owner_id` is still the caller, so an old owner's write in flight across a change of owner (a decline, a succession or an accepted offer) changes nothing and is refused with the message the checks give now. Tests: `osn/api/tests/services/organisation.test.ts` ("an old owner's removal held across a decline…", "…delete held across a decline…", `declineOwnership`), `osn/api/tests/services/organisation-invites.test.ts`, and on D1 `osn/api/tests/d1/account-hard-delete.test.ts` ("a decline of an organisation received by succession, on D1") and `osn/api/tests/d1/conditional-writes.test.ts` ("organisation invites on D1").
+
+### Organisation Invites
+
+An admin does not add a member: it invites one, and the invited profile joins only when it accepts. The owner offers the organisation the same way. Both are rows in `organisation_invites`.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | `text PK` | `orgi_` prefix |
+| `organisationId` | `text FK → organisations.id` | |
+| `profileId` | `text FK → users.id` | The invited profile |
+| `invitedBy` | `text FK → users.id` | The sender's profile |
+| `kind` | `member \| ownership` | An invite to join, or the owner's offer of the organisation |
+| `role` | `admin \| member` | The role the member joins with; always `admin` for an offer |
+| `createdAt` | `integer` (timestamp) | |
+| `expiresAt` | `integer` | Unix seconds, 30 days after `createdAt` (`ORGANISATION_INVITE_LIFETIME_SECONDS`, [`osn/db/src/organisation-invites.ts`](../../osn/db/src/organisation-invites.ts)); refused from then on |
+
+CHECK constraints refuse any other `kind` or `role`, and an offer whose role is not `admin`. A unique index holds one invite per profile and organisation (`org_invites_pair_idx`), and a partial unique index one offer per organisation (`org_invites_one_offer_idx`). Tests: `osn/api/tests/d1/organisation-invites-checks.test.ts`.
+
+| Route | Who | Answers |
+|-------|-----|---------|
+| `POST /organisations/:handle/invites/:profileHandle` `{role}` | an admin; the owner for `admin` | 201, and an email to the invited profile's account |
+| `GET /organisations/:handle/invites` | an admin | the live invites and offer; 403 for anyone else |
+| `DELETE /organisations/:handle/invites/:profileHandle` | an admin; the owner for an `admin` invite or the offer | 200; 404 when none stands |
+| `POST /organisations/:handle/invite-accept` | the invited profile | 200 `{ok, kind}`: joins with the invite's role, or becomes owner; 404 "Invite not found" |
+| `POST /organisations/:handle/invite-decline` | the invited profile | 200; 404 "Invite not found" |
+| `POST /organisations/:handle/leave` | any member but the owner | 200; 409 `owner_cannot_leave` |
+| `POST /organisations/:handle/ownership-offer/:profileHandle` | the owner | 201, and an email; 403 `not_owner`; 404 "Member not found"; 409 `offer_pending` when another offer was written at the same moment |
+
+`GET /organisations` carries the caller's own live invites and offers, at most 50, on its first page (`offset` 0) and an empty list on every later one. Invite emails name handles only, never the free-text organisation name ([[email]]).
+
+- **An invite to a profile the caller cannot reach answers as an unknown handle.** A block either way between the inviter and the invited profile, or an invited account pending deletion, answers 404 "Profile not found" exactly as a handle no one holds, and writes nothing. An offer refuses them as 404 "Member not found", as for a profile that is not a member.
+- **Accepting an invite** inserts the member row from the invite, with its role, and deletes the invite in the same batch, the delete guarded on the member row. **Accepting an offer** moves `owner_id` only while the offer stands, was sent by the current owner and its recipient is still a member; promotes the recipient to admin; and clears `owner_inherited_at`. The old owner stays an admin, and may then leave.
+- **A pending invite stands only while its sender could still send it.** Each write that takes that power away deletes the invites it covers in its own batch, guarded on the state it leaves, so a refused write deletes nothing ([`organisation-invite-rules.ts`](../../osn/api/src/services/organisation-invite-rules.ts)):
+
+  | Write | Deletes |
+  |-------|---------|
+  | `removeMember`, `leaveOrganisation` | what the member sent there, and an offer to them |
+  | `updateMemberRole` to `member` | what the demoted admin sent there |
+  | an accepted offer; a decline that passes the organisation on | its `admin`-role invites the new owner did not send, the offer among them, and on a decline what the decliner sent there |
+  | `deleteOrganisation`; a decline that deletes it | every invite of it |
+  | `blockProfile` | the invites between the pair, either way |
+  | `deleteProfile` | every invite to or from the profile |
+  | `requestErasure`; the hard delete | every invite to or from the account's profiles; the hard delete also every invite of an organisation it deletes |
+
+  Requesting deletion drops the account's invites for good: cancelling it does not bring them back, and `GET /account/deletion-preview` counts them as `pending_invites` ([[account-deletion]]).
+- **Expired invites** go by their own retention sweep, one chunk of 500 a run, run last in the cron ([[retention]], [[free-tier-limits]]).
+- **Rate limits.** An invite or offer counts against `orgWrite` and then `orgInvite`, 20 a minute per account. Its email counts against `orgInviteEmail`, 100 a day per account; past it, or with the coordination store down, the invite stands and no email goes ([[rate-limiting]]).
 
 ## Token Model
 
