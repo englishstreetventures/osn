@@ -953,8 +953,8 @@ reached, and opened again while it is closing it grows from there, where
 keyframes would jump to their own first frame. Kobalte removes a closing
 popover at once; `@shared/ui`'s `createExitHold` keeps it drawn while those
 transitions run, so opened from the keyboard or under reduced motion, with no
-transition, it goes in the frame it closes. The transitions are declared only under
-`prefers-reduced-motion: no-preference`: the global switch shortens a
+transition, it goes in the frame it closes. The transitions are declared only
+under `prefers-reduced-motion: no-preference`: the global switch shortens a
 transition rather than removing it, and a starting style would still paint
 the drop for a frame. The starting style sits on `[data-expanded]`, so its
 round corners outrank the call site's `rounded-md`. The contents' fade is

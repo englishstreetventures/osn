@@ -1334,12 +1334,13 @@ itself with `useExitPart`; on close the hold keeps the parts drawn, in
 parts themselves have finished (not one running inside them, such as a
 countdown), for at most 10 seconds; a reopen while they leave takes over at
 once. A `Dialog` sheet below `md` leaves on transitions alone, and the hold
-waits on those. While a closed part still holds focus it waits up to three frames
-more, until Kobalte has handed focus back, so focus never falls to `<body>`
-([[frontend-patterns#Solid 2]]). With nothing running (reduced motion, except
-a sheet's fade) it lets go a microtask after the close, and under happy-dom, which has no
-`CSSAnimation`, in the same flush. A component outside `@shared/ui` that animates its own Kobalte exit
-calls `createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
+waits on those. While a closed part still holds focus it waits up to three
+frames more, until Kobalte has handed focus back, so focus never falls to
+`<body>` ([[frontend-patterns#Solid 2]]). With nothing running (reduced
+motion, except a sheet's fade) it lets go a microtask after the close, and
+under happy-dom, which has no `CSSAnimation`, in the same flush. A component
+outside `@shared/ui` that animates its own Kobalte exit calls
+`createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
 `TaskHolders` do.
 
 **`DialogTitle`'s weight is the contract's title weight.** It reads

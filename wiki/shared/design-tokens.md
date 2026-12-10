@@ -350,8 +350,8 @@ panel's and the scrim's `transition-duration` and `transition-timing-function`.
 A close ends once 3px of travel is left (`endWithinPx`, the owner's answer
 on #2288), since nobody watches a sheet's last pixels leave the screen; a
 return runs on to rest. The exit hold waits on those transitions, so it keeps
-both drawn until the panel has left. Only the release takes the spring: a sheet closed by
-Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
+both drawn until the panel has left. Only the release takes the spring: a
+sheet closed by Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
 `--ui-ease-sheet`. Under reduced motion (the sheet's transitions are
 `opacity` alone) a close fades where the sheet was let go on the sheet's own
 exit, and a return fades out and back in over half of `--ui-dur-base` each,
@@ -438,8 +438,8 @@ Otherwise sure nothing moves"). The same block sets three more variables:
 `--ui-sheet-hidden-opacity: 0`, which `sheet-hidden`, the state a sheet comes
 from and goes to, reads in place of its own height below the edge at full
 opacity. The scrim's fade is unchanged. The fade out, a transition like the
-slide, keeps a closing sheet drawn until it has ended. The accent menu's pop is its own `animation` shorthand,
-so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
+slide, keeps a closing sheet drawn until it has ended. The accent menu's pop
+is its own `animation` shorthand, so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
 utilities: its own stylesheet drops every duration to 1ms
 ([[component-library]] §Overlays: `Modal`).
 `overlay-motion.browser.test.tsx` holds each of these in Chromium

@@ -576,15 +576,16 @@ fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
 dialog opened from the panel may not close. Kobalte 2.1 unmounts a closed
 panel at once and gives focus back two frames after the close, so an exit is
 held only by `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`),
-which waits on the panel's own running animations and transitions and then, while the panel
-still holds focus, up to three frames more for Kobalte's hand-back
-([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
+which waits on the panel's own running animations and transitions and then,
+while the panel still holds focus, up to three frames more for Kobalte's
+hand-back ([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
 tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
 tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
 goes through the hold: `@shared/ui`'s `Popover`, default `DropdownMenu` and
 `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
-on the trigger after Escape closes each one opened from the keyboard, so the rule is to run a panel's keyboard test in the browser tier
-before giving it an exit, not to forbid one.
+on the trigger after Escape closes each one opened from the keyboard, so the
+rule is to run a panel's keyboard test in the browser tier before giving it
+an exit, not to forbid one.
 
 ### A Kobalte popover focuses its first field as it opens, and Chromium rings it
 

@@ -283,6 +283,35 @@ describe("new codes left unsaved", () => {
     expect(screen.queryByRole("dialog", { name: LEAVE })).toBeNull();
   });
 
+  it("leave within 2.1s of Leave however long the question's exit runs", async () => {
+    const { history } = mount();
+    await generate();
+    const slow = document.createElement("style");
+    slow.textContent = '[role="dialog"][data-closed] { transition-duration: 60s !important; }';
+    document.head.append(slow);
+    try {
+      await userEvent.click(settingsTab("Account"));
+      const sheet = await leaveSheet();
+      await settle();
+      let closed = 0;
+      const seen = new MutationObserver(() => {
+        if (!closed && sheet.hasAttribute("data-closed")) closed = performance.now();
+      });
+      seen.observe(sheet, { attributes: true, attributeFilter: ["data-closed"] });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Leave" }));
+      await waitFor(() => expect(history.get()).toBe("/settings#account"), {
+        timeout: 3000,
+        interval: 10,
+      });
+      const moved = performance.now();
+      seen.disconnect();
+      expect(moved - closed).toBeGreaterThanOrEqual(2000);
+      expect(moved - closed).toBeLessThan(2300);
+    } finally {
+      slow.remove();
+    }
+  });
+
   it("refuse a second move asked while the question is open; Leave runs only the first", async () => {
     const { history, navigate } = mount();
     await generate();
