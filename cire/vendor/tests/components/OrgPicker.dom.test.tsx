@@ -47,12 +47,34 @@ describe("OrgPicker", () => {
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: "o2" }));
   });
 
-  it("shows a friendly error message when listMyOrgs rejects", async () => {
+  it("shows only that it is loading until the list comes, then the list alone", async () => {
+    let answer: (orgs: ReturnType<typeof org>[]) => void = () => {};
+    vi.spyOn(store, "listMyOrgs").mockReturnValue(
+      new Promise((resolve) => (answer = resolve)) as ReturnType<typeof store.listMyOrgs>,
+    );
+    renderPicker();
+
+    expect(await screen.findByText("Loading your organisations…")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no organisations yet/i)).not.toBeInTheDocument();
+
+    answer([org("o1", "Acme"), org("o2", "Bloom")]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Acme/ })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Bloom/ })).toBeInTheDocument();
+    expect(screen.queryByText("Loading your organisations…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no organisations yet/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a friendly error message when listMyOrgs rejects, and nothing else", async () => {
     vi.spyOn(store, "listMyOrgs").mockRejectedValue(new Error("Network error"));
     renderPicker();
     await waitFor(() =>
       expect(screen.getByText("Something went wrong. Please try again.")).toBeInTheDocument(),
     );
+    expect(screen.queryByText(/no organisations yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Your organisations")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading your organisations…")).not.toBeInTheDocument();
   });
 
   it("shows a specific friendly message for known error codes", async () => {
