@@ -32,6 +32,7 @@ export {
   type GraphBlockAction,
   type OrgAction,
   type OrgMemberAction,
+  type OrgInviteKind,
   type EventStatus,
   type ProfileSwitchAction,
   type ProfileCrudAction,
