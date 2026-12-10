@@ -171,6 +171,44 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
     await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Sent early")).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-message-id="msg-2"]')).toHaveLength(1);
+
+    mockReplyToEnquiry.mockResolvedValue(
+      makeMessage({ id: "msg-3", senderProfileId: "p-vendor", body: "Sent after" }),
+    );
+    fireEvent.input(screen.getByPlaceholderText(/write a reply/i), {
+      target: { value: "Sent after" },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^send$/i })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+    await waitFor(() => expect(document.querySelector('[data-message-id="msg-3"]')).not.toBeNull());
+    expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the thread again when a reply is sent after the first read failed", async () => {
+    mockGetEnquiryMessages
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce([
+        makeMessage({ id: "msg-1", body: "First message" }),
+        makeMessage({ id: "msg-2", senderProfileId: "p-vendor", body: "Hello back!" }),
+      ]);
+    mockReplyToEnquiry.mockResolvedValue(
+      makeMessage({ id: "msg-2", senderProfileId: "p-vendor", body: "Hello back!" }),
+    );
+    render(() => (
+      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+    ));
+    expect(await screen.findByText("Could not load messages. Please refresh.")).toBeInTheDocument();
+
+    fireEvent.input(screen.getByPlaceholderText(/write a reply/i), {
+      target: { value: "Hello back!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("First message")).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-message-id="msg-2"]')).toHaveLength(1);
+    expect(screen.queryByText("Could not load messages. Please refresh.")).not.toBeInTheDocument();
   });
 
   it("keeps the thread on screen while it is read again after a quote", async () => {
@@ -187,8 +225,11 @@ describe("VendorEnquiryThread", () => {
     expect(screen.getByText("First message")).toBeInTheDocument();
   });
 
-  it("shows it is loading while an empty thread is read again after a quote", async () => {
-    mockGetEnquiryMessages.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(() => {}));
+  it("shows it is loading while an empty thread is read again after a quote, and stops when it lands", async () => {
+    let land: (messages: unknown[]) => void = () => {};
+    mockGetEnquiryMessages
+      .mockResolvedValueOnce([])
+      .mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
     mockSubmitQuote.mockResolvedValue({ id: "enq_1", status: "quoted" });
     render(() => (
       <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
@@ -199,6 +240,10 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
     await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
+
+    land([]);
+    expect(await screen.findByText("Your reply will start the thread.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading messages…")).not.toBeInTheDocument();
   });
 
   it("disables send button when textarea is empty", async () => {
