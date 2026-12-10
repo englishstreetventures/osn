@@ -321,6 +321,7 @@ Permissions the dev deploy token holds, one line per thing the stack jobs call:
 | Account | `Workers Scripts: Edit` | Alchemy's Worker uploads, crons and rate-limit bindings; the snapshot, compare and rollback calls of the smoke check |
 | Account | `D1: Edit` | creating each dev database, migrating it and importing its seeds |
 | Account | `Workers R2 Storage: Edit` | creating the dev buckets |
+| Account | `Queues: Edit` | the cire stack's queues and the billing Worker's consumer of its tick queue ([[cire-billing#Queues]]) |
 | Account | `Secrets Store: Edit` | the Alchemy state store ([[infrastructure-as-code#State store]]) |
 | Account | `Account Settings: Read` | the account lookup on every call |
 | Zone (the dev zone) | `Zone: Read`, `DNS: Edit`, `Workers Routes: Edit` | each Worker's custom domain |

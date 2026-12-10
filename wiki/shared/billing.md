@@ -41,9 +41,9 @@ SQLite: Cloudflare D1 deployed, `bun:sqlite` locally.
 answers products over a service binding. Its one deployment is Cire's,
 `billing-api-cire`, with the vendor plans ([[cire-billing]]). Cire is the first planned product to ask it:
 vendor subscriptions, epic englishstreetventures/osn#1173, wired in
-englishstreetventures/osn#1175. The Worker sells no one-off product yet:
-selling Cire's wedding upgrades through it is the rest of
-englishstreetventures/osn#1180. The introductions allowance ledger that reads
+englishstreetventures/osn#1175. The Worker also sells Cire's wedding upgrades
+as one-off products, on dev only until they go live
+([[billing-worker#Purchases]], englishstreetventures/osn#1180). The introductions allowance ledger that reads
 `status()` is englishstreetventures/osn#1485.
 
 **What it does not hold.** No wedding, vendor, listing or introduction
@@ -803,10 +803,10 @@ Purchases were checked on 2026-12-09, at each page's current version:
 - **Invoices are read, never stored.** Confirming a paid period needs the
   invoice; its customer fields reach the Worker in the `invoice.paid` body and
   are on the redaction list ([[logging]]).
-- **The purchases table is optional.** The billing Worker passes a
-  four-table schema; with no products, purchase events are ignored before
-  any claim and the purchase cron returns at once, so a consumer that sells
-  nothing never needs the fifth table.
+- **The purchases table is optional.** With no products, purchase events
+  are ignored before any claim and the purchase cron returns at once, so a
+  consumer that sells nothing never needs the fifth table. The billing Worker
+  passes all five, since one catalogue may sell on one stage and not another.
 - **Products need the table and the hook.** `createBilling` throws without
   either: a purchase whose change reaches no one leaves its consumer waiting
   with no signal.
