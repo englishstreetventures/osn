@@ -91,6 +91,56 @@ describe("DatePicker", () => {
     expect(onChange).toHaveBeenCalledWith("2027-04-05");
   });
 
+  it("pages a month with PageDown and PageUp, keeping focus on the same day, cut to the month", async () => {
+    render(() => <DatePicker label="Wedding date" value="2027-01-31" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/31 January 2027/));
+    const grid = await waitFor(() => screen.getByRole("grid"));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("gridcell", { name: /\b31 January 2027/ }),
+      ),
+    );
+    const tabbable = () =>
+      [...grid.querySelectorAll<HTMLElement>('[role="gridcell"][tabindex="0"]')].map((cell) =>
+        cell.getAttribute("aria-label"),
+      );
+
+    fireEvent.keyDown(grid, { key: "PageDown" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("gridcell", { name: /\b28 February 2027/ }),
+      ),
+    );
+    expect(grid.getAttribute("aria-label")).toBe("February 2027");
+    expect(tabbable()).toEqual(["Sunday 28 February 2027"]);
+
+    fireEvent.keyDown(grid, { key: "PageUp" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("gridcell", { name: /\b28 January 2027/ }),
+      ),
+    );
+    expect(tabbable()).toEqual(["Thursday 28 January 2027"]);
+  });
+
+  it("moves the grid's day to the next month with the header button, and leaves focus on it", async () => {
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    const grid = await waitFor(() => screen.getByRole("grid"));
+    const next = screen.getByLabelText("Next month");
+
+    next.focus();
+    fireEvent.click(next);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+
+    expect(document.activeElement).toBe(next);
+    expect(
+      [...grid.querySelectorAll('[role="gridcell"][tabindex="0"]')].map((cell) =>
+        cell.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Tuesday 20 April 2027"]);
+  });
+
   it("emits null when 'Clear date' is clicked", async () => {
     const onChange = vi.fn();
     render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={onChange} />);

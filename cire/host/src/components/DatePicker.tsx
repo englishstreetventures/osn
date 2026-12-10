@@ -87,27 +87,38 @@ export default function DatePicker(props: {
   const monthLabel = () =>
     new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric" }).format(cursor());
 
-  const shiftMonth = (delta: number) => {
-    const next = new Date(cursor().getFullYear(), cursor().getMonth() + delta, 1);
-    setCursor(next);
-  };
-
   const commit = (date: Date) => {
     props.onChange(toIso(date));
     setOpen(false);
   };
 
-  const moveFocus = (deltaDays: number) => {
-    const base = parseIso(focusedIso()) ?? cursor();
-    const next = new Date(base);
-    next.setDate(base.getDate() + deltaDays);
+  const showDay = (next: Date) => {
     if (next.getMonth() !== cursor().getMonth() || next.getFullYear() !== cursor().getFullYear()) {
       setCursor(new Date(next.getFullYear(), next.getMonth(), 1));
     }
     setFocusedIso(toIso(next));
+  };
+
+  const focusDay = (next: Date) => {
+    showDay(next);
     queueMicrotask(() => {
       gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]')?.focus();
     });
+  };
+
+  const sameDayIn = (months: number): Date => {
+    const base = parseIso(focusedIso()) ?? cursor();
+    const last = new Date(base.getFullYear(), base.getMonth() + months + 1, 0).getDate();
+    return new Date(base.getFullYear(), base.getMonth() + months, Math.min(base.getDate(), last));
+  };
+
+  const shiftMonth = (delta: number) => showDay(sameDayIn(delta));
+
+  const moveFocus = (deltaDays: number) => {
+    const base = parseIso(focusedIso()) ?? cursor();
+    const next = new Date(base);
+    next.setDate(base.getDate() + deltaDays);
+    focusDay(next);
   };
 
   const onGridKeyDown = (e: KeyboardEvent) => {
@@ -138,11 +149,11 @@ export default function DatePicker(props: {
         break;
       case "PageUp":
         e.preventDefault();
-        shiftMonth(-1);
+        focusDay(sameDayIn(-1));
         break;
       case "PageDown":
         e.preventDefault();
-        shiftMonth(1);
+        focusDay(sameDayIn(1));
         break;
       case "Enter":
       case " ": {
@@ -206,10 +217,10 @@ export default function DatePicker(props: {
             <div class="flex items-center justify-between gap-2">
               <Button
                 variant="quiet"
+                size="icon"
                 type="button"
                 aria-label="Previous month"
                 onClick={() => shiftMonth(-1)}
-                class="flex h-7 w-7 items-center justify-center"
               >
                 <svg
                   class="h-4 w-4"
@@ -225,10 +236,10 @@ export default function DatePicker(props: {
               <span class="font-body text-text text-ui-sm tracking-ui-wide">{monthLabel()}</span>
               <Button
                 variant="quiet"
+                size="icon"
                 type="button"
                 aria-label="Next month"
                 onClick={() => shiftMonth(1)}
-                class="flex h-7 w-7 items-center justify-center"
               >
                 <svg
                   class="h-4 w-4"
@@ -291,14 +302,16 @@ export default function DatePicker(props: {
                             aria-current={isToday() ? "date" : undefined}
                             tabindex={isFocused() ? 0 : -1}
                             onClick={() => commit(day)}
-                            class={{
-                              "text-ui-sm transition-ui-colors focus-visible:ring-gold/50 flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out) outline-none focus-visible:ring-2": true,
-                              "bg-gold text-bg font-medium": isSelected(),
-                              "text-text hover:bg-gold/15": !isSelected() && inMonth(),
-                              "text-text-muted opacity-40 hover:opacity-70":
-                                !isSelected() && !inMonth(),
-                              "ring-gold/40 ring-1": isToday() && !isSelected(),
-                            }}
+                            class={[
+                              "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
+                              {
+                                "bg-gold text-bg font-medium": isSelected(),
+                                "text-text hover:bg-gold/15": !isSelected() && inMonth(),
+                                "text-text-muted opacity-40 hover:opacity-70":
+                                  !isSelected() && !inMonth(),
+                                "ring-gold/40 ring-1": isToday() && !isSelected(),
+                              },
+                            ]}
                           >
                             {day.getDate()}
                           </button>
