@@ -16,6 +16,12 @@ function CalendarPage() {
     () => fetchMyCalendar(),
   );
 
+  const view = () => {
+    if (calendar.state() === "errored") return "failed";
+    if (calendar() === undefined) return calendar.loading() ? "loading" : "none";
+    return "shown";
+  };
+
   function handleChanged() {
     void calendar.reread();
   }
@@ -47,28 +53,30 @@ function CalendarPage() {
           </p>
         }
       >
-        <Show when={calendar.loading()}>
+        <Show when={view() === "loading"}>
           <p class="text-muted-foreground py-16 text-center">Loading your calendar…</p>
         </Show>
 
-        <Show when={calendar.error()}>
+        <Show when={view() === "failed"}>
           <p class="text-destructive py-16 text-center">Couldn't load your calendar.</p>
         </Show>
 
-        <Show when={!calendar.loading() && !calendar.error()}>
-          <Show
-            when={(calendar()?.length ?? 0) > 0}
-            fallback={
-              <div class="text-muted-foreground py-16 text-center">
-                <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
-                  Nothing on your calendar yet.
+        <Show when={view() === "shown"}>
+          <div aria-busy={calendar.loading() ? "true" : "false"}>
+            <Show
+              when={(calendar()?.length ?? 0) > 0}
+              fallback={
+                <div class="text-muted-foreground py-16 text-center">
+                  <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
+                    Nothing on your calendar yet.
+                  </div>
+                  <div>RSVP to an event and it'll show up here.</div>
                 </div>
-                <div>RSVP to an event and it'll show up here.</div>
-              </div>
-            }
-          >
-            <CalendarTimeline entries={calendar()!} onChanged={handleChanged} />
-          </Show>
+              }
+            >
+              <CalendarTimeline entries={calendar()!} onChanged={handleChanged} />
+            </Show>
+          </div>
         </Show>
       </Show>
     </div>

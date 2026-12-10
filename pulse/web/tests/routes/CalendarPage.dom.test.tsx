@@ -66,20 +66,22 @@ describe("CalendarPage", () => {
     mockUpsert.mockReset();
   });
 
-  it("shows the loading line again while the calendar is read after a maybe is confirmed", async () => {
+  it("keeps the timeline on screen while the calendar is read after a maybe is confirmed", async () => {
     mockFetchCalendar.mockResolvedValueOnce([entry("evt_1", "Jazz Night", "maybe")]);
-    const { findByText, getByText, queryByText } = renderRouted(() => <CalendarPage />);
+    const { container, findByText, getByText, queryByText } = renderRouted(() => <CalendarPage />);
     await findByText("Jazz Night");
 
     const reread = Promise.withResolvers<CalendarEntry[]>();
     mockFetchCalendar.mockReturnValueOnce(reread.promise);
     fireEvent.click(getByText("I'm going"));
 
-    await vi.waitFor(() => expect(getByText("Loading your calendar…")).toBeTruthy());
-    expect(queryByText("Jazz Night")).toBeNull();
+    await vi.waitFor(() => expect(container.querySelector('[aria-busy="true"]')).not.toBeNull());
+    expect(queryByText("Jazz Night")).not.toBeNull();
+    expect(queryByText("Loading your calendar…")).toBeNull();
 
     reread.resolve([entry("evt_1", "Jazz Night", "going")]);
-    expect(await findByText("Jazz Night")).toBeTruthy();
+    await vi.waitFor(() => expect(container.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(getByText("Jazz Night")).toBeTruthy();
     expect(queryByText("Loading your calendar…")).toBeNull();
     expect(queryByText("Can you make it?")).toBeNull();
   });

@@ -122,6 +122,12 @@ export function ExplorePage() {
   const fetchSource = createMemo(() => ({ viewer: viewer(), q: query() }));
   const discovery = createRead(fetchSource, ({ q }) => fetchDiscovery(q));
 
+  const feed = () => {
+    if (discovery.state() === "errored") return "failed";
+    if (discovery() === undefined) return discovery.loading() ? "loading" : "none";
+    return "shown";
+  };
+
   const venues = createRead(() => BBOX, fetchVenuePins);
 
   const [searchQuery, setSearchQuery] = createSignal("");
@@ -193,111 +199,113 @@ export function ExplorePage() {
             moreFiltersActive={hasActiveFilters(advanced())}
           />
 
-          <Show when={discovery.loading()}>
+          <Show when={feed() === "loading"}>
             <p class="text-muted-foreground py-16 text-center">Loading events…</p>
           </Show>
 
-          <Show when={discovery.error()}>
+          <Show when={feed() === "failed"}>
             <p class="text-destructive py-16 text-center">Failed to load events.</p>
           </Show>
 
-          <Show when={!discovery.loading() && !discovery.error()}>
-            <Show when={liveEvents().length > 0}>
-              <div class="mt-6 mb-2.5 flex items-baseline justify-between">
-                <h2
-                  class="text-ui-lg m-0 font-normal"
-                  style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
-                >
-                  Happening now
-                </h2>
-                <span
-                  class="text-muted-foreground text-xs"
-                  style={{ "font-family": "var(--font-mono)" }}
-                >
-                  {liveEvents().length} LIVE
-                </span>
-              </div>
-              <div class="flex flex-col gap-3.5">
-                <For each={liveEvents()}>
-                  {(e) => (
-                    <ExploreCard
-                      event={e}
-                      series={e.seriesId ? (seriesMap()[e.seriesId] ?? null) : null}
-                      hovered={hoveredId() === e.id}
-                      onMouseEnter={() => setHoveredId(e.id)}
-                      onMouseLeave={() => setHoveredId(null)}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
-
-            <Show when={featured()}>
-              {(feat) => (
-                <>
-                  <div class="mt-6 mb-2.5 flex items-baseline justify-between">
-                    <h2
-                      class="text-ui-lg m-0 font-normal"
-                      style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
-                    >
-                      On your radar
-                    </h2>
-                    <span class="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs">
-                      View all <Icon name="chevron-right" size={11} />
-                    </span>
-                  </div>
-                  <div class="flex flex-col gap-3.5">
-                    <ExploreCard
-                      event={feat()}
-                      series={feat().seriesId ? (seriesMap()[feat().seriesId!] ?? null) : null}
-                      featured
-                      hovered={hoveredId() === feat().id}
-                      onMouseEnter={() => setHoveredId(feat().id)}
-                      onMouseLeave={() => setHoveredId(null)}
-                    />
-                  </div>
-                </>
-              )}
-            </Show>
-
-            <Show when={rest().length > 0}>
-              <div class="mt-6 mb-2.5 flex items-baseline justify-between">
-                <h2
-                  class="text-ui-lg m-0 font-normal"
-                  style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
-                >
-                  More this week
-                </h2>
-                <span
-                  class="text-muted-foreground text-xs"
-                  style={{ "font-family": "var(--font-mono)" }}
-                >
-                  {rest().length} events
-                </span>
-              </div>
-              <div class="flex flex-col gap-3.5">
-                <For each={rest()}>
-                  {(e) => (
-                    <ExploreCard
-                      event={e}
-                      series={e.seriesId ? (seriesMap()[e.seriesId] ?? null) : null}
-                      hovered={hoveredId() === e.id}
-                      onMouseEnter={() => setHoveredId(e.id)}
-                      onMouseLeave={() => setHoveredId(null)}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
-
-            <Show when={filtered().length === 0 && !discovery.loading()}>
-              <div class="text-muted-foreground py-16 text-center">
-                <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
-                  Nothing here yet.
+          <Show when={feed() === "shown"}>
+            <div aria-busy={discovery.loading() ? "true" : "false"}>
+              <Show when={liveEvents().length > 0}>
+                <div class="mt-6 mb-2.5 flex items-baseline justify-between">
+                  <h2
+                    class="text-ui-lg m-0 font-normal"
+                    style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
+                  >
+                    Happening now
+                  </h2>
+                  <span
+                    class="text-muted-foreground text-xs"
+                    style={{ "font-family": "var(--font-mono)" }}
+                  >
+                    {liveEvents().length} LIVE
+                  </span>
                 </div>
-                <div>Try a different filter or broaden your search.</div>
-              </div>
-            </Show>
+                <div class="flex flex-col gap-3.5">
+                  <For each={liveEvents()}>
+                    {(e) => (
+                      <ExploreCard
+                        event={e}
+                        series={e.seriesId ? (seriesMap()[e.seriesId] ?? null) : null}
+                        hovered={hoveredId() === e.id}
+                        onMouseEnter={() => setHoveredId(e.id)}
+                        onMouseLeave={() => setHoveredId(null)}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+
+              <Show when={featured()}>
+                {(feat) => (
+                  <>
+                    <div class="mt-6 mb-2.5 flex items-baseline justify-between">
+                      <h2
+                        class="text-ui-lg m-0 font-normal"
+                        style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
+                      >
+                        On your radar
+                      </h2>
+                      <span class="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs">
+                        View all <Icon name="chevron-right" size={11} />
+                      </span>
+                    </div>
+                    <div class="flex flex-col gap-3.5">
+                      <ExploreCard
+                        event={feat()}
+                        series={feat().seriesId ? (seriesMap()[feat().seriesId!] ?? null) : null}
+                        featured
+                        hovered={hoveredId() === feat().id}
+                        onMouseEnter={() => setHoveredId(feat().id)}
+                        onMouseLeave={() => setHoveredId(null)}
+                      />
+                    </div>
+                  </>
+                )}
+              </Show>
+
+              <Show when={rest().length > 0}>
+                <div class="mt-6 mb-2.5 flex items-baseline justify-between">
+                  <h2
+                    class="text-ui-lg m-0 font-normal"
+                    style={{ "font-family": "var(--font-serif)", "letter-spacing": "-0.01em" }}
+                  >
+                    More this week
+                  </h2>
+                  <span
+                    class="text-muted-foreground text-xs"
+                    style={{ "font-family": "var(--font-mono)" }}
+                  >
+                    {rest().length} events
+                  </span>
+                </div>
+                <div class="flex flex-col gap-3.5">
+                  <For each={rest()}>
+                    {(e) => (
+                      <ExploreCard
+                        event={e}
+                        series={e.seriesId ? (seriesMap()[e.seriesId] ?? null) : null}
+                        hovered={hoveredId() === e.id}
+                        onMouseEnter={() => setHoveredId(e.id)}
+                        onMouseLeave={() => setHoveredId(null)}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+
+              <Show when={filtered().length === 0}>
+                <div class="text-muted-foreground py-16 text-center">
+                  <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
+                    Nothing here yet.
+                  </div>
+                  <div>Try a different filter or broaden your search.</div>
+                </div>
+              </Show>
+            </div>
           </Show>
         </div>
 
