@@ -99,10 +99,11 @@ hold counts as deleted. When Stripe fails, `forget` answers `unavailable` and
 every row stays, so the product's retry finds the Stripe customer again and
 finishes. A checkout that records a Stripe customer while the erasure runs
 makes the batch delete nothing, and the erasure goes round to delete that
-customer too. osn-api calls `forget` for every organisation it deletes and
-calls again until it answers `ok: true`
-([[account-deletion#Organisation billing]]); it holds no Stripe id and deletes
-nothing at Stripe itself.
+customer too. osn-api queues a `forget` for every organisation it deletes;
+once englishstreetventures/osn#2773 binds its `BILLING`, it calls `forget` and
+calls again until it answers `ok: true`, and until then each forget stays
+queued ([[account-deletion#Organisation billing]]). It holds no Stripe id and
+deletes nothing at Stripe itself.
 
 ## Customer references
 

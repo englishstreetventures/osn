@@ -140,6 +140,60 @@ Worker would declare the billing Worker in the musubi stack again and adopt
 once a newer musubi run has passed (`scripts/dev-deploy-order.ts`), and both
 stacks retain the database, so neither deletes it.
 
+## Retiring the old billing Workers
+
+Two Workers made for the musubi stack run until the owner deletes them:
+`billing-api-dev` on `billing.musubi.<DEV_DOMAIN>`, which serves
+`billing-db-dev` with the same two secrets and its own `*/15` cron, and the
+production placeholder `billing-api-production`, with whatever secrets and
+domain (`billing.musubi.social`) the owner gave it. No stack declares either and
+the secret inventory names neither, so `secrets:check-live` and the plan guard
+never read them: a Stripe key or signing secret left on either is one no check
+watches. The owner takes these steps in this order.
+
+**Dev**
+
+1. Wait for the cire stack's dev job to deploy `billing-api-cire-dev` and pass
+   its smoke check.
+2. In Stripe's test mode, edit the dev endpoint's URL from
+   `https://billing.musubi.<DEV_DOMAIN>/webhook` to
+   `https://billing.cire.<DEV_DOMAIN>/webhook`. Editing keeps the signing
+   secret. Until step 3 both Workers serve `billing-db-dev` with that secret,
+   and the webhook's event claim applies each event once, whichever Worker
+   receives it, so no delivery is lost.
+3. With your own Cloudflare login on the dev account, delete the old Worker.
+   **This cannot be undone.** In fish:
+
+   ```fish
+   env CLOUDFLARE_ACCOUNT_ID=<dev account id> bunx wrangler delete --name billing-api-dev
+   ```
+
+   Then check that the dev zone holds no DNS record for
+   `billing.musubi.<DEV_DOMAIN>`.
+
+If the cire stack's dev job fails to create `billing-api-cire-dev` because the
+dev account already holds its five cron triggers ([[free-tier-limits]]), do
+step 3 first, rerun the job, then do step 2 once it passes. If Wrangler says
+`cire-api-dev` still binds the old Worker, confirm: the rerun binds cire-api to
+the new one. Deliveries in between fail and Stripe retries them; dev checkout is
+off, so none should come.
+
+**Production**
+
+1. Wait for the release's `record-cire-billing` job, which runs once the smoke
+   check of `billing.cireweddings.com` passes.
+2. If a test-mode endpoint points at `https://billing.musubi.social/webhook`,
+   edit its URL to `https://billing.cireweddings.com/webhook`.
+3. With your own Cloudflare login on the production account, delete the
+   placeholder. **This cannot be undone.** In fish:
+
+   ```fish
+   env CLOUDFLARE_ACCOUNT_ID=<production account id> bunx wrangler delete --name billing-api-production
+   ```
+
+   Then check that the `musubi.social` zone holds no DNS record for
+   `billing.musubi.social`.
+
 ## Production
 
 The production cire stack declares `billing-api-cire-production` and
