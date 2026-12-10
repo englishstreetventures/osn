@@ -2,7 +2,7 @@ import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { FilterSearch } from "../../src/components/FilterField";
-import { List, Pin, X } from "../../src/components/icons";
+import { Ellipsis, List, Pin, X } from "../../src/components/icons";
 import { LinkPill } from "../../src/components/LinkPill";
 import ModuleIcon from "../../src/components/ModuleIcon";
 import { StatusDot } from "../../src/components/StatusMark";
@@ -48,6 +48,13 @@ describe("the icons' markup, as lucide-solid drew it", () => {
     ));
     expect(svgIn(container)).toBe(
       '<svg aria-hidden="true" class="lucide lucide-pin lucide-icon size-3.5 shrink-0" fill="none" height="24" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>',
+    );
+  });
+
+  it("an icon with an alias, a colour and a size", () => {
+    const { container } = render(() => <Ellipsis color="red" size={16} />);
+    expect(svgIn(container)).toBe(
+      '<svg aria-hidden="true" class="lucide lucide-ellipsis lucide-more-horizontal lucide-icon" fill="none" height="16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke="red" viewBox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>',
     );
   });
 

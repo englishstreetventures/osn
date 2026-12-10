@@ -27,6 +27,12 @@ describe("lucideIcon", () => {
     }
   });
 
+  it("puts the caller's classes after its own, each once, with no empty ones", () => {
+    const spaced = [" size-4", "", "size-4 "].join(" ");
+    const { container } = render(() => <X class={spaced} />);
+    expect(svgOf(container).getAttribute("class")).toBe("lucide lucide-x lucide-icon size-4");
+  });
+
   it("stops hiding an icon given children, and still draws only its own paths", () => {
     const { container } = render(() => <X>Close</X>);
     const svg = svgOf(container);
