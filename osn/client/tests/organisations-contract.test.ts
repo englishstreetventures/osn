@@ -149,7 +149,12 @@ const LIST_MY_ORGS: Record<keyof Body<"listMyOrgs">, true> = {
 };
 const LIST_INVITES: Record<keyof Body<"listInvites">, true> = { invites: true };
 const ACCEPT: Record<keyof Body<"acceptInvite">, true> = { ok: true, kind: true };
-const GET_ORG: Record<keyof Body<"getOrg">, true> = { organisation: true, caller: true };
+const GET_ORG: Record<keyof Body<"getOrg">, true> = {
+  organisation: true,
+  caller: true,
+  offer: true,
+};
+const OFFER: Record<keyof Body<"offerOwnership">, true> = { ok: true, offer: true };
 const CREATE_ORG: Record<keyof Body<"createOrg">, true> = { ok: true, organisation: true };
 const UPDATE_ORG: Record<keyof Body<"updateOrg">, true> = { ok: true, organisation: true };
 const LIST_MEMBERS: Record<keyof Body<"listMembers">, true> = { members: true };
@@ -229,10 +234,15 @@ describe("organisations client against shared/openapi/osn.json", () => {
     expect(fieldsOf(invite?.properties?.inviter)).toEqual(keysOf(PENDING_INVITER));
   });
 
-  it("OrgInvite names the fields of an invite an admin's list carries", () => {
+  it("OrgInvite names the fields of an invite an admin's list carries, and of the standing offer", () => {
     const invite = successBody("get", "/organisations/{handle}/invites").properties?.invites?.items;
-    expect(fieldsOf(invite)).toEqual(keysOf(ORG_INVITE));
-    expect(fieldsOf(invite?.properties?.invitee)).toEqual(keysOf(INVITEE));
+    const read = successBody("get", "/organisations/{handle}").properties?.offer;
+    const offered = successBody("post", "/organisations/{handle}/ownership-offer/{profileHandle}")
+      .properties?.offer;
+    for (const listed of [invite, read, offered]) {
+      expect(fieldsOf(listed)).toEqual(keysOf(ORG_INVITE));
+      expect(fieldsOf(listed?.properties?.invitee)).toEqual(keysOf(INVITEE));
+    }
   });
 
   it("each read and write declares the body its route answers with", () => {
@@ -255,5 +265,8 @@ describe("organisations client against shared/openapi/osn.json", () => {
     expect(fieldsOf(successBody("post", "/organisations/{handle}/invite-accept"))).toEqual(
       keysOf(ACCEPT),
     );
+    expect(
+      fieldsOf(successBody("post", "/organisations/{handle}/ownership-offer/{profileHandle}")),
+    ).toEqual(keysOf(OFFER));
   });
 });

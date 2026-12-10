@@ -58,7 +58,8 @@ export interface OrgPendingInvite {
 
 /**
  * A live invite or ownership offer of an organisation, as its admins list it
- * with `listInvites`.
+ * with `listInvites`; also the standing offer `getOrg` and `offerOwnership`
+ * answer with.
  */
 export interface OrgInvite {
   kind: "member" | "ownership";
@@ -90,7 +91,13 @@ export interface OrgClient {
     limit?: number;
     offset?: number;
   }): Promise<{ organisations: OrgSummary[]; invites: OrgPendingInvite[] }>;
-  getOrg(handle: string): Promise<{ organisation: OrgSummary; caller: OrgCaller | null }>;
+  /**
+   * The organisation and the caller's standing in it, and for its owner alone
+   * the standing ownership offer, while one stands.
+   */
+  getOrg(
+    handle: string,
+  ): Promise<{ organisation: OrgSummary; caller: OrgCaller | null; offer?: OrgInvite }>;
   createOrg(data: {
     handle: string;
     name: string;
@@ -145,12 +152,12 @@ export interface OrgClient {
   /** Leaves the organisation; refused at 409 (`owner_cannot_leave`) for its owner. */
   leave(handle: string): Promise<void>;
   /**
-   * Offers the organisation to another member; it moves only when they
-   * accept, and the caller stays an admin. Refused at 403 (`not_owner`) for
-   * anyone but the owner and at 409 (`offer_pending`) when another offer was
-   * written at the same moment.
+   * Offers the organisation to another member and answers with the offer
+   * written; it moves only when they accept, and the caller stays an admin.
+   * Refused at 403 (`not_owner`) for anyone but the owner and at 409
+   * (`offer_pending`) when another offer was written at the same moment.
    */
-  offerOwnership(handle: string, profileHandle: string): Promise<void>;
+  offerOwnership(handle: string, profileHandle: string): Promise<{ ok: boolean; offer: OrgInvite }>;
 }
 
 export function createOrgClient(config: OrgClientConfig): OrgClient {
@@ -174,7 +181,9 @@ export function createOrgClient(config: OrgClientConfig): OrgClient {
       ),
 
     getOrg: (handle) =>
-      authGet<{ organisation: OrgSummary; caller: OrgCaller | null }>(org(handle)),
+      authGet<{ organisation: OrgSummary; caller: OrgCaller | null; offer?: OrgInvite }>(
+        org(handle),
+      ),
 
     createOrg: (data) => authPost<{ ok: boolean; organisation: OrgSummary }>(base, data),
 
@@ -213,8 +222,8 @@ export function createOrgClient(config: OrgClientConfig): OrgClient {
     leave: (handle) => authPost(`${org(handle)}/leave`).then(() => undefined),
 
     offerOwnership: (handle, profileHandle) =>
-      authPost(`${org(handle)}/ownership-offer/${encodeURIComponent(profileHandle)}`).then(
-        () => undefined,
+      authPost<{ ok: boolean; offer: OrgInvite }>(
+        `${org(handle)}/ownership-offer/${encodeURIComponent(profileHandle)}`,
       ),
   };
 }
