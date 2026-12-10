@@ -1,0 +1,39 @@
+{
+  "name": "@shared/billing-worker",
+  "version": "0.1.9",
+  "private": true,
+  "type": "module",
+  "author": "English Street Ventures Pty Ltd",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./entrypoints": "./src/entrypoints.ts",
+    "./service": "./src/service.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
+    "test": "bunx --bun vitest",
+    "test:run": "bunx --bun vitest run",
+    "test:d1": "bun test tests/d1/",
+    "db:generate": "bun run ../../scripts/db-generate.ts ."
+  },
+  "dependencies": {
+    "@shared/billing": "workspace:*",
+    "@shared/db-utils": "workspace:*",
+    "@shared/observability": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.5",
+    "effect": "4.1.7",
+    "elysia": "^1.4.30"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "@shared/typescript-config": "workspace:*",
+    "drizzle-kit": "1.0.0-rc.5",
+    "miniflare": "^4.20260730.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -38,7 +38,7 @@ describe("POST /webhook", () => {
     [
       "unsigned",
       async (body: string) =>
-        new Request("https://billing.musubi.example.test/webhook", {
+        new Request("https://billing.example.test/webhook", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body,
@@ -100,7 +100,7 @@ describe("every other route", () => {
     const { billing } = await harness();
     const app = createWebhookApp(billing, Effect.runPromise);
     const response = await app.handle(
-      new Request(`https://billing.musubi.example.test${path}`, { method }),
+      new Request(`https://billing.example.test${path}`, { method }),
     );
     expect(response.status).toBe(404);
   });

@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 
+import type { FeatureIdOf, PlanIdOf } from "@shared/billing";
 import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
 
-import { createVendorBilling } from "../../src/billing";
+import { createWorkerBilling } from "../../src/billing";
 import { billingSubscriptions } from "../../src/db/schema";
 import { customerRef } from "../../src/refs";
 import { check, checkout, type ServiceDeps } from "../../src/service";
 import { createWebhookApp } from "../../src/webhook";
+import { TEST_CATALOGUE, TEST_PLANS } from "../support/catalogue";
 import { d1Database } from "../support/d1";
 import {
   eventBody,
@@ -28,7 +30,8 @@ beforeEach(empty);
 async function worker() {
   const db = createD1Db(await boot());
   const stripe = scriptedStripe();
-  const billing = createVendorBilling(
+  const billing = createWorkerBilling(
+    TEST_CATALOGUE,
     {
       db,
       secretKey: "sk_test_billing_api",
@@ -38,7 +41,12 @@ async function worker() {
     },
     { fetchImpl: stripe.fetchImpl },
   );
-  const deps: ServiceDeps = { billing, checkoutEnabled: true, run: Effect.runPromise };
+  const deps: ServiceDeps<PlanIdOf<typeof TEST_PLANS>, FeatureIdOf<typeof TEST_PLANS>> = {
+    billing,
+    currencies: TEST_CATALOGUE.currencies,
+    checkoutEnabled: true,
+    run: Effect.runPromise,
+  };
   const app = createWebhookApp(billing, Effect.runPromise);
   return { db, stripe, deps, app };
 }

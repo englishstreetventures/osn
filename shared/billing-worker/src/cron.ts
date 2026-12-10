@@ -1,6 +1,6 @@
+import type { Billing } from "@shared/billing";
 import { Effect } from "effect";
 
-import type { VendorBilling } from "./billing";
 import { metricCronStep, type CronStep } from "./metrics";
 
 export const CRON_LIMITS = { reconcile: 2, sweep: 3, prune: 100 } as const;
@@ -10,7 +10,10 @@ export const WEBHOOK_EVENT_RETENTION_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type CronBilling = Pick<VendorBilling, "reconcile" | "sweepAccess" | "pruneWebhookEvents">;
+export type CronBilling = Pick<
+  Billing<string, string>,
+  "reconcile" | "sweepAccess" | "pruneWebhookEvents"
+>;
 
 const step = <A, E extends { readonly _tag: string }>(
   name: CronStep,

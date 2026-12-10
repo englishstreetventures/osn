@@ -1,4 +1,4 @@
-# @musubi/billing-api
+# @shared/billing-worker
 
 ## 0.1.9
 
