@@ -164,11 +164,12 @@ CHECK constraints refuse any other `kind` or `role`, and an offer whose role is 
 | `POST /organisations/:handle/invite-accept` | the invited profile | 200 `{ok, kind}`: joins with the invite's role, or becomes owner; 404 "Invite not found" |
 | `POST /organisations/:handle/invite-decline` | the invited profile | 200; 404 "Invite not found" |
 | `POST /organisations/:handle/leave` | any member but the owner | 200; 409 `owner_cannot_leave` |
-| `POST /organisations/:handle/ownership-offer/:profileHandle` | the owner | 201, and an email; 403 `not_owner`; 404 "Member not found"; 409 `offer_pending` when another offer was written at the same moment |
+| `POST /organisations/:handle/ownership-offer/:profileHandle` | the owner | 201 `{ok, offer}`, the offer as `GET /organisations/:handle/invites` lists it, and an email; 403 `not_owner`; 404 "Member not found"; 409 `offer_pending` when another offer was written at the same moment |
 
-`GET /organisations` carries the caller's own live invites and offers, at most 50, on its first page (`offset` 0) and an empty list on every later one. Invite emails name handles only, never the free-text organisation name ([[email]]).
+`GET /organisations` carries the caller's own live invites and offers, at most 50, on its first page (`offset` 0) and an empty list on every later one. `GET /organisations/:handle` sends the organisation's owner, and nobody else, its standing offer as `offer` while one stands, read beside the caller's role. Invite emails name handles only, never the free-text organisation name ([[email]]).
 
-- **An invite to a profile the caller cannot reach answers as an unknown handle.** A block either way between the inviter and the invited profile, or an invited account pending deletion, answers 404 "Profile not found" exactly as a handle no one holds, and writes nothing. An offer refuses them as 404 "Member not found", as for a profile that is not a member.
+- **An invite to a profile the caller cannot reach answers as an unknown handle.** A block either way between the inviter and the invited profile, or an invited account pending deletion, answers 404 "Profile not found" exactly as a handle no one holds, and writes nothing. An offer refuses them as 404 "Member not found", as for a profile that is not a member. A profile already on the roster answers "Profile is already a member" whether or not a block stands.
+- **A sender whose account is pending deletion sends nothing.** The invite and the offer each read the organisation, the sender and the target in one statement, and both that check and the insert require the sender's account to have no deletion pending. `requestErasure` drops the account's invites after its tombstone, so an invite written before it is dropped and one written after it is refused. A second offer replaces the first only under the conditions that let it be written, so a refused offer leaves the one that stood.
 - **Accepting an invite** inserts the member row from the invite, with its role, and deletes the invite in the same batch, the delete guarded on the member row. **Accepting an offer** moves `owner_id` only while the offer stands, was sent by the current owner and its recipient is still a member; promotes the recipient to admin; and clears `owner_inherited_at`. The old owner stays an admin, and may then leave.
 - **A pending invite stands only while its sender could still send it.** Each write that takes that power away deletes the invites it covers in its own batch, guarded on the state it leaves, so a refused write deletes nothing ([`organisation-invite-rules.ts`](../../osn/api/src/services/organisation-invite-rules.ts)):
 
@@ -184,7 +185,7 @@ CHECK constraints refuse any other `kind` or `role`, and an offer whose role is 
 
   Requesting deletion drops the account's invites for good: cancelling it does not bring them back, and `GET /account/deletion-preview` counts them as `pending_invites` ([[account-deletion]]).
 - **Expired invites** go by their own retention sweep, one chunk of 500 a run, run last in the cron ([[retention]], [[free-tier-limits]]).
-- **Rate limits.** An invite or offer counts against `orgWrite` and then `orgInvite`, 20 a minute per account. Its email counts against `orgInviteEmail`, 100 a day per account; past it, or with the coordination store down, the invite stands and no email goes ([[rate-limiting]]).
+- **Rate limits.** An invite or offer counts against `orgWrite`, then reads the caller's profile, the organisation and the target together, answers 401 for a profile that is gone, and then counts against `orgInvite`, 20 a minute per account. Its email counts against `orgInviteEmail`, 100 a day per account, in the background after the answer; past it, or with the coordination store down, the invite stands, no email goes and `osn.org.invite.email_skipped` counts it ([[rate-limiting]]).
 
 ## Token Model
 

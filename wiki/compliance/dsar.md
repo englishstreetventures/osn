@@ -79,7 +79,7 @@ Use `GET /account/export`. The endpoint returns a JSON bundle:
 - `connections[]` — requester / addressee handles + status + timestamps.
 - `blocks[]` — blocked handles + timestamps.
 - `organisations[]` — orgs the account's profiles own or are members of.
-- `organisation_invites[]` — the invites and ownership offers the account's profiles received (`direction: "received"`) or sent (`"sent"`), an expired one until the sweep deletes it, each with the organisation's handle, `kind`, `role`, `createdAt` and `expiresAt`. The other party is not named.
+- `organisation_invites[]` — the invites and ownership offers the account's profiles received (`direction: "received"`) or sent (`"sent"`), an expired one until the sweep deletes it, each with the organisation's handle, `kind`, `role`, `createdAt` and `expiresAt`, and the other party by handle, as `connections` and `blocks` name theirs: the inviter of a received invite (`inviterHandle`), the invitee of a sent one (`inviteeHandle`).
 - `pulse.rsvps[]` — fetched via ARC from `@pulse/api`. Status, event title (if visible to the requester), timestamps.
 - `pulse.events_hosted[]` — events created by the account's profiles.
 - `pulse.close_friends[]`.
