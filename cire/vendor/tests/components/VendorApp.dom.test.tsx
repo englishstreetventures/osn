@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
@@ -37,6 +38,10 @@ vi.mock("../../src/lib/billing-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/billing-store")>();
   return { ...actual, fetchBilling: vi.fn(), pollUntilActive: vi.fn() };
 });
+vi.mock("../../src/components/OrgView", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/components/OrgView")>();
+  return { ...actual, loadBillingPanel: vi.fn(actual.loadBillingPanel) };
+});
 vi.mock("../../src/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/api")>();
   return {
@@ -48,6 +53,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => {
 
 import { AuthExpiredError } from "@shared/rp-auth";
 
+import { loadBillingPanel } from "../../src/components/OrgView";
 import VendorApp from "../../src/components/VendorApp";
 import { redirectToLogin, signOutToLogin } from "../../src/lib/api";
 import {
@@ -530,6 +536,7 @@ describe("VendorApp", () => {
 
       history.replaceState(null, "", "/#/orgs/o1");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
+      flush();
       expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
         "aria-current",
         "page",
@@ -539,6 +546,7 @@ describe("VendorApp", () => {
 
       history.replaceState(null, "", "/#/orgs/o2/billing");
       window.dispatchEvent(new HashChangeEvent("hashchange"));
+      flush();
       expect(await screen.findByRole("heading", { name: "Bramble" })).toBeInTheDocument();
       expect(billingTab()).toHaveAttribute("aria-current", "page");
       expect(fetchBilling).toHaveBeenCalledTimes(2);
@@ -547,6 +555,44 @@ describe("VendorApp", () => {
         "o2",
         expect.any(AbortSignal),
       );
+    });
+
+    it("leaves the open organisation while another's address is read, reading its billing beside the list call", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+
+      let list: (orgs: OrgSummary[]) => void = () => {};
+      vi.mocked(listMyOrgs).mockReturnValueOnce(new Promise((resolve) => (list = resolve)));
+      history.replaceState(null, "", "/#/orgs/o2/billing");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      flush();
+      expect(screen.getByText("Loading your organisations…")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save listing" })).not.toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "o2",
+        expect.any(AbortSignal),
+      );
+
+      list([ACME, BRAMBLE]);
+      expect(await screen.findByRole("heading", { name: "Bramble" })).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(2);
+    });
+
+    it("fetches the billing view's chunk once an organisation's address is read, not on a plain visit", async () => {
+      render(() => <VendorApp />);
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(loadBillingPanel).not.toHaveBeenCalled();
+
+      vi.mocked(listMyOrgs).mockReturnValueOnce(new Promise(() => {}));
+      history.replaceState(null, "", "/#/orgs/o1");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      flush();
+      expect(screen.getByText("Loading your organisations…")).toBeInTheDocument();
+      expect(loadBillingPanel).toHaveBeenCalledOnce();
     });
 
     it("opens nothing for an address that only starts like an organisation's billing", async () => {

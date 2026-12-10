@@ -8,16 +8,8 @@ import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  Index,
-  type JSX,
-  Match,
-  Show,
-  Switch,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import { lockedCurrency, openPortal, startCheckout } from "../lib/billing-checkout";
@@ -458,7 +450,7 @@ export default function BillingPanel(props: {
                     aria-labelledby={plansId}
                     class="auto-grid list-none p-0 [--auto-grid-min:13rem]"
                   >
-                    <Index each={cards()}>
+                    <For each={cards()} keyed={false}>
                       {(card) => (
                         <li
                           class={`${cardBoxClass({ fill: "none", nested: true })} flex flex-col items-start gap-4 p-4`}
@@ -475,7 +467,7 @@ export default function BillingPanel(props: {
                           </Button>
                         </li>
                       )}
-                    </Index>
+                    </For>
                   </ul>
                 </Show>
               </div>

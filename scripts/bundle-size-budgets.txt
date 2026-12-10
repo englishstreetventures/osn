@@ -70,9 +70,9 @@ cire/host      static  517129   # measured 517129
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
 # lazy chunk and, in the first-load graph, the organisation view, its shared billing read and the billing store.
 # cire/vendor is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
-# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41164 B on main's 104542. No headroom: the
+# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41602 B on main's 113198. No headroom: the
 # threshold is the measured total.
-cire/vendor    static  145706   # measured 145706
+cire/vendor    static  154800   # measured 154800
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

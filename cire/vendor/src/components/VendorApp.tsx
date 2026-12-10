@@ -3,7 +3,6 @@ import Loading from "@cire/ui/loading";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -150,9 +149,10 @@ function Dashboard() {
     else goListings();
   }
 
+  const start = hashOrgRoute();
   const [selectedOrg, setSelectedOrg] = createSignal<OrgSummary | null>(null);
-  const [pane, setPane] = createSignal<OrgPane>("listing");
-  const [restoring, setRestoring] = createSignal<string | null>(null);
+  const [pane, setPane] = createSignal<OrgPane>(start?.pane ?? "listing");
+  const [restoring, setRestoring] = createSignal<string | null>(start?.orgId ?? null);
 
   let unmatchedList: OrgSummary[] | undefined;
   const takeUnmatchedList = () => {
@@ -161,11 +161,13 @@ function Dashboard() {
     return list;
   };
 
-  async function restoreOrg(id: string) {
-    batch(() => {
-      setSelectedOrg(null);
-      setRestoring(id);
-    });
+  function restoreOrg(id: string) {
+    setSelectedOrg(null);
+    setRestoring(id);
+    void findOrg(id);
+  }
+
+  async function findOrg(id: string) {
     unmatchedList = undefined;
     let orgs: OrgSummary[] | undefined;
     try {
@@ -174,10 +176,8 @@ function Dashboard() {
     if (restoring() !== id) return;
     const found = orgs?.find((org) => org.id === id);
     if (found) {
-      batch(() => {
-        setSelectedOrg(found);
-        setRestoring(null);
-      });
+      setSelectedOrg(found);
+      setRestoring(null);
       return;
     }
     billingReturn = null;
@@ -221,15 +221,11 @@ function Dashboard() {
     return createOrgBilling(authFetch, id, back);
   });
 
-  createEffect(() => {
-    if (billingOrgId() !== null) void loadBillingPanel();
+  createEffect(billingOrgId, (id) => {
+    if (id !== null) void loadBillingPanel();
   });
 
-  const start = hashOrgRoute();
-  if (start) {
-    setPane(start.pane);
-    void restoreOrg(start.orgId);
-  }
+  if (start) void findOrg(start.orgId);
 
   function onHashChange() {
     const hash = typeof window !== "undefined" ? window.location.hash : "";
@@ -250,7 +246,7 @@ function Dashboard() {
     }
     setPane(route.pane);
     const current = selectedOrg()?.id ?? restoring();
-    if (current !== route.orgId) void restoreOrg(route.orgId);
+    if (current !== route.orgId) restoreOrg(route.orgId);
   }
 
   onSettled(() => {

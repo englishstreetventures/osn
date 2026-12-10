@@ -6,11 +6,11 @@ import {
   createMemo,
   createSignal,
   lazy,
+  Loading,
   Match,
-  on,
   Show,
-  Suspense,
   Switch,
+  untrack,
 } from "solid-js";
 
 import { billingState } from "../lib/billing-store";
@@ -76,17 +76,15 @@ export default function OrgView(props: {
   onPane: (next: OrgPane) => void;
   onBack: () => void;
 }) {
-  const [listingSeen, setListingSeen] = createSignal(props.pane === "listing");
+  const [listingSeen, setListingSeen] = createSignal(untrack(() => props.pane === "listing"));
   const [swapped, setSwapped] = createSignal(false);
   createEffect(
-    on(
-      () => props.pane,
-      (pane) => {
-        if (pane === "listing") setListingSeen(true);
-        setSwapped(true);
-      },
-      { defer: true },
-    ),
+    () => props.pane,
+    (pane) => {
+      if (pane === "listing") setListingSeen(true);
+      setSwapped(true);
+    },
+    { defer: true },
   );
   const arrive = () => (swapped() ? "panel-in" : "");
 
@@ -115,9 +113,9 @@ export default function OrgView(props: {
 
       <Show when={props.pane === "billing"}>
         <div class={arrive()}>
-          <Suspense>
+          <Loading>
             <BillingPanel orgId={props.org.id} orgName={props.org.name} billing={props.billing} />
-          </Suspense>
+          </Loading>
         </div>
       </Show>
     </div>

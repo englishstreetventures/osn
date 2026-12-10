@@ -149,7 +149,7 @@ describe("OnboardingGate", () => {
   it("redirects to /welcome when the flag holds another profile", async () => {
     vi.useFakeTimers();
     const fetched = resolvedWhileFetching("usr_someone_else");
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     expect(lastPathname).toBe("/welcome");
@@ -158,7 +158,7 @@ describe("OnboardingGate", () => {
   it("stays put when the flag is set for the signed-in profile while its status loads", async () => {
     vi.useFakeTimers();
     const fetched = resolvedWhileFetching("usr_test");
-    renderAt("/");
+    mountAt("/");
     await fetched;
     await settle(FETCH_SETTLE_MS);
     expect(lastPathname).toBe("/");

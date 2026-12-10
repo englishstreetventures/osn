@@ -1,5 +1,5 @@
 import { AuthExpiredError } from "@shared/rp-auth";
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/lib/api", async (importOriginal) => ({
@@ -90,6 +90,21 @@ describe("createOrgBilling: the one read", () => {
     expect(calls()).toBe(2);
     expect(billing.problem()).toBeNull();
     expect(billing.read()).toEqual(FREE);
+  });
+
+  it("is loading again while a refresh reads, until it answers", async () => {
+    const answers: Array<(res: Response) => void> = [];
+    const { billing } = open(() => new Promise((resolve) => answers.push(resolve)));
+    answers[0]!(json(FREE));
+    await settle();
+    expect(billing.loading()).toBe(false);
+    billing.refresh();
+    flush();
+    expect(billing.loading()).toBe(true);
+    expect(billing.read()).toEqual(FREE);
+    answers[1]!(json(FREE));
+    await settle();
+    expect(billing.loading()).toBe(false);
   });
 
   it("drops a failure that answers after the organisation closed", async () => {
