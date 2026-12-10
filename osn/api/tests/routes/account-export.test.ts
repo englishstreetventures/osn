@@ -669,7 +669,7 @@ describe("GET /account/export — the apps a tier names", () => {
 });
 
 describe("the export's organisation_invites section", () => {
-  it("lists the invites the account's profiles received and sent, by organisation handle only", async () => {
+  it("lists the invites the account's profiles received and sent, naming the organisation and the other party by handle", async () => {
     const layer = createTestLayer();
     const { profile } = await seed(layer);
     const auth = createAuthService(config);
@@ -704,6 +704,7 @@ describe("the export's organisation_invites section", () => {
       {
         direction: "received",
         organisationHandle: "theirs",
+        inviterHandle: "other",
         kind: "member",
         role: "admin",
         createdAt: expect.any(String),
@@ -712,13 +713,14 @@ describe("the export's organisation_invites section", () => {
       {
         direction: "sent",
         organisationHandle: "mine",
+        inviteeHandle: "other",
         kind: "member",
         role: "member",
         createdAt: expect.any(String),
         expiresAt: expect.any(Number),
       },
     ]);
-    expect(JSON.stringify(invites)).not.toContain("other");
+    expect(JSON.stringify(invites)).not.toContain("other@example.com");
     expect(JSON.stringify(invites)).not.toContain("Free Text");
   });
 });
