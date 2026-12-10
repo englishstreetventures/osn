@@ -53,6 +53,12 @@ import {
   renderStepUpLink,
   type StepUpLinkData,
 } from "./link";
+import {
+  type OrganisationInviteData,
+  type OrganisationOwnershipOfferData,
+  renderOrganisationInvite,
+  renderOrganisationOwnershipOffer,
+} from "./organisation-invite";
 import { renderR2ReconcileAlert, type R2ReconcileAlertData } from "./r2-reconcile-alert";
 import {
   type RegistryPayoutHolderErasedData,
@@ -112,6 +118,8 @@ export type EmailTemplate =
   | "link-recovery"
   | "link-registration"
   | "link-step-up"
+  | "organisation-invite"
+  | "organisation-ownership-offer"
   | "organisation-ownership-received"
   | "recovery-generated"
   | "recovery-consumed"
@@ -147,6 +155,8 @@ export type AccountEmailTemplate =
   | "link-recovery"
   | "link-registration"
   | "link-step-up"
+  | "organisation-invite"
+  | "organisation-ownership-offer"
   | "organisation-ownership-received"
   | "recovery-generated"
   | "recovery-consumed"
@@ -172,6 +182,8 @@ export interface EmailTemplateDataMap {
   "link-recovery": RecoveryLinkData;
   "link-registration": RegistrationLinkData;
   "link-step-up": StepUpLinkData;
+  "organisation-invite": OrganisationInviteData;
+  "organisation-ownership-offer": OrganisationOwnershipOfferData;
   "organisation-ownership-received": OrganisationOwnershipReceivedData;
   "recovery-generated": InstanceNameData;
   "recovery-consumed": InstanceNameData;
@@ -233,6 +245,12 @@ export function renderTemplate<T extends EmailTemplate>(
       );
     case "change-notice":
       return renderChangeNotice(data as EmailTemplateData<"change-notice">);
+    case "organisation-invite":
+      return renderOrganisationInvite(data as EmailTemplateData<"organisation-invite">);
+    case "organisation-ownership-offer":
+      return renderOrganisationOwnershipOffer(
+        data as EmailTemplateData<"organisation-ownership-offer">,
+      );
     case "organisation-ownership-received":
       return renderOrganisationOwnershipReceived(
         data as EmailTemplateData<"organisation-ownership-received">,
@@ -304,6 +322,8 @@ export {
   renderAccountDeletionCancelled,
   renderAccountDeletionScheduled,
   renderChangeNotice,
+  renderOrganisationInvite,
+  renderOrganisationOwnershipOffer,
   renderOrganisationOwnershipReceived,
   renderEnquiryNew,
   renderEnquiryReply,
@@ -342,6 +362,8 @@ export type {
   DeletionPlanLine,
   KeptAfterDeletion,
   OrganisationAfterDeletion,
+  OrganisationInviteData,
+  OrganisationOwnershipOfferData,
   OrganisationOwnershipReceivedData,
   EmailChangedData,
   EnquiryNewData,
