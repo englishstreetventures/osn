@@ -22,6 +22,17 @@ export interface TickMessage {
  */
 export const PURCHASE_LIMITS = { check: 12, resend: 20 } as const;
 
+/**
+ * The package's purchase gaps, each a minute short of a multiple of the
+ * cron's 15 minutes, so a purchase falls due by the tick after its gap even
+ * when that run starts a little earlier past its schedule than the last.
+ */
+export const PURCHASE_TUNING = {
+  resendEarlyGapMs: 14 * 60_000,
+  openCheckRetryMs: 59 * 60_000,
+  refundRetryMs: 59 * 60_000,
+} as const;
+
 const SEND_BATCH_MAX = 100;
 
 /** A queue refused a send, or could not be reached. */

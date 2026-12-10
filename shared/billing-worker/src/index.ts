@@ -1,4 +1,4 @@
-import type { AnyPlan, AnyProduct, FeatureIdOf, PlanIdOf } from "@shared/billing";
+import type { AnyPlan, AnyProduct, Billing, FeatureIdOf, PlanIdOf } from "@shared/billing";
 import { createD1Db } from "@shared/db-utils";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { Effect } from "effect";
@@ -8,6 +8,7 @@ import type { BillingCatalogue } from "./catalogue";
 import { runCron, type CronBilling } from "./cron";
 import {
   handleQueueBatch,
+  PURCHASE_TUNING,
   sendTick,
   type PurchaseMessage,
   type PurchaseRunBilling,
@@ -27,32 +28,35 @@ export interface Env {
   /** Comma-separated origins Checkout and the portal may return a buyer to. */
   readonly BILLING_RETURN_ORIGINS?: string;
   /**
-   * `true` turns checkout on; any other value, or none, leaves it off. On
-   * production a test-mode key leaves it off too.
+   * `true` turns checkout on; any other value, or none, leaves it off. A
+   * test-mode key leaves it off too unless `OSN_ENV` is `dev` or `local`.
    */
   readonly BILLING_CHECKOUT_ENABLED?: string;
   /** The portal configuration id `syncPlans` printed; Stripe's default when unset. */
   readonly BILLING_PORTAL_CONFIGURATION?: string;
   /**
-   * `true` turns `purchase` on; any other value, or none, leaves it off. On
-   * production a test-mode key leaves it off too. The other purchase calls
-   * answer either way.
+   * `true` turns `purchase` on; any other value, or none, leaves it off. A
+   * test-mode key leaves it off too unless `OSN_ENV` is `dev` or `local`. The
+   * other purchase calls answer either way.
    */
   readonly BILLING_PURCHASE_ENABLED?: string;
   /** Comma-separated origins a purchase may return a buyer to; none sells nothing. */
   readonly BILLING_PURCHASE_RETURN_ORIGINS?: string;
   /** The consumer's queue each purchase change goes to; unbound sells nothing. */
   readonly BILLING_EVENTS?: Queue<PurchaseMessage>;
-  /** The queue the cron drops a tick on, which the Worker consumes to run the purchases run. */
+  /** The queue the cron drops a tick on, which the Worker consumes to run the purchases run; unbound sells nothing. */
   readonly BILLING_TICK?: Queue<TickMessage>;
+  /** The tier: only `dev` and `local` may turn checkout or purchase on with a test-mode key. */
   readonly OSN_ENV?: string;
 }
 
 interface Parts<PlanId extends string, FeatureId extends string, ProductId extends string> {
-  readonly billing: CronBilling & PurchaseRunBilling;
+  readonly billing: CronBilling &
+    PurchaseRunBilling &
+    Pick<Billing<string, string>, "handleWebhook">;
   readonly deps: ServiceDeps<PlanId, FeatureId, ProductId>;
-  readonly app: WebhookApp;
-  readonly selling: boolean;
+  readonly tick: Pick<Queue<TickMessage>, "send"> | null;
+  app: WebhookApp | undefined;
 }
 
 /** The handlers read only `tracing` from the invocation's `ExecutionContext`. */
@@ -86,6 +90,8 @@ const REQUIRED = [
 ] as const;
 
 const LIVE_MODE_KEY = /^(?:sk|rk)_live_/;
+
+const TEST_KEY_TIERS: ReadonlySet<string> = new Set(["dev", "local"]);
 
 const productsOf = <Products extends readonly AnyProduct[]>(
   sale: NonNullable<BillingCatalogue<readonly AnyPlan[], Products>["purchases"]>,
@@ -122,9 +128,14 @@ export function createBillingWorker<
 
   function liveOn(name: "checkout" | "purchase", flag: string | undefined, env: Env): boolean {
     if (flag !== "true") return false;
-    if (env.OSN_ENV === "production" && !LIVE_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")) {
+    if (
+      !TEST_KEY_TIERS.has(env.OSN_ENV ?? "") &&
+      !LIVE_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")
+    ) {
       void runBilling(
-        Effect.logError(`billing_api: ${name} left off: no live-mode Stripe key on production`),
+        Effect.logError(
+          `billing_api: ${name} left off: no live-mode Stripe key outside dev and local`,
+        ),
       );
       return false;
     }
@@ -135,11 +146,16 @@ export function createBillingWorker<
     const sale = catalogue.purchases;
     if (sale === undefined) return undefined;
     const origins = originsOf(env.BILLING_PURCHASE_RETURN_ORIGINS);
-    if (env.BILLING_EVENTS === undefined || origins.length === 0) {
+    if (
+      env.BILLING_EVENTS === undefined ||
+      env.BILLING_TICK === undefined ||
+      origins.length === 0
+    ) {
       void runBilling(
         Effect.logInfo("billing_api: purchases off; selling nothing").pipe(
           Effect.annotateLogs({
             events: env.BILLING_EVENTS !== undefined,
+            tick: env.BILLING_TICK !== undefined,
             returnOrigins: origins.length,
           }),
         ),
@@ -167,14 +183,18 @@ export function createBillingWorker<
     const db = createD1Db(env.DB);
     const billingWith = (purchases: BillingPurchases<Products> | undefined) => {
       try {
-        return createWorkerBilling(catalogue, {
-          db,
-          secretKey: env.BILLING_STRIPE_SECRET_KEY ?? "",
-          webhookSecret: env.STRIPE_BILLING_WEBHOOK_SECRET ?? "",
-          returnOrigins: originsOf(env.BILLING_RETURN_ORIGINS),
-          portalConfiguration: env.BILLING_PORTAL_CONFIGURATION || undefined,
-          purchases,
-        });
+        return createWorkerBilling(
+          catalogue,
+          {
+            db,
+            secretKey: env.BILLING_STRIPE_SECRET_KEY ?? "",
+            webhookSecret: env.STRIPE_BILLING_WEBHOOK_SECRET ?? "",
+            returnOrigins: originsOf(env.BILLING_RETURN_ORIGINS),
+            portalConfiguration: env.BILLING_PORTAL_CONFIGURATION || undefined,
+            purchases,
+          },
+          { tuning: PURCHASE_TUNING },
+        );
       } catch {
         return null;
       }
@@ -207,8 +227,8 @@ export function createBillingWorker<
         purchaseEnabled: liveOn("purchase", env.BILLING_PURCHASE_ENABLED, env),
         run: runBilling,
       },
-      app: createWebhookApp(billing, runBilling),
-      selling,
+      tick: selling ? (env.BILLING_TICK ?? null) : null,
+      app: undefined,
     };
   }
 
@@ -222,6 +242,7 @@ export function createBillingWorker<
       installWorkersTracing(ctx.tracing);
       const parts = partsFor(env);
       if (parts === null) return new Response(null, { status: 503 });
+      parts.app ??= createWebhookApp(parts.billing, runBilling);
       return parts.app.handle(request);
     },
 
@@ -229,17 +250,15 @@ export function createBillingWorker<
       installWorkersTracing(ctx.tracing);
       const parts = partsFor(env);
       if (parts === null) return;
-      const tick =
-        parts.selling && env.BILLING_TICK !== undefined
-          ? sendTick(env.BILLING_TICK, controller.scheduledTime)
-          : undefined;
+      const tick = parts.tick === null ? undefined : sendTick(parts.tick, controller.scheduledTime);
       await runBilling(runCron(parts.billing, new Date(controller.scheduledTime), { tick }));
     },
 
     async queue(batch: MessageBatch<unknown>, env: Env, ctx: Invocation): Promise<void> {
       installWorkersTracing(ctx.tracing);
       const parts = partsFor(env);
-      await runBilling(handleQueueBatch(parts?.selling ? parts.billing : null, batch));
+      const selling = parts !== null && parts.tick !== null;
+      await runBilling(handleQueueBatch(selling ? parts.billing : null, batch));
     },
   } satisfies ExportedHandler<Env> & BillingHandler;
 

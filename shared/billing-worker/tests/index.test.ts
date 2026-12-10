@@ -1,16 +1,20 @@
-import type { AnyProduct } from "@shared/billing";
+import { defineProduct, type AnyProduct } from "@shared/billing";
 import { createDrizzleClient, type Db } from "@shared/db-utils";
 import { loadConfig } from "@shared/observability/config";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createWorkerBilling } from "../src/billing";
 import type { BillingCatalogue } from "../src/catalogue";
+import { billingPurchases, billingWebhookEvents } from "../src/db/schema";
 import { createBillingWorker, type Env } from "../src/index";
+import { metricCronStep } from "../src/metrics";
 import type { PurchaseMessage, TickMessage } from "../src/purchase-queue";
 import { customerRef } from "../src/refs";
 import { checkout, purchaseStatus, status } from "../src/service";
 import {
+  CONSUMER,
   PURCHASE_ORIGIN,
   SELLING_CATALOGUE,
   TEST_CATALOGUE,
@@ -21,8 +25,18 @@ import {
 import { migrationStatements } from "./support/migrations";
 import { fakeQueue, messageBatch } from "./support/queues";
 import { recordStatements, type RecordedStatement } from "./support/statements";
+import { eventBody, signedDelivery } from "./support/stripe";
 
 const database = vi.hoisted(() => ({ current: undefined as Db | undefined }));
+
+const logs = vi.hoisted(
+  () =>
+    [] as {
+      readonly level: string;
+      readonly message: string;
+      readonly annotations: Readonly<Record<string, unknown>>;
+    }[],
+);
 
 vi.mock("@shared/db-utils", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@shared/db-utils")>();
@@ -37,9 +51,46 @@ vi.mock("@shared/observability/config", async (importOriginal) => {
   return { ...actual, loadConfig: vi.fn(actual.loadConfig) };
 });
 
+vi.mock("../src/runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/runtime")>();
+  const { Effect: E, Logger, References } = await import("effect");
+  const capture = Logger.layer([
+    Logger.make(({ logLevel, message, fiber }) => {
+      logs.push({
+        level: logLevel,
+        message: String(Array.isArray(message) ? message[0] : message),
+        annotations: { ...fiber.getRef(References.CurrentLogAnnotations) },
+      });
+    }),
+  ]);
+  return {
+    ...actual,
+    makeRunBilling: (serviceName: string) => {
+      const run = actual.makeRunBilling(serviceName);
+      return <A, Err>(effect: Effect.Effect<A, Err>) => run(effect.pipe(E.provide(capture)));
+    },
+  };
+});
+
+vi.mock("../src/billing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/billing")>();
+  return { ...actual, createWorkerBilling: vi.fn(actual.createWorkerBilling) };
+});
+
+vi.mock("../src/metrics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/metrics")>();
+  return { ...actual, metricCronStep: vi.fn(actual.metricCronStep) };
+});
+
 afterEach(() => {
   database.current = undefined;
+  logs.length = 0;
+  vi.mocked(createWorkerBilling).mockClear();
+  vi.mocked(metricCronStep).mockClear();
 });
+
+const loggedLine = (level: string, message: string) =>
+  vi.waitFor(() => expect(logs).toContainEqual(expect.objectContaining({ level, message })));
 
 async function migrated() {
   const db = await createDrizzleClient(":memory:");
@@ -57,9 +108,16 @@ const complete: Env = {
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_api_test",
   BILLING_RETURN_ORIGINS: "https://vendor.cire.example.test",
   BILLING_CHECKOUT_ENABLED: "false",
+  OSN_ENV: "dev",
 };
 
 const ctx = {};
+
+const sale = (): Env => ({
+  BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
+  BILLING_TICK: fakeQueue<TickMessage>().binding,
+  BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
+});
 
 describe("a Worker missing its configuration", () => {
   it.each([
@@ -124,9 +182,15 @@ describe("checkout on production without a live-mode key", () => {
     ["sk_live_billing_api", "production", true],
     ["rk_live_billing_api", "production", true],
     ["sk_test_billing_api", "dev", true],
-    ["sk_test_billing_api", undefined, true],
+    ["sk_test_billing_api", "local", true],
+    ["sk_test_billing_api", undefined, false],
+    ["sk_test_billing_api", "", false],
+    ["sk_test_billing_api", "prod", false],
+    ["sk_test_billing_api", "Production", false],
+    ["sk_test_billing_api", "staging", false],
+    ["sk_live_billing_api", undefined, true],
   ])(
-    "C1: key %j on OSN_ENV %s with BILLING_CHECKOUT_ENABLED true turns checkout on: %s",
+    "C1: key %j on OSN_ENV %j with BILLING_CHECKOUT_ENABLED true turns checkout on: %s",
     (key, osnEnv, enabled) => {
       const env: Env = {
         ...complete,
@@ -199,12 +263,7 @@ describe("a Worker built from a catalogue unlike Cire's", () => {
 
 describe("BILLING_PURCHASE_ENABLED", () => {
   const { serviceDepsFor: selling } = createBillingWorker(SELLING_CATALOGUE);
-  const events = fakeQueue<PurchaseMessage>();
-  const sellingEnv: Env = {
-    ...complete,
-    BILLING_EVENTS: events.binding,
-    BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-  };
+  const sellingEnv: Env = { ...complete, ...sale() };
 
   it.each([
     ["false", false],
@@ -226,9 +285,14 @@ describe("BILLING_PURCHASE_ENABLED", () => {
     ["sk_live_billing_api", "production", true],
     ["rk_live_billing_api", "production", true],
     ["sk_test_billing_api", "dev", true],
-    ["sk_test_billing_api", undefined, true],
+    ["sk_test_billing_api", "local", true],
+    ["sk_test_billing_api", undefined, false],
+    ["sk_test_billing_api", "prod", false],
+    ["sk_test_billing_api", "Production", false],
+    ["sk_test_billing_api", "staging", false],
+    ["sk_live_billing_api", undefined, true],
   ])(
-    "T2: key %j on OSN_ENV %s with BILLING_PURCHASE_ENABLED true turns purchase on: %s",
+    "T2: key %j on OSN_ENV %j with BILLING_PURCHASE_ENABLED true turns purchase on: %s",
     (key, osnEnv, enabled) => {
       const env: Env = {
         ...sellingEnv,
@@ -240,6 +304,19 @@ describe("BILLING_PURCHASE_ENABLED", () => {
     },
   );
 
+  it("logs at error why it left purchase off", async () => {
+    const deps = selling({
+      ...sellingEnv,
+      BILLING_PURCHASE_ENABLED: "true",
+      OSN_ENV: "production",
+    });
+    expect(deps?.purchaseEnabled).toBe(false);
+    await loggedLine(
+      "Error",
+      "billing_api: purchase left off: no live-mode Stripe key outside dev and local",
+    );
+  });
+
   it("leaves vendor checkout to its own flag", () => {
     const deps = selling({ ...sellingEnv, BILLING_PURCHASE_ENABLED: "true" });
     expect([deps?.purchaseEnabled, deps?.checkoutEnabled]).toEqual([true, false]);
@@ -250,36 +327,53 @@ describe("T3: what a Worker sells", () => {
   const { serviceDepsFor: selling } = createBillingWorker(SELLING_CATALOGUE);
 
   it.each([
-    ["no events queue", { BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN }],
-    ["no purchase return origin", { BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding }],
+    [
+      "no events queue",
+      { ...sale(), BILLING_EVENTS: undefined },
+      { events: false, tick: true, returnOrigins: 1 },
+    ],
+    [
+      "no tick queue",
+      { ...sale(), BILLING_TICK: undefined },
+      { events: true, tick: false, returnOrigins: 1 },
+    ],
+    [
+      "no purchase return origin",
+      { ...sale(), BILLING_PURCHASE_RETURN_ORIGINS: undefined },
+      { events: true, tick: true, returnOrigins: 0 },
+    ],
     [
       "a blank purchase return origin list",
-      {
-        BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
-        BILLING_PURCHASE_RETURN_ORIGINS: " , ",
-      },
+      { ...sale(), BILLING_PURCHASE_RETURN_ORIGINS: " , " },
+      { events: true, tick: true, returnOrigins: 0 },
     ],
-  ])("with %s, sells nothing and still serves the vendor calls", (_label, extra) => {
-    const deps = selling({ ...complete, BILLING_PURCHASE_ENABLED: "true", ...extra });
-    expect(deps).not.toBeNull();
-    expect(deps?.purchases).toBeNull();
-  });
+  ])(
+    "with %s, sells nothing, still serves the vendor calls, and logs why at info",
+    async (_label, extra, annotations) => {
+      const deps = selling({ ...complete, BILLING_PURCHASE_ENABLED: "true", ...extra });
+      expect(deps).not.toBeNull();
+      expect(deps?.purchases).toBeNull();
+      await vi.waitFor(() =>
+        expect(logs).toContainEqual({
+          level: "Info",
+          message: "billing_api: purchases off; selling nothing",
+          annotations,
+        }),
+      );
+    },
+  );
 
-  it("with the queue and a return origin, sells the catalogue's products", () => {
+  it("with both queues and a return origin, sells the catalogue's products", () => {
     const deps = selling({
       ...complete,
-      BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
+      ...sale(),
       BILLING_PURCHASE_RETURN_ORIGINS: `${PURCHASE_ORIGIN}, https://host.cire.other.test`,
     });
     expect(deps?.purchases).not.toBeNull();
   });
 
   it("from a catalogue with no products, sells nothing whatever is bound", () => {
-    const deps = serviceDepsFor({
-      ...complete,
-      BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
-      BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-    });
+    const deps = serviceDepsFor({ ...complete, ...sale() });
     expect(deps?.purchases).toBeNull();
   });
 });
@@ -287,8 +381,8 @@ describe("T3: what a Worker sells", () => {
 describe("products the Worker cannot build", () => {
   const sellingEnv = (origins: string): Env => ({
     ...complete,
+    ...sale(),
     BILLING_CHECKOUT_ENABLED: "true",
-    BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
     BILLING_PURCHASE_RETURN_ORIGINS: origins,
   });
 
@@ -334,6 +428,7 @@ describe("products the Worker cannot build", () => {
     );
     expect(webhook.status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
+    await loggedLine("Error", "billing_api: products refused; selling nothing");
   });
 
   it("T11: a product naming another consumer than the catalogue's leaves purchases off and vendor billing on", async () => {
@@ -350,6 +445,141 @@ describe("products the Worker cannot build", () => {
     expect(deps.purchases).toBeNull();
     const ref = customerRef("https://id.musubi.example.test", "org_vendor");
     expect(await status(deps, ref)).toMatchObject({ ok: true, customerRef: ref });
+    await loggedLine("Error", "billing_api: products refused; selling nothing");
+  });
+
+  it("builds again without products when billing refuses them, so vendor calls still work and purchases answer purchases_off", async () => {
+    database.current = await migrated();
+    const clashing: BillingCatalogue<typeof SELLING_CATALOGUE.plans, readonly AnyProduct[]> = {
+      ...SELLING_CATALOGUE,
+      purchases: {
+        consumer: CONSUMER,
+        products: (origins) => [
+          defineProduct({
+            kind: "one_time",
+            id: "wedding_silver",
+            name: "Silver",
+            consumer: CONSUMER,
+            lookupKey: "vendor_pro_monthly_v1",
+            price: { currency: "AUD", amount: 4900, taxBehavior: "inclusive" },
+            returnOrigins: origins,
+            tax: { automatic: true },
+            paymentMethods: ["card"],
+          }),
+        ],
+      },
+    };
+    const deps = createBillingWorker(clashing).serviceDepsFor(sellingEnv(PURCHASE_ORIGIN));
+    if (deps === null) throw new Error("a product billing refused took vendor billing down");
+    expect(vi.mocked(createWorkerBilling).mock.calls.map(([, config]) => config.purchases)).toEqual(
+      [expect.objectContaining({ products: expect.any(Array) }), undefined],
+    );
+    expect(deps.purchases).toBeNull();
+    const ref = customerRef("https://id.musubi.example.test", "org_vendor");
+    expect(await status(deps, ref)).toMatchObject({ ok: true, customerRef: ref });
+    expect(await purchaseStatus(deps, { reference: "upg_1" })).toEqual({
+      ok: false,
+      error: "purchases_off",
+    });
+    await loggedLine("Error", "billing_api: products refused; selling nothing");
+  });
+});
+
+describe("the purchase timings a Worker builds with", () => {
+  it("fall due a minute before the next 15-minute tick, so a run never waits a second tick", () => {
+    const deps = createBillingWorker(SELLING_CATALOGUE).serviceDepsFor({ ...complete, ...sale() });
+    expect(deps?.purchases).not.toBeNull();
+    expect(vi.mocked(createWorkerBilling).mock.calls.map(([, , overrides]) => overrides)).toEqual([
+      {
+        tuning: {
+          resendEarlyGapMs: 14 * 60_000,
+          openCheckRetryMs: 59 * 60_000,
+          refundRetryMs: 59 * 60_000,
+        },
+      },
+    ]);
+  });
+});
+
+describe("purchase events on a Worker that sells nothing", () => {
+  const unsold: Env = { ...complete, ...sale(), BILLING_EVENTS: undefined };
+
+  const refunded = (paymentIntent: string) =>
+    signedDelivery(
+      eventBody({
+        id: `evt_${paymentIntent}`,
+        type: "charge.refunded",
+        object: {
+          id: `ch_${paymentIntent}`,
+          object: "charge",
+          payment_intent: paymentIntent,
+          amount_refunded: 7900,
+        },
+      }),
+      new Date(),
+    );
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function withCompletedPurchase() {
+    const db = await migrated();
+    database.current = db;
+    const now = new Date();
+    await db.insert(billingPurchases).values({
+      id: "bpur_completed",
+      consumer: CONSUMER,
+      reference: "upg_completed",
+      productId: "wedding_gold",
+      currency: "AUD",
+      priceId: "price_wedding_gold",
+      returnHash: "0000000000000000",
+      automaticTax: true,
+      status: "completed",
+      acknowledgedStatus: "paid",
+      providerSessionId: "cs_completed",
+      providerPaymentIntentId: "pi_completed",
+      amountTotal: 7900,
+      amountTax: 718,
+      expiresAt: now,
+      statusChangedAt: now,
+      createdAt: now,
+    });
+    const fetch = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetch);
+    return { db, fetch };
+  }
+
+  it("answer a refund of a stored purchase with a 500 and claim nothing, so Stripe sends it again", async () => {
+    const { db, fetch } = await withCompletedPurchase();
+    const { handler, serviceDepsFor: deps } = createBillingWorker(SELLING_CATALOGUE);
+    expect(deps(unsold)?.purchases).toBeNull();
+    const response = await handler.fetch(await refunded("pi_completed"), unsold, ctx);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ outcome: "selling_off" });
+    expect(await db.select().from(billingWebhookEvents)).toEqual([]);
+    expect((await db.select().from(billingPurchases)).map((row) => row.status)).toEqual([
+      "completed",
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("answer a refund no stored purchase holds with 200 ignored, after one read and no Stripe call", async () => {
+    const { db, fetch } = await withCompletedPurchase();
+    const statements = recordStatements(db);
+    const response = await createBillingWorker(SELLING_CATALOGUE).handler.fetch(
+      await refunded("pi_vendor_invoice"),
+      unsold,
+      ctx,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outcome: "ignored" });
+    expect(statements.filter((statement) => statement.sql.includes("billing_purchases"))).toEqual([
+      expect.objectContaining({ params: expect.arrayContaining(["pi_vendor_invoice"]) }),
+    ]);
+    expect(await db.select().from(billingWebhookEvents)).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -362,47 +592,44 @@ describe("T6: scheduled", () => {
     await createBillingWorker(SELLING_CATALOGUE).handler.scheduled(controller, env, ctx);
   }
 
+  const tickSteps = () => vi.mocked(metricCronStep).mock.calls.filter(([step]) => step === "tick");
+
   it("drops one tick on BILLING_TICK, naming the scheduled time, on a Worker that sells", async () => {
     const tick = fakeQueue<TickMessage>();
-    await run({
-      ...complete,
-      BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
-      BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-      BILLING_TICK: tick.binding,
-    });
+    await run({ ...complete, ...sale(), BILLING_TICK: tick.binding });
     expect(tick.sent).toEqual([{ kind: "tick", at: SCHEDULED }]);
+    expect(tickSteps()).toEqual([["tick", "ok"]]);
   });
 
   it("drops none on a Worker that sells nothing", async () => {
     const tick = fakeQueue<TickMessage>();
-    await run({
-      ...complete,
-      BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-      BILLING_TICK: tick.binding,
-    });
+    await run({ ...complete, ...sale(), BILLING_EVENTS: undefined, BILLING_TICK: tick.binding });
     expect(tick.sent).toEqual([]);
+    expect(tickSteps()).toEqual([]);
+  });
+
+  it("counts no tick step on a Worker with its events queue and no tick queue", async () => {
+    await run({ ...complete, ...sale(), BILLING_TICK: undefined });
+    expect(tickSteps()).toEqual([]);
+    expect(vi.mocked(metricCronStep).mock.calls.map(([step]) => step)).toEqual([
+      "reconcile",
+      "sweep",
+      "prune",
+    ]);
   });
 
   it("does not fail when the tick send throws", async () => {
     const tick = fakeQueue<TickMessage>();
     tick.fail();
     await expect(
-      run({
-        ...complete,
-        BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
-        BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-        BILLING_TICK: tick.binding,
-      }),
+      run({ ...complete, ...sale(), BILLING_TICK: tick.binding }),
     ).resolves.toBeUndefined();
+    expect(tickSteps()).toEqual([["tick", "error"]]);
   });
 });
 
 describe("T7: the queue handler", () => {
-  const sellingEnv = (): Env => ({
-    ...complete,
-    BILLING_EVENTS: fakeQueue<PurchaseMessage>().binding,
-    BILLING_PURCHASE_RETURN_ORIGINS: PURCHASE_ORIGIN,
-  });
+  const sellingEnv = (): Env => ({ ...complete, ...sale() });
 
   const purchaseStatements = (statements: readonly RecordedStatement[]) =>
     statements.filter((statement) => statement.sql.includes("billing_purchases"));

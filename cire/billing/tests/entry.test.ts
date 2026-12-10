@@ -47,6 +47,7 @@ const env = (checkout: "true" | "false") => ({
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_api_cire_test",
   BILLING_RETURN_ORIGINS: RETURN_ORIGIN,
   BILLING_CHECKOUT_ENABLED: checkout,
+  OSN_ENV: "dev",
 });
 
 const ctx = {} as ExecutionContext;
@@ -107,6 +108,7 @@ const sellingEnv = (purchase: "true" | "false") => ({
       for (const message of messages) sent.push(message.body);
     },
   } as unknown as Queue<never>,
+  BILLING_TICK: { send: async () => {} } as unknown as Queue<never>,
 });
 
 const TAX_FIELD = /^(?:automatic_tax|tax_id_collection|customer_update)\[/;
