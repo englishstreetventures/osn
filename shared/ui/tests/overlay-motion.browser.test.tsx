@@ -510,13 +510,13 @@ describe("a sheet's slide", () => {
     runs: Animation[];
   }
 
-  const SHEET_MOVES = ["transform", "opacity"];
+  const SHEET_MOVES = new Set(["transform", "opacity"]);
 
   function holdSheet(way: "in" | "out", seek: Seek) {
     let caught: Caught | undefined;
     const state = way === "in" ? "data-expanded" : "data-closed";
     const listen = (event: TransitionEvent) => {
-      if (caught || !SHEET_MOVES.includes(event.propertyName)) return;
+      if (caught || !SHEET_MOVES.has(event.propertyName)) return;
       const panel = event.target;
       if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
       if (!panel.hasAttribute(state)) return;
