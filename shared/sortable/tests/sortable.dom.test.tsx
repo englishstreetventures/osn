@@ -294,6 +294,66 @@ describe("the dragged row paints its offset", () => {
   });
 });
 
+describe("the dropped row settles", () => {
+  function ReorderingList() {
+    const [ids, setIds] = createSignal(["a", "b", "c"]);
+    return (
+      <DragDropProvider
+        collisionDetector={closestCenter}
+        onDragEnd={({ draggable, droppable }) => {
+          if (!droppable) return;
+          const order = ids().filter((id) => id !== draggable.id);
+          order.splice(ids().indexOf(String(droppable.id)), 0, String(draggable.id));
+          setIds(order);
+        }}
+      >
+        <DragDropSensors />
+        <ul>
+          <SortableProvider ids={ids()}>
+            <For each={ids()}>{(id) => <Row id={id} label={id} />}</For>
+          </SortableProvider>
+        </ul>
+      </DragDropProvider>
+    );
+  }
+
+  it("from where it was let go to its new slot, not its old one", () => {
+    expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(false);
+    stubRowGeometry();
+    render(() => <ReorderingList />);
+    const grip = document.querySelector("[data-grip=a]")!;
+    const row = grip.closest("[data-row]") as HTMLElement;
+    const watch = new MutationObserver(() => {});
+    watch.observe(row, { attributes: true, attributeFilter: ["style"], attributeOldValue: true });
+
+    fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    fireEvent(
+      document,
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 10, clientY: 30 }),
+    );
+    fireEvent(
+      document,
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 10, clientY: 100 }),
+    );
+    watch.takeRecords();
+    expect(row.style.transform).toBe("translate3d(0px, 90px, 0)");
+    fireEvent(document, new PointerEvent("pointerup", { pointerId: 1, clientX: 10, clientY: 100 }));
+    const written = [
+      ...watch
+        .takeRecords()
+        .slice(1)
+        .map((record) => record.oldValue ?? ""),
+      row.getAttribute("style") ?? "",
+    ];
+    watch.disconnect();
+
+    expect([...document.querySelectorAll("[data-row]")].indexOf(row)).toBe(2);
+    expect(written.find((style) => style.includes("translate3d"))).toContain(
+      "translate3d(0px, 10px, 0)",
+    );
+  });
+});
+
 describe("gesture lifecycle", () => {
   it("ignores a second pointer, so one finger cannot drive another's drag", () => {
     stubRowGeometry();

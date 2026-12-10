@@ -1509,6 +1509,21 @@ describe("Register component", () => {
       },
     );
 
+    it("moves focus from Send to the line that says why, when a 429 makes it wait", async () => {
+      stub.beginRegistration.mockRejectedValue(
+        apiError("PLANTED-register-429", 429, "rate_limited"),
+      );
+      await fillValidDetails();
+      await waitFor(() => expect(send().disabled).toBe(false));
+      send().focus();
+      fireEvent.click(send());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(WAIT);
+      await waitFor(() => expect(document.activeElement).toBe(alert.parentElement));
+      expect(alert.parentElement!.getAttribute("tabindex")).toBe("-1");
+      expect(send().textContent).toMatch(/Try again in/);
+    });
+
     it("ties a malformed email to its field once the field is left", async () => {
       render(() => (
         <Register

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../test-support/mocks");
@@ -2055,6 +2055,18 @@ describe("HostsPanel", () => {
       );
     });
 
+    function watchFocusForAlert(): boolean[] {
+      const seen: boolean[] = [];
+      const onFocus = (event: FocusEvent) => {
+        const target = event.target as HTMLElement;
+        if (target.getAttribute("tabindex") !== "-1") return;
+        seen.push(target.querySelector('[role="alert"]') !== null);
+      };
+      document.addEventListener("focusin", onFocus);
+      onTestFinished(() => document.removeEventListener("focusin", onFocus));
+      return seen;
+    }
+
     it("moves focus to the offer and announces it when a refused add takes the form away", async () => {
       quietSearch();
       authFetchMock.mockResolvedValueOnce(
@@ -2067,12 +2079,14 @@ describe("HostsPanel", () => {
       await waitFor(() => expect(screen.getByText(/5 of 6 people/)).toBeTruthy());
 
       typeHandle("bob");
+      const alertOnFocus = watchFocusForAlert();
       fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("reached its plan's limit of 6 people");
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement?.contains(alert)).toBe(true);
+      expect(alertOnFocus).toEqual([true]);
     });
 
     it("moves focus to the offer when an add fills the last place", async () => {
@@ -2087,11 +2101,13 @@ describe("HostsPanel", () => {
       await waitFor(() => expect(screen.getByText(/5 of 6 people/)).toBeTruthy());
 
       typeHandle("bob");
+      const alertOnFocus = watchFocusForAlert();
       fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
       const alert = await screen.findByRole("alert");
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       expect(document.activeElement?.contains(alert)).toBe(true);
+      expect(alertOnFocus).toEqual([true]);
     });
 
     it("does not announce a limit that was already there when the panel opened", async () => {

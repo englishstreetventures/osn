@@ -1196,6 +1196,54 @@ describe("StepUpDialog — the sheet", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("gives focus back to an opener its host held disabled, once the host enables it", async () => {
+    const restore = exitThatNeverEnds();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      restore();
+    });
+    stub.passkeyBegin.mockResolvedValue({ options: { challenge: "abc" } });
+    stub.passkeyComplete.mockResolvedValue({ token: "eyJpk", expiresIn: 300 });
+    function Host() {
+      const [pending, setPending] = createSignal(false);
+      return (
+        <>
+          <button type="button" disabled={pending()} onClick={() => setPending(true)}>
+            Open
+          </button>
+          <Show when={pending()}>
+            <StepUpDialog
+              reason="To add a passkey, confirm it's you."
+              client={asClient(stub)}
+              runPasskeyCeremony={async () => assertion}
+              onToken={() => setPending(false)}
+              onCancel={() => setPending(false)}
+            />
+          </Show>
+        </>
+      );
+    }
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    render(() => <Host />);
+    const open = screen.getByRole("button", { name: "Open" }) as HTMLButtonElement;
+    open.focus();
+    fireEvent.click(open);
+    const usePasskey = await screen.findByRole("button", { name: "Use passkey" });
+    await waitFor(() => expect(document.activeElement).toBe(usePasskey));
+    expect(open.disabled).toBe(true);
+
+    fireEvent.click(usePasskey);
+    await flushMicrotasks();
+    for (let i = 0; i < 3; i += 1) await frame();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(open.disabled).toBe(false);
+    expect(document.activeElement).toBe(open);
+  });
+
   describe("when the exit never ends", () => {
     let restore: () => void;
     beforeEach(() => {
