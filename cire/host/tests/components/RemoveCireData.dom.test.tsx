@@ -372,6 +372,31 @@ describe("RemoveCireData's answers", () => {
     await waitFor(() => expect(box.getAttribute("aria-invalid")).not.toBe("true"));
   });
 
+  it("keeps each click's answers as the screen shows them, with no trip to Musubi", async () => {
+    const ROSA_ACTION = `cire:wedding:${ROSA.weddingId}`;
+    serve([plan([ROSA, FOUR[1]!], false)], []);
+    show();
+    const rosa = await waitFor(() => boxOf(ROSA));
+    const all = () => everythingBox() as HTMLInputElement;
+    const onScreen = () => [rosa.checked, all().checked];
+
+    fireEvent.click(rosa);
+    expect(onScreen()).toEqual([true, false]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: false });
+
+    fireEvent.click(all());
+    expect(onScreen()).toEqual([true, true]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: true });
+
+    fireEvent.click(all());
+    expect(onScreen()).toEqual([true, false]);
+    expect(keptAnswers()).toEqual({ answered: [ROSA_ACTION], deleteEverything: false });
+
+    fireEvent.click(rosa);
+    expect(onScreen()).toEqual([false, false]);
+    expect(keptAnswers()).toEqual({ answered: [], deleteEverything: false });
+  });
+
   it("drops a kept 'delete every wedding' answer on a plan that does not offer it", async () => {
     keepAnswers({ answered: [], deleteEverything: true });
     serve([plan([ROSA], false)], []);

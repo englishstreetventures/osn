@@ -255,26 +255,27 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
           .map((a) => a.id);
   const everythingMarked = () => unlisted().some((action) => marks().has(action.id));
 
-  function keep() {
-    keepAnswers({ answered: [...answered()], deleteEverything: everything() });
+  function keep(answers: ReadonlySet<string>, all: boolean) {
+    keepAnswers({ answered: [...answers], deleteEverything: all });
   }
 
   function answer(actionId: string, yes: boolean) {
+    let next!: Set<string>;
     setAnswered((current) => {
-      const next = new Set(current);
+      next = new Set(current);
       if (yes) next.add(actionId);
       else next.delete(actionId);
       return next;
     });
     clearMark(actionId);
-    keep();
+    keep(next, everything());
   }
 
   function answerEverything(yes: boolean) {
     setEverything(yes);
     if (yes) setMarks(new Set<string>());
     if (yes && line()?.kind === "missing") setLine(null);
-    keep();
+    keep(answered(), yes);
   }
 
   function clearMark(actionId: string) {
@@ -316,13 +317,13 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     setEverything(all);
     setMarks((current) => new Set([...current].filter((id) => open.has(id))));
     if (restore || all !== before) {
-      keepAnswers({ answered: [...answers], deleteEverything: all });
+      keep(answers, all);
     }
   }
 
   function dropCode() {
     forgetRemoval();
-    keep();
+    keep(answered(), everything());
     setCode(null);
     flush();
   }
@@ -356,7 +357,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   });
 
   async function leaveForMusubi(): Promise<RemovalFailure | null> {
-    keep();
+    keep(answered(), everything());
     try {
       const url = await beginRemovalConfirmation(authFetch);
       if (disposed) return null;
