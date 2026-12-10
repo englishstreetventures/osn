@@ -61,10 +61,10 @@ cire/invites   worker  232900   # measured 232864
 # cire/host is then raised for the household list drawn near the screen (englishstreetventures/osn#2602):
 # @tanstack/solid-virtual and its virtual-core, eager in the portal's first-load chunk.
 # cire/host is then raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
-# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +42423 B on main's 474812 as measured 2026-12-10. Phase 3
+# (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +42428 B on main's 474812 as measured 2026-12-10. Phase 3
 # (englishstreetventures/osn#2714) brings it back under 477404, or its decision record says why it cannot.
 # No headroom: the threshold is the measured total.
-cire/host      static  517235   # measured 517235
+cire/host      static  517240   # measured 517240
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
