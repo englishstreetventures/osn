@@ -150,7 +150,7 @@ describe("which surfaces a change redeploys", () => {
     ["cire/envelope/src/seal/index.ts", ["cire_invites"]],
     ["cire/build-tools/src/index.ts", ["cire_invites", "cire_host", "cire_vendor"]],
     ["cire/waves/vendor/controller.ts", ["cire_host"]],
-    ["cire/billing/src/plans.ts", ["cire_api", "cire_billing"]],
+    ["cire/billing/src/plans.ts", ["cire_billing"]],
     ["shared/billing-worker/src/service.ts", ["cire_billing"]],
     ["shared/billing-worker/migrations/20261204184632_vendor_billing.sql", ["cire_billing"]],
     ["osn/api/src/index.ts", ["osn_api"]],
