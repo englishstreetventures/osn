@@ -16,9 +16,12 @@ import {
  * Kobalte's `forceMount`: on while the overlay is open, and held on after a
  * close until every part (`useExitPart`) has finished animating. Only the
  * parts' own animations count: one inside a part, such as a countdown, is not
- * an exit. A reopen
- * while it leaves takes over at once. Where the browser runs no CSS
- * animations at all (happy-dom), it lets go in the same flush as the close.
+ * an exit. A part that still holds focus then stays drawn until focus leaves
+ * it, for at most three frames: Kobalte hands focus back two frames after a
+ * close, and a focused element taken out of the page first drops focus to
+ * `<body>`. A reopen while it leaves takes over at once. Where the browser
+ * runs no CSS animations at all (happy-dom), it lets go in the same flush as
+ * the close.
  */
 export interface ExitHold {
   /** For the root's `forceMount`: open, or still leaving. */
@@ -32,7 +35,18 @@ export const ExitHoldContext = createContext<ExitHold | null>(null);
 
 const EXIT_LIMIT_MS = 10_000;
 
+const HANDBACK_FRAMES = 3;
+
 const animates = () => typeof CSSAnimation === "function";
+
+function holdsFocus(parts: Iterable<HTMLElement>): boolean {
+  for (const part of parts) {
+    if (part.isConnected && part.contains(part.ownerDocument.activeElement)) return true;
+  }
+  return false;
+}
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 function running(parts: Iterable<HTMLElement>): Animation[] {
   const found: Animation[] = [];
@@ -71,6 +85,11 @@ export function createExitHold(open: Accessor<boolean>): ExitHold {
         if (now.length === 0) break;
         // oxlint-disable-next-line no-await-in-loop -- each round waits on what the last one left running
         await Promise.allSettled(now.map((animation) => animation.finished));
+      }
+      // oxlint-disable-next-line no-unmodified-loop-condition -- the effect's cleanup sets it while a frame waits
+      for (let frame = 0; frame < HANDBACK_FRAMES && !cancelled && holdsFocus(parts); frame++) {
+        // oxlint-disable-next-line no-await-in-loop -- each frame checks whether focus has been handed back
+        await nextFrame();
       }
       if (cancelled) return;
       clearTimeout(limit);
