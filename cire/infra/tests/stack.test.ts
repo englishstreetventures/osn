@@ -1325,6 +1325,7 @@ describe("the billing Worker", () => {
           .map((resource) => resource.LogicalId),
       ).toEqual([]);
       const env = resources.BillingApiCire?.Props.env ?? {};
+      expect(env.DB).toBe(resources.BillingDb);
       expect(
         Object.keys(env).filter(
           (name) =>
