@@ -7,7 +7,12 @@ import type { PaidPeriod, ProviderEvent, ProviderSubscription } from "../provide
 import type { EventOutcome } from "../storage/port";
 import { applyAccess } from "./access";
 import { after, type BillingContext } from "./context";
-import { handlePurchaseEvent, isPurchaseEvent } from "./purchase-events";
+import {
+  handlePurchaseEvent,
+  isPurchaseEvent,
+  purchaseOfEvent,
+  type PurchaseEvent,
+} from "./purchase-events";
 import { sellingOf } from "./purchases";
 import type { WebhookResult } from "./types";
 
@@ -124,6 +129,23 @@ const process = (
     }
   });
 
+const unsoldPurchaseEvent = (ctx: BillingContext, event: PurchaseEvent) =>
+  Effect.gen(function* () {
+    if (ctx.pausedPurchases === undefined) return result(200, "ignored");
+    const found = yield* Effect.result(purchaseOfEvent(ctx.pausedPurchases, event));
+    if (found._tag === "Failure") {
+      yield* Effect.logError("billing: could not look up a purchase event's purchase").pipe(
+        Effect.annotateLogs({ operation: found.failure.operation }),
+      );
+      return result(500, "error");
+    }
+    if (found.success === null) return result(200, "ignored");
+    yield* Effect.logError(
+      "billing: a purchase event arrived with no products configured; Stripe will redeliver",
+    ).pipe(Effect.annotateLogs({ purchaseId: found.success.id }));
+    return result(500, "selling_off");
+  });
+
 export const handleWebhook = (
   ctx: BillingContext,
   request: Request,
@@ -155,14 +177,17 @@ export const handleWebhook = (
       eventType = event.type;
       if (event.kind === "connect") return result(200, "refused_connect");
       if (event.kind === "ignored") return result(200, "ignored");
-      const selling = sellingOf(ctx);
-      const apply: Effect.Effect<EventOutcome, unknown> | null = isPurchaseEvent(event)
-        ? selling === null
-          ? null
-          : handlePurchaseEvent(selling, event, receivedAt)
-        : event.kind === "checkout_completed" && event.mode !== "subscription"
-          ? null
-          : process(ctx, event);
+      let apply: Effect.Effect<EventOutcome, unknown> | null;
+      if (isPurchaseEvent(event)) {
+        const selling = sellingOf(ctx);
+        if (selling === null) return yield* unsoldPurchaseEvent(ctx, event);
+        apply = handlePurchaseEvent(selling, event, receivedAt);
+      } else {
+        apply =
+          event.kind === "checkout_completed" && event.mode !== "subscription"
+            ? null
+            : process(ctx, event);
+      }
       if (apply === null) return result(200, "ignored");
 
       const now = ctx.now();

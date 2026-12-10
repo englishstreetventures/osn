@@ -104,6 +104,7 @@ export type WebhookOutcome =
   | "invalid_signature"
   | "too_large"
   | "lease_held"
+  | "selling_off"
   | "error";
 export type AccessSource = "webhook" | "sweep" | "reconcile" | "grant" | "reapply";
 type AccessAppliedOutcome = "applied" | "busy" | "hook_failed" | "error";

@@ -29,6 +29,11 @@ export interface BillingContext {
   readonly onPurchaseChanges: PurchaseChangesHook | undefined;
   /** Set exactly when products are configured; never read otherwise. */
   readonly purchases: PurchaseStorage | undefined;
+  /**
+   * The purchase table when products are not configured but the storage has
+   * one: read only to refuse a purchase event for a purchase it holds.
+   */
+  readonly pausedPurchases: PurchaseStorage | undefined;
   readonly featureIds: readonly string[];
   readonly storage: BillingStorage;
   readonly provider: BillingProvider;
@@ -124,6 +129,7 @@ export function createContext(input: {
     productById: new Map(input.products.map((product) => [product.id, product])),
     onPurchaseChanges: selling ? input.onPurchaseChanges : undefined,
     purchases,
+    pausedPurchases: selling ? undefined : input.storage.purchases,
     featureIds: [...features],
     storage: input.storage,
     provider: input.provider,
