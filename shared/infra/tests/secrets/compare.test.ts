@@ -60,7 +60,7 @@ describe("liveExpectations", () => {
         .map((expectation) => expectation.scriptName)
         .toSorted(),
     ).toEqual([
-      "billing-api-dev",
+      "billing-api-cire-dev",
       "cire-api-dev",
       "cire-invites-dev",
       "osn-api-dev",
@@ -71,7 +71,7 @@ describe("liveExpectations", () => {
         .map((expectation) => expectation.scriptName)
         .toSorted(),
     ).toEqual([
-      "billing-api-production",
+      "billing-api-cire-production",
       "cire-api-production",
       "cire-invites",
       "osn-api-production",

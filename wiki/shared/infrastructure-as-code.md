@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Infrastructure as code (Alchemy)
@@ -138,8 +138,8 @@ Each product has one stack, `<product>/infra/alchemy.run.ts`, in a workspace nam
 
 | Directory | Stack name | Declares (dev names) |
 |---|---|---|
-| `musubi/infra` (`@musubi/infra`) | `musubi` | Our identity instance: osn-api (`osn-api-dev`) with its D1 database (`osn-db-dev`), seed and deletion-record bucket (`osn-deletion-records-dev`), musubi social (`osn-social-dev`), musubi landing (`musubi-landing-dev`), and the billing Worker (`billing-api-dev`) with its D1 database (`billing-db-dev`) ([[billing-api]]) |
-| `cire/infra` (`@cire/infra`, version-less like every `@cire/*`) | `cire` | cire-api (`cire-api-dev`) with its D1 database (`cire-db-dev`), seeds and R2 buckets (`cire-assets-dev`, `cire-sheets-dev`, `cire-deletion-records-dev`), cire-invites (`cire-invites-dev`), cire host, cire vendor, cire landing (`cire-host-dev`, `cire-vendor-dev`, `cire-landing-dev`) |
+| `musubi/infra` (`@musubi/infra`) | `musubi` | Our identity instance: osn-api (`osn-api-dev`) with its D1 database (`osn-db-dev`), seed and deletion-record bucket (`osn-deletion-records-dev`), musubi social (`osn-social-dev`), and musubi landing (`musubi-landing-dev`) |
+| `cire/infra` (`@cire/infra`) | `cire` | cire-api (`cire-api-dev`) with its D1 database (`cire-db-dev`), seeds and R2 buckets (`cire-assets-dev`, `cire-sheets-dev`, `cire-deletion-records-dev`), cire-invites (`cire-invites-dev`), the billing Worker (`billing-api-cire-dev`) with its D1 database (`billing-db-dev`) ([[cire-billing]]), cire host, cire vendor, cire landing (`cire-host-dev`, `cire-vendor-dev`, `cire-landing-dev`) |
 | `zap/infra` (`@zap/infra`) | `zap` | zap-api (`zap-api-dev`), its D1 database (`zap-db-dev`) and its deletion-record bucket (`zap-deletion-records-dev`) |
 | `pulse/infra` (`@pulse/infra`) | `pulse` | Pulse landing (`pulse-landing-dev`), a Worker serving `/api/geo` beside its assets |
 
@@ -375,7 +375,7 @@ Run it by hand against an investigation stage the same way, with that stage's gu
 
 ### The inventory
 
-[`SECRET_INVENTORY`](../../shared/infra/src/secrets/inventory.ts) lists every secret each deployed Worker holds — `osn-api`, `cire-api`, `zap-api`, `cire-invites` and `billing-api` — with the directory whose code reads them. For each tier it gives:
+[`SECRET_INVENTORY`](../../shared/infra/src/secrets/inventory.ts) lists every secret each deployed Worker holds — `osn-api`, `cire-api`, `zap-api`, `cire-invites` and `billing-api-cire` — with the directory whose code reads them. For each tier it gives:
 
 | Field | Meaning |
 |---|---|
@@ -398,7 +398,7 @@ One Environment sits outside the tiers: `stripe-test-mode`, which the nightly gi
 
 On dev, cire-api's `OSN_API_URL` is a var derived from the dev domain, not a secret; passing it as a dev secret throws `UndeclaredSecretsError`. Production keeps it as a secret. zap-api's dev Worker requires `INTERNAL_SERVICE_SECRET`.
 
-Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `BILLING_HTTP_URL` (the local billing stand-in a Bun server's `BILLING` binding can be pointed at) on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, `CIRE_LOCAL_VENDOR_CHAT` on cire-api on both tiers, `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers, and `STRIPE_SECRET_KEY` on billing-api on both tiers, so the billing Worker never holds cire-api's Connect key. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`. cire-api forbids `STRIPE_API_URL` and `STRIPE_CONNECT_URL` on both tiers, since either would send the platform's Stripe key to another host. Its production Worker also forbids `CIRE_OPERATOR_ERASURE_SECRET`, which is put for one run and deleted after ([[production-deploy]]), so a release refuses while one is left behind.
+Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `BILLING_HTTP_URL` (the local billing stand-in a Bun server's `BILLING` binding can be pointed at) on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, `CIRE_LOCAL_VENDOR_CHAT` on cire-api on both tiers, `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers, and `STRIPE_SECRET_KEY` on billing-api-cire on both tiers, so the billing Worker never holds cire-api's Connect key. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`. cire-api forbids `STRIPE_API_URL` and `STRIPE_CONNECT_URL` on both tiers, since either would send the platform's Stripe key to another host. Its production Worker also forbids `CIRE_OPERATOR_ERASURE_SECRET`, which is put for one run and deleted after ([[production-deploy]]), so a release refuses while one is left behind.
 
 ### GitHub Environment secrets
 
@@ -424,7 +424,7 @@ A tier can also set a rule for a value, which `requireSecrets()` checks after th
 | Secret | Rule | Why |
 |---|---|---|
 | `STRIPE_SECRET_KEY` | starts `sk_test_` or `rk_test_` | A test-mode key only, so no dev deploy can move real money |
-| `BILLING_STRIPE_SECRET_KEY` | starts `sk_test_` or `rk_test_` | The billing Worker's own key, test mode only for the same reason ([[billing-api]]) |
+| `BILLING_STRIPE_SECRET_KEY` | starts `sk_test_` or `rk_test_` | The billing Worker's own key, test mode only for the same reason ([[cire-billing]]) |
 | `STRIPE_BILLING_WEBHOOK_SECRET` | starts `whsec_` | A Stripe signing secret, so a key pasted into the wrong secret fails the deploy |
 | `DEV_LOGIN_SECRET` | at least 32 characters | It alone stands between a public route and the seeded owner's session ([[dev-environment#Passkey-less sign-in on local and dev]]) |
 | `CIRE_INTERNAL_REVOKE_SECRET` | at least 32 characters | It alone stands between a public route and ending any organiser's cire sessions ([[cire-auth]]) |
@@ -432,7 +432,7 @@ A tier can also set a rule for a value, which `requireSecrets()` checks after th
 | `INTERNAL_SERVICE_SECRET` | at least 32 characters | It bears the service-key registration routes. The rule refuses a value too short to be random; it cannot tell a generated value from a chosen one, so generate it (`openssl rand -base64 32`) ([[arc-tokens#Service Registration]]) |
 | `OSN_ARC_KID_SECRET` | at least 32 characters, and different from `INTERNAL_SERVICE_SECRET` on a Worker holding both | A key derived from it MACs every key id osn-api publishes, where anyone can test a guess at it offline, so generate it as the service secret's row says ([[arc-tokens#osn-api as issuer — published outbound keys]]). It goes to cire-api, which must never hold the service secret. Required on osn-api, zap-api and cire-api, so an unset value fails the deploy |
 
-Production reads no value, so it sets no rule: a test-mode or a live Stripe key on `billing-api-production` passes alike, and the Worker itself refuses checkout on production while its key is not live-mode ([[billing-api#Production]]). osn-api and cire-api each treat a `CIRE_INTERNAL_REVOKE_SECRET` under 32 characters as unset, no Worker derives a kid MAC key from an `OSN_ARC_KID_SECRET` under 32 characters and a deployed osn-api refuses to boot with one, and cire-api keeps no owner-notice mark with a `CIRE_OWNER_NOTICE_MARK_SECRET` under 32 characters. A value that breaks a rule fails the run, naming the secret and its rule, never the value.
+Production reads no value, so it sets no rule: a test-mode or a live Stripe key on `billing-api-cire-production` passes alike, and the Worker itself refuses checkout on production while its key is not live-mode ([[cire-billing#Production]]). osn-api and cire-api each treat a `CIRE_INTERNAL_REVOKE_SECRET` under 32 characters as unset, no Worker derives a kid MAC key from an `OSN_ARC_KID_SECRET` under 32 characters and a deployed osn-api refuses to boot with one, and cire-api keeps no owner-notice mark with a `CIRE_OWNER_NOTICE_MARK_SECRET` under 32 characters. A value that breaks a rule fails the run, naming the secret and its rule, never the value.
 
 `requireSecrets()` runs in the stack body, which Alchemy evaluates for `plan` and `destroy` as well as `deploy`. Every Alchemy run for a dev or investigation stage therefore needs that stage's secrets, and its sites built for that stage's hosts ([[#Sites]]): tearing down an investigation stage needs the `dev` Environment's. The production stacks read no secret, so their jobs hold only the production credentials, and osn-api's smoke check its `INTERNAL_SERVICE_SECRET` ([[#Production sites]]).
 
@@ -601,11 +601,11 @@ Each production stack declares its API Workers, databases and buckets under the 
 
 | Stack | Function in `<product>/infra/src/declaration.ts` | API Workers | Databases and buckets |
 |---|---|---|---|
-| musubi | `musubiProductionApis()` | `osn-api-production` (`OsnApi`), `billing-api-production` (`BillingApi`) | `osn-db-prod` (`OsnDb`), `osn-deletion-records` (`OsnDeletionRecords`), `billing-db-prod` (`BillingDb`) |
-| cire | `cireProductionApis()` | `cire-api-production` (`CireApi`), `cire-invites` (`CireInvites`) | `cire-db` (`CireDb`), `cire-assets` (`CireAssets`), `cire-sheets` (`CireSheets`), `cire-deletion-records` (`CireDeletionRecords`) |
+| musubi | `musubiProductionApis()` | `osn-api-production` (`OsnApi`) | `osn-db-prod` (`OsnDb`), `osn-deletion-records` (`OsnDeletionRecords`) |
+| cire | `cireProductionApis()` | `cire-api-production` (`CireApi`), `cire-invites` (`CireInvites`), `billing-api-cire-production` (`BillingApiCire`) | `cire-db` (`CireDb`), `cire-assets` (`CireAssets`), `cire-sheets` (`CireSheets`), `cire-deletion-records` (`CireDeletionRecords`), `billing-db-prod` (`BillingDb`) |
 | zap | `zapProductionApis()` | `zap-api-production` (`ZapApi`) | `zap-db-prod` (`ZapDb`), `zap-deletion-records` (`ZapDeletionRecords`) |
 
-`PRODUCTION_ADOPTIONS` in [`shared/infra/src/production-sites.ts`](../../shared/infra/src/production-sites.ts) lists those fourteen names, and the builders refuse any other production name (`ProductionNotAdoptedError`). Every var, binding, custom domain, cron and setting is what the Worker's `[env.production]` block in its Wrangler config holds, plus `legacy_module_registry` on a bundled Worker; each stack's parity test holds the two equal ([[#The stacks]]). The billing Worker has no Wrangler config: its production declaration is dev's, with `OSN_ENV` `production`, Cire's production vendor portal as its return origin and native traces off ([[billing-api#Production]]). `PREBUILT_WORKER_BUILDS` names the guest Worker's build, which the release's `sites` job makes beside the sites.
+`PRODUCTION_ADOPTIONS` in [`shared/infra/src/production-sites.ts`](../../shared/infra/src/production-sites.ts) lists those fourteen names, and the builders refuse any other production name (`ProductionNotAdoptedError`). Every var, binding, custom domain, cron and setting is what the Worker's `[env.production]` block in its Wrangler config holds, plus `legacy_module_registry` on a bundled Worker; each stack's parity test holds the two equal ([[#The stacks]]). The billing Worker has no Wrangler config: its production declaration is dev's, with `OSN_ENV` `production`, Cire's production vendor portal as its return origin and native traces off ([[cire-billing#Production]]). `PREBUILT_WORKER_BUILDS` names the guest Worker's build, which the release's `sites` job makes beside the sites.
 
 **Adoption.** On production `apiWorker()` pipes `AdoptPolicy.adopt(true)`, so the adoption is scoped to each API Worker and no run passes `--adopt`. An API Worker whose bindings wait on storage with no state row yet plans `create`, and the deploy adopts it when it reaches it; the plan adopts the rest (`adopted`). A database or bucket reads as Alchemy's own, and a site Worker is in state already. Once a resource is in state, a declared change plans as `update`.
 

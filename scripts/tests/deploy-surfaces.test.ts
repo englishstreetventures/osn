@@ -39,11 +39,11 @@ describe("the surface map", () => {
     expect(Object.fromEntries(SURFACES.map((s) => [s.key, s.stack]))).toEqual({
       cire_api: "cire",
       cire_invites: "cire",
+      cire_billing: "cire",
       cire_host: "cire",
       cire_vendor: "cire",
       cire_landing: "cire",
       osn_api: "musubi",
-      billing_api: "musubi",
       osn_social: "musubi",
       musubi_landing: "musubi",
       zap_api: "zap",
@@ -86,11 +86,11 @@ describe("the surface map", () => {
     ).toEqual({
       cire_api: "record-cire-api",
       cire_invites: "record-cire-invites",
+      cire_billing: "record-cire-billing",
       cire_host: "record-cire-host",
       cire_vendor: "record-cire-vendor",
       cire_landing: "record-cire-landing",
       osn_api: "record-osn-api",
-      billing_api: "record-billing-api",
       osn_social: "record-osn-social",
       musubi_landing: "record-musubi-landing",
       zap_api: "record-zap-api",
@@ -98,7 +98,7 @@ describe("the surface map", () => {
     });
     expect(surface("musubi_landing").production?.name).toBe("Record musubi/landing — production");
     expect(surface("osn_api").production?.name).toBe("Record osn/api — production");
-    expect(surface("billing_api").production?.name).toBe("Record musubi/billing-api — production");
+    expect(surface("cire_billing").production?.name).toBe("Record cire/billing — production");
   });
 
   test("DS4: a stack has a production job exactly when one of its surfaces ships to production", () => {
@@ -113,11 +113,11 @@ describe("the surface map", () => {
     expect(SURFACES.filter(stackDeployed).map((s) => s.key)).toEqual([
       "cire_api",
       "cire_invites",
+      "cire_billing",
       "cire_host",
       "cire_vendor",
       "cire_landing",
       "osn_api",
-      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",
@@ -150,6 +150,9 @@ describe("which surfaces a change redeploys", () => {
     ["cire/envelope/src/seal/index.ts", ["cire_invites"]],
     ["cire/build-tools/src/index.ts", ["cire_invites", "cire_host", "cire_vendor"]],
     ["cire/waves/vendor/controller.ts", ["cire_host"]],
+    ["cire/billing/src/plans.ts", ["cire_billing"]],
+    ["shared/billing-worker/src/service.ts", ["cire_billing"]],
+    ["shared/billing-worker/migrations/20261204184632_vendor_billing.sql", ["cire_billing"]],
     ["osn/api/src/index.ts", ["osn_api"]],
     ["osn/db/drizzle/0009_x.sql", ["osn_api"]],
     ["musubi/social/src/App.tsx", ["osn_social"]],
@@ -221,6 +224,7 @@ describe("which surfaces a change redeploys", () => {
     const cire: SurfaceKey[] = [
       "cire_api",
       "cire_invites",
+      "cire_billing",
       "cire_host",
       "cire_vendor",
       "cire_landing",
@@ -279,6 +283,19 @@ describe("which surfaces a change redeploys", () => {
       "bun.lock changed, which every surface builds from",
     );
     expect(deployReason(surface("osn_api"), ["README.md"], "dev")).toBeUndefined();
+  });
+
+  test("DS5: a change under shared/billing-worker/ deploys the cire billing Worker alone, through the cire stack; one under shared/billing/ every surface", () => {
+    const file = "shared/billing-worker/src/index.ts";
+    expect(sharedPath(file, "dev")).toBe(false);
+    expect(redeployed([file], "dev")).toEqual(["cire_billing"]);
+    expect(redeployed([file], "production")).toEqual(["cire_billing"]);
+    expect(stacksDeployed([file])).toEqual(["cire"]);
+    expect(SURFACES.filter((s) => changesContent(s, file)).map((s) => s.key)).toEqual([
+      "cire_billing",
+    ]);
+    expect(sharedPath("shared/billing/src/index.ts", "dev")).toBe(true);
+    expect(redeployed(["shared/billing/src/index.ts"], "dev")).toEqual(ALL);
   });
 
   test("sharedPath anchors on the whole path", () => {

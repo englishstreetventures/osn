@@ -47,8 +47,8 @@
         "fflate": "0.8.3",
       },
       "devDependencies": {
+        "@cire/billing": "workspace:*",
         "@cloudflare/workers-types": "5.20261128.1",
-        "@musubi/billing-api": "workspace:*",
         "@opentelemetry/api": "^1.9.1",
         "@opentelemetry/sdk-metrics": "2.12.1",
         "@shared/dev-urls": "workspace:*",
@@ -57,6 +57,21 @@
         "miniflare": "^4.20260730.0",
         "typescript": "7.1.0-beta",
         "wrangler": "4.164.0",
+      },
+    },
+    "cire/billing": {
+      "name": "@cire/billing",
+      "version": "0.0.0",
+      "dependencies": {
+        "@shared/billing": "workspace:*",
+        "@shared/billing-worker": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261128.1",
+        "@shared/db-utils": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "@shared/typescript-config": "workspace:*",
+        "vitest": "5.1.2",
       },
     },
     "cire/build-tools": {
@@ -167,6 +182,7 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
+        "miniflare": "^4.20260730.0",
         "vitest": "5.1.2",
       },
     },
@@ -336,25 +352,6 @@
       },
       "peerDependencies": {
         "solid-js": ">=1.9",
-      },
-    },
-    "musubi/billing-api": {
-      "name": "@musubi/billing-api",
-      "version": "0.1.9",
-      "dependencies": {
-        "@shared/billing": "workspace:*",
-        "@shared/db-utils": "workspace:*",
-        "@shared/observability": "workspace:*",
-        "drizzle-orm": "1.0.0-rc.5",
-        "effect": "4.1.7",
-        "elysia": "^1.4.30",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "5.20261128.1",
-        "@shared/typescript-config": "workspace:*",
-        "drizzle-kit": "1.0.0-rc.5",
-        "miniflare": "^4.20260730.0",
-        "vitest": "5.1.2",
       },
     },
     "musubi/infra": {
@@ -650,6 +647,25 @@
         "@cloudflare/workers-types": "5.20261128.1",
         "@opentelemetry/api": "^1.9.1",
         "@opentelemetry/sdk-metrics": "2.12.1",
+        "@shared/typescript-config": "workspace:*",
+        "drizzle-kit": "1.0.0-rc.5",
+        "miniflare": "^4.20260730.0",
+        "vitest": "5.1.2",
+      },
+    },
+    "shared/billing-worker": {
+      "name": "@shared/billing-worker",
+      "version": "0.1.9",
+      "dependencies": {
+        "@shared/billing": "workspace:*",
+        "@shared/db-utils": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "drizzle-orm": "1.0.0-rc.5",
+        "effect": "4.1.7",
+        "elysia": "^1.4.30",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261128.1",
         "@shared/typescript-config": "workspace:*",
         "drizzle-kit": "1.0.0-rc.5",
         "miniflare": "^4.20260730.0",
@@ -1300,6 +1316,8 @@
 
     "@cire/api": ["@cire/api@workspace:cire/api"],
 
+    "@cire/billing": ["@cire/billing@workspace:cire/billing"],
+
     "@cire/build-tools": ["@cire/build-tools@workspace:cire/build-tools"],
 
     "@cire/db": ["@cire/db@workspace:cire/db"],
@@ -1614,8 +1632,6 @@
 
     "@manypkg/tools": ["@manypkg/tools@2.1.2", "", { "dependencies": { "jju": "^1.4.0", "tinyglobby": "^0.2.13", "yaml": "^2.9.0" } }, "sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ=="],
 
-    "@musubi/billing-api": ["@musubi/billing-api@workspace:musubi/billing-api"],
-
     "@musubi/infra": ["@musubi/infra@workspace:musubi/infra"],
 
     "@musubi/landing": ["@musubi/landing@workspace:musubi/landing"],
@@ -1895,6 +1911,8 @@
     "@shadcn/lint": ["@shadcn/lint@0.2.5", "", { "dependencies": { "@eslint/core": "^0.17.0", "cn": "0.4.0" }, "optionalDependencies": { "oxc-parser": "^0.148.0" }, "peerDependencies": { "@typescript-eslint/parser": ">=8.40.0", "eslint": ">=9.30.0" }, "optionalPeers": ["@typescript-eslint/parser", "eslint"] }, "sha512-2ufiTztq5oz5vVLNg5lopa240S1iHdLnYL7hEu/7WhPhT8UEFZXK7+IlrGzhvdRXVnmMStYUCKdBPzmZwH1+8Q=="],
 
     "@shared/billing": ["@shared/billing@workspace:shared/billing"],
+
+    "@shared/billing-worker": ["@shared/billing-worker@workspace:shared/billing-worker"],
 
     "@shared/color": ["@shared/color@workspace:shared/color"],
 

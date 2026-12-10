@@ -8,8 +8,8 @@ related:
   - "[[logging]]"
   - "[[tracing]]"
   - "[[feature-checklist]]"
-packages: ["@shared/observability", "@osn/api", "@pulse/api", "@shared/crypto", "@shared/realtime", "@shared/billing", "@musubi/billing-api"]
-last-reviewed: 2026-12-09
+packages: ["@shared/observability", "@osn/api", "@pulse/api", "@shared/crypto", "@shared/realtime", "@shared/billing", "@shared/billing-worker"]
+last-reviewed: 2026-12-10
 ---
 # Metrics
 
@@ -62,7 +62,7 @@ Declare every metric **exactly once**, in a `metrics.ts` file that sits with its
 | `osn/api/src/metrics.ts` | OSN auth + graph metrics |
 | `shared/crypto/src/arc-metrics.ts` | ARC token metrics |
 | `shared/billing/src/metrics.ts` | Billing: checkouts, portal sessions, webhook deliveries by event type, subscription status changes, access checks and applications, Stripe call duration, reconcile outcomes; one-off purchases started, purchase status changes, refund outcomes, purchase-change hook calls, re-sends and purchases stuck unacknowledged — see [[billing]] |
-| `musubi/billing-api/src/metrics.ts` | The billing Worker: binding calls by method and outcome (`musubi.billing_api.calls`) and cron steps by step and outcome (`musubi.billing_api.cron.steps`) — see [[billing-api]] |
+| `shared/billing-worker/src/metrics.ts` | The billing Worker: binding calls by method and outcome (`osn.billing_worker.calls`) and cron steps by step and outcome (`osn.billing_worker.cron.steps`); the Worker's script name tells deployments apart — see [[billing-worker]] |
 | `shared/observability/src/metrics/http.ts` | Shared HTTP RED metrics (used by Elysia plugin) |
 | `shared/realtime/src/server/metrics.ts` | Realtime push: subscribe outcomes, signals published, hub capacity refusals, and client fallbacks (`realtime.client.fallbacks`, from the product's fallback beacon, by `product` and `outcome`) — see [[realtime]] |
 

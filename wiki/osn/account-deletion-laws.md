@@ -8,7 +8,7 @@ related:
   - "[[cire-auth]]"
   - "[[dsar]]"
   - "[[cire-gift-payout-laws]]"
-  - "[[billing-api]]"
+  - "[[billing-worker]]"
 last-reviewed: 2026-12-08
 ---
 

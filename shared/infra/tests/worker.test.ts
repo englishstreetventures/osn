@@ -320,7 +320,7 @@ describe("apiWorkerProps", () => {
   });
 
   test("SW2: on production, whose secrets stay on the Workers, any secret passed is refused, naming it, and none is required", () => {
-    for (const worker of ["osn-api", "billing-api", "cire-api", "zap-api"] as const) {
+    for (const worker of ["osn-api", "billing-api-cire", "cire-api", "zap-api"] as const) {
       const row = tierSecrets(worker, "production");
       expect(row.source).toBe("worker");
       const secrets = Object.fromEntries(

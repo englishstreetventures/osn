@@ -604,8 +604,8 @@ export interface AppOptions {
    */
   flags?: FeatureFlags;
   /**
-   * The `BILLING` service binding to the billing Worker
-   * (`@musubi/billing-api`). The app builds its billing client from it and
+   * The `BILLING` service binding to Cire's billing Worker
+   * (`@cire/billing`). The app builds its billing client from it and
    * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
    * and the enquiry gate, when enforced, finds billing unavailable.
    */

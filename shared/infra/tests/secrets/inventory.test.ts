@@ -223,13 +223,13 @@ describe("secret inventory", () => {
 
   test("the billing Worker holds its own Stripe key and webhook secret on both tiers, never cire-api's platform key; production's stay on the Worker", () => {
     for (const tier of ["dev", "production"] as const) {
-      const row = tierSecrets("billing-api", tier);
+      const row = tierSecrets("billing-api-cire", tier);
       expect(row.secrets).toEqual(["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"]);
       expect(row.optional).toEqual([]);
       expect(row.forbidden).toContain("STRIPE_SECRET_KEY");
     }
-    expect(tierSecrets("billing-api", "production")).toMatchObject({
-      scriptName: "billing-api-production",
+    expect(tierSecrets("billing-api-cire", "production")).toMatchObject({
+      scriptName: "billing-api-cire-production",
       source: "worker",
     });
   });

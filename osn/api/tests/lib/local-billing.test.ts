@@ -15,7 +15,7 @@ describe("localBillingBinding", () => {
   });
 
   it.each([
-    "https://billing.musubi.social",
+    "https://billing.cireweddings.com",
     "http://127.0.0.1.evil.example:4595",
     "http://user:pass@127.0.0.1:4595",
     "http://user@127.0.0.1:4595",

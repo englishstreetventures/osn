@@ -1,0 +1,8 @@
+{
+  // The tests, which run on Bun.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "bun-types"]
+  },
+  "include": ["./**/*"]
+}

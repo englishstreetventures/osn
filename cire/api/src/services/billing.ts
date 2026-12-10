@@ -1,4 +1,4 @@
-import type * as BillingWorker from "@musubi/billing-api/service";
+import type * as BillingWorker from "@cire/billing/service";
 import { Clock, Data, Duration, Effect } from "effect";
 
 import { type BillingCallMethod, metricBillingCall } from "../metrics";
@@ -44,20 +44,20 @@ export interface BillingCheckoutInput {
 
 /**
  * The binding's methods cire-api calls, as `BillingService` in
- * `musubi/billing-api/src/entry.ts` declares them. RPC arguments are untyped
- * at run time, so `plan` is a plain string here: the Worker checks it.
+ * `cire/billing/src/entry.ts` serves them. RPC arguments are untyped at run
+ * time, so `plan` is a plain string here: the Worker checks it.
  */
 export interface BillingBinding {
   check(
     ref: string,
     feature: typeof VENDOR_PRO,
   ): Promise<BillingWorker.Answer<BillingWorker.CheckAnswer>>;
-  status(ref: string): ReturnType<typeof BillingWorker.status>;
+  status(ref: string): Promise<BillingWorker.StatusAnswer>;
   checkout(
     input: Omit<BillingWorker.CheckoutRequest, "plan"> & { readonly plan: string },
-  ): ReturnType<typeof BillingWorker.checkout>;
-  portal(input: BillingWorker.PortalRequest): ReturnType<typeof BillingWorker.portal>;
-  catalogue(): ReturnType<typeof BillingWorker.catalogue>;
+  ): Promise<BillingWorker.CheckoutAnswer>;
+  portal(input: BillingWorker.PortalRequest): Promise<BillingWorker.PortalAnswer>;
+  catalogue(): Promise<BillingWorker.CatalogueAnswer>;
 }
 
 /** A call the Worker refused, or one that failed; `reason` is the Worker's, or `unavailable`. */

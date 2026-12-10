@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { BILLING_ERASURE, BILLING_SERVICE, serviceBinding } from "@shared/infra";
+import { CIRE_BILLING_ERASURE, serviceBinding, type ServiceTarget } from "@shared/infra";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { InMemoryService, State, type ResourceState } from "alchemy/State";
@@ -35,10 +35,10 @@ const consumer = (stage: string) =>
     sites: {},
     stack: () =>
       Alchemy.Stack(
-        "cire",
+        "musubi",
         offlineStackOptions(),
         Effect.gen(function* () {
-          const billing = yield* serviceBinding(BILLING_SERVICE);
+          const billing = yield* serviceBinding(CIRE_BILLING_ERASURE);
           yield* Cloudflare.Worker("Consumer", {
             name: `consumer-${stage}`,
             main: "./consumer.ts",
@@ -48,48 +48,42 @@ const consumer = (stage: string) =>
       ),
   });
 
-describe("a binding to BILLING_SERVICE from another stack", () => {
-  test("SB1: lowers to a service binding on the BillingService entrypoint of the Worker the musubi stack declares as BillingApi", async () => {
-    const musubi = resourcesOf(
-      await evaluateMusubi({ stage: "dev", env: stackEnv(await generateArcPublicJwk()) }),
-    );
-    const billingName = musubi[BILLING_SERVICE.worker]?.Props.name;
-    expect(billingName).toBe("billing-api-dev");
+const loweredOf = (evaluation: Awaited<ReturnType<typeof consumer>>) =>
+  (evaluation.bindings.Consumer ?? []).flatMap(
+    (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
+  );
 
+const cireState = (stage: string, workerName: string) => ({
+  cire: {
+    [stage]: {
+      [CIRE_BILLING_ERASURE.worker]: { attr: { workerName } } as unknown as ResourceState,
+    },
+  },
+});
+
+describe("a binding to CIRE_BILLING_ERASURE from another stack", () => {
+  test("SB1: lowers to a service binding on the BillingErasure entrypoint of the Worker the cire stack's state names as BillingApiCire", async () => {
     const evaluation = await consumer("dev");
-    expect(resourcesOf(evaluation).Consumer).toBeDefined();
     expect(Object.keys(resourcesOf(evaluation))).toEqual(["Consumer"]);
-    const lowered = (evaluation.bindings.Consumer ?? []).flatMap(
-      (binding) =>
-        (binding.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
-    );
+    const lowered = loweredOf(evaluation);
     expect(lowered).toHaveLength(1);
     const [binding] = lowered;
     expect(binding).toMatchObject({
       type: "service",
       name: "BILLING",
-      entrypoint: "BillingService",
+      entrypoint: "BillingErasure",
     });
-
-    const state: Record<string, Record<string, Record<string, ResourceState>>> = {
-      musubi: {
-        dev: { BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState },
-      },
-    };
     const service = await Effect.runPromise(
       Output.evaluate(binding?.service, {}).pipe(
-        Effect.provideService(State, InMemoryService(state)),
+        Effect.provideService(State, InMemoryService(cireState("dev", "billing-api-cire-dev"))),
         Effect.provideService(Alchemy.Stage, "dev"),
       ),
     );
-    expect(service).toBe("billing-api-dev");
+    expect(service).toBe("billing-api-cire-dev");
   });
 
-  test("SB2: on a stage the musubi stack has not deployed, the reference resolves to nothing and the plan stops", async () => {
-    const evaluation = await consumer("dev");
-    const [binding] = (evaluation.bindings.Consumer ?? []).flatMap(
-      (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
-    );
+  test("SB2: on a stage the cire stack has not deployed, the reference resolves to nothing and the plan stops", async () => {
+    const [binding] = loweredOf(await consumer("dev"));
     const resolved = await Effect.runPromiseExit(
       Output.evaluate(binding?.service, {}).pipe(
         Effect.provideService(State, InMemoryService({})),
@@ -99,75 +93,45 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
     expect(resolved._tag).toBe("Failure");
   });
 
-  test("SB3: on production, the same reference resolves to billing-api-production, which the musubi stack declares as BillingApi", async () => {
-    const musubi = resourcesOf(await evaluateMusubi({ stage: "production", env: productionEnv() }));
-    const billingName = musubi[BILLING_SERVICE.worker]?.Props.name;
-    expect(billingName).toBe("billing-api-production");
-
-    const evaluation = await consumer("production");
-    const [binding] = (evaluation.bindings.Consumer ?? []).flatMap(
-      (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
-    );
-    expect(binding).toMatchObject({ type: "service", entrypoint: "BillingService" });
-    const state: Record<string, Record<string, Record<string, ResourceState>>> = {
-      musubi: {
-        production: {
-          BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState,
-        },
-      },
-    };
+  test("SB3: on production, the same reference resolves from the cire stack's production state", async () => {
+    const [binding] = loweredOf(await consumer("production"));
+    expect(binding).toMatchObject({ type: "service", entrypoint: "BillingErasure" });
     const service = await Effect.runPromise(
       Output.evaluate(binding?.service, {}).pipe(
-        Effect.provideService(State, InMemoryService(state)),
+        Effect.provideService(
+          State,
+          InMemoryService(cireState("production", "billing-api-cire-production")),
+        ),
         Effect.provideService(Alchemy.Stage, "production"),
       ),
     );
-    expect(service).toBe("billing-api-production");
+    expect(service).toBe("billing-api-cire-production");
   });
 });
 
-const osnApiBilling = (evaluation: Awaited<ReturnType<typeof evaluateMusubi>>) =>
-  (evaluation.bindings.OsnApi ?? [])
-    .flatMap(
-      (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
-    )
-    .filter((binding) => binding.name === "BILLING");
-
-describe("osn-api's binding to BILLING_ERASURE in the musubi stack", () => {
-  test.each([
-    ["dev", "billing-api-dev"],
-    ["probe", "billing-api-probe"],
-    ["production", "billing-api-production"],
-  ] as const)(
-    "SB4: on %s, lowers to a service binding on the BillingErasure entrypoint of the Worker it declares, %s",
-    async (stage, name) => {
+describe("osn-api in the musubi stack", () => {
+  test.each(["dev", "probe", "production"] as const)(
+    "SB4: on %s, binds no billing Worker",
+    async (stage) => {
       const evaluation = await evaluateMusubi({
         stage,
         env: stage === "production" ? productionEnv() : stackEnv(await generateArcPublicJwk()),
       });
-      const musubi = resourcesOf(evaluation);
-      expect(musubi[BILLING_ERASURE.worker]?.Props.name).toBe(name);
-      const lowered = osnApiBilling(evaluation);
-      expect(lowered).toHaveLength(1);
-      const [binding] = lowered;
-      expect(binding).toMatchObject({ type: "service", entrypoint: "BillingErasure" });
-      const service = await Effect.runPromise(
-        Output.evaluate(binding?.service, {
-          [BILLING_ERASURE.worker]: { workerName: musubi[BILLING_ERASURE.worker]?.Props.name },
-        }).pipe(
-          Effect.provideService(State, InMemoryService({})),
-          Effect.provideService(Alchemy.Stage, stage),
-        ),
+      const lowered = (evaluation.bindings.OsnApi ?? []).flatMap(
+        (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
       );
-      expect(service).toBe(name);
+      expect(lowered.filter((binding) => binding.type === "service")).toEqual([]);
+      expect(lowered.map((binding) => binding.name)).not.toContain("BILLING");
     },
   );
 });
 
+const STAND_IN: ServiceTarget = { stack: "musubi", worker: "StandIn", entrypoint: "StandIn" };
+
 describe("a service binding the musubi stack cannot make in-stack", () => {
   test.each([
-    ["a Worker in another stack", { ...BILLING_ERASURE, stack: "cire" as const }, true],
-    ["a Worker this stack has not declared before it", BILLING_ERASURE, false],
+    ["a Worker in another stack", { ...STAND_IN, stack: "cire" as const }, true],
+    ["a Worker this stack has not declared before it", STAND_IN, false],
   ])("SB5: refuses %s", (_label, target, declared) => {
     expect(() =>
       toBindings(
@@ -175,7 +139,7 @@ describe("a service binding the musubi stack cannot make in-stack", () => {
         {
           databases: {},
           buckets: {},
-          workers: declared ? { [BILLING_ERASURE.worker]: {} as Cloudflare.Worker } : {},
+          workers: declared ? { [STAND_IN.worker]: {} as Cloudflare.Worker } : {},
         },
       ),
     ).toThrow(/service binding BILLING/);

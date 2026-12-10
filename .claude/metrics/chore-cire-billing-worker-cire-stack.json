@@ -1,0 +1,199 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/cire-billing-worker-cire-stack",
+    "base_sha": "3c37a71ca8ce912c74471b2da757aeeea17503f5",
+    "head_sha": "ef6a165f13250bad69d3d70029b4ba8f47002be4",
+    "generated_at": "2026-12-10T07:41:22.456Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2773,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-09T05:50:49.460Z",
+    "last_ts": "2026-12-10T07:41:16.722Z",
+    "span_seconds": 93027,
+    "active_seconds": 9935,
+    "compactions": 3
+  },
+  "spend": {
+    "usd_equivalent": 123.7330747999999,
+    "tokens": {
+      "input": 2243,
+      "output": 791665,
+      "thinking": 319409,
+      "cache_write_5m": 3413612,
+      "cache_write_1h": 599855,
+      "cache_read": 215059757
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 2243,
+          "output": 791665,
+          "thinking": 319409,
+          "cache_write_5m": 3413612,
+          "cache_write_1h": 599855,
+          "cache_read": 215059757
+        },
+        "usd_equivalent": 123.7330747999999,
+        "messages": 1108
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 165,
+          "output": 55209,
+          "thinking": 9556,
+          "cache_write_5m": 0,
+          "cache_write_1h": 599855,
+          "cache_read": 14603536
+        },
+        "usd_equivalent": 11.745094400000001,
+        "messages": 80
+      },
+      "subagent": {
+        "tokens": {
+          "input": 2078,
+          "output": 736456,
+          "thinking": 309853,
+          "cache_write_5m": 3413612,
+          "cache_write_1h": 0,
+          "cache_read": 200456221
+        },
+        "usd_equivalent": 111.98798039999991,
+        "messages": 1028
+      }
+    },
+    "effort": {
+      "medium": 195,
+      "xhigh": 605,
+      "high": 308
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 53,
+      "docs": 26,
+      "config": 16,
+      "source": 40
+    },
+    "loc": {
+      "generated": {
+        "added": 53,
+        "deleted": 22
+      },
+      "test": {
+        "added": 1414,
+        "deleted": 612
+      },
+      "docs": {
+        "added": 624,
+        "deleted": 476
+      },
+      "config": {
+        "added": 192,
+        "deleted": 133
+      },
+      "source": {
+        "added": 729,
+        "deleted": 493
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/billing",
+      "cire/infra",
+      "musubi/billing-api",
+      "musubi/infra",
+      "osn/api",
+      "pulse/infra",
+      "shared/billing-worker",
+      "shared/infra",
+      "zap/infra"
+    ],
+    "touches_migration": true,
+    "commits": 12
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 1554296,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 1040,
+      "Read": 31,
+      "Write": 19,
+      "Skill": 17,
+      "Edit": 13,
+      "SubagentHandback": 9,
+      "Agent": 8,
+      "AskUserQuestion": 4,
+      "ToolSearch": 3,
+      "SendMessage": 3,
+      "Monitor": 3,
+      "TaskStop": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 2,
+      "max_edits_one_file": 5
+    },
+    "skills": {
+      "new-feat": 3,
+      "stress-plan": 1,
+      "write-wiki": 2,
+      "obsidian:obsidian-markdown": 2,
+      "prep-pr": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "review-state": 1,
+      "review-tests": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "Plan": 1,
+      "attacker": 1,
+      "implementer": 2,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 80,
+      "subagent": 1028,
+      "with_tools": 1092,
+      "with_one_tool": 1040,
+      "context_median": 194434,
+      "context_p90": 314896
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 5,
+    "located": 5,
+    "acted_on": 3,
+    "paired": 4,
+    "acted_on_paired": 2,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

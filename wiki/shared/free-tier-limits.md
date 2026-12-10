@@ -13,7 +13,7 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -42,8 +42,8 @@ last-reviewed: 2026-12-09
 
 | Dependency | Used by | NOT used by |
 |---|---|---|
-| **Cloudflare Workers** | `osn-api`, **cire-api**, `zap-api`, `billing-api` (vendor billing, its `*/15 * * * *` cron), `cire-invites` (guest SSR), and the site Workers the production stacks deploy: `musubi-landing`, `cire-vendor`, `cire-host`, `cire-landing`, `osn-social` | — |
-| **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
+| **Cloudflare Workers** | `osn-api`, **cire-api**, `zap-api`, `billing-api-cire` (vendor billing, its `*/15 * * * *` cron), `cire-invites` (guest SSR), and the site Workers the production stacks deploy: `musubi-landing`, `cire-vendor`, `cire-host`, `cire-landing`, `osn-social` | — |
+| **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api-cire), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
 | **Cloudflare Pages** | nothing: every production site is a Worker | the Workers |
 | **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]) | — |
 | **Cloudflare Durable Objects** | **cire-api** `REALTIME_HUB` (`TopicHub`, realtime push — [[realtime]]); **osn-api** `COORDINATION` (`CoordinationStore`, the limiters longer than a minute, ceremonies, single-use claims and lockouts — [[coordination-store]]) | zap-api |
@@ -77,7 +77,7 @@ is on Workers Paid (see Upgrade path below).
 | WebSocket connections | each connection to a Worker is **one request**; messages over it are **not** requests |
 | Cron Triggers | **5 / account** (Workers Paid: 1,000 / account) |
 
-**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and billing-api's `*/15 * * * *` ([[billing-api#Cron]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy.
+**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and the billing Worker's `*/15 * * * *` on `billing-api-cire-dev` ([[billing-worker#Cron]]). The billing Worker's dev Worker from before it moved to the cire stack holds the same cron until the owner deletes it, the day the cire stack's first dev deploy of it passes; until then the account holds five, its whole allowance, and if that first deploy is refused at the cap the owner deletes the old Worker first ([[cire-billing#Retiring the old billing Workers]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy.
 
 *Measured 2026-11-27 — dev account, before cire-api's second trigger: `GET /accounts/<dev account>/workers/scripts`, then `GET …/workers/scripts/<name>/schedules` for each Worker: `cire-api-dev ["0 4 * * *"]`, `osn-api-dev ["0 */6 * * *"]`, none on the other nine. Production not read; its count is the stacks' declarations.*
 
@@ -340,9 +340,9 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 
 *Counted from the code on 2026-11-27, every statement singly.*
 
-**The billing Worker's 15-minute cron shares one invocation.** `runCron` (`musubi/billing-api/src/cron.ts`, `CRON_LIMITS`) reconciles at most 2 subscriptions, sweeps at most 3 customers and prunes at most 100 webhook claims, in that order. That is at most 1 + 2 × 9 + 1 + 3 × 4 + 1 = **33 of the 50 queries**, and **49** when both reconciled customers' leases stay busy through all seven polls ([[billing#Cron costs]]), and at most 4 Stripe subrequests (2 for each row reconciled). A webhook write landing on a customer while its row decides adds 5 more; a query past the 50th fails, and that step logs it and leaves the rest to the next run. The prune writes up to 3 rows a claim, so 300 a run at most, and only as many as the webhook events received 30 days before. It runs 96 times a day on dev and on production, which takes the same limits ([[billing-api#Cron]]).
+**The billing Worker's 15-minute cron shares one invocation.** `runCron` (`shared/billing-worker/src/cron.ts`, `CRON_LIMITS`) reconciles at most 2 subscriptions, sweeps at most 3 customers and prunes at most 100 webhook claims, in that order. That is at most 1 + 2 × 9 + 1 + 3 × 4 + 1 = **33 of the 50 queries**, and **49** when both reconciled customers' leases stay busy through all seven polls ([[billing#Cron costs]]), and at most 4 Stripe subrequests (2 for each row reconciled). A webhook write landing on a customer while its row decides adds 5 more; a query past the 50th fails, and that step logs it and leaves the rest to the next run. The prune writes up to 3 rows a claim, so 300 a run at most, and only as many as the webhook events received 30 days before. It runs 96 times a day on dev and on production, which takes the same limits ([[billing-worker#Cron]]).
 
-*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `musubi/billing-api`, which counts every statement one run makes on bun:sqlite over a database that fills each limit, with no lease busy, one and two.*
+*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `shared/billing-worker`, which counts every statement one run makes on bun:sqlite over a database that fills each limit, with no lease busy, one and two.*
 
 **One erasure call from osn-api is one cire-api invocation.** `POST /internal/account-deleted` makes at most 1 read of the weddings the person owns, 1 statement ending the person's organiser sessions, 3 statements for each of at most `MAX_OWNED_WEDDINGS_PER_CALL` = 3 of them, and the 22-statement account batch on the call that finishes: 33 of the 50, counting every statement singly (`cire/api/src/services/account-erasure.ts`). A wedding whose payout account holder the call takes, with another owner left, adds the owners' email in the same invocation: the owners' read and the email budget's 2-statement batch, and 2 subrequests (osn-api's address lookup and Resend). At the cap that is 42 of the 50, and 6 subrequests, 7 when the isolate has yet to fetch osn-api's ARC key. A person who owns more weddings takes one more call per three, and one with more than 200 seats below owner one more call per 200 (`MAX_LOWER_SEATS_PER_CALL`), since osn-api calls again on its next pass. The call's deletion record adds two R2 writes to the bucket bound as `DELETION_RECORDS`, the record before the erasure and its outcome after, and a third when the outcome's write is tried again ([[backup-dr#Deletion records outside the databases]]). Each email to a wedding's remaining owners adds two R2 calls to the same bucket, a read of its mark before the send and a write after, and a second read when the first fails: 6 at the cap, 9 when every first read fails. When the mark already holds every owner, the notice makes only the owners' read, 1 statement, and no lookup, budget or send. R2 calls count against the 1,000 subrequests to Cloudflare services, not the 50 external.
 

@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # OSN Wiki
@@ -36,7 +36,8 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
 - [[email]] — transactional mail through `@shared/email`: the Resend, Cloudflare, log and no-op transports, and how one is chosen
 - [[feature-flags]] — GrowthBook flags via `@shared/feature-flags`, key-optional and fail-safe
-- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, one-off product purchases and their refunds, and the plan and product sync to Stripe; the billing Worker ([[billing-api]]) is its consumer
+- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, one-off product purchases and their refunds, and the plan and product sync to Stripe; the billing Worker ([[billing-worker]]) is its consumer
+- [[billing-worker]] — the billing Worker (`@shared/billing-worker`): a product's Stripe subscriptions in one Worker and D1, asked over a service binding; its calls, erasure, webhook, configuration, cron and observability
 - [[i18n]] — translation: the x18n checker's root config, how to run it, and the steps for the first package that adds locale files
 - [[d1-limits]] — D1's 100 bound parameters and 5 compound-select terms, and why `bun:sqlite` never sees either
 - [[d1-read-replication]] — the Sessions API, why every request opens one `first-primary` session, and how to turn replicas on
@@ -87,14 +88,13 @@ The identity core: accounts, sessions, passkeys, step-up, OIDC, ARC tokens, the 
 
 ## Musubi
 
-Our identity and social app, its consent screen and marketing site, and the billing Worker every product's subscriptions go through.
+Our identity and social app, its consent screen and marketing site.
 
 - [[social]] — identity & social-graph management UI (`@musubi/social`)
 - [[social-mobile-ux]] — mobile UX audit + phased responsive-shell plan for `@musubi/social`
 - [[authorize-ui]] — the OIDC consent screen (`/authorize` in `@musubi/social`)
 - [[osn-landing]] — marketing site for Musubi (`@musubi/landing`) — dark/dotted, connections-led
 - [[musubi-identity-migration]] — moving osn-api to `id.musubi.social` and making musubi.social the OSN identity home (blockers, credential bridge, config inventory, cutover order)
-- [[billing-api]] — the billing Worker (`@musubi/billing-api`): every product's Stripe subscriptions in one Worker and D1, asked over a service binding; its calls, webhook, cron, secrets and production steps
 
 ## Pulse
 
@@ -135,6 +135,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
+- [[cire-billing]] — Cire's billing Worker, `billing-api-cire` (`@cire/billing`): the vendor plans, cire-api's and osn-api's bindings, hosts, configuration, launch order, production and the live-mode swap
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate that sends an enquiry by email or into a thread, what the couple is told first, and the launch order
 - [[cire-workerd]] — what cire does differently on workerd (no OTel SDK, deferred export)
 - [[cire]] — wedding-invite stack (`@cire/invites` + `@cire/host` + `@cire/api` + `@cire/db`)

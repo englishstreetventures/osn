@@ -28,7 +28,6 @@ packages:
   - "@musubi/landing"
   - "@musubi/social"
   - "@musubi/infra"
-  - "@musubi/billing-api"
   - "@pulse/web"
   - "@pulse/api"
   - "@pulse/db"
@@ -52,7 +51,9 @@ packages:
   - "@cire/guest-email"
   - "@cire/build-tools"
   - "@cire/infra"
+  - "@cire/billing"
   - "@shared/billing"
+  - "@shared/billing-worker"
   - "@shared/color"
   - "@shared/coordination"
   - "@shared/crypto"
@@ -79,7 +80,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-10
 ---
 
 # Monorepo Structure
@@ -91,7 +92,7 @@ The monorepo is organised by **domain**. Six top-level directories, six workspac
 | Dir | Prefix | What lives here |
 |-----|--------|-----------------|
 | `osn/` | `@osn/*` | OSN the system — auth, social graph, organisations, recommendations, SDK, DB, and the auth views paired with its named ceremonies |
-| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app, its marketing site and the billing Worker |
+| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app and its marketing site |
 | `pulse/` | `@pulse/*` | Events stack — client, events API (port 3001), DB |
 | `zap/` | `@zap/*` | Messaging stack — API (port 3002), DB. App is planned |
 | `cire/` | `@cire/*` | Wedding-invite stack — guest site, organiser portal, vendor portal, API, DB, theme validators, house components, marketing site |
@@ -110,8 +111,7 @@ osn/                   # OSN the system — headless, plus the views of its own 
 musubi/                # Musubi — our implementation of OSN
   social/              # @musubi/social — SolidJS web app for identity + graph management (port 1422; prod musubi.social)
   landing/             # @musubi/landing — Astro + Solid marketing site (port 4324)
-  billing-api/         # @musubi/billing-api — the billing Worker: every product's Stripe subscriptions, asked over a service binding
-  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, the billing Worker and its D1, musubi social, musubi landing
+  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, musubi social, musubi landing
 pulse/
   web/                 # @pulse/web — SolidStart app, client-rendered
     src/               #   SolidJS frontend
@@ -132,7 +132,7 @@ cire/
   api/                 # @cire/api — Elysia on Cloudflare Workers (port 8787; prod api.cireweddings.com)
   db/                  # @cire/db — Drizzle schema + D1 migrations
   theme/               # @cire/theme — zero-dep shared theming validators (CSS-colour allow-list)
-  ui/                  # @cire/ui — cire's house component layer on top of @shared/ui. Version-less like every @cire/* package
+  ui/                  # @cire/ui — cire's house component layer on top of @shared/ui
   waves/               # @cire/waves — the two waves that open the invite builder's narrow preview: Gilded (ours) and Distortion (a Solid wrapper round Distortion Waves' core, vendored in `vendor/`, MIT)
   invite-designs/      # @cire/invite-designs — the invite design catalog: ids, names, free or premium (premium opens with Crimson)
   envelope/            # @cire/envelope — the envelope opening: its catalog (`.`, no DOM, read by cire-api; every envelope premium), the head boot script (`./boot`) and the Three.js scene and wax seal (`./scene`)
@@ -140,9 +140,11 @@ cire/
   guest-email/         # @cire/guest-email — the one rule for a guest's email address and its consent wordings, shared by cire-api, the portal and the invite; no dependencies
   build-tools/         # @cire/build-tools — build code for the Astro apps: the integration that points each build's `_headers` CSP at its own cire-api, and the Chrome origin-trial tokens the apps serve
   landing/             # @cire/landing — Astro + Solid marketing site for the apex (port 4323; prod cireweddings.com)
-  infra/               # @cire/infra — the Alchemy stack `cire`: cire-api with its D1, buckets and seeds, cire-invites, the three cire sites (dev only today)
+  billing/             # @cire/billing — Cire's billing Worker: the vendor plans, the catalogue and the entry that deploys @shared/billing-worker
+  infra/               # @cire/infra — the Alchemy stack `cire`: cire-api with its D1, buckets and seeds, cire-invites, the billing Worker and its D1, the three cire sites
 shared/
   billing/             # @shared/billing — code-defined plans, Stripe subscriptions and webhooks, feature access from D1, plan sync to Stripe
+  billing-worker/      # @shared/billing-worker — the billing Worker a product deploys with its own catalogue: binding calls, webhook, cron, D1 schema and migrations
   color/               # @shared/color — OKLCH parsing / conversion / contrast maths, lifted out of @cire/theme so no @shared/* depends on a @cire/* one
   coordination/        # @shared/coordination — the CoordinationStore Durable Object (one object per key) and its typed client: osn-api's limiters, ceremonies and lockouts
   crypto/              # @shared/crypto — ARC tokens (S2S), recovery codes, RFC 6238 TOTP; Signal Protocol pending

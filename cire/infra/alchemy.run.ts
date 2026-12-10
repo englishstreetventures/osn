@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 
 import {
   API_LOGICAL_IDS,
+  BILLING_DB_MIGRATIONS,
   CIRE_DB_PRODUCTION_MIGRATIONS,
   cireDbMigrations,
   cireDeclaration,
@@ -50,21 +51,35 @@ class UnresolvedBindingError extends Data.TaggedError("UnresolvedBindingError")<
 
 type ServiceBindingValue = Effect.Success<ReturnType<typeof serviceBinding>>;
 
-const resolveServices = (described: Readonly<Record<string, BindingDescription>>) =>
+/**
+ * Each service binding to a Worker in another stack, resolved from that
+ * stack's state on the same stage (`serviceBinding`). A binding to a Worker
+ * this stack declares is made from the Worker resource in `toBindings`.
+ */
+export const resolveServices = (described: Readonly<Record<string, BindingDescription>>) =>
   Effect.gen(function* () {
     const services: Record<string, ServiceBindingValue> = {};
     for (const [name, binding] of Object.entries(described)) {
-      if (binding.kind === "service") services[name] = yield* serviceBinding(binding.target);
+      if (binding.kind === "service" && binding.target.stack !== "cire") {
+        services[name] = yield* serviceBinding(binding.target);
+      }
     }
     return services;
   });
 
-function toBindings(
+/**
+ * Each described binding as the value Alchemy binds. A service binding to a
+ * Worker this stack declares is made from the Worker resource itself, which a
+ * fresh stage of this stack can resolve and which makes the bound Worker wait
+ * for its target's deploy; one to another stack's Worker is `services`' entry.
+ */
+export function toBindings(
   described: Readonly<Record<string, BindingDescription>>,
   storage: {
     readonly databases: Readonly<Record<string, Cloudflare.D1.Database>>;
     readonly buckets: Readonly<Record<string, Cloudflare.R2.Bucket>>;
     readonly services: Readonly<Record<string, ServiceBindingValue>>;
+    readonly workers?: Readonly<Record<string, Cloudflare.Worker>>;
   },
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
@@ -83,6 +98,17 @@ function toBindings(
         case "durable-object":
           return [name, Cloudflare.DurableObject(binding.className)];
         case "service": {
+          const { target } = binding;
+          if (target.stack === "cire") {
+            const worker = storage.workers?.[target.worker];
+            if (worker === undefined) {
+              throw new UnresolvedBindingError({
+                binding: name,
+                message: `The service binding ${name} names this stack's ${target.worker}, which it does not declare before it.`,
+              });
+            }
+            return [name, Cloudflare.WorkerEntrypoint(worker, target.entrypoint)];
+          }
           const service = storage.services[name];
           if (service === undefined) {
             throw new UnresolvedBindingError({
@@ -135,10 +161,22 @@ const cireProductionStack = (input: {
     });
     const apiSecrets = requireSecrets({ worker: "cire-api", stage, env: input.env });
     const invitesSecrets = requireSecrets({ worker: "cire-invites", stage, env: input.env });
+    const billingSecrets = requireSecrets({ worker: "billing-api-cire", stage, env: input.env });
 
     flattenMigrations({ ...CIRE_DB_PRODUCTION_MIGRATIONS, target: apis.cireDb.migrations });
+    flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: apis.billingDb.migrations });
     writePrebuiltStage(invitesServer, apis.invitesServer.target);
 
+    const billingDb = yield* retainedD1("BillingDb", apis.billingDb);
+    const billingApi = yield* apiWorker(API_LOGICAL_IDS.cire_billing, {
+      ...apis.billingApi,
+      bindings: toBindings(apis.billingApi.bindings, {
+        databases: { DB: billingDb },
+        buckets: {},
+        services: {},
+      }),
+      secrets: billingSecrets,
+    });
     const db = yield* retainedD1("CireDb", apis.cireDb);
     const assets = yield* retainedBucket("CireAssets", apis.cireAssets);
     const sheets = yield* retainedBucket("CireSheets", apis.cireSheets);
@@ -149,6 +187,7 @@ const cireProductionStack = (input: {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
         services: yield* resolveServices(apis.cireApi.bindings),
+        workers: { [API_LOGICAL_IDS.cire_billing]: billingApi },
       }),
       secrets: apiSecrets,
     });
@@ -156,11 +195,11 @@ const cireProductionStack = (input: {
       ...apis.cireInvites,
       secrets: invitesSecrets,
     });
-    const workers = [cireApi, cireInvites];
+    const workers = [cireApi, cireInvites, billingApi];
     for (const [logicalId, site] of Object.entries(sites.sites)) {
       workers.push(yield* siteWorker(logicalId, site));
     }
-    const storage = [db, assets, sheets, deletionRecords];
+    const storage = [db, assets, sheets, deletionRecords, billingDb];
     assertStackRetained({ stage, storage, workers });
     assertProductionScope({
       stage,
@@ -170,6 +209,7 @@ const cireProductionStack = (input: {
     return {
       cireApi: apis.cireApi.domain,
       cireInvites: apis.cireInvites.domain,
+      cireBilling: apis.billingApi.domain,
       ...Object.fromEntries(
         Object.entries(sites.sites).map(([logicalId, site]) => [logicalId, site.domain]),
       ),
@@ -177,9 +217,9 @@ const cireProductionStack = (input: {
   });
 
 /**
- * The cire stack: cire-api with its database, buckets and seeds,
- * cire-invites from its prebuilt Astro output, staged with its source maps,
- * and the host, vendor and landing sites. Every value is read and checked,
+ * The cire stack: cire-api with its database, buckets and seeds, the billing
+ * Worker with its database, cire-invites from its prebuilt Astro output,
+ * staged with its source maps, and the host, vendor and landing sites. Every value is read and checked,
  * each prebuilt site is checked to be built for the stage's hosts, and the
  * guest site's staging is worked out, before anything is written or
  * declared, so a refused run writes nothing. Paths are relative to the
@@ -227,11 +267,23 @@ export const cireStack = (input: {
     });
     const apiSecrets = requireSecrets({ worker: "cire-api", stage, env });
     const invitesSecrets = requireSecrets({ worker: "cire-invites", stage, env });
+    const billingSecrets = requireSecrets({ worker: "billing-api-cire", stage, env });
 
     flattenMigrations({ ...cireDbMigrations(stage), target: declared.cireDb.migrations });
+    flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: declared.billingDb.migrations });
     if (ownerSeat !== null) writeSeed(declared.seeds.ownerSeat, ownerSeat);
     writePrebuiltStage(invitesServer, declared.invitesServer.target);
 
+    const billingDb = yield* retainedD1("BillingDb", declared.billingDb);
+    const billingApi = yield* apiWorker(API_LOGICAL_IDS.cire_billing, {
+      ...declared.billingApi,
+      bindings: toBindings(declared.billingApi.bindings, {
+        databases: { DB: billingDb },
+        buckets: {},
+        services: {},
+      }),
+      secrets: billingSecrets,
+    });
     const db = yield* retainedD1("CireDb", declared.cireDb);
     const assets = yield* retainedBucket("CireAssets", declared.cireAssets);
     const sheets = yield* retainedBucket("CireSheets", declared.cireSheets);
@@ -245,6 +297,7 @@ export const cireStack = (input: {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
         services: yield* resolveServices(declared.cireApi.bindings),
+        workers: { [API_LOGICAL_IDS.cire_billing]: billingApi },
       }),
       secrets: apiSecrets,
     });
@@ -257,12 +310,13 @@ export const cireStack = (input: {
     const landing = yield* siteWorker(SITE_LOGICAL_IDS.cire_landing, declared.cireLanding);
     assertStackRetained({
       stage,
-      storage: [db, assets, sheets, deletionRecords],
-      workers: [cireApi, cireInvites, host, vendor, landing],
+      storage: [db, assets, sheets, deletionRecords, billingDb],
+      workers: [cireApi, cireInvites, billingApi, host, vendor, landing],
     });
     return {
       cireApi: hosts.cireApi,
       cireInvites: hosts.cireInvites,
+      cireBilling: hosts.cireBilling,
       cireHost: hosts.cireHost,
       cireVendor: hosts.cireVendor,
       cireLanding: hosts.cireLanding,

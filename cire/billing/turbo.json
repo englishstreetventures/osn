@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The entry test builds its database from the billing Worker's
+    // migrations, which sit in another package.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**"
+      ]
+    }
+  }
+}

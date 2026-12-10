@@ -29,10 +29,38 @@ for (const entry of readdirSync(join(root, "cire"), { withFileTypes: true })) {
   });
 }
 
+const SOURCE = /\.(?:astro|[cm]?[jt]sx?)$/;
+const NOT_SHIPPED = new Set(["node_modules", "dist", "reports", "tests"]);
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith(".") || NOT_SHIPPED.has(entry.name)) return [];
+    const path = `${dir}${entry.name}`;
+    if (entry.isDirectory()) return sourceFiles(`${path}/`);
+    return SOURCE.test(entry.name) ? [path] : [];
+  });
+}
+
+function namedOnlyInImportTypes(dir: string, dep: string): boolean {
+  const quoted = [`"${dep}"`, `"${dep}/`, `'${dep}'`, `'${dep}/`];
+  const lines = sourceFiles(dir).flatMap((file) =>
+    readFileSync(join(root, file), "utf8")
+      .split("\n")
+      .filter((line) => quoted.some((text) => line.includes(text))),
+  );
+  return (
+    lines.length > 0 && lines.every((line) => /^import type [^;]+ from ["'][^"']+["'];$/.test(line))
+  );
+}
+
 function bundled(name: string, seen = new Set<string>()): Set<string> {
   if (seen.has(name)) return seen;
   seen.add(name);
-  for (const dep of cire.get(name)?.deps ?? []) bundled(dep, seen);
+  const pkg = cire.get(name);
+  if (pkg === undefined) return seen;
+  for (const dep of pkg.deps) {
+    if (!namedOnlyInImportTypes(pkg.dir, dep)) bundled(dep, seen);
+  }
   return seen;
 }
 

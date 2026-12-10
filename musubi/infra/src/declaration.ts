@@ -2,7 +2,6 @@ import { join } from "node:path";
 
 import {
   adoptedBucketOf,
-  BILLING_ERASURE,
   adoptedWorkerOf,
   declaredDomains,
   notAHost,
@@ -53,9 +52,6 @@ interface ApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
 /** osn/db's migrations on every stage but production: the chain alone. */
 export const OSN_DB_MIGRATIONS: MigrationSources = { source: "../../osn/db/drizzle" };
 
-/** The billing Worker's database migrations, which `@musubi/billing-api` owns. */
-export const BILLING_DB_MIGRATIONS: MigrationSources = { source: "../billing-api/migrations" };
-
 /** osn/db's migrations on production: the chain, and the freeze that stops Wrangler writing the ledger Alchemy took over. */
 export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
   source: "../../osn/db/drizzle",
@@ -65,9 +61,6 @@ export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
 interface MusubiDeclaration {
   readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
-  /** The billing Worker: Stripe subscriptions for every product, reached over service bindings. */
-  readonly billingApi: ApiDeclaration;
-  readonly billingDb: RetainedD1Input;
   /** Where osn-api records each erasure request it accepts, outside `osn-db`. */
   readonly osnDeletionRecords: RetainedBucketInput;
   readonly musubiSocial: SiteWorkerInput;
@@ -206,15 +199,9 @@ export function deletionAppVars(hosts: StageHosts): DeletionAppVars {
   };
 }
 
-/**
- * Each musubi API Worker's logical id, the dev one, which keys its state row
- * on every stage. `BillingApi` is also the id a service binding names in this
- * stack: a product's, from another stack (`BILLING_SERVICE`), and osn-api's,
- * from this one (`BILLING_ERASURE`).
- */
+/** Each musubi API Worker's logical id, the dev one, which keys its state row on every stage. */
 export const API_LOGICAL_IDS = {
   osn_api: "OsnApi",
-  billing_api: "BillingApi",
 } as const satisfies Readonly<Partial<Record<ApiSurface, string>>>;
 
 /** Every resource the musubi stack declares on production at `modes`, by logical id, with its kind for the plan guard. */
@@ -224,8 +211,6 @@ export const productionResourceKinds = (
   OsnApi: "api-worker",
   OsnDb: "d1",
   OsnDeletionRecords: "r2",
-  BillingApi: "api-worker",
-  BillingDb: "d1",
   ...productionSiteKinds(SITE_LOGICAL_IDS, modes),
 });
 
@@ -238,28 +223,23 @@ const PRODUCTION_RATE_LIMITS: typeof RATE_LIMITS = RATE_LIMITS.map((limit) => ({
   namespaceId: limit.namespaceId - 100,
 }));
 
-/** osn-api, the billing Worker and their storage on production. */
+/** osn-api and its storage on production. */
 interface MusubiProductionApis {
   readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
   readonly osnDeletionRecords: RetainedBucketInput;
-  readonly billingApi: ApiDeclaration;
-  readonly billingDb: RetainedD1Input;
 }
 
 /**
- * What the musubi stack declares on production beside its sites: osn-api,
- * the billing Worker and their storage, each under the name the owner made it
- * with and adopted in place. osn-api's every var, binding, domain, cron and
- * setting is `[env.production]`'s in `osn/api/wrangler.toml`
- * (tests/parity.test.ts holds them equal), plus `legacy_module_registry` for
- * the bundled Worker; the billing Worker's are dev's, with production's
- * environment, return origin and host, and native traces off. No secret:
- * production's stay on the Worker. Neither
- * database imports anything; Alchemy migrates osn-db-prod from
- * `OSN_DB_PRODUCTION_MIGRATIONS` and billing-db-prod from
- * `BILLING_DB_MIGRATIONS`, each flattened into `generatedDir`, in the stack
- * job's migrate step before the deploy. Pure; every host comes from `hosts`.
+ * What the musubi stack declares on production beside its sites: osn-api and
+ * its storage, each under the name the owner made it with and adopted in
+ * place. osn-api's every var, binding, domain, cron and setting is
+ * `[env.production]`'s in `osn/api/wrangler.toml` (tests/parity.test.ts holds
+ * them equal), plus `legacy_module_registry` for the bundled Worker. No
+ * secret: production's stay on the Worker. The database imports nothing;
+ * Alchemy migrates osn-db-prod from `OSN_DB_PRODUCTION_MIGRATIONS`, flattened
+ * into `generatedDir`, in the stack job's migrate step before the deploy.
+ * Pure; every host comes from `hosts`.
  */
 export function musubiProductionApis(input: {
   readonly hosts: StageHosts;
@@ -304,7 +284,6 @@ export function musubiProductionApis(input: {
         DB: { kind: "d1" },
         DELETION_RECORDS: { kind: "r2" },
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
-        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           PRODUCTION_RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -331,46 +310,6 @@ export function musubiProductionApis(input: {
       importFiles: [],
     },
     osnDeletionRecords: deletionRecordsBucket("osn-deletion-records", "production"),
-    billingApi: {
-      worker: "billing-api",
-      name: "billing-api-production",
-      stage: "production",
-      main: "../billing-api/src/entry.ts",
-      bundle: true,
-      assets: null,
-      compatibility: {
-        date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
-      },
-      domain: hosts.billingApi,
-      crons: ["*/15 * * * *"],
-      workersDev: false,
-      previewUrls: false,
-      vars: {
-        OSN_ENV: "production",
-        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands and the Worker holds live Stripe values.
-        BILLING_CHECKOUT_ENABLED: "false",
-        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
-      },
-      bindings: { DB: { kind: "d1" } },
-      observability: {
-        logs: true,
-        headSamplingRate: 1,
-        redactQueryString: true,
-        traces: { enabled: false },
-        invocationLogs: true,
-        issues: true,
-      },
-    },
-    billingDb: {
-      name: "billing-db-prod",
-      stage: "production",
-      readReplication: "disabled",
-      jurisdiction: "default",
-      locationHint: null,
-      migrations: join(input.generatedDir, "migrations", "billing-db"),
-      importFiles: [],
-    },
   };
 }
 
@@ -416,7 +355,6 @@ export const PRODUCTION_DOMAINS: DeclaredDomains = (() => {
         hosts: PRODUCTION_STAGE_HOSTS,
       }).sites,
       [API_LOGICAL_IDS.osn_api]: apis.osnApi,
-      [API_LOGICAL_IDS.billing_api]: apis.billingApi,
     },
   );
 })();
@@ -427,7 +365,6 @@ export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
   return {
     workers: {
       [API_LOGICAL_IDS.osn_api]: adoptedWorkerOf(apis.osnApi),
-      [API_LOGICAL_IDS.billing_api]: adoptedWorkerOf(apis.billingApi),
     },
     databases: {
       OsnDb: {
@@ -435,12 +372,6 @@ export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
         readReplication: apis.osnDb.readReplication,
         migrations: OSN_DB_PRODUCTION_MIGRATIONS,
         boundBy: [API_LOGICAL_IDS.osn_api],
-      },
-      BillingDb: {
-        name: apis.billingDb.name,
-        readReplication: apis.billingDb.readReplication,
-        migrations: BILLING_DB_MIGRATIONS,
-        boundBy: [API_LOGICAL_IDS.billing_api],
       },
     },
     buckets: { OsnDeletionRecords: adoptedBucketOf(apis.osnDeletionRecords) },
@@ -458,8 +389,7 @@ interface EmailVerificationTrialVars {
 
 /**
  * Every name, var, binding, domain and setting the musubi stack declares at
- * `stage`: osn-api and its database, the billing Worker and its database,
- * musubi social and musubi landing. Pure;
+ * `stage`: osn-api and its database, musubi social and musubi landing. Pure;
  * every host comes from `hosts`. The production tier is refused:
  * `musubiProductionSites` declares it.
  */
@@ -518,7 +448,6 @@ export function musubiDeclaration(input: {
         DB: { kind: "d1" },
         DELETION_RECORDS: { kind: "r2" },
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
-        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -545,53 +474,6 @@ export function musubiDeclaration(input: {
       importFiles: [osnSeed],
     },
     osnDeletionRecords: deletionRecordsBucket("osn-deletion-records", stage),
-    billingApi: {
-      worker: "billing-api",
-      name: physicalName(
-        { base: "billing-api", dev: "billing-api-dev", production: "billing-api-production" },
-        stage,
-      ),
-      stage,
-      main: "../billing-api/src/entry.ts",
-      bundle: true,
-      assets: null,
-      compatibility: {
-        date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
-      },
-      domain: hosts.billingApi,
-      crons: ["*/15 * * * *"],
-      workersDev: false,
-      // DEFER: preview URLs stay off until englishstreetventures/osn#1578 lands.
-      previewUrls: false,
-      vars: {
-        OSN_ENV: "dev",
-        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands.
-        BILLING_CHECKOUT_ENABLED: "false",
-        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
-      },
-      bindings: { DB: { kind: "d1" } },
-      observability: {
-        logs: true,
-        headSamplingRate: 1,
-        redactQueryString: true,
-        traces: { enabled: true, headSamplingRate: 1 },
-        invocationLogs: true,
-        issues: true,
-      },
-    },
-    billingDb: {
-      name: physicalName(
-        { base: "billing-db", dev: "billing-db-dev", production: "billing-db-prod" },
-        stage,
-      ),
-      stage,
-      readReplication: "disabled",
-      jurisdiction: "default",
-      locationHint: "oc",
-      migrations: join(generatedDir, "migrations", "billing-db"),
-      importFiles: [],
-    },
     musubiSocial: socialSite(stage, hosts.musubiSocial),
     musubiLanding: landingSite(stage, hosts.musubiLanding),
     seeds: { osn: osnSeed },
