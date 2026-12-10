@@ -387,6 +387,35 @@ describe("the step-up's hand-over below md", () => {
     expect(slid, "the sheet did not slide out").toContain("transform");
     expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
   });
+
+  it("cancels only once the sheet has left when its exit starts after a delay", async () => {
+    await page.viewport(390, 844);
+    const late = document.createElement("style");
+    late.textContent = '[role="dialog"][data-closed] { transition-delay: 400ms !important; }';
+    document.head.append(late);
+    try {
+      let goneAtHandOver: boolean | undefined;
+      const onCancel = vi.fn(() => {
+        goneAtHandOver = screen.queryByRole("dialog") === null;
+      });
+      render(() => (
+        <StepUpDialog
+          client={{} as StepUpClient}
+          onToken={() => {}}
+          onCancel={onCancel}
+          purpose="passkey_delete"
+          reason="To rename Work laptop, confirm it's you."
+        />
+      ));
+      const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+      await settle();
+      await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 2000 });
+      expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
+    } finally {
+      late.remove();
+    }
+  });
 });
 
 function offsetOf(sheet: HTMLElement): number {

@@ -20,13 +20,21 @@ export const EXIT_FALLBACK_MS = 300;
 export const EXIT_MARGIN_MS = 100;
 const EXIT_RUN_CAP_MS = 2000;
 
-function longestMs(list: string | undefined): number {
-  let longest = 0;
-  for (const entry of (list ?? "").split(",")) {
+function timesMs(list: string | undefined): number[] {
+  return (list ?? "").split(",").map((entry) => {
     const value = entry.trim();
     const n = Number.parseFloat(value);
-    if (!Number.isFinite(n)) continue;
-    longest = Math.max(longest, value.endsWith("ms") ? n : n * 1000);
+    if (!Number.isFinite(n)) return 0;
+    return value.endsWith("ms") ? n : n * 1000;
+  });
+}
+
+function longestRunMs(delays: string | undefined, durations: string | undefined): number {
+  const delay = timesMs(delays);
+  const duration = timesMs(durations);
+  let longest = 0;
+  for (let i = 0; i < Math.max(delay.length, duration.length); i++) {
+    longest = Math.max(longest, delay[i % delay.length]! + duration[i % duration.length]!);
   }
   return longest;
 }
@@ -34,14 +42,17 @@ function longestMs(list: string | undefined): number {
 function exitRunMs(panel: Element | undefined): number {
   if (!panel?.isConnected) return 0;
   const style = getComputedStyle(panel);
-  const longest = Math.max(longestMs(style.animationDuration), longestMs(style.transitionDuration));
+  const longest = Math.max(
+    longestRunMs(style.animationDelay, style.animationDuration),
+    longestRunMs(style.transitionDelay, style.transitionDuration),
+  );
   return Math.min(EXIT_RUN_CAP_MS, longest);
 }
 
 /**
- * How long the fallback waits for `panel`: the longest of its CSS animation
- * and transition durations plus {@link EXIT_MARGIN_MS}, taken as 2s at most,
- * never under {@link EXIT_FALLBACK_MS}. A card leaves on an animation and a
+ * How long the fallback waits for `panel`: the longest of its CSS animations
+ * and transitions, each its delay plus its duration, taken as 2s at most, plus
+ * {@link EXIT_MARGIN_MS}, never under {@link EXIT_FALLBACK_MS}. A card leaves on an animation and a
  * sheet on transitions. Call it once the close has landed (after `flush()`):
  * before that the panel still carries its open state's timing, and a drag's
  * inline timing until the drag lets go.
