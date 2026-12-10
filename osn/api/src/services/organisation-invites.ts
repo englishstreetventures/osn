@@ -72,8 +72,10 @@ export type OfferOwnershipResult =
       readonly outcome: "offered";
       readonly recipientEmail: string;
       readonly recipientHandle: string;
+      readonly recipientDisplayName: string | null;
       readonly organisationHandle: string;
       readonly ownerHandle: string;
+      readonly createdAt: Date;
       /** Unix seconds. */
       readonly expiresAt: number;
     }
@@ -116,6 +118,15 @@ const targetMembership = alias(organisationMembers, "target_membership");
 const targetProfile = alias(users, "target_profile");
 const targetAccount = alias(accounts, "target_account");
 const pairBlock = alias(blocks, "invite_block");
+const liveCaller = alias(users, "live_caller");
+const liveCallerAccount = alias(accounts, "live_caller_account");
+const standingCaller = alias(users, "standing_caller");
+const standingCallerAccount = alias(accounts, "standing_caller_account");
+const standingCallerRow = alias(organisationMembers, "standing_caller_row");
+const standingTarget = alias(users, "standing_target");
+const standingTargetAccount = alias(accounts, "standing_target_account");
+const standingTargetRow = alias(organisationMembers, "standing_target_row");
+const standingInvite = alias(organisationInvites, "standing_invite");
 
 const blockBetween = (db: OsnDb, a: string, b: SQL | string) =>
   exists(
@@ -162,26 +173,71 @@ const reachable = (db: OsnDb, targetId: string, callerId: string) =>
     ),
   );
 
+const callerLive = (db: OsnDb, callerId: string) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(liveCaller)
+      .innerJoin(liveCallerAccount, eq(liveCallerAccount.id, liveCaller.accountId))
+      .where(and(eq(liveCaller.id, callerId), isNull(liveCallerAccount.deletedAt))),
+  );
+
 const tryDb = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new DatabaseError({ cause }) });
 
 export function createOrganisationInviteService() {
-  const readOrganisation = (orgId: string) =>
+  const readStanding = (orgId: string, callerId: string, targetId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const [found] = yield* tryDb(() =>
         db
           .select({
-            id: organisations.id,
-            handle: organisations.handle,
+            organisationHandle: organisations.handle,
             ownerId: organisations.ownerId,
+            callerHandle: standingCaller.handle,
+            callerDeletedAt: standingCallerAccount.deletedAt,
+            callerRole: standingCallerRow.role,
+            targetHandle: standingTarget.handle,
+            targetDisplayName: standingTarget.displayName,
+            targetEmail: standingTargetAccount.email,
+            targetDeletedAt: standingTargetAccount.deletedAt,
+            targetRole: standingTargetRow.role,
+            inviteExpiresAt: standingInvite.expiresAt,
+            blocked: sql<number>`${blockBetween(db, callerId, targetId)}`.as("blocked"),
           })
           .from(organisations)
+          .leftJoin(standingCaller, eq(standingCaller.id, callerId))
+          .leftJoin(standingCallerAccount, eq(standingCallerAccount.id, standingCaller.accountId))
+          .leftJoin(
+            standingCallerRow,
+            and(
+              eq(standingCallerRow.organisationId, organisations.id),
+              eq(standingCallerRow.profileId, callerId),
+            ),
+          )
+          .leftJoin(standingTarget, eq(standingTarget.id, targetId))
+          .leftJoin(standingTargetAccount, eq(standingTargetAccount.id, standingTarget.accountId))
+          .leftJoin(
+            standingTargetRow,
+            and(
+              eq(standingTargetRow.organisationId, organisations.id),
+              eq(standingTargetRow.profileId, targetId),
+            ),
+          )
+          .leftJoin(
+            standingInvite,
+            and(
+              eq(standingInvite.organisationId, organisations.id),
+              eq(standingInvite.profileId, targetId),
+            ),
+          )
           .where(eq(organisations.id, orgId))
           .limit(1),
       );
       return found ?? null;
     });
+
+  type Standing = Effect.Success<ReturnType<typeof readStanding>>;
 
   const readCaller = (orgId: string, callerId: string) =>
     Effect.gen(function* () {
@@ -203,68 +259,28 @@ export function createOrganisationInviteService() {
       return found ?? null;
     });
 
-  const readTarget = (orgId: string, targetId: string, callerId: string) =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-      const [found] = yield* tryDb(() =>
-        db
-          .select({
-            handle: users.handle,
-            email: accounts.email,
-            deletedAt: accounts.deletedAt,
-            memberRole: organisationMembers.role,
-            inviteKind: organisationInvites.kind,
-            inviteExpiresAt: organisationInvites.expiresAt,
-            blocked: sql<number>`${blockBetween(db, callerId, sql`${users.id}`)}`.as("blocked"),
-          })
-          .from(users)
-          .innerJoin(accounts, eq(accounts.id, users.accountId))
-          .leftJoin(
-            organisationMembers,
-            and(
-              eq(organisationMembers.organisationId, orgId),
-              eq(organisationMembers.profileId, users.id),
-            ),
-          )
-          .leftJoin(
-            organisationInvites,
-            and(
-              eq(organisationInvites.organisationId, orgId),
-              eq(organisationInvites.profileId, users.id),
-            ),
-          )
-          .where(eq(users.id, targetId))
-          .limit(1),
-      );
-      return found ?? null;
-    });
-
-  const readInviteStanding = (orgId: string, callerId: string, targetId: string) =>
-    Effect.all(
-      [readOrganisation(orgId), readCaller(orgId, callerId), readTarget(orgId, targetId, callerId)],
-      { concurrency: 3 },
-    ).pipe(Effect.map(([organisation, caller, target]) => ({ organisation, caller, target })));
-
-  type InviteStanding = Effect.Success<ReturnType<typeof readInviteStanding>>;
-
   const inviteRefusal = (
-    standing: InviteStanding,
+    standing: Standing,
     callerId: string,
     role: Role,
     nowSec: number,
   ): OrgError | NotFoundError | null => {
-    const { organisation, caller, target } = standing;
-    if (!organisation) return new NotFoundError({ message: "Organisation not found" });
-    if (caller?.role !== "admin")
+    if (!standing) return new NotFoundError({ message: "Organisation not found" });
+    if (standing.callerRole !== "admin" || standing.callerDeletedAt !== null) {
       return new OrgError({ message: "Only admins can invite members" });
-    if (role === "admin" && organisation.ownerId !== callerId) {
+    }
+    if (role === "admin" && standing.ownerId !== callerId) {
       return new OrgError({ message: "Only the owner can grant admin" });
     }
-    if (!target || target.deletedAt !== null || target.blocked !== 0) {
+    if (standing.targetHandle === null)
+      return new OrgError({ message: "Target profile not found" });
+    if (standing.targetRole !== null) {
+      return new OrgError({ message: "Profile is already a member" });
+    }
+    if (standing.targetDeletedAt !== null || standing.blocked !== 0) {
       return new OrgError({ message: "Target profile not found" });
     }
-    if (target.memberRole !== null) return new OrgError({ message: "Profile is already a member" });
-    if (target.inviteExpiresAt !== null && target.inviteExpiresAt > nowSec) {
+    if (standing.inviteExpiresAt !== null && standing.inviteExpiresAt > nowSec) {
       return new OrgError({ message: "Profile is already invited" });
     }
     return null;
@@ -278,7 +294,7 @@ export function createOrganisationInviteService() {
   ): Effect.Effect<InviteSent, OrgError | NotFoundError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const standing = yield* readInviteStanding(orgId, callerId, targetProfileId);
+      const standing = yield* readStanding(orgId, callerId, targetProfileId);
       const createdAt = new Date();
       const nowSec = Math.floor(createdAt.getTime() / 1_000);
       const refused = inviteRefusal(standing, callerId, role, nowSec);
@@ -329,6 +345,7 @@ export function createOrganisationInviteService() {
                         ),
                     ),
                     reachable(db, targetProfileId, callerId),
+                    callerLive(db, callerId),
                   ),
                 ),
             )
@@ -339,19 +356,19 @@ export function createOrganisationInviteService() {
         }),
       );
       if (inserted.length === 0) {
-        const now = yield* readInviteStanding(orgId, callerId, targetProfileId);
+        const now = yield* readStanding(orgId, callerId, targetProfileId);
         return yield* Effect.fail(
           inviteRefusal(now, callerId, role, nowSeconds()) ??
             new OrgError({ message: "Profile is already invited" }),
         );
       }
 
-      const { organisation, caller, target } = standing;
+      const sent = standing!;
       return {
-        inviteeEmail: target!.email,
-        inviteeHandle: target!.handle,
-        organisationHandle: organisation!.handle,
-        inviterHandle: caller!.handle,
+        inviteeEmail: sent.targetEmail!,
+        inviteeHandle: sent.targetHandle!,
+        organisationHandle: sent.organisationHandle,
+        inviterHandle: sent.callerHandle!,
         role,
         expiresAt,
       };
@@ -464,58 +481,34 @@ export function createOrganisationInviteService() {
       const { db } = yield* Db;
       const at = new Date();
       const nowSec = Math.floor(at.getTime() / 1_000);
-      const [invite] = yield* tryDb(() =>
-        db
-          .select({ kind: organisationInvites.kind })
-          .from(organisationInvites)
-          .where(
-            and(
-              eq(organisationInvites.organisationId, orgId),
-              eq(organisationInvites.profileId, profileId),
-              gt(organisationInvites.expiresAt, nowSec),
-            ),
-          )
-          .limit(1),
+      const memberInvite = and(
+        eq(organisationInvites.organisationId, orgId),
+        eq(organisationInvites.profileId, profileId),
+        eq(organisationInvites.kind, "member"),
       );
-      if (!invite) return yield* Effect.fail(notFound());
-
-      if (invite.kind === "member") {
-        const pending = and(
-          eq(organisationInvites.organisationId, orgId),
-          eq(organisationInvites.profileId, profileId),
-          eq(organisationInvites.kind, "member"),
-        );
-        const { joined } = yield* tryDb(() =>
-          commitNamedBatch(db, {
-            joined: db
-              .insert(organisationMembers)
-              .select(
-                db
-                  .select({
-                    id: bound(genId("orgm_"), organisationMembers.id),
-                    organisationId: organisationInvites.organisationId,
-                    profileId: organisationInvites.profileId,
-                    role: organisationInvites.role,
-                    createdAt: bound(at, organisationMembers.createdAt),
-                  })
-                  .from(organisationInvites)
-                  .where(and(pending, gt(organisationInvites.expiresAt, nowSec))),
-              )
-              .onConflictDoNothing({
-                target: [organisationMembers.organisationId, organisationMembers.profileId],
-              })
-              .returning({ id: organisationMembers.id }),
-            spent: db
-              .delete(organisationInvites)
-              .where(and(pending, memberOf(db, orgId, profileId))),
-          }),
-        );
-        if (joined.length === 0) return yield* Effect.fail(notFound());
-        return { kind: "member" } as const;
-      }
-
-      const { moved } = yield* tryDb(() =>
+      const { joined, moved } = yield* tryDb(() =>
         commitNamedBatch(db, {
+          joined: db
+            .insert(organisationMembers)
+            .select(
+              db
+                .select({
+                  id: bound(genId("orgm_"), organisationMembers.id),
+                  organisationId: organisationInvites.organisationId,
+                  profileId: organisationInvites.profileId,
+                  role: organisationInvites.role,
+                  createdAt: bound(at, organisationMembers.createdAt),
+                })
+                .from(organisationInvites)
+                .where(and(memberInvite, gt(organisationInvites.expiresAt, nowSec))),
+            )
+            .onConflictDoNothing({
+              target: [organisationMembers.organisationId, organisationMembers.profileId],
+            })
+            .returning({ id: organisationMembers.id }),
+          spent: db
+            .delete(organisationInvites)
+            .where(and(memberInvite, memberOf(db, orgId, profileId))),
           moved: db
             .update(organisations)
             .set({ ownerId: profileId, ownerInheritedAt: null, updatedAt: at })
@@ -550,12 +543,52 @@ export function createOrganisationInviteService() {
                 ownerOf(db, orgId, profileId),
               ),
             ),
-          spent: dropAdminInvitesOfFormerOwner(db, orgId, ownerOf(db, orgId, profileId)),
+          handed: dropAdminInvitesOfFormerOwner(db, orgId, ownerOf(db, orgId, profileId)),
         }),
       );
-      if (moved.length === 0) return yield* Effect.fail(notFound());
-      return { kind: "ownership" } as const;
+      if (joined.length > 0) return { kind: "member" } as const;
+      if (moved.length > 0) return { kind: "ownership" } as const;
+      return yield* Effect.fail(notFound());
     }).pipe(withOrgMemberOp("accept"));
+
+  const standingOffer = (
+    orgId: string,
+  ): Effect.Effect<OrganisationInviteListing | null, DatabaseError, Db> =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const [row] = yield* tryDb(() =>
+        db
+          .select({
+            expiresAt: organisationInvites.expiresAt,
+            createdAt: organisationInvites.createdAt,
+            inviteeHandle: sql<string>`${inviteeProfile.handle}`.as("invitee_handle"),
+            inviteeDisplayName: sql<string | null>`${inviteeProfile.displayName}`.as(
+              "invitee_display_name",
+            ),
+            inviterHandle: sql<string>`${inviterProfile.handle}`.as("inviter_handle"),
+          })
+          .from(organisationInvites)
+          .innerJoin(inviteeProfile, eq(inviteeProfile.id, organisationInvites.profileId))
+          .innerJoin(inviterProfile, eq(inviterProfile.id, organisationInvites.invitedBy))
+          .where(
+            and(
+              eq(organisationInvites.organisationId, orgId),
+              eq(organisationInvites.kind, "ownership"),
+              gt(organisationInvites.expiresAt, nowSeconds()),
+            ),
+          )
+          .limit(1),
+      );
+      if (!row) return null;
+      return {
+        kind: "ownership",
+        role: "admin",
+        expiresAt: row.expiresAt,
+        createdAt: row.createdAt,
+        invitee: { handle: row.inviteeHandle, displayName: row.inviteeDisplayName },
+        inviterHandle: row.inviterHandle,
+      } as const;
+    }).pipe(Effect.withSpan("org.invite.offer"));
 
   const declineInvite = (
     orgId: string,
@@ -581,35 +614,41 @@ export function createOrganisationInviteService() {
   const readWithdrawStanding = (orgId: string, callerId: string, targetId: string) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const [organisation, caller, [invite]] = yield* Effect.all(
-        [
-          readOrganisation(orgId),
-          readCaller(orgId, callerId),
-          tryDb(() =>
-            db
-              .select({ role: organisationInvites.role })
-              .from(organisationInvites)
-              .where(
-                and(
-                  eq(organisationInvites.organisationId, orgId),
-                  eq(organisationInvites.profileId, targetId),
-                  gt(organisationInvites.expiresAt, nowSeconds()),
-                ),
-              )
-              .limit(1),
-          ),
-        ],
-        { concurrency: 3 },
+      const [found] = yield* tryDb(() =>
+        db
+          .select({
+            ownerId: organisations.ownerId,
+            callerRole: standingCallerRow.role,
+            inviteRole: standingInvite.role,
+          })
+          .from(organisations)
+          .leftJoin(
+            standingCallerRow,
+            and(
+              eq(standingCallerRow.organisationId, organisations.id),
+              eq(standingCallerRow.profileId, callerId),
+            ),
+          )
+          .leftJoin(
+            standingInvite,
+            and(
+              eq(standingInvite.organisationId, organisations.id),
+              eq(standingInvite.profileId, targetId),
+              gt(standingInvite.expiresAt, nowSeconds()),
+            ),
+          )
+          .where(eq(organisations.id, orgId))
+          .limit(1),
       );
-      if (!organisation) return new NotFoundError({ message: "Organisation not found" });
-      if (caller?.role !== "admin") {
+      if (!found) return new NotFoundError({ message: "Organisation not found" });
+      if (found.callerRole !== "admin") {
         return new OrgError({ message: "Only admins can withdraw invites" });
       }
-      if (!invite) return notFound();
-      if (invite.role === "admin" && organisation.ownerId !== callerId) {
+      if (found.inviteRole === null) return notFound();
+      if (found.inviteRole === "admin" && found.ownerId !== callerId) {
         return new OrgError({ message: "Only the owner can withdraw an admin invite" });
       }
-      return { standing: "allowed", isOwner: organisation.ownerId === callerId } as const;
+      return { standing: "allowed", isOwner: found.ownerId === callerId } as const;
     });
 
   const withdrawInvite = (
@@ -648,22 +687,31 @@ export function createOrganisationInviteService() {
   ): Effect.Effect<void, OrgError | NotFoundError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const leaveRefusal = (
-        organisation: { ownerId: string } | null,
-        member: { role: Role | null } | null,
-      ) => {
-        if (!organisation) return new NotFoundError({ message: "Organisation not found" });
-        if (organisation.ownerId === profileId) {
+      const leaveRefusal = (found: { ownerId: string; role: Role | null } | null) => {
+        if (!found) return new NotFoundError({ message: "Organisation not found" });
+        if (found.ownerId === profileId) {
           return new OrgError({ message: "The owner cannot leave" });
         }
-        if (member?.role == null) return new NotFoundError({ message: "Member not found" });
+        if (found.role === null) return new NotFoundError({ message: "Member not found" });
         return null;
       };
       const standing = () =>
-        Effect.all([readOrganisation(orgId), readCaller(orgId, profileId)], { concurrency: 2 });
+        tryDb(() =>
+          db
+            .select({ ownerId: organisations.ownerId, role: standingCallerRow.role })
+            .from(organisations)
+            .leftJoin(
+              standingCallerRow,
+              and(
+                eq(standingCallerRow.organisationId, organisations.id),
+                eq(standingCallerRow.profileId, profileId),
+              ),
+            )
+            .where(eq(organisations.id, orgId))
+            .limit(1),
+        ).pipe(Effect.map(([found]) => found ?? null));
 
-      const [organisation, member] = yield* standing();
-      const refused = leaveRefusal(organisation, member);
+      const refused = leaveRefusal(yield* standing());
       if (refused) return yield* Effect.fail(refused);
 
       const { left } = yield* tryDb(() =>
@@ -687,33 +735,26 @@ export function createOrganisationInviteService() {
         }),
       );
       if (rowsChanged(left) === 0) {
-        const [orgNow, memberNow] = yield* standing();
         return yield* Effect.fail(
-          leaveRefusal(orgNow, memberNow) ?? new NotFoundError({ message: "Member not found" }),
+          leaveRefusal(yield* standing()) ?? new NotFoundError({ message: "Member not found" }),
         );
       }
     }).pipe(withOrgMemberOp("leave"));
 
-  const readOfferStanding = (orgId: string, callerId: string, targetId: string) =>
-    Effect.all(
-      [readOrganisation(orgId), readCaller(orgId, callerId), readTarget(orgId, targetId, callerId)],
-      { concurrency: 3 },
-    ).pipe(
-      Effect.map(([organisation, owner, target]) => {
-        if (!organisation) return new NotFoundError({ message: "Organisation not found" });
-        if (organisation.ownerId !== callerId) return { standing: "not_owner" } as const;
-        if (
-          targetId === callerId ||
-          !target ||
-          target.memberRole === null ||
-          target.deletedAt !== null ||
-          target.blocked !== 0
-        ) {
-          return new NotFoundError({ message: "Member not found" });
-        }
-        return { standing: "owner", organisation, owner: owner!, target } as const;
-      }),
-    );
+  const offerRefusal = (standing: Standing, callerId: string, targetId: string) => {
+    if (!standing) return new NotFoundError({ message: "Organisation not found" });
+    if (standing.ownerId !== callerId || standing.callerDeletedAt !== null) return "not_owner";
+    if (
+      targetId === callerId ||
+      standing.targetHandle === null ||
+      standing.targetRole === null ||
+      standing.targetDeletedAt !== null ||
+      standing.blocked !== 0
+    ) {
+      return new NotFoundError({ message: "Member not found" });
+    }
+    return null;
+  };
 
   const offerOwnership = (
     orgId: string,
@@ -722,12 +763,19 @@ export function createOrganisationInviteService() {
   ): Effect.Effect<OfferOwnershipResult, NotFoundError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const standing = yield* readOfferStanding(orgId, callerId, targetProfileId);
-      if (standing instanceof NotFoundError) return yield* Effect.fail(standing);
-      if (standing.standing === "not_owner") return { outcome: "not_owner" } as const;
+      const standing = yield* readStanding(orgId, callerId, targetProfileId);
+      const refused = offerRefusal(standing, callerId, targetProfileId);
+      if (refused === "not_owner") return { outcome: "not_owner" } as const;
+      if (refused) return yield* Effect.fail(refused);
 
-      const createdAt = new Date();
-      const expiresAt = organisationInviteExpiresAt(Math.floor(createdAt.getTime() / 1_000));
+      const nowSec = nowSeconds();
+      const createdAt = new Date(nowSec * 1_000);
+      const expiresAt = organisationInviteExpiresAt(nowSec);
+      const offerStands = and(
+        memberOf(db, orgId, targetProfileId),
+        reachable(db, targetProfileId, callerId),
+        callerLive(db, callerId),
+      );
       const { offered } = yield* tryDb(() =>
         commitNamedBatch(db, {
           replaced: db
@@ -737,6 +785,7 @@ export function createOrganisationInviteService() {
                 eq(organisationInvites.organisationId, orgId),
                 eq(organisationInvites.kind, "ownership"),
                 ownerOf(db, orgId, callerId),
+                offerStands,
               ),
             ),
           offered: db
@@ -758,8 +807,7 @@ export function createOrganisationInviteService() {
                   and(
                     eq(ownedOrganisation.id, orgId),
                     eq(ownedOrganisation.ownerId, callerId),
-                    memberOf(db, orgId, targetProfileId),
-                    reachable(db, targetProfileId, callerId),
+                    offerStands,
                   ),
                 ),
             )
@@ -768,17 +816,24 @@ export function createOrganisationInviteService() {
         }),
       );
       if (offered.length === 0) {
-        const now = yield* readOfferStanding(orgId, callerId, targetProfileId);
-        if (now instanceof NotFoundError) return yield* Effect.fail(now);
-        if (now.standing === "not_owner") return { outcome: "not_owner" } as const;
+        const now = offerRefusal(
+          yield* readStanding(orgId, callerId, targetProfileId),
+          callerId,
+          targetProfileId,
+        );
+        if (now === "not_owner") return { outcome: "not_owner" } as const;
+        if (now) return yield* Effect.fail(now);
         return { outcome: "offer_pending" } as const;
       }
+      const sent = standing!;
       return {
         outcome: "offered",
-        recipientEmail: standing.target.email,
-        recipientHandle: standing.target.handle,
-        organisationHandle: standing.organisation.handle,
-        ownerHandle: standing.owner.handle,
+        recipientEmail: sent.targetEmail!,
+        recipientHandle: sent.targetHandle!,
+        recipientDisplayName: sent.targetDisplayName,
+        organisationHandle: sent.organisationHandle,
+        ownerHandle: sent.callerHandle!,
+        createdAt,
         expiresAt,
       } as const;
     }).pipe(withOrgMemberOp("offer_ownership"));
@@ -792,6 +847,7 @@ export function createOrganisationInviteService() {
     withdrawInvite,
     leaveOrganisation,
     offerOwnership,
+    standingOffer,
   };
 }
 

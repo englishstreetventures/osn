@@ -346,6 +346,20 @@ describe("whom an admin may invite", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  it.effect("a listed member is already a member, whether or not a block stands", () =>
+    Effect.gen(function* () {
+      const { alice, bob, carol, orgId } = yield* setupTeam;
+      yield* joinOrg(org, orgId, alice.id, bob.id, "member");
+      yield* joinOrg(org, orgId, alice.id, carol.id, "member");
+      yield* graph.blockProfile(bob.id, alice.id);
+      yield* graph.blockProfile(alice.id, carol.id);
+      const member = { tag: "OrgError", message: "Profile is already a member" };
+      expect(yield* refusal(org.inviteMember(orgId, alice.id, bob.id, "member"))).toEqual(member);
+      expect(yield* refusal(org.inviteMember(orgId, alice.id, carol.id, "member"))).toEqual(member);
+      expect(yield* pairs).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
   it.effect("an invite over an expired one replaces it", () =>
     Effect.gen(function* () {
       const { alice, carol, orgId } = yield* setupTeam;
@@ -439,6 +453,43 @@ describe("an invite holds only while what it checked still holds", () => {
         }),
       );
       expect(sent).toBe("Target profile not found");
+      expect(h.count("organisation_invites")).toBe(0);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("a deletion requested since by the inviting account leaves no invite", () => {
+    const h = held();
+    return Effect.gen(function* () {
+      const { alice, dave, orgId } = yield* setupTeam;
+      const sent = yield* across(
+        h,
+        inviteInsert,
+        org.inviteMember(orgId, alice.id, dave.id, "member"),
+        accountErasure.requestErasure({
+          accountId: alice.accountId,
+          cancel: null,
+          heldHandleDigest: digest,
+        }),
+      );
+      expect(sent).toBe("Only admins can invite members");
+      expect(h.count("organisation_invites")).toBe(0);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("an invite landing inside the invited account's deletion request leaves none", () => {
+    const h = held();
+    return Effect.gen(function* () {
+      const { alice, dave, orgId } = yield* setupTeam;
+      yield* across(
+        h,
+        /^update "accounts" set "deleted_at"/,
+        accountErasure.requestErasure({
+          accountId: dave.accountId,
+          cancel: null,
+          heldHandleDigest: digest,
+        }),
+        org.inviteMember(orgId, alice.id, dave.id, "member"),
+      );
       expect(h.count("organisation_invites")).toBe(0);
     }).pipe(Effect.provide(h.layer));
   });
@@ -1011,6 +1062,43 @@ describe("handing an organisation over", () => {
       expect(accepted).toBe("Invite not found");
       expect((yield* ownerOf(orgId))!.ownerId).toBe(carol.id);
       expect(yield* memberRows(orgId, bob.id)).toEqual([{ role: "member" }]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("an owner whose account requests deletion since its check offers nothing", () => {
+    const h = held();
+    return Effect.gen(function* () {
+      const { alice, bob, orgId } = yield* setupTeam;
+      yield* joinOrg(org, orgId, alice.id, bob.id, "member");
+      const gate = h.hold(inviteInsert);
+      const offer = yield* Effect.forkChild(org.offerOwnership(orgId, alice.id, bob.id));
+      yield* Effect.promise(() => gate.reached);
+      yield* accountErasure.requestErasure({
+        accountId: alice.accountId,
+        cancel: null,
+        heldHandleDigest: digest,
+      });
+      gate.release();
+      expect(yield* Fiber.join(offer)).toEqual({ outcome: "not_owner" });
+      expect(h.count("organisation_invites")).toBe(0);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("an offer refused since its check leaves the offer that stood", () => {
+    const h = held();
+    return Effect.gen(function* () {
+      const { alice, bob, carol, orgId } = yield* setupTeam;
+      yield* joinOrg(org, orgId, alice.id, bob.id, "member");
+      yield* joinOrg(org, orgId, alice.id, carol.id, "member");
+      yield* org.offerOwnership(orgId, alice.id, bob.id);
+      const offered = yield* across(
+        h,
+        /^delete from "organisation_invites"/,
+        org.offerOwnership(orgId, alice.id, carol.id),
+        org.leaveOrganisation(orgId, carol.id),
+      );
+      expect(offered).toBe("Member not found");
+      expect(yield* pairs).toEqual([pair(alice, bob, orgId)]);
     }).pipe(Effect.provide(h.layer));
   });
 

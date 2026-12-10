@@ -257,7 +257,9 @@ const redactedHandle = sql`CASE WHEN EXISTS (
  * Soft-deletes the account: writes the deletion job with what a cancel puts
  * back, redacts every profile's handle, display name and avatar, holds each
  * profile's handle, revokes every session but the requesting device's,
- * closes the app enrolments and, last, tombstones the account. Passkeys,
+ * closes the app enrolments, tombstones the account and, last, drops the
+ * organisation invites to and from its profiles, so an invite written before
+ * the tombstone is dropped and one after it is refused. Passkeys,
  * recovery codes and authenticators stay until the hard delete, so a person
  * who can still sign in can cancel: a session of a tombstoned account is
  * limited to the deletion status, the data download and the cancel.
@@ -475,12 +477,12 @@ export const requestErasure = <E = never>(
           and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt), jobStands),
         ),
 
-      dropInvites: dropInvitesOfAccount(db, accountId, jobStands),
-
       tombstone: db
         .update(accounts)
         .set({ deletedAt: now })
         .where(and(eq(accounts.id, accountId), jobStands)),
+
+      dropInvites: dropInvitesOfAccount(db, accountId, jobStands),
     };
 
     const batch = yield* Effect.tryPromise({
