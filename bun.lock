@@ -69,6 +69,7 @@
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261128.1",
         "@shared/db-utils": "workspace:*",
+        "@shared/infra": "workspace:*",
         "@shared/observability": "workspace:*",
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.2",

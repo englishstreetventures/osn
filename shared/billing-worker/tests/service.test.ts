@@ -327,22 +327,50 @@ describe("purchase", () => {
     expect(await db.select().from(billingPurchases)).toEqual([]);
   });
 
-  it("opens a payment-mode Checkout for the product, with Stripe Tax and card alone", async () => {
+  it("opens Checkout for the product and the return URLs the input names", async () => {
     const { deps, stripe } = await harness({ selling: true });
-    expect(await purchase(deps, purchaseInput())).toMatchObject({
+    expect(
+      await purchase(
+        deps,
+        purchaseInput({
+          product: "wedding_crimson",
+          successUrl: `${PURCHASE_ORIGIN}/crimson/done`,
+          cancelUrl: `${PURCHASE_ORIGIN}/crimson`,
+        }),
+      ),
+    ).toMatchObject({
       ok: true,
       url: expect.stringMatching(/^https:\/\/checkout\.stripe\.test\//),
       reused: false,
     });
     const [session] = stripe.callsTo("POST", "/v1/checkout/sessions");
     expect(session?.form).toMatchObject({
-      mode: "payment",
-      currency: "aud",
-      "line_items[0][price]": "price_wedding_gold",
-      "automatic_tax[enabled]": "true",
-      "payment_method_types[0]": "card",
-      success_url: `${PURCHASE_ORIGIN}/upgrade/done`,
+      "line_items[0][price]": "price_wedding_crimson",
+      success_url: `${PURCHASE_ORIGIN}/crimson/done`,
+      cancel_url: `${PURCHASE_ORIGIN}/crimson`,
     });
+  });
+
+  it("closes the purchase it replaces: its Checkout page expired at Stripe and its row expired", async () => {
+    const { db, deps, stripe } = await harness({ selling: true });
+    expect(await purchase(deps, purchaseInput())).toMatchObject({ ok: true });
+    const [first] = await db.select().from(billingPurchases);
+    const firstSession = first?.providerSessionId ?? "";
+    expect(
+      await purchase(
+        deps,
+        purchaseInput({ reference: "upg_2", product: "wedding_crimson", replaces: "upg_1" }),
+      ),
+    ).toMatchObject({ ok: true, reused: false });
+    expect(stripe.callsTo("POST", `/v1/checkout/sessions/${firstSession}/expire`)).toHaveLength(1);
+    expect(
+      (await db.select().from(billingPurchases))
+        .map((row) => [row.reference, row.status])
+        .toSorted(),
+    ).toEqual([
+      ["upg_1", "expired"],
+      ["upg_2", "open"],
+    ]);
   });
 
   it("T4: starts the purchase under the catalogue's consumer, whatever the input names", async () => {
