@@ -495,6 +495,7 @@ describe("the purchase timings a Worker builds with", () => {
           resendEarlyGapMs: 14 * 60_000,
           openCheckRetryMs: 59 * 60_000,
           refundRetryMs: 59 * 60_000,
+          resendLateGapMs: 359 * 60_000,
         },
       },
     ]);

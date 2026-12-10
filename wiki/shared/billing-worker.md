@@ -123,11 +123,25 @@ Selling nothing, the webhook still reads `billing_purchases` once for each
 purchase event, by its Checkout session or payment intent. No row there: 200
 `ignored`, which is what production's empty table answers to a vendor
 subscription's `charge.refunded`. A row there: 500 `selling_off` before any
-claim, so Stripe delivers it again until the Worker sells once more and the
-event moves the purchase. Answering 200 would lose a person's refund or a bank
-return on a purchase already settled, since the tick's run reads back only
-`open`, `refunding` and `refund_failed` purchases
-([[billing#The webhook]]).
+claim, so Stripe delivers it again while it keeps retrying. Answering 200
+would lose a person's refund or a bank return on a purchase already settled,
+since the tick's run reads back only `open`, `refunding` and `refund_failed`
+purchases ([[billing#The webhook]]).
+
+Stripe retries for up to three days in live mode, and three times over a few
+hours on a test key, which is all dev holds
+([Stripe webhook retries](https://docs.stripe.com/webhooks#retries) —
+re-verify). An event still refused when Stripe stops is lost. Each refusal
+logs `billing: a purchase event arrived with no products configured; Stripe
+will redeliver` at error and counts `selling_off` on the webhook metric. Once
+the Worker sells again:
+
+1. In the Stripe Dashboard for billing's account, list the events whose
+   delivery to the Worker's endpoint failed since selling stopped (the API
+   form is `GET /v1/events?delivery_success=false`).
+2. Resend each `checkout.session.*`, `charge.refunded` and `refund.failed`
+   event among them. The webhook applies each once and answers a repeat
+   `duplicate`.
 
 Each purchase call checks, in this order: the Worker sells (`purchases_off`);
 `reference`, and `replaces` when given, match `^[A-Za-z0-9_-]{1,128}$`
@@ -242,10 +256,11 @@ Worker consumes that queue: a batch holding at least one tick runs
 and 20 waiting changes sent again. The run reads the clock when it starts,
 which drifts a little past the cron's schedule from one tick to the next, so
 the Worker builds billing with each purchase gap a minute short of the ticks
-(`PURCHASE_TUNING`): a change waits 14 minutes before it is sent again, and an
-open page or a refund 59 minutes before it is checked again. Each therefore
-falls due by the next tick, every 15 minutes or every hour, rather than one
-tick later. Every message is acked whatever the run
+(`PURCHASE_TUNING`): a change waits 14 minutes before it is sent again in its
+first two hours and 5 hours 59 minutes after that, and an open page or a refund
+59 minutes before it is checked again. Each therefore falls due by the next
+tick, every 15 minutes, every hour or every six hours, rather than one tick
+later. Every message is acked whatever the run
 does, so a failed run costs no queue read and the next tick runs it again. A
 batch holding no tick is acked and logged at error. A failed tick send logs at
 error and counts `tick` `error`; the three steps before it have run.

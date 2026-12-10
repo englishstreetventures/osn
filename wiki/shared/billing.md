@@ -815,8 +815,10 @@ Purchases were checked on 2026-12-09, at each page's current version:
   and not another.
 - **No products over a table holding purchases refuses their events.** A
   deployment that sold and then stops (a queue unbound, a product refused)
-  answers 500 to an event for a purchase it holds, so Stripe keeps it for up
-  to three days. The purchase cron reads back only `open`, `refunding` and
+  answers 500 to an event for a purchase it holds, so Stripe keeps it while
+  it retries: up to three days in live mode, three times over a few hours in
+  test mode. An event refused past that is lost unless someone resends it
+  ([[billing-worker#Purchases]]). The purchase cron reads back only `open`, `refunding` and
   `refund_failed` purchases, so a 200 would lose a person's refund on a
   `paid` or `completed` one, or a bank return on a `refunded` one, for good.
   An event no purchase holds, such as a subscription's `charge.refunded`,
