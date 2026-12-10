@@ -469,6 +469,11 @@ the migrate step builds it from its …` under **Live, listed**, builds the
 database in the stack job's migrate step, uploads the Worker over the placeholder, and
 smoke-checks `POST /webhook`.
 
+Once `record-cire-billing` is green, the owner moves any test-mode Stripe endpoint on
+`billing.musubi.social` to `billing.cireweddings.com`, then deletes the musubi stack's
+placeholder, `billing-api-production`, which no stack declares and no check reads; the
+deletion cannot be undone ([[cire-billing#Retiring the old billing Workers]]).
+
 ---
 
 ## 3. Secret / variable checklist

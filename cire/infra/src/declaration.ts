@@ -456,7 +456,7 @@ export function cireProductionApis(input: {
       previewUrls: false,
       vars: {
         OSN_ENV: "production",
-        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands and the Worker holds live Stripe values.
+        // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land and the Worker holds live Stripe values.
         BILLING_CHECKOUT_ENABLED: "false",
         BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
       },
@@ -667,7 +667,7 @@ export function cireDeclaration(input: {
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
-        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands.
+        // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land.
         BILLING_CHECKOUT_ENABLED: "false",
         BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
       },
