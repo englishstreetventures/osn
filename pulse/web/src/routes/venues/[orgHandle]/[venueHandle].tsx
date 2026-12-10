@@ -1,6 +1,6 @@
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, latest, Show } from "solid-js";
 
 import { Icon } from "../../../components/Icon";
 import { VenueEventCarousel } from "../../../components/VenueEventCarousel";
@@ -64,6 +64,22 @@ export function VenueDetailPage() {
   const venue = createRead(handles, ({ orgHandle, venueHandle }) =>
     fetchVenue(orgHandle, venueHandle),
   );
+  const shown = () => {
+    const found = venue();
+    if (!found) return undefined;
+    const here = latest(handles);
+    return found.orgHandle === here.orgHandle && found.handle === here.venueHandle
+      ? found
+      : undefined;
+  };
+  const view = () => {
+    if (venue.state() === "errored") return "failed";
+    if (shown()) return "shown";
+    if (venue.loading()) return "loading";
+    return venue() === null ? "missing" : "none";
+  };
+  const article = () => (view() === "shown" ? shown() : undefined);
+
   const events = createRead(handles, async ({ orgHandle, venueHandle }) => {
     const upcoming = await fetchVenueEvents(orgHandle, venueHandle, "upcoming");
     if (upcoming.length > 0) return upcoming;
@@ -118,35 +134,39 @@ export function VenueDetailPage() {
         </a>
       </div>
 
-      <Show when={venue.loading()}>
+      <Show when={view() === "loading"}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!venue.loading() && venue() === null}>
+      <Show when={view() === "failed"}>
+        <p class="text-destructive py-16 text-center">Couldn't load this venue.</p>
+      </Show>
+
+      <Show when={view() === "missing"}>
         <p class="text-destructive py-16 text-center">Venue not found.</p>
       </Show>
 
-      <Show when={venue()}>
+      <Show when={article()} keyed>
         {(v) => (
           <article class="flex flex-col gap-6">
             <Card class="overflow-hidden">
-              <Show when={safeHttpUrl(v().heroImageUrl)}>
-                {(src) => <img class="h-64 w-full object-cover" src={src()} alt={v().name} />}
+              <Show when={safeHttpUrl(v.heroImageUrl)}>
+                {(src) => <img class="h-64 w-full object-cover" src={src()} alt={v.name} />}
               </Show>
               <div class="flex flex-col gap-4 p-5">
                 <div>
                   <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
-                    {v().kind}
-                    <Show when={v().capacity}>{(c) => <> · Capacity {c()}</>}</Show>
+                    {v.kind}
+                    <Show when={v.capacity}>{(c) => <> · Capacity {c()}</>}</Show>
                   </p>
-                  <h1 class="mt-1 text-3xl">{v().name}</h1>
+                  <h1 class="mt-1 text-3xl">{v.name}</h1>
                 </div>
 
-                <Show when={[v().address, v().city, v().country].filter(Boolean).join(", ")}>
+                <Show when={[v.address, v.city, v.country].filter(Boolean).join(", ")}>
                   {(loc) => (
                     <div class="flex flex-wrap items-center justify-between gap-3">
                       <p class="text-muted-foreground text-sm">{loc()}</p>
-                      <Show when={venueMapsUrl(v())}>
+                      <Show when={venueMapsUrl(v)}>
                         {(url) => (
                           <a
                             href={url()}
@@ -189,9 +209,9 @@ export function VenueDetailPage() {
                   )}
                 </Show>
 
-                <Show when={safeHttpUrl(v().websiteUrl) || v().instagramHandle}>
+                <Show when={safeHttpUrl(v.websiteUrl) || v.instagramHandle}>
                   <div class="flex items-center gap-2">
-                    <Show when={safeHttpUrl(v().websiteUrl)}>
+                    <Show when={safeHttpUrl(v.websiteUrl)}>
                       {(url) => (
                         <a
                           href={url()}
@@ -205,7 +225,7 @@ export function VenueDetailPage() {
                         </a>
                       )}
                     </Show>
-                    <Show when={v().instagramHandle}>
+                    <Show when={v.instagramHandle}>
                       {(handle) => (
                         <a
                           href={`https://instagram.com/${handle()}`}
@@ -229,11 +249,11 @@ export function VenueDetailPage() {
                 <section class="flex flex-col gap-2">
                   <p class="text-muted-foreground text-xs">
                     {e().status === "ongoing" ? "Tonight" : "Next night"} ·{" "}
-                    {formatNightDate(e().startTime, v().timezone)}
+                    {formatNightDate(e().startTime, v.timezone)}
                   </p>
                   <VenueLineupTimeline
                     slots={lineup() ?? []}
-                    timezone={v().timezone}
+                    timezone={v.timezone}
                     heading={e().title}
                   />
                 </section>
@@ -241,7 +261,7 @@ export function VenueDetailPage() {
             </Show>
 
             <Show when={!events.loading()}>
-              <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v().name}`} />
+              <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v.name}`} />
             </Show>
 
             <Show when={hours()}>
@@ -271,12 +291,12 @@ export function VenueDetailPage() {
               )}
             </Show>
 
-            <Show when={v().description}>
+            <Show when={v.description}>
               <Card padding="md">
                 <p class="text-muted-foreground text-ui-xs tracking-ui-widest font-mono uppercase">
                   About
                 </p>
-                <p class="text-foreground mt-2 text-sm whitespace-pre-wrap">{v().description}</p>
+                <p class="text-foreground mt-2 text-sm whitespace-pre-wrap">{v.description}</p>
               </Card>
             </Show>
           </article>

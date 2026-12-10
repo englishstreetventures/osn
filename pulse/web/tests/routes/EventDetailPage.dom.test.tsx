@@ -1,14 +1,28 @@
+import type { RpSession } from "@shared/rp-auth";
 import { cleanup, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderRouted } from "../helpers/router";
 
+const route = vi.hoisted(() => ({
+  setId: (_id: string) => {},
+  setSession: (_session: RpSession | null | undefined) => {},
+}));
+
 const mockSearchParams: Record<string, string | undefined> = {};
 vi.mock("@solidjs/router", async () => {
   const actual = await vi.importActual<typeof import("@solidjs/router")>("@solidjs/router");
+  const { createSignal } = await import("solid-js");
+  const [id, setId] = createSignal("evt_1");
+  route.setId = setId;
   return {
     ...actual,
-    useParams: () => ({ id: "evt_1" }),
+    useParams: () => ({
+      get id() {
+        return id();
+      },
+    }),
     useSearchParams: () => [mockSearchParams, vi.fn()],
   };
 });
@@ -17,7 +31,11 @@ import { authState } from "../helpers/auth";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../helpers/auth");
-  return rpAuthSolidMock();
+  const { createSignal } = await import("solid-js");
+  const [session, setSession] = createSignal<RpSession | null | undefined>(null);
+  route.setSession = setSession;
+  const base = rpAuthSolidMock();
+  return { ...base, useAuth: () => ({ ...base.useAuth(), session }) };
 });
 
 vi.mock("../../src/components/AddToCalendarButton", () => ({
@@ -152,5 +170,70 @@ describe("EventDetailPage source-attribution wiring", () => {
       };
       expect(latest?.inboundSource).toBeNull();
     });
+  });
+});
+
+describe("EventDetailPage read states", () => {
+  beforeEach(() => {
+    mockGet.mockReset();
+    route.setId("evt_1");
+    route.setSession(null);
+    flush();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("says the event could not be loaded when the read throws", async () => {
+    mockGet.mockRejectedValue(new Error("offline"));
+    const { findByText, queryByText } = render(() => <EventDetailPage />);
+    expect(await findByText("Couldn't load this event.")).toBeTruthy();
+    expect(queryByText("Event not found.")).toBeNull();
+    expect(queryByText("Loading…")).toBeNull();
+  });
+
+  it("keeps the event on screen, with no loading line, while the session's answer reads it again", async () => {
+    route.setSession(undefined);
+    flush();
+    mockGet.mockResolvedValueOnce({
+      data: { event: makeEvent({ title: "Event One" }) },
+      error: null,
+    });
+    const { findByText, queryByText } = render(() => <EventDetailPage />);
+    await findByText("Event One");
+
+    const again = Promise.withResolvers<unknown>();
+    mockGet.mockReturnValueOnce(again.promise);
+    route.setSession(null);
+    flush();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    expect(queryByText("Event One")).not.toBeNull();
+    expect(queryByText("Loading…")).toBeNull();
+
+    again.resolve({ data: { event: makeEvent({ title: "Event One" }) }, error: null });
+    await waitFor(() => expect(queryByText("Event One")).not.toBeNull());
+    expect(queryByText("Loading…")).toBeNull();
+  });
+
+  it("draws no part of the last event while the next one is read", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: { event: makeEvent({ title: "Event One" }) },
+      error: null,
+    });
+    const { findByText, getByText, queryByText, queryByTestId } = render(() => <EventDetailPage />);
+    await findByText("Event One");
+
+    const next = Promise.withResolvers<unknown>();
+    mockGet.mockReturnValueOnce(next.promise);
+    route.setId("evt_2");
+    flush();
+    await waitFor(() => expect(getByText("Loading…")).toBeTruthy());
+    expect(queryByText("Event One")).toBeNull();
+    expect(queryByTestId("rsvp-stub")).toBeNull();
+
+    next.resolve({ data: { event: makeEvent({ id: "evt_2", title: "Event Two" }) }, error: null });
+    expect(await findByText("Event Two")).toBeTruthy();
+    expect(queryByText("Loading…")).toBeNull();
   });
 });

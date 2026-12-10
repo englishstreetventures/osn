@@ -1,13 +1,24 @@
-import { cleanup } from "@tools/solid-testing";
+import { cleanup, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderRouted } from "../helpers/router";
 
+const route = vi.hoisted(() => ({ setVenueHandle: (_handle: string) => {} }));
+
 vi.mock("@solidjs/router", async () => {
   const actual = await vi.importActual<typeof import("@solidjs/router")>("@solidjs/router");
+  const { createSignal } = await import("solid-js");
+  const [venueHandle, setVenueHandle] = createSignal("the-pickle-factory");
+  route.setVenueHandle = setVenueHandle;
   return {
     ...actual,
-    useParams: () => ({ orgHandle: "tpf-collective", venueHandle: "the-pickle-factory" }),
+    useParams: () => ({
+      orgHandle: "tpf-collective",
+      get venueHandle() {
+        return venueHandle();
+      },
+    }),
   };
 });
 
@@ -88,6 +99,8 @@ const SLOTS = [
 
 describe("VenueDetailPage", () => {
   beforeEach(() => {
+    route.setVenueHandle("the-pickle-factory");
+    flush();
     fetchVenue.mockReset();
     fetchVenueEvents.mockReset();
     fetchEventLineup.mockReset();
@@ -175,6 +188,36 @@ describe("VenueDetailPage", () => {
 
     resolveVenue(VENUE);
     expect(await findByText("The Pickle Factory")).toBeTruthy();
+  });
+
+  it("says the venue could not be loaded when the read throws", async () => {
+    fetchVenue.mockRejectedValue(new Error("offline"));
+    fetchVenueEvents.mockResolvedValue([]);
+    fetchEventLineup.mockResolvedValue([]);
+
+    const { findByText, queryByText } = render(() => <VenueDetailPage />);
+    expect(await findByText("Couldn't load this venue.")).toBeTruthy();
+    expect(queryByText("Venue not found.")).toBeNull();
+    expect(queryByText("Loading…")).toBeNull();
+  });
+
+  it("draws no part of the last venue while the next one is read", async () => {
+    fetchVenue.mockResolvedValueOnce(VENUE);
+    fetchVenueEvents.mockResolvedValue([]);
+    fetchEventLineup.mockResolvedValue([]);
+    const { findByText, getByText, queryByText } = render(() => <VenueDetailPage />);
+    await findByText("The Pickle Factory");
+
+    const next = Promise.withResolvers<typeof VENUE>();
+    fetchVenue.mockReturnValueOnce(next.promise);
+    route.setVenueHandle("the-oval");
+    flush();
+    await waitFor(() => expect(getByText("Loading…")).toBeTruthy());
+    expect(queryByText("The Pickle Factory")).toBeNull();
+
+    next.resolve({ ...VENUE, id: "ven_oval", handle: "the-oval", name: "The Oval Rooms" });
+    expect(await findByText("The Oval Rooms")).toBeTruthy();
+    expect(queryByText("Loading…")).toBeNull();
   });
 
   it("does not render hero image or website link for non-http(s) URLs", async () => {

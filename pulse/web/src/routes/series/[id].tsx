@@ -2,7 +2,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
 import { useParams } from "@solidjs/router";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, latest, Show } from "solid-js";
 
 import { createRead } from "../../lib/read";
 import { fetchSeries, fetchSeriesInstances } from "../../lib/series";
@@ -100,8 +100,32 @@ function SeriesDetailPage() {
   );
   const instances = createRead(
     () => ({ id: params.id, viewer: viewer(), s: scope() }),
-    ({ id, s }) => fetchSeriesInstances(id, s),
+    async ({ id, s }) => ({ scope: s, rows: await fetchSeriesInstances(id, s) }),
   );
+  const tab = () => latest(scope);
+
+  const shown = () => {
+    const found = series();
+    return found && found.id === latest(() => params.id) ? found : undefined;
+  };
+  const view = () => {
+    if (series.state() === "errored") return "failed";
+    if (shown()) return "shown";
+    if (series.loading()) return "loading";
+    return series() === null ? "missing" : "none";
+  };
+  const article = () => (view() === "shown" ? shown() : undefined);
+
+  const rows = () => {
+    const answer = instances();
+    return answer && answer.scope === tab() ? answer.rows : undefined;
+  };
+  const nights = () => {
+    if (instances.state() === "errored") return "failed";
+    const found = rows();
+    if (found) return found.length === 0 ? "empty" : "shown";
+    return instances.loading() ? "loading" : "none";
+  };
 
   return (
     <main class="mx-auto max-w-2xl px-4 py-6">
@@ -111,15 +135,19 @@ function SeriesDetailPage() {
         </a>
       </div>
 
-      <Show when={series.loading()}>
+      <Show when={view() === "loading"}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!series.loading() && series() === null}>
+      <Show when={view() === "failed"}>
+        <p class="text-destructive py-16 text-center">Couldn't load this series.</p>
+      </Show>
+
+      <Show when={view() === "missing"}>
         <p class="text-destructive py-16 text-center">Series not found.</p>
       </Show>
 
-      <Show when={series()}>
+      <Show when={article()} keyed>
         {(s) => (
           <article class="flex flex-col gap-6">
             <Card padding="md">
@@ -127,7 +155,7 @@ function SeriesDetailPage() {
                 <Badge variant="secondary" treatment="eyebrow">
                   Recurring
                 </Badge>
-                <Show when={s().status === "cancelled"}>
+                <Show when={s.status === "cancelled"}>
                   <span class="text-destructive text-xs">Cancelled</span>
                 </Show>
               </div>
@@ -135,23 +163,23 @@ function SeriesDetailPage() {
                 class="text-foreground mb-2 text-3xl leading-tight"
                 style='font-family: "Instrument Serif", serif; font-weight: 400;'
               >
-                {s().title}
+                {s.title}
               </h1>
               <p
                 class="text-muted-foreground mb-3 text-xs tracking-wide uppercase"
                 style='font-family: "Geist Mono", ui-monospace, monospace;'
               >
-                {summariseRRule(s().rrule)} · {s().timezone}
+                {summariseRRule(s.rrule)} · {s.timezone}
               </p>
-              <Show when={s().createdByName}>
+              <Show when={s.createdByName}>
                 {(name) => <p class="text-muted-foreground mb-3 text-xs">Hosted by {name()}</p>}
               </Show>
-              <Show when={s().description}>
-                <p class="text-foreground text-sm whitespace-pre-wrap">{s().description}</p>
+              <Show when={s.description}>
+                <p class="text-foreground text-sm whitespace-pre-wrap">{s.description}</p>
               </Show>
-              <Show when={s().venue || s().location}>
+              <Show when={s.venue || s.location}>
                 <p class="text-muted-foreground mt-3 text-xs">
-                  {[s().venue, s().location].filter(Boolean).join(", ")}
+                  {[s.venue, s.location].filter(Boolean).join(", ")}
                 </p>
               </Show>
             </Card>
@@ -159,10 +187,10 @@ function SeriesDetailPage() {
             <div role="tablist" class="border-border/50 flex gap-2 border-b">
               <button
                 role="tab"
-                aria-selected={scope() === "upcoming" ? "true" : "false"}
+                aria-selected={tab() === "upcoming" ? "true" : "false"}
                 onClick={() => setScope("upcoming")}
                 class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
-                  scope() === "upcoming"
+                  tab() === "upcoming"
                     ? "border-primary text-foreground font-medium"
                     : "text-muted-foreground border-transparent"
                 }`}
@@ -171,10 +199,10 @@ function SeriesDetailPage() {
               </button>
               <button
                 role="tab"
-                aria-selected={scope() === "past" ? "true" : "false"}
+                aria-selected={tab() === "past" ? "true" : "false"}
                 onClick={() => setScope("past")}
                 class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
-                  scope() === "past"
+                  tab() === "past"
                     ? "border-primary text-foreground font-medium"
                     : "text-muted-foreground border-transparent"
                 }`}
@@ -183,15 +211,22 @@ function SeriesDetailPage() {
               </button>
             </div>
 
-            <Show when={instances.loading()}>
+            <Show when={nights() === "loading"}>
               <p class="text-muted-foreground py-8 text-center text-sm">Loading…</p>
             </Show>
-            <Show when={!instances.loading() && (instances() ?? []).length === 0}>
-              <p class="text-muted-foreground py-8 text-center text-sm">No {scope()} instances.</p>
+            <Show when={nights() === "failed"}>
+              <p class="text-destructive py-8 text-center text-sm">
+                Couldn't load {tab()} instances.
+              </p>
             </Show>
-            <div class="flex flex-col gap-2">
-              <For each={instances() ?? []}>{(i) => <InstanceRow instance={i} />}</For>
-            </div>
+            <Show when={nights() === "empty"}>
+              <p class="text-muted-foreground py-8 text-center text-sm">No {tab()} instances.</p>
+            </Show>
+            <Show when={nights() === "shown"}>
+              <div class="flex flex-col gap-2">
+                <For each={rows() ?? []}>{(i) => <InstanceRow instance={i} />}</For>
+              </div>
+            </Show>
           </article>
         )}
       </Show>

@@ -2,7 +2,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
 import { useParams, useSearchParams } from "@solidjs/router";
-import { createEffect, createSignal, untrack, Show } from "solid-js";
+import { createEffect, createSignal, latest, untrack, Show } from "solid-js";
 
 import { AddToCalendarButton } from "../../components/AddToCalendarButton";
 import { CommsSummary } from "../../components/CommsSummary";
@@ -57,6 +57,17 @@ export function EventDetailPage() {
 
   const fetchKey = () => ({ id: params.id, viewer: currentProfileId() });
   const event = createRead(fetchKey, ({ id }) => fetchEvent(id));
+  const shown = () => {
+    const e = event();
+    return e && e.id === latest(() => params.id) ? e : undefined;
+  };
+  const view = () => {
+    if (event.state() === "errored") return "failed";
+    if (shown()) return "shown";
+    if (event.loading()) return "loading";
+    return event() === null ? "missing" : "none";
+  };
+  const article = () => (view() === "shown" ? shown() : undefined);
 
   const [inboundSource, setInboundSource] = createSignal<ShareSource | null>(null);
   createEffect(
@@ -81,15 +92,19 @@ export function EventDetailPage() {
         </a>
       </div>
 
-      <Show when={event.loading()}>
+      <Show when={view() === "loading"}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!event.loading() && event() === null}>
+      <Show when={view() === "failed"}>
+        <p class="text-destructive py-16 text-center">Couldn't load this event.</p>
+      </Show>
+
+      <Show when={view() === "missing"}>
         <p class="text-destructive py-16 text-center">Event not found.</p>
       </Show>
 
-      <Show when={event()}>
+      <Show when={article()}>
         {(e) => (
           <article class="flex flex-col gap-4">
             <Card class="overflow-hidden">
