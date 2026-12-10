@@ -1,7 +1,10 @@
+import { organisationInviteExpiresAt } from "@osn/db/organisation-invites";
+
 import {
   ACCOUNT_DELETION_ADDRESS,
   DB_FILES,
   DELETION_PERSON as P,
+  MUSUBI_ORG,
   ORIGINS,
 } from "../../src/config";
 import {
@@ -134,8 +137,27 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
   });
 
+  await flow.step("the person invites a profile to their organisation", async () => {
+    const at = Math.floor(suiteNow() / 1000);
+    writeRow(
+      DB_FILES.osn,
+      "INSERT INTO organisation_invites (id, organisation_id, profile_id, invited_by, kind, role, created_at, expires_at) VALUES (?, ?, ?, ?, 'member', 'member', ?, ?)",
+      P.sentInviteId,
+      P.organisation.id,
+      MUSUBI_ORG.member.profileId,
+      P.profileId,
+      at,
+      organisationInviteExpiresAt(at),
+    );
+  });
+
   const weddingAnswer = page.getByRole("checkbox", { name: /^Deleted with its guests/ });
-  await flow.step("open the deletion flow", async () => {
+  const previewed = await flow.step("open the deletion flow", async () => {
+    const answered = page.waitForResponse(
+      (response) =>
+        response.url() === `${ORIGINS.osnApi}/account/deletion-preview` &&
+        response.request().method() === "GET",
+    );
     await page.getByRole("link", { name: "Delete account…" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Delete your account" }),
@@ -143,7 +165,9 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "What needs an answer" })).toBeVisible();
     await expect(weddingAnswer).toBeVisible();
+    return ((await (await answered).json()) as { pending_invites?: number }).pending_invites;
   });
+  flow.check("the preview counts the invite the person sent", 1, previewed ?? -1);
   flow.check(
     "cire's apps heading is shown",
     true,
@@ -204,12 +228,24 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
       .isVisible(),
   );
 
+  flow.check(
+    "the confirm step says the invite is cancelled now, for good",
+    true,
+    await page
+      .getByText(
+        "We also cancel 1 open organisation invite or ownership offer to or from your profiles now. Keeping your account won't bring it back.",
+        { exact: true },
+      )
+      .isVisible(),
+  );
+
   await flow.step("delete, stepping up with the passkey", async () => {
     await page.getByRole("button", { name: "Delete my account" }).click();
     await page.getByRole("button", { name: "Use passkey" }).click();
     await expect(page.getByRole("heading", { level: 1, name: WINDOW_HEADING })).toBeVisible();
     await expect(page.getByRole("button", { name: "Keep my account" })).toBeVisible();
   });
+  flow.check("the deletion request dropped the invite", 0, sentInvites());
   flow.check(
     "the window screen offers to keep the account",
     true,
@@ -400,6 +436,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check("the Pulse enrolment is open again", true, enrolmentOpen());
   flow.check("the wedding is untouched", true, weddingDeletedAt() === null);
   flow.check("the wedding keeps its owner seat", 1, ownerSeats());
+  flow.check("keeping the account brings no invite back", 0, sentInvites());
 
   await deleteEverything("delete again, choosing to delete everything");
   flow.check("delete everything: the drawn box keeps the 6px small corner", "6px", boxCorner ?? "");
@@ -626,6 +663,16 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   });
   flow.check("nobody can register the handle", false, handleFree ?? true);
 });
+
+function sentInvites(): number {
+  return (
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT count(*) AS n FROM organisation_invites WHERE id = ?",
+      P.sentInviteId,
+    )?.n ?? -1
+  );
+}
 
 function deletedAt(): number | null {
   return (

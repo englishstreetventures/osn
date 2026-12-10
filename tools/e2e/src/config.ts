@@ -967,6 +967,8 @@ export const DELETION_PERSON = {
    * signed in through its own seeded session; it then passes to `member`.
    */
   organisation: { id: "org_e2e_leaver", handle: "e2e_leaver_org", name: "Leaver Org E2E" },
+  /** An invite the person sends from that organisation, which the deletion request drops. */
+  sentInviteId: "orgi_e2e_leaver_sent",
   heir: {
     accountId: "acc_e2e_heir",
     profileId: "usr_e2e_heir",
@@ -1027,8 +1029,17 @@ export const MUSUBI_ORG = {
     id: "org_e2e_declined",
     membershipId: "orgm_e2e_declined",
     inviteId: "orgi_e2e_declined",
+    reinviteId: "orgi_e2e_declined_again",
     handle: "e2e_declined_org",
     name: "Declined Org E2E",
+  },
+  offerOrg: {
+    id: "org_e2e_offer",
+    memberMembershipId: "orgm_e2e_offer_member",
+    ownerMembershipId: "orgm_e2e_offer_owner",
+    offerId: "orgi_e2e_offer",
+    handle: "e2e_offer_org",
+    name: "Offer Org E2E",
   },
   handoverOrg: {
     id: "org_e2e_handover",

@@ -35,7 +35,7 @@ import {
 } from "../support/musubi-surfaces";
 import { holdOverlay } from "../support/overlay-frames";
 
-const { org, member, otherOrg, declinedOrg, handoverOrg } = MUSUBI_ORG;
+const { org, member, otherOrg, declinedOrg, handoverOrg, offerOrg } = MUSUBI_ORG;
 
 const INVITE_SUBJECT = "You're invited to an organisation";
 
@@ -504,9 +504,31 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("/search sent one request", 1, sentRequests() - sentFromDiscover);
 
   await flow.step(
-    "the member invites the owner to two organisations, and the owner holds a third with the member in it",
+    "the member invites the owner to two organisations and offers a third, and the owner holds a fourth with the member in it",
     async () => {
       const at = suiteSeconds();
+      writeRow(
+        DB_FILES.osn,
+        "INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        offerOrg.id,
+        offerOrg.handle,
+        offerOrg.name,
+        member.profileId,
+        at - 2,
+        at - 2,
+      );
+      writeMember(offerOrg.ownerMembershipId, offerOrg.id, member.profileId, "admin");
+      writeMember(offerOrg.memberMembershipId, offerOrg.id, ownerId, "member");
+      writeRow(
+        DB_FILES.osn,
+        "INSERT INTO organisation_invites (id, organisation_id, profile_id, invited_by, kind, role, created_at, expires_at) VALUES (?, ?, ?, ?, 'ownership', 'admin', ?, ?)",
+        offerOrg.offerId,
+        offerOrg.id,
+        ownerId,
+        member.profileId,
+        at - 2,
+        organisationInviteExpiresAt(at - 2),
+      );
       writeInvite(declinedOrg.inviteId, declinedOrg.id, ownerId, member.profileId, at - 1);
       writeInvite(otherOrg.inviteId, otherOrg.id, ownerId, member.profileId, at);
       writeRow(
@@ -567,9 +589,13 @@ test("musubi-org-detail", async ({ page, flow }) => {
     name: `Decline @${declinedOrg.handle}`,
     exact: true,
   });
+  const offerInviteCard = invites
+    .getByRole("listitem")
+    .filter({ hasText: `offers you ownership of @${offerOrg.handle}` });
   await flow.step("the owner's invites drawn above the organisations", async () => {
     await expect(inviteCard(otherOrg.handle)).toBeVisible();
     await expect(inviteCard(declinedOrg.handle)).toBeVisible();
+    await expect(offerInviteCard).toBeVisible();
     await shot(page, "invite-cards");
   });
   flow.check(
@@ -600,11 +626,16 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("decline: the invite is gone", "none", described(inviteTo(declinedOrg.id, ownerId)));
   flow.check("decline: no member row", "none", roleIn(declinedOrg.id, ownerId));
 
+  await flow.step("the member invites the owner to the declined organisation again", async () => {
+    writeInvite(declinedOrg.reinviteId, declinedOrg.id, ownerId, member.profileId, suiteSeconds());
+  });
+
   const otherOrgLink = page.getByRole("link", { name: new RegExp(otherOrg.name) });
-  await flow.step("join the other", async () => {
+  await flow.step("join the other; the list read behind it draws the new invite", async () => {
     await joinButton.click();
     await expect(page.getByText(`Joined ${otherOrg.name}`)).toBeVisible();
     await expect(otherOrgLink).toBeVisible();
+    await expect(inviteCard(declinedOrg.handle)).toBeVisible();
   });
   flow.check(
     "join answered",
@@ -613,7 +644,57 @@ test("musubi-org-detail", async ({ page, flow }) => {
   );
   flow.check("join: a member row with the invite's role", "member", roleIn(otherOrg.id, ownerId));
   flow.check("join: the invite is spent", "none", described(inviteTo(otherOrg.id, ownerId)));
+
+  const noLongerOpen = invites.getByText("This invite is no longer open.", { exact: true });
+  await flow.step("join an invite withdrawn since its card was drawn", async () => {
+    writeRow(DB_FILES.osn, "DELETE FROM organisation_invites WHERE id = ?", declinedOrg.reinviteId);
+    await page.getByRole("button", { name: `Join @${declinedOrg.handle}`, exact: true }).click();
+    await expect(inviteCard(declinedOrg.handle)).toHaveCount(0);
+    await expect(noLongerOpen).toBeVisible();
+    await shot(page, "invite-no-longer-open");
+  });
+  flow.check(
+    "withdrawn invite: the join answered 404",
+    true,
+    flow.saw(`POST osn-api /organisations/${declinedOrg.handle}/invite-accept 404`),
+  );
+  flow.check("withdrawn invite: no member row", "none", roleIn(declinedOrg.id, ownerId));
+
+  const offerOrgLink = page.getByRole("link", { name: new RegExp(offerOrg.name) });
+  await flow.step("accept the offer of an organisation", async () => {
+    await page.getByRole("button", { name: `Accept @${offerOrg.handle}`, exact: true }).click();
+    await expect(page.getByText(`You now own ${offerOrg.name}`)).toBeVisible();
+    await expect(offerOrgLink).toBeVisible();
+    await expect(invites).toHaveCount(0);
+  });
+  flow.check(
+    "offer accepted",
+    true,
+    flow.saw(`POST osn-api /organisations/${offerOrg.handle}/invite-accept 200`),
+  );
+  flow.check(
+    "offer accepted: the owner owns it, as an admin",
+    "true admin",
+    `${ownerIdOf(offerOrg.id) === ownerId} ${roleIn(offerOrg.id, ownerId)}`,
+  );
+  flow.check(
+    "offer accepted: the offer is spent",
+    "none",
+    described(inviteTo(offerOrg.id, ownerId)),
+  );
   flow.check("invites: the section leaves with its last card", 0, await invites.count());
+  await flow.step(
+    "open the organisation just taken: Hand over on the former owner's row",
+    async () => {
+      await offerOrgLink.click();
+      await expect(page.getByRole("heading", { level: 1, name: offerOrg.name })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: `Hand over to @${member.handle}`, exact: true }),
+      ).toBeVisible();
+      await page.getByRole("link", { name: "Organisations" }).first().click();
+      await expect(otherOrgLink).toBeVisible();
+    },
+  );
 
   const leave = main.getByRole("button", { name: "Leave", exact: true });
   const leaveSheet = page.getByRole("dialog", { name: `Leave ${otherOrg.name}?`, exact: true });
@@ -675,7 +756,8 @@ test("musubi-org-detail", async ({ page, flow }) => {
     name: `Offer sent to @${member.handle}`,
     exact: true,
   });
-  const offersUrl = `${ORIGINS.osnApi}/organisations/${handoverOrg.handle}/invites`;
+  const handoverUrl = `${ORIGINS.osnApi}/organisations/${handoverOrg.handle}`;
+  const handoverReads = () => flow.count(`GET osn-api /organisations/${handoverOrg.handle} `);
   const listLink = page.getByRole("link", { name: "Organisations" }).first();
   await flow.step("open the organisation the owner holds with the member", async () => {
     await handoverLink.click();
@@ -706,12 +788,18 @@ test("musubi-org-detail", async ({ page, flow }) => {
     ).toBeVisible();
     await shot(page, "hand-over-sheet");
   });
+  const readsBeforeOffer = handoverReads();
   await flow.step("hand over: Send offer", async () => {
     await sendOffer.click();
     await expect(handOverSheet).toBeHidden();
     await expect(offerCard).toBeVisible();
     await shot(page, "offer-card");
   });
+  flow.check(
+    "offer: the card drawn from the offer's answer, with no read of the organisation",
+    0,
+    handoverReads() - readsBeforeOffer,
+  );
   flow.check(
     "offer answered",
     true,
@@ -745,19 +833,19 @@ test("musubi-org-detail", async ({ page, flow }) => {
   );
 
   const readBack = await flow.step(
-    "away and back: the owner's page reads the standing offer from osn-api",
+    "away and back: the owner's page reads the standing offer with the organisation",
     async () => {
       await listLink.click();
       await expect(handoverLink).toBeVisible();
       const answered = page.waitForResponse(
-        (response) => response.url().startsWith(offersUrl) && response.request().method() === "GET",
+        (response) => response.url() === handoverUrl && response.request().method() === "GET",
       );
       await handoverLink.click();
       const body = (await (await answered).json()) as {
-        invites: Array<{ kind: string; invitee: { handle: string } }>;
+        offer?: { kind: string; invitee: { handle: string } };
       };
       await expect(offerCard).toBeVisible();
-      return body.invites.map((invite) => `${invite.kind} @${invite.invitee.handle}`).join(", ");
+      return body.offer ? `${body.offer.kind} @${body.offer.invitee.handle}` : "none";
     },
   );
   flow.check("return: osn-api still holds the offer", `ownership @${member.handle}`, readBack);
@@ -784,9 +872,35 @@ test("musubi-org-detail", async ({ page, flow }) => {
     await sendOffer.click();
     await expect(offerCard).toBeVisible();
   });
+  await flow.step("withdraw an offer gone since its card was drawn", async () => {
+    writeRow(
+      DB_FILES.osn,
+      "DELETE FROM organisation_invites WHERE organisation_id = ? AND profile_id = ? AND kind = 'ownership'",
+      handoverOrg.id,
+      member.profileId,
+    );
+    await page.getByRole("button", { name: "Withdraw offer", exact: true }).click();
+    await expect(offerCard).toHaveCount(0);
+    await expect(handOver).toBeVisible();
+  });
+  flow.check(
+    "gone offer: the withdraw answered 404",
+    true,
+    flow.saw(`DELETE osn-api /organisations/${handoverOrg.handle}/invites/${member.handle} 404`),
+  );
+  flow.check(
+    "gone offer: no refusal line",
+    0,
+    await main.getByText(/^Couldn't withdraw the offer/).count(),
+  );
+  await flow.step("hand over a third time", async () => {
+    await handOver.click();
+    await sendOffer.click();
+    await expect(offerCard).toBeVisible();
+  });
   flow.check(
     "one offer sent each time",
-    2,
+    3,
     flow.count(
       `POST osn-api /organisations/${handoverOrg.handle}/ownership-offer/${member.handle} `,
     ),
