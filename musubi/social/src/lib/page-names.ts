@@ -12,7 +12,6 @@ export const PAGE_DATA = {
   myOrganisations: "organisations.mine",
   organisation: "organisations.one",
   organisationMembers: "organisations.members",
-  organisationOffers: "organisations.offers",
   connectedApps: "settings.apps",
   passkeys: "settings.passkeys",
   authenticator: "settings.authenticator",

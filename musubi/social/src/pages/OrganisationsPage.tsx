@@ -362,18 +362,7 @@ function InviteCard(props: {
           </p>
         </div>
       </div>
-      <div class="flex shrink-0 justify-end gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          class="h-7 max-md:h-10"
-          aria-label={`${props.declining ? "Declining" : "Decline"} ${org()}`}
-          busy={props.declining}
-          disabled={!props.declining && props.accepting}
-          onClick={() => props.onDecline()}
-        >
-          {props.declining ? "Declining…" : "Decline"}
-        </Button>
+      <div class="flex shrink-0 justify-end gap-1.5">
         <Button
           size="sm"
           class="h-7 max-md:h-10"
@@ -383,6 +372,17 @@ function InviteCard(props: {
           onClick={() => props.onAccept()}
         >
           {props.accepting ? `${acceptWord()}…` : acceptWord()}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 max-md:h-10"
+          aria-label={`${props.declining ? "Declining" : "Decline"} ${org()}`}
+          busy={props.declining}
+          disabled={!props.declining && props.accepting}
+          onClick={() => props.onDecline()}
+        >
+          {props.declining ? "Declining…" : "Decline"}
         </Button>
       </div>
     </Card>

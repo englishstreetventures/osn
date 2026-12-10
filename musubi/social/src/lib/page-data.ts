@@ -52,7 +52,8 @@ export const myOrganisations = pageQuery(
 
 /**
  * One organisation, by handle, with the reader's own standing in it (`caller`,
- * null for someone not in it), which decides the actions its page offers.
+ * null for someone not in it), which decides the actions its page offers, and
+ * for its owner the standing ownership offer (`offer`), while one stands.
  */
 export const organisationDetail = pageQuery(
   PAGE_DATA.organisation,
@@ -65,20 +66,6 @@ export const organisationMembers = pageQuery(
   PAGE_DATA.organisationMembers,
   (handle: string) => orgClient.listMembers(handle),
   (value) => value.members.length,
-);
-
-/**
- * The ownership offer an organisation's owner has standing, by handle: the
- * organisation's live invites, of which the page draws the `ownership` one
- * alone. Read only for its owner; refused (403) to anyone not an admin.
- */
-export const organisationOffers = pageQuery(
-  PAGE_DATA.organisationOffers,
-  async (handle: string) =>
-    (await orgClient.listInvites(handle, { limit: 100 })).invites.filter(
-      (invite) => invite.kind === "ownership",
-    ),
-  (value) => value.length,
 );
 
 /**

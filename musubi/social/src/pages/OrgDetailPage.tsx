@@ -26,7 +26,6 @@ import {
   myOrganisations,
   organisationDetail,
   organisationMembers,
-  organisationOffers,
   suggestions,
 } from "../lib/page-data";
 import { usePageTitle } from "../lib/page-title";
@@ -47,6 +46,14 @@ function mayRemove(
   if (!caller || caller.role !== "admin" || !reader) return false;
   if (member.handle === reader) return false;
   return member.role === "member" || caller.owner;
+}
+
+type OrgDetail = Awaited<ReturnType<typeof orgClient.getOrg>>;
+
+function withoutOfferTo(value: OrgDetail, inviteeHandle: string): OrgDetail {
+  if (value.offer?.invitee.handle !== inviteeHandle) return value;
+  const { organisation, caller } = value;
+  return { organisation, caller };
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -82,15 +89,17 @@ export function OrgDetailPage() {
   const { session } = useAuth();
   const reader = createMemo(() => getTokenClaims(session()?.accessToken ?? null).handle);
   const owner = () => caller()?.owner === true;
-  const offers = organisationOffers.use(() =>
-    owner() && params.handle ? [params.handle] : undefined,
-  );
-  const offersSettled = () => landed(offers.state) || offers.state === "errored";
-  const standingOffer = () => (landed(offers.state) ? offers()?.[0] : undefined);
+  const standingOffer = () => detail()?.offer;
   const mayHandOver = (member: OrgMember) =>
-    owner() && offersSettled() && !standingOffer() && member.handle !== reader();
-  const memberRows = () =>
-    landed(members.state) && (!owner() || offersSettled()) ? members()?.members : undefined;
+    owner() && !standingOffer() && member.handle !== reader();
+  const memberRows = () => (landed(members.state) ? members()?.members : undefined);
+  const placeholderPhoneHeight = (row: number) => {
+    if (owner()) {
+      if (row === 0) return 14;
+      return standingOffer() ? 15 : 26;
+    }
+    return caller()?.role === "admin" ? 15 : 14;
+  };
   usePageTitle(() => orgReady()?.name ?? "Organisations");
 
   const [showEdit, setShowEdit] = createSignal(false);
@@ -306,9 +315,9 @@ export function OrgDetailPage() {
             }),
             mark,
           );
-          organisationOffers.update(
+          organisationDetail.update(
             [handle],
-            (standing) => standing.filter((offer) => offer.invitee.handle !== profileHandle),
+            (value) => withoutOfferTo(value, profileHandle),
             mark,
           );
           suggestions.invalidate();
@@ -389,8 +398,9 @@ export function OrgDetailPage() {
     setOfferError(null);
     setOffering(true);
     try {
-      await orgClient.offerOwnership(target.org, target.handle);
-      await organisationOffers.refresh(target.org);
+      const mark = scopeMark();
+      const { offer } = await orgClient.offerOwnership(target.org, target.handle);
+      organisationDetail.update([target.org], (value) => ({ ...value, offer }), mark);
       setHandOverOpen(false);
       toast.success(`Offer sent to @${target.handle}`);
     } catch (err) {
@@ -398,10 +408,7 @@ export function OrgDetailPage() {
         setOfferError(`Couldn't send the offer to @${target.handle}. ${describeAuthError(err)}`);
         const status = statusOf(err);
         if (status === 404) organisationMembers.invalidate(target.org);
-        if (status === 403 || status === 409) {
-          organisationDetail.invalidate(target.org);
-          organisationOffers.invalidate(target.org);
-        }
+        if (status === 403 || status === 409) organisationDetail.invalidate(target.org);
       } else setHandOverOpen(false);
     } finally {
       setOffering(false);
@@ -419,17 +426,12 @@ export function OrgDetailPage() {
       const mark = scopeMark();
       await orgClient.withdrawInvite(orgHandle, inviteeHandle);
       toast.success(`Withdrew the offer to @${inviteeHandle}`);
-      organisationOffers.update(
-        [orgHandle],
-        (standing) => standing.filter((offer) => offer.invitee.handle !== inviteeHandle),
-        mark,
-      );
+      organisationDetail.update([orgHandle], (value) => withoutOfferTo(value, inviteeHandle), mark);
     } catch (err) {
       if (!stillOn(orgHandle)) return;
       if (statusOf(err) === 404) {
         organisationDetail.invalidate(orgHandle);
         organisationMembers.invalidate(orgHandle);
-        organisationOffers.invalidate(orgHandle);
         return;
       }
       setWithdrawError(
@@ -609,16 +611,10 @@ export function OrgDetailPage() {
                       when={memberRows()}
                       fallback={
                         <div class="flex flex-col gap-1">
-                          {Array.from({ length: members.rows }, () => (
+                          {Array.from({ length: members.rows }, (_, row) => (
                             <ResponsiveSkeleton
                               height={14}
-                              phoneHeight={
-                                owner() && !standingOffer()
-                                  ? 26
-                                  : caller()?.role === "admin"
-                                    ? 15
-                                    : 14
-                              }
+                              phoneHeight={placeholderPhoneHeight(row)}
                             />
                           ))}
                         </div>

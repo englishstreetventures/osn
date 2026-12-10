@@ -996,28 +996,31 @@ its three motions that are not a colour or opacity change.
   Remove alone is 60px), since a 390px row cannot hold the name, the role and
   two 40px actions. Hand over asks first in a sheet: "Offer @organisation to
   @handle?", then "They become owner when they accept. You stay an admin.",
-  then Cancel and "Send offer" (`default`, busy "Sending…"); its call, and
-  the read of the offer behind it, run inside the sheet, and a refusal is its
-  line above the buttons ("Couldn't send the offer to @handle." and the copy
-  map's sentence). Sent, it says "Offer sent to @handle" in a toast.
+  then Cancel and "Send offer" (`default`, busy "Sending…"); its call runs
+  inside the sheet and answers with the offer, which the page draws at once,
+  and a refusal is its line above the buttons ("Couldn't send the offer to
+  @handle." and the copy map's sentence). Sent, it says "Offer sent to
+  @handle" in a toast.
 
-  **The standing offer** is the owner's alone to see: their page reads the
-  organisation's live invites (`organisationOffers`) and draws the ownership
-  offer, never a member invite, as a card where the decline card stands
-  (`Card padding="md"`, 32px above "Members"): "Offer sent to @handle" at
-  `text-title` and 500, then "They become owner if they accept by {day}. You
-  stay an admin." in the secondary ink, the day in the reader's locale
-  (`formatDay`), then "Withdraw offer" (`secondary`, `sm`, `self-start`,
-  `max-md:h-10`, busy "Withdrawing…"), its refusal line in the card above it.
-  Withdrawn, it says "Withdrew the offer to @handle" in a toast and the card
-  goes; an offer already gone (404) takes the card off with no line, and the
-  page reads its organisation and roster again, since the recipient may have
-  taken it.
-  While an offer stands no row offers Hand over, and for the owner the roster
-  waits for the offers' read as well as its own, so Hand over never appears
-  under rows already drawn; its placeholder is 104px below `md` for an owner
-  with no offer known to stand. Once the recipient accepts, the old owner's
-  standing reads admin, and Leave takes Delete's place.
+  **The standing offer** is the owner's alone to see: the organisation's own
+  read carries it for its owner (`offer`), and the page draws it as a card
+  where the decline card stands (`Card padding="md"`, 32px above "Members"):
+  "Offer sent to @handle" at `text-title` and 500, then "They become owner
+  if they accept by {day}. You stay an admin." in the secondary ink, the day
+  in the reader's locale (`formatDay`), then "Withdraw offer" (`secondary`,
+  `sm`, `self-start`, `max-md:h-10`, busy "Withdrawing…"), its refusal line
+  in the card above it ("Couldn't withdraw the offer to @handle." and the
+  copy map's sentence). Withdrawn, it says "Withdrew the offer to @handle"
+  in a toast and the card goes; an offer already gone (404) takes the card
+  off with no line, and the page reads its organisation and roster again,
+  since the recipient may have taken it.
+  While an offer stands no row offers Hand over. The offer comes with the
+  organisation's read, which the roster draws under, so Hand over never
+  appears under rows already drawn. The owner's roster placeholder is 104px
+  below `md` for each row, a row with Hand over, unless an offer stands, and
+  56px for one row, the owner's own, which carries no action. Once the
+  recipient accepts, the old owner's standing reads admin, and Leave takes
+  Delete's place.
 
 - **The organisations list's invites**: when the profile has invites or
   ownership offers waiting, `/organisations` draws an "Invites" section above
@@ -1027,9 +1030,10 @@ its three motions that are not a colour or opacity change.
   the handle, the invite's sentence at `text-body` in the secondary ink,
   breaking anywhere and with no closing full stop, as the owner worded it
   ("@alice invited you to join @club as a member", "… as an admin",
-  "@owner offers you ownership of @club"); then Decline
-  (`secondary`) and Join, or Accept for an offer (`default`), both `sm` at
-  `h-7 max-md:h-10`, each named with the organisation ("Join @club"). From
+  "@owner offers you ownership of @club"); then Join, or Accept for an offer
+  (`default`), and Decline (`ghost`), 6px apart, as a connection request's
+  Accept and Decline are, both `sm` at `h-7 max-md:h-10`, each named with
+  the organisation ("Join @club"). From
   `md` the actions end the card's one row, which is 74px tall, as a list
   card is; below it they take a line of their own, right-aligned, 12px under
   the words (142px with a two-line sentence at 390px). Join is busy
@@ -1043,7 +1047,8 @@ its three motions that are not a colour or opacity change.
   heading, as the decline card's closed line does; a Decline that finds it
   gone takes the card off and says nothing; any other refusal is the danger line
   there ("Couldn't join @club.", "Couldn't take ownership of @club.",
-  "Couldn't decline the invite to @club." and the copy map's sentence). The
+  "Couldn't decline the invite to @club.", "Couldn't decline the offer of
+  @club." and the copy map's sentence). The
   section stays while its line shows, so the line has a place after its last
   card goes. It has no placeholder of its own: a first load draws the list's,
   and the invites arrive with it.
@@ -1332,7 +1337,8 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   member with Remove 56px and 60px below `md` (a roster's placeholder takes
   the Remove height only for a reader who is an admin or the owner, the only
   readers Remove shows to; a member's is 56px at both; the owner's is 104px
-  below `md`, a row with Hand over, unless an offer is known to stand), a Discover card 114px and
+  below `md`, a row with Hand over, unless an offer stands, but for one row
+  of 56px, the owner's own), a Discover card 114px and
   126px, a connected app 70px and 74px, and 110px and 126px with its app's
   removal link (§Links); an organisation card is 74px at both; Settings'
   profiles stand one row for the profile in use while the list loads, 70px at
