@@ -318,12 +318,17 @@ period: the consumer's ledger owns refunds.
    no early exit. A failure answers 400, with the reason.
 3. An event with `account` set (Connect) answers 200 `refused_connect`; nothing
    is read or written.
-4. A type outside the list above answers 200 `ignored`. So do a Checkout
-   session whose `mode` is `payment`, `charge.refunded` and `refund.failed`
-   when the instance has no products, before any claim, storage read or
-   Stripe call. With products, those four go through the same claim to the
-   purchase handlers ([[#Purchase events]]); any other session whose `mode`
-   is not `subscription` is ignored.
+4. A type outside the list above answers 200 `ignored`. With products, a
+   Checkout session whose `mode` is `payment`, `charge.refunded` and
+   `refund.failed` go through the same claim to the purchase handlers
+   ([[#Purchase events]]); any other session whose `mode` is not
+   `subscription` is ignored. With no products, those four are answered
+   before any claim or Stripe call. Over a storage with no purchases table
+   they answer 200 `ignored` and read nothing. Over one with the table they
+   read it once, by session or payment intent: no purchase answers 200
+   `ignored`; a purchase answers 500 `selling_off`, logged at error, so
+   Stripe delivers the event again once products are back rather than
+   losing a refund on a purchase already settled.
 5. The event id is claimed under a 60 s lease: one already done answers 200
    `duplicate`; one whose lease is held answers 500 so Stripe retries; one
    whose lease has expired is taken over. The lease's expiry is the claim's
@@ -803,10 +808,19 @@ Purchases were checked on 2026-12-09, at each page's current version:
 - **Invoices are read, never stored.** Confirming a paid period needs the
   invoice; its customer fields reach the Worker in the `invoice.paid` body and
   are on the redaction list ([[logging]]).
-- **The purchases table is optional.** With no products, purchase events
-  are ignored before any claim and the purchase cron returns at once, so a
-  consumer that sells nothing never needs the fifth table. The billing Worker
-  passes all five, since one catalogue may sell on one stage and not another.
+- **The purchases table is optional.** With no products and no table,
+  purchase events are ignored before any claim and the purchase cron returns
+  at once, so a consumer that sells nothing never needs the fifth table. The
+  billing Worker passes all five, since one catalogue may sell on one stage
+  and not another.
+- **No products over a table holding purchases refuses their events.** A
+  deployment that sold and then stops (a queue unbound, a product refused)
+  answers 500 to an event for a purchase it holds, so Stripe keeps it for up
+  to three days. The purchase cron reads back only `open`, `refunding` and
+  `refund_failed` purchases, so a 200 would lose a person's refund on a
+  `paid` or `completed` one, or a bank return on a `refunded` one, for good.
+  An event no purchase holds, such as a subscription's `charge.refunded`,
+  still answers 200 after one indexed read.
 - **Products need the table and the hook.** `createBilling` throws without
   either: a purchase whose change reaches no one leaves its consumer waiting
   with no signal.
