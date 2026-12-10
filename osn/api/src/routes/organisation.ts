@@ -173,20 +173,30 @@ export function createOrganisationRoutes(
     return true;
   }
 
-  async function requireInviteBudget(
-    profileId: string,
-    set: { status?: number | string },
-  ): Promise<{ accountId: string } | "unauthorized" | "limited"> {
-    if (!(await requireRateLimit(profileId, set))) return "limited";
-    let accountId: string;
+  async function findAccountId(profileId: string): Promise<string | null> {
     try {
-      const profile = await run(auth.findProfileById(profileId));
-      if (!profile) {
-        set.status = 401;
-        return "unauthorized";
-      }
-      accountId = profile.accountId;
+      return (await run(auth.findProfileById(profileId)))?.accountId ?? null;
     } catch {
+      return null;
+    }
+  }
+
+  async function inviteStanding(
+    caller: { profileId: string },
+    params: { handle: string; profileHandle: string },
+    set: { status?: number | string },
+  ): Promise<
+    | { accountId: string; organisation: Organisation | null; target: Profile | null }
+    | "unauthorized"
+    | "limited"
+  > {
+    if (!(await requireRateLimit(caller.profileId, set))) return "limited";
+    const [accountId, organisation, target] = await Promise.all([
+      findAccountId(caller.profileId),
+      resolveOrg(params.handle, set),
+      resolveHandle(params.profileHandle, set),
+    ]);
+    if (accountId === null) {
       set.status = 401;
       return "unauthorized";
     }
@@ -194,7 +204,7 @@ export function createOrganisationRoutes(
       set.status = 429;
       return "limited";
     }
-    return { accountId };
+    return { accountId, organisation, target };
   }
 
   async function sendInviteEmail(
@@ -202,14 +212,16 @@ export function createOrganisationRoutes(
     kind: "member" | "ownership",
     message: SendEmailInput,
   ): Promise<void> {
-    if (!(await allowedBy(rateLimiters.inviteEmail, accountId))) {
-      metricOrgInviteEmailSkipped(kind);
-      await run(Effect.logInfo("organisation invite email skipped", { kind }));
-      return;
-    }
     await run(
       forkBackground(
         Effect.gen(function* () {
+          const allowed = yield* Effect.promise(() =>
+            allowedBy(rateLimiters.inviteEmail, accountId),
+          );
+          if (!allowed) {
+            yield* Effect.sync(() => metricOrgInviteEmailSkipped(kind));
+            return yield* Effect.logInfo("organisation invite email skipped", { kind });
+          }
           const email = yield* EmailService;
           yield* email.send(message);
         }).pipe(
@@ -337,22 +349,27 @@ export function createOrganisationRoutes(
         const organisation = await resolveOrg(params.handle, set);
         if (!organisation) return { error: "Organisation not found" };
 
-        const role = await run(
-          org
-            .getMemberRole(organisation.id, caller.profileId)
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError(
-                  "organisation caller standing not read",
-                  safeErrorSummary(Cause.squash(cause)),
-                ).pipe(Effect.as(null)),
-              ),
-            ),
-        );
-        return {
+        const owner = organisation.ownerId === caller.profileId;
+        const unread = (message: string) =>
+          Effect.catchCause((cause: Cause.Cause<unknown>) =>
+            Effect.logError(message, safeErrorSummary(Cause.squash(cause))).pipe(Effect.as(null)),
+          );
+        const [role, offer] = await Promise.all([
+          run(
+            org
+              .getMemberRole(organisation.id, caller.profileId)
+              .pipe(unread("organisation caller standing not read")),
+          ),
+          owner
+            ? run(org.standingOffer(organisation.id).pipe(unread("organisation offer not read")))
+            : null,
+        ]);
+        const read = {
           organisation: orgProjection(organisation),
-          caller: role ? { role, owner: organisation.ownerId === caller.profileId } : null,
+          caller: role ? { role, owner } : null,
         };
+        if (!offer) return read;
+        return { ...read, offer: inviteListingProjection(offer) };
       },
       {
         params: HandleParam,
@@ -360,6 +377,7 @@ export function createOrganisationRoutes(
           200: t.Object({
             organisation: organisationSummary,
             caller: t.Union([organisationCaller, t.Null()]),
+            offer: t.Optional(organisationInviteListing),
           }),
           401: errorResponse,
           404: errorResponse,
@@ -562,14 +580,10 @@ export function createOrganisationRoutes(
       async ({ params, body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
-        const budget = await requireInviteBudget(caller.profileId, set);
-        if (budget === "unauthorized") return { error: "Unauthorized" };
-        if (budget === "limited") return { error: "Too many requests" };
-
-        const [organisation, target] = await Promise.all([
-          resolveOrg(params.handle, set),
-          resolveHandle(params.profileHandle, set),
-        ]);
+        const standing = await inviteStanding(caller, params, set);
+        if (standing === "unauthorized") return { error: "Unauthorized" };
+        if (standing === "limited") return { error: "Too many requests" };
+        const { accountId, organisation, target } = standing;
         if (!organisation) return { error: "Organisation not found" };
         if (!target) return { error: "Profile not found" };
 
@@ -577,7 +591,7 @@ export function createOrganisationRoutes(
           const sent = await run(
             org.inviteMember(organisation.id, caller.profileId, target.id, body.role),
           );
-          await sendInviteEmail(budget.accountId, "member", {
+          await sendInviteEmail(accountId, "member", {
             template: "organisation-invite",
             to: sent.inviteeEmail,
             data: {
@@ -797,16 +811,15 @@ export function createOrganisationRoutes(
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
-        const budget = await requireInviteBudget(caller.profileId, set);
-        if (budget === "unauthorized") return { error: "Unauthorized" };
-        if (budget === "limited") return { error: "Too many requests" };
-
-        const [organisation, target] = await Promise.all([
-          resolveOrg(params.handle, set),
-          resolveHandle(params.profileHandle, set),
-        ]);
+        const standing = await inviteStanding(caller, params, set);
+        if (standing === "unauthorized") return { error: "Unauthorized" };
+        if (standing === "limited") return { error: "Too many requests" };
+        const { accountId, organisation, target } = standing;
         if (!organisation) return { error: "Organisation not found" };
-        if (!target) return { error: "Member not found" };
+        if (!target) {
+          set.status = 404;
+          return { error: "Member not found" };
+        }
 
         try {
           const offer = await run(org.offerOwnership(organisation.id, caller.profileId, target.id));
@@ -818,7 +831,7 @@ export function createOrganisationRoutes(
             set.status = 409;
             return { error: "offer_pending" };
           }
-          await sendInviteEmail(budget.accountId, "ownership", {
+          await sendInviteEmail(accountId, "ownership", {
             template: "organisation-ownership-offer",
             to: offer.recipientEmail,
             data: {
@@ -831,7 +844,17 @@ export function createOrganisationRoutes(
             },
           });
           set.status = 201;
-          return { ok: true };
+          return {
+            ok: true,
+            offer: inviteListingProjection({
+              kind: "ownership",
+              role: "admin",
+              expiresAt: offer.expiresAt,
+              createdAt: offer.createdAt,
+              invitee: { handle: offer.recipientHandle, displayName: offer.recipientDisplayName },
+              inviterHandle: offer.ownerHandle,
+            }),
+          };
         } catch (e) {
           const message = safeError(e);
           set.status =
@@ -842,7 +865,7 @@ export function createOrganisationRoutes(
       {
         params: MemberHandleParams,
         response: {
-          201: okResponse,
+          201: t.Object({ ok: t.Boolean(), offer: organisationInviteListing }),
           401: errorResponse,
           403: errorResponse,
           404: errorResponse,

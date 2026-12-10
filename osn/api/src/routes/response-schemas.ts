@@ -114,7 +114,11 @@ export const organisationPendingInvite = t.Object({
   }),
 });
 
-/** A live invite or ownership offer of an organisation, as its admins list it. */
+/**
+ * A live invite or ownership offer of an organisation, as its admins list it;
+ * also the standing offer that `GET /organisations/:handle` sends its owner
+ * alone, and the offer the offer route answers with.
+ */
 export const organisationInviteListing = t.Object({
   kind: t.Union([t.Literal("member"), t.Literal("ownership")]),
   role: t.Union([t.Literal("admin"), t.Literal("member")]),

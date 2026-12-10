@@ -1,13 +1,17 @@
+import { Db } from "@osn/db/service";
+import { EmailError, EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { Effect } from "effect";
-import { beforeAll, describe, expect, it } from "vitest";
+import { Effect, Layer, Logger } from "effect";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import * as metrics from "../../src/metrics";
 import { memoryLimiter, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
 import {
   createDefaultOrgRateLimiters,
   createOrganisationRoutes,
   type OrganisationRateLimiters,
 } from "../../src/routes/organisation";
+import { requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
 import { NO_ORGANISATION_BILLING } from "../../src/services/organisation-billing";
@@ -24,13 +28,34 @@ beforeAll(async () => {
 
 const allow: RateLimiterBackend = { check: () => true };
 
-function harness(limiters: OrganisationRateLimiters = createDefaultOrgRateLimiters()) {
-  const { layer, sqlite, email } = createTestLayerWithSqlite();
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function harness(
+  limiters: OrganisationRateLimiters = createDefaultOrgRateLimiters(),
+  options: { failingSend?: boolean } = {},
+) {
+  const { layer: recording, db, sqlite, email } = createTestLayerWithSqlite();
+  const layer = options.failingSend
+    ? Layer.merge(
+        Layer.succeed(Db, { db }),
+        Layer.succeed(EmailService, {
+          send: () => Effect.fail(new EmailError({ reason: "dispatch_failed" })),
+        }),
+      )
+    : recording;
+  const logs: string[] = [];
+  const logger = Logger.layer([
+    Logger.map(Logger.formatStructured, (line) => {
+      logs.push(JSON.stringify(line));
+    }),
+  ]);
   const auth = createAuthService(config);
   const app = createOrganisationRoutes(
     config,
     layer,
-    undefined,
+    logger,
     limiters,
     undefined,
     NO_ORGANISATION_BILLING,
@@ -78,6 +103,29 @@ function harness(limiters: OrganisationRateLimiters = createDefaultOrgRateLimite
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
 
+  const send = async (
+    method: string,
+    path: string,
+    authorization: string | null,
+    body?: unknown,
+  ) => {
+    const headers: Record<string, string> = {};
+    if (authorization !== null) headers.Authorization = authorization;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const res = await settledHandle(
+      app,
+      new Request(`http://localhost/organisations${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+
+  const count = (table: string) =>
+    (sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
   const createOrg = async (token: string, handle: string, name: string) =>
     expect((await call("POST", "", token, { handle, name })).status).toBe(201);
 
@@ -86,7 +134,21 @@ function harness(limiters: OrganisationRateLimiters = createDefaultOrgRateLimite
       .map((m) => m.handle)
       .toSorted();
 
-  return { layer, sqlite, email, auth, on, tokenFor, person, call, createOrg, roster };
+  return {
+    layer,
+    sqlite,
+    email,
+    logs,
+    auth,
+    on,
+    tokenFor,
+    person,
+    call,
+    send,
+    count,
+    createOrg,
+    roster,
+  };
 }
 
 describe("an invite, joined and then left, over HTTP", () => {
@@ -170,10 +232,19 @@ describe("handing an organisation over, over HTTP", () => {
       status: 403,
       body: { error: "not_owner" },
     });
-    expect(await h.call("POST", "/acme/ownership-offer/bob", alice.token)).toEqual({
-      status: 201,
-      body: { ok: true },
-    });
+    const standing = {
+      kind: "ownership",
+      role: "admin",
+      expiresAt: expect.any(String),
+      createdAt: expect.any(String),
+      invitee: { handle: "bob", displayName: null },
+      inviterHandle: "alice",
+    };
+    const offered = await h.call("POST", "/acme/ownership-offer/bob", alice.token);
+    expect(offered).toEqual({ status: 201, body: { ok: true, offer: standing } });
+    const read = await h.call("GET", "/acme", alice.token);
+    expect(read.body.offer).toEqual(offered.body.offer);
+    expect("offer" in (await h.call("GET", "/acme", bob.token)).body).toBe(false);
     const offer = h.email.recorded().find((e) => e.template === "organisation-ownership-offer");
     expect(offer).toMatchObject({ to: "bob@example.com" });
     expect(`${offer!.subject}${offer!.text}${offer!.html}`).not.toContain("Uniquely Named Company");
@@ -194,10 +265,11 @@ describe("handing an organisation over, over HTTP", () => {
       role: "admin",
       owner: true,
     });
-    expect((await h.call("GET", "/acme", alice.token)).body.caller).toEqual({
-      role: "admin",
-      owner: false,
+    expect((await h.call("GET", "/acme", alice.token)).body).toEqual({
+      organisation: expect.objectContaining({ handle: "acme" }),
+      caller: { role: "admin", owner: false },
     });
+    expect("offer" in (await h.call("GET", "/acme", bob.token)).body).toBe(false);
     expect((await h.call("POST", "/acme/leave", alice.token)).status).toBe(200);
     expect(await h.roster(bob.token, "acme")).toEqual(["bob"]);
   });
@@ -337,4 +409,197 @@ describe("the invite budgets", () => {
       h.sqlite.query("SELECT COUNT(*) AS n FROM organisation_invites WHERE kind = 'member'").get(),
     ).toEqual({ n: 1 });
   });
+
+  it("a budget store that cannot be read writes the invite, sends nothing and counts the skip", async () => {
+    const skipped = vi.spyOn(metrics, "metricOrgInviteEmailSkipped");
+    const h = harness({
+      write: allow,
+      invite: allow,
+      inviteEmail: { check: () => Promise.reject(new Error("store unreachable")) },
+    });
+    const alice = await h.person("alice");
+    await h.person("bob");
+    await h.createOrg(alice.token, "acme", "Acme");
+
+    expect(await h.call("POST", "/acme/invites/bob", alice.token, { role: "member" })).toEqual({
+      status: 201,
+      body: { ok: true },
+    });
+    expect(h.count("organisation_invites")).toBe(1);
+    expect(h.email.recorded()).toEqual([]);
+    expect(skipped).toHaveBeenCalledWith("member");
+  });
+
+  it("a send that fails leaves the answer and the invite, and logs the template alone", async () => {
+    const h = harness({ write: allow, invite: allow, inviteEmail: allow }, { failingSend: true });
+    const alice = await h.person("alice");
+    await h.person("bob");
+    await h.createOrg(alice.token, "acme", "Acme");
+
+    expect(await h.call("POST", "/acme/invites/bob", alice.token, { role: "member" })).toEqual({
+      status: 201,
+      body: { ok: true },
+    });
+    expect(h.count("organisation_invites")).toBe(1);
+    const warned = h.logs.filter((line) => line.includes("organisation invite notice not sent"));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain('"template":"organisation-invite"');
+    expect(h.logs.join("\n")).not.toContain("bob@example.com");
+  });
+});
+
+const NEW_ROUTES = [
+  { route: "POST /:handle/invites/:profileHandle", method: "POST", path: "/acme/invites/bob" },
+  { route: "GET /:handle/invites", method: "GET", path: "/acme/invites" },
+  { route: "DELETE /:handle/invites/:profileHandle", method: "DELETE", path: "/acme/invites/bob" },
+  { route: "POST /:handle/invite-accept", method: "POST", path: "/acme/invite-accept" },
+  { route: "POST /:handle/invite-decline", method: "POST", path: "/acme/invite-decline" },
+  { route: "POST /:handle/leave", method: "POST", path: "/acme/leave" },
+  {
+    route: "POST /:handle/ownership-offer/:profileHandle",
+    method: "POST",
+    path: "/acme/ownership-offer/bob",
+  },
+];
+
+const bodyOf = (route: { method: string; path: string }) =>
+  route.method === "POST" && route.path.includes("/invites/") ? { role: "member" } : undefined;
+
+async function teamWithInvite() {
+  const h = harness();
+  const alice = await h.person("alice");
+  const bob = await h.person("bob");
+  await h.createOrg(alice.token, "acme", "Acme");
+  await h.call("POST", "/acme/invites/bob", alice.token, { role: "member" });
+  const rows = () =>
+    `${h.count("organisation_invites")} invites, ${h.count("organisation_members")} members`;
+  return { h, alice, bob, rows };
+}
+
+describe("the invite routes refuse a request that does not authenticate", () => {
+  it.each(NEW_ROUTES)("$route with no bearer answers 401 and changes nothing", async (route) => {
+    const { h, rows } = await teamWithInvite();
+    const before = rows();
+    expect((await h.send(route.method, route.path, null, bodyOf(route))).status).toBe(401);
+    expect(rows()).toBe(before);
+  });
+
+  it.each(NEW_ROUTES)(
+    "$route with a bearer that does not verify answers 401 and changes nothing",
+    async (route) => {
+      const { h, rows } = await teamWithInvite();
+      const before = rows();
+      const res = await h.send(route.method, route.path, "Bearer not.a.token", bodyOf(route));
+      expect(res.status).toBe(401);
+      expect(rows()).toBe(before);
+    },
+  );
+
+  it("an invitee whose account's deletion is pending cannot accept", async () => {
+    const { h, bob } = await teamWithInvite();
+    await h.on(
+      requestErasure({
+        accountId: bob.accountId,
+        cancel: null,
+        heldHandleDigest: h.auth.heldHandleDigest,
+      }),
+    );
+    const pending = await h.tokenFor(bob);
+    expect((await h.send("POST", "/acme/invite-accept", `Bearer ${pending}`)).status).toBe(401);
+    expect(h.count("organisation_members")).toBe(1);
+  });
+
+  it("an invite under a token whose profile is gone answers 401 and spends no invite budget", async () => {
+    const invite = { check: vi.fn(() => true) };
+    const h = harness({ write: allow, invite, inviteEmail: allow });
+    const alice = await h.person("alice");
+    await h.person("bob");
+    await h.createOrg(alice.token, "acme", "Acme");
+    const profiles = createProfileService(h.auth);
+    const alt = await h.on(profiles.createProfile(alice.accountId, "alice_alt"));
+    const altToken = await h.tokenFor({ ...alt, accountId: alice.accountId, email: alice.email });
+    await h.on(profiles.deleteProfile(alice.accountId, alt.id));
+
+    expect(await h.call("POST", "/acme/invites/bob", altToken, { role: "member" })).toEqual({
+      status: 401,
+      body: { error: "Unauthorized" },
+    });
+    expect(invite.check).not.toHaveBeenCalled();
+    expect(h.count("organisation_invites")).toBe(0);
+  });
+});
+
+describe("the invite routes' refusals over HTTP", () => {
+  it("a member's withdraw is 400 and leaves the invite; an admin's with none to withdraw is 404", async () => {
+    const h = harness();
+    const alice = await h.person("alice");
+    const bob = await h.person("bob");
+    await h.person("dave");
+    await h.createOrg(alice.token, "acme", "Acme");
+    await h.call("POST", "/acme/invites/bob", alice.token, { role: "member" });
+    await h.call("POST", "/acme/invite-accept", bob.token);
+    await h.call("POST", "/acme/invites/dave", alice.token, { role: "member" });
+
+    expect(await h.call("DELETE", "/acme/invites/dave", bob.token)).toEqual({
+      status: 400,
+      body: { error: "Only admins can withdraw invites" },
+    });
+    const listed = (await h.call("GET", "/acme/invites", alice.token)).body.invites as {
+      invitee: { handle: string };
+    }[];
+    expect(listed.map((invite) => invite.invitee.handle)).toEqual(["dave"]);
+    expect(await h.call("DELETE", "/acme/invites/bob", alice.token)).toEqual({
+      status: 404,
+      body: { error: "Invite not found" },
+    });
+  });
+
+  it("an outsider's leave is 404; an accept at an organisation that does not exist is 404", async () => {
+    const h = harness();
+    const alice = await h.person("alice");
+    const mallory = await h.person("mallory");
+    await h.createOrg(alice.token, "acme", "Acme");
+    expect(await h.call("POST", "/acme/leave", mallory.token)).toEqual({
+      status: 404,
+      body: { error: "Member not found" },
+    });
+    expect(await h.call("POST", "/nosuch/invite-accept", mallory.token)).toEqual({
+      status: 404,
+      body: { error: "Invite not found" },
+    });
+  });
+
+  it.each([
+    { route: "withdraw", method: "DELETE", path: "/acme/invites/bob", as: "alice" },
+    { route: "accept", method: "POST", path: "/acme/invite-accept", as: "bob" },
+    { route: "decline", method: "POST", path: "/acme/invite-decline", as: "bob" },
+    { route: "leave", method: "POST", path: "/acme/leave", as: "carol" },
+  ] as const)(
+    "$route is 429 when the write limiter refuses, and changes nothing",
+    async (route) => {
+      let open = true;
+      const write: RateLimiterBackend = { check: () => open };
+      const h = harness({ write, invite: allow, inviteEmail: allow });
+      const people = {
+        alice: await h.person("alice"),
+        bob: await h.person("bob"),
+        carol: await h.person("carol"),
+      };
+      await h.createOrg(people.alice.token, "acme", "Acme");
+      await h.call("POST", "/acme/invites/carol", people.alice.token, { role: "member" });
+      await h.call("POST", "/acme/invite-accept", people.carol.token);
+      await h.call("POST", "/acme/invites/bob", people.alice.token, { role: "member" });
+      const rows = () =>
+        `${h.count("organisation_invites")} invites, ${h.count("organisation_members")} members`;
+      const before = rows();
+      expect(before).toBe("1 invites, 2 members");
+
+      open = false;
+      expect(await h.call(route.method, route.path, people[route.as].token)).toEqual({
+        status: 429,
+        body: { error: "Too many requests" },
+      });
+      expect(rows()).toBe(before);
+    },
+  );
 });

@@ -9400,6 +9400,62 @@
                         "null"
                       ]
                     },
+                    "offer": {
+                      "properties": {
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "invitee": {
+                          "properties": {
+                            "displayName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "handle": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "handle",
+                            "displayName"
+                          ],
+                          "type": "object"
+                        },
+                        "inviterHandle": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "member",
+                            "ownership"
+                          ],
+                          "type": "string"
+                        },
+                        "role": {
+                          "enum": [
+                            "admin",
+                            "member"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "role",
+                        "expiresAt",
+                        "createdAt",
+                        "invitee",
+                        "inviterHandle"
+                      ],
+                      "type": "object"
+                    },
                     "organisation": {
                       "properties": {
                         "avatarUrl": {
@@ -11460,12 +11516,69 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "offer": {
+                      "properties": {
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "invitee": {
+                          "properties": {
+                            "displayName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "handle": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "handle",
+                            "displayName"
+                          ],
+                          "type": "object"
+                        },
+                        "inviterHandle": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "member",
+                            "ownership"
+                          ],
+                          "type": "string"
+                        },
+                        "role": {
+                          "enum": [
+                            "admin",
+                            "member"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "role",
+                        "expiresAt",
+                        "createdAt",
+                        "invitee",
+                        "inviterHandle"
+                      ],
+                      "type": "object"
+                    },
                     "ok": {
                       "type": "boolean"
                     }
                   },
                   "required": [
-                    "ok"
+                    "ok",
+                    "offer"
                   ],
                   "type": "object"
                 }

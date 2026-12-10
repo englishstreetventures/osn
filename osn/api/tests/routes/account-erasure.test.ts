@@ -1070,6 +1070,30 @@ describe("the apps' open actions", () => {
     expect(call!.body.deletesAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 6 * 86_400);
   });
 
+  it("GET /account/deletion-preview counts the open invites and offers of every profile of the account", async () => {
+    pulseHolds();
+    const p = await person();
+    const orgs = createOrganisationService({ heldHandleDigest: p.auth.heldHandleDigest });
+    const profiles = createProfileService(p.auth);
+    await runOn(
+      p.layer,
+      Effect.gen(function* () {
+        const alt = yield* profiles.createProfile(p.profile.accountId, "eraser_alt");
+        const other = yield* p.auth.registerProfile("other@example.com", "other");
+        const stranger = yield* p.auth.registerProfile("stranger@example.com", "stranger");
+        const mine = yield* orgs.createOrganisation(p.profile.id, "eraser_org", "Eraser Org");
+        yield* orgs.inviteMember(mine.id, p.profile.id, other.id, "member");
+        const theirs = yield* orgs.createOrganisation(other.id, "other_org", "Other Org");
+        yield* orgs.inviteMember(theirs.id, other.id, alt.id, "member");
+        yield* orgs.inviteMember(theirs.id, other.id, stranger.id, "member");
+      }),
+    );
+    const res = await p.app.handle(
+      new Request("http://localhost/account/deletion-preview", { headers: p.authed }),
+    );
+    expect(((await res.json()) as { pending_invites: number }).pending_invites).toBe(2);
+  });
+
   it("GET /account/deletion-preview names an app that could not be asked", async () => {
     answer = (call) => (call.app === "zap" ? { status: 503, body: {} } : undefined);
     const p = await person();
