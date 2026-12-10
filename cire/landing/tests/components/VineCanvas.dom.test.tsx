@@ -1,6 +1,6 @@
 import { cleanup, render } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { VineCanvas } from "../../src/components/VineCanvas";
 
@@ -42,6 +42,7 @@ describe("VineCanvas", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     for (const key of ["clientWidth", "scrollHeight"]) {
       Reflect.deleteProperty(document.documentElement, key);
@@ -78,5 +79,40 @@ describe("VineCanvas", () => {
     const after = groups(layer).map((g) => g.style.getPropertyValue("--p"));
     expect(after).toEqual(groups(layer).map((g) => expectedProgress(g, 1_500)));
     expect(after).not.toEqual(before);
+  });
+
+  it("regrows the vines for a wider page once a resize settles, and draws them at once", async () => {
+    const layer = await mount();
+    await nextFrame();
+
+    pin(document.documentElement, "clientWidth", WIDTH + 400);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    window.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(200);
+    flush();
+    await nextFrame();
+
+    expect(layer.querySelector("svg")?.getAttribute("viewBox")).toBe(
+      `0 0 ${WIDTH + 400} ${HEIGHT}`,
+    );
+    const drawn = groups(layer).map((g) => g.style.getPropertyValue("--p"));
+    expect(drawn).toEqual(groups(layer).map((g) => expectedProgress(g, 0)));
+    expect(drawn.some((p) => Number(p) > 0)).toBe(true);
+  });
+
+  it("keeps the same vines through a resize of a few pixels, such as a scrollbar", async () => {
+    const layer = await mount();
+    await nextFrame();
+    const before = groups(layer);
+
+    pin(document.documentElement, "clientWidth", WIDTH - 15);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    window.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(200);
+    flush();
+    await nextFrame();
+
+    expect(layer.querySelector("svg")?.getAttribute("viewBox")).toBe(`0 0 ${WIDTH} ${HEIGHT}`);
+    expect(groups(layer)).toEqual(before);
   });
 });
