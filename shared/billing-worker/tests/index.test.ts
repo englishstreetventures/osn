@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { loadConfig } from "@shared/observability/config";
+import { Effect } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createBillingWorker, type Env } from "../src/index";
-import { TEST_CATALOGUE } from "./support/catalogue";
+import { customerRef } from "../src/refs";
+import { checkout } from "../src/service";
+import { TEST_CATALOGUE, USD_CATALOGUE, USD_PRODUCT } from "./support/catalogue";
+
+vi.mock("@shared/observability/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shared/observability/config")>();
+  return { ...actual, loadConfig: vi.fn(actual.loadConfig) };
+});
 
 const { handler: worker, serviceDepsFor } = createBillingWorker(TEST_CATALOGUE);
 
@@ -93,4 +102,43 @@ describe("checkout on production without a live-mode key", () => {
       expect(serviceDepsFor(env)?.checkoutEnabled).toBe(enabled);
     },
   );
+});
+
+describe("a Worker built from a catalogue unlike Cire's", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const usd = createBillingWorker(USD_CATALOGUE);
+  const open: Env = { ...complete, BILLING_CHECKOUT_ENABLED: "true" };
+
+  it("refuses a checkout in a currency only Cire's catalogue lists, before Stripe is called", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetch);
+    const deps = usd.serviceDepsFor(open);
+    if (deps === null) throw new Error("the USD catalogue's Worker served nothing");
+    expect(
+      await checkout(deps, {
+        ref: customerRef("https://id.musubi.example.test", "org_studio"),
+        plan: "studio_monthly",
+        currency: "AUD",
+        successUrl: "https://vendor.cire.example.test/billing/done",
+        cancelUrl: "https://vendor.cire.example.test/billing",
+      }),
+    ).toEqual({ ok: false, error: "currency_refused" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("names its own service in the observability config its logs are built from", async () => {
+    const deps = createBillingWorker(USD_CATALOGUE).serviceDepsFor(complete);
+    if (deps === null) throw new Error("the USD catalogue's Worker served nothing");
+    await deps.run(Effect.void);
+    expect(loadConfig).toHaveBeenCalledWith({ serviceName: "billing-worker-usd" });
+  });
+
+  it("hands its products to billing, which refuses them while the Worker passes no purchase hook", () => {
+    expect(usd.serviceDepsFor({ ...complete })).not.toBeNull();
+    const selling = createBillingWorker({ ...USD_CATALOGUE, products: [USD_PRODUCT] });
+    expect(selling.serviceDepsFor({ ...complete })).toBeNull();
+  });
 });

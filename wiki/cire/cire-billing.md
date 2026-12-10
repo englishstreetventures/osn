@@ -36,7 +36,7 @@ gate — is in [[cire-vendor-billing]].
 | | |
 |---|---|
 | Package | `@cire/billing` ([`cire/billing`](../../cire/billing)): the plans, the catalogue and the Worker's entry module |
-| Catalogue | `CIRE_BILLING` in [`src/catalogue.ts`](../../cire/billing/src/catalogue.ts): the vendor plans, AUD and INR, Stripe Tax on, `service.name` `billing-api-cire` |
+| Catalogue | `CIRE_BILLING` in [`src/catalogue.ts`](../../cire/billing/src/catalogue.ts): the vendor plans, AUD and INR, Stripe Tax on, service name `billing-api-cire` |
 | Entry | [`src/entry.ts`](../../cire/billing/src/entry.ts): the handler, `BillingService` and `BillingErasure` |
 | Worker | `billing-api-cire-dev` on dev, `billing-api-cire-<stage>` on an investigation stage, `billing-api-cire-production` on production ([[#Production]]) |
 | Host | `billing.cire.<DEV_DOMAIN>` on dev (`hosts.cireBilling`), `billing.cireweddings.com` on production |

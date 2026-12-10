@@ -7,8 +7,9 @@ import { Layer, ManagedRuntime, type Effect } from "effect";
 export type RunBilling = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
 /**
- * The Worker's one `ManagedRuntime`, its logger naming `serviceName`, and the
- * function that runs on it. Build it once per isolate, at module load.
+ * The Worker's one `ManagedRuntime`, its logger built from an observability
+ * config naming `serviceName`, and the function that runs on it. Build it
+ * once per isolate, at module load.
  */
 export function makeRunBilling(serviceName: string): RunBilling {
   let built: Layer.Layer<never> | undefined;

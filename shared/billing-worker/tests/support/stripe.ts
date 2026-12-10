@@ -1,3 +1,5 @@
+import type { AnyPlan } from "@shared/billing";
+
 import { TEST_PLANS } from "./catalogue";
 
 export interface StripeCall {
@@ -15,7 +17,7 @@ export const WEBHOOK_SECRET = "whsec_billing_api_test";
 const error = (status: number, code: string) =>
   Response.json({ error: { code, message: `scripted ${code}` } }, { status });
 
-const priceOf = (plan: (typeof TEST_PLANS)[number]): Json => {
+const priceOf = (plan: AnyPlan): Json => {
   const options = Object.fromEntries(
     Object.entries(plan.price.amounts).map(([currency, amount]) => [
       currency.toLowerCase(),
@@ -103,7 +105,7 @@ export const paidInvoiceJson = (input: {
   },
 });
 
-export function scriptedStripe() {
+export function scriptedStripe(plans: readonly AnyPlan[] = TEST_PLANS) {
   const calls: StripeCall[] = [];
   const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
@@ -114,7 +116,7 @@ export function scriptedStripe() {
   const route = (call: StripeCall): Response => {
     const { method, path, form } = call;
     if (method === "GET" && path === "/v1/prices") {
-      return Response.json({ object: "list", data: TEST_PLANS.map(priceOf), has_more: false });
+      return Response.json({ object: "list", data: plans.map(priceOf), has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
       const id = `cus_${++seq}`;

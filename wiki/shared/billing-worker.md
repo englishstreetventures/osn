@@ -37,7 +37,7 @@ Cire's, `billing-api-cire`, in the cire stack ([[cire-billing]]).
 |---|---|
 | Factory | `createBillingWorker(catalogue)` in [`src/index.ts`](../../shared/billing-worker/src/index.ts): the fetch and cron handler, and the service functions the entrypoints call |
 | Entrypoints | `billingEntrypoints(worker)` in [`src/entrypoints.ts`](../../shared/billing-worker/src/entrypoints.ts): `BillingService`, every call, and `BillingErasure`, `forget` alone |
-| Catalogue | `BillingCatalogue` in [`src/catalogue.ts`](../../shared/billing-worker/src/catalogue.ts): `serviceName`, `plans`, `currencies`, `tax`, and `products`, which the factory hands to `createBilling` as they are |
+| Catalogue | `BillingCatalogue` in [`src/catalogue.ts`](../../shared/billing-worker/src/catalogue.ts): `serviceName`, `plans`, `currencies`, `tax`, and `products`, which the factory hands to `createBilling` as they are. `createBilling` refuses a product while no purchase hook (`hooks.onPurchaseChanges`) is given, and the factory gives none, so a catalogue with a product builds no Worker |
 | Database | the four `billing_*` tables, migrated from [`migrations/`](../../shared/billing-worker/migrations) |
 | Calls | [`src/service.ts`](../../shared/billing-worker/src/service.ts), generic over the catalogue's plan and feature ids |
 
@@ -47,7 +47,10 @@ classes under the names the stack binds, and default-exports the handler;
 is. The entry module stays apart from `src/index.ts` because
 `src/entrypoints.ts` imports `cloudflare:workers`, which exists only on workerd.
 The package's tests import `index.ts` and `service.ts` with a test catalogue
-(`tests/support/catalogue.ts`), and alias `cloudflare:workers` to a stub.
+(`tests/support/catalogue.ts`), and alias `cloudflare:workers` to a stub. A
+second catalogue there, unlike Cire's in its currency, tax settings and service
+name, checks that the factory reads each input: `tests/index.test.ts`, and
+`tests/d1/index.test.ts` for the checkout that reaches Stripe.
 
 ## The calls
 
@@ -161,7 +164,10 @@ on Workers Paid's 1,000 queries it could take larger ones.
 
 ## Observability
 
-`service.name` is the catalogue's `serviceName`, which tells deployments apart.
+The catalogue's `serviceName` goes into the Worker's observability config, whose
+tier and level alone its logger reads; Workers Logs and Cloudflare's traces name
+the script (`billing-api-cire-dev`, `billing-api-cire-production`), which tells
+deployments apart.
 Spans `billing_api.<call>` for each binding call and `billing_api.cron` with
 one child per step. Metrics `osn.billing_worker.calls` (`method`, `outcome`) and
 `osn.billing_worker.cron.steps` (`step`, `outcome`), [[metrics]]. Refusals a
