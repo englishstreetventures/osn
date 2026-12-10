@@ -27,6 +27,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   mapArray,
   onCleanup,
@@ -894,6 +895,7 @@ export default function RsvpView(props: RsvpViewProps) {
           setState((s) => {
             reconcile(next, "guestId")(s.events[at]!);
           });
+          flush();
           const kept = peekCachedRsvps(props.weddingId);
           if (kept) {
             const saved = structuredClone(snapshot(state.events[at]!));
