@@ -62,6 +62,33 @@ describe("ListingEditor", () => {
     expect(screen.queryByDisplayValue("Acme Venues")).not.toBeInTheDocument();
   });
 
+  it("shows a listing it could not load as an error, with no form to save blanks from", async () => {
+    vi.spyOn(store, "fetchListing").mockRejectedValue(new Error("network"));
+    renderEditor();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load your listing. Please refresh.");
+    expect(screen.queryByLabelText(/^name/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();
+  });
+
+  it("shows only that it is loading until the listing comes, then fills the form from it", async () => {
+    let answer: (value: ReturnType<typeof listing>) => void = () => {};
+    vi.spyOn(store, "fetchListing").mockReturnValue(
+      new Promise((resolve) => (answer = resolve)) as ReturnType<typeof store.fetchListing>,
+    );
+    renderEditor();
+
+    expect(await screen.findByText("Loading listing…")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^name/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save listing/i })).not.toBeInTheDocument();
+
+    answer(listing());
+    await waitFor(() => expect(screen.getByLabelText(/^name/i)).toHaveValue("Acme Venues"));
+    expect(screen.queryByText("Loading listing…")).not.toBeInTheDocument();
+  });
+
   it("loads the existing listing into the form", async () => {
     vi.spyOn(store, "fetchListing").mockResolvedValue(listing());
     renderEditor();
