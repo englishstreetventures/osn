@@ -75,6 +75,26 @@ describe("render", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByRole("button").textContent).toBe("clicked 1");
   });
+
+  it("shows an event's result when the plain fireEvent(element, event) form returns", () => {
+    function Counter() {
+      const [count, setCount] = createSignal(0);
+      return (
+        <button type="button" onClick={() => setCount((n) => n + 1)}>
+          clicked {count()}
+        </button>
+      );
+    }
+    render(() => <Counter />);
+    fireEvent(screen.getByRole("button"), new MouseEvent("click", { bubbles: true }));
+    expect(screen.getByRole("button").textContent).toBe("clicked 1");
+  });
+
+  it("draws a lone 0 as the text 0", () => {
+    const [count] = createSignal(0);
+    render(() => <p data-testid="count">{count()}</p>);
+    expect(screen.getByTestId("count").textContent).toBe("0");
+  });
 });
 
 describe("renderAt", () => {
