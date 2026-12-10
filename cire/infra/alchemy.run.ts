@@ -40,6 +40,7 @@ import {
   cireProductionSites,
   productionResourceKinds,
   SITE_LOGICAL_IDS,
+  type BillingQueue,
   type BindingDescription,
 } from "./src/declaration";
 import { ownerSeatSql } from "./src/seeds";
@@ -80,6 +81,7 @@ export function toBindings(
     readonly buckets: Readonly<Record<string, Cloudflare.R2.Bucket>>;
     readonly services: Readonly<Record<string, ServiceBindingValue>>;
     readonly workers?: Readonly<Record<string, Cloudflare.Worker>>;
+    readonly queues?: Readonly<Partial<Record<BillingQueue, Cloudflare.Queues.Queue>>>;
   },
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
@@ -117,6 +119,16 @@ export function toBindings(
             });
           }
           return [name, service];
+        }
+        case "queue": {
+          const queue = storage.queues?.[binding.queue];
+          if (queue === undefined) {
+            throw new UnresolvedBindingError({
+              binding: name,
+              message: `The queue binding ${name} names the queue ${binding.queue}, which this stack does not declare before it.`,
+            });
+          }
+          return [name, queue];
         }
         case "d1":
         case "r2": {
@@ -275,15 +287,31 @@ export const cireStack = (input: {
     writePrebuiltStage(invitesServer, declared.invitesServer.target);
 
     const billingDb = yield* retainedD1("BillingDb", declared.billingDb);
+    const queues = declared.billingQueues;
+    const billingQueues =
+      queues === null
+        ? {}
+        : {
+            billingEvents: yield* Cloudflare.Queues.Queue("BillingEvents", queues.billingEvents),
+            billingTick: yield* Cloudflare.Queues.Queue("BillingTick", queues.billingTick),
+          };
     const billingApi = yield* apiWorker(API_LOGICAL_IDS.cire_billing, {
       ...declared.billingApi,
       bindings: toBindings(declared.billingApi.bindings, {
         databases: { DB: billingDb },
         buckets: {},
         services: {},
+        queues: billingQueues,
       }),
       secrets: billingSecrets,
     });
+    if (queues !== null && billingQueues.billingTick !== undefined) {
+      yield* Cloudflare.Queues.Consumer("BillingTickConsumer", {
+        queueId: billingQueues.billingTick.queueId,
+        scriptName: billingApi.workerName,
+        settings: queues.tickConsumer,
+      });
+    }
     const db = yield* retainedD1("CireDb", declared.cireDb);
     const assets = yield* retainedBucket("CireAssets", declared.cireAssets);
     const sheets = yield* retainedBucket("CireSheets", declared.cireSheets);
