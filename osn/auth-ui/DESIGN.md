@@ -1216,13 +1216,13 @@ host a short-lived token through `onToken`.
   slides down (under reduced motion it fades, on the same pace), from `md` the
   card fades, and dragged down and let go it leaves on the release's spring,
   about 280 to 360ms on a phone. If the exit has not ended after the longer of 300ms and
-  the exit's own run plus 100ms (the panel's `animation-duration`, read as it
-  closes and taken as 2s at most, the longest a drag's spring runs; a drag's
-  release writes the spring's length there), because a tab the browser has
-  hidden runs no animation, the outcome goes then, so no stylesheet can hold
-  a token back past 2.1s; 300ms
-  stays above the other exits only while the host keeps `--ui-dur-base` and
-  `--ui-dur-exit` under it. While it closes, its body is `inert` and every
+  the exit's own run plus 100ms (the longest `animation-duration` or
+  `transition-duration` the panel computes once the close has landed, taken as
+  2s at most, the longest a drag's spring runs; a drag's release writes the
+  spring's length as its `transition-duration`), because a tab the browser
+  has hidden runs no animation, the outcome goes then, so no stylesheet can
+  hold a token back past 2.1s, and a host that lengthens `--ui-dur-base` or
+  `--ui-dur-exit` lengthens the wait with them. While it closes, its body is `inert` and every
   action returns early. A host that removes the sheet itself gets neither
   callback. The cost is the exit: the host's next request starts
   `--ui-dur-base` (200ms) after the token below `md`, `--ui-dur-exit` (80ms

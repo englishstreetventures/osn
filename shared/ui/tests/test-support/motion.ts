@@ -9,9 +9,8 @@ import { commands } from "vitest/browser";
  * the panel's computed style at the moment its animation starts, while the
  * panel is certainly there, and keeps what it read.
  *
- * A `Dialog` sheet below `md` moves by transitions; its panel and scrim still
- * run `ui-sheet-enter` and `ui-sheet-exit`, empty keyframes that tell Kobalte
- * how long to keep them mounted. The watchers record both kinds.
+ * A `Dialog` sheet below `md` moves by transitions alone, and runs no
+ * keyframes; `watchTransitions` records those.
  */
 
 type Media = { reducedMotion?: "reduce" | "no-preference"; forcedColors?: "active" | "none" };
@@ -65,8 +64,8 @@ export function rootEasing(token: string): string {
   return value;
 }
 
-/** The keyframes a Kobalte overlay opens or closes on: the card's two and the sheet's two. */
-export const OVERLAY_RUNS = ["ui-enter", "ui-exit", "ui-sheet-enter", "ui-sheet-exit"] as const;
+/** The keyframes a Kobalte overlay opens or closes on; a sheet below `md` runs neither. */
+export const OVERLAY_RUNS = ["ui-enter", "ui-exit"] as const;
 export type OverlayRun = (typeof OVERLAY_RUNS)[number];
 const isOverlayRun = (name: string): name is OverlayRun =>
   (OVERLAY_RUNS as readonly string[]).includes(name);

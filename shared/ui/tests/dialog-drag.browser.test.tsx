@@ -158,11 +158,11 @@ function owned(el = sheet()) {
     t.transitionTimingFunction,
   ];
   return {
-    panel: [s.transform, ...timing(s), s.animationDuration, s.opacity, s.boxShadow],
-    scrim: [veil.opacity, ...timing(veil), veil.animationDuration],
+    panel: [s.transform, ...timing(s), s.opacity, s.boxShadow],
+    scrim: [veil.opacity, ...timing(veil)],
   };
 }
-const NOTHING_OWNED = { panel: ["", "", "", "", "", "", ""], scrim: ["", "", "", "", ""] };
+const NOTHING_OWNED = { panel: ["", "", "", "", "", ""], scrim: ["", "", "", ""] };
 
 async function settled(el = sheet()) {
   await frames();
@@ -300,8 +300,7 @@ describe("a sheet dragged by its title row", () => {
     await f.up(150);
     const time = el.style.transitionDuration;
     expect(time).toMatch(/ms$/);
-    expect(el.style.animationDuration).toBe(time);
-    expect(scrimOf(el).style.animationDuration).toBe(time);
+    expect(scrimOf(el).style.transitionDuration).toBe(time);
     const spring = settleCurve(released, height, 0, { endWithinPx: 3 })!.duration;
     expect(Number.parseFloat(time)).toBeCloseTo(spring, 0);
     expect(Number.parseFloat(time), "it ran on to rest").toBeLessThan(
@@ -779,7 +778,11 @@ describe("a sheet that changes its mind", () => {
     await userEvent.keyboard("{Escape}");
     expect(owned(el)).toEqual(NOTHING_OWNED);
     expect(getComputedStyle(el).transitionDuration.split(",")[0]).toBe("0.2s");
-    expect(offset(el), "it jumped back to rest first").toBeGreaterThan(50);
+    const at = offset(el);
+    expect(at, "it jumped back to rest first").toBeGreaterThan(50);
+    await frames(2);
+    expect(panel(), "it left the page as Escape closed it").toBe(el);
+    expect(offset(el), "it did not slide on down from where it was").toBeGreaterThan(at);
     await f.up(16);
     await gone();
   });

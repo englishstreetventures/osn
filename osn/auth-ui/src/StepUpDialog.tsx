@@ -276,6 +276,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
     outcome = deliver;
     endEmailWait();
     setOpen(false);
+    flush();
     fallback = setTimeout(handOver, exitWaitMs(panel));
   }
 

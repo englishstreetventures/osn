@@ -173,9 +173,8 @@ async function cycle(overlay: Overlay): Promise<{ enter?: Started; exit?: Starte
   const panel = await openPanel(overlay);
   await overlay.close();
   watch.stop();
-  const on = (...names: string[]) =>
-    watch.started.find((s) => s.target === panel && names.includes(s.name));
-  return { enter: on("ui-enter", "ui-sheet-enter"), exit: on("ui-exit", "ui-sheet-exit") };
+  const on = (name: string) => watch.started.find((s) => s.target === panel && s.name === name);
+  return { enter: on("ui-enter"), exit: on("ui-exit") };
 }
 
 const DIALOG_SHEET: Overlay = {
@@ -511,12 +510,16 @@ describe("a sheet's slide", () => {
     runs: Animation[];
   }
 
-  function holdSheet(name: "ui-sheet-enter" | "ui-sheet-exit", seek: Seek) {
+  const SHEET_MOVES = ["transform", "opacity"];
+
+  function holdSheet(way: "in" | "out", seek: Seek) {
     let caught: Caught | undefined;
-    const listen = (event: AnimationEvent) => {
-      if (caught || event.animationName !== name) return;
+    const state = way === "in" ? "data-expanded" : "data-closed";
+    const listen = (event: TransitionEvent) => {
+      if (caught || !SHEET_MOVES.includes(event.propertyName)) return;
       const panel = event.target;
       if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
+      if (!panel.hasAttribute(state)) return;
       const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
       for (const run of runs) {
         run.pause();
@@ -524,18 +527,29 @@ describe("a sheet's slide", () => {
         run.currentTime = Math.min(seek(run), end);
       }
       caught = { panel, frame: readSheet(panel), runs };
-      document.removeEventListener("animationstart", listen, true);
+      document.removeEventListener("transitionrun", listen, true);
     };
-    document.addEventListener("animationstart", listen, true);
+    document.addEventListener("transitionrun", listen, true);
     return {
       caught: () =>
         vi.waitFor(
           () => {
-            if (!caught) throw new Error(`no ${name} caught`);
+            if (!caught) throw new Error(`no transition caught on the way ${way}`);
             return caught;
           },
           { timeout: 3000 },
         ),
+      stop: () => document.removeEventListener("transitionrun", listen, true),
+    };
+  }
+
+  function keyframeRuns(): { on: (target: Element) => string[]; stop: () => void } {
+    const seen: { target: EventTarget | null; name: string }[] = [];
+    const listen = (event: AnimationEvent) =>
+      seen.push({ target: event.target, name: event.animationName });
+    document.addEventListener("animationstart", listen, true);
+    return {
+      on: (target) => seen.filter((s) => s.target === target).map((s) => s.name),
       stop: () => document.removeEventListener("animationstart", listen, true),
     };
   }
@@ -571,7 +585,7 @@ describe("a sheet's slide", () => {
   async function pace() {
     const set = renderSheet();
     const moved = watchTransitions();
-    const runs = watchAnimations();
+    const runs = keyframeRuns();
     const panel = await openSheet(set);
     const scrim = scrimOf(panel);
     set(false);
@@ -580,14 +594,46 @@ describe("a sheet's slide", () => {
     runs.stop();
     const on = (target: Element, property: string) =>
       moved.ran.filter((r) => r.target === target && r.property === property);
-    const run = (name: string) => runs.started.find((s) => s.target === panel && s.name === name);
     return {
       panel: on(panel, "transform"),
       scrim: on(scrim, "opacity"),
-      enterRun: run("ui-sheet-enter"),
-      exitRun: run("ui-sheet-exit"),
+      keyframes: [...runs.on(panel), ...runs.on(scrim)],
     };
   }
+
+  interface Leaving {
+    shift: number;
+    height: number;
+    opacity: number;
+  }
+
+  async function leaving(): Promise<{ goneAfter: number; seen: Leaving[] }> {
+    const set = renderSheet();
+    const panel = await openSheet(set);
+    const nodes = watchNodes('[role="dialog"]');
+    const seen: Leaving[] = [];
+    let on = true;
+    const step = () => {
+      if (!on || !panel.isConnected) return;
+      const box = panel.getBoundingClientRect();
+      seen.push({
+        shift: box.bottom - innerHeight,
+        height: box.height,
+        opacity: Number(getComputedStyle(panel).opacity),
+      });
+      requestAnimationFrame(step);
+    };
+    const from = performance.now();
+    set(false);
+    requestAnimationFrame(step);
+    await gone();
+    on = false;
+    nodes.stop();
+    const removed = nodes.removed.find((s) => s.node === panel);
+    return { goneAfter: removed ? removed.at - from : Number.NaN, seen };
+  }
+
+  const FRAME_MS = 17;
 
   beforeEach(async () => {
     await atWidth(390);
@@ -595,7 +641,7 @@ describe("a sheet's slide", () => {
 
   it("rises from its own height below the bottom edge, at full opacity, and settles", async () => {
     const set = renderSheet();
-    const hold = holdSheet("ui-sheet-enter", fraction(0));
+    const hold = holdSheet("in", fraction(0));
     set(true);
     const { panel, frame: seen, runs } = await hold.caught();
     expect(seen.height).toBeGreaterThan(0);
@@ -610,7 +656,7 @@ describe("a sheet's slide", () => {
   it("falls part-way at half its exit, at full opacity", async () => {
     const set = renderSheet();
     await openSheet(set);
-    const hold = holdSheet("ui-sheet-exit", fraction(0.5));
+    const hold = holdSheet("out", fraction(0.5));
     set(false);
     const { frame: seen, runs } = await hold.caught();
     expect(seen.shift).toBeGreaterThan(1);
@@ -621,8 +667,19 @@ describe("a sheet's slide", () => {
     await gone();
   });
 
-  it("rises on --ui-dur-slow and falls on --ui-dur-base, both on --ui-ease-sheet", async () => {
-    const { panel, enterRun, exitRun } = await pace();
+  it("stays on the page until its slide out has ended, then leaves it", async () => {
+    const { goneAfter, seen } = await leaving();
+    expect(
+      seen.some((f) => f.shift > 1 && f.shift < f.height - 1),
+      "never seen part-way down",
+    ).toBe(true);
+    expect(goneAfter, "left the page before its slide ended").toBeGreaterThanOrEqual(
+      rootMs("--ui-dur-base") - FRAME_MS,
+    );
+  });
+
+  it("rises on --ui-dur-slow and falls on --ui-dur-base, both on --ui-ease-sheet, with no keyframes", async () => {
+    const { panel, keyframes } = await pace();
     expect(panel, "the panel's transform did not transition both ways").toHaveLength(2);
     const [rise, fall] = panel as [(typeof panel)[0], (typeof panel)[0]];
     expect(rise.duration).toBe(rootMs("--ui-dur-slow"));
@@ -630,8 +687,7 @@ describe("a sheet's slide", () => {
     const curve = rootEasing("--ui-ease-sheet");
     expect(rise.easing).toBe(curve);
     expect(fall.easing).toBe(curve);
-    expect(enterRun?.duration).toBe(rise.duration);
-    expect(exitRun?.duration).toBe(fall.duration);
+    expect(keyframes, "a keyframe run on the sheet or its scrim").toEqual([]);
   });
 
   it("follows --ui-dur-slow, --ui-dur-base and --ui-ease-sheet, not numbers of its own", async () => {
@@ -640,11 +696,10 @@ describe("a sheet's slide", () => {
     root.setProperty("--ui-dur-base", "170ms");
     root.setProperty("--ui-ease-sheet", "cubic-bezier(0.5, 0, 0.5, 1)");
     const curve = rootEasing("--ui-ease-sheet");
-    const { panel, scrim, exitRun } = await pace();
+    const { panel, scrim } = await pace();
     expect(panel.map((r) => r.duration)).toEqual([410, 170]);
     expect(scrim.map((r) => r.duration)).toEqual([410, 170]);
     expect([...panel, ...scrim].every((r) => r.easing === curve)).toBe(true);
-    expect(exitRun?.duration).toBe(170);
   });
 
   it("falls faster than it rises", async () => {
@@ -659,7 +714,7 @@ describe("a sheet's slide", () => {
     );
 
     const set = renderSheet();
-    const hold = holdSheet("ui-sheet-enter", fraction(0));
+    const hold = holdSheet("in", fraction(0));
     set(true);
     const { frame: seen, runs } = await hold.caught();
     expect(seen.scrim).toBe(0);
@@ -669,7 +724,7 @@ describe("a sheet's slide", () => {
   it("slides the same way whatever the scale tokens hold", async () => {
     const entryFrame = async () => {
       const set = renderSheet();
-      const hold = holdSheet("ui-sheet-enter", fraction(0));
+      const hold = holdSheet("in", fraction(0));
       set(true);
       const { frame: seen, runs } = await hold.caught();
       release(runs);
@@ -689,7 +744,7 @@ describe("a sheet's slide", () => {
   it("rises from its own height at 767px, the last width below md", async () => {
     await atWidth(767);
     const set = renderSheet();
-    const hold = holdSheet("ui-sheet-enter", fraction(0));
+    const hold = holdSheet("in", fraction(0));
     set(true);
     const { panel, frame: seen, runs } = await hold.caught();
     expect(Math.abs(seen.shift - seen.height), `held ${seen.shift}px down`).toBeLessThanOrEqual(1);
@@ -759,12 +814,12 @@ describe("a sheet's slide", () => {
 
   it("closed 100ms into its rise, turns round from where it had got to", async () => {
     const set = renderSheet();
-    const rising = holdSheet("ui-sheet-enter", after(100));
+    const rising = holdSheet("in", after(100));
     set(true);
     const held = await rising.caught();
     expect(held.frame.shift).toBeGreaterThan(1);
     expect(held.frame.shift).toBeLessThan(held.frame.height - 1);
-    const falling = holdSheet("ui-sheet-exit", fraction(0));
+    const falling = holdSheet("out", fraction(0));
     set(false);
     const turned = await falling.caught();
     expect(Math.abs(turned.frame.shift - held.frame.shift)).toBeLessThanOrEqual(1);
@@ -780,7 +835,7 @@ describe("a sheet's slide", () => {
     await gone();
     await openSheet(set);
     const moved = watchTransitions();
-    const hold = holdSheet("ui-sheet-exit", fraction(0.5));
+    const hold = holdSheet("out", fraction(0.5));
     set(false);
     const { panel, frame: seen, runs } = await hold.caught();
     moved.stop();
@@ -794,10 +849,10 @@ describe("a sheet's slide", () => {
   it("reopened half-way down, rises from where it had got to", async () => {
     const set = renderSheet();
     await openSheet(set);
-    const falling = holdSheet("ui-sheet-exit", fraction(0.5));
+    const falling = holdSheet("out", fraction(0.5));
     set(false);
     const held = await falling.caught();
-    const rising = holdSheet("ui-sheet-enter", fraction(0));
+    const rising = holdSheet("in", fraction(0));
     set(true);
     const turned = await rising.caught();
     expect(turned.panel).toBe(held.panel);
@@ -895,7 +950,7 @@ describe("a sheet's slide", () => {
 
     it("starts clear and in place, its scrim clear too", async () => {
       const set = renderSheet();
-      const hold = holdSheet("ui-sheet-enter", fraction(0));
+      const hold = holdSheet("in", fraction(0));
       set(true);
       const { panel, frame: seen, runs } = await hold.caught();
       expect(Math.abs(seen.shift), `held ${seen.shift}px down`).toBeLessThanOrEqual(0.5);
@@ -924,10 +979,21 @@ describe("a sheet's slide", () => {
       expect(document.activeElement).toBe(DIALOG_SHEET.trigger());
     });
 
-    it("fades on the sheet's pace, and moves nothing but opacity", async () => {
+    it("stays on the page until its fade out has ended, then leaves it", async () => {
+      const { goneAfter, seen } = await leaving();
+      expect(
+        seen.some((f) => partway(f.opacity)),
+        "never seen part-faded",
+      ).toBe(true);
+      expect(goneAfter, "left the page before its fade ended").toBeGreaterThanOrEqual(
+        rootMs("--ui-dur-base") - FRAME_MS,
+      );
+    });
+
+    it("fades on the sheet's pace, moves nothing but opacity, and runs no keyframes", async () => {
       const set = renderSheet();
       const moved = watchTransitions();
-      const runs = watchAnimations();
+      const runs = keyframeRuns();
       const panel = await openSheet(set);
       const scrim = scrimOf(panel);
       set(false);
@@ -945,12 +1011,7 @@ describe("a sheet's slide", () => {
         mine.filter((r) => r.target === target).map((r) => [r.duration, r.easing]);
       expect(fade(panel)).toEqual(sheetPace);
       expect(fade(scrim)).toEqual(sheetPace);
-      expect(
-        runs.started.filter((s) => s.target === panel).map((s) => [s.name, s.duration]),
-      ).toEqual([
-        ["ui-sheet-enter", rootMs("--ui-dur-slow")],
-        ["ui-sheet-exit", rootMs("--ui-dur-base")],
-      ]);
+      expect([...runs.on(panel), ...runs.on(scrim)]).toEqual([]);
     });
   });
 });

@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
 
-/** The keyframes a Kobalte overlay opens or closes on: the card's two, or a sheet's two. */
-export type OverlayRun = "ui-enter" | "ui-exit" | "ui-sheet-enter" | "ui-sheet-exit";
+/** The keyframes a Kobalte overlay opens or closes on as a card. */
+export type OverlayRun = "ui-enter" | "ui-exit";
+
+/** A `Dialog` sheet below `md` moving in or out, which it does on transitions alone. */
+export type SheetMove = "sheet-in" | "sheet-out";
 
 /** What the panel computed on the held frame. */
 export interface HeldFrame {
@@ -26,13 +29,14 @@ interface HeldWindow {
 
 /**
  * Holds the first `run` that starts on an element matching `selector`, at
- * `at` (0 to 1) of the way through. Returns a read that waits until the frame
- * has been caught, then gives it back.
+ * `at` (0 to 1) of the way through: a keyframe run by name, or a sheet's first
+ * `transform` or `opacity` transition as it opens or closes. Returns a read
+ * that waits until the frame has been caught, then gives it back.
  */
 export async function holdOverlay(
   page: Page,
   selector: string,
-  run: OverlayRun,
+  run: OverlayRun | SheetMove,
   at: number,
 ): Promise<() => Promise<HeldFrame>> {
   const key = `${selector}|${run}`;
@@ -40,11 +44,19 @@ export async function holdOverlay(
     ([sel, name, fraction, slot]) => {
       const held = ((window as HeldWindow).__heldFrames ??= {});
       held[slot] = undefined;
-      const listen = (event: AnimationEvent) => {
-        if (event.animationName !== name) return;
+      const sheet = name === "sheet-in" || name === "sheet-out";
+      const type = sheet ? "transitionrun" : "animationstart";
+      const listen = (event: Event) => {
+        if (sheet) {
+          const property = (event as TransitionEvent).propertyName;
+          if (property !== "transform" && property !== "opacity") return;
+        } else if ((event as AnimationEvent).animationName !== name) return;
         const panel = event.target;
         if (!(panel instanceof HTMLElement) || !panel.matches(sel)) return;
-        document.removeEventListener("animationstart", listen, true);
+        if (sheet && !panel.hasAttribute(name === "sheet-in" ? "data-expanded" : "data-closed")) {
+          return;
+        }
+        document.removeEventListener(type, listen, true);
         const before = panel.previousElementSibling;
         const scrim =
           before instanceof HTMLElement && getComputedStyle(before).position === "fixed"
@@ -65,7 +77,7 @@ export async function holdOverlay(
         };
         for (const each of runs) each.finish();
       };
-      document.addEventListener("animationstart", listen, true);
+      document.addEventListener(type, listen, true);
     },
     [selector, run, at, key] as const,
   );

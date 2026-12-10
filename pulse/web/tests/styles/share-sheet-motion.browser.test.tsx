@@ -42,10 +42,11 @@ async function openHeld(): Promise<{ frame: Frame; runs: Animation[]; panel: HTM
   render(() => <ShareEventButton eventId="evt_1" eventTitle="Picnic" />);
 
   let held: { frame: Frame; runs: Animation[]; panel: HTMLElement } | undefined;
-  const listen = (event: AnimationEvent) => {
+  const listen = (event: TransitionEvent) => {
     const panel = event.target;
-    if (held || event.animationName !== "ui-sheet-enter") return;
+    if (held || !["transform", "opacity"].includes(event.propertyName)) return;
     if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
+    if (!panel.hasAttribute("data-expanded")) return;
     const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
     for (const run of runs) {
       run.pause();
@@ -53,16 +54,16 @@ async function openHeld(): Promise<{ frame: Frame; runs: Animation[]; panel: HTM
     }
     held = { frame: read(panel), runs, panel };
   };
-  document.addEventListener("animationstart", listen, true);
+  document.addEventListener("transitionrun", listen, true);
   await userEvent.click(screen.getByRole("button", { name: "Share event" }));
   const caught = await vi.waitFor(
     () => {
-      if (!held) throw new Error("the share sheet ran no ui-sheet-enter");
+      if (!held) throw new Error("the share sheet started no transition as it opened");
       return held;
     },
     { timeout: 3000 },
   );
-  document.removeEventListener("animationstart", listen, true);
+  document.removeEventListener("transitionrun", listen, true);
   return caught;
 }
 

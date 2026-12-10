@@ -8,25 +8,27 @@ import {
 } from "solid-js";
 
 /**
- * Keeps an overlay's parts drawn until their exit animations have run.
+ * Keeps an overlay's parts drawn until their exits have run.
  *
  * Kobalte unmounts an overlay's parts the moment it closes, so the
- * `data-closed` animations their classes set would never play. A root that
- * holds its own open state makes one of these and passes `mounted` to
- * Kobalte's `forceMount`: on while the overlay is open, and held on after a
- * close until every part (`useExitPart`) has finished animating. Only the
- * parts' own animations count: one inside a part, such as a countdown, is not
- * an exit. A part that still holds focus then stays drawn until focus leaves
- * it, for at most three frames: Kobalte hands focus back two frames after a
- * close, and a focused element taken out of the page first drops focus to
- * `<body>`. A reopen while it leaves takes over at once. Where the browser
- * runs no CSS animations at all (happy-dom), it lets go in the same flush as
- * the close.
+ * `data-closed` animations and transitions their classes set would never
+ * play. A root that holds its own open state makes one of these and passes
+ * `mounted` to Kobalte's `forceMount`: on while the overlay is open, and held
+ * on after a close until every part (`useExitPart`) has finished moving. CSS
+ * animations and CSS transitions both count, as `getAnimations()` lists them,
+ * so a part that leaves on transitions alone, such as a `Dialog` sheet, needs
+ * no keyframes. Only the parts' own count: one inside a part, such as a
+ * countdown, is not an exit. A part that still holds focus then stays drawn
+ * until focus leaves it, for at most three frames: Kobalte hands focus back
+ * two frames after a close, and a focused element taken out of the page first
+ * drops focus to `<body>`. A reopen while it leaves takes over at once. Where
+ * the browser runs no CSS animations at all (happy-dom), it lets go in the
+ * same flush as the close.
  */
 export interface ExitHold {
   /** For the root's `forceMount`: open, or still leaving. */
   mounted: Accessor<boolean>;
-  /** The parts whose animations the exit waits for. */
+  /** The parts whose animations and transitions the exit waits for. */
   parts: Set<HTMLElement>;
 }
 

@@ -560,7 +560,7 @@ async function profileSheet(flow: Flow, page: Page): Promise<void> {
   const title = dialog.getByRole("heading", { name: "Create a new profile" });
   const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
 
-  const opened = await holdOverlay(page, '[role="dialog"]', "ui-sheet-enter", 0);
+  const opened = await holdOverlay(page, '[role="dialog"]', "sheet-in", 0);
   await flow.step("surfaces: open the create-profile sheet", async () => {
     await open.click();
     await expect(title).toBeVisible();
@@ -586,7 +586,7 @@ async function profileSheet(flow: Flow, page: Page): Promise<void> {
     shoot(page, "profile-sheet", () => expect(title).toBeVisible(), { widths: [PHONE] }),
   );
   await at(page, PHONE, "light");
-  const closed = await holdOverlay(page, '[role="dialog"]', "ui-sheet-exit", 0.5);
+  const closed = await holdOverlay(page, '[role="dialog"]', "sheet-out", 0.5);
   await flow.step("surfaces: close the create-profile sheet", async () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);

@@ -207,6 +207,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       clearTimeout(leaveFallback);
       settle(true);
     };
+    flush();
     leaveFallback = setTimeout(() => leaving?.(), exitWaitMs(leavePanel));
   }
   const unsavedCodes: UnsavedCodes = { askToLeave };
