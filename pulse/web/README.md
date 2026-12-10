@@ -58,5 +58,7 @@ option. Every path serves `src/Document.tsx`, the HTML shell, with an empty
 `<body>`, and the client renders the app into it. `src/app.tsx` holds the
 route table: one `createRouter` with intent preloading, each page loaded with
 `lazy()` inside its own `<Loading>`. A new page is a file under `src/routes/`
-and a line in that table; nothing finds routes by their file names. Tests use
-Vitest + happy-dom + `@tools/solid-testing`.
+and a line in that table, whose path is the one the file name gives
+(`index` is `/`, `[id]` is `:id`); nothing finds routes by their file names,
+and `tests/app.node.test.ts` fails when the table and the files disagree.
+Tests use Vitest + happy-dom + `@tools/solid-testing`.

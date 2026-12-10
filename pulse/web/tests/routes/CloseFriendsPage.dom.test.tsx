@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, waitFor } from "@tools/solid-testing";
+import { cleanup, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderRouted } from "../helpers/router";
@@ -29,6 +29,17 @@ vi.mock("../../src/lib/closeFriends", () => ({
 import { CloseFriendsPage } from "../../src/routes/close-friends";
 
 const render = renderRouted;
+
+const carol = { profileId: "usr_carol", handle: "carol", displayName: "Carol", avatarUrl: null };
+const dave = { profileId: "usr_dave", handle: "dave", displayName: "Dave", avatarUrl: null };
+const bob = { profileId: "usr_bob", handle: "bob", displayName: "Bob", avatarUrl: null };
+
+function section(
+  getByRole: (role: string, options: { name: string }) => HTMLElement,
+  name: string,
+) {
+  return within(getByRole("heading", { name }).parentElement!);
+}
 
 describe("CloseFriendsPage", () => {
   beforeEach(() => {
@@ -88,6 +99,36 @@ describe("CloseFriendsPage", () => {
       expect(mockAdd).toHaveBeenCalledWith("usr_carol");
       expect(mockToastSuccess).toHaveBeenCalled();
     });
+  });
+
+  it("draws both lists again after a connection is added", async () => {
+    mockList.mockResolvedValueOnce([]).mockResolvedValueOnce([carol]);
+    mockCandidates.mockResolvedValueOnce([carol]).mockResolvedValueOnce([carol, dave]);
+    const { findByText, getByRole, getByText } = render(() => <CloseFriendsPage />);
+    await findByText("Carol");
+    fireEvent.click(getByText("Add"));
+
+    await waitFor(() => {
+      expect(section(getByRole, "Your close friends").queryByText("Carol")).not.toBeNull();
+      expect(section(getByRole, "Add from your connections").queryByText("Dave")).not.toBeNull();
+    });
+    expect(section(getByRole, "Add from your connections").queryByText("Carol")).toBeNull();
+  });
+
+  it("draws the close friends again after one is removed", async () => {
+    mockList.mockResolvedValueOnce([bob]).mockResolvedValueOnce([]);
+    mockCandidates.mockResolvedValueOnce([bob]);
+    const { findByText, getByRole, getByText } = render(() => <CloseFriendsPage />);
+    await findByText("Bob");
+    fireEvent.click(getByText("Remove"));
+
+    await waitFor(() => {
+      expect(
+        section(getByRole, "Your close friends").queryByText(/No close friends yet/),
+      ).not.toBeNull();
+    });
+    expect(section(getByRole, "Your close friends").queryByText("Bob")).toBeNull();
+    expect(section(getByRole, "Add from your connections").queryByText("Bob")).not.toBeNull();
   });
 
   it("toasts not_a_connection error when addCloseFriend rejects", async () => {
