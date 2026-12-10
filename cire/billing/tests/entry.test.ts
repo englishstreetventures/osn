@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import worker, { BillingErasure, BillingService } from "../src/entry";
 import { plans } from "../src/plans";
+import { weddingProducts } from "../src/products";
 import { migrationStatements } from "./support/migrations";
 
 const database = vi.hoisted(() => ({ current: undefined as Db | undefined }));
@@ -69,6 +70,45 @@ const priceOf = (plan: (typeof plans)[number]) => ({
   ),
 });
 
+const HOST_ORIGIN = "https://host.cire.example.test";
+
+const productPriceOf = (product: ReturnType<typeof weddingProducts>[number]) => ({
+  id: `price_${product.id}`,
+  object: "price",
+  active: true,
+  currency: product.price.currency.toLowerCase(),
+  unit_amount: product.price.amount,
+  tax_behavior: product.price.taxBehavior,
+  lookup_key: product.lookupKey,
+  product: `billing_${product.id}`,
+  metadata: { product_id: product.id },
+  recurring: null,
+  currency_options: {
+    [product.price.currency.toLowerCase()]: {
+      unit_amount: product.price.amount,
+      tax_behavior: product.price.taxBehavior,
+    },
+  },
+});
+
+const PRICES = [...plans.map(priceOf), ...weddingProducts([HOST_ORIGIN]).map(productPriceOf)];
+
+const sent: unknown[] = [];
+
+const sellingEnv = (purchase: "true" | "false") => ({
+  ...env("false"),
+  BILLING_PURCHASE_ENABLED: purchase,
+  BILLING_PURCHASE_RETURN_ORIGINS: HOST_ORIGIN,
+  BILLING_EVENTS: {
+    send: async (body: unknown) => {
+      sent.push(body);
+    },
+    sendBatch: async (messages: Iterable<{ readonly body: unknown }>) => {
+      for (const message of messages) sent.push(message.body);
+    },
+  } as unknown as Queue<never>,
+});
+
 const TAX_FIELD = /^(?:automatic_tax|tax_id_collection|customer_update)\[/;
 
 function scriptedStripe() {
@@ -79,7 +119,7 @@ function scriptedStripe() {
       new URLSearchParams(typeof init?.body === "string" ? init.body : ""),
     );
     if (pathname === "/v1/prices") {
-      return Response.json({ object: "list", data: plans.map(priceOf), has_more: false });
+      return Response.json({ object: "list", data: PRICES, has_more: false });
     }
     if (pathname === "/v1/customers") return Response.json({ id: "cus_cire", object: "customer" });
     if (pathname === "/v1/checkout/sessions") {
@@ -102,14 +142,85 @@ function scriptedStripe() {
 afterEach(() => {
   vi.unstubAllGlobals();
   database.current = undefined;
+  sent.length = 0;
 });
 
 describe("the Cire billing Worker's entry", () => {
   it("exports BillingService with every call and BillingErasure with forget alone", () => {
     expect(methodsOf(BillingService)).toEqual(
-      ["catalogue", "check", "checkout", "forget", "portal", "status"].toSorted(),
+      [
+        "acknowledgePurchase",
+        "catalogue",
+        "check",
+        "checkout",
+        "completePurchase",
+        "forget",
+        "portal",
+        "purchase",
+        "purchaseStatus",
+        "refundPurchase",
+        "status",
+      ].toSorted(),
     );
     expect(methodsOf(BillingErasure)).toEqual(["forget"]);
+  });
+
+  it("opens a payment-mode Checkout for Gold, with Stripe Tax and card alone, for cire", async () => {
+    const db = await createDrizzleClient(":memory:");
+    for (const statement of migrationStatements()) db.run(statement);
+    database.current = db;
+    const stripe = scriptedStripe();
+    vi.stubGlobal("fetch", stripe.fetch);
+    const service = new BillingService(ctx, sellingEnv("true"));
+    expect(
+      await service.purchase({
+        reference: "upg_1",
+        product: "wedding_gold",
+        successUrl: `${HOST_ORIGIN}/upgrade/done`,
+        cancelUrl: `${HOST_ORIGIN}/upgrade`,
+      }),
+    ).toMatchObject({ ok: true, url: "https://checkout.stripe.test/cs_cire", reused: false });
+    const [form = {}] = stripe.sessions;
+    expect(form).toMatchObject({
+      mode: "payment",
+      currency: "aud",
+      "line_items[0][price]": "price_wedding_gold",
+      "automatic_tax[enabled]": "true",
+      "payment_method_types[0]": "card",
+    });
+    expect(await service.purchaseStatus({ reference: "upg_1" })).toMatchObject({
+      ok: true,
+      productId: "wedding_gold",
+      status: "open",
+      currency: "AUD",
+    });
+  });
+
+  it("leaves purchase off until BILLING_PURCHASE_ENABLED is true", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetch);
+    const service = new BillingService(ctx, sellingEnv("false"));
+    expect(
+      await service.purchase({
+        reference: "upg_1",
+        product: "wedding_crimson",
+        successUrl: `${HOST_ORIGIN}/upgrade/done`,
+        cancelUrl: `${HOST_ORIGIN}/upgrade`,
+      }),
+    ).toEqual({ ok: false, error: "purchase_disabled" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sells nothing with no events queue bound, as production runs today", async () => {
+    const service = new BillingService(ctx, {
+      ...env("true"),
+      BILLING_PURCHASE_ENABLED: "true",
+      BILLING_PURCHASE_RETURN_ORIGINS: HOST_ORIGIN,
+    });
+    expect(await service.purchaseStatus({ reference: "upg_1" })).toEqual({
+      ok: false,
+      error: "purchases_off",
+    });
   });
 
   it("refuses a checkout in a currency Cire's catalogue does not list, before Stripe is called", async () => {
