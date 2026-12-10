@@ -6,7 +6,18 @@ export const BILLING_WORKER_METRICS = {
 } as const;
 
 /** The methods `BillingService` exposes over the binding; `BillingErasure` exposes `forget` alone. */
-export type BindingMethod = "check" | "status" | "checkout" | "portal" | "catalogue" | "forget";
+export type BindingMethod =
+  | "check"
+  | "status"
+  | "checkout"
+  | "portal"
+  | "catalogue"
+  | "forget"
+  | "purchase"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase";
 
 /** Why a call over the binding answered `ok: false`. */
 export type CallRefusal =
@@ -22,9 +33,28 @@ export type CallRefusal =
   | "no_billing_customer"
   | "unavailable";
 
-export type CronStep = "reconcile" | "sweep" | "prune";
+/** Why a purchase call over the binding answered `ok: false`, beyond the {@link CallRefusal}s it shares. */
+export type PurchaseRefusal =
+  | "purchases_off"
+  | "purchase_disabled"
+  | "invalid_reference"
+  | "invalid_status"
+  | "unknown_product"
+  | "product_unavailable"
+  | "reference_used"
+  | "retry_changed"
+  | "purchase_unsettled"
+  | "purchase_not_found"
+  | "purchase_state_refused"
+  | "acknowledgement_refused";
 
-const calls = createCounter<{ method: BindingMethod; outcome: "ok" | CallRefusal }>({
+/** One cron run's steps, then the tick it drops for the purchases run, then that run. */
+export type CronStep = "reconcile" | "sweep" | "prune" | "tick" | "purchases";
+
+const calls = createCounter<{
+  method: BindingMethod;
+  outcome: "ok" | CallRefusal | PurchaseRefusal;
+}>({
   name: BILLING_WORKER_METRICS.calls,
   description: "Calls over the billing binding by method and outcome",
   unit: "{call}",
@@ -36,7 +66,7 @@ const cronSteps = createCounter<{ step: CronStep; outcome: "ok" | "error" }>({
   unit: "{step}",
 });
 
-export const metricCall = (method: BindingMethod, outcome: "ok" | CallRefusal) =>
+export const metricCall = (method: BindingMethod, outcome: "ok" | CallRefusal | PurchaseRefusal) =>
   calls.inc({ method, outcome });
 
 export const metricCronStep = (step: CronStep, outcome: "ok" | "error") =>

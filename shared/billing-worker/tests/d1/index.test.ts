@@ -25,6 +25,7 @@ describe("a Worker built from a catalogue unlike Cire's, on D1", () => {
         STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_api_test",
         BILLING_RETURN_ORIGINS: RETURN_ORIGIN,
         BILLING_CHECKOUT_ENABLED: "true",
+        OSN_ENV: "dev",
       });
       if (deps === null) throw new Error("the USD catalogue's Worker served nothing");
 
