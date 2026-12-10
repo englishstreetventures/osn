@@ -140,8 +140,12 @@ The names are the billing Worker's ([[billing-worker#Configuration]]).
 | `OSN_ENV` | `dev` | `production` |
 
 With no queue bound, production's Worker sells nothing and every purchase
-call answers `purchases_off` ([[billing-worker#Purchases]]). An investigation
-stage declares neither queue nor the purchase vars, and sells nothing either.
+call answers `purchases_off` ([[billing-worker#Purchases]]). Its webhook reads
+the empty `billing_purchases` once for each purchase event, finds nothing and
+answers 200, so a vendor subscription's `charge.refunded` is never sent
+again. An investigation stage declares neither queue nor the purchase vars,
+and sells nothing either. `BILLING_PURCHASE_ENABLED` turns on only once the
+Stripe DPA is accepted ([[subprocessors]]).
 
 ## Queues
 
