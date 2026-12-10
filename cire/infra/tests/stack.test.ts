@@ -1120,7 +1120,7 @@ describe("the billing Worker", () => {
     );
   };
 
-  test("BW1: on dev, keeps checkout off, sends buyers back to the vendor portal alone, holds its two Stripe secrets, runs its cron every 15 minutes, and bundles cire/billing's entry", () => {
+  test("BW1: on dev, keeps checkout off, sends buyers back to the vendor portal alone, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
     const props = resourcesOf(dev).BillingApiCire?.Props;
     const env = props?.env ?? {};
     expect({
@@ -1146,6 +1146,14 @@ describe("the billing Worker", () => {
     expect(props?.main).toBe("../billing/src/entry.ts");
     expect(props?.bundle).toBe(true);
     expect(props?.crons).toEqual(["*/15 * * * *"]);
+    expect(props?.observability).toEqual({
+      enabled: true,
+      headSamplingRate: 1,
+      redactQueryString: true,
+      logs: { enabled: true, invocationLogs: true },
+      traces: { enabled: true, headSamplingRate: 1 },
+      issues: { enabled: true },
+    });
     expect(API_LOGICAL_IDS.cire_billing).toBe(CIRE_BILLING_SERVICE.worker);
   });
 
@@ -1153,6 +1161,7 @@ describe("the billing Worker", () => {
     const db = resourcesOf(dev).BillingDb;
     expect(boundTo(dev, "BillingDb")).toEqual(["BillingApiCire.DB"]);
     expect(db?.Props.readReplication).toEqual({ mode: "disabled" });
+    expect(db?.Props.jurisdiction).toBe("default");
     expect(db?.Props.primaryLocationHint).toBe("oc");
     expect(db?.Props.importFiles).toBeUndefined();
     const migrations = join(dev.generatedDir, "migrations", "billing-db");
@@ -1162,7 +1171,7 @@ describe("the billing Worker", () => {
     );
   });
 
-  test("BP1: on production, keeps checkout off, sends buyers back to cire's production vendor portal alone, uploads no secret, runs its cron every 15 minutes, and keeps native traces off", () => {
+  test("BP1: on production, keeps checkout off, sends buyers back to cire's production vendor portal alone, uploads no secret, runs its cron every 15 minutes, builds as on dev, and keeps native traces off", () => {
     const props = resourcesOf(production).BillingApiCire?.Props;
     const env = props?.env ?? {};
     expect({
@@ -1182,11 +1191,29 @@ describe("the billing Worker", () => {
     ]);
     expect(props?.main).toBe("../billing/src/entry.ts");
     expect(props?.crons).toEqual(["*/15 * * * *"]);
-    expect(props?.observability).toMatchObject({
+    const devProps = resourcesOf(dev).BillingApiCire?.Props;
+    expect({
+      main: props?.main,
+      bundle: props?.bundle,
+      build: props?.build,
+      compatibility: props?.compatibility,
+    }).toEqual({
+      main: devProps?.main,
+      bundle: true,
+      build: devProps?.build,
+      compatibility: {
+        date: "2025-03-01",
+        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+      },
+    });
+    expect(devProps?.compatibility).toEqual(props?.compatibility);
+    expect(props?.observability).toEqual({
       enabled: true,
+      headSamplingRate: 1,
+      redactQueryString: true,
       logs: { enabled: true, invocationLogs: true },
       traces: { enabled: false },
-      redactQueryString: true,
+      issues: { enabled: true },
     });
     const adopted = PRODUCTION_ADOPTED.workers.BillingApiCire;
     expect({
