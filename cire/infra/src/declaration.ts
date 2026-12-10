@@ -16,7 +16,6 @@ import {
   productionSiteKinds,
   refuseProductionTier,
   siteDomain,
-  tierOf,
   type AdoptedResources,
   type ApiSurface,
   type ApiWorkerInput,
@@ -85,7 +84,10 @@ interface CireDeclaration {
   /** Cire's billing Worker: Stripe subscriptions for Cire's organisations, reached over a service binding. */
   readonly billingApi: CireApiDeclaration;
   readonly billingDb: RetainedD1Input;
-  /** The billing Worker's queues; `null` on an investigation stage, whose billing Worker sells nothing. */
+  /**
+   * The billing Worker's queues: on dev alone, since `cireDeclaration` refuses
+   * production; `null` on an investigation stage, whose billing Worker sells nothing.
+   */
   readonly billingQueues: BillingQueues | null;
   readonly cireAssets: RetainedBucketInput;
   readonly cireSheets: RetainedBucketInput;
@@ -134,16 +136,10 @@ const BILLING_DB_NAMES: StageNames = {
   production: "billing-db-prod",
 };
 
-const BILLING_EVENTS_QUEUE_NAMES: StageNames = {
-  base: "billing-events-cire",
-  dev: "billing-events-cire-dev",
-  production: "billing-events-cire",
-};
-
-const BILLING_TICK_QUEUE_NAMES: StageNames = {
-  base: "billing-tick",
-  dev: "billing-tick-dev",
-  production: "billing-tick",
+const DEV_BILLING_QUEUES: BillingQueues = {
+  billingEvents: { name: "billing-events-cire-dev" },
+  billingTick: { name: "billing-tick-dev" },
+  tickConsumer: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
 };
 
 function devBillingVars(hosts: StageHosts, sells: boolean) {
@@ -631,7 +627,7 @@ export function cireDeclaration(input: {
   const api = origin(hosts.cireApi);
   const ownerSeat = join(generatedDir, "seeds", "cire-owner-seat.sql");
   const invitesServer = join(generatedDir, "invites-server");
-  const sells = tierOf(stage) === "dev" && isLongLivedStage(stage);
+  const sells = isLongLivedStage(stage);
   return {
     cireApi: {
       worker: "cire-api",
@@ -735,13 +731,7 @@ export function cireDeclaration(input: {
         issues: true,
       },
     },
-    billingQueues: sells
-      ? {
-          billingEvents: { name: physicalName(BILLING_EVENTS_QUEUE_NAMES, stage) },
-          billingTick: { name: physicalName(BILLING_TICK_QUEUE_NAMES, stage) },
-          tickConsumer: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
-        }
-      : null,
+    billingQueues: sells ? DEV_BILLING_QUEUES : null,
     billingDb: {
       name: physicalName(BILLING_DB_NAMES, stage),
       stage,
