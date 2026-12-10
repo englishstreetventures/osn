@@ -75,5 +75,8 @@ cire/vendor    static  145706   # measured 145706
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
 cire/landing   static  71719    # measured 71719
-musubi/landing static  26865    # measured 15206
-pulse/landing  static  28366    # measured 16683
+# musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
+# client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
+# +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
+musubi/landing static  35325    # measured 35325
+pulse/landing  static  38448    # measured 38448
