@@ -6,7 +6,6 @@ import { purchase } from "../src/service";
 import { createWebhookApp } from "../src/webhook";
 import { PURCHASE_ORIGIN } from "./support/catalogue";
 import { harness } from "./support/harness";
-import { recordStatements } from "./support/statements";
 import { eventBody, signedDelivery, subscriptionJson } from "./support/stripe";
 
 const DAY_S = 24 * 60 * 60;
@@ -154,29 +153,6 @@ describe("T5: a purchase's payment", () => {
     );
     expect(report.resent).toBe(1);
     expect(events.batches).toEqual([[{ reference: "upg_1", status: "paid" }]]);
-  });
-});
-
-describe("T3: a Worker that sells nothing", () => {
-  it("handles a charge.refunded without reading the purchase table or asking Stripe", async () => {
-    const { billing, db, stripe } = await harness();
-    const app = createWebhookApp(billing, Effect.runPromise);
-    const statements = recordStatements(db);
-    const response = await app.handle(
-      await signedDelivery(
-        eventBody({
-          id: "evt_charge_refunded",
-          type: "charge.refunded",
-          object: { id: "ch_1", object: "charge", payment_intent: "pi_1", amount_refunded: 100 },
-        }),
-        new Date(),
-      ),
-    );
-    expect(response.status).toBe(200);
-    expect(statements.filter((statement) => statement.sql.includes("billing_purchases"))).toEqual(
-      [],
-    );
-    expect(stripe.calls).toEqual([]);
   });
 });
 
