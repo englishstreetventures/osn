@@ -6,7 +6,7 @@ related:
   - "[[cire-budget]]"
   - "[[cire-checklist-tasks]]"
   - "[[access-control]]"
-  - "[[billing-api]]"
+  - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
 last-reviewed: 2026-12-09
 ---
@@ -223,7 +223,7 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 
 ## Vendor billing
 
-A vendor organisation subscribes to Cire Vendor Pro (`vendor_pro`) through the billing Worker ([[billing-api]]). With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing an organisation owns asks billing first: one to a subscriber opens a thread as above, and one to any other organisation goes to the listing's address by email, with the couple's address, after the composer has told the couple so. The flags, the billing routes, the vendor gate, what the couple sees, the portal's billing view, the email retries and the launch order are in [[cire-vendor-billing]].
+A vendor organisation subscribes to Cire Vendor Pro (`vendor_pro`) through Cire's billing Worker ([[cire-billing]]). With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing an organisation owns asks billing first: one to a subscriber opens a thread as above, and one to any other organisation goes to the listing's address by email, with the couple's address, after the composer has told the couple so. The flags, the billing routes, the vendor gate, what the couple sees, the portal's billing view, the email retries and the launch order are in [[cire-vendor-billing]].
 
 ---
 
@@ -361,7 +361,7 @@ Still open.
 - [[cire-budget]] — budget items that vendor bookings will feed (deferred linkage)
 - [[cire-checklist-tasks]] — tasks that vendor bookings will tick (deferred linkage)
 - [[arc-tokens]] — ARC token pattern used by the `org:read` bridge
-- [[billing-api]] — the billing Worker the vendor gate and the billing routes ask
+- [[cire-billing]] — Cire's billing Worker, which the vendor gate and the billing routes ask
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate, what the couple sees and the portal's billing view
 - [[compliance/data-map]] — vendor contact PII fields
 - [[compliance/retention]] — vendor data retention rows
