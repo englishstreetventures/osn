@@ -89,7 +89,7 @@ export function ExploreNav(props: {
                     if (tab.path) navigate(tab.path);
                   }}
                   aria-current={!tab.disabled && isActiveTab(tab.path) ? "page" : undefined}
-                  aria-disabled={tab.disabled ? true : undefined}
+                  aria-disabled={tab.disabled ? "true" : undefined}
                   tabindex={tab.disabled ? -1 : undefined}
                 >
                   {tab.label}

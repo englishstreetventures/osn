@@ -119,11 +119,8 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1;
 const scheme = (page: Page, dark: boolean) =>
   page.evaluate((on) => document.documentElement.classList.toggle("dark", on), dark);
 
-const HIDE_DEV_TOOLBAR = "[data-start-dev-toolbar] { display: none !important; }";
-
 async function shoot(page: Page, view: string, width: number): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
-  await page.addStyleTag({ content: HIDE_DEV_TOOLBAR });
   for (const colorScheme of ["light", "dark"] as const) {
     await scheme(page, colorScheme === "dark");
     await page.evaluate(
@@ -400,7 +397,6 @@ export async function exploreCreateForm(flow: Flow, page: Page): Promise<void> {
     if (size.width === 390) {
       await flow.step(`${at}: shoot the form`, async () => {
         mkdirSync(SHOTS, { recursive: true });
-        await page.addStyleTag({ content: HIDE_DEV_TOOLBAR });
         await start.scrollIntoViewIfNeeded();
         await page.screenshot({
           path: resolve(SHOTS, "host-form-390-light.png"),

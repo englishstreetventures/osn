@@ -1,6 +1,5 @@
 import { toast } from "@shared/toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@shared/ui/ui/avatar";
-import { A } from "@solidjs/router";
 import { createSignal, Show } from "solid-js";
 
 import { Icon } from "../components/Icon";
@@ -43,7 +42,7 @@ export function CalendarEventCard(props: { entry: CalendarEntry; onChanged: () =
 
   return (
     <div class="cal-card border-border bg-card rounded-xl border">
-      <A
+      <a
         href={`/events/${event().id}`}
         class="hover:bg-secondary/40 block px-4 py-3 transition-colors"
       >
@@ -98,7 +97,7 @@ export function CalendarEventCard(props: { entry: CalendarEntry; onChanged: () =
             <span class="cal-badge cal-badge--maybe">Maybe</span>
           </Show>
         </div>
-      </A>
+      </a>
 
       <Show when={props.entry.myStatus === "maybe"}>
         <div class="border-border bg-secondary/30 flex flex-wrap items-center gap-2 border-t px-4 py-2.5">

@@ -3,7 +3,7 @@ import { toast } from "@shared/toast";
 import { Avatar, AvatarFallback } from "@shared/ui/ui/avatar";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 
 import {
   addCloseFriend,
@@ -13,19 +13,19 @@ import {
   type CandidateEntry,
   type CloseFriendEntry,
 } from "../lib/closeFriends";
+import { createRead } from "../lib/read";
 
 export function CloseFriendsPage() {
   const { session } = useAuth();
   const viewer = () => session()?.osnProfileId;
 
-  const [closeFriends, { refetch: refetchCloseFriends }] = createResource<
-    CloseFriendEntry[],
-    string
-  >(viewer, () => listCloseFriends(), { initialValue: [] });
-  const [candidates, { refetch: refetchCandidates }] = createResource<
-    CandidateEntry[] | null,
-    string
-  >(viewer, () => listCloseFriendCandidates(), { initialValue: [] });
+  const closeFriendsRead = createRead(viewer, () => listCloseFriends());
+  const candidatesRead = createRead(viewer, () => listCloseFriendCandidates());
+  const closeFriends = (): CloseFriendEntry[] => closeFriendsRead() ?? [];
+  const candidates = (): CandidateEntry[] | null => {
+    const read = candidatesRead();
+    return read === undefined ? [] : read;
+  };
 
   const [busy, setBusy] = createSignal<string | null>(null);
 
@@ -45,8 +45,8 @@ export function CloseFriendsPage() {
         return;
       }
       toast.success(`Added @${candidate.handle} to close friends`);
-      refetchCloseFriends();
-      refetchCandidates();
+      void closeFriendsRead.reread();
+      void candidatesRead.reread();
     } finally {
       setBusy(null);
     }
@@ -63,7 +63,7 @@ export function CloseFriendsPage() {
       toast.success(
         entry.handle ? `Removed @${entry.handle} from close friends` : "Removed close friend",
       );
-      refetchCloseFriends();
+      void closeFriendsRead.reread();
     } finally {
       setBusy(null);
     }

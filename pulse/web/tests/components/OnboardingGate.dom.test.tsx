@@ -29,9 +29,12 @@ import { OnboardingGate } from "../../src/components/OnboardingGate";
 let lastPathname = "";
 function PathProbe() {
   const location = useLocation();
-  createEffect(() => {
-    lastPathname = location.pathname;
-  });
+  createEffect(
+    () => location.pathname,
+    (pathname) => {
+      lastPathname = pathname;
+    },
+  );
   return null;
 }
 

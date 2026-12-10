@@ -1,7 +1,6 @@
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
-import { A } from "@solidjs/router";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { formatPrice } from "../lib/formatPrice";
 import type { VenueEvent } from "../lib/venues";
@@ -43,13 +42,12 @@ export function VenueEventCarousel(props: Props) {
     setNeedsScroll(scrollerEl.scrollWidth > scrollerEl.clientWidth + 1);
   };
 
-  onMount(() => {
+  onSettled(() => {
     recomputeNeedsScroll();
-    if (typeof ResizeObserver !== "undefined" && scrollerEl) {
-      const ro = new ResizeObserver(recomputeNeedsScroll);
-      ro.observe(scrollerEl);
-      onCleanup(() => ro.disconnect());
-    }
+    if (typeof ResizeObserver === "undefined" || !scrollerEl) return;
+    const ro = new ResizeObserver(recomputeNeedsScroll);
+    ro.observe(scrollerEl);
+    return () => ro.disconnect();
   });
 
   const scrollByPage = (dir: 1 | -1) => {
@@ -83,7 +81,7 @@ export function VenueEventCarousel(props: Props) {
           }
         >
           {(event) => (
-            <A href={`/events/${event.id}`} class="block w-64 shrink-0 snap-start hover:opacity-95">
+            <a href={`/events/${event.id}`} class="block w-64 shrink-0 snap-start hover:opacity-95">
               <Card class="overflow-hidden">
                 <Show when={event.imageUrl}>
                   <img class="h-32 w-full object-cover" src={event.imageUrl!} alt={event.title} />
@@ -105,7 +103,7 @@ export function VenueEventCarousel(props: Props) {
                   </p>
                 </div>
               </Card>
-            </A>
+            </a>
           )}
         </For>
       </div>

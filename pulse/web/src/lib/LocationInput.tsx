@@ -1,6 +1,6 @@
 import { Card } from "@shared/ui/ui/card";
 import { Input } from "@shared/ui/ui/input";
-import { createSignal, createEffect, onCleanup, For, Show } from "solid-js";
+import { createSignal, createEffect, For, Show } from "solid-js";
 
 import { composeLabel, type PhotonFeature } from "./utils";
 
@@ -15,8 +15,7 @@ export function LocationInput(props: {
   const [open, setOpen] = createSignal(false);
   let selecting = false;
 
-  createEffect(() => {
-    const q = searchQuery();
+  createEffect(searchQuery, (q) => {
     if (q.length < 2) {
       setSuggestions([]);
       setOpen(false);
@@ -37,10 +36,10 @@ export function LocationInput(props: {
         }
       }
     }, 300);
-    onCleanup(() => {
+    return () => {
       clearTimeout(timer);
       controller.abort();
-    });
+    };
   });
 
   function select(feature: PhotonFeature) {

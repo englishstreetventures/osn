@@ -1,8 +1,8 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
-import { A, useParams, useSearchParams } from "@solidjs/router";
-import { createEffect, createResource, createSignal, on, untrack, Show } from "solid-js";
+import { useParams, useSearchParams } from "@solidjs/router";
+import { createEffect, createSignal, untrack, Show } from "solid-js";
 
 import { AddToCalendarButton } from "../../components/AddToCalendarButton";
 import { CommsSummary } from "../../components/CommsSummary";
@@ -12,6 +12,7 @@ import { RsvpSection } from "../../components/RsvpSection";
 import { ShareEventButton } from "../../components/ShareEventButton";
 import { api } from "../../lib/api";
 import { formatPrice } from "../../lib/formatPrice";
+import { createRead } from "../../lib/read";
 import { apiBaseUrl, recordShareExposure } from "../../lib/rsvps";
 import { coerceShareSource, type ShareSource } from "../../lib/shareSource";
 import { formatTime } from "../../lib/utils";
@@ -55,35 +56,36 @@ export function EventDetailPage() {
   const currentProfileId = () => session()?.osnProfileId ?? null;
 
   const fetchKey = () => ({ id: params.id, viewer: currentProfileId() });
-  const [event] = createResource(fetchKey, ({ id }) => fetchEvent(id));
+  const event = createRead(fetchKey, ({ id }) => fetchEvent(id));
 
   const [inboundSource, setInboundSource] = createSignal<ShareSource | null>(null);
   createEffect(
-    on(
-      () => params.id,
-      () => setInboundSource(untrack(() => coerceShareSource(searchParams.source))),
-    ),
+    () => params.id,
+    () => {
+      setInboundSource(untrack(() => coerceShareSource(searchParams.source)));
+    },
   );
-  createEffect(() => {
-    const source = inboundSource();
-    const ev = event();
-    if (!source || !ev) return;
-    void recordShareExposure(ev.id, source);
-  });
+  createEffect(
+    () => ({ source: inboundSource(), ev: event() }),
+    ({ source, ev }) => {
+      if (!source || !ev) return;
+      void recordShareExposure(ev.id, source);
+    },
+  );
 
   return (
     <main class="mx-auto max-w-xl px-4 py-6">
       <div class="mb-4">
-        <A href="/" class="text-primary text-sm hover:underline">
+        <a href="/" class="text-primary text-sm hover:underline">
           ← Back to events
-        </A>
+        </a>
       </div>
 
-      <Show when={event.loading}>
+      <Show when={event.loading()}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!event.loading && event() === null}>
+      <Show when={!event.loading() && event() === null}>
         <p class="text-destructive py-16 text-center">Event not found.</p>
       </Show>
 
@@ -127,7 +129,7 @@ export function EventDetailPage() {
                 </Show>
                 <Show when={e().seriesId}>
                   {(id) => (
-                    <A
+                    <a
                       href={`/series/${id()}`}
                       class="border-border/60 hover:border-border mb-3 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs"
                     >
@@ -148,7 +150,7 @@ export function EventDetailPage() {
                         <path d="M21 13v2a4 4 0 0 1-4 4H3" />
                       </svg>
                       <span>Part of a series</span>
-                    </A>
+                    </a>
                   )}
                 </Show>
                 <Show when={e().description}>

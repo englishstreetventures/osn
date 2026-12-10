@@ -1,4 +1,5 @@
 import { fireEvent, render, cleanup } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { ExploreMap } from "../../src/explore/ExploreMap";
@@ -222,10 +223,12 @@ describe("ExploreMap", () => {
 
       document.documentElement.classList.add("dark");
       observers.forEach((o) => o.trigger());
+      flush();
       expect(water.getAttribute("fill")).toBe(WATER_DARK);
 
       document.documentElement.classList.remove("dark");
       observers.forEach((o) => o.trigger());
+      flush();
       expect(water.getAttribute("fill")).toBe(WATER_LIGHT);
     } finally {
       vi.unstubAllGlobals();
@@ -259,18 +262,22 @@ describe("ExploreMap", () => {
       const baseMap = () => container.querySelector("svg")!;
 
       ro.fire(500, 640);
+      flush();
       expect(baseMap().getAttribute("width")).toBe("500");
       expect(baseMap().getAttribute("height")).toBe("640");
 
       ro.fire(510, 640);
       ro.fire(520, 640);
       ro.fire(530, 640);
+      flush();
       expect(baseMap().getAttribute("width")).toBe("500");
 
       vi.advanceTimersByTime(99);
+      flush();
       expect(baseMap().getAttribute("width")).toBe("500");
 
       vi.advanceTimersByTime(1);
+      flush();
       expect(baseMap().getAttribute("width")).toBe("530");
       expect(baseMap().getAttribute("height")).toBe("640");
     } finally {

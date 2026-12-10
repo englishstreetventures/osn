@@ -1,13 +1,13 @@
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 
-/* Self-hosted faces (tracker #388). The app shell used to <link>
-   fonts.googleapis.com from `entry-server.tsx`, which cost a DNS lookup, a TLS
+/* Self-hosted faces. The app shell used to <link>
+   fonts.googleapis.com from its document, which cost a DNS lookup, a TLS
    handshake and a render-blocking round trip to a third party before a word
    painted — and told Google LLC (US) the IP and user-agent of every visitor.
 
    The three landing sites solved this with Astro's font pipeline
-   (`fontProviders.google()` in their `astro.config.mjs`). @solidjs/start has no
+   (`fontProviders.google()` in their `astro.config.mjs`). @solidjs/vite-plugin has no
    equivalent, so the rules are WRITTEN OUT here over `@fontsource`, for two
    reasons that both cost real bytes on the render-blocking critical path:
 

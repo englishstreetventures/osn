@@ -1,10 +1,11 @@
 import { Card } from "@shared/ui/ui/card";
-import { A, useParams } from "@solidjs/router";
-import { createMemo, createResource, For, Show } from "solid-js";
+import { useParams } from "@solidjs/router";
+import { createMemo, For, Show } from "solid-js";
 
 import { Icon } from "../../../components/Icon";
 import { VenueEventCarousel } from "../../../components/VenueEventCarousel";
 import { VenueLineupTimeline } from "../../../components/VenueLineupTimeline";
+import { createRead } from "../../../lib/read";
 import {
   computeOpenStatus,
   fetchEventLineup,
@@ -60,10 +61,10 @@ export function VenueDetailPage() {
 
   const handles = () => ({ orgHandle: params.orgHandle, venueHandle: params.venueHandle });
 
-  const [venue] = createResource(handles, ({ orgHandle, venueHandle }) =>
+  const venue = createRead(handles, ({ orgHandle, venueHandle }) =>
     fetchVenue(orgHandle, venueHandle),
   );
-  const [events] = createResource(handles, async ({ orgHandle, venueHandle }) => {
+  const events = createRead(handles, async ({ orgHandle, venueHandle }) => {
     const upcoming = await fetchVenueEvents(orgHandle, venueHandle, "upcoming");
     if (upcoming.length > 0) return upcoming;
     return fetchVenueEvents(orgHandle, venueHandle, "past", 1);
@@ -93,8 +94,8 @@ export function VenueDetailPage() {
     return { orgHandle: v.orgHandle, venueHandle: v.handle, eventId: e.id };
   });
 
-  const [lineup] = createResource(lineupSource, (s) =>
-    s ? fetchEventLineup(s.orgHandle, s.venueHandle, s.eventId) : Promise.resolve([]),
+  const lineup = createRead(lineupSource, (s) =>
+    fetchEventLineup(s.orgHandle, s.venueHandle, s.eventId),
   );
 
   const hours = createMemo(() => {
@@ -112,16 +113,16 @@ export function VenueDetailPage() {
   return (
     <main class="mx-auto max-w-3xl px-4 py-6">
       <div class="mb-4">
-        <A href="/" class="text-primary text-sm hover:underline">
+        <a href="/" class="text-primary text-sm hover:underline">
           ← Back to events
-        </A>
+        </a>
       </div>
 
-      <Show when={venue.loading}>
+      <Show when={venue.loading()}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!venue.loading && venue() === null}>
+      <Show when={!venue.loading() && venue() === null}>
         <p class="text-destructive py-16 text-center">Venue not found.</p>
       </Show>
 
@@ -165,18 +166,22 @@ export function VenueDetailPage() {
                   {(s) => (
                     <div class="flex items-center gap-2">
                       <span
-                        class="inline-block size-2 rounded-full"
-                        classList={{
-                          "bg-success": s().isOpen,
-                          "bg-muted-foreground": !s().isOpen,
-                        }}
+                        class={[
+                          "inline-block size-2 rounded-full",
+                          {
+                            "bg-success": s().isOpen,
+                            "bg-muted-foreground": !s().isOpen,
+                          },
+                        ]}
                       />
                       <span
-                        class="text-sm"
-                        classList={{
-                          "text-foreground font-medium": s().isOpen,
-                          "text-muted-foreground": !s().isOpen,
-                        }}
+                        class={[
+                          "text-sm",
+                          {
+                            "text-foreground font-medium": s().isOpen,
+                            "text-muted-foreground": !s().isOpen,
+                          },
+                        ]}
                       >
                         {s().label}
                       </span>
@@ -235,7 +240,7 @@ export function VenueDetailPage() {
               )}
             </Show>
 
-            <Show when={!events.loading}>
+            <Show when={!events.loading()}>
               <VenueEventCarousel events={upcomingEvents()} heading={`Upcoming at ${v().name}`} />
             </Show>
 

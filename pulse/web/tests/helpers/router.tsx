@@ -1,10 +1,10 @@
+import type { JSX } from "@solidjs/web";
 import { type RenderResult } from "@tools/solid-testing";
 import { renderAt, type MemoryHistory } from "@tools/solid-testing/router";
-import type { JSX } from "solid-js";
 
 /**
  * Renders a component under an in-memory router at `/`, so tests can exercise
- * components that use `@solidjs/router` primitives (`<A>`, `useParams`,
+ * components that use `@solidjs/router` primitives (`<a>`, `useParams`,
  * etc.) without mounting the full App routing tree.
  *
  * Pass a factory that returns the JSX under test. The factory is

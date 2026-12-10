@@ -1,5 +1,6 @@
 import { Button } from "@shared/ui/ui/button";
-import { Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 /**
  * Common chrome for every onboarding step — eyebrow + illustration slot

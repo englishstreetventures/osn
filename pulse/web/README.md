@@ -52,5 +52,6 @@ commented out in `.env.production`. Grep `TODO(pulse-hosts)`.
 
 ## Tooling
 
-Vite + `@tailwindcss/vite` (Tailwind v4) + `vite-plugin-solid`. Tests use
-Vitest + happy-dom + `@solidjs/testing-library`.
+Vite + `@tailwindcss/vite` (Tailwind v4) + `@solidjs/vite-plugin` in start
+mode, client only: `src/Document.tsx` is the HTML shell and `src/app.tsx` holds
+the route table. Tests use Vitest + happy-dom + `@tools/solid-testing`.

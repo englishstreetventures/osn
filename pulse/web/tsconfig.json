@@ -4,7 +4,7 @@
     "target": "ES2020",
     "useDefineForClassFields": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["bun-types", "@solidjs/start/env"],
+    "types": ["bun-types"],
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "noUnusedLocals": true,

@@ -1,7 +1,7 @@
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import type * as Leaflet from "leaflet";
-import { onCleanup, onMount, Show } from "solid-js";
+import { onCleanup, onSettled, Show } from "solid-js";
 
 /**
  * Read-only map preview for the event detail page. Uses Leaflet + OSM tiles
@@ -10,7 +10,7 @@ import { onCleanup, onMount, Show } from "solid-js";
  * Falls back to a text "location" card when coordinates are missing.
  *
  * Leaflet (~150KB + CSS) is loaded via a dynamic `await import`
- * inside `onMount` rather than a top-level import, so events without
+ * inside `onSettled` rather than a top-level import, so events without
  * coordinates never pay for the chunk and the home feed never fetches
  * it at all (route-level splitting in `App.tsx` handles the home case).
  */
@@ -22,7 +22,11 @@ export function MapPreview(props: {
   let mapEl: HTMLDivElement | undefined;
   let map: Leaflet.Map | undefined;
 
-  onMount(async () => {
+  onSettled(() => {
+    void draw();
+  });
+
+  async function draw() {
     if (!mapEl || props.latitude == null || props.longitude == null) return;
     const [{ default: L }] = await Promise.all([
       import("leaflet"),
@@ -42,7 +46,7 @@ export function MapPreview(props: {
       maxZoom: 19,
     }).addTo(map);
     L.marker([props.latitude, props.longitude]).addTo(map);
-  });
+  }
 
   onCleanup(() => {
     map?.remove();

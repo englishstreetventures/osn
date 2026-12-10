@@ -1,6 +1,7 @@
 import { Card } from "@shared/ui/ui/card";
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 
+import { createRead } from "../lib/read";
 import { fetchCommsSummary } from "../lib/rsvps";
 
 function formatRelative(iso: string): string {
@@ -16,7 +17,7 @@ function formatRelative(iso: string): string {
  * has sent. Sits directly above the event chat on the detail page.
  */
 export function CommsSummary(props: { eventId: string }) {
-  const [data] = createResource(() => props.eventId, fetchCommsSummary);
+  const data = createRead(() => props.eventId, fetchCommsSummary);
 
   return (
     <Card padding="sm">

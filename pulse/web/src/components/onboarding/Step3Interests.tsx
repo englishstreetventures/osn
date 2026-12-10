@@ -44,7 +44,7 @@ export function Step3Interests(props: Step3InterestsProps) {
               <button
                 type="button"
                 class="onb-chip"
-                aria-pressed={isSelected()}
+                aria-pressed={isSelected() ? "true" : "false"}
                 disabled={isAtCap()}
                 onClick={() => props.onToggle(category)}
               >

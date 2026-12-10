@@ -1,9 +1,10 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { Badge } from "@shared/ui/ui/badge";
 import { Card } from "@shared/ui/ui/card";
-import { A, useParams } from "@solidjs/router";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { useParams } from "@solidjs/router";
+import { createSignal, For, Show } from "solid-js";
 
+import { createRead } from "../../lib/read";
 import { fetchSeries, fetchSeriesInstances } from "../../lib/series";
 import type { SeriesInstance, SeriesSummary } from "../../lib/series";
 import { formatTime } from "../../lib/utils";
@@ -55,7 +56,7 @@ function statusColour(status: SeriesInstance["status"]): string {
 function InstanceRow(props: { instance: SeriesInstance }) {
   const i = props.instance;
   return (
-    <A
+    <a
       href={`/events/${i.id}`}
       class="hover:bg-muted/40 border-border/50 flex items-center gap-4 rounded-lg border p-3 transition"
     >
@@ -83,7 +84,7 @@ function InstanceRow(props: { instance: SeriesInstance }) {
           <Show when={i.venue}> · {i.venue}</Show>
         </p>
       </div>
-    </A>
+    </a>
   );
 }
 
@@ -93,11 +94,11 @@ function SeriesDetailPage() {
   const viewer = () => session()?.osnProfileId ?? null;
   const [scope, setScope] = createSignal<"upcoming" | "past">("upcoming");
 
-  const [series] = createResource(
+  const series = createRead(
     () => ({ id: params.id, viewer: viewer() }),
     ({ id }): Promise<SeriesSummary | null> => fetchSeries(id),
   );
-  const [instances] = createResource(
+  const instances = createRead(
     () => ({ id: params.id, viewer: viewer(), s: scope() }),
     ({ id, s }) => fetchSeriesInstances(id, s),
   );
@@ -105,16 +106,16 @@ function SeriesDetailPage() {
   return (
     <main class="mx-auto max-w-2xl px-4 py-6">
       <div class="mb-4">
-        <A href="/" class="text-primary text-sm hover:underline">
+        <a href="/" class="text-primary text-sm hover:underline">
           ← Back to events
-        </A>
+        </a>
       </div>
 
-      <Show when={series.loading}>
+      <Show when={series.loading()}>
         <p class="text-muted-foreground py-16 text-center">Loading…</p>
       </Show>
 
-      <Show when={!series.loading && series() === null}>
+      <Show when={!series.loading() && series() === null}>
         <p class="text-destructive py-16 text-center">Series not found.</p>
       </Show>
 
@@ -158,7 +159,7 @@ function SeriesDetailPage() {
             <div role="tablist" class="border-border/50 flex gap-2 border-b">
               <button
                 role="tab"
-                aria-selected={scope() === "upcoming"}
+                aria-selected={scope() === "upcoming" ? "true" : "false"}
                 onClick={() => setScope("upcoming")}
                 class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
                   scope() === "upcoming"
@@ -170,7 +171,7 @@ function SeriesDetailPage() {
               </button>
               <button
                 role="tab"
-                aria-selected={scope() === "past"}
+                aria-selected={scope() === "past" ? "true" : "false"}
                 onClick={() => setScope("past")}
                 class={`-mb-px border-b-2 px-3 py-2 text-sm transition ${
                   scope() === "past"
@@ -182,10 +183,10 @@ function SeriesDetailPage() {
               </button>
             </div>
 
-            <Show when={instances.loading}>
+            <Show when={instances.loading()}>
               <p class="text-muted-foreground py-8 text-center text-sm">Loading…</p>
             </Show>
-            <Show when={!instances.loading && (instances() ?? []).length === 0}>
+            <Show when={!instances.loading() && (instances() ?? []).length === 0}>
               <p class="text-muted-foreground py-8 text-center text-sm">No {scope()} instances.</p>
             </Show>
             <div class="flex flex-col gap-2">

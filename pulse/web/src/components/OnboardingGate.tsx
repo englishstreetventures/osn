@@ -1,8 +1,9 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { createEffect, createResource } from "solid-js";
+import { createEffect } from "solid-js";
 
 import { fetchOnboardingStatus, isOnboardingResolvedThisSession } from "../lib/onboarding";
+import { createRead } from "../lib/read";
 
 /**
  * First-run gate. While a session exists, fetch onboarding status. If the
@@ -29,19 +30,22 @@ export function OnboardingGate() {
     return profileId;
   };
 
-  const [status] = createResource(fetchKey, fetchOnboardingStatus);
+  const status = createRead(fetchKey, () => fetchOnboardingStatus());
 
-  createEffect(() => {
-    const s = status();
-    if (!s) return;
-    if (
-      s.completedAt === null &&
-      !isOnboardingResolvedThisSession() &&
-      location.pathname !== "/welcome"
-    ) {
-      navigate("/welcome", { replace: true });
-    }
-  });
+  createEffect(
+    () => {
+      const s = status();
+      return (
+        !!s &&
+        s.completedAt === null &&
+        !isOnboardingResolvedThisSession() &&
+        location.pathname !== "/welcome"
+      );
+    },
+    (incomplete) => {
+      if (incomplete) navigate("/welcome", { replace: true });
+    },
+  );
 
   return null;
 }

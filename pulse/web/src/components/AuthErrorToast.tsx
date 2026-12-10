@@ -1,6 +1,6 @@
 import { clearAuthError, readAuthError } from "@shared/rp-auth";
 import { toast } from "@shared/toast";
-import { onMount } from "solid-js";
+import { onSettled } from "solid-js";
 
 interface ErrorCopyTable {
   readonly [code: string]: string;
@@ -13,7 +13,7 @@ const ERROR_COPY: ErrorCopyTable = {
 };
 
 export function AuthErrorToast() {
-  onMount(() => {
+  onSettled(() => {
     const marker = readAuthError();
     if (!marker) return;
     toast.error(ERROR_COPY[marker] ?? ERROR_COPY.sign_in_failed!);

@@ -1,5 +1,5 @@
 import { useAuth } from "@shared/rp-auth/solid";
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { CreateEventForm } from "../components/CreateEventForm";
 import { Icon } from "../components/Icon";
@@ -15,6 +15,7 @@ import { ExploreNav } from "../explore/ExploreNav";
 import { FilterRail } from "../explore/FilterRail";
 import { api } from "../lib/api";
 import { showCreateForm, setShowCreateForm } from "../lib/createEventSignal";
+import { createRead } from "../lib/read";
 import type { EventItem } from "../lib/types";
 import { fetchVenuePins } from "../lib/venues";
 
@@ -119,9 +120,9 @@ export function ExplorePage() {
   const query = createMemo(() => mergeAdvanced(chipToQuery(chip()), advanced()));
 
   const fetchSource = createMemo(() => ({ viewer: viewer(), q: query() }));
-  const [discovery, { refetch }] = createResource(fetchSource, ({ q }) => fetchDiscovery(q));
+  const discovery = createRead(fetchSource, ({ q }) => fetchDiscovery(q));
 
-  const [venues] = createResource(() => fetchVenuePins(BBOX));
+  const venues = createRead(() => BBOX, fetchVenuePins);
 
   const [searchQuery, setSearchQuery] = createSignal("");
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
@@ -151,7 +152,7 @@ export function ExplorePage() {
 
   function handleFormSuccess() {
     setShowCreateForm(false);
-    refetch();
+    void discovery.reread();
   }
 
   return (
@@ -192,15 +193,15 @@ export function ExplorePage() {
             moreFiltersActive={hasActiveFilters(advanced())}
           />
 
-          <Show when={discovery.loading}>
+          <Show when={discovery.loading()}>
             <p class="text-muted-foreground py-16 text-center">Loading events…</p>
           </Show>
 
-          <Show when={discovery.error}>
+          <Show when={discovery.error()}>
             <p class="text-destructive py-16 text-center">Failed to load events.</p>
           </Show>
 
-          <Show when={!discovery.loading && !discovery.error}>
+          <Show when={!discovery.loading() && !discovery.error()}>
             <Show when={liveEvents().length > 0}>
               <div class="mt-6 mb-2.5 flex items-baseline justify-between">
                 <h2
@@ -289,7 +290,7 @@ export function ExplorePage() {
               </div>
             </Show>
 
-            <Show when={filtered().length === 0 && !discovery.loading}>
+            <Show when={filtered().length === 0 && !discovery.loading()}>
               <div class="text-muted-foreground py-16 text-center">
                 <div class="text-ui-xl mb-1.5" style={{ "font-family": "var(--font-serif)" }}>
                   Nothing here yet.

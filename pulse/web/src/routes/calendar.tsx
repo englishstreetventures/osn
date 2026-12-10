@@ -1,8 +1,9 @@
 import { useAuth } from "@shared/rp-auth/solid";
-import { createMemo, createResource, createSignal, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { CalendarTimeline } from "../calendar/CalendarTimeline";
 import { fetchMyCalendar } from "../lib/calendar";
+import { createRead } from "../lib/read";
 
 import "../calendar/calendar.css";
 
@@ -10,15 +11,13 @@ function CalendarPage() {
   const { session } = useAuth();
   const signedIn = () => session() != null;
 
-  const [refreshKey, setRefreshKey] = createSignal(0);
-  const source = createMemo(() =>
-    signedIn() ? { profileId: session()!.osnProfileId, key: refreshKey() } : null,
+  const calendar = createRead(
+    () => (signedIn() ? session()!.osnProfileId : null),
+    () => fetchMyCalendar(),
   );
-  const [calendar, { refetch }] = createResource(source, () => fetchMyCalendar());
 
   function handleChanged() {
-    setRefreshKey((k) => k + 1);
-    refetch();
+    void calendar.reread();
   }
 
   return (
@@ -48,15 +47,15 @@ function CalendarPage() {
           </p>
         }
       >
-        <Show when={calendar.loading}>
+        <Show when={calendar.loading()}>
           <p class="text-muted-foreground py-16 text-center">Loading your calendar…</p>
         </Show>
 
-        <Show when={calendar.error}>
+        <Show when={calendar.error()}>
           <p class="text-destructive py-16 text-center">Couldn't load your calendar.</p>
         </Show>
 
-        <Show when={!calendar.loading && !calendar.error}>
+        <Show when={!calendar.loading() && !calendar.error()}>
           <Show
             when={(calendar()?.length ?? 0) > 0}
             fallback={

@@ -41,7 +41,18 @@ vi.mock("../../src/lib/venues", async () => {
   };
 });
 
+vi.mock("../../src/components/CreateEventForm", () => ({
+  CreateEventForm: (props: { onSuccess: () => void }) => {
+    const created = document.createElement("button");
+    created.type = "button";
+    created.textContent = "Stand-in: event created";
+    created.addEventListener("click", () => props.onSuccess());
+    return created;
+  },
+}));
+
 const { ExplorePage } = await import("../../src/routes/index");
+const { setShowCreateForm } = await import("../../src/lib/createEventSignal");
 
 const render = renderRouted;
 
@@ -90,12 +101,50 @@ describe("ExplorePage", () => {
     authState.session = null;
     mockGet.mockReset();
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    setShowCreateForm(false);
+  });
 
   it("shows loading state while events are fetching", () => {
     mockGet.mockReturnValue(new Promise(() => {}));
     const { getByText } = render(() => <ExplorePage />);
     expect(getByText("Loading events…")).toBeTruthy();
+  });
+
+  it("shows the loading line again while the feed is read after an event is created", async () => {
+    authState.session = fakeSession();
+    mockGet.mockResolvedValueOnce({
+      data: { events: sampleEvents, nextCursor: null, series: {} },
+      error: null,
+    });
+    const { findByText, getByText, queryByText } = render(() => <ExplorePage />);
+    await findByText("Jazz Night");
+
+    const reread = Promise.withResolvers<unknown>();
+    mockGet.mockReturnValueOnce(reread.promise);
+    setShowCreateForm(true);
+    fireEvent.click(await findByText("Stand-in: event created"));
+
+    await vi.waitFor(() => expect(getByText("Loading events…")).toBeTruthy());
+    expect(queryByText("Jazz Night")).toBeNull();
+    expect(queryByText("Stand-in: event created")).toBeNull();
+
+    reread.resolve({
+      data: { events: [sampleEvents[2]], nextCursor: null, series: {} },
+      error: null,
+    });
+    expect(await findByText("Run Club")).toBeTruthy();
+    expect(queryByText("Loading events…")).toBeNull();
+    expect(queryByText("Jazz Night")).toBeNull();
+  });
+
+  it("says the feed failed to load when the discovery read fails", async () => {
+    mockGet.mockResolvedValue({ data: null, error: { status: 500, value: "down" } });
+    const { findByText, queryByText } = render(() => <ExplorePage />);
+    expect(await findByText("Failed to load events.")).toBeTruthy();
+    expect(queryByText("Loading events…")).toBeNull();
+    expect(queryByText("Nothing here yet.")).toBeNull();
   });
 
   it("renders the same feed for a signed-in viewer, with no token in the request", async () => {
