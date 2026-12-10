@@ -1104,6 +1104,7 @@ describe("the apps' open actions", () => {
       error: "could_not_check",
       open_actions: [],
       could_not_check: ["pulse"],
+      pending_invites: 0,
     });
     expect(await p.job()).toBeUndefined();
 
@@ -1161,9 +1162,14 @@ describe("the apps' open actions", () => {
     const p = await person();
     const res = await p.attempt({ choices: [{ action: "pulse:event:evt_1", choice: "delete" }] });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string; open_actions: { id: string }[] };
+    const body = (await res.json()) as {
+      error: string;
+      open_actions: { id: string }[];
+      pending_invites: number;
+    };
     expect(body.error).toBe("stale_choices");
     expect(body.open_actions.map((a) => a.id)).toEqual(["pulse:event:evt_2"]);
+    expect(body.pending_invites).toBe(0);
     expect(await p.job()).toBeUndefined();
     const retried = await p.attempt({
       choices: [{ action: "pulse:event:evt_2", choice: "delete" }],

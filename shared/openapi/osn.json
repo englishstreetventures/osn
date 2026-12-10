@@ -713,6 +713,22 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "pending_invites": {
+                      "anyOf": [
+                        {
+                          "default": 0,
+                          "format": "integer",
+                          "type": "string"
+                        },
+                        {
+                          "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      ],
+                      "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
+                      "minimum": 0
                     }
                   },
                   "required": [

@@ -436,10 +436,15 @@ export function createAccountErasureRoutes(
 
           const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
           const fresh = previewBody(owned, apps, candidates);
+          const refusedWithFresh = async (error: "could_not_check" | "stale_choices") => ({
+            error,
+            ...fresh,
+            pending_invites: await run(countPendingInvitesOfAccount(profile.accountId)),
+          });
           if (fresh.could_not_check.length > 0) {
             set.status = 409;
             metricAccountDeletionRequested("could_not_check");
-            return { error: "could_not_check", ...fresh };
+            return refusedWithFresh("could_not_check");
           }
 
           let choices: accountErasure.ErasureChoices = {};
@@ -465,7 +470,7 @@ export function createAccountErasureRoutes(
             if (checked.kind === "stale") {
               set.status = 409;
               metricAccountDeletionRequested("stale_choices");
-              return { error: "stale_choices", ...fresh };
+              return refusedWithFresh("stale_choices");
             }
             if (checked.kind === "open") {
               set.status = 409;

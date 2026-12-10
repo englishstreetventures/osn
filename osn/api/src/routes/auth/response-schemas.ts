@@ -331,19 +331,22 @@ export const accountDeletionOpenAction = t.Object({
   ),
 });
 
+const pendingInvites = t.Integer({
+  minimum: 0,
+  description:
+    "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
+});
+
 /**
  * `GET /account/deletion-preview`: every open action of the account,
- * organisations oldest first, then each app's; and each app that could not be
- * asked, which holds the deletion until it answers.
+ * organisations oldest first, then each app's; each app that could not be
+ * asked, which holds the deletion until it answers; and the count of pending
+ * invites that requesting deletion drops.
  */
 export const accountDeletionPreviewResponse = t.Object({
   open_actions: t.Array(accountDeletionOpenAction),
   could_not_check: t.Array(t.String()),
-  pending_invites: t.Integer({
-    minimum: 0,
-    description:
-      "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
-  }),
+  pending_invites: pendingInvites,
 });
 
 /**
@@ -358,6 +361,7 @@ export const accountDeletionConflictResponse = t.Object({
   message: t.Optional(t.String()),
   open_actions: t.Optional(t.Array(accountDeletionOpenAction)),
   could_not_check: t.Optional(t.Array(t.String())),
+  pending_invites: t.Optional(pendingInvites),
 });
 
 /**
