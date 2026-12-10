@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Dev environment (cire + OSN identity)
@@ -57,7 +57,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Vendor portal | `vendor.cire.<D>` | `cire-vendor-dev` (cire) | `vendor.cireweddings.com` |
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
-| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | `billing.musubi.social` |
+| Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -522,12 +522,12 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      reads the first three too, to derive the OIDC client's hash and the ARC
      public key for osn-api's seed; the step that deploys the musubi stack holds
      none of them ([[infrastructure-as-code#Seeds and the ARC registration]]).
-   - billing-api: `BILLING_STRIPE_SECRET_KEY` (a test-mode key, starting
+   - billing-api-cire: `BILLING_STRIPE_SECRET_KEY` (a test-mode key, starting
      `sk_test_` or `rk_test_`, of its own: never cire-api's
      `STRIPE_SECRET_KEY`, which the inventory forbids on this Worker) and
-     `STRIPE_BILLING_WEBHOOK_SECRET` (starting `whsec_`, step 6). The musubi
-     stack refuses to deploy while either is missing, so osn-api's dev deploys
-     stop with it ([[billing-api#Configuration]]).
+     `STRIPE_BILLING_WEBHOOK_SECRET` (starting `whsec_`, step 6). The cire
+     stack refuses to deploy while either is missing, so cire's dev deploys
+     stop with it ([[cire-billing#Configuration]]).
    - Optional, one value for both osn-api and cire-api:
      `CIRE_INTERNAL_REVOKE_SECRET` (at least 32 characters, `openssl rand -base64 32`).
      With it, sign out everywhere else and revoking cire's connection end the
@@ -581,7 +581,7 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    summary prints both as `stripe_webhook_url` and `stripe_platform_webhook_url`);
    their signing secrets go in `STRIPE_WEBHOOK_SECRET` and
    `STRIPE_PLATFORM_WEBHOOK_SECRET`. [[stripe-webhooks]] A third endpoint,
-   `https://billing.musubi.<D>/webhook`, on the Stripe account
+   `https://billing.cire.<D>/webhook`, on the Stripe account
    `BILLING_STRIPE_SECRET_KEY` belongs to, takes the events
    [[billing#Wiring a consumer]] lists; its signing secret goes in
    `STRIPE_BILLING_WEBHOOK_SECRET`.
@@ -681,7 +681,7 @@ Things to know when building it:
 > `id.musubi.<D>` or `zap.cire.<D>` would break every dev fetch and the whole
 > OIDC redirect, and the failure looks like a CORS bug rather than an auth
 > policy. They stay guarded by the CORS allowlist and `origin-guard.ts`, exactly
-> as production is. `billing.musubi.<D>` stays open too: Stripe cannot pass
+> as production is. `billing.cire.<D>` stays open too: Stripe cannot pass
 > Access, and the Worker's one route checks Stripe's signature.
 
 ### The smoke check's service token

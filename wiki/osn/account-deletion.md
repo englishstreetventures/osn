@@ -12,8 +12,9 @@ related:
   - "[[cire-auth]]"
   - "[[pulse]]"
   - "[[zap]]"
-  - "[[billing-api]]"
-last-reviewed: 2026-12-09
+  - "[[billing-worker]]"
+  - "[[cire-billing]]"
+last-reviewed: 2026-12-10
 ---
 
 # Account deletion
@@ -160,7 +161,7 @@ Longest-standing means the earliest `organisation_members.created_at`, then the 
 
 ### Organisation billing
 
-The billing Worker ([[billing-api]]) holds a vendor organisation's Stripe customer and billing rows under its customer reference, `<issuer origin>:<organisation id>`. Every statement that deletes an organisation runs in one batch with a statement that queues the forget of its billing, on the same condition: the owner's delete (`deleteOrganisation`), a decline with no one left to pass to (`declineOwnership`), and the hard delete's rule 4 above. So an organisation is never gone without a row in `organisation_billing_forgets` (`organisation_id`, `queued_at`, `failed_at`); a deletion of an id that is still queued queues it again, with its own `queued_at` and no failure stamp ([`organisation-billing.ts`](../../osn/api/src/services/organisation-billing.ts), `queueBillingForgets`).
+The billing Worker ([[billing-worker]]; Cire's deployment, [[cire-billing]]) holds a vendor organisation's Stripe customer and billing rows under its customer reference, `<issuer origin>:<organisation id>`. Every statement that deletes an organisation runs in one batch with a statement that queues the forget of its billing, on the same condition: the owner's delete (`deleteOrganisation`), a decline with no one left to pass to (`declineOwnership`), and the hard delete's rule 4 above. So an organisation is never gone without a row in `organisation_billing_forgets` (`organisation_id`, `queued_at`, `failed_at`); a deletion of an id that is still queued queues it again, with its own `queued_at` and no failure stamp ([`organisation-billing.ts`](../../osn/api/src/services/organisation-billing.ts), `queueBillingForgets`).
 
 The drain (`drainOrganisationBilling`) reads, in one statement, up to 8 queued rows whose organisation has been deleted: the least recently queued of those that never failed and, in 2 slots kept for them, the least recently failed, so a queue full of new rows never starves a retry; slots no failed row needs go to never-failed rows. It calls the Worker's `forget` for each over the `BILLING` binding, four at a time, each bounded at 10 seconds. The reference is `OSN_ISSUER_URL`'s origin and the organisation id, as cire-api builds it from the same variable. In one batch it then deletes each row the Worker answered `ok: true` for, `forgotten: false` included, which a repeat answers, and stamps `failed_at` on the rest: `unavailable`, any other error, an answer outside the contract, a failure or a timeout. Both statements match the `organisation_id` and `queued_at` the pass read, so a row queued again while its call was out stays for the next pass. A row leaves the queue only on `ok: true`, so a forget is never dropped. It runs:
 
@@ -270,7 +271,7 @@ What each tier needs before a deletion reaches every app:
 | osn-api | `ZAP_API_URL`, `CIRE_API_URL` and `OSN_DELETION_ABSENT_APPS: "pulse"`, from the musubi stack (`deletionAppVars`); `PULSE_API_URL` only where Pulse runs | An app with neither a URL nor an absent declaration fails closed: every preview answers `could_not_check` and every fan-out leaves its mark pending. A URL that is not `https:` refuses the boot |
 | osn-api | `OSN_DELETION_FANOUT_MAX_JOBS`: jobs one fan-out pass reaches and accounts one hard-delete pass erases | Production sets `"50"`; dev leaves it unset, so 4. A value that is not a whole number from 1 to 200 is logged and the default used |
 | osn-api | `OSN_BILLING_FORGET_MAX_PASSES`: passes of the billing forget queue one cron run makes, 8 forgets each | Production sets `"3"`; dev leaves it unset, so 1. A value that is not a whole number from 1 to 3 is logged and one pass made |
-| osn-api | The `BILLING` service binding to the billing Worker's `BillingErasure`, from the musubi stack, and `OSN_ISSUER_URL` | Without either, a deleted organisation's billing forget stays queued, and each cron run that finds one waiting logs `org.billing forget not configured` ([[#Organisation billing]]) |
+| osn-api | The `BILLING` service binding to the billing Worker's `BillingErasure`, and `OSN_ISSUER_URL`. The Worker is in the cire stack, and no tier binds it yet: englishstreetventures/osn#2773 binds it from the musubi stack across stacks ([[cire-billing#Consumers]]) | Without either, a deleted organisation's billing forget stays queued, and each cron run that finds one waiting logs `org.billing forget not configured` ([[#Organisation billing]]) |
 | osn-api | `CIRE_ORGANISER_ORIGIN`, cire's organiser portal, from the musubi stack | The one place Musubi sends a person back to after they confirm "Remove my Cire data" |
 | osn-api | `OSN_SESSION_IP_PEPPER`, which keys the handle-hold hashes | Required on every deployed tier ([`osn/api/src/lib/handle-hold.ts`](../../osn/api/src/lib/handle-hold.ts)) |
 | osn-api, cire-api and zap-api | The `DELETION_RECORDS` R2 binding, each to its product's deletion-record bucket, from its stack | Without it every route that accepts an erasure request answers 503, on any tier ([[#The deletion record]]) |

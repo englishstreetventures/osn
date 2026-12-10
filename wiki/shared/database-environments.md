@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Database Environments
@@ -192,7 +192,7 @@ Production account:
 | `osn-db-staging` | unused | `eb71428e-8540-4a30-815f-fb9cd4ae97ea` |
 | `osn-db` | unused (pre-split) | `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5` |
 | `zap-db-prod` | zap prod | `9b75f81a-7439-412a-9aad-cf47836bca07` |
-| `billing-db-prod` | billing prod ([[billing-api#Production]]) | none in a file: the owner made it, and the musubi stack adopts it by name |
+| `billing-db-prod` | billing prod ([[cire-billing#Production]]) | none in a file: the owner made it, and the cire stack adopts it by name |
 
 Dev account: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`, created
 by the stacks. No file holds their ids; Alchemy binds each by resource. Each is

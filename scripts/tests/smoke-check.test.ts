@@ -291,7 +291,7 @@ describe("judge", () => {
 
   test("a JSON probe naming a status passes that status with its fields, and nothing else", async () => {
     const webhook: Probe = {
-      url: "https://billing.musubi.example.test/webhook",
+      url: "https://billing.cire.example.test/webhook",
       post: "{}",
       expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
     };
@@ -491,7 +491,7 @@ describe("probeOnce", () => {
   });
 
   test("a probe with a body is sent as a POST carrying it as JSON; one without is a GET with none", async () => {
-    const url = "https://billing.musubi.example.test/webhook";
+    const url = "https://billing.cire.example.test/webhook";
     const http = fakeFetch({
       [url]: json({ received: false, outcome: "invalid_signature" }, 400),
       "https://id.musubi.social/health": HEALTHY,

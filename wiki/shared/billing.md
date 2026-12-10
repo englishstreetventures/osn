@@ -18,10 +18,11 @@ related:
   - "[[cire-upgrades]]"
   - "[[shared/observability/overview]]"
   - "[[testing-patterns]]"
-  - "[[billing-api]]"
+  - "[[billing-worker]]"
+  - "[[cire-billing]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # @shared/billing
@@ -35,9 +36,10 @@ consumer each change until it says it has acted. The core is Effect v4;
 `./promise` serves an app that does not use Effect. Storage is Drizzle on
 SQLite: Cloudflare D1 deployed, `bun:sqlite` locally.
 
-**Consumers.** One: the billing Worker, `@musubi/billing-api` ([[billing-api]]),
-which holds every product's subscriptions with the vendor plans and answers
-products over a service binding. Cire is the first planned product to ask it:
+**Consumers.** One: the billing Worker, `@shared/billing-worker`
+([[billing-worker]]), which runs the package with a product's catalogue and
+answers products over a service binding. Its one deployment is Cire's,
+`billing-api-cire`, with the vendor plans ([[cire-billing]]). Cire is the first planned product to ask it:
 vendor subscriptions, epic englishstreetventures/osn#1173, wired in
 englishstreetventures/osn#1175. The Worker sells no one-off product yet:
 selling Cire's wedding upgrades through it is the rest of
@@ -617,7 +619,7 @@ whatever else the cron runs.
 | `reapplyAll` | about 6 queries per ref; the hook's own. The list is the bound. A busy lease adds about 6 reads |
 | `pruneWebhookEvents` | 1 query per run, writing up to 3 rows per claim deleted (the row and two indexes), so up to 3 × `limit` |
 
-*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `musubi/billing-api`, which counts every statement one cron run makes over a database that fills each limit, with no hook; the reconcile and sweep figures, and the busy lease's 8.*
+*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `shared/billing-worker`, which counts every statement one cron run makes over a database that fills each limit, with no hook; the reconcile and sweep figures, and the busy lease's 8.*
 
 `reconcilePurchases` makes at most **2 + 2 × `checkLimit` queries** a run:
 one claim for the due purchases, one for the re-send (whatever
