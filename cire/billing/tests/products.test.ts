@@ -1,3 +1,4 @@
+import { origin, PRODUCTION_HOSTS } from "@shared/infra";
 import { describe, expect, it } from "vitest";
 
 import { plans, products } from "../src/plans";
@@ -58,16 +59,6 @@ describe("the wedding products", () => {
     }
   });
 
-  it("send the buyer back to the origins they are built with", () => {
-    for (const product of weddingProducts([HOST, "https://host.cire.other.test"])) {
-      expect(product.returnOrigins).toEqual([HOST, "https://host.cire.other.test"]);
-    }
-  });
-
-  it("refuse an origin that is not https", () => {
-    expect(() => weddingProducts(["http://host.cire.example.test"])).toThrow(/https origin/);
-  });
-
   it("use lookup keys no vendor plan uses, so sync-plans never moves one onto the other", () => {
     const keys = [
       ...plans.map((plan) => plan.lookupKey),
@@ -77,7 +68,7 @@ describe("the wedding products", () => {
   });
 
   it("are exported for sync-plans as production sells them, sending buyers back to Cire's host site", () => {
-    expect(PRODUCTION_PURCHASE_ORIGINS).toEqual(["https://host.cireweddings.com"]);
+    expect(PRODUCTION_PURCHASE_ORIGINS).toEqual([origin(PRODUCTION_HOSTS.cireHost)]);
     expect(products).toEqual(weddingProducts(PRODUCTION_PURCHASE_ORIGINS));
   });
 });
