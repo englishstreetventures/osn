@@ -227,11 +227,16 @@ function Content(props: { children?: JSX.Element; padForMobileNav?: boolean }) {
   );
 }
 
-function routePage(Page: Component<RouteSectionProps>): Component<RouteSectionProps> {
-  return (props) => (
-    <Loading>
-      <Page {...props} />
-    </Loading>
+function routePage<Loaded>(
+  Page: Component<RouteSectionProps> & { preload: () => Promise<Loaded> },
+) {
+  return Object.assign(
+    (props: RouteSectionProps) => (
+      <Loading>
+        <Page {...props} />
+      </Loading>
+    ),
+    { preload: Page.preload },
   );
 }
 
