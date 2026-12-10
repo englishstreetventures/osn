@@ -1,6 +1,14 @@
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
 import { Portal, type JSX } from "@solidjs/web";
-import { type Accessor, createEffect, createSignal, onFlush, onSettled, untrack } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  flush,
+  onFlush,
+  onSettled,
+  untrack,
+} from "solid-js";
 
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
@@ -162,6 +170,7 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
 
   async function open() {
     setWanted(true);
+    flush();
     if (options.kind === "distortion" && distortion() && handle) {
       viaDistortion = true;
       setLabelBack(true);
