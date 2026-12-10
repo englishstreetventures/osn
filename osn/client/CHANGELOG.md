@@ -1,5 +1,11 @@
 # @osn/client
 
+## 5.2.0
+
+### Minor Changes
+
+- d2a9e58: On Solid 2. `AuthProvider`'s `session` is an accessor, not a resource: `undefined` until the first load answers (it never suspends, so a page outside any `<Loading>` draws signed out meanwhile), `null` signed out, and a read after a failed load throws that failure. The new `sessionError` accessor says why the last load failed without throwing. `profiles` is an accessor too, and `isPending(profiles)` is true while `refetchProfiles` is out. `AuthContext` defaults to `null`.
+
 ## 5.1.4
 
 ### Patch Changes

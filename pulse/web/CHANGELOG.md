@@ -1,5 +1,25 @@
 # @osn/pulse
 
+## 0.25.0
+
+### Minor Changes
+
+- d2a9e58: Pulse's web app runs on Solid 2 and `@solidjs/router` 2, built by `@solidjs/vite-plugin` in start mode with no server render, in place of SolidStart. The routes are the same ten pages, as one `createRouter` table with intent preloading; links are plain `<a>` elements the router claims, and every path still serves the app shell. Each page loads inside its own `Loading`, so the header draws while a page's code arrives. Reads that were `createResource` go through a small `createRead` helper, which reads nothing when its source re-runs to the same value and never serves one source's value after a failed read for another. Each page draws one state from its read: Explore and the calendar keep their list on screen while they reread after a change, and no shared `Suspense` blanks the page; Explore's "Failed to load events." line now shows when the feed cannot be read; the event, series and venue pages draw a "Couldn't load this …" line when their read fails, and the loading line rather than the last record while another one is read; the series tabs and the guest list never show another tab's rows while a tab is read. The E2E support for the Explore screenshots hides no dev toolbar: start mode draws none.
+- d2a9e58: Tests import `render` and the testing-library queries from `@tools/solid-testing` in place of `@solidjs/testing-library`. Routed tests mount their pages with `renderAt` from `@tools/solid-testing/router` in place of a hand-built `MemoryRouter`. The `/welcome` page's comment now says what the page does for a visitor who is not signed in: it asks them to sign in.
+
+### Patch Changes
+
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+  - @shared/ui@0.25.0
+  - @shared/toast@0.4.0
+  - @shared/rp-auth@0.3.0
+  - @pulse/api@0.30.30
+  - @shared/design-tokens@0.12.3
+  - @shared/legal@0.2.3
+
 ## 0.24.154
 
 ### Patch Changes

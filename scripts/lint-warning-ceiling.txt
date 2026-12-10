@@ -23,4 +23,4 @@
 # One value, alone on the first non-comment, non-blank line — nothing else
 # in this file is read.
 
-187   # lowered by scripts/guard-lint-warnings.sh --lower-to, 2026-12-09
+152   # lowered by scripts/guard-lint-warnings.sh --lower-to, 2026-12-10

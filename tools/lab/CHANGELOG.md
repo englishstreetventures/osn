@@ -1,5 +1,26 @@
 # @tools/lab
 
+## 0.4.0
+
+### Minor Changes
+
+- d2a9e58: On Solid 2, with the same markup and motion. `@pulse/landing`'s background field finds its dots on the first frame after it redraws them, since Solid 2 draws a write on its next flush. In `@tools/lab`, a canvas story's `setup` runs under the canvas component, so the effects it makes follow the story's args and stop when it unmounts, and the stories that press a button on mount press it a microtask later. `@tools/metrics` charts redraw when their width changes, as before.
+- d2a9e58: Comments name `@solidjs/vite-plugin`, the Solid 2 Vite plugin, as the one that injects the jest-dom setup file.
+
+### Patch Changes
+
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+- Updated dependencies [d2a9e58]
+  - @osn/client@5.2.0
+  - @shared/ui@0.25.0
+  - @osn/auth-ui@7.8.0
+  - @cire/ui@0.7.0
+  - @shared/color@0.3.10
+  - @shared/design-tokens@0.12.3
+
 ## 0.3.126
 
 ### Patch Changes
