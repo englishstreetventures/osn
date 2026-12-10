@@ -23,9 +23,9 @@ name: Deploy
 # per stack from the push diff, so a landing-page tweak deploys one stack.
 #
 # Each stack job deploys one Alchemy stack whole, at stage `dev`: musubi/infra
-# (osn-api, the billing Worker, musubi social, musubi landing), cire/infra
-# (cire-api and the four cire sites), zap/infra (zap-api), pulse/infra (pulse
-# landing). In order, it
+# (osn-api, musubi social, musubi landing), cire/infra (cire-api, the
+# billing Worker and the four cire sites), zap/infra (zap-api), pulse/infra
+# (pulse landing). In order, it
 #   1. derives every dev host from the dev Environment's DEV_DOMAIN variable
 #      (`dev-hosts`) and builds the stack's sites against those hosts;
 #   2. checks that the dev token reaches the dev account alone, acts on no
@@ -115,11 +115,11 @@ jobs:
     outputs:
       cire_api: ${{ steps.filter.outputs.cire_api }}
       cire_invites: ${{ steps.filter.outputs.cire_invites }}
+      cire_billing: ${{ steps.filter.outputs.cire_billing }}
       cire_host: ${{ steps.filter.outputs.cire_host }}
       cire_vendor: ${{ steps.filter.outputs.cire_vendor }}
       cire_landing: ${{ steps.filter.outputs.cire_landing }}
       osn_api: ${{ steps.filter.outputs.osn_api }}
-      billing_api: ${{ steps.filter.outputs.billing_api }}
       osn_social: ${{ steps.filter.outputs.osn_social }}
       musubi_landing: ${{ steps.filter.outputs.musubi_landing }}
       zap_api: ${{ steps.filter.outputs.zap_api }}
@@ -210,12 +210,10 @@ jobs:
       - name: D1 integration tests
         run: bun run test:d1
 
-  # ═══ musubi stack: osn-api, billing, musubi social, musubi landing ═════════
+  # ═══ musubi stack: osn-api, musubi social, musubi landing ══════════════════
   # osn-api is the identity issuer, with its own D1 database, seeded with the
   # cire OIDC client and cire-api's ARC key from what the cire_seed step
-  # derives from three cire secrets. The billing Worker holds Stripe
-  # subscriptions in its own D1 database; products reach it over service
-  # bindings, and Stripe at its one public route, /webhook.
+  # derives from three cire secrets.
   # musubi social's host is the WebAuthn RP ID and osn-api's cookie domain, so
   # a dev passkey is a separate credential from a production one and no dev
   # sign-in can touch a real account.
@@ -242,7 +240,6 @@ jobs:
       # version may not have uploaded must not record success.
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' }}
       osn_api_healthy: ${{ steps.smoke_osn_api.outcome == 'success' }}
-      billing_api_healthy: ${{ steps.smoke_billing_api.outcome == 'success' }}
       osn_social_healthy: ${{ steps.smoke_osn_social.outcome == 'success' }}
       musubi_landing_healthy: ${{ steps.smoke_musubi_landing.outcome == 'success' }}
     steps:
@@ -372,7 +369,7 @@ jobs:
       - name: Record each Worker's newest deployment
         id: snapshot
         if: ${{ steps.order.outputs.deploy == 'true' }}
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api billing_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -431,10 +428,6 @@ jobs:
           OSN_TOTP_ENCRYPTION_KEY: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY }}
           OSN_TOTP_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          # The billing Worker's dev Worker secrets: its own test-mode Stripe
-          # key and the signing secret of its Stripe webhook endpoint.
-          BILLING_STRIPE_SECRET_KEY: ${{ secrets.BILLING_STRIPE_SECRET_KEY }}
-          STRIPE_BILLING_WEBHOOK_SECRET: ${{ secrets.STRIPE_BILLING_WEBHOOK_SECRET }}
           # Read by the stack for osn-api's seed, never uploaded, and none of
           # them secret: the cire_seed step's outputs.
           CIRE_API_ARC_KEY_ID: ${{ steps.cire_seed.outputs.key_id }}
@@ -457,7 +450,7 @@ jobs:
         id: deployments
         if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
         continue-on-error: true
-        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api billing_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -476,20 +469,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
-
-      # POST /webhook with no signature, which answers 400 only once the
-      # Worker holds its secrets and database.
-      - name: Smoke check musubi/billing-api, rolling back on failure
-        id: smoke_billing_api
-        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        run: bun run scripts/smoke-check.ts billing_api dev
-        env:
-          SMOKE_ORIGIN: ${{ steps.hosts.outputs.billing_api_origin }}
-          SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.billing_api_deployment }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
 
       # The browser hosts sit behind Cloudflare Access. The check sends the
       # service token when both values are set, and fails without rolling
@@ -524,7 +503,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       - name: Fail when any check failed
-        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_billing_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
         run: |
           echo "::error::A smoke check failed, or the deployments could not be read; see the steps above."
           exit 1
@@ -543,17 +522,6 @@ jobs:
     steps:
       - name: Record the dev deploy
         run: echo "osn-api-dev deployed and passed its smoke check in this run's musubi stack job."
-
-  deploy-billing-api-dev:
-    name: Deploy musubi/billing-api — dev
-    needs: [stack-musubi-dev]
-    if: ${{ !cancelled() && needs.stack-musubi-dev.outputs.deployed == 'true' && needs.stack-musubi-dev.outputs.billing_api_healthy == 'true' }}
-    runs-on: ubuntu-latest
-    environment: dev
-    timeout-minutes: 2
-    steps:
-      - name: Record the dev deploy
-        run: echo "billing-api-dev deployed and passed its smoke check in this run's musubi stack job."
 
   deploy-osn-social-dev:
     name: Deploy musubi/social — dev
@@ -577,12 +545,15 @@ jobs:
       - name: Record the dev deploy
         run: echo "musubi-landing-dev deployed and passed its smoke check in this run's musubi stack job."
 
-  # ═══ cire stack: cire-api, the guest site, the three cire sites ════════════
+  # ═══ cire stack: cire-api, the guest site, billing, the three cire sites ═══
   # cire-api with its D1 database (migrated and seeded by the stack) and
   # buckets; the guest site (Astro SSR, its server entry uploaded as built,
-  # its client directory as assets); and the organiser portal, the vendor
-  # portal and the marketing site, each a static-assets Worker. Every site's
-  # PUBLIC_* values bake in at build time, which is why dev builds its own.
+  # its client directory as assets); the billing Worker, which holds Stripe
+  # subscriptions in its own D1 database, reached by cire-api over a service
+  # binding and by Stripe at its one public route, /webhook; and the organiser
+  # portal, the vendor portal and the marketing site, each a static-assets
+  # Worker. Every site's PUBLIC_* values bake in at build time, which is why
+  # dev builds its own.
   stack-cire-dev:
     name: Alchemy cire stack — dev
     needs: [build, changes]
@@ -607,6 +578,7 @@ jobs:
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' }}
       cire_api_healthy: ${{ steps.smoke_cire_api.outcome == 'success' }}
       cire_invites_healthy: ${{ steps.smoke_cire_invites.outcome == 'success' }}
+      cire_billing_healthy: ${{ steps.smoke_cire_billing.outcome == 'success' }}
       cire_host_healthy: ${{ steps.smoke_cire_host.outcome == 'success' }}
       cire_vendor_healthy: ${{ steps.smoke_cire_vendor.outcome == 'success' }}
       cire_landing_healthy: ${{ steps.smoke_cire_landing.outcome == 'success' }}
@@ -806,7 +778,7 @@ jobs:
       - name: Record each Worker's newest deployment
         id: snapshot
         if: ${{ steps.order.outputs.deploy == 'true' }}
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" cire_api cire_invites cire_host cire_vendor cire_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" cire_api cire_invites cire_billing cire_host cire_vendor cire_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -854,6 +826,10 @@ jobs:
           STRIPE_PLATFORM_WEBHOOK_SECRET: ${{ secrets.STRIPE_PLATFORM_WEBHOOK_SECRET }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          # The billing Worker's dev Worker secrets: its own test-mode Stripe
+          # key and the signing secret of its Stripe webhook endpoint.
+          BILLING_STRIPE_SECRET_KEY: ${{ secrets.BILLING_STRIPE_SECRET_KEY }}
+          STRIPE_BILLING_WEBHOOK_SECRET: ${{ secrets.STRIPE_BILLING_WEBHOOK_SECRET }}
 
       # Change counts and resource names to the run summary; with
       # expect_no_change, fails unless the plan was "no changes".
@@ -871,7 +847,7 @@ jobs:
         id: deployments
         if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
         continue-on-error: true
-        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" cire_api cire_invites cire_host cire_vendor cire_landing
+        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" cire_api cire_invites cire_billing cire_host cire_vendor cire_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -909,6 +885,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+
+      # POST /webhook with no signature, which answers 400 only once the
+      # Worker holds its secrets and database.
+      - name: Smoke check cire/billing, rolling back on failure
+        id: smoke_cire_billing
+        if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bun run scripts/smoke-check.ts cire_billing dev
+        env:
+          SMOKE_ORIGIN: ${{ steps.hosts.outputs.cire_billing_origin }}
+          SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.cire_billing_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
 
       - name: Smoke check cire/host, rolling back on failure
         id: smoke_cire_host
@@ -986,7 +976,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Fail when any check failed
-        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_cire_api.outcome == 'failure' || steps.smoke_cire_invites.outcome == 'failure' || steps.smoke_cire_host.outcome == 'failure' || steps.smoke_cire_vendor.outcome == 'failure' || steps.smoke_cire_landing.outcome == 'failure' || steps.parity_cire_invites.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_cire_api.outcome == 'failure' || steps.smoke_cire_invites.outcome == 'failure' || steps.smoke_cire_billing.outcome == 'failure' || steps.smoke_cire_host.outcome == 'failure' || steps.smoke_cire_vendor.outcome == 'failure' || steps.smoke_cire_landing.outcome == 'failure' || steps.parity_cire_invites.outcome == 'failure') }}
         run: |
           echo "::error::A smoke check or the guest route comparison failed, or the deployments could not be read; see the steps above."
           exit 1
@@ -1013,6 +1003,17 @@ jobs:
     steps:
       - name: Record the dev deploy
         run: echo "cire-invites-dev deployed and passed its smoke check in this run's cire stack job."
+
+  deploy-cire-billing-dev:
+    name: Deploy cire/billing — dev
+    needs: [stack-cire-dev]
+    if: ${{ !cancelled() && needs.stack-cire-dev.outputs.deployed == 'true' && needs.stack-cire-dev.outputs.cire_billing_healthy == 'true' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 2
+    steps:
+      - name: Record the dev deploy
+        run: echo "billing-api-cire-dev deployed and passed its smoke check in this run's cire stack job."
 
   deploy-cire-host-dev:
     name: Deploy cire/host — dev

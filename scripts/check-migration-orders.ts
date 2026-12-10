@@ -10,17 +10,17 @@ import { listMigrations, migrationStatements, sortMigrationNames } from "./migra
 /** The directories wrangler applies migrations from. */
 export const LIVE_DIRS = [
   "cire/db/migrations",
-  "musubi/billing-api/migrations",
   "osn/db/drizzle",
   "pulse/db/drizzle",
+  "shared/billing-worker/migrations",
   "zap/db/drizzle",
 ];
 
 /** The directories Alchemy migrates on every deployed database. */
 export const ALCHEMY_DIRS = [
   "cire/db/migrations",
-  "musubi/billing-api/migrations",
   "osn/db/drizzle",
+  "shared/billing-worker/migrations",
   "zap/db/drizzle",
 ];
 

@@ -24,14 +24,12 @@ import { FetchHttpClient } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
+  BILLING_DB_MIGRATIONS,
   CIRE_DB_LONG_LIVED_MIGRATIONS,
   CIRE_DB_MIGRATIONS,
   CIRE_DB_PRODUCTION_MIGRATIONS,
 } from "../../../../cire/infra/src/declaration";
-import {
-  BILLING_DB_MIGRATIONS,
-  OSN_DB_PRODUCTION_MIGRATIONS,
-} from "../../../../musubi/infra/src/declaration";
+import { OSN_DB_PRODUCTION_MIGRATIONS } from "../../../../musubi/infra/src/declaration";
 import { ZAP_DB_PRODUCTION_MIGRATIONS } from "../../../../zap/infra/src/declaration";
 import {
   FREEZE_MIGRATION,
@@ -853,9 +851,9 @@ describe.skipIf(!TIER)(
 describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts", () => {
   const BILLING: Target = {
     name: "billing-db-prod",
-    stack: join(REPO, "musubi", "infra"),
+    stack: join(REPO, "cire", "infra"),
     sources: BILLING_DB_MIGRATIONS,
-    history: [join(REPO, "musubi/billing-api/migrations")],
+    history: [join(REPO, "shared/billing-worker/migrations")],
     readReplication: "disabled",
   };
 
@@ -967,6 +965,68 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
         rows: files.length,
         pending: 0,
         objects: null,
+      } satisfies Partial<LedgerCounts>);
+      expect(post.judged.refusals).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
+  test("B4: a database the musubi stack built from musubi/billing-api/migrations, then adopted by the cire stack from shared/billing-worker/migrations, applies nothing: its ledger, its objects and its rows stay as they were", async () => {
+    const { dir, local, DB } = await fresh("moved-source");
+    try {
+      const tree = join(dir, "before-the-move");
+      const moved = join(tree, "musubi", "billing-api", "migrations");
+      mkdirSync(join(tree, "musubi", "infra"), { recursive: true });
+      mkdirSync(moved, { recursive: true });
+      for (const name of readdirSync(BILLING.history[0]!)) {
+        copyFileSync(join(BILLING.history[0]!, name), join(moved, name));
+      }
+      const MUSUBI: Target = {
+        ...BILLING,
+        stack: join(tree, "musubi", "infra"),
+        sources: { source: "../billing-api/migrations" },
+      };
+      const before = cloudflare(DB, MUSUBI);
+      const built = value(
+        await reconcile(
+          before.fetch,
+          productionProps(MUSUBI, flattened(MUSUBI, join(dir, "musubi-stack"))),
+          await adoptedState(before.fetch, MUSUBI),
+        ),
+      );
+      expect(built.migrationsTable).toBe("__alchemy_migrations");
+      await DB.prepare(
+        "INSERT INTO billing_customers (id, customer_ref, created_at) VALUES ('cus_kept', 'ref_kept', 1)",
+      ).run();
+      const ledger = await rows(DB, 'SELECT * FROM "__alchemy_migrations" ORDER BY id');
+      const held = await snapshot(DB);
+      const files = migrationFiles(BILLING.sources, BILLING.stack);
+      expect(ledger.map((row) => String(row.name))).toEqual(files.map((file) => file.name));
+
+      const api = cloudflare(DB, BILLING);
+      const adopted = await adoptedState(api.fetch, BILLING);
+      api.sent.length = 0;
+      const news = productionProps(BILLING, flattened(BILLING, join(dir, "cire-stack")));
+      expect(value(await reconcile(api.fetch, news, adopted)).migrationsTable).toBe(
+        "__alchemy_migrations",
+      );
+      const sent = writes(api.sent);
+      record(BILLING, "writesOfTheAdoptionFromTheMovedChain", sent);
+      expect(sent).toEqual([]);
+      expect(await rows(DB, 'SELECT * FROM "__alchemy_migrations" ORDER BY id')).toEqual(ledger);
+      expect(await snapshot(DB)).toEqual(held);
+      expect(await rows(DB, "SELECT id FROM billing_customers")).toEqual([{ id: "cus_kept" }]);
+      const post = await counted(DB, BILLING);
+      record(BILLING, "countsAfterTheAdoptionFromTheMovedChain", post.ledger);
+      expect(post.ledger).toMatchObject({
+        table: "__alchemy_migrations",
+        rows: files.length,
+        matched: files.length,
+        unmatched: 0,
+        rewritten: 0,
+        pending: 0,
+        skipped: 0,
       } satisfies Partial<LedgerCounts>);
       expect(post.judged.refusals).toEqual([]);
     } finally {

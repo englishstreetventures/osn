@@ -133,11 +133,11 @@ const ON_ORDER = "${{ steps.order.outputs.deploy == 'true' }}";
 const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
   cire_api: "cire_api_origin",
   cire_invites: "cire_invites_origin",
+  cire_billing: "cire_billing_origin",
   cire_host: "cire_host_origin",
   cire_vendor: "cire_vendor_origin",
   cire_landing: "cire_landing_origin",
   osn_api: "osn_api_origin",
-  billing_api: "billing_api_origin",
   osn_social: "musubi_social_origin",
   musubi_landing: "musubi_landing_origin",
   zap_api: "zap_api_origin",
@@ -2493,9 +2493,9 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
 });
 
 const PRODUCTION_ONLY_INSTALLS = [
-  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api --filter @zap/infra --filter @zap/api",
-  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api",
-  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api",
+  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @zap/infra --filter @zap/api",
+  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker",
+  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db",
   "bun install --frozen-lockfile --filter @zap/infra --filter @zap/api",
 ];
 

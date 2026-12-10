@@ -12,11 +12,11 @@ export type StackKey = "musubi" | "cire" | "zap" | "pulse";
 export type SurfaceKey =
   | "cire_api"
   | "cire_invites"
+  | "cire_billing"
   | "cire_host"
   | "cire_vendor"
   | "cire_landing"
   | "osn_api"
-  | "billing_api"
   | "osn_social"
   | "musubi_landing"
   | "zap_api"
@@ -65,7 +65,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_api",
     paths:
-      /^(cire\/api\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-designs\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
+      /^(cire\/api\/|cire\/billing\/|cire\/db\/|cire\/dietary\/|cire\/guest-email\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/invite-designs\/|cire\/theme\/|scripts\/(cire-db-|migration-files))/,
     stack: "cire",
     production: { id: "record-cire-api", name: "Record cire/api — production" },
     dev: { id: "deploy-cire-api-dev", name: "Deploy cire/api — dev" },
@@ -77,6 +77,13 @@ export const SURFACES: readonly Surface[] = [
     stack: "cire",
     production: { id: "record-cire-invites", name: "Record cire/invites — production" },
     dev: { id: "deploy-cire-invites-dev", name: "Deploy cire/invites — dev" },
+  },
+  {
+    key: "cire_billing",
+    paths: /^(cire\/billing\/|shared\/billing-worker\/)/,
+    stack: "cire",
+    production: { id: "record-cire-billing", name: "Record cire/billing — production" },
+    dev: { id: "deploy-cire-billing-dev", name: "Deploy cire/billing — dev" },
   },
   {
     key: "cire_host",
@@ -115,13 +122,6 @@ export const SURFACES: readonly Surface[] = [
     stack: "musubi",
     production: { id: "record-osn-api", name: "Record osn/api — production" },
     dev: { id: "deploy-osn-api-dev", name: "Deploy osn/api — dev" },
-  },
-  {
-    key: "billing_api",
-    paths: /^musubi\/billing-api\//,
-    stack: "musubi",
-    production: { id: "record-billing-api", name: "Record musubi/billing-api — production" },
-    dev: { id: "deploy-billing-api-dev", name: "Deploy musubi/billing-api — dev" },
   },
   {
     key: "osn_social",
@@ -225,7 +225,7 @@ const SURFACE_CHECK_FILES: ReadonlyMap<string, SurfaceKey> = new Map([
 export const SMOKE_CHECKED_ON_DEV: ReadonlySet<SurfaceKey> = new Set(SURFACES.map((s) => s.key));
 
 const SHARED_CONTENT =
-  /^(shared\/(?!infra\/)|patches\/|bun\.lock$|package\.json$|turbo\.json$|tsconfig\.json$|\.browserslistrc$)/;
+  /^(shared\/(?!infra\/|billing-worker\/)|patches\/|bun\.lock$|package\.json$|turbo\.json$|tsconfig\.json$|\.browserslistrc$)/;
 
 const LAW_SETS = /^[^/]+\/[^/]+\/laws\/[^/]+\//;
 

@@ -12,7 +12,7 @@ import {
 } from "../metrics";
 
 /**
- * The Worker's answer to `forget`, as `musubi/billing-api/src/service.ts`
+ * The Worker's answer to `forget`, as `shared/billing-worker/src/service.ts`
  * states it. An RPC answer is untyped at run time, so the drain decodes it
  * all the same before it reads a field.
  */

@@ -166,6 +166,19 @@ export const SMOKE_TARGETS = {
       needsMarketing: true,
     },
   },
+  cire_billing: {
+    production: {
+      worker: "billing-api-cire-production",
+      probes: ({ origin }) => [unsignedWebhook(origin)],
+      needsMarketing: false,
+    },
+    dev: {
+      worker: "billing-api-cire-dev",
+      access: false,
+      probes: ({ origin }) => [unsignedWebhook(origin)],
+      needsMarketing: false,
+    },
+  },
   osn_api: {
     production: {
       worker: "osn-api-production",
@@ -176,19 +189,6 @@ export const SMOKE_TARGETS = {
       worker: "osn-api-dev",
       access: false,
       probes: ({ origin }) => [health(origin), jwks(origin), coordination(origin)],
-      needsMarketing: false,
-    },
-  },
-  billing_api: {
-    production: {
-      worker: "billing-api-production",
-      probes: ({ origin }) => [unsignedWebhook(origin)],
-      needsMarketing: false,
-    },
-    dev: {
-      worker: "billing-api-dev",
-      access: false,
-      probes: ({ origin }) => [unsignedWebhook(origin)],
       needsMarketing: false,
     },
   },

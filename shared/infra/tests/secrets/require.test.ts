@@ -47,7 +47,7 @@ describe("requireSecrets", () => {
   test("SW1: production reads no secret: whatever the job's env holds, nothing is returned to upload", () => {
     for (const worker of [
       "osn-api",
-      "billing-api",
+      "billing-api-cire",
       "cire-api",
       "zap-api",
       "cire-invites",
@@ -147,8 +147,8 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
   test.each(["sk_live_51Hx0placeholder", "rk_live_51Hx0placeholder", "pk_test_51Hx0", "whsec_0"])(
     "BILLING_STRIPE_SECRET_KEY %s on dev: refused, naming the secret and the rule, never the value",
     (value) => {
-      const env = { ...envFor("billing-api", "dev"), BILLING_STRIPE_SECRET_KEY: value };
-      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      const env = { ...envFor("billing-api-cire", "dev"), BILLING_STRIPE_SECRET_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api-cire", stage: "dev", env }));
       expect(error).toMatchObject({ breaksRule: ["BILLING_STRIPE_SECRET_KEY"] });
       expect((error as Error).message).toContain("sk_test_ or rk_test_");
       expect((error as Error).message).not.toContain(value);
@@ -158,8 +158,8 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
   test.each(["sk_test_51Hx0placeholder", "whsec-0"])(
     "STRIPE_BILLING_WEBHOOK_SECRET %s on dev: refused, naming the secret and the rule, never the value",
     (value) => {
-      const env = { ...envFor("billing-api", "dev"), STRIPE_BILLING_WEBHOOK_SECRET: value };
-      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      const env = { ...envFor("billing-api-cire", "dev"), STRIPE_BILLING_WEBHOOK_SECRET: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api-cire", stage: "dev", env }));
       expect(error).toMatchObject({ breaksRule: ["STRIPE_BILLING_WEBHOOK_SECRET"] });
       expect((error as Error).message).toContain("whsec_");
       expect((error as Error).message).not.toContain(value);
@@ -169,11 +169,11 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
   test("the billing Worker on dev takes a test-mode or restricted key and a webhook signing secret", () => {
     for (const key of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
       const env = {
-        ...envFor("billing-api", "dev"),
+        ...envFor("billing-api-cire", "dev"),
         BILLING_STRIPE_SECRET_KEY: key,
         STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder",
       };
-      const out = requireSecrets({ worker: "billing-api", stage: "dev", env });
+      const out = requireSecrets({ worker: "billing-api-cire", stage: "dev", env });
       expect(Redacted.value(out.BILLING_STRIPE_SECRET_KEY)).toBe(key);
       expect(Redacted.value(out.STRIPE_BILLING_WEBHOOK_SECRET)).toBe("whsec_placeholder");
     }

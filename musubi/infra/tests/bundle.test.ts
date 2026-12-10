@@ -7,7 +7,7 @@ import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility"
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect } from "effect";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 
 import {
   evaluateMusubi,
@@ -82,58 +82,4 @@ describe("osn-api's bundle", () => {
     );
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
   }, 60_000);
-});
-
-const buildBillingBundle = async () => {
-  const evaluation = await evaluateMusubi({
-    stage: "dev",
-    env: stackEnv(await generateArcPublicJwk()),
-  });
-  const props = resourcesOf(evaluation).BillingApi?.Props;
-  if (props?.main === undefined) throw new Error("the billing Worker declares no main");
-  const main = props.main;
-  if (props.bundle !== true) throw new Error("the billing Worker is not bundled");
-
-  const bundle = await Effect.runPromise(
-    Effect.gen(function* () {
-      const bundler = yield* WorkerBundle;
-      return yield* bundler.build({
-        id: "BillingApi",
-        main,
-        compatibility: getCompatibility({ ...props, isExternal: true }),
-        entry: { kind: "external" },
-        stack: { name: "musubi", stage: "dev" },
-        extraOptions: props.build,
-      });
-    }).pipe(Effect.provide(BunServices.layer)),
-  );
-
-  return bundle;
-};
-
-describe("the billing Worker's bundle", () => {
-  let bundle: Awaited<ReturnType<typeof buildBillingBundle>>;
-
-  beforeAll(async () => {
-    bundle = await buildBillingBundle();
-  });
-
-  test("KB3: bundled offline as the stack declares it, its main module exports BillingService, BillingErasure and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
-    const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
-    const [entry] = bundle.files;
-    const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
-    expect(exported).toEqual(
-      expect.arrayContaining(["BillingService", "BillingErasure", "default"]),
-    );
-    expect(
-      modules
-        .filter((file) => textOf(file.content).includes("bun:sqlite"))
-        .map((file) => file.path),
-    ).toEqual([]);
-    const gzipBytes = bundle.files.reduce(
-      (sum, file) => sum + gzipSync(file.content).byteLength,
-      0,
-    );
-    expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
-  });
 });
