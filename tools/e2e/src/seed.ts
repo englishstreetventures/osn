@@ -113,7 +113,7 @@ function thirdPartyClient() {
 /**
  * osn-api: the schema, Pulse and cire registered as first-party OIDC clients
  * (cire with its manage-your-data link), one third-party client,
- * `MUSUBI_ORG`'s member profile with the organisation it owns,
+ * `MUSUBI_ORG`'s member profile with the two organisations it owns,
  * `RECOVERY_PERSON` and `RECOVERY_LEAVE_PERSON` each with the passkey they
  * have lost, `DELETION_PERSON` with a
  * Pulse enrolment, a live session, a passkey and an organisation whose heir
@@ -135,7 +135,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         ])
         .run();
 
-      const { member, otherOrg } = MUSUBI_ORG;
+      const { member, otherOrg, declinedOrg } = MUSUBI_ORG;
       const at = new Date(CLOCK_T0);
       db.insert(accounts)
         .values({
@@ -157,25 +157,27 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           updatedAt: at,
         })
         .run();
-      db.insert(organisations)
-        .values({
-          id: otherOrg.id,
-          handle: otherOrg.handle,
-          name: otherOrg.name,
-          ownerId: member.profileId,
-          createdAt: at,
-          updatedAt: at,
-        })
-        .run();
-      db.insert(organisationMembers)
-        .values({
-          id: otherOrg.membershipId,
-          organisationId: otherOrg.id,
-          profileId: member.profileId,
-          role: "admin",
-          createdAt: at,
-        })
-        .run();
+      for (const owned of [otherOrg, declinedOrg]) {
+        db.insert(organisations)
+          .values({
+            id: owned.id,
+            handle: owned.handle,
+            name: owned.name,
+            ownerId: member.profileId,
+            createdAt: at,
+            updatedAt: at,
+          })
+          .run();
+        db.insert(organisationMembers)
+          .values({
+            id: owned.membershipId,
+            organisationId: owned.id,
+            profileId: member.profileId,
+            role: "admin",
+            createdAt: at,
+          })
+          .run();
+      }
 
       for (const recover of [RECOVERY_PERSON, RECOVERY_LEAVE_PERSON]) {
         db.insert(accounts)
