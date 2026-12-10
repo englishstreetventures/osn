@@ -1,5 +1,7 @@
 import { defineFeature, definePlan } from "@shared/billing";
 
+import { PRODUCTION_PURCHASE_ORIGINS, weddingProducts } from "./products";
+
 /** What a vendor subscription grants, in every product that gates on it. */
 export const FEATURE_VENDOR_PRO = defineFeature({ id: "vendor_pro" });
 
@@ -40,3 +42,6 @@ export const plans = [
 
 export type VendorPlanId = (typeof plans)[number]["id"];
 export type VendorFeatureId = typeof FEATURE_VENDOR_PRO.id;
+
+/** The wedding products as production sells them, for `sync-plans`, which reads this module's `plans` and `products`. */
+export const products = weddingProducts(PRODUCTION_PURCHASE_ORIGINS);
