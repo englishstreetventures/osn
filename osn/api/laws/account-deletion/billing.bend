@@ -1,7 +1,7 @@
 # One organisation's billing at the billing Worker, and the forget its
 # deletion queues.
 #
-# The billing Worker (musubi/billing-api) keeps an organisation's Stripe
+# The billing Worker (shared/billing-worker) keeps an organisation's Stripe
 # customer and billing rows under the organisation's customer reference.
 # Every statement that deletes an organisation runs in one batch with the
 # statement that queues its forget, on the same condition

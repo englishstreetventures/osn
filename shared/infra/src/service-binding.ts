@@ -7,7 +7,7 @@ import type { StackKey } from "./stacks";
  * A Worker a stack deploys, and the entrypoint class a binding to it reaches.
  * A Worker in another stack binds it with {@link serviceBinding}; a Worker in
  * the same stack binds the resource itself, since a fresh stage of that stack
- * has no state to resolve it from (`musubi/infra/alchemy.run.ts`).
+ * has no state to resolve it from (`cire/infra/alchemy.run.ts`).
  */
 export interface ServiceTarget {
   readonly stack: StackKey;
@@ -17,21 +17,23 @@ export interface ServiceTarget {
   readonly entrypoint: string;
 }
 
-/** The billing Worker's `BillingService`, which a product binds to ask about its organisations. */
-export const BILLING_SERVICE: ServiceTarget = {
-  stack: "musubi",
-  worker: "BillingApi",
+/**
+ * Cire's billing Worker's `BillingService`, which cire-api binds to ask about
+ * its organisations. Both are in the cire stack, so it is bound in-stack.
+ */
+export const CIRE_BILLING_SERVICE: ServiceTarget = {
+  stack: "cire",
+  worker: "BillingApiCire",
   entrypoint: "BillingService",
 };
 
 /**
- * The billing Worker's `BillingErasure`, `forget` alone, which osn-api binds
- * to erase a deleted organisation's billing. Both are in the musubi stack, so
- * it is bound in-stack, never through {@link serviceBinding}.
+ * Cire's billing Worker's `BillingErasure`, `forget` alone, which osn-api
+ * binds to erase a deleted organisation's billing.
  */
-export const BILLING_ERASURE: ServiceTarget = {
-  stack: "musubi",
-  worker: "BillingApi",
+export const CIRE_BILLING_ERASURE: ServiceTarget = {
+  stack: "cire",
+  worker: "BillingApiCire",
   entrypoint: "BillingErasure",
 };
 

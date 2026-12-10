@@ -25,7 +25,7 @@ import type { Tier } from "../stage";
  * <tier>` compares either tier with what is live and reports any forbidden
  * name a Worker still holds.
  */
-export type WorkerKey = "osn-api" | "billing-api" | "cire-api" | "zap-api" | "cire-invites";
+export type WorkerKey = "osn-api" | "billing-api-cire" | "cire-api" | "zap-api" | "cire-invites";
 
 /**
  * Where a tier's Worker secrets come from: the GitHub Environment, which the
@@ -119,18 +119,18 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
     },
   },
   {
-    worker: "billing-api",
-    sourceDir: "musubi/billing-api/src",
+    worker: "billing-api-cire",
+    sourceDir: "shared/billing-worker/src",
     tiers: {
       dev: {
-        scriptName: "billing-api-dev",
+        scriptName: "billing-api-cire-dev",
         source: "environment",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
         forbidden: ["STRIPE_SECRET_KEY"],
       },
       production: {
-        scriptName: "billing-api-production",
+        scriptName: "billing-api-cire-production",
         source: "worker",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],

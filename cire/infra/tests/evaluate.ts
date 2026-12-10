@@ -24,12 +24,16 @@ export {
 /**
  * Everything the cire deploy step's environment holds, with placeholder
  * values: the deploy target, the dev domain and every secret the inventory
- * declares for cire-api and cire-invites on dev (required and optional).
- * STRIPE_SECRET_KEY is a test-mode key, as the dev tier requires.
+ * declares for cire-api, cire-invites and the billing Worker on dev
+ * (required and optional), each in the shape the dev tier's rules require.
  * `CIRE_DEV_OWNER_PROFILE_ID` is left unset; a test sets it.
  */
 export function stackEnv(): Record<string, string | undefined> {
-  const rows = [tierSecrets("cire-api", "dev"), tierSecrets("cire-invites", "dev")];
+  const rows = [
+    tierSecrets("cire-api", "dev"),
+    tierSecrets("cire-invites", "dev"),
+    tierSecrets("billing-api-cire", "dev"),
+  ];
   return {
     DEV_DOMAIN,
     OSN_DEPLOY_TIER: "dev",
@@ -42,6 +46,8 @@ export function stackEnv(): Record<string, string | undefined> {
     ),
     STRIPE_SECRET_KEY: "sk_test_placeholder",
     OSN_ARC_KID_SECRET: "placeholder-OSN_ARC_KID_SECRET".padEnd(32, "-"),
+    BILLING_STRIPE_SECRET_KEY: "rk_test_placeholder-BILLING_STRIPE_SECRET_KEY",
+    STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder-STRIPE_BILLING_WEBHOOK_SECRET",
   };
 }
 
