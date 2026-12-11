@@ -16,6 +16,23 @@
         "$TURBO_ROOT$/zap/db/drizzle/**",
         "$TURBO_ROOT$/bun.lock"
       ]
+    },
+    "test:d1": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!e2e-artifacts/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/shared/infra/tests/support/**",
+        "$TURBO_ROOT$/zap/api/src/**",
+        "$TURBO_ROOT$/zap/db/src/**",
+        "$TURBO_ROOT$/zap/db/drizzle/**",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
+      ],
+      "outputs": ["e2e-artifacts/k11.json"]
     }
   }
 }

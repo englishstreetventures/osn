@@ -16,10 +16,11 @@ interface Arguments {
   readonly id: string;
   readonly outdir: string;
   readonly aot: boolean;
+  readonly twice: boolean;
 }
 
 function parseArguments(argv: readonly string[]): Arguments {
-  const args = argv.filter((arg) => arg !== "--" && arg !== "--no-aot");
+  const args = argv.filter((arg) => arg !== "--" && arg !== "--no-aot" && arg !== "--twice");
   const [source, stage, id, outdir] = args;
   if (
     source === undefined ||
@@ -28,7 +29,7 @@ function parseArguments(argv: readonly string[]): Arguments {
     outdir === undefined
   ) {
     throw new Error(
-      "usage: bundle-worker.ts <bundle source module> <dev|production> <logical id> <outdir> [--no-aot]",
+      "usage: bundle-worker.ts <bundle source module> <dev|production> <logical id> <outdir> [--no-aot] [--twice]",
     );
   }
   return {
@@ -37,6 +38,7 @@ function parseArguments(argv: readonly string[]): Arguments {
     id,
     outdir: resolve(outdir),
     aot: !argv.includes("--no-aot"),
+    twice: argv.includes("--twice"),
   };
 }
 
@@ -73,22 +75,36 @@ process.chdir(source.dir);
 const props = await source.props(input.stage, input.id);
 const build = input.aot ? props.build : withoutAot(props.build);
 
-const bundle = await Effect.runPromise(
-  Effect.gen(function* () {
-    const bundler = yield* WorkerBundle;
-    return yield* bundler.build({
-      id: input.id,
-      main: props.main,
-      compatibility: getCompatibility({
-        compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
-        isExternal: true,
-      }),
-      entry: { kind: "external" },
-      stack: { name: input.id, stage: input.stage },
-      extraOptions: build,
-    });
-  }).pipe(Effect.provide(BunServices.layer)),
-);
+const buildOnce = () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const bundler = yield* WorkerBundle;
+      return yield* bundler.build({
+        id: input.id,
+        main: props.main,
+        compatibility: getCompatibility({
+          compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
+          isExternal: true,
+        }),
+        entry: { kind: "external" },
+        stack: { name: input.id, stage: input.stage },
+        extraOptions: build,
+      });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+const bundle = await buildOnce();
+if (input.twice) {
+  const again = await buildOnce();
+  const text = (files: typeof bundle.files) =>
+    files.map(
+      (file) =>
+        `${file.path}\n${typeof file.content === "string" ? file.content : new TextDecoder().decode(file.content)}`,
+    );
+  if (JSON.stringify(text(again.files)) !== JSON.stringify(text(bundle.files))) {
+    throw new Error("a second build in the same process gave different bytes");
+  }
+}
 
 mkdirSync(input.outdir, { recursive: true });
 for (const file of bundle.files) {

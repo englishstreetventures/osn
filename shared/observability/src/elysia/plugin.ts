@@ -15,6 +15,8 @@ const genRequestId = (): string => {
   return `req_${crypto.randomUUID().replace(/-/g, "")}`;
 };
 
+const STATIC_ROUTE_RE = /^\/[A-Za-z0-9/_.-]{0,127}$/;
+
 const REQUEST_ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 const sanitizeInboundRequestId = (raw: string | null): string | null => {
@@ -42,7 +44,7 @@ export const observabilityPlugin = () => {
     })
     .onAfterHandle(({ request, route, path }) => {
       const state = REQUEST_STATE.get(request);
-      const matched = route ?? path;
+      const matched = route ?? (STATIC_ROUTE_RE.test(path) ? path : undefined);
       if (state && matched) state.route = matched;
     })
     .onAfterResponse(({ request, set }) => {

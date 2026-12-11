@@ -1162,7 +1162,10 @@
         "effect": "4.1.7",
       },
       "devDependencies": {
+        "@shared/crypto": "workspace:*",
         "@shared/typescript-config": "workspace:*",
+        "@zap/db": "workspace:*",
+        "miniflare": "^4.20260730.0",
         "vitest": "5.1.2",
       },
     },
