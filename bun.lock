@@ -999,6 +999,32 @@
         "vitest": "5.1.2",
       },
     },
+    "tools/local-billing": {
+      "name": "@tools/local-billing",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/cloudflare": "2.0.0-beta.85",
+        "@cire/billing": "workspace:*",
+        "@cire/infra": "workspace:*",
+        "@effect/platform-bun": "4.1.7",
+        "@shared/infra": "workspace:*",
+        "@tools/local-stripe": "workspace:*",
+        "effect": "4.1.7",
+        "miniflare": "^4.20260730.0",
+      },
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
+      },
+    },
+    "tools/local-stripe": {
+      "name": "@tools/local-stripe",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
+      },
+    },
     "tools/metrics": {
       "name": "@tools/metrics",
       "version": "0.2.72",
@@ -2074,6 +2100,10 @@
     "@tools/e2e": ["@tools/e2e@workspace:tools/e2e"],
 
     "@tools/lab": ["@tools/lab@workspace:tools/lab"],
+
+    "@tools/local-billing": ["@tools/local-billing@workspace:tools/local-billing"],
+
+    "@tools/local-stripe": ["@tools/local-stripe@workspace:tools/local-stripe"],
 
     "@tools/metrics": ["@tools/metrics@workspace:tools/metrics"],
 
