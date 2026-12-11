@@ -1,5 +1,16 @@
 # @cire/host
 
+## 0.65.1
+
+### Patch Changes
+
+- 973346b: The checklist row's droplet popover no longer runs the `droplet-open` and `droplet-close` keyframes: its transitions already keep it drawn through `@shared/ui`'s exit hold. The palette and rail-tip comments say that Kobalte 2.1 unmounts a closing dialog or tooltip at once.
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+  - @shared/design-tokens@0.12.4
+  - @shared/ui@0.25.1
+  - @cire/ui@0.7.1
+
 ## 0.65.0
 
 ### Minor Changes

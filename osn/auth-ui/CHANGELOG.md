@@ -1,5 +1,13 @@
 # @osn/ui
 
+## 7.8.1
+
+### Patch Changes
+
+- 973346b: The step-up sheet and the recovery-codes leave question read their exit's length after the close has landed, and count each transition and animation as its delay plus its duration, so the fallback that hands the outcome over waits on the sheet's slide out, not on its entry's length. At rest the fallback now fires at 300ms; a drag's spring, or a longer exit the host sets, lengthens it, up to 2.1s.
+- Updated dependencies [973346b]
+  - @shared/ui@0.25.1
+
 ## 7.8.0
 
 ### Minor Changes

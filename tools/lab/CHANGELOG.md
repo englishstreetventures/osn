@@ -1,5 +1,17 @@
 # @tools/lab
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+  - @shared/design-tokens@0.12.4
+  - @osn/auth-ui@7.8.1
+  - @shared/ui@0.25.1
+  - @cire/ui@0.7.1
+
 ## 0.4.0
 
 ### Minor Changes

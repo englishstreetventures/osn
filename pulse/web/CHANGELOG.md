@@ -1,5 +1,15 @@
 # @osn/pulse
 
+## 0.25.1
+
+### Patch Changes
+
+- 973346b: The share sheet's motion test holds its first frame on the first `transform` or `opacity` transition it starts as it opens, since the sheet runs no keyframes.
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+  - @shared/design-tokens@0.12.4
+  - @shared/ui@0.25.1
+
 ## 0.25.0
 
 ### Minor Changes

@@ -1,5 +1,17 @@
 # @osn/social
 
+## 0.36.1
+
+### Patch Changes
+
+- 973346b: The step-up sheet's browser tests catch its slide out by `transitionrun` and give it a long exit through `transition-duration`, since the sheet runs no keyframes. New cases check that a step-up sheet whose exit starts after a `transition-delay` hands over its outcome only once it has left, and that Settings' leave question with a 60s exit moves within 2.1s.
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+- Updated dependencies [973346b]
+  - @shared/design-tokens@0.12.4
+  - @osn/auth-ui@7.8.1
+  - @shared/ui@0.25.1
+
 ## 0.36.0
 
 ### Minor Changes

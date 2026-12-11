@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.1.1
+
+### Patch Changes
+
+- 973346b: `holdOverlay` holds a `Dialog` sheet on its first `transform` or `opacity` transition as it opens (`sheet-in`) or closes (`sheet-out`), since the sheet runs no keyframes.
+
 ## 0.1.0
 
 ### Minor Changes
