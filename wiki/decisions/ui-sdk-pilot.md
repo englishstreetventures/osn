@@ -136,14 +136,15 @@ five changed sources taken from `2dff8dfe7`; method and split in
 trigger then took the house control look; the final branch measures 595498 B,
 the budget line.*
 
-On `0.1.0-beta.25` the same build measures 601927 B, 6429 B more. All of it is
-UI SDK's own code: its popup engine grows 4314 B, the palette's chunk, which
-carries `Command`, 805 B, its keyboard helpers 666 B, the `sheet-presentation`
-chunk 626 B, and its `layer.css` rules 137 B.
+On `0.1.0-beta.25` the same build measures 601927 B, 6429 B more: 6412 B of UI
+SDK's own code, with its popup engine 4314 B of that, and 17 B for this
+branch's `container` and Escape changes. The split by chunk is in
+[[bundle-size-guards]] §`cire/host` raised for UI SDK beta.25.
 
 *Measured 2026-12-11 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
-cire/host build` on `chore/cire-host-ui-sdk-beta-25` and on `9d55da1fd`, each
-file in `dist/_astro` compared by `gzip -nc | wc -c`.*
+cire/host build` on `chore/cire-host-ui-sdk-beta-25` and on `9d55da1fd`, and
+on the branch with `ColorPicker.tsx` and `CommandPalette.tsx` taken from
+`bff332417` (601910 B).*
 
 The first load does not move: both parts were lazy and stay lazy. What grows is
 what a lazy part fetches. The first ⌘K now downloads 65 KB gzip instead of 4 KB,
