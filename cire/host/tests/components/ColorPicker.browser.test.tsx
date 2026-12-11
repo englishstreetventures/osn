@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -96,6 +96,61 @@ describe("ColorPicker's panel", () => {
     } finally {
       slow.remove();
     }
+  });
+});
+
+describe("ColorPicker's panel without the Popover API", () => {
+  let showPopover: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+  });
+
+  async function openPanel() {
+    await userEvent.click(screen.getByLabelText("Accent colour"));
+    return vi.waitFor(() => {
+      const panel = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      expect(panel, "the picker's panel").toBeTruthy();
+      return panel!;
+    });
+  }
+
+  it("renders inside the modal dialog that holds the trigger, and takes a press there", async () => {
+    const changes: (string | null)[] = [];
+    let dialog!: HTMLDialogElement;
+    render(() => (
+      <dialog ref={dialog} class="bg-bg text-text p-4">
+        <ColorPicker label="Accent" value="#808080" onChange={(next) => changes.push(next)} />
+      </dialog>
+    ));
+    dialog.showModal();
+
+    const panel = await openPanel();
+    expect(panel.closest("dialog")).toBe(dialog);
+
+    const area = panel.querySelector<HTMLElement>('[data-slot="color-picker-area"]')!;
+    await userEvent.click(area, { position: { x: 2, y: 2 } });
+    expect(changes.at(-1)).toMatch(/^#[0-9A-F]{6}$/);
+    expect(changes.at(-1)).not.toBe("#808080");
+  });
+
+  it("leaves the panel where UI SDK puts it when no dialog holds the trigger", async () => {
+    let holder!: HTMLDivElement;
+    render(() => (
+      <div ref={holder} class="bg-bg text-text p-4">
+        <ColorPicker label="Accent" value="#808080" onChange={() => {}} />
+      </div>
+    ));
+
+    const panel = await openPanel();
+    expect(document.body.contains(panel)).toBe(true);
+    expect(holder.contains(panel)).toBe(false);
+    expect(panel.closest("dialog")).toBeNull();
   });
 });
 

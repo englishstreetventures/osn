@@ -123,8 +123,10 @@ export default function ColorPicker(props: {
 
   const display = () => resolveHex(props.value, props.fallback);
 
+  let root!: HTMLDivElement;
+
   return (
-    <div class="flex flex-col items-start gap-1.5">
+    <div ref={root} class="flex flex-col items-start gap-1.5">
       <span id={labelId} class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         {props.label}
       </span>
@@ -139,7 +141,7 @@ export default function ColorPicker(props: {
         onValueChange={onPicked}
         class="flex items-center gap-2"
       >
-        <Popover>
+        <Popover container={root.closest("dialog")}>
           <PopoverTrigger
             aria-label={`${props.label} colour`}
             class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex w-auto items-center gap-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`}
