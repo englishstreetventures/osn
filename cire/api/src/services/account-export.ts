@@ -78,8 +78,14 @@ export const accountExportService = {
             role: weddingHosts.role,
             seatAddedAt: weddingHosts.createdAt,
             seatAddedBy: weddingHosts.addedByOsnProfileId,
-            otherOwners: sql<number>`(SELECT count(*) FROM ${weddingHosts} AS other WHERE other.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other.role = 'owner' AND other.osn_profile_id NOT IN ${jsonEachIn(profileIds)})`,
-            ownsIt: sql<number>`EXISTS (SELECT 1 FROM ${weddingHosts} AS mine WHERE mine.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND mine.role = 'owner' AND mine.osn_profile_id IN ${jsonEachIn(profileIds)})`,
+            otherOwners:
+              sql<number>`(SELECT count(*) FROM ${weddingHosts} AS other WHERE other.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other.role = 'owner' AND other.osn_profile_id NOT IN ${jsonEachIn(profileIds)})`.mapWith(
+                Number,
+              ),
+            ownsIt:
+              sql<number>`EXISTS (SELECT 1 FROM ${weddingHosts} AS mine WHERE mine.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND mine.role = 'owner' AND mine.osn_profile_id IN ${jsonEachIn(profileIds)})`.mapWith(
+                Number,
+              ),
           })
           .from(weddingHosts)
           .innerJoin(weddings, eq(weddings.id, weddingHosts.weddingId))

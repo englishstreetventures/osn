@@ -70,7 +70,7 @@ export const expiredChunk =
         inArray(
           sql`rowid`,
           db
-            .select({ rowid: sql<number>`rowid` })
+            .select({ rowid: sql<number>`rowid`.mapWith(Number) })
             .from(table)
             .where(expired)
             .limit(size),

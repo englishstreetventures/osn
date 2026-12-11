@@ -156,7 +156,7 @@ const placeHolds = (sinceMs: number, untilMs: number, dryRun: boolean) =>
       const [row] = yield* Effect.tryPromise({
         try: () =>
           db
-            .select({ n: sql<number>`count(*)` })
+            .select({ n: sql<number>`count(*)`.mapWith(Number) })
             .from(deletionJobs)
             .where(placeable(sinceMs, untilMs)),
         catch: (cause) => new OsnReplayDbError({ cause }),
@@ -633,7 +633,7 @@ export const releaseOsnHolds = (input: {
       const [row] = yield* Effect.tryPromise({
         try: () =>
           db
-            .select({ n: sql<number>`count(*)` })
+            .select({ n: sql<number>`count(*)`.mapWith(Number) })
             .from(deletionJobs)
             .where(named),
         catch: (cause) => new OsnReplayDbError({ cause }),

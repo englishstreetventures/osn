@@ -1,7 +1,7 @@
 import { commitBatch, jsonEachIn } from "@shared/db-utils";
 import { chatMembers, chats, messages, zapAccountPurges } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
-import { and, eq, inArray, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -74,7 +74,9 @@ export const purgeAccount = (
           .select({
             keptMessages: sql<
               number | null
-            >`(SELECT ${zapAccountPurges.keptMessages} FROM ${zapAccountPurges} WHERE ${eq(zapAccountPurges.accountId, accountId)})`,
+            >`(SELECT ${zapAccountPurges.keptMessages} FROM ${zapAccountPurges} WHERE ${eq(zapAccountPurges.accountId, accountId)})`.mapWith(
+              Number,
+            ),
             chatIds: sql<string>`(SELECT json_group_array(DISTINCT ${chatMembers.chatId}) FROM ${chatMembers} WHERE ${inArray(chatMembers.profileId, profiles)})`,
           })
           .from(sql`(SELECT 1)`),
@@ -131,8 +133,10 @@ export const purgeAccount = (
               db
                 .select({
                   accountId: sql<string>`${accountId}`.as("account_id"),
-                  processedAt: sql<number>`${Math.floor(Date.now() / 1_000)}`.as("processed_at"),
-                  keptMessages: sql<number>`count(*)`.as("kept_messages"),
+                  processedAt: sql<number>`${Math.floor(Date.now() / 1_000)}`
+                    .mapWith(Number)
+                    .as("processed_at"),
+                  keptMessages: count().as("kept_messages"),
                 })
                 .from(messages)
                 .where(

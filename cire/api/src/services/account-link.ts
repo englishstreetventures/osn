@@ -1,6 +1,6 @@
 import { families, guestAccountLinks, guests, rsvps } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -386,7 +386,7 @@ export const accountLinkService = {
       const db = yield* DbService;
       const [row] = yield* dbQuery(() =>
         db
-          .select({ links: sql<number>`count(*)` })
+          .select({ links: count() })
           .from(guestAccountLinks)
           .where(accountLinksWhere(input.accountId, input.profileIds))
           .all(),

@@ -236,8 +236,10 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
           plusOneLastName: plusOneRow.lastName,
           plusOneEventId: guestEvents.eventId,
           plusOneHasDietary: options.dietary
-            ? sql<number>`EXISTS (SELECT 1 FROM ${rsvps} WHERE ${rsvps.guestId} = ${plusOneRow.id} AND (${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL))`
-            : sql<number>`0`,
+            ? sql<number>`EXISTS (SELECT 1 FROM ${rsvps} WHERE ${rsvps.guestId} = ${plusOneRow.id} AND (${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL))`.mapWith(
+                Number,
+              )
+            : sql<number>`0`.mapWith(Number),
           tier: weddings.tier,
         })
         .from(families)

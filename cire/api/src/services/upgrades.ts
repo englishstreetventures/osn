@@ -626,7 +626,10 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             fromTier: weddingUpgradePurchases.fromTier,
             weddingTier: weddings.tier,
             weddingGrantedBy: weddings.tierGrantedBy,
-            weddingLive: sql<number>`(${weddings.id} IS NOT NULL AND ${weddings.deletedAt} IS NULL)`,
+            weddingLive:
+              sql<number>`(${weddings.id} IS NOT NULL AND ${weddings.deletedAt} IS NULL)`.mapWith(
+                Number,
+              ),
           })
           .from(weddingUpgradePurchases)
           .leftJoin(weddings, eq(weddings.id, weddingUpgradePurchases.weddingId))

@@ -86,7 +86,9 @@ function resolveSeat(
           rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
           optOuts:
             request.countOptOuts === true
-              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`
+              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
+                  Number,
+                )
               : sql<null>`null`,
         })
         .from(families)

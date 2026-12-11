@@ -2,6 +2,7 @@ import { hostRsvpNotices, weddingHosts, weddingInviteCustomisations, weddings } 
 import {
   and,
   asc,
+  count,
   eq,
   getTableColumns,
   ne,
@@ -298,13 +299,17 @@ export function hostAddFailure(error: unknown): HostConflict | HostWriteError {
 
 // WARNING: key these subqueries by the bound weddingId: Drizzle writes their columns bare, so an outer-row reference binds to the subquery's own table without an error.
 function ownerSeatCount(weddingId: string): SQL<number> {
-  return sql<number>`(SELECT count(*) FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.role} = 'owner')`;
+  return sql<number>`(SELECT count(*) FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.role} = 'owner')`.mapWith(
+    Number,
+  );
 }
 
-const OWNER_SEATS = sql<number>`total(${weddingHosts.role} = 'owner')`;
+const OWNER_SEATS = sql<number>`total(${weddingHosts.role} = 'owner')`.mapWith(Number);
 
 function peopleFrom(seats: SQL, owners: SQL): SQL<number> {
-  return sql<number>`((${seats}) - (${owners}) + max(0, (${owners}) - ${EXEMPT_OWNER_SEATS}))`;
+  return sql<number>`((${seats}) - (${owners}) + max(0, (${owners}) - ${EXEMPT_OWNER_SEATS}))`.mapWith(
+    Number,
+  );
 }
 
 function overSeats(weddingId: string, condition: (seats: SQL, owners: SQL) => SQL): SQL {
@@ -323,7 +328,7 @@ const seatUsage = (db: Db, weddingId: string) =>
       tier: weddingTierSql(weddingId),
       people: peopleFrom(sql`count(*)`, OWNER_SEATS),
       owners: OWNER_SEATS,
-      seats: sql<number>`count(*)`,
+      seats: count(),
     })
     .from(weddingHosts)
     .where(eq(weddingHosts.weddingId, weddingId));
@@ -588,11 +593,12 @@ export const hostsService = {
             createdAt: weddingHosts.createdAt,
             addedByOsnProfileId: weddingHosts.addedByOsnProfileId,
             runSheetScope: weddingHosts.runSheetScope,
-            payoutHolder: sql<number>`(${outerColumn(weddingHosts.role)} = 'owner' AND ${holdsPayoutAccountSql(
-              outerColumn(weddingHosts.weddingId),
-              outerColumn(weddingHosts.osnProfileId),
-            )})`,
-            total: sql<number>`count(*) over ()`,
+            payoutHolder:
+              sql<number>`(${outerColumn(weddingHosts.role)} = 'owner' AND ${holdsPayoutAccountSql(
+                outerColumn(weddingHosts.weddingId),
+                outerColumn(weddingHosts.osnProfileId),
+              )})`.mapWith(Number),
+            total: sql<number>`count(*) over ()`.mapWith(Number),
             people: peopleFrom(sql`count(*) over ()`, sql`${OWNER_SEATS} over ()`),
             tier: weddingTierSql(weddingId),
           })

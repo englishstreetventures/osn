@@ -28,7 +28,7 @@
   "dependencies": {
     "@osn/db": "workspace:*",
     "@shared/observability": "workspace:*",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",
     "jose": "6.2.19"
   },

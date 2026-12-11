@@ -1,0 +1,59 @@
+diff --git a/effect-core/errors.js b/effect-core/errors.js
+index 692f5775024a3c90370191aff3a39786be5964f9..baf027c77c969edc881f1871bbd8acf224bb3323 100644
+--- a/effect-core/errors.js
++++ b/effect-core/errors.js
+@@ -20,10 +20,14 @@ var EffectDrizzleQueryError = class EffectDrizzleQueryError extends Schema$1.Tag
+ 		return is(value, this);
+ 	}
+ 	get message() {
+-		return this.params ? `Failed query: ${this.query}\nparams: ${this.params}` : `Failed query: ${this.query}`;
++		return `Failed query: ${this.query}`;
++	}
++	toJSON() {
++		return { _tag: this._tag, query: this.query, cause: this.cause };
+ 	}
+ 	constructor(params) {
+ 		super(params);
++		Object.defineProperty(this, "params", { value: this.params, enumerable: false, writable: true, configurable: true });
+ 		Error.captureStackTrace(this, EffectDrizzleQueryError);
+ 	}
+ };
+diff --git a/errors.js b/errors.js
+index c2831e8fadd9a7a934b1f14718d1f62706dd42a6..54b8b19cee55fafcd2024778f9412cb57751022f 100644
+--- a/errors.js
++++ b/errors.js
+@@ -20,9 +20,9 @@ var DrizzleQueryError = class DrizzleQueryError extends Error {
+ 		return is(value, this);
+ 	}
+ 	constructor(query, params, cause) {
+-		super(params ? `Failed query: ${query}\nparams: ${params}` : `Failed query: ${query}`);
++		super(`Failed query: ${query}`);
+ 		this.query = query;
+-		this.params = params;
++		Object.defineProperty(this, "params", { value: params, enumerable: false, writable: true, configurable: true });
+ 		this.cause = cause;
+ 		this.name = "DrizzleQueryError";
+ 		Error.captureStackTrace(this, DrizzleQueryError);
+diff --git a/logger.js b/logger.js
+index 5396ed340d446b54a4290f052fbfa95798a78e7a..18d775ecab401e963f47aa04c2398621f98da514 100644
+--- a/logger.js
++++ b/logger.js
+@@ -18,16 +18,8 @@ var DefaultLogger = class {
+ 	constructor(config) {
+ 		this.writer = config?.writer ?? new ConsoleLogWriter();
+ 	}
+-	logQuery(query, params) {
+-		const stringifiedParams = params.map((p) => {
+-			try {
+-				return JSON.stringify(p);
+-			} catch {
+-				return String(p);
+-			}
+-		});
+-		const paramsStr = stringifiedParams.length ? ` -- params: [${stringifiedParams.join(", ")}]` : "";
+-		this.writer.write(`Query: ${query}${paramsStr}`);
++	logQuery(query, _params) {
++		this.writer.write(`Query: ${query}`);
+ 	}
+ };
+ var NoopLogger = class {

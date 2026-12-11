@@ -438,7 +438,9 @@ export const maintenanceSweeps = {
             db
               .select({
                 due: count(),
-                held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`,
+                held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`.mapWith(
+                  Number,
+                ),
               })
               .from(weddings)
               .where(pastWindow),

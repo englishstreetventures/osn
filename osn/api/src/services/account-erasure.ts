@@ -1826,10 +1826,12 @@ const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasure
                 entry.app,
                 sql<
                   number | null
-                >`min(CASE WHEN ${markPending(entry.done)} AND ${notHeld()} THEN ${deletionJobs.hardDeleteAt} END)`,
+                >`min(CASE WHEN ${markPending(entry.done)} AND ${notHeld()} THEN ${deletionJobs.hardDeleteAt} END)`.mapWith(
+                  Number,
+                ),
               ]),
             ),
-            held: sql<number>`count(${deletionJobs.replayHold})`,
+            held: sql<number>`count(${deletionJobs.replayHold})`.mapWith(Number),
           })
           .from(deletionJobs)
           .where(lte(deletionJobs.hardDeleteAt, nowSec)),

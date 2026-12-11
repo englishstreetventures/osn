@@ -137,14 +137,16 @@ export const taskTemplatesService = {
                   dueAt: anchoredDueAt(weddingId, picked("offset")).as("due_at"),
                   status: bound("open", tasks.status),
                   sortOrder:
-                    sql<number>`(SELECT coalesce(max(${tasks.sortOrder}), -1) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.timeframeBucket} = ${picked("bucket")}) + 1 + ${picked("rank")}`.as(
-                      "sort_order",
-                    ),
+                    sql<number>`(SELECT coalesce(max(${tasks.sortOrder}), -1) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.timeframeBucket} = ${picked("bucket")}) + 1 + ${picked("rank")}`
+                      .mapWith(Number)
+                      .as("sort_order"),
                   createdAt: bound(now, tasks.createdAt),
                   completedAt: sql`NULL`.as("completed_at"),
                   templateId: bound(templateId, tasks.templateId),
                   templateItem: sql<string>`${picked("item")}`.as("template_item"),
-                  dueOffsetDays: sql<number>`${picked("offset")}`.as("due_offset_days"),
+                  dueOffsetDays: sql<number>`${picked("offset")}`
+                    .mapWith(Number)
+                    .as("due_offset_days"),
                   dueSource: bound("template", tasks.dueSource),
                   runAt: sql`NULL`.as("run_at"),
                   runTimezone: sql`NULL`.as("run_timezone"),

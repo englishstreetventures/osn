@@ -337,7 +337,8 @@ export async function* exportLines(opts: {
       .select({
         _cursor: sessions.id,
         uaLabel: sessions.uaLabel,
-        signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
+        signedInAt:
+          sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`.mapWith(Number),
         lastUsedAt: sessions.lastUsedAt,
         createdAt: sessions.createdAt,
       })

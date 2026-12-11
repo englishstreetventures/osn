@@ -1,6 +1,6 @@
 import { directoryVendorCategories, directoryVendors, vendorClaims, vendors } from "@cire/db";
 import { likeContains } from "@shared/db-utils/search";
-import { and, asc, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
@@ -189,7 +189,10 @@ function claimRefusal(
           listingId: directoryVendors.id,
           listingOwner: directoryVendors.ownerOrgId,
           listingReview: directoryVendors.reviewOrgId,
-          orgHasListing: sql<number>`EXISTS (SELECT 1 FROM directory_vendors o WHERE o.owner_org_id = ${orgId} OR o.review_org_id = ${orgId})`,
+          orgHasListing:
+            sql<number>`EXISTS (SELECT 1 FROM directory_vendors o WHERE o.owner_org_id = ${orgId} OR o.review_org_id = ${orgId})`.mapWith(
+              Number,
+            ),
         })
         .from(vendorClaims)
         .leftJoin(directoryVendors, eq(directoryVendors.id, vendorClaims.directoryVendorId))
@@ -698,13 +701,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
 
         const [countResult, rows] = yield* Effect.all(
           [
-            dbQuery(() =>
-              db
-                .select({ n: sql<number>`count(*)` })
-                .from(directoryVendors)
-                .where(whereExpr)
-                .all(),
-            ),
+            dbQuery(() => db.select({ n: count() }).from(directoryVendors).where(whereExpr).all()),
             dbQuery(() =>
               db
                 .select({
@@ -719,7 +716,10 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                   instagram: directoryVendors.instagram,
                   email: directoryVendors.email,
                   phone: directoryVendors.phone,
-                  inWedding: sql<number>`EXISTS (SELECT 1 FROM ${vendors} v WHERE v.wedding_id = ${weddingId} AND v.directory_vendor_id = "directory_vendors"."id")`,
+                  inWedding:
+                    sql<number>`EXISTS (SELECT 1 FROM ${vendors} v WHERE v.wedding_id = ${weddingId} AND v.directory_vendor_id = "directory_vendors"."id")`.mapWith(
+                      Number,
+                    ),
                 })
                 .from(directoryVendors)
                 .where(whereExpr)
@@ -812,7 +812,10 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
             .select({
               listing: directoryVendors,
               category: directoryVendorCategories.category,
-              inWedding: sql<number>`EXISTS (SELECT 1 FROM ${vendors} v WHERE v.wedding_id = ${weddingId} AND v.directory_vendor_id = "directory_vendors"."id")`,
+              inWedding:
+                sql<number>`EXISTS (SELECT 1 FROM ${vendors} v WHERE v.wedding_id = ${weddingId} AND v.directory_vendor_id = "directory_vendors"."id")`.mapWith(
+                  Number,
+                ),
             })
             .from(directoryVendors)
             .leftJoin(

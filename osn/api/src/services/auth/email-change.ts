@@ -333,7 +333,10 @@ export function createEmailChangeModule(
       );
       const notifyIfChanged = Effect.tryPromise(() =>
         db
-          .select({ email: accounts.email, recorded: sql<number>`${ownChangeRecorded}` })
+          .select({
+            email: accounts.email,
+            recorded: sql<number>`${ownChangeRecorded}`.mapWith(Number),
+          })
           .from(accounts)
           .where(eq(accounts.id, accountId))
           .limit(1),

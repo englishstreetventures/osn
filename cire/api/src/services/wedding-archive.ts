@@ -165,7 +165,10 @@ function readCounts(weddingId: string) {
       db
         .select({
           ...WEDDING_SETTINGS_COLUMNS,
-          budget: sql<number>`(${db.$count(budgetItems, eq(budgetItems.weddingId, weddingId))} + ${db.$count(payments, inArray(payments.budgetItemId, budgetIds))})`,
+          budget:
+            sql<number>`(${db.$count(budgetItems, eq(budgetItems.weddingId, weddingId))} + ${db.$count(payments, inArray(payments.budgetItemId, budgetIds))})`.mapWith(
+              Number,
+            ),
           tasks: db.$count(tasks, eq(tasks.weddingId, weddingId)),
           gifts: giftCountSql(db, weddingId),
           seats: db.$count(seatingAssignments, inArray(seatingAssignments.planId, selectedPlanIds)),

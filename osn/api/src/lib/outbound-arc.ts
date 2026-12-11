@@ -186,7 +186,9 @@ const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPubli
         const [row] = await db
           .select({
             keys: count(),
-            own: sql<number>`(select count(*) from ${arcOutboundKeys} where ${arcOutboundKeys.keyId} = ${own})`,
+            own: sql<number>`(select count(*) from ${arcOutboundKeys} where ${arcOutboundKeys.keyId} = ${own})`.mapWith(
+              Number,
+            ),
           })
           .from(ranked);
         const served =
