@@ -148,6 +148,23 @@ describe("DatePicker, the calendar", () => {
     expect(document.activeElement).toBe(venue);
   });
 
+  it("closes on Tab from its last button and moves the focus to the next field", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+        <input aria-label="Venue" />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    screen.getByRole("button", { name: "Clear date" }).focus();
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Venue" }));
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     const popover = await openOnTheTwentieth();
 
