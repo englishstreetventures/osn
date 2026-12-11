@@ -624,9 +624,10 @@ jobs:
       # against local Stripe from that step
       # (tools/local-billing/tests/d1/purchase.test.ts): each step's answer as
       # a purchase is opened, paid, refunded and expired by its webhook and by
-      # the cron, and the purchase changes the Worker queued. On failure too; a
-      # cached run restores the file (tools/local-billing/turbo.json declares
-      # it as the task's output).
+      # the cron, the purchase changes the Worker queued, and each step of a
+      # vendor subscription. The test writes the files when it fails too; a
+      # cached run restores them (tools/local-billing/turbo.json declares them
+      # as the task's output).
       - name: Upload the local billing Worker's purchase results
         if: always()
         uses: actions/upload-artifact@v4
