@@ -2,12 +2,12 @@
 title: "Deferred decisions"
 tags: [decisions, deferred]
 related:
-  - "[[one-account-with-profiles-over-osn-multi-profile]]"
+  - "[[one-account-with-personal-and-managed-profiles]]"
   - "[[index]]"
   - "[[github-issues-setup]]"
   - "[[cire-platform-plan]]"
   - "[[cire]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-11
 ---
 
 # Deferred decisions
@@ -39,17 +39,16 @@ A row graduates to an issue when its "Revisit When" lands.
 | S2S scaling — see [[s2s-patterns]], [[arc-tokens]] | `pulse/api` graphBridge now uses HTTP + ARC. Remaining: `zap/api` bridge still uses direct import | When `zap/api` needs horizontal scaling |
 | Per-app blocking — see [[social-graph]] | Blocks global across all OSN apps. Per-app scope deferred | When Messaging or third-party app needs independent block lists |
 | `@chenglou/pretext` for Zap virtual scroll — see [[zap]] | Pure-JS text measurement/layout. Enables virtualised message lists | When Zap UI needs message list virtualisation |
-| Profile transfer between accounts | Meta supports unlinking/relinking profiles | After multi-account ships (P6) |
+| Profile transfer between accounts | Meta supports unlinking/relinking profiles. Managed profiles get a transfer in englishstreetventures/osn#2779; this row is about personal profiles | After personal profiles in Musubi ship (englishstreetventures/osn#2778) |
 | Per-profile notification email | Profiles might want separate contact emails | When notification system is built |
 | Profile-level 2FA | Currently 2FA would be account-wide (passkeys on accounts) | When 2FA is implemented |
 | Cross-profile content sharing | Reposting between own profiles | Phase 2 social features |
-| Max profiles per account | Set to 5 via `accounts.maxProfiles`; make configurable? | Before launch |
 | Self-interaction policy | Two profiles from same account CAN interact (preventing it leaks the link) | Multi-account P6 privacy audit |
 | Email Worker per-recipient rate-limit bound — see [[email]] | Prevents OSN from flooding an inbox under bug / abuse. Tune once we have send-rate telemetry | After first week of real traffic |
 | Dry-run flag for email — see [[email]] | `OSN_EMAIL_DRY_RUN` env knob that short-circuits before Worker dispatch; useful for staging smoke tests | When we need it |
 | KYC vendor for V-M1 / V-M2 — see [[verified-identity]] | Persona (top AU age-assurance trial scorer; combined estimation + verification) vs idvPacific (AU-domiciled DVS gateway, OCR-first) vs Equifax IDMatrix (heavyweight gateway) vs MATTR/GBG (mDL-native; mDL roadmap partner) | V-M0 vendor RFP |
 | BBS+ vs SD-JWT-per-audience for verified presentations — see [[verified-identity]] | SD-JWT-per-audience is the v1 default (mint a fresh credential per RP); BBS+ adds true unlinkable presentations at higher operational cost | If a documented cross-RP correlation threat lands |
-| Verified attributes scope: account-level vs profile-level — see [[verified-identity]], [[identity-model]] | Verification ceremony is per-account; multi-account P3-P6 lets one account hold multiple profiles. Should profile-A be able to present `age_over_18` while profile-B presents nothing, or are attributes always inherited? | Before V-M4 ships consent UX |
+| Verified attributes scope: account-level vs profile-level — see [[verified-identity]], [[identity-model]] | Verification ceremony is per-account; multi-account P3-P6 lets one account hold multiple profiles. Should profile-A be able to present `age_over_18` while profile-B presents nothing, or are attributes always inherited? The badge is settled — every personal profile of a verified account shows "Identity verified" ([[one-account-with-personal-and-managed-profiles#Verified identity]]) — but which attributes each profile presents is not (englishstreetventures/osn#635). | Before V-M4 ships consent UX |
 | Pulse–cire integration mechanism — see [[cire]] | ARC-token pull (Pulse fetches weddings from `cire/api` at feed time) vs push-on-publish (cire writes into `pulse/db` when a wedding goes live) | When Pulse surfaces cire weddings in its feed |
 
 ### Cire
@@ -78,6 +77,10 @@ A row graduates to an issue when its "Revisit When" lands.
 | Invite builder concurrent-edit guard | The organiser GET payload exposes no row version, so two co-editors are last-write-wins with no warning. Cheap fix: return `updatedAt` from `GET /invite`, compare on save, warn on mismatch. | With the first multi-editor wedding complaint, or alongside the draft→publish decision above |
 
 ## Resolved
+
+### Decided 2026-12-11
+
+- **Personal profiles per account → five, the main one included** (`accounts.max_profiles`). The owner kept today's cap when personal profiles moved into the model of [[one-account-with-personal-and-managed-profiles]]; managed profiles have a cap of their own, still open above.
 
 ### Decided 2026-10-26
 
