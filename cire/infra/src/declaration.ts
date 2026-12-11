@@ -356,6 +356,7 @@ export function cireProductionApis(input: {
       main: "../api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: null,
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
@@ -410,6 +411,7 @@ export function cireProductionApis(input: {
       stage,
       main: join(invitesServer, INVITES_ENTRY),
       bundle: false,
+      aot: null,
       assets: {
         directory: INVITES_CLIENT,
         htmlHandling: "auto-trailing-slash",
@@ -511,6 +513,7 @@ export function cireDeclaration(input: {
       main: "../api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: null,
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
@@ -579,6 +582,7 @@ export function cireDeclaration(input: {
       stage,
       main: join(invitesServer, INVITES_ENTRY),
       bundle: false,
+      aot: null,
       assets: {
         directory: INVITES_CLIENT,
         htmlHandling: "auto-trailing-slash",

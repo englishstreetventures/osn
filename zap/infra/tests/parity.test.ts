@@ -77,11 +77,11 @@ describe("zap-api on dev against Wrangler's production config", () => {
     expect(secrets.forbidden).toContain(RETIRED);
   });
 
-  test("K3: compatibility date and flags equal Wrangler's plus legacy_module_registry; crons equal production's", () => {
+  test("K3: compatibility date and flags equal Wrangler's plus legacy_module_registry and enable_weak_ref, which Elysia 2 needs; crons equal production's", () => {
     const props = resourcesOf(dev).ZapApi?.Props;
     expect(props?.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(props?.crons).toEqual(wrangler.env.production.triggers?.crons ?? []);
   });
@@ -116,13 +116,13 @@ describe("PA: zap-api on production against Wrangler's production config", () =>
     );
   });
 
-  test("PA3: zap-api's domain, crons and compatibility are [env.production]'s, plus legacy_module_registry; its Workers Logs stay off, as the file sets no observability.enabled", () => {
+  test("PA3: zap-api's domain, crons and compatibility are [env.production]'s, plus legacy_module_registry and enable_weak_ref; its Workers Logs stay off, as the file sets no observability.enabled", () => {
     const props = resourcesOf(production).ZapApi?.Props;
     expect(productionConfig.routes).toEqual([{ pattern: props?.domain, custom_domain: true }]);
     expect(props?.crons).toEqual(wrangler.env.production.triggers?.crons ?? []);
     expect(props?.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(productionConfig.observability.enabled).toBeUndefined();
     expect(props?.observability).toMatchObject({

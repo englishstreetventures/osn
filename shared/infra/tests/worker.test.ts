@@ -10,9 +10,11 @@ import { requireSecrets } from "../src/secrets/require";
 import type { Tier } from "../src/stage";
 import {
   apiWorkerProps,
+  AotWithoutBundleError,
   BindingNameClashError,
   ProductionObservabilityError,
   ProductionPreviewUrlsError,
+  ReservedBuildVarError,
   SecretAsPlainBindingError,
   siteWorkerProps,
   UndeclaredSecretsError,
@@ -41,6 +43,7 @@ const cireApiDev: ApiWorkerInput = {
   main: "../../cire/api/src/index.ts",
   bundle: true,
   assets: null,
+  aot: null,
   compatibility: {
     date: "2025-03-01",
     flags: ["nodejs_compat", "nodejs_compat_populate_process_env"],
@@ -384,7 +387,43 @@ describe("apiWorkerProps", () => {
     expect(apiWorkerProps(cireApiDev).build).toEqual({
       input: { external: ["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"] },
     });
+    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
     expect(apiWorkerProps({ ...cireApiDev, bundle: false })).not.toHaveProperty("build");
+  });
+
+  test("B10: a Worker with an AOT entry bundles through the Elysia AOT plugin, ships with the capture constant false, and keeps rolldown's own module order, under which Elysia's validator cycle initialises", () => {
+    const build = apiWorkerProps({
+      ...cireApiDev,
+      aot: { entry: "../../cire/api/src/aot-capture.ts" },
+    }).build;
+    expect(build?.input?.external).toEqual(["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"]);
+    expect(build?.output).toEqual({ strictExecutionOrder: false });
+    expect(build?.input?.transform?.define).toEqual({
+      __AOT_CAPTURE__: "false",
+      __AOT_STAGE__: JSON.stringify("dev"),
+    });
+    const plugins = [build?.input?.plugins].flat(4);
+    expect(
+      plugins.map((plugin) => (plugin instanceof Object && "name" in plugin ? plugin.name : null)),
+    ).toEqual(["elysia-aot"]);
+  });
+
+  test("B11: no Worker var or secret may take Elysia's build marker", () => {
+    expect(
+      thrown(() => apiWorkerProps({ ...cireApiDev, vars: { ELYSIA_AOT_BUILD: "1" } })),
+    ).toBeInstanceOf(ReservedBuildVarError);
+  });
+
+  test("B12: an AOT entry is refused on a prebuilt Worker, whose main no plugin builds", () => {
+    expect(
+      thrown(() =>
+        apiWorkerProps({
+          ...cireApiDev,
+          bundle: false,
+          aot: { entry: "../../cire/api/src/aot-capture.ts" },
+        }),
+      ),
+    ).toBeInstanceOf(AotWithoutBundleError);
   });
 
   test("B9: a prebuilt Worker uploads every module kind Alchemy's defaults do, plus the source maps staged beside them; a bundled one keeps its bundler's own output", () => {

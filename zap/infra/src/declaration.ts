@@ -68,9 +68,15 @@ export function zapDeclaration(input: {
       main: "../api/src/index.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: hosts.zapApi,
       crons: [],
@@ -150,9 +156,15 @@ export function zapProductionApis(input: {
       main: "../api/src/index.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: input.hosts.zapApi,
       crons: [],

@@ -86,6 +86,7 @@ const stack = (events: Event[], failDatabase: boolean) =>
         main: "../../osn/api/src/entry.ts",
         bundle: true,
         assets: null,
+        aot: null,
         compatibility: { date: "2025-03-01", flags: ["nodejs_compat"] },
         domain: null,
         crons: [],

@@ -1,0 +1,105 @@
+#!/usr/bin/env bun
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
+import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { Effect } from "effect";
+
+import { aotEntryOf, type BundleSource, type BundleSourceProps } from "../src/aot";
+
+interface Arguments {
+  readonly source: string;
+  readonly stage: "dev" | "production";
+  readonly id: string;
+  readonly outdir: string;
+  readonly aot: boolean;
+}
+
+function parseArguments(argv: readonly string[]): Arguments {
+  const args = argv.filter((arg) => arg !== "--" && arg !== "--no-aot");
+  const [source, stage, id, outdir] = args;
+  if (
+    source === undefined ||
+    (stage !== "dev" && stage !== "production") ||
+    id === undefined ||
+    outdir === undefined
+  ) {
+    throw new Error(
+      "usage: bundle-worker.ts <bundle source module> <dev|production> <logical id> <outdir> [--no-aot]",
+    );
+  }
+  return {
+    source: resolve(source),
+    stage,
+    id,
+    outdir: resolve(outdir),
+    aot: !argv.includes("--no-aot"),
+  };
+}
+
+const isAotPlugin = (plugin: unknown): boolean => aotEntryOf(plugin) !== undefined;
+
+function withoutAot(build: BundleSourceProps["build"]): BundleSourceProps["build"] {
+  const plugins = [build.input?.plugins].flat(4).filter((plugin) => !isAotPlugin(plugin));
+  return { input: { ...build.input, plugins } };
+}
+
+interface CapturedApp {
+  readonly routes: readonly { readonly method: string; readonly path: string }[];
+}
+
+async function routesOf(build: BundleSourceProps["build"], stage: string): Promise<string[]> {
+  const entry = [build.input?.plugins]
+    .flat(4)
+    .map(aotEntryOf)
+    .find((path) => path !== undefined);
+  if (entry === undefined) return [];
+  Object.assign(globalThis, { __AOT_CAPTURE__: true, __AOT_STAGE__: stage });
+  const mod: { readonly app?: CapturedApp } = await import(pathToFileURL(entry).href);
+  if (mod.app === undefined) throw new Error(`${entry} exports no captured app`);
+  return mod.app.routes.map((route) => `${route.method} ${route.path}`).toSorted();
+}
+
+const input = parseArguments(Bun.argv.slice(2));
+const loaded: { readonly bundleSource?: BundleSource } = await import(
+  pathToFileURL(input.source).href
+);
+const source = loaded.bundleSource;
+if (source === undefined) throw new Error(`${input.source} exports no bundleSource`);
+process.chdir(source.dir);
+const props = await source.props(input.stage, input.id);
+const build = input.aot ? props.build : withoutAot(props.build);
+
+const bundle = await Effect.runPromise(
+  Effect.gen(function* () {
+    const bundler = yield* WorkerBundle;
+    return yield* bundler.build({
+      id: input.id,
+      main: props.main,
+      compatibility: getCompatibility({
+        compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
+        isExternal: true,
+      }),
+      entry: { kind: "external" },
+      stack: { name: input.id, stage: input.stage },
+      extraOptions: build,
+    });
+  }).pipe(Effect.provide(BunServices.layer)),
+);
+
+mkdirSync(input.outdir, { recursive: true });
+for (const file of bundle.files) {
+  const path = join(input.outdir, file.path);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, file.content);
+}
+const worker = {
+  main: bundle.files[0]?.path,
+  modules: bundle.files.map((file) => file.path),
+  compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
+  routes: input.aot ? await routesOf(build, input.stage) : [],
+};
+writeFileSync(join(input.outdir, "worker.json"), `${JSON.stringify(worker, null, 2)}\n`);

@@ -47,6 +47,7 @@ const api = (stage: string, name = `cire-api-${stage}`) =>
     main: "../../cire/api/src/index.ts",
     bundle: true,
     assets: null,
+    aot: null,
     compatibility: { date: "2025-03-01", flags: ["nodejs_compat"] },
     domain: null,
     crons: [],
