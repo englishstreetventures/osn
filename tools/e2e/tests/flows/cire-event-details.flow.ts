@@ -255,7 +255,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("Escape closes the picker and leaves the drawer open", true, typedHex.drawerOpen);
 
   const partialHex = await flow.step(
-    "leave a half-typed hex by pressing the picker's panel, then remove the swatch",
+    "leave a half-typed hex by pressing the picker's panel, and keep the swatch",
     async () => {
       await swatchTrigger.click();
       await expect(hexField).toBeVisible();
@@ -271,8 +271,6 @@ test("cire-event-details", async ({ page, context, flow }) => {
       };
       await page.keyboard.press("Escape");
       await expect(hexField).toBeHidden();
-      await drawer.getByRole("button", { name: `Remove swatch ${swatch}` }).click();
-      await expect(swatchTrigger).toBeHidden();
       return read;
     },
   );
@@ -339,6 +337,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       venue_name: string | null;
       address: string | null;
       dress_code_description: string | null;
+      dress_code_palette: string | null;
       getting_there: string | null;
       children_policy: string | null;
       plus_one_policy: string | null;
@@ -346,7 +345,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       updated_at: number;
     }>(
       DB_FILES.cire,
-      "SELECT description, venue_name, address, dress_code_description, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
+      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
       CIRE_EVENT_EDIT.weddingId,
       CIRE_EVENT_EDIT.event,
     );
@@ -367,6 +366,11 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("the preview warned of nothing", 0, applied.warnings.length);
 
   const row = kitchenTeaRow();
+  flow.check(
+    "events row dress_code_palette ends with the swatch picked in the picker",
+    JSON.stringify({ name: SWATCH_NAME, color: SWATCH_HEX }),
+    JSON.stringify(JSON.parse(row?.dress_code_palette ?? "[]").at(-1) ?? null),
+  );
   flow.check("events row venue_name", CIRE_EVENT_EDIT.venueName, row?.venue_name ?? "missing");
   flow.check("events row description", CIRE_EVENT_EDIT.description, row?.description ?? "missing");
   flow.check("events row address unchanged", CIRE_EVENT_EDIT.address, row?.address ?? "missing");
@@ -398,6 +402,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       description: await drawer.getByLabel("Description", { exact: true }).inputValue(),
       runOfShow: await drawerRunOfShow(),
       gettingThere: await drawer.getByLabel("Getting there (optional)").inputValue(),
+      swatch: await swatchTriggerText(),
       policy: `${await selected("Children")} / ${await selected("Plus-ones")} / ${await drawer
         .getByLabel("Note", { exact: true })
         .inputValue()}`,
@@ -423,6 +428,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     CIRE_EVENT_EDIT.gettingThere,
     readBack.gettingThere,
   );
+  flow.check("the drawer reads the picked swatch colour back", SWATCH_HEX, readBack.swatch);
   flow.check(
     "the drawer reads the guest policy back",
     `${CIRE_EVENT_EDIT.children} / ${CIRE_EVENT_EDIT.plusOnes} / ${CIRE_EVENT_EDIT.policyNote}`,
