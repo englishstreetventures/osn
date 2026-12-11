@@ -1,5 +1,5 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -77,6 +77,7 @@ async function mount(extra?: () => unknown) {
 }
 
 const SKIP_MS = 350;
+const OPEN_DELAY_MS = 300;
 
 const control = (name: string) => screen.getByRole("button", { name });
 
@@ -129,6 +130,52 @@ describe("the page's one tooltip", () => {
     await userEvent.hover(control("Allow everyone"));
     await frames();
     expect(panel()?.textContent).toBe("Allow everyone");
+  });
+
+  it("never opens for a hover that leaves before its delay", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    await userEvent.hover(control("Copy message"));
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await wait(OPEN_DELAY_MS * 2);
+    expect(panel()).toBeNull();
+  });
+
+  it("keeps a pending or open tip while the pointer moves within its control", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    const copy = control("Copy message");
+    const r = copy.getBoundingClientRect();
+    const glyph = within(copy).getByText("C").getBoundingClientRect();
+    expect(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)).toBe(
+      within(copy).getByText("C"),
+    );
+    const page0 = document.body.getBoundingClientRect();
+    await userEvent.hover(copy);
+    const x = r.left + r.width / 2;
+    const y = (r.top + glyph.top) / 2;
+    expect(document.elementFromPoint(x, y)).toBe(copy);
+    await userEvent.hover(document.body, { position: { x: x - page0.left, y: y - page0.top } });
+    const shown = await opened();
+    expect(shown.textContent).toBe("Copy message");
+
+    await userEvent.hover(copy);
+    await frames();
+    expect(panel()).toBe(shown);
+  });
+
+  it("keeps a tip the keyboard opened while the pointer passes over its control and off", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Before").focus();
+    await userEvent.keyboard("{Tab}");
+    const copy = control("Copy message");
+    expect(document.activeElement).toBe(copy);
+    const shown = await opened();
+    await userEvent.hover(copy);
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await frames();
+    expect(panel()).toBe(shown);
   });
 
   it("never opens for a touch", async () => {
