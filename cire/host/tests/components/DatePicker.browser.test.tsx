@@ -130,6 +130,24 @@ describe("DatePicker, the calendar", () => {
     });
   });
 
+  it("closes on a press outside and leaves the focus where the press put it", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <input aria-label="Venue" />
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    const venue = screen.getByRole("textbox", { name: "Venue" });
+    await userEvent.click(venue);
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(venue);
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     const popover = await openOnTheTwentieth();
 
