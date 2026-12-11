@@ -1,5 +1,11 @@
 # @osn/client
 
+## 5.3.0
+
+### Minor Changes
+
+- 914df0d: The organisation client drops `addMember` and gains `invite`, `listInvites`, `withdrawInvite`, `acceptInvite`, `declineInvite`, `leave` and `offerOwnership`. `listMyOrgs` answers `{ organisations, invites }`, `getOrg` carries the standing ownership offer for its owner as `offer`, `offerOwnership` answers `{ ok, offer }`, and `AccountDeletionPreview` carries `pending_invites`.
+
 ## 5.2.0
 
 ### Minor Changes

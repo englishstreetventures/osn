@@ -1,5 +1,0 @@
----
-"@osn/api": minor
----
-
-An admin invites a member instead of adding one: the invited profile joins only when it accepts, by `POST /organisations/:handle/invite-accept`, or declines. Any member but the owner can leave, and the owner can offer the organisation to another member, which moves it only when they accept. `POST /organisations/:handle/members/:profileHandle` is gone. A pending invite stands only while its sender could still send it, so removals, demotions, leaving, changes of owner, blocks, profile deletions and erasure requests delete the invites they cover in the same batch. Invites expire after 30 days and a retention sweep deletes them. `GET /organisations/:handle` sends its owner the standing ownership offer as `offer`, and the offer route answers 201 with the offer it wrote. A sender whose account is pending deletion writes no invite or offer. The account export gains an `organisation_invites` section, which names the other party of each invite by handle, and the deletion preview counts the invites a deletion would drop (`pending_invites`).

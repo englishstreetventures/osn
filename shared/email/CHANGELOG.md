@@ -1,5 +1,16 @@
 # @shared/email
 
+## 0.26.0
+
+### Minor Changes
+
+- 914df0d: Adds the `organisation-invite` and `organisation-ownership-offer` templates, which name the organisation and the people by handle only.
+
+### Patch Changes
+
+- Updated dependencies [914df0d]
+  - @shared/observability@0.29.0
+
 ## 0.25.1
 
 ### Patch Changes

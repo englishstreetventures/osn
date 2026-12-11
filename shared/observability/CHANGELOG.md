@@ -1,5 +1,11 @@
 # @shared/observability
 
+## 0.29.0
+
+### Minor Changes
+
+- 914df0d: `OrgMemberAction` drops `add` and gains `invite`, `accept`, `decline`, `withdraw`, `leave` and `offer_ownership`; `OrgInviteKind` names what an organisation invite offers.
+
 ## 0.28.4
 
 ### Patch Changes
