@@ -4,7 +4,7 @@ import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
 import { createSignal, onSettled, Show, omit } from "solid-js";
 
 const PANEL =
-  "bg-surface-raised text-text border-border tip-pop pointer-events-none z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
+  "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
 
 type Tip = { el: HTMLElement; text: string; delayed: boolean };
 
@@ -48,12 +48,17 @@ function tipOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
 }
 
+function onPanel(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-tip-panel]") !== null;
+}
+
 /**
  * The page's one tooltip panel. Mount it once.
  *
  * - A mouse or pen resting on a `[data-tip]` opens it after `OPEN_DELAY_MS`,
- *   at once within `SKIP_DELAY_MS` of the last one closing; leaving closes it.
- *   A touch never opens it.
+ *   at once within `SKIP_DELAY_MS` of the last one closing. It stays open while
+ *   the pointer moves onto the panel and rests there, and closes when the
+ *   pointer leaves both. A touch never opens it.
  * - Keyboard focus on one opens it at once; blur closes it. A focus that comes
  *   with a pointer press does not open it.
  * - Escape, a pointer press anywhere, and activating the control (a click, or
@@ -128,10 +133,16 @@ export function TipLayer() {
     };
     const out = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
+      const to = e.relatedTarget as Node | null;
+      const current = shown();
+      if (onPanel(e.target)) {
+        if (via === "pointer" && !onPanel(to) && !current?.el.contains(to)) hide();
+        return;
+      }
       const el = tipOf(e.target);
-      if (!el || el.contains(e.relatedTarget as Node | null)) return;
-      if (shown() === null) cancel();
-      else if (shown()?.el === el && via === "pointer") hide();
+      if (!el || el.contains(to)) return;
+      if (current === null) cancel();
+      else if (current.el === el && via === "pointer" && !onPanel(to)) hide();
     };
     const released = () => {
       window.clearTimeout(pressTimer);

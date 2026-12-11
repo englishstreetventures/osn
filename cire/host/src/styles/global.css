@@ -1302,12 +1302,29 @@
  * panel mounted while any animation inside it runs, so `[data-ending-style]`
  * stops every transition inside, as `menu-pop` does
  * (`ActionTip.browser.test.tsx`).
+ *
+ * The panel stays open while the pointer is on it, so an invisible strip
+ * spans the 4px gap to the control: a pointer crossing the gap is on the
+ * panel the whole way.
  */
 @utility tip-pop {
   transform-origin: bottom;
 
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 4px;
+  }
+
   &[data-side="bottom"] {
     transform-origin: top;
+  }
+
+  &[data-side="bottom"]::after {
+    top: auto;
+    bottom: 100%;
   }
 
   &[data-delayed] {

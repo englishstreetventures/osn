@@ -1011,8 +1011,8 @@ child, by eye" (2026-11-10, englishstreetventures/osn#2164); it was picked on
 30ms in, so no fade is seen. So it arrives a little slower than the shared
 `Tooltip` (120ms) and the collapsed rail's tooltip (`rail-tip`, `--dur-fast`).
 Under reduced motion the global switch cuts it to nothing. `ActionTip.browser.test.tsx`
-holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge, a
-keyboard open and the next tip in a run run nothing, under reduced motion
+holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge (its
+top edge when it flips below the control), a keyboard open and the next tip in a run run nothing, under reduced motion
 no frame is partway, and a panel closed with a transition running inside it
 leaves in one frame.
 
@@ -2636,8 +2636,9 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). A touch, a press, Escape, activating the control
-or its leaving the page closes it. A list of 300 households, four icons each,
+keyboard reaches (at once). It stays open while the pointer moves onto the
+panel and rests there. A touch, a press, Escape, activating the control or
+its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 
 ### A table that scrolls with the page

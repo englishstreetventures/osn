@@ -211,6 +211,31 @@ describe("the page's one tooltip", () => {
     expect(panel()).toBeNull();
   });
 
+  it("stays open while the pointer crosses to its panel and rests there, and closes when it leaves both", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    const copy = control("Copy message");
+    await userEvent.hover(copy);
+    const shown = await opened();
+    await frames();
+
+    const c = copy.getBoundingClientRect();
+    const p = shown.getBoundingClientRect();
+    const page0 = document.body.getBoundingClientRect();
+    expect(c.top - p.bottom).toBeGreaterThan(1);
+    await userEvent.hover(document.body, {
+      position: { x: c.left + c.width / 2 - page0.left, y: (p.bottom + c.top) / 2 - page0.top },
+    });
+    await frames();
+    expect(panel()).toBe(shown);
+    await userEvent.hover(shown);
+    await frames();
+    expect(panel()).toBe(shown);
+
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await closed();
+  });
+
   it("leaves no panel behind when its control goes", async () => {
     await page.viewport(800, 600);
     const [there, setThere] = createSignal(true);
@@ -427,6 +452,37 @@ describe("the page's one tooltip", () => {
     expect(focused.panel.textContent).toBe("Copy message");
     expect(focused.animations).toEqual([]);
     expect(focused.opacity).toBe(1);
+  });
+
+  it("pops in from its edge nearest the control when it flips below for want of room", async () => {
+    slowMotion();
+    await page.viewport(800, 600);
+    render(() => (
+      <div>
+        <IconButton label="Copy message" variant="quiet" size="icon">
+          <span aria-hidden="true">C</span>
+        </IconButton>
+        <p class="p-6">Away from it</p>
+        <TipLayer />
+      </div>
+    ));
+    await userEvent.hover(screen.getByText("Away from it"));
+    const copy = control("Copy message");
+
+    const arriving = nextArrival();
+    await userEvent.hover(copy);
+    const delayed = await arriving;
+    expect(delayed.animations).toEqual(["menu-pop-in"]);
+    await frames();
+    expect(delayed.panel.dataset.side).toBe("bottom");
+    expect(delayed.panel.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      copy.getBoundingClientRect().bottom,
+    );
+    const origin = getComputedStyle(delayed.panel)
+      .transformOrigin.split(" ")
+      .map(Number.parseFloat);
+    expect(origin[0]).toBeCloseTo(delayed.panel.offsetWidth / 2, 0);
+    expect(origin[1]).toBeCloseTo(0, 0);
   });
 
   it("shows a delayed tip at once under reduced motion, on no frame partway", async () => {
