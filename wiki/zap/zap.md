@@ -11,7 +11,7 @@ related:
   - "[[arc-tokens]]"
   - "[[monorepo-structure]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-11
 ---
 
 # Zap
@@ -107,11 +107,11 @@ osn-api reaches Zap for every account deleted, verified against its published ke
 | Route | Scope | What it does |
 |---|---|---|
 | `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: answers no actions, as Zap holds nothing that needs the person's answer. |
-| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, read back from that row: one item when end-to-end messages stay in chats with other members. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
+| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, from the count that row's insert returns: one item when end-to-end messages stay in chats with other members. The call whose batch wrote the row is the one that erased the account; a repeat, or a second call that overlaps the first, writes nothing more and answers `alreadyProcessed: true` with what the first kept, read from the row. The body carries no email address. |
 
 The list route answers `""` for a body the erasure wiped, and an export leaves wiped messages out, so the other member of a consumer-to-business chat reads the erased person's message as empty and unnamed (`zap/api/tests/routes/internal.test.ts`).
 
-Counted as `zap.account.erased` (`ok`, `repeat`, `error`). The contract all apps implement is in [[account-deletion#The app contract]].
+Counted as `zap.account.erased`: `ok` for the call that wrote the ledger row, `repeat` for every other call, `error` for a failed batch. The contract all apps implement is in [[account-deletion#The app contract]].
 
 zap-api writes each erasure to its deletion-records bucket before it erases anything ([[backup-dr]]). When that write fails it erases nothing and answers 503, and osn-api calls again on its next pass. A Worker with no bucket bound refuses every erasure.
 

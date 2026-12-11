@@ -33,8 +33,9 @@ export const ZAP_REPLAY_STATEMENT_BUDGET = 40;
 
 /**
  * What one account costs a live call: `purgeAccount`'s read, a batch of at
- * most six, its last read; one statement when its ledger already shows the
- * account erased. A dry run reads every account in one statement.
+ * most six, and a last read when another call wrote the ledger first; one
+ * statement when its ledger already shows the account erased. A dry run reads
+ * every account in one statement.
  */
 export const ZAP_REPLAY_STEP_COST = { live: 8, erasedBefore: 1 } as const;
 
