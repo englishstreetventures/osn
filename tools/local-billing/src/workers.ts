@@ -19,12 +19,18 @@ const SERVICE_METHODS = {
 export const BRIDGED_METHODS: readonly string[] = Object.keys(SERVICE_METHODS);
 
 /**
- * The only worker that listens. It refuses any request whose `Host` is not a
- * loopback name or `*.localhost`, and any that carries `Origin`, so no web
- * page can reach it; then `POST /webhook` goes to the billing Worker's
- * default export, `POST /forget` to `BillingErasure`, `POST /<method>` to
- * `BillingService` with a JSON array of arguments, and `/__local/*` to the
- * Node side with the boot's secret. Each call is recorded first.
+ * The worker Miniflare routes every request to unless the request names
+ * another with Miniflare's own `MF-Route-Override` header, which nothing in
+ * front of Miniflare can strip; so the billing Worker's webhook holds by its
+ * signing secret, drawn at each boot, and not by this bridge. The bridge
+ * refuses any request whose `Host` is not a loopback name or `*.localhost`,
+ * and any that carries `Origin`, which every browser `POST` and every
+ * cross-origin request carries; `/__local/*` it also refuses when a browser
+ * marks it `Sec-Fetch-Site` other than `none`. Then `POST /webhook` goes to
+ * the billing Worker's default export, `POST /forget` to `BillingErasure`,
+ * `POST /<method>` to `BillingService` with a JSON array of arguments, and
+ * `/__local/*` to the Node side with the boot's secret. Each call is
+ * recorded first.
  */
 export const BRIDGE_SCRIPT = `
 const SECRET_HEADER = ${JSON.stringify(SECRET_HEADER)};
@@ -53,6 +59,8 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (path.startsWith("/__local/")) {
+      const site = request.headers.get("sec-fetch-site");
+      if (site !== null && site !== "none") return refuse(403, "forbidden");
       headers.set(SECRET_HEADER, env.LOCAL_SECRET);
       const body = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
       return env.LOCAL.fetch(new Request("http://local" + path + url.search, {

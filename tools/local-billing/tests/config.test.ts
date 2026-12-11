@@ -42,11 +42,28 @@ describe("boot refuses a Stripe key that is not a test-mode key", () => {
     expect(refused.message).not.toContain(key);
   });
 
-  test("a test-mode secret or restricted key is taken, and unset or blank is sk_test_local", () => {
+  test("a test-mode secret or restricted key is taken, and unset or blank draws a new sk_test_local_ key each time", () => {
     expect(readConfig({ BILLING_STRIPE_SECRET_KEY: "rk_test_abc" }).secretKey).toBe("rk_test_abc");
     expect(readConfig({ BILLING_STRIPE_SECRET_KEY: "sk_test_abc" }).secretKey).toBe("sk_test_abc");
-    expect(readConfig({}).secretKey).toBe("sk_test_local");
-    expect(readConfig({ BILLING_STRIPE_SECRET_KEY: "" }).secretKey).toBe("sk_test_local");
+    const drawn = [
+      readConfig({}).secretKey,
+      readConfig({ BILLING_STRIPE_SECRET_KEY: "" }).secretKey,
+    ];
+    for (const key of drawn) expect(key).toMatch(/^sk_test_local_[0-9a-f]{64}$/);
+    expect(drawn[0]).not.toBe(drawn[1]);
+  });
+});
+
+describe("boot refuses a listen port that is not a port number", () => {
+  test.each(["abc", "70000", "-1", "80.5", "0x50", "65536"])("BILLING_LOCAL_PORT=%s", (port) => {
+    const refused = refusal({ BILLING_LOCAL_PORT: port });
+    expect(refused.variable).toBe("BILLING_LOCAL_PORT");
+  });
+
+  test("0 takes any free port, 65535 is taken, and unset is 8790", () => {
+    expect(readConfig({ BILLING_LOCAL_PORT: "0" }).port).toBe(0);
+    expect(readConfig({ BILLING_LOCAL_PORT: "65535" }).port).toBe(65_535);
+    expect(readConfig({}).port).toBe(8790);
   });
 });
 

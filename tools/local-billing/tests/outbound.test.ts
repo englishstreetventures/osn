@@ -20,6 +20,11 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+const KEY = `sk_test_local_${"a".repeat(64)}`;
+
+const keyed = (url: string, authorization = `Bearer ${KEY}`) =>
+  new Request(url, { headers: { authorization } });
+
 const stripeRecording = () => {
   const handled: string[] = [];
   return {
@@ -42,19 +47,42 @@ describe("the billing Worker's outbound fetch", () => {
     "http://api.stripe.com/v1/prices",
   ])("to %s answers 502 and reaches neither local Stripe nor the network", async (url) => {
     const { stripe, handled } = stripeRecording();
-    const answer = await stripeOutbound(stripe)(new Request(url));
+    const answer = await stripeOutbound(stripe, KEY)(keyed(url));
     expect(answer.status).toBe(502);
     expect(handled).toEqual([]);
     expect(networkCalls).toEqual([]);
   });
 
-  test("to https://api.stripe.com goes to local Stripe and never to the network", async () => {
+  test("to https://api.stripe.com with the Worker's key goes to local Stripe and never to the network", async () => {
     const { stripe, handled } = stripeRecording();
-    const answer = await stripeOutbound(stripe)(
-      new Request("https://api.stripe.com/v1/prices?lookup_keys%5B0%5D=gold_v1"),
-    );
+    const answer = await stripeOutbound(
+      stripe,
+      KEY,
+    )(keyed("https://api.stripe.com/v1/prices?lookup_keys%5B0%5D=gold_v1"));
     expect(answer.status).toBe(200);
     expect(handled).toEqual(["https://api.stripe.com/v1/prices?lookup_keys%5B0%5D=gold_v1"]);
     expect(networkCalls).toEqual([]);
   });
+
+  test.each([
+    ["no authorization", new Request("https://api.stripe.com/v1/checkout/sessions/cs_1")],
+    [
+      "another key",
+      keyed("https://api.stripe.com/v1/checkout/sessions/cs_1", "Bearer sk_test_other"),
+    ],
+    [
+      "the key with more after it",
+      keyed("https://api.stripe.com/v1/checkout/sessions/cs_1", `Bearer ${KEY}x`),
+    ],
+    ["the key without Bearer", keyed("https://api.stripe.com/v1/checkout/sessions/cs_1", KEY)],
+  ])(
+    "to https://api.stripe.com with %s answers 401 and never reaches local Stripe",
+    async (_name, request) => {
+      const { stripe, handled } = stripeRecording();
+      const answer = await stripeOutbound(stripe, KEY)(request);
+      expect(answer.status).toBe(401);
+      expect(handled).toEqual([]);
+      expect(networkCalls).toEqual([]);
+    },
+  );
 });

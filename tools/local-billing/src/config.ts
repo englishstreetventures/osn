@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +17,7 @@ export interface LocalBillingConfig {
   readonly cron: boolean;
   /** A bare loopback origin each purchase change is POSTed to, or `null` to keep them in the outbox alone. */
   readonly eventsUrl: string | null;
-  /** The Worker's Stripe key: test mode only. It never leaves the process. */
+  /** The Worker's Stripe key: test mode only, drawn at random when unset. It never leaves the process. */
   readonly secretKey: string;
   /** The `.sql` files the Worker's database is built from. */
   readonly migrationsDir: string;
@@ -74,7 +75,7 @@ const listenPort = (env: Env): number => {
 
 const stripeKey = (env: Env): string => {
   const key = setting(env, "BILLING_STRIPE_SECRET_KEY");
-  if (key === undefined) return "sk_test_local";
+  if (key === undefined) return `sk_test_local_${randomBytes(32).toString("hex")}`;
   if (!TEST_MODE_KEY.test(key)) {
     throw new ConfigRefused(
       "BILLING_STRIPE_SECRET_KEY",
@@ -109,7 +110,7 @@ const eventsOrigin = (env: Env): string | null => {
 /**
  * The runner's configuration from `env`, refusing a listen host that is not
  * loopback, a Stripe key that is not test mode, and an events URL that is not
- * a bare loopback origin.
+ * a bare loopback origin. With no key set, each call draws a new one.
  */
 export function readConfig(env: Env): LocalBillingConfig {
   const host = listenHost(env);
