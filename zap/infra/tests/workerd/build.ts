@@ -13,6 +13,7 @@ export interface BuiltWorker {
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
   readonly bindings: Readonly<Record<string, string>>;
   readonly routes: readonly string[];
+  readonly validated: Readonly<Record<string, readonly ("body" | "query")[]>>;
 }
 
 /** Builds zap-api through the stack's own props in a separate Bun process, as a deploy does. */

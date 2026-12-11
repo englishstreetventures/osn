@@ -1359,20 +1359,17 @@ describe("POST /authorize/decline in the whole app", () => {
   it("drops approved and profileId from the body on the Workers handler, declines, and mints nothing", async () => {
     const { app, sqlite } = await buildFullApp();
     const { requestId, binding } = await startAuthorize({ app }, null, goodParams, FULL_APP_IP);
-    const send = (extra: Record<string, unknown>) =>
-      app.handle(
-        declineRequest(requestId, binding, {
-          headers: { ...FULL_APP_IP, origin: ALLOWED_ORIGIN },
-          extra,
-        }),
-      );
-
-    const withExtras = await send({ approved: true, profileId: "usr_x" });
-    expect(withExtras.status).toBe(200);
-    const declined = new URL(((await withExtras.json()) as { redirectTo: string }).redirectTo);
-    expect(declined.searchParams.get("error")).toBe("access_denied");
-    expect(declined.searchParams.get("code")).toBeNull();
-    expect(declined.origin + declined.pathname).toBe(REDIRECT_URI);
+    const response = await app.handle(
+      declineRequest(requestId, binding, {
+        headers: { ...FULL_APP_IP, origin: ALLOWED_ORIGIN },
+        extra: { approved: true, profileId: "usr_x" },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const url = new URL(((await response.json()) as { redirectTo: string }).redirectTo);
+    expect(url.origin + url.pathname).toBe(REDIRECT_URI);
+    expect(url.searchParams.get("error")).toBe("access_denied");
+    expect(url.searchParams.get("code")).toBeNull();
     expect(sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
   });
 });

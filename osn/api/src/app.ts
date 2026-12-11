@@ -273,7 +273,7 @@ export function createApp(deps: AppDeps) {
     organisationBilling,
   } = deps;
 
-  const base = new Elysia()
+  const base = new Elysia({ normalize: "typebox" })
     .use(
       cors({
         origin: corsOrigins,

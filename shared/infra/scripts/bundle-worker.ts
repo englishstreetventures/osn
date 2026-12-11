@@ -49,16 +49,31 @@ function withoutAot(build: BundleSourceProps["build"]): BundleSourceProps["build
   return { ...build, input: { ...build.input, plugins } };
 }
 
-interface CapturedApp {
-  readonly routes: readonly { readonly method: string; readonly path: string }[];
+interface CapturedSchema {
+  readonly required?: readonly string[];
 }
 
-async function routesOf(build: BundleSourceProps["build"], stage: string): Promise<string[]> {
+interface CapturedApp {
+  readonly routes: readonly {
+    readonly method: string;
+    readonly path: string;
+    readonly hooks?: { readonly body?: CapturedSchema; readonly query?: CapturedSchema };
+  }[];
+}
+
+interface CapturedRoutes {
+  readonly routes: readonly string[];
+  readonly validated: Readonly<Record<string, readonly ("body" | "query")[]>>;
+}
+
+const NONE: CapturedRoutes = { routes: [], validated: {} };
+
+async function routesOf(build: BundleSourceProps["build"], stage: string): Promise<CapturedRoutes> {
   const capture = [build.input?.plugins]
     .flat(4)
     .map(aotEntryOf)
     .find((found) => found !== undefined);
-  if (capture === undefined) return [];
+  if (capture === undefined) return NONE;
   const { entry, define } = capture;
   Object.assign(globalThis, {
     __AOT_CAPTURE__: true,
@@ -68,7 +83,18 @@ async function routesOf(build: BundleSourceProps["build"], stage: string): Promi
   });
   const mod: { readonly app?: CapturedApp } = await import(pathToFileURL(entry).href);
   if (mod.app === undefined) throw new Error(`${entry} exports no captured app`);
-  return mod.app.routes.map((route) => `${route.method} ${route.path}`).toSorted();
+  const validated: Record<string, ("body" | "query")[]> = {};
+  for (const route of mod.app.routes) {
+    const failable = [
+      ...(route.hooks?.body === undefined ? [] : ["body" as const]),
+      ...((route.hooks?.query?.required?.length ?? 0) > 0 ? ["query" as const] : []),
+    ];
+    if (failable.length > 0) validated[`${route.method} ${route.path}`] = failable;
+  }
+  return {
+    routes: mod.app.routes.map((route) => `${route.method} ${route.path}`).toSorted(),
+    validated,
+  };
 }
 
 const input = parseArguments(Bun.argv.slice(2));
@@ -123,6 +149,6 @@ const worker = {
   modules: bundle.files.map((file) => file.path),
   compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
   bindings: props.bindings,
-  routes: input.aot ? await routesOf(build, input.stage) : [],
+  ...(input.aot ? await routesOf(build, input.stage) : NONE),
 };
 writeFileSync(join(input.outdir, "worker.json"), `${JSON.stringify(worker, null, 2)}\n`);
