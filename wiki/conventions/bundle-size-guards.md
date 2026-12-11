@@ -350,7 +350,8 @@ chunk 197 B, the stylesheet 293 B, and the rest of the graph −1246 B as
 shared modules moved between chunks.
 
 The colour trigger then took the house control look, and the total measured
-595498 B (89 B less) in the same build; the budget line holds that figure.
+595498 B (89 B less) in the same build; the budget line held that figure
+until UI SDK beta.25 (below).
 
 One trim was measured by reading the build and not kept. `sheet-presentation`
 is a chunk UI SDK fetches only for a popup set to `presentation="sheet"` or

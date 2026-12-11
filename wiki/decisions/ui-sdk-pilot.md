@@ -83,7 +83,8 @@ pilot's new E2E section found it.
   the drawer the panel renders in the drawer and takes a press; outside a
   dialog it leaves `container` unset and UI SDK's default holds
   (`tests/components/ColorPicker.browser.test.tsx`, which removes
-  `showPopover` to stand in for such a browser).
+  `showPopover` to stand in for such a browser and opens the picker in a
+  scrolled event drawer).
 - **The highlight arrives a task later.** The palette's first highlighted row
   and its "Nothing matches" line appear a task after the list renders, not in
   the same flush. The component tests wait for them.
@@ -147,12 +148,17 @@ on the branch with `ColorPicker.tsx` and `CommandPalette.tsx` taken from
 `bff332417` (601910 B).*
 
 The first load does not move: both parts were lazy and stay lazy. What grows is
-what a lazy part fetches. The first ⌘K now downloads 65 KB gzip instead of 4 KB,
-because the palette used Kobalte's `Dialog`, already on the page, and now brings
-UI SDK's popup code (43 KB) with it. That code is a second copy of what Kobalte
-already does for every other overlay. The total does not come back under the
-477404 B line set before Solid 2, and cannot while both libraries ship: the
-budget is now the measured total.
+what a lazy part fetches. On the pilot's beta.24 the first ⌘K downloaded 65 KB
+gzip instead of 4 KB, because the palette used Kobalte's `Dialog`, already on
+the page, and brought UI SDK's popup code (43 KB) with it. On beta.25 the first
+⌘K downloads 70454 B, the popup code 47556 B of it. That code is a second copy
+of what Kobalte already does for every other overlay. The total does not come
+back under the 477404 B line set before Solid 2, and cannot while both
+libraries ship: the budget is the measured total.
+
+*Measured 2026-12-11 — the beta.25 build above: the `CommandPalette` chunk and
+its static imports that `OrganiserApp`'s chunk and its static imports do not
+hold, each measured with `gzip -nc | wc -c` and summed.*
 
 ### Code owned
 

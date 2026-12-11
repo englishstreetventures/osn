@@ -41,9 +41,10 @@ minimumReleaseAge = 259200
 # high advisories landed across 3.1.6 and 3.1.7.
 #
 # @ui-sdk/core and @ui-sdk/solid were added 2026-12-11 for 0.1.0-beta.25,
-# published 2026-12-10T10:23Z, so its soak clears 2026-12-13T10:23Z. The owner
-# allowed installing it inside the soak on 2026-12-11 to start moving
-# cire/host off Kobalte (englishstreetventures/osn#2801). Both are pinned exact
+# published 2026-12-10 at 10:25Z (@ui-sdk/core) and 10:23Z (@ui-sdk/solid), so
+# both soaks clear by 2026-12-13T10:26Z. The owner allowed installing it inside
+# the soak on 2026-12-11 to start moving cire/host off Kobalte
+# (englishstreetventures/osn#2801). Both are pinned exact
 # in cire/host/package.json, so no other version installs through the exclude
 # unless someone changes a pin before it is dropped.
 #
