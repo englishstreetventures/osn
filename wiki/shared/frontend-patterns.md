@@ -596,10 +596,11 @@ the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
 opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
 `Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
-(`focusPanelOnOpen` in `cire/host`'s `lib/popover-open.ts`, `musubi/social`'s
-`AuthDialogs`). Kobalte moves no focus into a non-modal popover and fires no
-`onOpenAutoFocus` for one; `createPanelFocus` in the same file focuses its
-panel a frame after it opens. Then
+(`musubi/social`'s `AuthDialogs`). Kobalte moves no focus into a non-modal
+popover and fires no `onOpenAutoFocus` for one; `createPanelFocus` in
+`cire/host`'s `lib/popover-open.ts` focuses its panel a frame after it opens.
+UI SDK's popover does the same for either kind with `initialFocus="content"`
+on `PopoverContent` (`cire/host`'s droplet popovers). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring

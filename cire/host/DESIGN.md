@@ -644,8 +644,8 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (on Kobalte, the module card, the droplet
-popovers and the reply key's panel; on UI SDK, the date and colour pickers), every portal menu (the shared menu's accent
+popover the portal draws itself (on Kobalte, the module card and the reply
+key's panel; on UI SDK, the date and colour pickers and the droplet popovers), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -928,8 +928,12 @@ the popover's 10px, both on `--ease-out` over `--dur-slow` (200ms at a desk,
 320ms on touch), with no overshoot. It is opaque by 30% of the run, and the
 contents fade in from 20% of it, while the panel is still growing, so the
 growth, the corners and the contents arrive as one movement.
-`transform-origin` is Kobalte's `--kb-popover-content-transform-origin`, the
-panel's corner at the trigger whichever side it opened on. The exit shrinks
+`transform-origin` is the panel's corner at the trigger whichever side it
+opened on, from the `data-side` and `data-align` UI SDK sets as it places the
+panel. It hangs from the trigger's end, or from its start where the end would
+push it past the window's start edge further than the start would push it past
+the other (the leftmost column's time editor at a desk), and grows from that
+corner (`lib/droplet.ts`). The exit shrinks
 to 60% and fades, its corners going on to 10px, on `--dur-fast` and
 `--ease-out`. Opened from the keyboard (Enter or Space on the trigger, which
 sets `data-instant`), the popover neither grows nor fades: it is there at
@@ -949,34 +953,40 @@ the panel grows about 58px in its first frame at a desk and less each frame
 after, so more of its growth out of the trigger shows, and corners at `50%`
 change visibly on every frame.
 
-The panel moves on transitions from `@starting-style`, never keyframes, so it
-can be caught: closed while it is still growing it goes on from the size it
-reached, and opened again while it is closing it grows from there, where
-keyframes would jump to their own first frame. Kobalte removes a closing
-popover at once; `@shared/ui`'s `createExitHold` keeps it drawn while those
-transitions run, so opened from the keyboard or under reduced motion, with no
-transition, it goes in the frame it closes. The transitions are declared only
-under `prefers-reduced-motion: no-preference`: the global switch shortens a
-transition rather than removing it, and a starting style would still paint
-the drop for a frame. The starting style sits on `[data-expanded]`, so its
-round corners outrank the call site's `rounded-md`. The contents' fade is
-timed by keyframe percentage, never
-by `animation-delay`: the switch zeroes durations and leaves delays alone, so
-a delay would hold the list back from a reader who asked for no motion. A true
-"goo" — an SVG filter melting the panel out of the trigger — is not done: the
-panel portals to `<body>`, away from the trigger, and the filter would blur its
-border and shadow. `tests/components/ChecklistView.popovers.browser.test.tsx`
-catches the panel mid-growth and mid-close at a twentieth of the speed, reads
-the growth at full speed frame by frame (larger every frame, never past full
-size, at most 62px a frame, the corners as far along as the growth), and
-checks a keyboard opening is whole on its first frame.
+The panel moves on transitions, never keyframes, so it can be caught: closed
+while it is still growing it goes on from the size it reached, and opened again
+while it is closing it grows from there, where keyframes would jump to their
+own first frame. It starts from `[data-starting-style]`, which UI SDK holds on
+the panel for its first frame: UI SDK finishes at once any transition a panel
+starts as it mounts, so a growth from `@starting-style` would never show. UI
+SDK sets that attribute again when the popover opens while it is still closing,
+so a panel caught that way carries `data-caught` and takes no starting style.
+The exit runs on `[data-ending-style]`, and UI SDK keeps a closing popover
+drawn while those transitions run, so opened from the keyboard or under reduced
+motion, with no transition, it goes in the frame it closes. The transitions are
+declared only under `prefers-reduced-motion: no-preference`: the global switch
+shortens a transition rather than removing it, and a starting style would still
+paint the drop for a frame. The starting style's selector outranks the call
+site's `rounded-md`, so its round corners show. The contents' fade is timed by
+keyframe percentage, never by `animation-delay`: the switch zeroes durations
+and leaves delays alone, so a delay would hold the list back from a reader who
+asked for no motion. A true "goo" — an SVG filter melting the panel out of the
+trigger — is not done: the panel draws in the top layer, apart from the
+trigger, and the filter would blur its border and shadow.
+`tests/components/ChecklistView.popovers.browser.test.tsx` catches the panel
+mid-growth and mid-close at a twentieth of the speed, reads the growth at full
+speed frame by frame (larger every frame, never past full size, at most 62px a
+frame, the corners as far along as the growth), follows a close from full size
+down towards 60% while the panel is still drawn, checks the hang from the
+trigger's start and its corner, and checks a keyboard opening is whole on its
+first frame.
 
 **A row's popover opens with the focus on its panel.** The `role="dialog"`
-element takes the focus (`lib/popover-open.ts`, Kobalte's `onOpenAutoFocus`),
-with no ring of its own, so no field wears the focus ring and nobody in a list
-is highlighted until the pointer or a key moves there. Left to its default,
-Kobalte would focus the first field or the list, and Chromium draws the ring
-on that even after a mouse click. A screen reader hears the popover's name;
+element takes the focus (UI SDK's `initialFocus="content"`), with no ring of
+its own, so no field wears the focus ring and nobody in a list is highlighted
+until the pointer or a key moves there. Left to its default, UI SDK would
+focus the first field or the list, and Chromium draws the ring on that even
+after a mouse click. A screen reader hears the popover's name;
 Tab moves into the form or the list.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
@@ -1578,9 +1588,10 @@ input. The code-style and remint radio cards stay bare native inputs, a block
 pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
-UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`;
-every other overlay is still on Kobalte, and moves to UI SDK in later phases
-(englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
+UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
+The date picker, `ActionTip`'s panel and a checklist row's two droplet
+popovers are on its popover too; every other overlay is still on Kobalte, and
+moves to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
 hue track is `hue-track` in `global.css`: every hue at full saturation, from
@@ -1729,11 +1740,9 @@ included, goes into the search. Typing aims the highlight at the first match,
 so Enter takes it; a search emptied or left blank aims at nobody.
 Shift+Tab on the panel, and Tab or Shift+Tab inside it, close the popover.
 
-A popover focuses as it opens without scrolling, and
-a list in it follows its highlight by setting its own `scrollTop`, never with
-`scrollIntoView`, which scrolls the page as well: Kobalte opens the panel at the
-page's top left and moves it beside its trigger a frame later, and anything that
-scrolls toward the panel before then jumps the page up to that corner.
+A popover focuses as it opens without scrolling (UI SDK's focus passes
+`preventScroll`), and a list in it follows its highlight by setting its own
+`scrollTop`, never with `scrollIntoView`, which scrolls the page as well.
 
 ### A list inside a form: the event drawer's run of show
 
@@ -1887,9 +1896,11 @@ holders' stack:
   row one line taller.
 - **The popover is a form**, so unlike the assign popover it is `modal`: Tab
   moves between its fields and stays inside, Escape closes it, and the focus
-  goes back to the trigger. It does not lock the page's scroll. It grows as
-  the droplet (§4), `w-80`, on `--surface-raised`, and opens with the focus on
-  its panel, so no field wears the ring until Tab reaches it.
+  goes back to the trigger (UI SDK's `modal="trap-focus"`). It does not lock
+  the page's scroll, and a press outside it closes it and still reaches what
+  it lands on, as on the assign popover. It grows as the droplet (§4),
+  `w-80`, on `--surface-raised`, and opens with the focus on its panel, so no
+  field wears the ring until Tab reaches it.
 - **Its heading is "Set task time"**, the eyebrow step, and nothing sits
   between it and the first field: the task's title is the dialog's
   description for a screen reader (`sr-only`), never painted, since the row it
