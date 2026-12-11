@@ -1,5 +1,5 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -7,6 +7,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import { IconButton, TipLayer, TipNote } from "../../src/components/ActionTip";
+import DatePicker from "../../src/components/DatePicker";
 
 afterEach(async () => {
   cleanup();
@@ -76,6 +77,7 @@ async function mount(extra?: () => unknown) {
 }
 
 const SKIP_MS = 350;
+const OPEN_DELAY_MS = 300;
 
 const control = (name: string) => screen.getByRole("button", { name });
 
@@ -130,6 +132,52 @@ describe("the page's one tooltip", () => {
     expect(panel()?.textContent).toBe("Allow everyone");
   });
 
+  it("never opens for a hover that leaves before its delay", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    await userEvent.hover(control("Copy message"));
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await wait(OPEN_DELAY_MS * 2);
+    expect(panel()).toBeNull();
+  });
+
+  it("keeps a pending or open tip while the pointer moves within its control", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    const copy = control("Copy message");
+    const r = copy.getBoundingClientRect();
+    const glyph = within(copy).getByText("C").getBoundingClientRect();
+    expect(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)).toBe(
+      within(copy).getByText("C"),
+    );
+    const page0 = document.body.getBoundingClientRect();
+    await userEvent.hover(copy);
+    const x = r.left + r.width / 2;
+    const y = (r.top + glyph.top) / 2;
+    expect(document.elementFromPoint(x, y)).toBe(copy);
+    await userEvent.hover(document.body, { position: { x: x - page0.left, y: y - page0.top } });
+    const shown = await opened();
+    expect(shown.textContent).toBe("Copy message");
+
+    await userEvent.hover(copy);
+    await frames();
+    expect(panel()).toBe(shown);
+  });
+
+  it("keeps a tip the keyboard opened while the pointer passes over its control and off", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Before").focus();
+    await userEvent.keyboard("{Tab}");
+    const copy = control("Copy message");
+    expect(document.activeElement).toBe(copy);
+    const shown = await opened();
+    await userEvent.hover(copy);
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await frames();
+    expect(panel()).toBe(shown);
+  });
+
   it("never opens for a touch", async () => {
     await page.viewport(800, 600);
     await mount();
@@ -161,6 +209,17 @@ describe("the page's one tooltip", () => {
     );
     await wait(100);
     expect(panel()).toBeNull();
+  });
+
+  it("shows the next control's tip when a script moves the focus on", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Copy message").focus();
+    await opened();
+    control("Allow everyone").focus();
+    await vi.waitFor(() => expect(panel()?.textContent).toBe("Allow everyone"));
+    await frames();
+    expect(document.querySelectorAll("[data-tip-panel]")).toHaveLength(1);
   });
 
   it("closes on Escape, on activation, on a press, on leaving and on blur", async () => {
@@ -199,6 +258,31 @@ describe("the page's one tooltip", () => {
     expect(panel()).toBeNull();
   });
 
+  it("stays open while the pointer crosses to its panel and rests there, and closes when it leaves both", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    const copy = control("Copy message");
+    await userEvent.hover(copy);
+    const shown = await opened();
+    await frames();
+
+    const c = copy.getBoundingClientRect();
+    const p = shown.getBoundingClientRect();
+    const page0 = document.body.getBoundingClientRect();
+    expect(c.top - p.bottom).toBeGreaterThan(1);
+    await userEvent.hover(document.body, {
+      position: { x: c.left + c.width / 2 - page0.left, y: (p.bottom + c.top) / 2 - page0.top },
+    });
+    await frames();
+    expect(panel()).toBe(shown);
+    await userEvent.hover(shown);
+    await frames();
+    expect(panel()).toBe(shown);
+
+    await userEvent.hover(screen.getByText("The replies, by event."));
+    await closed();
+  });
+
   it("leaves no panel behind when its control goes", async () => {
     await page.viewport(800, 600);
     const [there, setThere] = createSignal(true);
@@ -232,6 +316,10 @@ describe("the page's one tooltip", () => {
     await frames();
     expect(shown.getAttribute("role")).toBe("tooltip");
     expect(shown.getAttribute("aria-hidden")).toBe("true");
+    const label = shown.getAttribute("aria-labelledby");
+    expect(label === null || document.getElementById(label) !== null).toBe(true);
+    shown.focus();
+    expect(document.activeElement).toBe(copy);
     expect(view.container.contains(shown)).toBe(false);
     expect(document.body.contains(shown)).toBe(true);
     expect(document.querySelectorAll("[data-tip-panel]")).toHaveLength(1);
@@ -247,6 +335,34 @@ describe("the page's one tooltip", () => {
     }
     const hit = document.elementFromPoint(p.left + p.width / 2, p.top + 2);
     expect(hit !== null && shown.contains(hit)).toBe(true);
+  });
+
+  it("leaves in one frame with a transition running inside it", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Copy message").focus();
+    const shown = await opened();
+    await Promise.all(shown.getAnimations().map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const inside = document.createElement("span");
+      inside.className = "slow-fade";
+      inside.style.display = "inline-block";
+      inside.textContent = "·";
+      shown.append(inside);
+      void getComputedStyle(inside).opacity;
+      inside.style.opacity = "0.5";
+      expect(inside.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(shown.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
   });
 
   it("shows nothing for a control whose tip is off, and keeps a trigger's own description", async () => {
@@ -314,6 +430,25 @@ describe("the page's one tooltip", () => {
     }
   });
 
+  it("closes on the Escape that also closes a popover open before it mounted", async () => {
+    await page.viewport(800, 600);
+    render(() => (
+      <div class="fixed right-4 bottom-4">
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByRole("button", { name: /^Wedding date/ }));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+    await mount();
+    await userEvent.hover(control("Copy message"));
+    await opened();
+
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+  });
+
   it("shows a note's explanation on hover, which is also its hidden text, with no tab stop", async () => {
     await page.viewport(800, 600);
     await mount();
@@ -364,6 +499,37 @@ describe("the page's one tooltip", () => {
     expect(focused.panel.textContent).toBe("Copy message");
     expect(focused.animations).toEqual([]);
     expect(focused.opacity).toBe(1);
+  });
+
+  it("pops in from its edge nearest the control when it flips below for want of room", async () => {
+    slowMotion();
+    await page.viewport(800, 600);
+    render(() => (
+      <div>
+        <IconButton label="Copy message" variant="quiet" size="icon">
+          <span aria-hidden="true">C</span>
+        </IconButton>
+        <p class="p-6">Away from it</p>
+        <TipLayer />
+      </div>
+    ));
+    await userEvent.hover(screen.getByText("Away from it"));
+    const copy = control("Copy message");
+
+    const arriving = nextArrival();
+    await userEvent.hover(copy);
+    const delayed = await arriving;
+    expect(delayed.animations).toEqual(["menu-pop-in"]);
+    await frames();
+    expect(delayed.panel.dataset.side).toBe("bottom");
+    expect(delayed.panel.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      copy.getBoundingClientRect().bottom,
+    );
+    const origin = getComputedStyle(delayed.panel)
+      .transformOrigin.split(" ")
+      .map(Number.parseFloat);
+    expect(origin[0]).toBeCloseTo(delayed.panel.offsetWidth / 2, 0);
+    expect(origin[1]).toBeCloseTo(0, 0);
   });
 
   it("shows a delayed tip at once under reduced motion, on no frame partway", async () => {

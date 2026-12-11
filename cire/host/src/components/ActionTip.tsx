@@ -1,10 +1,12 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
-import { Popper } from "@kobalte/core/popper";
-import { Portal, type JSX } from "@solidjs/web";
+import type { JSX } from "@solidjs/web";
+import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
 import { createSignal, onSettled, Show, omit } from "solid-js";
 
 const PANEL =
   "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
+
+type Tip = { el: HTMLElement; text: string; delayed: boolean };
 
 const OPEN_DELAY_MS = 300;
 const SKIP_DELAY_MS = 300;
@@ -46,35 +48,41 @@ function tipOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
 }
 
+function onPanel(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-tip-panel]") !== null;
+}
+
 /**
  * The page's one tooltip panel. Mount it once.
  *
  * - A mouse or pen resting on a `[data-tip]` opens it after `OPEN_DELAY_MS`,
- *   at once within `SKIP_DELAY_MS` of the last one closing; leaving closes it.
- *   A touch never opens it.
+ *   at once within `SKIP_DELAY_MS` of the last one closing. It stays open while
+ *   the pointer moves onto the panel and rests there, and closes when the
+ *   pointer leaves both. A touch never opens it.
  * - Keyboard focus on one opens it at once; blur closes it. A focus that comes
  *   with a pointer press does not open it.
  * - Escape, a pointer press anywhere, and activating the control (a click, or
  *   Enter and Space, which click) close it — activation usually changes what
- *   the control is, or takes it away.
+ *   the control is, or takes it away. Escape closes it as the key goes down
+ *   the page, before any popup hears it, and the key goes on to whatever else
+ *   listens.
  * - It closes when its control leaves the page, rather than drifting to a
  *   corner with nothing to point at.
  *
- * The panel portals to `<body>` at `z-50`: inside the shell, a container and
- * so a stacking context of its own, it would paint under the sticky top bar.
- * Kobalte's `Popper` places it, above its control, flipping below when there is
- * no room, and follows the control as the page scrolls.
+ * The panel is UI SDK's `Popover`, opened by this layer alone: no trigger, no
+ * focus moved in or back, `role="tooltip"` and hidden from assistive tech. It
+ * renders into `<body>`, in the top layer where the browser has one and at
+ * `z-50` where not, so it paints over the sticky top bar. UI SDK places it
+ * above its control, flipping below when there is no room, and follows the
+ * control as the page scrolls.
  *
  * Only an open that waited out `OPEN_DELAY_MS` is marked `data-delayed`, and
  * only that one pops in (`tip-pop`): a keyboard open, and the next tip in a run,
- * show at once.
+ * show at once. Each tip mounts its own panel, and a closing one leaves at once.
  */
 export function TipLayer() {
-  const [shown, setShown] = createSignal<{
-    el: HTMLElement;
-    text: string;
-    delayed: boolean;
-  } | null>(null);
+  const [shown, setShown] = createSignal<Tip | null>(null);
+  const [drawn, setDrawn] = createSignal<Tip | null>(null);
   let via: "pointer" | "focus" = "pointer";
   let timer: number | undefined;
   let pending: HTMLElement | undefined;
@@ -95,7 +103,9 @@ export function TipLayer() {
     const open = (delayed: boolean) => {
       if (!el.isConnected) return;
       via = how;
-      setShown({ el, text, delayed });
+      const tip = { el, text, delayed };
+      setDrawn(tip);
+      setShown(tip);
     };
     if (now || shown() !== null || performance.now() - lastClosed < SKIP_DELAY_MS) open(false);
     else {
@@ -123,10 +133,12 @@ export function TipLayer() {
     };
     const out = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
-      const el = tipOf(e.target);
-      if (!el || el.contains(e.relatedTarget as Node | null)) return;
-      if (shown() === null) cancel();
-      else if (shown()?.el === el && via === "pointer") hide();
+      const to = e.relatedTarget as Node | null;
+      const current = shown();
+      const el = onPanel(e.target) ? current?.el : tipOf(e.target);
+      if (!el || el.contains(to) || onPanel(to)) return;
+      if (current === null) cancel();
+      else if (current.el === el && via === "pointer") hide();
     };
     const released = () => {
       window.clearTimeout(pressTimer);
@@ -161,7 +173,7 @@ export function TipLayer() {
     doc.addEventListener("pointercancel", released, true);
     doc.addEventListener("focusin", focusIn);
     doc.addEventListener("focusout", focusOut);
-    doc.addEventListener("keydown", key);
+    doc.addEventListener("keydown", key, true);
     doc.addEventListener("click", click, true);
     return () => {
       cancel();
@@ -172,7 +184,7 @@ export function TipLayer() {
       doc.removeEventListener("pointercancel", released, true);
       doc.removeEventListener("focusin", focusIn);
       doc.removeEventListener("focusout", focusOut);
-      doc.removeEventListener("keydown", key);
+      doc.removeEventListener("keydown", key, true);
       doc.removeEventListener("click", click, true);
     };
   });
@@ -182,32 +194,27 @@ export function TipLayer() {
     return el.getBoundingClientRect();
   };
 
-  let content: HTMLDivElement | undefined;
   return (
-    <Show when={shown()} keyed>
+    <Show when={drawn()} keyed>
       {(tip) => (
-        <Portal>
-          <Popper
-            anchorRef={() => tip.el}
-            getAnchorRect={() => anchorRect(tip.el)}
-            contentRef={() => content}
-            placement="top"
-            gutter={4}
+        <Popover open={shown() === tip} container={document.body}>
+          <PopoverContent
+            anchor={{ getBoundingClientRect: () => anchorRect(tip.el) }}
+            side="top"
+            sideOffset={4}
+            initialFocus="none"
+            finalFocus="none"
+            data-tip-panel
+            data-delayed={tip.delayed ? "" : undefined}
+            aria-hidden="true"
+            class={PANEL}
+            render={(attrs) => (
+              <div {...omit(attrs, "aria-labelledby", "tabindex")} role="tooltip" />
+            )}
           >
-            <Popper.Positioner class="pointer-events-none">
-              <div
-                ref={content}
-                data-tip-panel
-                data-delayed={tip.delayed ? "" : undefined}
-                role="tooltip"
-                aria-hidden="true"
-                class={PANEL}
-              >
-                {tip.text}
-              </div>
-            </Popper.Positioner>
-          </Popper>
-        </Portal>
+            {tip.text}
+          </PopoverContent>
+        </Popover>
       )}
     </Show>
   );

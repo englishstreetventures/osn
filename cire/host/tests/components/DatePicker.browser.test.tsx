@@ -1,6 +1,7 @@
 import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
+import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -114,5 +115,202 @@ describe("DatePicker, the month buttons", () => {
       expect([name, box.width]).toEqual([name, box.height]);
       expect([name, glyph.width > 0, glyph.width]).toEqual([name, true, glyph.height]);
     }
+  });
+});
+
+describe("DatePicker, the calendar", () => {
+  it("rings the set day it opens on, opened by a mouse", async () => {
+    await openOnTheTwentieth();
+    const day = screen.getByRole("gridcell", { name: /\b20 March 2027/ });
+    expect(ring(day)).toEqual({
+      focusVisible: true,
+      outline: "2px solid",
+      offset: "2px",
+      boxShadow: "none",
+    });
+  });
+
+  for (const [name, key] of [
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ] as const) {
+    it(`rings the set day it opens on, opened with ${name} on the trigger`, async () => {
+      render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+      screen.getByRole("button", { name: /^Wedding date/ }).focus();
+      await userEvent.keyboard(key);
+      const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+      await vi.waitFor(() => expect(document.activeElement).toBe(day));
+      expect(ring(day)).toEqual({
+        focusVisible: true,
+        outline: "2px solid",
+        offset: "2px",
+        boxShadow: "none",
+      });
+    });
+  }
+
+  it("puts the focus back on its trigger on Shift+Tab from its first button, and stays open", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <input aria-label="Venue" />
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    screen.getByRole("button", { name: "Previous month" }).focus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    const trigger = screen.getByRole("button", { name: /^Wedding date/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    await new Promise(requestAnimationFrame);
+    expect(screen.queryByRole("grid")).not.toBeNull();
+  });
+
+  it("closes on a press outside and leaves the focus where the press put it", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <input aria-label="Venue" />
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    const venue = screen.getByRole("textbox", { name: "Venue" });
+    await userEvent.click(venue);
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(venue);
+  });
+
+  it("closes on Tab from its last button and moves the focus to the next field", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+        <input aria-label="Venue" />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    screen.getByRole("button", { name: "Clear date" }).focus();
+    await userEvent.keyboard("{Tab}");
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Venue" }));
+  });
+
+  it("leaves in one frame with a transition running inside it", async () => {
+    const popover = await openOnTheTwentieth();
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const today = screen.getByRole("button", { name: "Today" });
+      today.classList.add("slow-fade");
+      void getComputedStyle(today).opacity;
+      today.style.opacity = "0.5";
+      expect(today.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(popover.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+});
+
+function inTheDrawer(onChange: (value: string | null) => void, onClose: () => void) {
+  render(() => (
+    <Modal open onClose={onClose} label="Edit event" presentation="drawer" class="max-w-md">
+      <div class="h-[150vh]" />
+      <DatePicker label="Start date" value="2027-03-20" onChange={onChange} />
+      <div class="h-[150vh]" />
+    </Modal>
+  ));
+}
+
+async function openDrawer(): Promise<HTMLDialogElement> {
+  const drawer = await vi.waitFor(() => {
+    const open = document.querySelector<HTMLDialogElement>("dialog[open]");
+    expect(open, "the open drawer").toBeTruthy();
+    return open!;
+  });
+  await Promise.all(drawer.getAnimations().map((a) => a.finished));
+  return drawer;
+}
+
+async function openCalendar(trigger: HTMLElement): Promise<HTMLElement> {
+  await userEvent.click(trigger);
+  const panel = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+    expect(found, "the calendar's panel").toBeTruthy();
+    return found!;
+  });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("gridcell", { name: /\b20 March 2027/ })),
+  );
+  return panel;
+}
+
+describe("DatePicker, inside the event drawer", () => {
+  it("closes on Escape and leaves the drawer open, with the focus back on the trigger", async () => {
+    const onClose = vi.fn();
+    inTheDrawer(() => {}, onClose);
+    const drawer = await openDrawer();
+    const trigger = screen.getByRole("button", { name: /^Start date/ });
+
+    await openCalendar(trigger);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-slot="popover-content"]')).toBeNull(),
+    );
+    expect(drawer.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("DatePicker, inside the event drawer without the Popover API", () => {
+  let showPopover: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+  });
+
+  it("renders the calendar inside the modal dialog that holds the trigger", async () => {
+    const changes: (string | null)[] = [];
+    inTheDrawer(
+      (next) => changes.push(next),
+      () => {},
+    );
+    const drawer = await openDrawer();
+    const trigger = screen.getByRole("button", { name: /^Start date/ });
+    trigger.scrollIntoView({ block: "center" });
+    expect(drawer.scrollTop).toBeGreaterThan(0);
+
+    const panel = await openCalendar(trigger);
+    expect(panel.closest("dialog")).toBe(drawer);
+    await vi.waitFor(() => expect(panel.dataset.side).toBe("bottom"));
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const below = trigger.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(Math.abs(box.top - below.bottom - 8)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.left - below.left)).toBeLessThanOrEqual(1);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(panel.contains(hit)).toBe(true);
+
+    await userEvent.click(screen.getByRole("gridcell", { name: /\b25 March 2027/ }));
+    expect(changes).toEqual(["2027-03-25"]);
   });
 });
