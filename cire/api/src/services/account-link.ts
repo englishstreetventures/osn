@@ -391,7 +391,7 @@ export const accountLinkService = {
           .where(accountLinksWhere(input.accountId, input.profileIds))
           .all(),
       );
-      return Number(row?.links ?? 0);
+      return row?.links ?? 0;
     }).pipe(Effect.withSpan("cire.accountLink.countForAccount"));
   },
 

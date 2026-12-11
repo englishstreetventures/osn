@@ -1837,7 +1837,7 @@ const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasure
           .where(lte(deletionJobs.hardDeleteAt, nowSec)),
       catch: (cause) => new AccountErasureDbError({ cause }),
     });
-    const held = Number(rows[0]?.held ?? 0);
+    const held = rows[0]?.held ?? 0;
     if (held > 0) {
       yield* Effect.logWarning("account.deletion jobs held after a restore", { held });
     }

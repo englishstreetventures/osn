@@ -117,7 +117,7 @@ function resolveSeat(
       email: row.email,
       rsvpClosed: isRsvpClosed(row.rsvpDeadline, row.rsvpDeadlineTimezone, new Date()),
     };
-    return request.countOptOuts === true ? { ...seat, optOuts: Number(row.optOuts ?? 0) } : seat;
+    return request.countOptOuts === true ? { ...seat, optOuts: row.optOuts ?? 0 } : seat;
   });
 }
 

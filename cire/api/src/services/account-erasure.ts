@@ -516,7 +516,7 @@ function eraseOwnedWedding(
     if (!deleted && taken.length === 0) return null;
     const owners = taken.filter((seat) => seat.role === "owner");
     const leavers = owners.map((seat) => seat.osnProfileId);
-    const payoutHolderLeft = owners.some((seat) => Number(seat.payoutHolder) === 1);
+    const payoutHolderLeft = owners.some((seat) => seat.payoutHolder === 1);
     const outcome = deleted ? "deleted" : "seat_removed";
     metricAccountDeletionWedding(outcome);
     yield* Effect.logInfo("account erasure: a wedding the person owned").pipe(
@@ -757,11 +757,11 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const [held] = host ? [] : (results[2] as ReadonlyArray<{ held: number }>);
     const [left] = results[results.length - 1] as ReadonlyArray<{ owned: number; lower: number }>;
     return {
-      ownerSeatsLeft: Number(left?.owned ?? 0),
-      lowerSeatsLeft: Number(left?.lower ?? 0),
+      ownerSeatsLeft: left?.owned ?? 0,
+      lowerSeatsLeft: left?.lower ?? 0,
       lowerSeats: lower.map((row) => ({ weddingId: row.weddingId, profileId: row.osnProfileId })),
       lowerSeatWeddings: [...new Set(lower.map((row) => row.weddingId))],
-      heldWeddings: Number(held?.held ?? 0),
+      heldWeddings: held?.held ?? 0,
     };
   }).pipe(Effect.withSpan("cire.account_deletion.cleanup"));
 }

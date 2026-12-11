@@ -186,20 +186,19 @@ function readCounts(weddingId: string) {
         .all(),
     );
     if (!row) return yield* Effect.die(new Error("wedding archive: the wedding is gone"));
-    const n = (value: unknown) => Number(value ?? 0);
     return {
       settings: row,
       name: row.displayName,
       slug: row.slug,
-      budget: n(row.budget),
-      tasks: n(row.tasks),
-      gifts: n(row.gifts),
-      seats: n(row.seats),
-      planRows: n(row.planRows),
-      households: n(row.households),
-      vendors: n(row.vendors),
-      registry: n(row.registry),
-      questions: n(row.questions),
+      budget: row.budget,
+      tasks: row.tasks,
+      gifts: row.gifts,
+      seats: row.seats,
+      planRows: row.planRows,
+      households: row.households,
+      vendors: row.vendors,
+      registry: row.registry,
+      questions: row.questions,
     };
   });
 }

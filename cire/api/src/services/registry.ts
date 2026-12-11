@@ -953,7 +953,7 @@ function claimedByItem(weddingId: string): Effect.Effect<Map<string, number>, ne
     );
     const map = new Map<string, number>();
     for (const r of rows as { itemId: string; claimed: number }[]) {
-      map.set(r.itemId, Number(r.claimed) || 0);
+      map.set(r.itemId, r.claimed);
     }
     return map;
   });
@@ -1095,8 +1095,8 @@ function contributionsByCurrency(
     return (rows as CurrencyTotal[]).map((row) => ({
       itemId: row.itemId ?? null,
       currency: String(row.currency ?? "").toUpperCase(),
-      totalMinor: Number(row.totalMinor ?? 0) || 0,
-      count: Number(row.count ?? 0) || 0,
+      totalMinor: row.totalMinor,
+      count: row.count,
     }));
   });
 }
@@ -3497,7 +3497,7 @@ export const registryService = {
         allowPartial,
         targetMinor: input.targetMinor ?? null,
         category: input.category,
-        sortOrder: Number(maxSort) + 1,
+        sortOrder: maxSort + 1,
         createdAt: now,
         updatedAt: now,
       };
@@ -3589,7 +3589,7 @@ export const registryService = {
           )
           .all(),
       );
-      const claimed = Number((claimedRow as { claimed: number } | undefined)?.claimed ?? 0) || 0;
+      const claimed = claimedRow?.claimed ?? 0;
       return toItemDto(updated, claimed);
     }).pipe(Effect.withSpan("cire.registry.updateItem"));
   },
@@ -3653,7 +3653,7 @@ export const registryService = {
           .where(and(eq(registryItems.weddingId, weddingId), eq(registryItems.imageKey, imageKey)))
           .all(),
       );
-      const remaining = Number((row as { total: number } | undefined)?.total ?? 0) || 0;
+      const remaining = row?.total ?? 0;
       return { kind, allowPartial, imageKey, imageKeyOrphaned: remaining === 0 };
     }).pipe(Effect.withSpan("cire.registry.removeItem"));
   },

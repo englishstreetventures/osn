@@ -105,7 +105,7 @@ export function createEmailChangeModule(
                 gte(emailChanges.completedAt, windowStart),
               ),
             );
-          return Number(row?.count ?? 0);
+          return row?.count ?? 0;
         },
         catch: (cause) => new DatabaseError({ cause }),
       });
@@ -342,9 +342,7 @@ export function createEmailChangeModule(
           .limit(1),
       ).pipe(
         Effect.flatMap(([row]) =>
-          row && (row.email === newEmail || Number(row.recorded) === 1)
-            ? notifyPrevious
-            : Effect.void,
+          row && (row.email === newEmail || row.recorded === 1) ? notifyPrevious : Effect.void,
         ),
         Effect.ignore,
       );

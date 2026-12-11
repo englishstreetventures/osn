@@ -107,7 +107,7 @@ export const accountExportService = {
             role: row.role,
             seatAddedAt: row.seatAddedAt.toISOString(),
             seatAddedBy: row.seatAddedBy,
-            otherOwners: Number(row.otherOwners),
+            otherOwners: row.otherOwners,
             deletedAt: told && row.deletedAt ? row.deletedAt.toISOString() : null,
             restoreUntil: told && row.deletedAt ? restoreUntil(row.deletedAt).toISOString() : null,
             deletedByYou,

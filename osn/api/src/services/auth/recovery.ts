@@ -350,11 +350,10 @@ export function createRecoveryModule(
             .where(eq(recoveryCodes.accountId, accountId)),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      const generatedAt = rows[0]?.generatedAt;
       return {
-        active: Number(rows[0]?.active ?? 0),
-        total: Number(rows[0]?.total ?? 0),
-        generatedAt: generatedAt == null ? null : Number(generatedAt),
+        active: rows[0]?.active ?? 0,
+        total: rows[0]?.total ?? 0,
+        generatedAt: rows[0]?.generatedAt ?? null,
       };
     });
 

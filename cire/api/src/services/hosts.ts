@@ -342,9 +342,9 @@ interface SeatUsage {
 function readSeatUsage(rows: unknown): SeatUsage {
   const [row] = rows as readonly { tier: string; people: number; owners: number; seats: number }[];
   return {
-    peopleLimit: peopleLimitOf(normaliseTier(row?.tier), Number(row?.people ?? 0)),
-    owners: Number(row?.owners ?? 0),
-    seats: Number(row?.seats ?? 0),
+    peopleLimit: peopleLimitOf(normaliseTier(row?.tier), row?.people ?? 0),
+    owners: row?.owners ?? 0,
+    seats: row?.seats ?? 0,
   };
 }
 
@@ -620,7 +620,7 @@ export const hostsService = {
           payoutHolder: row.payoutHolder === 1,
         })),
         total: first?.total ?? 0,
-        peopleLimit: peopleLimitOf(normaliseTier(first?.tier), Number(first?.people ?? 0)),
+        peopleLimit: peopleLimitOf(normaliseTier(first?.tier), first?.people ?? 0),
       };
     }).pipe(Effect.withSpan("cire.host.list"));
   },

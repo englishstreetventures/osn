@@ -161,7 +161,7 @@ const placeHolds = (sinceMs: number, untilMs: number, dryRun: boolean) =>
             .where(placeable(sinceMs, untilMs)),
         catch: (cause) => new OsnReplayDbError({ cause }),
       });
-      return Number(row?.n ?? 0);
+      return row?.n ?? 0;
     }
     const placed = yield* Effect.tryPromise({
       try: () =>
@@ -638,7 +638,7 @@ export const releaseOsnHolds = (input: {
             .where(named),
         catch: (cause) => new OsnReplayDbError({ cause }),
       });
-      released = Number(row?.n ?? 0);
+      released = row?.n ?? 0;
     } else {
       const result = yield* Effect.tryPromise({
         try: () => db.update(deletionJobs).set({ replayHold: null }).where(named),

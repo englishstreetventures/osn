@@ -82,10 +82,10 @@ function seats(
       seats: rows.map((row) => ({
         weddingId: row.weddingId,
         name: row.name,
-        role: ROLE_OF_RANK[Number(row.rank) - 1] ?? "helper",
-        soleOwner: Number(row.soleOwner) === 1,
+        role: ROLE_OF_RANK[row.rank - 1] ?? "helper",
+        soleOwner: row.soleOwner === 1,
         deleted: row.deletedAt !== null,
-        payoutHolder: Number(row.payoutHolder) === 1,
+        payoutHolder: row.payoutHolder === 1,
       })),
       more: Math.max(0, total - rows.length),
     };
@@ -163,7 +163,7 @@ function guestPlan(
       weddings: rows.map((row) => ({
         weddingId: row.weddingId,
         name: row.name,
-        seats: Number(row.seats),
+        seats: row.seats,
       })),
       more: Math.max(0, total - rows.length),
     };

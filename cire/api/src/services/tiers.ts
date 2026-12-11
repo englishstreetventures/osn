@@ -225,7 +225,7 @@ function tierAndGuestCount(
   ).pipe(
     Effect.map((rows) => ({
       tier: normaliseTier(rows[0]?.tier),
-      current: Number(rows[0]?.n ?? 0),
+      current: rows[0]?.n ?? 0,
     })),
   );
 }

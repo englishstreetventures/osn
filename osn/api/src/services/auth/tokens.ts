@@ -480,7 +480,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         return yield* Effect.fail(new AuthError({ message: "Invalid or expired session" }));
       }
 
-      if (session.restrictedUntil === null && !Number(session.ordinaryAllowed)) {
+      if (session.restrictedUntil === null && !session.ordinaryAllowed) {
         metricSessionPasskeylessRefused("session_cookie");
         return yield* Effect.fail(
           new AuthError({ message: "Invalid or expired session", metricResult: "forbidden" }),

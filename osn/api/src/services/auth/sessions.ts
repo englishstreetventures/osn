@@ -377,7 +377,7 @@ export function createSessionsModule() {
             : null;
       const row = hash === null ? undefined : rows.find((r) => r.id === hash);
       return row
-        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !Number(row.allowed) }
+        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !row.allowed }
         : null;
     }).pipe(Effect.withSpan("auth.session.check_live"));
 

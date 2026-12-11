@@ -464,8 +464,8 @@ export const maintenanceSweeps = {
         catch: failRead,
       });
       const [totals] = totalRows;
-      const due = Number(totals?.due ?? 0);
-      let held = Number(totals?.held ?? 0);
+      const due = totals?.due ?? 0;
+      let held = totals?.held ?? 0;
       const unheld = due - held;
       if (unheld > MAX_PURGES_PER_RUN) {
         yield* Effect.logInfo("wedding purge hit its per-run cap", {
