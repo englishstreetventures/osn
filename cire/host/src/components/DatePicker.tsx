@@ -1,8 +1,8 @@
 import Button from "@cire/ui/button";
-import { Popover } from "@kobalte/core/popover";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
-import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
@@ -69,20 +69,21 @@ export default function DatePicker(props: {
   const [open, setOpen] = createSignal(false);
   const [focusedIso, setFocusedIso] = createSignal<string | null>(null);
   let gridRef: HTMLDivElement | undefined;
+  let root!: HTMLDivElement;
 
-  createEffect(
-    () => (open() ? { chosen: selected() } : null),
-    (opened) => {
-      if (!opened) return;
-      const anchor = opened.chosen ?? startOfDay(new Date());
+  const onOpenChange = (next: boolean) => {
+    if (next) {
+      const anchor = selected() ?? startOfDay(new Date());
       setCursor(anchor);
       setFocusedIso(toIso(anchor));
       queueMicrotask(() => {
-        const cell = gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]');
-        cell?.focus();
+        gridRef
+          ?.querySelector<HTMLButtonElement>('[data-focused="true"]')
+          ?.focus({ focusVisible: true });
       });
-    },
-  );
+    }
+    setOpen(next);
+  };
 
   const monthLabel = () =>
     new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric" }).format(cursor());
@@ -184,12 +185,12 @@ export default function DatePicker(props: {
   }
 
   return (
-    <div class="flex flex-col gap-1.5">
+    <div ref={root} class="flex flex-col gap-1.5">
       <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         {props.label}
       </span>
-      <Popover open={open()} onOpenChange={setOpen} gutter={8} placement="bottom-start">
-        <Popover.Trigger
+      <Popover open={open()} onOpenChange={onOpenChange} container={root.closest("dialog")}>
+        <PopoverTrigger
           aria-label={`${props.label}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
           disabled={props.disabled}
           class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")}`}
@@ -211,143 +212,147 @@ export default function DatePicker(props: {
             <rect x="3" y="4.5" width="18" height="16" rx="2" />
             <path d="M3 9h18M8 2.5v4M16 2.5v4" stroke-linecap="round" />
           </svg>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content class="border-border bg-surface-raised menu-pop z-50 flex w-64 flex-col gap-3 rounded-md border p-3 shadow-(--elev-2) outline-none">
-            <div class="flex items-center justify-between gap-2">
-              <Button
-                variant="quiet"
-                size="icon"
-                type="button"
-                aria-label="Previous month"
-                onClick={() => shiftMonth(-1)}
-              >
-                <svg
-                  class="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  aria-hidden="true"
-                >
-                  <path d="M15 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </Button>
-              <span class="font-body text-text text-ui-sm tracking-ui-wide">{monthLabel()}</span>
-              <Button
-                variant="quiet"
-                size="icon"
-                type="button"
-                aria-label="Next month"
-                onClick={() => shiftMonth(1)}
-              >
-                <svg
-                  class="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  aria-hidden="true"
-                >
-                  <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </Button>
-            </div>
-
-            <div
-              role="grid"
-              tabindex={-1}
-              aria-label={monthLabel()}
-              class="flex flex-col gap-1 outline-none"
-              ref={gridRef}
-              onKeyDown={onGridKeyDown}
+        </PopoverTrigger>
+        <PopoverContent
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          initialFocus="none"
+          class="border-border bg-surface-raised menu-pop z-50 flex w-64 flex-col gap-3 rounded-md border p-3 shadow-(--elev-2) outline-none"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <Button
+              variant="quiet"
+              size="icon"
+              type="button"
+              aria-label="Previous month"
+              onClick={() => shiftMonth(-1)}
             >
-              {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
-              <div role="row" class="grid grid-cols-7 gap-1">
-                <For each={WEEKDAYS}>
-                  {(wd) => (
-                    <span
-                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
-                      role="columnheader"
-                      class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
-                    >
-                      {wd}
-                    </span>
-                  )}
-                </For>
-              </div>
+              <svg
+                class="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M15 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Button>
+            <span class="font-body text-text text-ui-sm tracking-ui-wide">{monthLabel()}</span>
+            <Button
+              variant="quiet"
+              size="icon"
+              type="button"
+              aria-label="Next month"
+              onClick={() => shiftMonth(1)}
+            >
+              <svg
+                class="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </Button>
+          </div>
 
-              <For each={Array.from({ length: 6 }, (_, w) => w)}>
-                {(week) => (
-                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
-                  <div role="row" class="grid grid-cols-7 gap-1">
-                    <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
-                      {(day) => {
-                        const iso = toIso(day);
-                        const inMonth = () => day.getMonth() === cursor().getMonth();
-                        const isSelected = () => {
-                          const s = selected();
-                          return s ? sameDay(s, day) : false;
-                        };
-                        const isToday = () => sameDay(startOfDay(new Date()), day);
-                        const isFocused = () => focusedIso() === iso;
-                        return (
-                          <button
-                            type="button"
-                            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
-                            role="gridcell"
-                            data-focused={isFocused() ? "true" : undefined}
-                            aria-label={formatLong(day)}
-                            aria-selected={isSelected() ? "true" : "false"}
-                            aria-current={isToday() ? "date" : undefined}
-                            tabindex={isFocused() ? 0 : -1}
-                            onClick={() => commit(day)}
-                            class={[
-                              "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
-                              {
-                                "bg-gold text-bg font-medium": isSelected(),
-                                "text-text hover:bg-gold/15": !isSelected() && inMonth(),
-                                "text-text-muted opacity-40 hover:opacity-70":
-                                  !isSelected() && !inMonth(),
-                                "ring-gold/40 ring-1": isToday() && !isSelected(),
-                              },
-                            ]}
-                          >
-                            {day.getDate()}
-                          </button>
-                        );
-                      }}
-                    </For>
-                  </div>
+          <div
+            role="grid"
+            tabindex={-1}
+            aria-label={monthLabel()}
+            class="flex flex-col gap-1 outline-none"
+            ref={gridRef}
+            onKeyDown={onGridKeyDown}
+          >
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
+            <div role="row" class="grid grid-cols-7 gap-1">
+              <For each={WEEKDAYS}>
+                {(wd) => (
+                  <span
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
+                    role="columnheader"
+                    class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
+                  >
+                    {wd}
+                  </span>
                 )}
               </For>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-0.5">
+            <For each={Array.from({ length: 6 }, (_, w) => w)}>
+              {(week) => (
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
+                <div role="row" class="grid grid-cols-7 gap-1">
+                  <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
+                    {(day) => {
+                      const iso = toIso(day);
+                      const inMonth = () => day.getMonth() === cursor().getMonth();
+                      const isSelected = () => {
+                        const s = selected();
+                        return s ? sameDay(s, day) : false;
+                      };
+                      const isToday = () => sameDay(startOfDay(new Date()), day);
+                      const isFocused = () => focusedIso() === iso;
+                      return (
+                        <button
+                          type="button"
+                          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
+                          role="gridcell"
+                          data-focused={isFocused() ? "true" : undefined}
+                          aria-label={formatLong(day)}
+                          aria-selected={isSelected() ? "true" : "false"}
+                          aria-current={isToday() ? "date" : undefined}
+                          tabindex={isFocused() ? 0 : -1}
+                          onClick={() => commit(day)}
+                          class={[
+                            "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
+                            {
+                              "bg-gold text-bg font-medium": isSelected(),
+                              "text-text hover:bg-gold/15": !isSelected() && inMonth(),
+                              "text-text-muted opacity-40 hover:opacity-70":
+                                !isSelected() && !inMonth(),
+                              "ring-gold/40 ring-1": isToday() && !isSelected(),
+                            },
+                          ]}
+                        >
+                          {day.getDate()}
+                        </button>
+                      );
+                    }}
+                  </For>
+                </div>
+              )}
+            </For>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <Button
+              variant="link"
+              size="sm"
+              type="button"
+              onClick={() => commit(startOfDay(new Date()))}
+            >
+              Today
+            </Button>
+            <Show when={selected()}>
               <Button
-                variant="link"
+                variant="subtle"
                 size="sm"
                 type="button"
-                onClick={() => commit(startOfDay(new Date()))}
+                onClick={() => {
+                  props.onChange(null);
+                  setOpen(false);
+                }}
               >
-                Today
+                Clear date
               </Button>
-              <Show when={selected()}>
-                <Button
-                  variant="subtle"
-                  size="sm"
-                  type="button"
-                  onClick={() => {
-                    props.onChange(null);
-                    setOpen(false);
-                  }}
-                >
-                  Clear date
-                </Button>
-              </Show>
-            </div>
-          </Popover.Content>
-        </Popover.Portal>
+            </Show>
+          </div>
+        </PopoverContent>
       </Popover>
     </div>
   );

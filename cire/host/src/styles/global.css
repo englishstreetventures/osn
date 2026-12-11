@@ -1230,8 +1230,8 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain popovers — the date picker, the rail's locked-module card and the
- * RSVP key on Kobalte, the colour picker on UI SDK — scale up a little from
+ * The plain popovers — the rail's locked-module card and the RSVP key on
+ * Kobalte, the date and colour pickers on UI SDK — scale up a little from
  * the side of the trigger they opened on and fade in, as the shared menu's
  * accent look does for every portal menu (`@shared/ui` `menu-classes.ts`, on
  * this file's `--dur-fast` and `--ease-out`). Short and with no
@@ -1243,7 +1243,7 @@
  * a closing panel mounted while any animation runs on it, so its keyframes sit
  * on `[data-open]`, which closing removes, and `[data-ending-style]` stops
  * every transition inside, leaving nothing for UI SDK to wait on
- * (`ColorPicker.browser.test.tsx`).
+ * (`ColorPicker.browser.test.tsx`, `DatePicker.browser.test.tsx`).
  *
  * `--kb-popper-content-transform-origin` rather than the popover- or
  * menu-specific property: Kobalte sets it on the floating element of both
@@ -1289,18 +1289,34 @@
 }
 
 /* ── A tooltip arriving after its delay: tip-pop ────────────────────────────
- * `ActionTip`'s panel takes `menu-pop-in` from the side of the control it
- * opened on, as `@shared/ui`'s `Tooltip` beside it scales and fades in, but
- * only on an open a resting mouse waited for (`data-delayed`). A keyboard open
- * and the next tip in a run show at once. `--dur-base`, a rung slower than the
- * menus' pop, so the arrival can be felt (the owner's rung, DESIGN.md §4). No
- * exit: the layer unmounts the panel the moment it closes.
+ * `ActionTip`'s panel takes `menu-pop-in` from the middle of its edge nearest
+ * the control it opened on, as `@shared/ui`'s `Tooltip` beside it scales and
+ * fades in, but only on an open a resting mouse waited for (`data-delayed`). A
+ * keyboard open and the next tip in a run show at once. `--dur-base`, a rung
+ * slower than the menus' pop, so the arrival can be felt (the owner's rung,
+ * DESIGN.md §4). The edge comes from `data-side`, which UI SDK sets as it
+ * places the panel: its `--transform-origin` is a point on the control, the
+ * panel's 4px gap away.
+ *
+ * No exit: the panel leaves the moment it closes. UI SDK keeps a closing
+ * panel mounted while any animation inside it runs, so `[data-ending-style]`
+ * stops every transition inside, as `menu-pop` does
+ * (`ActionTip.browser.test.tsx`).
  */
 @utility tip-pop {
-  transform-origin: var(--kb-popper-content-transform-origin);
+  transform-origin: bottom;
+
+  &[data-side="bottom"] {
+    transform-origin: top;
+  }
 
   &[data-delayed] {
     animation: menu-pop-in var(--dur-base) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 
