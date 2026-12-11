@@ -1,0 +1,28 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/d1/ bundles cire/billing's entry with the cire stack's compatibility
+    // and runs it against local Stripe, so a change to any source the bundle,
+    // the runner or the migrations read reruns it. It writes its results
+    // outside this package, to the repository's e2e-artifacts/, which CI
+    // uploads; declared here, a cached run restores that file.
+    "test:d1": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/*/package.json",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/cire/billing/src/**",
+        "$TURBO_ROOT$/cire/billing/package.json",
+        "$TURBO_ROOT$/cire/infra/src/**",
+        "$TURBO_ROOT$/cire/infra/package.json",
+        "$TURBO_ROOT$/tools/local-stripe/src/**",
+        "$TURBO_ROOT$/tools/local-stripe/package.json",
+        "$TURBO_ROOT$/bun.lock"
+      ],
+      "outputs": ["$TURBO_ROOT$/e2e-artifacts/billing-local/**"]
+    }
+  }
+}

@@ -620,6 +620,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # Cire's billing Worker, the bundle the stack deploys, run in workerd
+      # against local Stripe from that step
+      # (tools/local-billing/tests/d1/purchase.test.ts): each step's answer as
+      # a purchase is opened, paid, refunded and expired by its webhook and by
+      # the cron, and the purchase changes the Worker queued. On failure too; a
+      # cached run restores the file (tools/local-billing/turbo.json declares
+      # it as the task's output).
+      - name: Upload the local billing Worker's purchase results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billing-local
+          path: e2e-artifacts/billing-local/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Each production database's move to Alchemy's migrator, proved on local
       # D1 (shared/infra/tests/d1/ledger-conversion.test.ts): per database,
       # the ledger counts before and after, and every write the move sent.

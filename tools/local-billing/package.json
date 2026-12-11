@@ -1,0 +1,36 @@
+{
+  "name": "@tools/local-billing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cire's billing Worker, the bundle production deploys, run in workerd through Miniflare against @tools/local-stripe, for local development and tests",
+  "type": "module",
+  "author": "English Street Ventures Pty Ltd",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "exports": {
+    ".": "./src/runner.ts"
+  },
+  "scripts": {
+    "start": "bun run src/main.ts",
+    "typecheck": "bun check --no-script",
+    "test": "bun test --path-ignore-patterns='tests/d1/**'",
+    "test:d1": "bun test tests/d1"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@cire/billing": "workspace:*",
+    "@cire/infra": "workspace:*",
+    "@effect/platform-bun": "4.1.7",
+    "@shared/infra": "workspace:*",
+    "@tools/local-stripe": "workspace:*",
+    "effect": "4.1.7",
+    "miniflare": "^4.20260730.0"
+  },
+  "devDependencies": {
+    "@shared/typescript-config": "workspace:*",
+    "typescript": "7.1.0-beta"
+  }
+}
