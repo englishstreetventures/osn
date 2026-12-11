@@ -1792,7 +1792,7 @@ anything else, revert without a word. Owning the input means owning the rule:
 `onHexBlur` re-prints a committed hex in canonical form and restores the last
 committed colour for anything incomplete, saying which colour it kept, so
 leaving a half-typed entry never invents a colour. The cost is that 3-digit
-shorthand no longer expands; that is the deliberate trade, since every full hex
+shorthand stays unexpanded; that is the deliberate trade, since every full hex
 passes through its own three-digit prefix on the way in.
 
 `ColorPicker.tsx` reads every value through the shared parser (`@cire/theme`'s `parseColor`, which reads `oklch()`, the form every derived token and preset seed uses) and hands UI SDK's picker ([[ui-sdk-pilot]]) only the `#RRGGBB` it resolves to, so the trigger, the Hex field and `onChange` carry one hex form. A value the parser cannot read shows the caller's fallback, and without one the default gold. A discarded entry sets `aria-invalid` and announces the colour that was kept.

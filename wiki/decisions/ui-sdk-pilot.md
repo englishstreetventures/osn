@@ -133,9 +133,9 @@ budget is now the measured total.
 | `ColorPicker.tsx` | 250 lines | 227 lines |
 | `CommandPalette.tsx` | 310 lines | 279 lines |
 
-The palette no longer draws its list: the `listbox` and its option ids, the
+UI SDK draws the palette's list: the `listbox` and its option ids, the
 arrow keys and Enter, wrapping, scrolling the highlighted row into view and
-`aria-activedescendant` are UI SDK's. It keeps its matcher, Home and End, and
+`aria-activedescendant` all come from it. The palette keeps its matcher, Home and End, and
 Escape. The picker keeps its own Hex field: UI SDK's `ColorPickerInput` reads
 any CSS colour on Enter or blur and silently puts the field back otherwise,
 which would lose the "Needs 6 digits — kept …" note.
