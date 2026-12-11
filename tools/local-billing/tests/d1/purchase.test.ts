@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../../src/config";
 import type { OutboxEntry } from "../../src/local";
 import type { LocalBilling } from "../../src/runner";
-import { bootLocalBilling, HOST_ORIGIN, pollUntil, removeStateDirs, testEnv } from "./support/boot";
+import {
+  bootLocalBilling,
+  HOST_ORIGIN,
+  pollUntil,
+  removeStateDirs,
+  testEnv,
+  VENDOR_ORIGIN,
+} from "./support/boot";
 
 setDefaultTimeout(60_000);
 
@@ -34,10 +41,20 @@ const call = async (method: string, ...args: unknown[]): Promise<Answer> => {
   return (await answer.json()) as Answer;
 };
 
-const admin = async (path: string): Promise<Answer> => {
+const adminAnswer = async (path: string) => {
   const answer = await fetch(`${billing.url}/__local/${path}`, { method: "POST" });
-  expect(answer.status).toBe(200);
-  return (await answer.json()) as Answer;
+  return { status: answer.status, body: (await answer.json()) as Answer };
+};
+
+const admin = async (path: string): Promise<Answer> => {
+  const { status, body } = await adminAnswer(path);
+  expect(status).toBe(200);
+  return body;
+};
+
+const writeArtifact = (name: string, content: unknown) => {
+  mkdirSync(ARTIFACT_DIR, { recursive: true });
+  writeFileSync(join(ARTIFACT_DIR, name), `${JSON.stringify(content, null, 2)}\n`);
 };
 
 const outbox = async () =>
@@ -63,6 +80,23 @@ describe("a wedding purchase through the local billing Worker", () => {
   const steps: { step: string; answer: unknown }[] = [];
   const names = new Map<string, string>();
   const record = (step: string, answer: unknown) => steps.push({ step, answer });
+  let changes: readonly { reference: string; status: string }[] | null = null;
+
+  afterAll(() => {
+    const scrubbed = JSON.parse(
+      JSON.stringify(
+        { complete: changes !== null, steps, outbox: changes },
+        (key, value: unknown) => {
+          if (key === "expiresAt") return "<expires at: run time plus the session lifetime>";
+          if (typeof value !== "string") return value;
+          let out = value;
+          for (const [id, name] of names) out = out.replaceAll(id, name);
+          return out;
+        },
+      ),
+    ) as unknown;
+    writeArtifact("purchase.json", scrubbed);
+  });
 
   test("is opened, paid, refunded, and expired by its webhook and by the cron", async () => {
     const catalogue = await call("catalogue");
@@ -129,33 +163,129 @@ describe("a wedding purchase through the local billing Worker", () => {
     record("the cron runs", scheduled);
     await pollUntil(outbox, holds("upg_local_cron", "expired"), { stepMs: 2000, capMs: 20_000 });
 
+    const raw = await outbox();
+    expect(raw.filter((entry) => entry.attempt !== 1 || entry.answer !== null)).toEqual([]);
     const seen = new Set<string>();
-    const changes = (await outbox()).flatMap((entry) => {
+    const deduped = raw.flatMap((entry) => {
       const key = `${entry.reference} ${entry.status}`;
       if (seen.has(key)) return [];
       seen.add(key);
       return [{ reference: entry.reference, status: entry.status }];
     });
-    expect(changes).toEqual([
+    expect(deduped).toEqual([
       { reference: "upg_local_paid", status: "paid" },
       { reference: "upg_local_paid", status: "refunded" },
       { reference: "upg_local_expired", status: "expired" },
       { reference: "upg_local_cron", status: "expired" },
     ]);
+    changes = deduped;
+  });
+});
 
-    mkdirSync(ARTIFACT_DIR, { recursive: true });
-    const scrubbed = JSON.stringify(
-      { steps, outbox: changes },
-      (key, value: unknown) => {
-        if (key === "expiresAt") return "<expires at: run time plus the session lifetime>";
-        if (typeof value !== "string") return value;
-        let out = value;
-        for (const [id, name] of names) out = out.replaceAll(id, name);
-        return out;
-      },
-      2,
+describe("a vendor subscription through the local billing Worker", () => {
+  const REF = "https://id.cire.example.test:org_local_vendor";
+  const steps: { step: string; answer: unknown }[] = [];
+  let complete = false;
+  const record = (step: string, answer: unknown) => steps.push({ step, answer });
+
+  afterAll(() => {
+    writeArtifact("subscription.json", { complete, steps });
+  });
+
+  const delivered = (answer: Answer) =>
+    (answer.deliveries as { type: string; delivered: boolean }[]).map((delivery) => ({
+      type: delivery.type,
+      delivered: delivery.delivered,
+    }));
+
+  const checkout = async (step: string) => {
+    const answer = await call("checkout", {
+      ref: REF,
+      plan: "vendor_pro_monthly",
+      currency: "AUD",
+      successUrl: `${VENDOR_ORIGIN}/billing/done`,
+      cancelUrl: `${VENDOR_ORIGIN}/billing`,
+    });
+    expect(answer).toMatchObject({ ok: true, reused: false });
+    record(step, { ok: answer.ok, reused: answer.reused });
+    const session = String(answer.url).split("/").at(-1) ?? "";
+    expect(session).toMatch(/^cs_local_/);
+    return session;
+  };
+
+  const check = async (step: string) => {
+    const answer = await call("check", REF, "vendor_pro");
+    record(step, { ok: answer.ok, allowed: answer.allowed, reason: answer.reason });
+    return answer;
+  };
+
+  const status = async (step: string) => {
+    const answer = await call("status", REF);
+    expect(answer).toMatchObject({ ok: true });
+    const subscriptions = answer.subscriptions as {
+      subscriptionId: string;
+      planId: string;
+      status: string;
+      currentPeriodPaid: boolean;
+    }[];
+    record(
+      step,
+      subscriptions.map(({ planId, status: state, currentPeriodPaid }) => ({
+        planId,
+        status: state,
+        currentPeriodPaid,
+      })),
     );
-    writeFileSync(join(ARTIFACT_DIR, "purchase.json"), `${scrubbed}\n`);
+    return subscriptions;
+  };
+
+  test("is checked out on a trial, cancelled, checked out again and paid, and cancelled once", async () => {
+    const trial = await checkout("checkout, with the plan's trial");
+    const trialPaid = await admin(`stripe/sessions/${trial}/complete`);
+    expect(delivered(trialPaid)).toEqual([
+      { type: "checkout.session.completed", delivered: true },
+      { type: "customer.subscription.created", delivered: true },
+    ]);
+    record("Stripe: the vendor starts the trial", delivered(trialPaid));
+    expect(await check("check, on the trial")).toMatchObject({ allowed: true, reason: "trial" });
+    const onTrial = await status("status, on the trial");
+    expect(onTrial).toMatchObject([
+      { planId: "vendor_pro_monthly", status: "trialing", currentPeriodPaid: false },
+    ]);
+    const first = onTrial[0]?.subscriptionId ?? "";
+    record(
+      "Stripe: the trial is cancelled",
+      delivered(await admin(`stripe/subscriptions/${first}/cancel`)),
+    );
+    expect(await check("check, after the trial is cancelled")).toMatchObject({ allowed: false });
+
+    const paid = await checkout("checkout, with no trial left");
+    const subscribed = await admin(`stripe/sessions/${paid}/complete`);
+    expect(delivered(subscribed)).toEqual([
+      { type: "checkout.session.completed", delivered: true },
+      { type: "customer.subscription.created", delivered: true },
+      { type: "invoice.paid", delivered: true },
+    ]);
+    record("Stripe: the vendor subscribes and pays", delivered(subscribed));
+    const onPaid = await status("status, paid");
+    const second = onPaid.find((subscription) => subscription.subscriptionId !== first);
+    expect(second).toMatchObject({
+      planId: "vendor_pro_monthly",
+      status: "active",
+      currentPeriodPaid: true,
+    });
+    expect(await check("check, paid")).toMatchObject({ allowed: true, reason: "subscription" });
+    record(
+      "Stripe: the subscription is cancelled",
+      delivered(await admin(`stripe/subscriptions/${second?.subscriptionId}/cancel`)),
+    );
+    expect(await check("check, after the subscription is cancelled")).toMatchObject({
+      allowed: false,
+    });
+    const again = await adminAnswer(`stripe/subscriptions/${second?.subscriptionId}/cancel`);
+    expect(again).toEqual({ status: 409, body: { ok: false, error: "subscription_canceled" } });
+    record("Stripe: the subscription is cancelled again", again);
+    complete = true;
   });
 });
 

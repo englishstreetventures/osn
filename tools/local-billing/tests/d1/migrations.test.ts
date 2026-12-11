@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { Miniflare } from "miniflare";
 
-import { readConfig } from "../../src/config";
+import { listMigrations } from "../../../../scripts/migration-files";
+import { readConfig, REPO_ROOT } from "../../src/config";
 import { BILLING_D1_ID, d1PersistDir, MigrationFailed, startLocalBilling } from "../../src/runner";
 import { removeStateDirs, testEnv } from "./support/boot";
 
@@ -39,10 +40,9 @@ describe("the billing D1's migrations", () => {
     const env = await testEnv();
     const first = await startLocalBilling(readConfig(env));
     await first.stop();
-    expect(first.applied).toEqual([
-      "20261204184632_vendor_billing.sql",
-      "20261210113509_wedding_purchases.sql",
-    ]);
+    const files = listMigrations(join(REPO_ROOT, "shared/billing-worker/migrations"));
+    expect(files.length).toBeGreaterThan(0);
+    expect(first.applied).toEqual(files);
     const second = await startLocalBilling(readConfig(env));
     await second.stop();
     expect(second.applied).toEqual([]);
