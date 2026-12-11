@@ -112,6 +112,29 @@ describe("the command palette's arrival", () => {
     expect(scrim.isConnected).toBe(false);
   });
 
+  it("leaves in one frame with a transition running inside it", async () => {
+    const { setOpen } = mount();
+    const { panel, scrim } = await parts();
+    await Promise.all([...panel.getAnimations(), ...scrim.getAnimations()].map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const field = screen.getByRole("combobox", { name: /search commands/i });
+      field.classList.add("slow-fade");
+      field.style.opacity = "0.5";
+      expect(field.getAnimations().length).toBeGreaterThan(0);
+
+      setOpen(false);
+      await new Promise(requestAnimationFrame);
+      expect(panel.isConnected).toBe(false);
+      expect(scrim.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+
   it("leaves in one frame when closed while it is still arriving", async () => {
     const root = document.documentElement.style;
     root.setProperty("--motion-scale", "10");

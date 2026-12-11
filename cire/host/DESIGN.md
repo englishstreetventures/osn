@@ -1028,7 +1028,8 @@ stops every transition inside it on `[data-ending-style]`, so UI SDK, which
 holds a closing dialog while any animation inside it runs, has none to wait on. Under reduced motion the global switch zeroes both, and it appears
 at once. `tests/components/CommandPalette.browser.test.tsx` holds the first
 frame (below its place, no sideways offset, opacity under 1), the clock, the
-one-frame exit at rest and mid-arrival, and the reduced-motion case.
+one-frame exit at rest, mid-arrival and with a transition running inside it,
+and the reduced-motion case.
 
 **A disclosure grows open and closes at once.** As a `<details>` opens, its box
 grows from the summary row to its full height while the body drops 4px and
