@@ -76,11 +76,13 @@ packages:
   - "@shared/typescript-config"
   - "@tools/e2e"
   - "@tools/lab"
+  - "@tools/local-billing"
+  - "@tools/local-stripe"
   - "@tools/metrics"
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-12
 ---
 
 # Monorepo Structure
@@ -172,6 +174,8 @@ shared/
 tools/                 # local-only developer tooling, never shipped
   e2e/                 # @tools/e2e — the end-to-end suite (`bun run test:e2e`)
   lab/                 # @tools/lab — component / three.js scratchpad (`bun run dev:lab`)
+  local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run --cwd tools/local-billing start`)
+  local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
   oxlint/house/        # @tools/oxlint-house — this repo's own lint rules (oxlint/anti-slop beside it is a vendored upstream copy)
