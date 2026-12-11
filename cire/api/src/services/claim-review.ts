@@ -311,10 +311,10 @@ const sendAsEmail = (
             .run(),
         undefined,
       );
-      const count = ended === undefined ? 0 : rowsChanged(ended);
-      if (count > 0) {
+      const givenUp = ended === undefined ? 0 : rowsChanged(ended);
+      if (givenUp > 0) {
         yield* Effect.logError("vendor enquiry emails could not be sent and are no longer tried", {
-          enquiries: count,
+          enquiries: givenUp,
         });
       }
     }

@@ -729,11 +729,11 @@ const keptOf = (profileIds: ReadonlyArray<string>) =>
     return keptItems(row?.count ?? 0, row?.until ?? null);
   });
 
-const keptItems = (count: number, until: number | null): ReadonlyArray<KeptItem> =>
-  count > 0 && until !== null
+const keptItems = (hosted: number, until: number | null): ReadonlyArray<KeptItem> =>
+  hosted > 0 && until !== null
     ? [
         {
-          what: `${count} event${count === 1 ? "" : "s"} you hosted, shown to ${count === 1 ? "its" : "their"} guests as cancelled`,
+          what: `${hosted} event${hosted === 1 ? "" : "s"} you hosted, shown to ${hosted === 1 ? "its" : "their"} guests as cancelled`,
           erasedOn: until,
           requestUrl: null,
         },
