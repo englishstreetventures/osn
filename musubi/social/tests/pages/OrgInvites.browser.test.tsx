@@ -1,7 +1,7 @@
 import type { OrgInvite, OrgMember, OrgPendingInvite, OrgSummary } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import type { Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -61,6 +61,7 @@ function authValue() {
       mutate: () => {},
     });
   return {
+    sessionError: () => undefined,
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
@@ -68,17 +69,13 @@ function authValue() {
   };
 }
 
-function renderAt(path: string, route: string, component: Component) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path={route} component={component} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function open(path: string, route: string, component: Component) {
+  const { history } = renderAt(path, [{ path: route, component }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext value={authValue() as any}>{props.children}</AuthContext>
+    ),
+  });
   return history;
 }
 
@@ -128,7 +125,7 @@ function busyRoster(blocks: number): Promise<HTMLElement> {
 }
 
 async function openAsOwner(width: number, handle: string, offer: OrgInvite | undefined) {
-  const history = renderAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
+  const history = open("/organisations/acme", "/organisations/:handle", OrgDetailPage);
   await waitFor(() => expect(reads.held("org")).toBe(true));
   reads.release("org", {
     organisation: organisation("acme"),
@@ -202,7 +199,7 @@ describe.each([390, 1440])("an invite card at %ipx", (width) => {
   });
 
   it("puts Join first, then Decline, at the card's height", async () => {
-    renderAt("/organisations", "/organisations", OrganisationsPage);
+    open("/organisations", "/organisations", OrganisationsPage);
     await waitFor(() => expect(reads.held("orgs")).toBe(true));
     reads.release("orgs", { organisations: [], invites: [INVITE] });
     const join = await screen.findByRole("button", { name: "Join @climbingclub" });
