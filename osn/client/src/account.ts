@@ -254,6 +254,12 @@ export interface AccountDeletionPreview {
   readonly open_actions: readonly AccountDeletionOpenAction[];
   /** Each app that could not be asked; the deletion waits until it answers. */
   readonly could_not_check: readonly string[];
+  /**
+   * Live organisation invites and ownership offers the account's profiles
+   * sent or received. Requesting deletion drops them, and cancelling it does
+   * not bring them back.
+   */
+  readonly pending_invites: number;
 }
 
 interface DeleteAccountBody {
@@ -333,6 +339,7 @@ async function sendDelete(authFetch: AuthFetch, url: string, body: unknown) {
     const answer = await safeJson<{
       open_actions?: unknown;
       could_not_check?: unknown;
+      pending_invites?: unknown;
       action?: unknown;
     }>(res);
     const code = errorCode(answer);
@@ -341,10 +348,13 @@ async function sendDelete(authFetch: AuthFetch, url: string, body: unknown) {
         ? (answer.open_actions as readonly AccountDeletionOpenAction[])
         : undefined;
       const preview =
-        openActions !== undefined && Array.isArray(answer.could_not_check)
+        openActions !== undefined &&
+        Array.isArray(answer.could_not_check) &&
+        typeof answer.pending_invites === "number"
           ? {
               open_actions: openActions,
               could_not_check: answer.could_not_check as readonly string[],
+              pending_invites: answer.pending_invites,
             }
           : undefined;
       throw new AccountDeletionRefusedError(
@@ -464,10 +474,18 @@ export function createAccountClient(config: AccountClientConfig): AccountClient 
         authFetch,
         `${base}/account/deletion-preview`,
       );
-      if (!Array.isArray(raw.open_actions) || !Array.isArray(raw.could_not_check)) {
+      if (
+        !Array.isArray(raw.open_actions) ||
+        !Array.isArray(raw.could_not_check) ||
+        typeof raw.pending_invites !== "number"
+      ) {
         throw new AccountError("Unexpected deletion preview answer", 200);
       }
-      return { open_actions: raw.open_actions, could_not_check: raw.could_not_check };
+      return {
+        open_actions: raw.open_actions,
+        could_not_check: raw.could_not_check,
+        pending_invites: raw.pending_invites,
+      };
     },
     exportAccount: async (input) => {
       const res = await reach(

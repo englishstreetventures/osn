@@ -11,6 +11,7 @@ import { createAccountExportRoutes } from "../../src/routes/account-export";
 import { exportLines, type ExportDownstream } from "../../src/services/account-export";
 import { createAuthService } from "../../src/services/auth";
 import { NO_DELETION_APPS, type DeletionAppsConfig } from "../../src/services/deletion-apps";
+import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
@@ -664,5 +665,62 @@ describe("GET /account/export — the apps a tier names", () => {
     } finally {
       fetched.mockRestore();
     }
+  });
+});
+
+describe("the export's organisation_invites section", () => {
+  it("lists the invites the account's profiles received and sent, naming the organisation and the other party by handle", async () => {
+    const layer = createTestLayer();
+    const { profile } = await seed(layer);
+    const auth = createAuthService(config);
+    const orgs = createOrganisationService({ heldHandleDigest: auth.heldHandleDigest });
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(layer)));
+    const other = await run(auth.registerProfile("other@example.com", "other"));
+    const theirs = await run(orgs.createOrganisation(other.id, "theirs", "Their Free Text"));
+    const mine = await run(orgs.createOrganisation(profile.id, "mine", "My Free Text"));
+    await run(orgs.inviteMember(theirs.id, other.id, profile.id, "admin"));
+    await run(orgs.inviteMember(mine.id, profile.id, other.id, "member"));
+    const { db } = await run(Db);
+
+    let out = "";
+    for await (const line of exportLines({
+      db,
+      accountId: profile.accountId,
+      downstreams: [],
+      fetchStream: async () => new Response(""),
+    })) {
+      out += line;
+    }
+    const lines = out
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines[0]!.sections).toContain("organisation_invites");
+    const invites = lines
+      .filter((l) => l.section === "organisation_invites")
+      .map((l) => l.record as Record<string, unknown>);
+    expect(invites).toEqual([
+      {
+        direction: "received",
+        organisationHandle: "theirs",
+        inviterHandle: "other",
+        kind: "member",
+        role: "admin",
+        createdAt: expect.any(String),
+        expiresAt: expect.any(Number),
+      },
+      {
+        direction: "sent",
+        organisationHandle: "mine",
+        inviteeHandle: "other",
+        kind: "member",
+        role: "member",
+        createdAt: expect.any(String),
+        expiresAt: expect.any(Number),
+      },
+    ]);
+    expect(JSON.stringify(invites)).not.toContain("other@example.com");
+    expect(JSON.stringify(invites)).not.toContain("Free Text");
   });
 });

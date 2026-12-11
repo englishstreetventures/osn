@@ -100,7 +100,7 @@ describe("account deletion client against shared/openapi/osn.json", () => {
       () => client.getAccountDeletionPreview(),
     ],
   ] as const)("%s calls %s %s, which the spec has", async (_name, method, path, run) => {
-    const request = await sent(run, { open_actions: [], could_not_check: [] });
+    const request = await sent(run, { open_actions: [], could_not_check: [], pending_invites: 0 });
     expect({ method: request.method, path: request.path }).toEqual({ method, path });
     expect(operation(method, path)).toBeDefined();
   });
@@ -173,8 +173,22 @@ describe("account deletion client against shared/openapi/osn.json", () => {
     const request = await sent(() => client.getAccountDeletionPreview(), {
       open_actions: [],
       could_not_check: [],
+      pending_invites: 0,
     });
     expect(request.body).toBeNull();
+  });
+
+  it("getAccountDeletionPreview refuses an answer without the count of pending invites", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ open_actions: [], could_not_check: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    await expect(client.getAccountDeletionPreview()).rejects.toBeInstanceOf(AccountError);
   });
 
   it("getAccountDeletionPreview refuses an answer without the list of apps it could not ask", async () => {
@@ -194,6 +208,7 @@ describe("account deletion client against shared/openapi/osn.json", () => {
     const PREVIEW: Record<keyof AccountDeletionPreview, true> = {
       open_actions: true,
       could_not_check: true,
+      pending_invites: true,
     };
     const OPEN_ACTION: Record<keyof AccountDeletionOpenAction, true> = {
       id: true,
@@ -228,6 +243,8 @@ describe("account deletion client against shared/openapi/osn.json", () => {
     const body = responseSchema("get", "/account/deletion-preview", "200");
     const action = body.properties?.["open_actions"]?.items;
     expect(fieldsOf(body)).toEqual(keysOf(PREVIEW));
+    const conflict = fieldsOf(responseSchema("delete", "/account", "409"));
+    for (const field of keysOf(PREVIEW)) expect(conflict).toContain(field);
     expect(fieldsOf(action)).toEqual(keysOf(OPEN_ACTION));
     expect(fieldsOf(action?.properties?.["choices"]?.items)).toEqual(keysOf(CHOICE));
     expect(fieldsOf(action?.properties?.["organisation"])).toEqual(keysOf(ORGANISATION));
@@ -305,10 +322,19 @@ describe("deleteAccount refusals carry what to look at again", () => {
   it.each(["stale_choices", "could_not_check"] as const)(
     "%s: the server's fresh preview",
     async (code) => {
-      refuse(409, { error: code, open_actions: [action], could_not_check: ["zap"] });
+      refuse(409, {
+        error: code,
+        open_actions: [action],
+        could_not_check: ["zap"],
+        pending_invites: 2,
+      });
       const err = (await refusal()) as AccountDeletionRefusedError;
       expect(err).toBeInstanceOf(AccountDeletionRefusedError);
-      expect(err.preview).toEqual({ open_actions: [action], could_not_check: ["zap"] });
+      expect(err.preview).toEqual({
+        open_actions: [action],
+        could_not_check: ["zap"],
+        pending_invites: 2,
+      });
     },
   );
 

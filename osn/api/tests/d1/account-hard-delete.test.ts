@@ -7,6 +7,7 @@ import {
   deletionJobs,
   handleHolds,
   organisationBillingForgets,
+  organisationInvites,
   organisationMembers,
   organisations,
   passkeys,
@@ -376,6 +377,54 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
     expect(result.orgsDeleted).toBe(1);
     expect(await forgetQueued(deleted)).toBe(true);
     expect(await forgetQueued(passed)).toBe(false);
+  });
+
+  it("deletes every invite to or from the account's profiles, and of the organisations it deletes, and no other", async () => {
+    const owner = await person("d1owner7");
+    const bob = await person("d1bob7");
+    const carol = await person("d1carol7");
+    const dave = await person("d1dave7");
+    const deleted = await organisation(owner.profileId, "d1org7a", []);
+    const theirs = await organisation(carol.profileId, "d1org7b", []);
+    await run(
+      requestErasure({ accountId: owner.accountId, cancel: null, heldHandleDigest: digest }),
+    );
+    const invite = (organisationId: string, profileId: string, invitedBy: string) =>
+      db.insert(organisationInvites).values({
+        id: newId("orgi_"),
+        organisationId,
+        profileId,
+        invitedBy,
+        kind: "member",
+        role: "member",
+        createdAt: new Date(),
+        expiresAt: HARD_DELETE_AT * 2,
+      });
+    await invite(deleted, bob.profileId, owner.profileId);
+    await invite(theirs, owner.profileId, carol.profileId);
+    await invite(theirs, dave.profileId, carol.profileId);
+    await everyAppDone(owner.accountId);
+    const [job] = await db
+      .select()
+      .from(deletionJobs)
+      .where(eq(deletionJobs.accountId, owner.accountId));
+
+    const result = await run(hardDeleteAccount(job!, HARD_DELETE_AT));
+
+    expect(result.orgsDeleted).toBe(1);
+    expect(await accountGone(owner.accountId)).toBe(true);
+    expect(
+      await db
+        .select({ profileId: organisationInvites.profileId })
+        .from(organisationInvites)
+        .where(eq(organisationInvites.organisationId, theirs)),
+    ).toEqual([{ profileId: dave.profileId }]);
+    expect(
+      await db
+        .select()
+        .from(organisationInvites)
+        .where(eq(organisationInvites.organisationId, deleted)),
+    ).toEqual([]);
   });
 });
 

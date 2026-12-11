@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-10
 ---
 
 # Email Transport
@@ -109,6 +109,8 @@ it from `AuthConfig.instanceName`, set in `osn/api/src/build-deps.ts`, and
 | `account-deletion-cancelled` | `{ instanceName, appUrl }` | `POST /account/restore` when it cancels, through `notifySecurityEventTo`, the same way |
 | `account-deleted` | `{ instanceName, handles, handlesHeldUntil, kept: [{ app, what, erasedOn, requestUrl }], organisations: [{ handle, newOwnerHandle }] }` — names each organisation by handle only | the hard-delete sweep, once its batch removed the account, to the address it had |
 | `organisation-ownership-received` | `{ instanceName, organisationHandle, declineUrl, declineUntil, cause }` — names the organisation by handle only | the hard-delete sweep for each organisation passed on, and `POST /organisations/:handle/decline-ownership` for the next owner |
+| `organisation-invite` | `{ instanceName, organisationHandle, invitedHandle, inviterHandle, role, joinUrl, expiresAt }` — handles only, never the organisation's free-text name | `POST /organisations/:handle/invites/:profileHandle`, to the invited profile's account; at most 100 a day per sending account with `organisation-ownership-offer` (`orgInviteEmail`, [[rate-limiting]]) — see [[identity-model#Organisation Invites]] |
+| `organisation-ownership-offer` | `{ instanceName, organisationHandle, offeredHandle, ownerHandle, acceptUrl, expiresAt }` — handles only | `POST /organisations/:handle/ownership-offer/:profileHandle`, to the offered member's account; same daily budget |
 | `account-data-link` | `{ instanceName, url }` — a link to the download page, never the data | `POST /account/data-link` |
 | `change-notice` | `{ instanceName, document, changes, takesEffect, url }` — the page that changes, what changes, the UTC day it takes effect, the page's link; the same message for every recipient; no unsubscribe link or header | the operator's change-notice run, `POST /internal/change-notices/:noticeId/send`, through `sendKeyedBatch` — see [[change-notices]] |
 
@@ -551,7 +553,9 @@ are the current code path, not a commitment.
 - **Per-recipient rate limit** — defence in depth against OSN bugs
   that would flood a single inbox. Cloudflare Email Service does its
   own account-level enforcement but a per-recipient ceiling is still
-  valuable. TBD once we have real send-rate telemetry.
+  valuable. TBD once we have real send-rate telemetry. Organisation invite
+  and offer emails have a per-sender daily budget (`orgInviteEmail`), not a
+  per-recipient one.
 - **Dry-run flag** — `OSN_EMAIL_DRY_RUN` env knob that short-circuits
   before API dispatch. Not implemented yet.
 - **HTML vs text-only** — current templates send both. If later

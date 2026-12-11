@@ -14,6 +14,7 @@ import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { everyAppDone } from "../helpers/deletion-apps";
+import { joinOrg } from "../helpers/join-org";
 
 const digest = makeHeldHandleDigest(undefined);
 const notices = { appUrl: "https://app.example.test", instanceName: "Acme" };
@@ -62,7 +63,7 @@ describe("hard-delete notices", () => {
         const alice = yield* auth.registerProfile("alice@example.com", "alice");
         const bob = yield* auth.registerProfile("bob@example.com", "bob");
         const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme <Co>");
-        yield* orgs.addMember(acme.id, alice.id, bob.id, "member");
+        yield* joinOrg(orgs, acme.id, alice.id, bob.id, "member");
         yield* orgs.createOrganisation(alice.id, "alone", "Alone");
 
         const nowMs = yield* scheduleAndFinishApps(alice.accountId, {
@@ -152,7 +153,7 @@ describe("hard-delete notices", () => {
       const bob = yield* auth.registerProfile("bob@example.com", "bob");
       const carol = yield* auth.registerProfile("carol@example.com", "carol");
       const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme");
-      yield* orgs.addMember(acme.id, alice.id, bob.id, "member");
+      yield* joinOrg(orgs, acme.id, alice.id, bob.id, "member");
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
       yield* scheduleAndFinishApps(carol.accountId, {});
 
@@ -182,7 +183,7 @@ describe("hard-delete notices", () => {
         const alice = yield* auth.registerProfile("alice@example.com", "alice");
         const bob = yield* auth.registerProfile("bob@example.com", "bob");
         const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme");
-        yield* orgs.addMember(acme.id, alice.id, bob.id, "member");
+        yield* joinOrg(orgs, acme.id, alice.id, bob.id, "member");
         const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
 
         const sweep = yield* Effect.forkChild(
@@ -207,7 +208,7 @@ describe("hard-delete notices", () => {
       const bob = yield* auth.registerProfile("bob@example.com", "bob");
       for (let i = 0; i < 11; i++) {
         const org = yield* orgs.createOrganisation(alice.id, `org${i}`, `Org ${i}`);
-        yield* orgs.addMember(org.id, alice.id, bob.id, "member");
+        yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
       }
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
       expect(yield* accountErasure.runHardDeleteSweep({ nowMs, notices })).toEqual({ purged: 1 });
@@ -223,7 +224,7 @@ describe("hard-delete notices", () => {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
       const bob = yield* auth.registerProfile("bob@example.com", "bob");
       const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme");
-      yield* orgs.addMember(acme.id, alice.id, bob.id, "admin");
+      yield* joinOrg(orgs, acme.id, alice.id, bob.id, "admin");
       const nowMs = yield* scheduleAndFinishApps(
         alice.accountId,
         {},
@@ -246,8 +247,8 @@ describe("hard-delete notices", () => {
       const bob = yield* auth.registerProfile("bob@example.com", "bob");
       const carol = yield* auth.registerProfile("carol@example.com", "carol");
       const acme = yield* orgs.createOrganisation(alice.id, "acme", "Acme");
-      yield* orgs.addMember(acme.id, alice.id, bob.id, "admin");
-      yield* orgs.addMember(acme.id, alice.id, carol.id, "member");
+      yield* joinOrg(orgs, acme.id, alice.id, bob.id, "admin");
+      yield* joinOrg(orgs, acme.id, alice.id, carol.id, "member");
       const nowMs = yield* scheduleAndFinishApps(
         alice.accountId,
         {},

@@ -168,8 +168,8 @@ export function ProfilesSection() {
           <AuthHeader host="dialog" title={`Delete @${target()?.handle ?? ""}?`} />
           <div class="flex flex-col gap-3 p-4">
             <DialogDescription>
-              Its connections, blocks and place in any organisation go with it. A profile that owns
-              an organisation can't be deleted. This can't be undone.
+              Its connections, blocks and place in any organisation go with it. Hand over or delete
+              the organisations this profile owns before deleting it. This can't be undone.
             </DialogDescription>
             <Show when={failure()}>
               {(line) => (

@@ -293,6 +293,8 @@ export interface NamedRateLimitBudget extends RateLimitBudget {
 export const OSN_RATE_LIMITS = {
   graphWrite: { store: "graph.write", maxRequests: 60, windowMs: MINUTE_MS },
   orgWrite: { store: "org.write", maxRequests: 60, windowMs: MINUTE_MS },
+  orgInvite: { store: "org.invite", maxRequests: 20, windowMs: MINUTE_MS },
+  orgInviteEmail: { store: "org.invite_email", maxRequests: 100, windowMs: DAY_MS },
   recommendationSuggest: { store: "recs.read", maxRequests: 20, windowMs: MINUTE_MS },
   recommendationSearch: { store: "recs.search", maxRequests: 60, windowMs: MINUTE_MS },
   profileCreate: { store: "profile.create", maxRequests: 5, windowMs: MINUTE_MS },

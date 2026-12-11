@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe("createOrgClient — listing & reads", () => {
   it("listMyOrgs GETs /organisations through authFetch", async () => {
-    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [] }) });
+    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [], invites: [] }) });
     await client.listMyOrgs();
     const call = vi.mocked(fetch).mock.calls[0]!;
     expect(call[0]).toBe(base);
@@ -37,7 +37,7 @@ describe("createOrgClient — listing & reads", () => {
   });
 
   it("listMyOrgs serialises limit/offset query params", async () => {
-    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [] }) });
+    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [], invites: [] }) });
     await client.listMyOrgs({ limit: 10, offset: 5 });
     expect(vi.mocked(fetch).mock.calls[0]![0]).toBe(`${base}?limit=10&offset=5`);
   });
@@ -86,12 +86,12 @@ describe("createOrgClient — mutations", () => {
 });
 
 describe("createOrgClient — member mutations", () => {
-  it("addMember POSTs /organisations/:handle/members/:profileHandle with {role}", async () => {
+  it("invite POSTs /organisations/:handle/invites/:profileHandle with {role}", async () => {
     mockFetch({ ok: true, status: 201, json: () => Promise.resolve({ ok: true }) });
-    const result = await client.addMember("acme", "alice", "admin");
+    const result = await client.invite("acme", "alice", "admin");
     expect(result).toBeUndefined();
     const call = vi.mocked(fetch).mock.calls[0]!;
-    expect(call[0]).toBe(`${base}/acme/members/alice`);
+    expect(call[0]).toBe(`${base}/acme/invites/alice`);
     expect((call[1] as RequestInit).method).toBe("POST");
     expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ role: "admin" });
   });
@@ -130,7 +130,7 @@ describe("createOrgClient — error surface", () => {
 describe("createOrgClient — configuration", () => {
   it("strips a trailing slash from issuerUrl", async () => {
     const trimmed = createOrgClient({ issuerUrl: "https://osn.example.com/", authFetch });
-    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [] }) });
+    mockFetch({ ok: true, json: () => Promise.resolve({ organisations: [], invites: [] }) });
     await trimmed.listMyOrgs();
     expect(vi.mocked(fetch).mock.calls[0]![0]).toBe(base);
   });

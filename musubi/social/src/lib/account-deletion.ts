@@ -190,6 +190,7 @@ export function withActions(
   return {
     open_actions: [...merged, ...fresh.filter((action) => !known.has(action.id))],
     could_not_check: preview.could_not_check,
+    pending_invites: preview.pending_invites,
   };
 }
 

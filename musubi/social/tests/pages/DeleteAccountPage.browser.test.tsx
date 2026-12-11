@@ -327,9 +327,11 @@ async function shot(name: string, viewport: Viewport, theme: "light" | "dark") {
 
 beforeEach(() => {
   mocks.realSheet = false;
-  mocks.preview
-    .mockReset()
-    .mockResolvedValue({ open_actions: [ORG, WEDDING, EVENT], could_not_check: [] });
+  mocks.preview.mockReset().mockResolvedValue({
+    open_actions: [ORG, WEDDING, EVENT],
+    could_not_check: [],
+    pending_invites: 0,
+  });
   mocks.deleteAccount.mockReset();
 });
 
@@ -343,6 +345,7 @@ describe("the deletion flow, in the shell", () => {
     mocks.preview.mockResolvedValue({
       open_actions: [ORG, WEDDING, EVENT, UNBROKEN],
       could_not_check: [],
+      pending_invites: 0,
     });
     await open(PHONE_NARROW);
     expectNoSideScroll(PHONE_NARROW);
@@ -380,6 +383,7 @@ describe("the deletion flow, in the shell", () => {
       mocks.preview.mockResolvedValue({
         open_actions: [ORG, WEDDING, EVENT, PAYOUT],
         could_not_check: [],
+        pending_invites: 0,
       });
       await open(PHONE);
       await toAnswers();
@@ -498,14 +502,22 @@ describe("the deletion flow, in the shell", () => {
 
       it(`draws the refusals at ${viewport.width}px in ${theme}`, async () => {
         if (theme === "dark") document.documentElement.classList.add("dark");
-        mocks.preview.mockResolvedValueOnce({ open_actions: [EVENT], could_not_check: [] });
+        mocks.preview.mockResolvedValueOnce({
+          open_actions: [EVENT],
+          could_not_check: [],
+          pending_invites: 0,
+        });
         mocks.deleteAccount
           .mockRejectedValueOnce(
             new AccountDeletionRefusedError(409, "open_actions", { openActions: [WEDDING] }),
           )
           .mockRejectedValueOnce(
             new AccountDeletionRefusedError(409, "could_not_check", {
-              preview: { open_actions: [EVENT, WEDDING], could_not_check: ["pulse", "zap"] },
+              preview: {
+                open_actions: [EVENT, WEDDING],
+                could_not_check: ["pulse", "zap"],
+                pending_invites: 0,
+              },
             }),
           );
         await open(viewport);
@@ -539,7 +551,11 @@ describe("Delete my account's step-up sheet", () => {
   ]) {
     it(`says what deleting costs, inside the sheet, at ${viewport.width}px`, async () => {
       mocks.realSheet = true;
-      mocks.preview.mockResolvedValueOnce({ open_actions: [EVENT], could_not_check: [] });
+      mocks.preview.mockResolvedValueOnce({
+        open_actions: [EVENT],
+        could_not_check: [],
+        pending_invites: 0,
+      });
       await open(viewport);
       await toAnswers();
       await toConfirm();

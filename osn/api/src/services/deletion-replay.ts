@@ -44,18 +44,18 @@ export const REPLAY_STATEMENT_BUDGET = 40;
 
 /**
  * What each step costs at most, counted from the services, charged only to a
- * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, five writes, its
+ * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, six writes, its
  * answer and its refusal's read; `cancelErasure`'s read and its six writes;
- * `requestErasure`'s read, its nine writes and its read after a batch that
+ * `requestErasure`'s read, its ten writes and its read after a batch that
  * failed or wrote no tombstone.
  */
 export const REPLAY_STEP_COST = {
   state: 1,
   /** Holding the job of a request a later record shows was withdrawn. */
   hold: 1,
-  profile_deleted: 10,
+  profile_deleted: 11,
   account_deletion_withdrawn: 7,
-  account_deletion_requested: 11,
+  account_deletion_requested: 12,
 } as const;
 
 /**

@@ -183,7 +183,7 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
     const bundle = createInMemoryCoordination();
     return {
       graphRateLimiter: bundle.graphRateLimiter,
-      orgRateLimiter: bundle.orgRateLimiter,
+      orgRateLimiters: bundle.orgRateLimiters,
       profileRateLimiters: bundle.profileRateLimiters,
       recommendationRateLimiters: bundle.recommendationRateLimiters,
       healthProbeLimiter: bundle.healthProbeLimiter,
@@ -199,7 +199,8 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
     const selected = selectOsnLimiters(bindings, fallback());
 
     await selected.graphRateLimiter.check("usr_1");
-    await selected.orgRateLimiter.check("usr_1");
+    await selected.orgRateLimiters.write.check("usr_1");
+    await selected.orgRateLimiters.invite.check("acc_1");
     await selected.recommendationRateLimiters.suggest.check("usr_1");
     await selected.recommendationRateLimiters.search.check("usr_1");
     await selected.profileRateLimiters.profileCreate.check("9.9.9.9");
@@ -216,7 +217,7 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
       "org.write:usr_1",
       "recs.search:usr_1",
     ]);
-    expect(tiers.RL_USER_20_60!.keys).toEqual(["recs.read:usr_1"]);
+    expect(tiers.RL_USER_20_60!.keys).toEqual(["org.invite:acc_1", "recs.read:usr_1"]);
     expect(tiers.RL_AUTH_IP_5_60!.keys).toEqual([
       "profile.create:9.9.9.9",
       "profile.delete:9.9.9.9",
@@ -233,7 +234,7 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
     ]);
   });
 
-  it("leaves the per-account deletion and restore limiters, an hour long, on the store", () => {
+  it("leaves the per-account deletion, restore and invite-email limiters, an hour or more long, on the store", () => {
     const tiers = Object.fromEntries(ALL_TIERS.map((tier) => [tier, recordingBinding()]));
     const bindings = Object.fromEntries(ALL_TIERS.map((tier) => [tier, tiers[tier]!.binding]));
     const base = fallback();
@@ -245,6 +246,7 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
       base.accountErasureRateLimiters.accountRestore,
     );
     expect(selected.arcJwksRateLimiters.hour).toBe(base.arcJwksRateLimiters.hour);
+    expect(selected.orgRateLimiters.inviteEmail).toBe(base.orgRateLimiters.inviteEmail);
   });
 
   it("runs each limiter on the tier whose limit is its budget", () => {

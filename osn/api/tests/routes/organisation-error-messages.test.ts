@@ -92,12 +92,12 @@ describe("organisation route error messages", () => {
     expect(body.error).toBe("Only admins can update the organisation");
   });
 
-  it("adding an existing member → 400 'Profile is already a member'", async () => {
+  it("inviting an existing member → 400 'Profile is already a member'", async () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await createOrg(alice.token, "acme");
 
     const res = await orgApp.handle(
-      new Request("http://localhost/organisations/acme/members/alice", {
+      new Request("http://localhost/organisations/acme/invites/alice", {
         method: "POST",
         headers: jsonHeaders(alice.token),
         body: JSON.stringify({ role: "member" }),

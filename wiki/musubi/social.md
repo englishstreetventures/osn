@@ -218,8 +218,8 @@ The data pages' rows go through one cache, `src/lib/page-cache.ts` (search, the 
 |---|---|---|
 | `connectionsList`, `pendingRequests`, `sentRequests`, `blockedProfiles` | Connections, one per tab, read only while its tab is shown | `GET /graph/connections`, `/graph/connections/pending`, `/graph/connections/sent`, `/graph/blocks` |
 | `suggestions` | Discover | `GET /recommendations/connections?limit=20` |
-| `myOrganisations` | Organisations | `GET /organisations` |
-| `organisationDetail`, `organisationMembers` | An organisation, by handle, with the reader's standing in it (`caller`); its roster | `GET /organisations/:handle`, `/organisations/:handle/members` |
+| `myOrganisations` | Organisations, and the invites and ownership offers waiting for the profile | `GET /organisations` |
+| `organisationDetail`, `organisationMembers` | An organisation, by handle, with the reader's standing in it (`caller`) and, for its owner alone, the standing ownership offer (`offer`); its roster | `GET /organisations/:handle`, `/organisations/:handle/members` |
 | `connectedApps` | Settings' Connected apps | `GET /oidc/connections` |
 | `passkeyList`, `authenticatorStatus`, `recoveryCodesStatus`, `sessionList` (`src/lib/security-data.ts`) | Settings' Security, all four on the one tab | `GET /passkeys`, `/totp/status`, `/recovery/status`, `/sessions` |
 
@@ -239,7 +239,13 @@ What each mutation writes, with the scope mark taken before its request:
 | Organisations | create | the answer appended, the list read again, suggestions stale |
 | An organisation | rename | its entry and its row in the list rewritten; the list reads itself again when next shown |
 | An organisation | delete | its entry and roster forgotten, so a stale link is a first load that answers "not found"; its row taken off the list |
-| An organisation | remove member | the row taken off, suggestions stale |
+| Organisations | join, accept an ownership offer | the card taken off, the list read again; the organisation's entry and roster and the suggestions marked stale |
+| Organisations | decline | the card taken off |
+| Organisations | join, accept or decline an invite already gone (404) | the card taken off, the list read again |
+| An organisation | remove member | the row taken off, and any standing offer to them; suggestions stale |
+| An organisation | leave | its entry and roster forgotten, its row taken off the list and the list read again, suggestions stale |
+| An organisation | hand over | the offer osn-api answers with written into the entry before the sheet closes, so the offer card and the hidden Hand over arrive with the toast; a 404 marks the roster stale, a 403 or 409 the entry |
+| An organisation | withdraw an offer | the offer taken off the entry; a 404 marks the entry and roster stale, since the recipient may have answered |
 | Connected apps | revoke | the list read again, Revoke busy until it lands |
 | Security | rename or remove a passkey | its outcome written at once (the name sent, the row gone), then the three factor reads read again, and the sessions too, since adding or removing a passkey signs every other device out (`alsoChanges`) |
 | Security | add a passkey, add or remove the authenticator, generate recovery codes | that read forgotten at once (its placeholder, never the rows before), then the three factor reads read again, and after a passkey's write the sessions; an authenticator's confirm, which runs no step-up of its own, reads only the authenticator |

@@ -934,8 +934,9 @@ its three motions that are not a colour or opacity change.
   "Delete @handle"), held while a profile switch runs, and only on an account
   of more than one profile. Delete asks first in a confirmation sheet, since
   osn-api asks for no step-up to delete a profile (the owner's D16 B):
-  "Delete @handle?", what goes with the profile, that a profile which owns an
-  organisation cannot be deleted, then Cancel and "Delete profile"
+  "Delete @handle?", what goes with the profile, that the organisations it
+  owns must be handed over or deleted first (osn-api's own words for that
+  refusal), then Cancel and "Delete profile"
   (`destructive`, busy "Deleting…"), all its words one `DialogDescription`.
   The sheet keeps naming the profile while it closes, and its "Delete
   profile" asks the same rules again as it is pressed, so a profile that
@@ -950,11 +951,13 @@ its three motions that are not a colour or opacity change.
   sheets at 320, 390 and 768px in both schemes.
 - **An organisation's page offers what the reader may do**, by the standing
   osn-api sends with the organisation (`caller`): Edit for an admin, Delete
-  for the owner, and on the roster Remove on a member's row for an admin and
-  on an admin's row too for the owner, never on the reader's own row. A
-  reader who is not in it, or whose standing has not landed, is offered
-  none. Edit and Delete come with the organisation's own read, so nothing
-  moves when the roster lands. Remove (`ghostDanger`) asks first in a
+  for the owner, Leave for every member but the owner (in Delete's place, so
+  the head's last action is always its way out), and on the roster Remove on
+  a member's row for an admin and on an admin's row too for the owner, and
+  Hand over on every other member's row for the owner, never on the reader's
+  own row. A reader who is not in it, or whose standing has not landed, is
+  offered none. Edit, Delete and Leave come with the organisation's own read,
+  so nothing moves when the roster lands. Remove (`ghostDanger`) asks first in a
   confirmation sheet, since osn-api asks for no step-up to remove a member
   (the owner's D16 B): "Remove {name} from {organisation}?", the name the row
   shows (display name, else @handle) and the organisation's as the press
@@ -977,6 +980,78 @@ its three motions that are not a colour or opacity change.
   admin through the sheet (Cancel first, removing nobody), deleting the
   organisation through its own, with no browser dialog on the way, and a
   non-member offered nothing.
+
+  **Leave** (`ghostDanger`, `sm`, `max-md:h-10`, as Delete) asks first in a
+  confirmation sheet: "Leave {organisation}?", then "An admin will need to
+  invite you again.", then Cancel and Leave (`destructive`, busy
+  "Leaving…"). Its call runs inside the sheet, which stays open, as Delete's
+  does, and a refusal is its line above the buttons ("Couldn't leave
+  @handle." and the copy map's sentence). Left, it says "Left
+  {organisation}" in a toast and goes to `/organisations`.
+
+  **Hand over** (`ghost`, `sm`, `h-7 max-md:h-10`, named "Hand over to
+  @handle") sits before Remove on the row. From `md` the row keeps one line;
+  below it, a row with Hand over puts its actions on a line of their own,
+  right-aligned, 8px under the name and role (104px tall, where a row with
+  Remove alone is 60px), since a 390px row cannot hold the name, the role and
+  two 40px actions. Hand over asks first in a sheet: "Offer @organisation to
+  @handle?", then "They become owner when they accept. You stay an admin.",
+  then Cancel and "Send offer" (`default`, busy "Sending…"); its call runs
+  inside the sheet and answers with the offer, which the page draws at once,
+  and a refusal is its line above the buttons ("Couldn't send the offer to
+  @handle." and the copy map's sentence). Sent, it says "Offer sent to
+  @handle" in a toast.
+
+  **The standing offer** is the owner's alone to see: the organisation's own
+  read carries it for its owner (`offer`), and the page draws it as a card
+  where the decline card stands (`Card padding="md"`, 32px above "Members"):
+  "Offer sent to @handle" at `text-title` and 500, then "They become owner
+  if they accept by {day}. You stay an admin." in the secondary ink, the day
+  in the reader's locale (`formatDay`), then "Withdraw offer" (`secondary`,
+  `sm`, `self-start`, `max-md:h-10`, busy "Withdrawing…"), its refusal line
+  in the card above it ("Couldn't withdraw the offer to @handle." and the
+  copy map's sentence). Withdrawn, it says "Withdrew the offer to @handle"
+  in a toast and the card goes; an offer already gone (404) takes the card
+  off with no line, and the page reads its organisation and roster again,
+  since the recipient may have taken it.
+  While an offer stands no row offers Hand over. The offer comes with the
+  organisation's read, which the roster draws under, so Hand over never
+  appears under rows already drawn. The owner's roster placeholder is 104px
+  below `md` for each row, a row with Hand over, unless an offer stands, and
+  56px for one row, the owner's own, which carries no action. Once the
+  recipient accepts, the old owner's standing reads admin, and Leave takes
+  Delete's place.
+
+- **The organisations list's invites**: when the profile has invites or
+  ownership offers waiting, `/organisations` draws an "Invites" section above
+  its list: a `text-title` heading at 500, 12px over the cards, 8px apart,
+  and 32px over the list. Each is a `Card padding="sm"`: the organisation's
+  40px avatar, its name at `text-title` and 500, and under it, in place of
+  the handle, the invite's sentence at `text-body` in the secondary ink,
+  breaking anywhere and with no closing full stop, as the owner worded it
+  ("@alice invited you to join @club as a member", "… as an admin",
+  "@owner offers you ownership of @club"); then Join, or Accept for an offer
+  (`default`), and Decline (`ghost`), 6px apart, as a connection request's
+  Accept and Decline are, both `sm` at `h-7 max-md:h-10`, each named with
+  the organisation ("Join @club"). From
+  `md` the actions end the card's one row, which is 74px tall, as a list
+  card is; below it they take a line of their own, right-aligned, 12px under
+  the words (142px with a two-line sentence at 390px). Join is busy
+  "Joining…", Accept "Accepting…", Decline "Declining…", and the card's other
+  action is disabled meanwhile. Joined, the card goes, "Joined
+  {organisation}" (or "You now own {organisation}") says so in a toast, and
+  the list reads again; declined, the card goes with no toast, as a
+  declined connection request does. An invite gone by the time Join or
+  Accept is pressed (osn-api answers 404) takes its card off and says "This
+  invite is no longer open." as an `info` `Notice` at `sm` under the
+  heading, as the decline card's closed line does; a Decline that finds it
+  gone takes the card off and says nothing; any other refusal is the danger line
+  there ("Couldn't join @club.", "Couldn't take ownership of @club.",
+  "Couldn't decline the invite to @club.", "Couldn't decline the offer of
+  @club." and the copy map's sentence). The
+  section stays while its line shows, so the line has a place after its last
+  card goes. It has no placeholder of its own: a first load draws the list's,
+  and the invites arrive with it.
 - **A flow of several steps is a page, not a dialog**: the account's deletion,
   `/settings/delete-account` (`DeleteAccountPage.tsx`), which Settings →
   Account's "Delete account…" opens. Its steps hold long, wrapping choices
@@ -995,7 +1070,14 @@ its three motions that are not a colour or opacity change.
   step sits under its heading, above its cards, on both steps that can
   refuse: a refusal as the danger line (step 3's "For your security, sign in
   again…" and the copy map's sentence among them), "Something changed since
-  you last looked" as an `info` `Notice` at `sm`.
+  you last looked" as an `info` `Notice` at `sm`. When the preview counts
+  open organisation invites or ownership offers to or from the account's
+  profiles (`pending_invites`), step 3's card says, in full ink after its
+  first line, that asking cancels them now and that keeping the account
+  won't bring them back, with the count ("We also cancel 3 open organisation
+  invites and ownership offers to or from your profiles now. Keeping your
+  account won't bring them back."; one reads "invite or ownership offer" and
+  "it").
 - **The deletion window screen**: for a session whose account is pending
   deletion, `AppShell` (`App.tsx`) draws `DeletionWindow` in place of the
   shell, its dialogs, `ShellNotices`, the account banners and the page, on
@@ -1184,8 +1266,10 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   p-4`), its actions in `DialogActions`. The footer sits inside the form, so
   Enter in a field submits. A confirmation dialog has the same shape with its
   words in the body: `ConnectionsPage`'s remove dialog, and an organisation's
-  "Delete this organisation?" and its roster's "Remove {name} from
-  {organisation}?", whose commits are `destructive`. Nothing in the app asks
+  "Delete this organisation?", its roster's "Remove {name} from
+  {organisation}?" and its "Leave {organisation}?", whose commits are
+  `destructive`, and its "Offer @organisation to @handle?", whose "Send
+  offer" is `default`, since nothing is lost until the offer is accepted. Nothing in the app asks
   through the browser's `confirm()`.
 - **Touch targets** = ≥40px visual / 44px effective on mobile. The mechanism
   is `max-md:` call-site utilities (e.g. `h-7 max-md:h-10` on row actions,
@@ -1252,7 +1336,9 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   at the other, since `Skeleton` takes one height. Rows: a connection or a
   member with Remove 56px and 60px below `md` (a roster's placeholder takes
   the Remove height only for a reader who is an admin or the owner, the only
-  readers Remove shows to; a member's is 56px at both), a Discover card 114px and
+  readers Remove shows to; a member's is 56px at both; the owner's is 104px
+  below `md`, a row with Hand over, unless an offer stands, but for one row
+  of 56px, the owner's own), a Discover card 114px and
   126px, a connected app 70px and 74px, and 110px and 126px with its app's
   removal link (§Links); an organisation card is 74px at both; Settings'
   profiles stand one row for the profile in use while the list loads, 70px at
@@ -1407,13 +1493,15 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   rule `@osn/auth-ui` keeps (`osn/auth-ui/DESIGN.md` §7, The line):
   - a row action's (Connections' Accept, Decline, Cancel, Remove and
     Unblock; Discover's and `/search`'s Connect and Accept; a roster's
-    Remove) above its list, 16px over it (a roster's 12px under its heading
-    and 12px over the rows), since the row may be read away while the call
+    Remove; an invite card's Join, Accept and Decline) above its list, 16px
+    over it (a roster's and the invites' 12px under their heading and 12px
+    over the rows), since the row may be read away while the call
     is out; in the rail's search panel, first in the panel and outside the
     listbox, which may hold only options, with a long handle breaking
     anywhere so the line stays inside the 215px panel;
   - a dialog's whose call runs inside it (the organisation dialogs' Create
-    and Save, Delete's sheets for an organisation and a profile) inside the
+    and Save, Delete's sheets for an organisation and a profile, an
+    organisation's Leave and Hand over sheets) inside the
     dialog above its buttons, 16px under the last field or 12px under the
     sheet's words, and the dialog stays open, keeping what was typed; the
     organisation forms read the map's sentence for a form of details
@@ -1423,7 +1511,7 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     Cancel) and tied to it, the field kept open with what was typed, as
     `@osn/auth-ui`'s passkey rename does (`osn/auth-ui/DESIGN.md` §7); it
     reads the map's sentence for a form of details;
-  - Decline's in its card, above the button, and Download my data's and
+  - Decline's and Withdraw offer's in their cards, above the button, and Download my data's and
     Send me a link's above the pair, 12px from each;
   - the account menu's (a profile switch, Sign out, the create-profile
     sheet's load), whose menu has closed, in the shell's line: first in
@@ -1583,7 +1671,10 @@ everywhere else" ("Signing out…"), Download my data ("Downloading…"), Send m
 it's you" ("Confirming…", then "Taking you back…" while the tab leaves), Keep my account
 ("Restoring…"), `/authorize`'s Back to <app> on the deletion window ("Taking you
 back…"), an organisation's Decline ("Declining…") and the Delete in
-its confirmation dialog ("Deleting…"), "Delete profile" in Settings'
+its confirmation dialog ("Deleting…"), its Leave sheet's Leave ("Leaving…"),
+its Hand over sheet's "Send offer" ("Sending…") and the standing offer's
+"Withdraw offer" ("Withdrawing…"), an invite card's Join ("Joining…"),
+Accept ("Accepting…") and Decline ("Declining…"), "Delete profile" in Settings'
 profiles' confirmation ("Deleting…"), and Save on Settings' profile head
 ("Saving…"). The
 rail's results panel shows the same words as text, since

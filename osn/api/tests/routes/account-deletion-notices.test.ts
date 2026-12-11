@@ -14,6 +14,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { appStandIns } from "../helpers/deletion-apps";
+import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -173,7 +174,7 @@ describe("DELETE /account sends the scheduled notice", () => {
     const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
     const bob = await runOn(h.layer, h.auth.registerProfile("bob@example.com", "bob"));
     const acme = await runOn(h.layer, orgs.createOrganisation(h.profile.id, "acme", "Acme"));
-    await runOn(h.layer, orgs.addMember(acme.id, h.profile.id, bob.id, "member"));
+    await runOn(h.layer, joinOrg(orgs, acme.id, h.profile.id, bob.id, "member"));
 
     const res = await h.send("DELETE", "/account", {
       confirm_handle: h.profile.handle,
@@ -233,7 +234,7 @@ describe("DELETE /account sends the scheduled notice", () => {
       const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
       const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
       const acme = await runOn(h.layer, orgs.createOrganisation(h.profile.id, "acme", "Acme"));
-      await runOn(h.layer, orgs.addMember(acme.id, h.profile.id, carol.id, "admin"));
+      await runOn(h.layer, joinOrg(orgs, acme.id, h.profile.id, carol.id, "admin"));
       await runOn(h.layer, orgs.createOrganisation(h.profile.id, "alone", "Alone"));
 
       const res = await h.send("DELETE", "/account", {
@@ -381,13 +382,29 @@ describe("GET /account/deletion-preview offers successors", () => {
     );
     const bob = await runOn(h.layer, h.auth.registerProfile("bob@example.com", "bob"));
     const acme = await runOn(h.layer, orgs.createOrganisation(h.profile.id, "acme", "Acme"));
-    await runOn(h.layer, orgs.addMember(acme.id, h.profile.id, own.id, "admin"));
-    await runOn(h.layer, orgs.addMember(acme.id, h.profile.id, bob.id, "member"));
+    await runOn(h.layer, joinOrg(orgs, acme.id, h.profile.id, own.id, "admin"));
+    await runOn(h.layer, joinOrg(orgs, acme.id, h.profile.id, bob.id, "member"));
 
     const res = await h.send("GET", "/account/deletion-preview");
     const { open_actions } = (await res.json()) as {
       open_actions: Array<{ candidates?: Array<{ handle: string }> }>;
     };
     expect(open_actions[0]!.candidates!.map((c) => c.handle)).toEqual(["bob"]);
+  });
+
+  it("counts the live invites and offers the account would drop", async () => {
+    const h = await seed();
+    const orgs = createOrganisationService({ heldHandleDigest: h.auth.heldHandleDigest });
+    const bob = await runOn(h.layer, h.auth.registerProfile("bob@example.com", "bob"));
+    const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
+    const acme = await runOn(h.layer, orgs.createOrganisation(h.profile.id, "acme", "Acme"));
+    const beta = await runOn(h.layer, orgs.createOrganisation(bob.id, "beta", "Beta"));
+    await runOn(h.layer, orgs.inviteMember(acme.id, h.profile.id, bob.id, "member"));
+    await runOn(h.layer, orgs.inviteMember(beta.id, bob.id, h.profile.id, "admin"));
+    await runOn(h.layer, orgs.inviteMember(beta.id, bob.id, carol.id, "member"));
+
+    const res = await h.send("GET", "/account/deletion-preview");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { pending_invites: number }).pending_invites).toBe(2);
   });
 });

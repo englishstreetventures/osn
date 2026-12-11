@@ -5,7 +5,8 @@ import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 /**
  * How long a member who received an organisation by succession may decline
  * it: 30 days from `organisations.owner_inherited_at`, the same span a deleted
- * account's handles stay held.
+ * account's handles stay held. A member who took it by accepting an ownership
+ * offer has nothing to decline: the accept clears `owner_inherited_at`.
  */
 export const OWNERSHIP_DECLINE_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 

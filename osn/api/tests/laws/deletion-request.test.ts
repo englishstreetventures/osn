@@ -18,6 +18,7 @@ import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
 import { appStandIns, type AppCall, type AppAnswer } from "../helpers/deletion-apps";
+import { joinOrg } from "../helpers/join-org";
 import { mintStepUpToken } from "../helpers/step-up-session";
 import {
   type AppAct,
@@ -110,9 +111,9 @@ async function throughRoute(req: Req): Promise<{ verdict: string; scheduled: boo
     orgIds.set(org.id, created.id);
     if (org.heir.$ !== "Nobody") {
       const role = org.heir.$ === "Admin" ? "admin" : "member";
-      await runOn(layer, orgs.addMember(created.id, profile.id, bob.id, role));
+      await runOn(layer, joinOrg(orgs, created.id, profile.id, bob.id, role));
     }
-    await runOn(layer, orgs.addMember(created.id, profile.id, own.id, "admin"));
+    await runOn(layer, joinOrg(orgs, created.id, profile.id, own.id, "admin"));
   }
 
   const actions = array(req.apps).map((act: AppAct) => ({

@@ -4,6 +4,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { AccountErasureRateLimiters } from "../../routes/account-erasure";
 import type { ArcJwksRateLimiters } from "../../routes/arc-jwks";
 import type { AuthRateLimiters } from "../../routes/auth/limiters";
+import type { OrganisationRateLimiters } from "../../routes/organisation";
 import type { ProfileRateLimiters } from "../../routes/profile";
 import type { RecommendationRateLimiters } from "../../routes/recommendations";
 import type {
@@ -24,8 +25,8 @@ export interface CoordinationStores {
   readonly authRateLimiters: AuthRateLimiters;
   /** Per-user graph writes. */
   readonly graphRateLimiter: RateLimiterBackend;
-  /** Per-user organisation writes. */
-  readonly orgRateLimiter: RateLimiterBackend;
+  /** Per-user organisation writes; per-account invites and invite emails. */
+  readonly orgRateLimiters: OrganisationRateLimiters;
   /** Per-IP profile create, delete and set-default. */
   readonly profileRateLimiters: ProfileRateLimiters;
   /** Per-user recommendation fan-out and search. */

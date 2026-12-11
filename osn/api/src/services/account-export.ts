@@ -14,6 +14,7 @@ const {
   emailChanges,
   oauthClients,
   oauthConsents,
+  organisationInvites,
   organisationMembers,
   organisations,
   passkeys,
@@ -41,6 +42,7 @@ const EXPORT_SECTIONS = [
   "connections",
   "blocks",
   "organisations",
+  "organisation_invites",
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
@@ -144,6 +146,43 @@ async function* keyset<R extends { _cursor: string }>(
     for (const row of rows) yield row;
     if (rows.length < PAGE_SIZE) return;
     cursor = rows[rows.length - 1]!._cursor;
+  }
+}
+
+async function* inviteLines(
+  db: OsnDb,
+  profileIds: string[],
+  direction: "received" | "sent",
+): AsyncGenerator<string> {
+  const received = direction === "received";
+  const party = received ? organisationInvites.profileId : organisationInvites.invitedBy;
+  const otherColumn = received ? organisationInvites.invitedBy : organisationInvites.profileId;
+  const other = alias(users, "invite_other");
+  for await (const row of keyset(async (cursor) =>
+    db
+      .select({
+        _cursor: organisationInvites.id,
+        organisationHandle: organisations.handle,
+        otherHandle: other.handle,
+        kind: organisationInvites.kind,
+        role: organisationInvites.role,
+        createdAt: organisationInvites.createdAt,
+        expiresAt: organisationInvites.expiresAt,
+      })
+      .from(organisationInvites)
+      .innerJoin(organisations, eq(organisations.id, organisationInvites.organisationId))
+      .innerJoin(other, eq(other.id, otherColumn))
+      .where(and(inArray(party, jsonEachIn(profileIds)), gt(organisationInvites.id, cursor)))
+      .orderBy(asc(organisationInvites.id))
+      .limit(PAGE_SIZE),
+  )) {
+    const { _cursor, otherHandle, organisationHandle, ...rest } = row;
+    void _cursor;
+    const named = received ? { inviterHandle: otherHandle } : { inviteeHandle: otherHandle };
+    yield jsonLine({
+      section: "organisation_invites",
+      record: { direction, organisationHandle, ...named, ...rest },
+    });
   }
 }
 
@@ -496,6 +535,9 @@ export async function* exportLines(opts: {
       void _cursor;
       yield jsonLine({ section: "organisations", record });
     }
+
+    yield* inviteLines(db, profileIds, "received");
+    yield* inviteLines(db, profileIds, "sent");
   }
 
   for (const ds of downstreams) {

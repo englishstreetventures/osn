@@ -6,6 +6,7 @@ import { Data, Effect } from "effect";
 
 import { bound } from "../lib/bound";
 import { withGraphBlockOp, withGraphConnectionOp } from "../metrics";
+import { dropInvitesBetweenBlocked } from "./organisation-invite-rules";
 
 class GraphError extends Data.TaggedError("GraphError")<{
   readonly message: string;
@@ -456,6 +457,8 @@ export function createGraphService() {
               .values({ id: genId("blk_"), blockerId, blockedId, createdAt: now() })
               .onConflictDoNothing(),
             db.delete(connections).where(connectionBetween(blockerId, blockedId)),
+            // DEFER: blocks reaching an organisation or a person's other profiles land with englishstreetventures/osn#2781.
+            dropInvitesBetweenBlocked(db, blockerId, blockedId),
           ]),
         catch: (cause) => new DatabaseError({ cause }),
       });

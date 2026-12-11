@@ -88,8 +88,24 @@ export type EventStatus = "upcoming" | "ongoing" | "maybe_finished" | "finished"
 /** Organisation CRUD actions. */
 export type OrgAction = "create" | "update" | "delete" | "decline_ownership";
 
-/** Organisation membership state-changing actions. */
-export type OrgMemberAction = "add" | "remove" | "update_role";
+/**
+ * Organisation membership state-changing actions: an admin's invite, the
+ * invitee's accept or decline, an admin's withdraw, a member leaving, the
+ * owner's offer of the organisation, an admin's removal, the owner's role
+ * change.
+ */
+export type OrgMemberAction =
+  | "invite"
+  | "accept"
+  | "decline"
+  | "withdraw"
+  | "leave"
+  | "offer_ownership"
+  | "remove"
+  | "update_role";
+
+/** What an organisation invite offers: membership, or the organisation itself. */
+export type OrgInviteKind = "member" | "ownership";
 
 /** Profile switching actions (P2 multi-account). */
 export type ProfileSwitchAction = "switch" | "list";

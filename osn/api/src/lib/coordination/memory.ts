@@ -5,7 +5,7 @@ import {
   OSN_RATE_LIMITS,
 } from "../../routes/auth/limiters";
 import { createDefaultGraphRateLimiter } from "../../routes/graph";
-import { createDefaultOrgRateLimiter } from "../../routes/organisation";
+import { createDefaultOrgRateLimiters } from "../../routes/organisation";
 import { createDefaultProfileRateLimiters } from "../../routes/profile";
 import { createDefaultRecommendationRateLimiters } from "../../routes/recommendations";
 import {
@@ -48,7 +48,7 @@ export function createInMemoryCoordination(): CoordinationStores {
     backend: "memory",
     authRateLimiters: createDefaultAuthRateLimiters(),
     graphRateLimiter: createDefaultGraphRateLimiter(),
-    orgRateLimiter: createDefaultOrgRateLimiter(),
+    orgRateLimiters: createDefaultOrgRateLimiters(),
     profileRateLimiters: createDefaultProfileRateLimiters(),
     recommendationRateLimiters: createDefaultRecommendationRateLimiters(),
     accountExportLimiter: memoryLimiter(OSN_RATE_LIMITS.accountExport),

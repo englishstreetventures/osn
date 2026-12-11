@@ -1,7 +1,7 @@
-import { Data } from "effect";
+import { Data, Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { classifyError, OSN_METRICS } from "../src/metrics";
+import { classifyError, OSN_METRICS, withOrgMemberOp } from "../src/metrics";
 
 class RateLimited extends Data.TaggedError("RateLimited")<{ message?: string }> {}
 class NotFoundError extends Data.TaggedError("NotFoundError")<{ message?: string }> {}
@@ -104,5 +104,41 @@ describe("OSN_METRICS naming", () => {
   it("every metric name in OSN_METRICS is unique", () => {
     const values = Object.values(OSN_METRICS);
     expect(new Set(values).size).toBe(values.length);
+  });
+});
+
+describe("withOrgMemberOp", () => {
+  class OrgError extends Data.TaggedError("OrgError")<{ message: string }> {}
+  class DatabaseError extends Data.TaggedError("DatabaseError")<{ cause: unknown }> {}
+
+  const errorLines = async (failure: unknown) => {
+    const lines: { level: string; message: unknown }[] = [];
+    await Effect.runPromise(
+      Effect.fail(failure).pipe(
+        withOrgMemberOp("invite"),
+        Effect.ignore,
+        Effect.provide(
+          Logger.layer([
+            Logger.map(Logger.formatStructured, (line) => {
+              lines.push(line);
+            }),
+          ]),
+        ),
+      ),
+    );
+    return lines.filter((line) => line.level === "ERROR");
+  };
+
+  it("logs no error for a refusal the caller can act on", async () => {
+    expect(await errorLines(new OrgError({ message: "Only admins can invite members" }))).toEqual(
+      [],
+    );
+    expect(await errorLines(new NotFoundError({ message: "Invite not found" }))).toEqual([]);
+  });
+
+  it("logs a database failure at error, without its cause", async () => {
+    const lines = await errorLines(new DatabaseError({ cause: "secret row text" }));
+    expect(lines).toHaveLength(1);
+    expect(JSON.stringify(lines)).not.toContain("secret row text");
   });
 });

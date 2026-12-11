@@ -58,7 +58,12 @@ async function at(
   await animationsSettled(page);
 }
 
-async function animationsSettled(page: Page): Promise<void> {
+/**
+ * Waits until every finite animation on `page` has finished — a sheet's
+ * entrance, a toast's — so a shot shows the page at rest. A resend button's
+ * countdown is left out: it runs for a minute.
+ */
+export async function animationsSettled(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
       document

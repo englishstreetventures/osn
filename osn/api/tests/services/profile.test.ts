@@ -20,6 +20,7 @@ import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 let auth: ReturnType<typeof createAuthService>;
@@ -255,7 +256,7 @@ describe("deleteProfile", () => {
       const alt = yield* profile.createProfile(accountId, "casc_alt");
 
       const myOrg = yield* org.createOrganisation(main.id, "cascorg", "Cascade Org");
-      yield* org.addMember(myOrg.id, main.id, alt.id, "member");
+      yield* joinOrg(org, myOrg.id, main.id, alt.id, "member");
 
       const { profile: other } = yield* setupAccount("blocker@test.com", "blocker");
       yield* graph.blockProfile(other.id, alt.id);
@@ -299,7 +300,9 @@ describe("deleteProfile", () => {
       yield* org.createOrganisation(main.id, "ownedorg", "Owned Org");
       const error = yield* Effect.flip(profile.deleteProfile(accountId, main.id));
       expect(error._tag).toBe("AuthError");
-      expect(error.message).toBe("Delete the organisations this profile owns before deleting it");
+      expect(error.message).toBe(
+        "Hand over or delete the organisations this profile owns before deleting it",
+      );
     }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -382,7 +385,7 @@ describe("deleteProfile", () => {
       const { profile: blocker } = yield* setupAccount("pairb@test.com", "pairblocker");
       yield* graph.blockProfile(blocker.id, main.id);
       const club = yield* org.createOrganisation(stranger.id, "pairclub", "Pair Club");
-      yield* org.addMember(club.id, stranger.id, main.id, "member");
+      yield* joinOrg(org, club.id, stranger.id, main.id, "member");
 
       const batch = queries.hold(/^delete from "connections"/);
       const first = yield* Effect.forkChild(

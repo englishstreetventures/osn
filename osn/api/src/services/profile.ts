@@ -13,13 +13,14 @@ import { and, asc, desc, eq, exists, inArray, isNull, ne, notExists, or, sql } f
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
-import { canBatch } from "../lib/batch";
+import { canBatch, commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
 import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
 import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
 import { normaliseDisplayName } from "./display-name";
+import { dropInvitesOfProfile } from "./organisation-invite-rules";
 
 class AuthError extends Data.TaggedError("AuthError")<{
   readonly message: string;
@@ -223,7 +224,7 @@ export function createProfileService(authService: AuthService) {
       if (ownedOrgs.length > 0) {
         return yield* Effect.fail(
           new AuthError({
-            message: "Delete the organisations this profile owns before deleting it",
+            message: "Hand over or delete the organisations this profile owns before deleting it",
           }),
         );
       }
@@ -248,8 +249,8 @@ export function createProfileService(authService: AuthService) {
       );
       const current = alias(users, "current_default");
       const oldest = alias(users, "oldest");
-      const writes = [
-        db
+      const statements = {
+        connections: db
           .delete(connections)
           .where(
             and(
@@ -261,7 +262,7 @@ export function createProfileService(authService: AuthService) {
               ownsNone,
             ),
           ),
-        db
+        blocks: db
           .delete(blocks)
           .where(
             and(
@@ -270,13 +271,16 @@ export function createProfileService(authService: AuthService) {
               ownsNone,
             ),
           ),
-        db
+        memberships: db
           .delete(organisationMembers)
           .where(
             and(eq(organisationMembers.profileId, targetProfileId), otherProfileRemains, ownsNone),
           ),
-        db.delete(users).where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
-        db
+        invites: dropInvitesOfProfile(db, targetProfileId, and(otherProfileRemains, ownsNone)),
+        profile: db
+          .delete(users)
+          .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
+        newDefault: db
           .update(users)
           .set({ isDefault: true, updatedAt: now() })
           .where(
@@ -298,24 +302,20 @@ export function createProfileService(authService: AuthService) {
               ),
             ),
           ),
-      ] as const;
-      const outcome = db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.accountId, accountId))
-        .orderBy(
-          desc(sql`${users.id} = ${targetProfileId}`),
-          desc(users.isDefault),
-          asc(users.createdAt),
-          asc(users.id),
-        )
-        .limit(1);
-      const after = yield* Effect.tryPromise({
-        try: async () => {
-          if (canBatch(db)) return (await db.batch([...writes, outcome]))[5];
-          await commitBatch(db, [...writes]);
-          return await outcome;
-        },
+        outcome: db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.accountId, accountId))
+          .orderBy(
+            desc(sql`${users.id} = ${targetProfileId}`),
+            desc(users.isDefault),
+            asc(users.createdAt),
+            asc(users.id),
+          )
+          .limit(1),
+      };
+      const { outcome: after } = yield* Effect.tryPromise({
+        try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       });
       const first = after[0];
@@ -332,7 +332,7 @@ export function createProfileService(authService: AuthService) {
         if (ownsNow.length > 0) {
           return yield* Effect.fail(
             new AuthError({
-              message: "Delete the organisations this profile owns before deleting it",
+              message: "Hand over or delete the organisations this profile owns before deleting it",
             }),
           );
         }

@@ -22,6 +22,7 @@ import { settledHandle } from "../helpers/background";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { appStandIns, everyAppDone, type AppAnswer, type AppCall } from "../helpers/deletion-apps";
 import { holdQueries } from "../helpers/held-query";
+import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -440,7 +441,10 @@ describe("account-erasure routes refuse a missing, forged or recovery bearer", (
       method: "GET",
       path: "/account/deletion-preview",
       body: undefined,
-      admitted: { status: 200, body: { open_actions: [], could_not_check: [] } },
+      admitted: {
+        status: 200,
+        body: { open_actions: [], could_not_check: [], pending_invites: 0 },
+      },
     },
   ];
 
@@ -728,7 +732,7 @@ describe("the organisations an account owns", () => {
     const orgs = createOrganisationService({ heldHandleDigest: seeded.auth.heldHandleDigest });
     const bob = await runOn(layer, seeded.auth.registerProfile("bob@example.com", "bob"));
     const acme = await runOn(layer, orgs.createOrganisation(seeded.profile.id, "acme", "Acme"));
-    await runOn(layer, orgs.addMember(acme.id, seeded.profile.id, bob.id, "member"));
+    await runOn(layer, joinOrg(orgs, acme.id, seeded.profile.id, bob.id, "member"));
     return { ...seeded, layer, orgs, bob, acme };
   }
 
@@ -751,8 +755,8 @@ describe("the organisations an account owns", () => {
       h.layer,
       h.orgs.createOrganisation(h.profile.id, "withadmin", "With Admin"),
     );
-    await runOn(h.layer, h.orgs.addMember(withAdmin.id, h.profile.id, dave.id, "member"));
-    await runOn(h.layer, h.orgs.addMember(withAdmin.id, h.profile.id, carol.id, "admin"));
+    await runOn(h.layer, joinOrg(h.orgs, withAdmin.id, h.profile.id, dave.id, "member"));
+    await runOn(h.layer, joinOrg(h.orgs, withAdmin.id, h.profile.id, carol.id, "admin"));
     const alone = await runOn(h.layer, h.orgs.createOrganisation(h.profile.id, "alone", "Alone"));
 
     const res = await preview(h.app, h.authed);
@@ -826,7 +830,7 @@ describe("the organisations an account owns", () => {
       h.layer,
       createProfileService(h.auth).createProfile(h.profile.accountId, "erasertwo"),
     );
-    await runOn(h.layer, h.orgs.addMember(h.acme.id, h.profile.id, ownOther.id, "admin"));
+    await runOn(h.layer, joinOrg(h.orgs, h.acme.id, h.profile.id, ownOther.id, "admin"));
     const token = await stepUpFor(h.auth, h.profile.accountId, "account_delete", h.layer);
     const attempt = (choices?: unknown[]) =>
       requestDeletion(h.app, h.authed, {
@@ -911,7 +915,7 @@ describe("the organisations an account owns", () => {
     const h = await owner();
     const carol = await runOn(h.layer, h.auth.registerProfile("carol@example.com", "carol"));
     const beta = await runOn(h.layer, h.orgs.createOrganisation(h.profile.id, "beta", "Beta"));
-    await runOn(h.layer, h.orgs.addMember(beta.id, h.profile.id, carol.id, "member"));
+    await runOn(h.layer, joinOrg(h.orgs, beta.id, h.profile.id, carol.id, "member"));
     const acmeAction = `osn:organisation:${h.acme.id}`;
     const betaAction = `osn:organisation:${beta.id}`;
     const token = await stepUpFor(h.auth, h.profile.accountId, "account_delete", h.layer);
@@ -1056,6 +1060,7 @@ describe("the apps' open actions", () => {
         },
       ],
       could_not_check: [],
+      pending_invites: 0,
     });
     const call = callsTo("/internal/account-deletion-preview", p.profile.id).find(
       (c) => c.app === "pulse",
@@ -1065,13 +1070,41 @@ describe("the apps' open actions", () => {
     expect(call!.body.deletesAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 6 * 86_400);
   });
 
+  it("GET /account/deletion-preview counts the open invites and offers of every profile of the account", async () => {
+    pulseHolds();
+    const p = await person();
+    const orgs = createOrganisationService({ heldHandleDigest: p.auth.heldHandleDigest });
+    const profiles = createProfileService(p.auth);
+    await runOn(
+      p.layer,
+      Effect.gen(function* () {
+        const alt = yield* profiles.createProfile(p.profile.accountId, "eraser_alt");
+        const other = yield* p.auth.registerProfile("other@example.com", "other");
+        const stranger = yield* p.auth.registerProfile("stranger@example.com", "stranger");
+        const mine = yield* orgs.createOrganisation(p.profile.id, "eraser_org", "Eraser Org");
+        yield* orgs.inviteMember(mine.id, p.profile.id, other.id, "member");
+        const theirs = yield* orgs.createOrganisation(other.id, "other_org", "Other Org");
+        yield* orgs.inviteMember(theirs.id, other.id, alt.id, "member");
+        yield* orgs.inviteMember(theirs.id, other.id, stranger.id, "member");
+      }),
+    );
+    const res = await p.app.handle(
+      new Request("http://localhost/account/deletion-preview", { headers: p.authed }),
+    );
+    expect(((await res.json()) as { pending_invites: number }).pending_invites).toBe(2);
+  });
+
   it("GET /account/deletion-preview names an app that could not be asked", async () => {
     answer = (call) => (call.app === "zap" ? { status: 503, body: {} } : undefined);
     const p = await person();
     const res = await p.app.handle(
       new Request("http://localhost/account/deletion-preview", { headers: p.authed }),
     );
-    expect(await res.json()).toEqual({ open_actions: [], could_not_check: ["zap"] });
+    expect(await res.json()).toEqual({
+      open_actions: [],
+      could_not_check: ["zap"],
+      pending_invites: 0,
+    });
   });
 
   it("DELETE /account refuses answers with delete everything before asking any app", async () => {
@@ -1095,6 +1128,7 @@ describe("the apps' open actions", () => {
       error: "could_not_check",
       open_actions: [],
       could_not_check: ["pulse"],
+      pending_invites: 0,
     });
     expect(await p.job()).toBeUndefined();
 
@@ -1152,9 +1186,14 @@ describe("the apps' open actions", () => {
     const p = await person();
     const res = await p.attempt({ choices: [{ action: "pulse:event:evt_1", choice: "delete" }] });
     expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string; open_actions: { id: string }[] };
+    const body = (await res.json()) as {
+      error: string;
+      open_actions: { id: string }[];
+      pending_invites: number;
+    };
     expect(body.error).toBe("stale_choices");
     expect(body.open_actions.map((a) => a.id)).toEqual(["pulse:event:evt_2"]);
+    expect(body.pending_invites).toBe(0);
     expect(await p.job()).toBeUndefined();
     const retried = await p.attempt({
       choices: [{ action: "pulse:event:evt_2", choice: "delete" }],

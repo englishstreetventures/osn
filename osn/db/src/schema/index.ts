@@ -535,7 +535,10 @@ export const organisations = sqliteTable(
      * Unix seconds when the owner received the organisation by succession —
      * the hard delete of the previous owner's account, or a decline by the
      * member it passed to before — and so may decline it for 30 days. NULL
-     * for an owner who created it. Written only with `owner_id`, by those two.
+     * for an owner who created it or took it by accepting an ownership offer
+     * (`organisation_invites`), who chose it and has nothing to decline.
+     * Written only with `owner_id`: set by those two, cleared by an accepted
+     * offer.
      */
     ownerInheritedAt: integer("owner_inherited_at"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
@@ -565,6 +568,50 @@ export const organisationMembers = sqliteTable(
 );
 
 /**
+ * An invite to join an organisation (`kind` `member`), or an offer of the
+ * organisation to one of its members (`kind` `ownership`, role always
+ * `admin`), open until `expires_at`. The invited profile joins, or takes the
+ * organisation, only by accepting; a decline or a withdraw deletes the row.
+ * A row stands only while its sender could still send it: every write that
+ * takes that power away — the sender's removal, demotion, leaving or erasure,
+ * a change of owner for an admin-role row, a block between the two profiles,
+ * the organisation's deletion — deletes it in the same batch. At most one
+ * offer an organisation, and one row a profile an organisation.
+ */
+export const organisationInvites = sqliteTable(
+  "organisation_invites",
+  {
+    id: text("id").primaryKey(),
+    organisationId: text("organisation_id")
+      .notNull()
+      .references(() => organisations.id),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => users.id),
+    invitedBy: text("invited_by")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind", { enum: ["member", "ownership"] }).notNull(),
+    role: text("role", { enum: ["admin", "member"] }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    /** Unix seconds: `created_at` plus `ORGANISATION_INVITE_LIFETIME_SECONDS`. Refused from then on. */
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [
+    unique("org_invites_pair_idx").on(t.organisationId, t.profileId),
+    uniqueIndex("org_invites_one_offer_idx")
+      .on(t.organisationId)
+      .where(sql`${t.kind} = 'ownership'`),
+    index("org_invites_profile_idx").on(t.profileId),
+    index("org_invites_invited_by_idx").on(t.invitedBy),
+    index("org_invites_expires_idx").on(t.expiresAt),
+    check("organisation_invites_role_ck", sql`role IN ('admin', 'member')`),
+    check("organisation_invites_kind_ck", sql`kind IN ('member', 'ownership')`),
+    check("organisation_invites_offer_role_ck", sql`kind <> 'ownership' OR role = 'admin'`),
+  ],
+);
+
+/**
  * An organisation whose billing the billing Worker has still to forget. The
  * statement that queues a row runs in the same batch as the one that deletes
  * the organisation — the owner's delete, a decline that leaves no member from
@@ -590,6 +637,8 @@ export type Organisation = typeof organisations.$inferSelect;
 export type NewOrganisation = typeof organisations.$inferInsert;
 export type OrganisationMember = typeof organisationMembers.$inferSelect;
 export type NewOrganisationMember = typeof organisationMembers.$inferInsert;
+export type OrganisationInvite = typeof organisationInvites.$inferSelect;
+export type NewOrganisationInvite = typeof organisationInvites.$inferInsert;
 
 export const appEnrollments = sqliteTable(
   "app_enrollments",
