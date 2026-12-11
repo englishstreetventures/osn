@@ -642,8 +642,8 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws on Kobalte directly (the date and colour pickers, the
-module card, the droplet popovers, the reply key's panel), every portal menu (the shared menu's accent
+popover the portal draws itself (on Kobalte, the date picker, the module card,
+the droplet popovers and the reply key's panel; on UI SDK, the colour picker), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -983,10 +983,13 @@ phone menu — is the shared `DropdownMenu` on its accent look, whose panel pops
 at this file's `--dur-fast` and `--ease-out`; the date and colour pickers,
 the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the side
 of the trigger they opened on (`--kb-popper-content-transform-origin`, which
-Kobalte sets for popovers and menus alike), with no overshoot. Neither has an
-exit: both close at once. A new menu is the shared `DropdownMenu` on its accent
-look; a new Kobalte popover takes `menu-pop` unless it belongs to a checklist
-row.
+Kobalte sets for popovers and menus alike, or `--transform-origin`, which UI
+SDK sets on the colour picker's panel), with no overshoot. Neither has an
+exit: both close at once. UI SDK keeps a closing panel mounted while any
+animation inside it runs, so `menu-pop` runs on `[data-open]`, which closing
+removes, and stops every transition inside the panel on `[data-ending-style]`.
+A new menu is the shared `DropdownMenu` on its accent look; a new Kobalte or
+UI SDK popover takes `menu-pop` unless it belongs to a checklist row.
 
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
@@ -1009,7 +1012,7 @@ holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge, a
 keyboard open and the next tip in a run run nothing, and under reduced motion
 no frame is partway.
 
-**The command palette fades up.** ⌘K's centred dialog rises through the page:
+**The command palette fades up.** ⌘K's centred dialog (UI SDK's `Dialog`) rises through the page:
 from transparent, 10px below its place and at 98.5% of its size, scaled from
 its own centre, while its scrim fades in (`palette-rise` and `palette-scrim` in
 `global.css`). Both run on `--dur-base` with `--ease-out` — 150ms at a desk,
@@ -1018,7 +1021,9 @@ owner asked for "a little slower than the compare page's fast rung"
 (englishstreetventures/osn#2164, 2026-11-10), and chose `--dur-base` for the
 entry (2026-11-11: "keep --dur-base for cmd palette entry"). It has no exit: a box
 holding live controls closes at once, so the palette and its scrim leave in
-one frame. Under reduced motion the global switch zeroes both, and it appears
+one frame. Both run on `[data-open]`, which closing removes, and the panel
+stops every transition inside it on `[data-ending-style]`, so UI SDK, which
+holds a closing dialog while any animation inside it runs, has none to wait on. Under reduced motion the global switch zeroes both, and it appears
 at once. `tests/components/CommandPalette.browser.test.tsx` holds the first
 frame (below its place, no sideways offset, opacity under 1), the clock, the
 one-frame exit at rest and mid-arrival, and the reduced-motion case.
@@ -1566,6 +1571,17 @@ a design, the RSVP tally's terms) and the getting-started count.
 by `aria-label`, with `disabled`, the `aria-*` wiring and a JSX label on the
 input. The code-style and remint radio cards stay bare native inputs, a block
 pressed to choose, drawn by the same base rule.
+
+**The colour picker and the command palette** are this package's own parts on
+UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`;
+every other overlay stays on Kobalte. They keep the look they had. The colour picker's panel holds a saturation and
+brightness square and a hue track, each with a round white thumb that takes
+the house focus ring. The square paints UI SDK's own gradient for the hue. The
+hue track is `hue-track` in `global.css`: every hue at full saturation, from
+red back to red. UI SDK's own track paints each hue at the chosen saturation and
+brightness, so for a grey or near-black swatch it is one flat band and the
+thumb shows no hue; the full spectrum says which hue the thumb sits on at any
+colour. The square's thumb sits on the chosen colour's exact point.
 
 ### An enquiry thread
 

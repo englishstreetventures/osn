@@ -9,7 +9,7 @@ related:
   - "[[index]]"
   - "[[decisions/deferred-decisions]]"
   - "[[code-comments]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-11
 ---
 
 # Decision records
@@ -60,6 +60,7 @@ Obsidian and nowhere else, and an editor cannot follow one.
 | [[d1-session-first-primary]] | One D1 session per request, opened `first-primary` for the whole Worker, so read-your-writes never depends on which route was reached |
 | [[one-account-with-profiles-over-osn-multi-profile]] | One account per person; organisations become managed profiles that cross apps; personal alts live in the app that wants them; each app owns its follows and reports them to OSN (decided, not built) |
 | [[coordination-store-on-durable-objects]] | osn-api's short-lived shared state lives on a SQLite-backed Durable Object, one object per key, not Upstash Redis; rotated-session records go to D1 and the per-user one-minute limiters to native Rate Limiting bindings |
+| [[ui-sdk-pilot]] | cire/host's `ColorPicker` and `CommandPalette` run on UI SDK, not Kobalte; `@shared/ui` stays on Kobalte until UI SDK is stable and a whole-app swap is measured |
 
 ## Writing one
 
