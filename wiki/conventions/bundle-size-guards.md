@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 601927 B | 601927 B *(raised for Solid 2, the date picker, the UI SDK pilot, then UI SDK beta.25 — see below)* |
+| cire/host | static | 601938 B | 601938 B *(raised for Solid 2, the date picker, the UI SDK pilot, then UI SDK beta.25 — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -374,23 +374,24 @@ load does not already hold.*
 ### `cire/host` raised for UI SDK beta.25
 
 Moving both UI SDK packages from `0.1.0-beta.24` to `0.1.0-beta.25`
-(englishstreetventures/osn#2801) adds 6429 B: 6412 B of UI SDK's own code, and
-17 B for the branch's own change, a `container` on the colour picker's popover
-and the palette's Escape moved into `onQueryChange`. The `ColorPicker` and
-`CommandPalette` rows below hold both.
+(englishstreetventures/osn#2801) adds 6440 B: 6412 B of UI SDK's own code, and
+28 B for the branch's own changes, a `container` on the colour picker's popover,
+the palette's Escape moved into `onQueryChange`, and `wrap-anywhere` on the
+palette's empty line. The `ColorPicker`, `CommandPalette` and stylesheet rows
+below hold them.
 
 | Chunk | beta.24 | beta.25 | Change |
 |---|---:|---:|---:|
 | `popup` | 43242 B | 47556 B | +4314 B |
-| `CommandPalette`, which carries `Command` | 20242 B | 21047 B | +805 B |
+| `CommandPalette`, which carries `Command` | 20242 B | 21055 B | +813 B |
 | `keyboard` | 685 B | 1351 B | +666 B |
 | `sheet-presentation` | 13490 B | 14116 B | +626 B |
 | `ColorPicker` | 16136 B | 16288 B | +152 B |
-| the stylesheet, from UI SDK's `layer.css` | 29117 B | 29254 B | +137 B |
+| the stylesheet, mostly UI SDK's `layer.css` | 29117 B | 29259 B | +142 B |
 | `pointer` | 1396 B | 1493 B | +97 B |
 | the bundler's runtime chunk | 197 B | gone | −197 B |
-| the rest of the graph | | | −171 B |
-| **Total** | **595498 B** | **601927 B** | **+6429 B** |
+| the rest of the graph | | | −173 B |
+| **Total** | **595498 B** | **601938 B** | **+6440 B** |
 
 Nothing in cire/host's code could be trimmed, and stubbing
 `sheet-presentation` stays turned down as above. The

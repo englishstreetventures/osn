@@ -70,13 +70,14 @@ cire/invites   worker  232900   # measured 232864
 # Kobalte, which every other overlay keeps. The first load does not grow. It does not return under 477404;
 # wiki/decisions/ui-sdk-pilot.md says why, and what was trimmed. The colour trigger then takes the house
 # control look, 89 B less, so the line is 595498.
-# cire/host is then raised by 6429 B for UI SDK 0.1.0-beta.25 (englishstreetventures/osn#2801, 2026-12-11).
+# cire/host is then raised by 6440 B for UI SDK 0.1.0-beta.25 (englishstreetventures/osn#2801, 2026-12-11).
 # 6412 B is UI SDK's own code (the same build with the two components' old sources): its popup engine +4314 B,
 # the palette's chunk, which carries Command, its keyboard helpers, the sheet-presentation chunk and its layer.css
-# rules. 17 B is the colour picker's dialog container and the palette's Escape moving into onQueryChange.
-# Nothing in cire/host's own code could be trimmed; the owner approved the raise on 2026-12-11.
+# rules. 28 B is this branch's own: the colour picker's dialog container, the palette's Escape moving into
+# onQueryChange, and wrap-anywhere on the palette's empty line. Nothing in cire/host's own code could be
+# trimmed; the owner approved the raise on 2026-12-11.
 # No headroom: the threshold is the measured total.
-cire/host      static  601927   # measured 601927
+cire/host      static  601938   # measured 601938
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

@@ -137,9 +137,9 @@ five changed sources taken from `2dff8dfe7`; method and split in
 trigger then took the house control look; the final branch measures 595498 B,
 the budget line.*
 
-On `0.1.0-beta.25` the same build measures 601927 B, 6429 B more: 6412 B of UI
-SDK's own code, with its popup engine 4314 B of that, and 17 B for this
-branch's `container` and Escape changes. The split by chunk is in
+On `0.1.0-beta.25` the same build measures 601938 B, 6440 B more: 6412 B of UI
+SDK's own code, with its popup engine 4314 B of that, and 28 B for this
+branch's `container`, Escape and long-query wrap changes. The split by chunk is in
 [[bundle-size-guards]] §`cire/host` raised for UI SDK beta.25.
 
 *Measured 2026-12-11 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
