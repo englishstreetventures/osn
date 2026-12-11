@@ -892,16 +892,18 @@
 }
 
 /* ── The command palette, arriving ──────────────────────────────────────────
- * ⌘K's centred Kobalte dialog fades up through the page: from transparent,
+ * ⌘K's centred UI SDK dialog fades up through the page: from transparent,
  * 10px below its place and at 98.5% of its size, scaled from its own centre
  * (a modal is not anchored to the trigger that opened it). It runs on
  * `--dur-base`, a rung slower than a hover, so the arrival can be seen; its
  * scrim fades in on the same clock.
  *
- * Entry only, on `[data-expanded]`: a box holding live controls closes at
- * once. Kobalte unmounts a closing dialog at once, and the palette keeps no
- * exit hold, so the palette and its scrim leave in one frame. The
- * reduced-motion block above zeroes both, and the palette appears at once.
+ * Entry only, on `[data-open]`: a box holding live controls closes at once.
+ * UI SDK keeps a closing dialog mounted while any animation runs on it;
+ * closing removes `data-open`, which cancels a running entry, and
+ * `data-ending-style` stops every transition inside, so the palette and its
+ * scrim leave in one frame. The reduced-motion block above zeroes both, and
+ * the palette appears at once.
  */
 @keyframes palette-rise-in {
   from {
@@ -917,13 +919,18 @@
 }
 
 @utility palette-rise {
-  &[data-expanded] {
+  &[data-open] {
     animation: palette-rise-in var(--dur-base) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 
 @utility palette-scrim {
-  &[data-expanded] {
+  &[data-open] {
     animation: palette-scrim-in var(--dur-base) var(--ease-out);
   }
 }

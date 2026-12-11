@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CommandPalette from "../../src/components/CommandPalette";
 import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
@@ -50,10 +50,6 @@ const input = () => screen.getByRole("combobox", { name: /search commands/i }) a
 const options = () => screen.getAllByRole("option");
 const activeRow = () => document.getElementById(input().getAttribute("aria-activedescendant")!);
 const type = (value: string) => fireEvent.input(input(), { target: { value } });
-
-beforeEach(() => {
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 afterEach(() => {
   cleanup();
@@ -127,20 +123,24 @@ describe("CommandPalette", () => {
     const labels = options().map((o) => o.textContent);
     expect(labels.some((l) => l?.includes("Guests"))).toBe(true);
     expect(labels.some((l) => l?.includes("Sign out"))).toBe(false);
+    expect(labels.find((l) => l?.includes("Guests"))).toContain("Households, invites, and RSVPs");
   });
 
-  it("says so plainly when nothing matches", () => {
+  it("says so plainly when nothing matches", async () => {
     mount();
     type("zzzz");
     expect(screen.queryAllByRole("option")).toHaveLength(0);
-    expect(screen.getByText(/nothing matches/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/nothing matches/i)).toBeTruthy());
+    expect(input().getAttribute("aria-activedescendant")).toBeNull();
+    expect(fireEvent.keyDown(input(), { key: "Home" })).toBe(true);
     expect(input().getAttribute("aria-activedescendant")).toBeNull();
   });
 
-  it("keeps focus in the field and moves the highlight with the arrows", () => {
+  it("keeps focus in a field the spell checker leaves alone, and moves the highlight with the arrows", async () => {
     mount();
+    expect(input().getAttribute("spellcheck")).toBe("false");
     input().focus();
-    expect(activeRow()?.textContent).toContain("Overview");
+    await waitFor(() => expect(activeRow()?.textContent).toContain("Overview"));
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     expect(document.activeElement).toBe(input());
     expect(activeRow()?.textContent).toContain("Events");
@@ -148,12 +148,9 @@ describe("CommandPalette", () => {
     expect(activeRow()?.textContent).toContain("Overview");
   });
 
-  it("scrolls the highlighted row into view, and marks it alone as selected", () => {
+  it("marks the highlighted row alone as selected", () => {
     mount();
-    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
-    scrolled.mockClear();
     fireEvent.keyDown(input(), { key: "End" });
-    expect(scrolled.mock.contexts.at(-1)).toBe(activeRow());
     expect(options().filter((row) => row.getAttribute("aria-selected") === "true")).toEqual([
       activeRow(),
     ]);
@@ -170,9 +167,9 @@ describe("CommandPalette", () => {
 
   it("jumps to the ends with Home and End", () => {
     mount();
-    fireEvent.keyDown(input(), { key: "End" });
+    expect(fireEvent.keyDown(input(), { key: "End" })).toBe(false);
     expect(activeRow()).toBe(options().at(-1));
-    fireEvent.keyDown(input(), { key: "Home" });
+    expect(fireEvent.keyDown(input(), { key: "Home" })).toBe(false);
     expect(activeRow()).toBe(options()[0]);
   });
 
@@ -212,8 +209,9 @@ describe("CommandPalette", () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it("runs the highlighted command on Enter, and closes first", () => {
+  it("runs the highlighted command on Enter, and closes first", async () => {
     const { onModule, onOpenChange } = mount();
+    await waitFor(() => expect(activeRow()?.textContent).toContain("Overview"));
     fireEvent.keyDown(input(), { key: "ArrowDown" });
     fireEvent.keyDown(input(), { key: "Enter" });
     expect(onModule).toHaveBeenCalledWith("events");

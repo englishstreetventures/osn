@@ -837,6 +837,61 @@ test("cire-event-details", async ({ page, context, flow }) => {
   );
   flow.check("its button adds an event", "Add an event", empty.action);
 
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const paletteSearch = palette.getByRole("combobox", { name: "Search commands" });
+  const jumped = await flow.step("jump to the invite from the command palette", async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
+    await expect(paletteSearch).toBeFocused();
+    await paletteSearch.pressSequentially("invite");
+    const rows = palette.getByRole("option");
+    await expect(rows).toHaveCount(2);
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await shot(page, "palette");
+    const found = (await rows.allTextContents())
+      .map((text) => /^(Guests|Invite)/.exec(text)?.[1] ?? text)
+      .join(" | ");
+    await page.keyboard.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.emptyWeddingId}/invite`);
+    return { found, url: new URL(page.url()).hash };
+  });
+  flow.check(
+    "the palette finds two rows for invite, in the rail's order",
+    "Guests | Invite",
+    jumped.found,
+  );
+  flow.check(
+    "Enter runs the highlighted row",
+    `#/w/${CIRE_BOUND.emptyWeddingId}/invite`,
+    jumped.url,
+  );
+
+  const dismissed = await flow.step(
+    "close the palette with Escape while it holds a query",
+    async () => {
+      const pill = page.getByRole("button", { name: "Search and jump to" });
+      await pill.focus();
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(palette).toBeVisible();
+      const reopened = await paletteSearch.inputValue();
+      await paletteSearch.pressSequentially("gu");
+      await page.keyboard.press("Escape");
+      await expect(palette).toBeHidden();
+      return {
+        reopened,
+        focusBack: await pill.evaluate((el) => el === document.activeElement),
+      };
+    },
+  );
+  flow.check("the palette reopens with an empty query", "", dismissed.reopened);
+  flow.check(
+    "Escape closes the palette and hands focus back to where it opened",
+    true,
+    dismissed.focusBack,
+  );
+
   const claimed = await flow.step("open the invitation from Preview invite", async () => {
     const minted = await page.evaluate(async (url) => {
       const response = await fetch(url, { method: "POST", credentials: "include" });
