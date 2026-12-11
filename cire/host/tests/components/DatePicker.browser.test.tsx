@@ -119,7 +119,7 @@ describe("DatePicker, the month buttons", () => {
 });
 
 describe("DatePicker, the calendar", () => {
-  it("rings the set day it opens on, opened by a mouse as by the keyboard", async () => {
+  it("rings the set day it opens on, opened by a mouse", async () => {
     await openOnTheTwentieth();
     const day = screen.getByRole("gridcell", { name: /\b20 March 2027/ });
     expect(ring(day)).toEqual({
@@ -128,6 +128,44 @@ describe("DatePicker, the calendar", () => {
       offset: "2px",
       boxShadow: "none",
     });
+  });
+
+  for (const [name, key] of [
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ] as const) {
+    it(`rings the set day it opens on, opened with ${name} on the trigger`, async () => {
+      render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+      screen.getByRole("button", { name: /^Wedding date/ }).focus();
+      await userEvent.keyboard(key);
+      const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+      await vi.waitFor(() => expect(document.activeElement).toBe(day));
+      expect(ring(day)).toEqual({
+        focusVisible: true,
+        outline: "2px solid",
+        offset: "2px",
+        boxShadow: "none",
+      });
+    });
+  }
+
+  it("puts the focus back on its trigger on Shift+Tab from its first button, and stays open", async () => {
+    render(() => (
+      <div class="flex flex-col gap-4">
+        <input aria-label="Venue" />
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+
+    screen.getByRole("button", { name: "Previous month" }).focus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    const trigger = screen.getByRole("button", { name: /^Wedding date/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    await new Promise(requestAnimationFrame);
+    expect(screen.queryByRole("grid")).not.toBeNull();
   });
 
   it("closes on a press outside and leaves the focus where the press put it", async () => {
