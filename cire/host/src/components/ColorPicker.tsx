@@ -1,5 +1,6 @@
 import { oklchToRgb, parseColor } from "@cire/theme";
 import Button from "@cire/ui/button";
+import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
 import {
   ColorPickerArea,
@@ -53,6 +54,8 @@ function resolveHex(value: string | null, fallback?: string): string {
  * commit "#DD44AA", and a field that silently reverts says nothing. Owning the
  * input means owning that rule: see `onHexBlur`, which keeps the last full
  * colour and says so.
+ *
+ * @see wiki/decisions/ui-sdk-pilot.md
  */
 export default function ColorPicker(props: {
   label: string;
@@ -139,7 +142,7 @@ export default function ColorPicker(props: {
         <Popover>
           <PopoverTrigger
             aria-label={`${props.label} colour`}
-            class="border-border bg-bg hover:border-gold focus-visible:border-gold focus-visible:ring-gold/40 rounded-ui-field flex items-center gap-2 border px-2 py-1.5 transition duration-(--dur-fast) ease-(--ease-out) outline-none focus-visible:ring-2"
+            class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex w-auto items-center gap-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`}
           >
             <ColorPickerSwatch class="border-border rounded-hair h-5 w-5 shrink-0 border bg-(--color-picker-color)" />
             <Show
