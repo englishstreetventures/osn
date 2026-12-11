@@ -96,14 +96,13 @@ pilot's new E2E section found it.
 - **`spellcheck={false}` renders nothing.** Under Solid 2 it leaves the
   attribute off, and a text field with no `spellcheck` is spell-checked. The
   palette's field takes the string `"false"`, as it did on Kobalte.
-- **Development and test runs log `RUN_WITH_ANCESTOR_OWNER` warnings** from
-  inside `@ui-sdk/solid` (the colour picker, the dialog and the command
-  parts). They come from UI SDK's own code and are its to fix.
 
-The look did not change. By `magick compare`, the palette's screenshots are
-Kobalte's at 1440px in both themes and differ by under one pixel at 390px. The picker's differ only at the
-saturation square's thumb, which now sits on the chosen colour's exact point,
-and its thumbs take the house focus ring.
+By `magick compare`, the palette's screenshots are Kobalte's at 1440px in both
+themes and differ by under one pixel at 390px. The picker's panel differs only
+at the saturation square's thumb, which now sits on the chosen colour's exact
+point, and its thumbs take the house focus ring. The picker's trigger takes the
+house control look and focus ring, the date picker's trigger's, with a focus
+outline under forced colours (`tests/components/ColorPicker.browser.test.tsx`).
 
 ### The bytes
 

@@ -58,6 +58,8 @@ function matches(command: Command, query: string): boolean {
  *
  * The ⌘K binding lives in `lib/command-shortcut.ts` so the first press can
  * fetch this chunk.
+ *
+ * @see wiki/decisions/ui-sdk-pilot.md
  */
 export default function CommandPalette(props: {
   open: boolean;

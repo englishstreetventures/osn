@@ -1776,27 +1776,24 @@ Per-section **"Reset section"** actions revert a card's saveable fields to
 defaults as a draft change (nothing saved until the save bar says so).
 
 The five scheme seeds use the popover pickers (`PaletteField.tsx` over
-`ColorPicker.tsx`,
-Kobalte ColorArea + hue slider + labelled hex field) each with a "Use default"
-clear (null ⇒ built-in token). The picker only emits a full `#rrggbb` — never
-partial input, and never mid-typing — so the UI can never submit a colour the
-server allow-list would reject.
+`ColorPicker.tsx`: UI SDK's saturation and brightness area, a full-spectrum hue
+slider and a labelled hex field, see [[ui-sdk-pilot]]) each with a "Use default"
+clear (null ⇒ built-in token). The picker only emits a full `#RRGGBB`, in
+capitals — never partial input, and never mid-typing — so the UI can never
+submit a colour the server allow-list would reject.
 
-**The hex field is a plain `<input>`, deliberately not Kobalte's `ColorField`.**
-Nothing shorter than six digits is ever a decision: en route to `#d4af37` the
-partial `#d4a` is valid 3-digit shorthand, and committing it expands to
-`#DD44AA` and yanks the swatch, preview and trigger to a colour nobody chose.
-Guarding our own commit path is not enough — `ColorField` runs its **own** blur
-handler that parses whatever is in the field and writes the expansion back, and
-because Kobalte composes handlers with `composeEventHandlers` (which calls every
-handler unconditionally, ignoring `preventDefault`) that handler cannot be
-pre-empted from outside. It fired whenever focus left the field: clicking the
-area, the next picker, or anywhere outside the popover. Owning the input means
-owning the rule — `onHexBlur` re-prints a committed hex in canonical form and
-restores the last committed colour for anything incomplete, so leaving a
-half-typed entry never invents a colour. The cost is that 3-digit shorthand no
-longer expands; that is the deliberate trade, since every full hex passes
-through its own three-digit prefix on the way in.
+**The hex field is a plain `<input>`, deliberately not UI SDK's
+`ColorPickerInput`.** Nothing shorter than six digits is ever a decision: en
+route to `#D4AF37` the partial `#D4A` is valid 3-digit shorthand, and committing
+it expands to `#DD44AA` and yanks the swatch, preview and trigger to a colour
+nobody chose. `ColorPickerInput` reads any CSS colour on Enter or blur and puts
+the field back when it cannot, so it would commit that expansion and, for
+anything else, revert without a word. Owning the input means owning the rule:
+`onHexBlur` re-prints a committed hex in canonical form and restores the last
+committed colour for anything incomplete, saying which colour it kept, so
+leaving a half-typed entry never invents a colour. The cost is that 3-digit
+shorthand no longer expands; that is the deliberate trade, since every full hex
+passes through its own three-digit prefix on the way in.
 
 `ColorPicker.tsx` reads every value through the shared parser (`@cire/theme`'s `parseColor`, which reads `oklch()`, the form every derived token and preset seed uses) and hands UI SDK's picker ([[ui-sdk-pilot]]) only the `#RRGGBB` it resolves to, so the trigger, the Hex field and `onChange` carry one hex form. A value the parser cannot read shows the caller's fallback, and without one the default gold. A discarded entry sets `aria-invalid` and announces the colour that was kept.
 
