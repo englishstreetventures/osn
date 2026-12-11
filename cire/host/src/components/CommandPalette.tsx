@@ -177,13 +177,6 @@ export default function CommandPalette(props: {
     highlight.setValue(row.id);
   }
 
-  function onEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  }
-
   createEffect(
     () => props.open,
     () => {
@@ -200,15 +193,15 @@ export default function CommandPalette(props: {
       }}
     >
       <DialogBackdrop class="palette-scrim bg-bg/70 backdrop-blur-scrim fixed inset-0 m-0 size-auto border-0 p-0" />
-      <DialogContent
-        ref={(el: HTMLElement) => el.addEventListener("keydown", onEscape, true)}
-        class="palette-rise border-border bg-surface-raised rounded-ui-lg text-text fixed inset-x-4 top-[12vh] bottom-auto mx-auto my-0 flex h-auto w-auto max-w-lg flex-col overflow-hidden border p-0 shadow-(--elev-2) outline-none"
-      >
+      <DialogContent class="palette-rise border-border bg-surface-raised rounded-ui-lg text-text fixed inset-x-4 top-[12vh] bottom-auto mx-auto my-0 flex h-auto w-auto max-w-lg flex-col overflow-hidden border p-0 shadow-(--elev-2) outline-none">
         <DialogTitle class="sr-only">Command palette</DialogTitle>
 
         <Command
           query={query()}
-          onQueryChange={(next) => setQuery(next)}
+          onQueryChange={(next, details) => {
+            if (details.reason === "escape-key") close();
+            else setQuery(next);
+          }}
           filter={(item, text) => {
             const command = byId().get(item.value);
             return command ? matches(command, text) : false;

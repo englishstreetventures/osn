@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
@@ -155,6 +155,65 @@ describe("the command palette's arrival", () => {
     );
     expect(getComputedStyle(panel).opacity).toBe("1");
     expect(getComputedStyle(panel).transform).toBe("none");
+  });
+});
+
+function mountBehindOpener() {
+  const [open, setOpen] = createSignal(false);
+  render(() => (
+    <>
+      <button type="button">Search and jump to</button>
+      <CommandPalette
+        open={open()}
+        onOpenChange={setOpen}
+        wedding={RUTH}
+        weddings={[RUTH]}
+        onModule={() => {}}
+        onWedding={() => {}}
+        onAll={() => {}}
+        onSecurity={() => {}}
+        onSignOut={() => {}}
+      />
+    </>
+  ));
+  const opener = screen.getByRole("button", { name: "Search and jump to" });
+  opener.focus();
+  setOpen(true);
+  flush();
+  return { open, opener };
+}
+
+async function focusedField() {
+  const field = await screen.findByRole("combobox", { name: /search commands/i });
+  await vi.waitFor(() => expect(document.activeElement).toBe(field));
+  return field as HTMLInputElement;
+}
+
+describe("the command palette's Escape", () => {
+  it("closes on one Escape with a query typed and returns the focus", async () => {
+    const { open, opener } = mountBehindOpener();
+    const { panel } = await parts();
+    const field = await focusedField();
+    await userEvent.keyboard("gu");
+    expect(field.value).toBe("gu");
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(open()).toBe(false);
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it("closes on one Escape with no query", async () => {
+    const { open, opener } = mountBehindOpener();
+    const { panel } = await parts();
+    await focusedField();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(open()).toBe(false);
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
 
