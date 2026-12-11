@@ -68,9 +68,10 @@ cire/invites   worker  232900   # measured 232864
 # cire/host is then raised by 78321 B for the UI SDK pilot (englishstreetventures/osn#2714, 2026-12-11): the
 # colour picker and the command palette on @ui-sdk/solid, whose shared popup code lands in lazy chunks beside
 # Kobalte, which every other overlay keeps. The first load does not grow. It does not return under 477404;
-# wiki/decisions/ui-sdk-pilot.md says why, and what was trimmed.
+# wiki/decisions/ui-sdk-pilot.md says why, and what was trimmed. The colour trigger then takes the house
+# control look, 89 B less, so the line is 595498.
 # No headroom: the threshold is the measured total.
-cire/host      static  595587   # measured 595587
+cire/host      static  595498   # measured 595498
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

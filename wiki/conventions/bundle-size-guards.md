@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 595587 B | 595587 B *(raised for Solid 2, the date picker, then the UI SDK pilot — see below)* |
+| cire/host | static | 595498 B | 595498 B *(raised for Solid 2, the date picker, then the UI SDK pilot — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -348,6 +348,9 @@ Of the +78321 B: UI SDK's shared chunks +59315 B (`popup` 43242 B,
 2644 to 20242 B, `ColorPicker` 13956 to 16120 B), the bundler's runtime
 chunk 197 B, the stylesheet 293 B, and the rest of the graph −1246 B as
 shared modules moved between chunks.
+
+The colour trigger then took the house control look, and the total measured
+595498 B (89 B less) in the same build; the budget line holds that figure.
 
 One trim was measured by reading the build and not kept. `sheet-presentation`
 is a chunk UI SDK fetches only for a popup set to `presentation="sheet"` or

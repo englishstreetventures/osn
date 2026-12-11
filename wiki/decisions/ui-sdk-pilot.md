@@ -114,7 +114,9 @@ outline under forced colours (`tests/components/ColorPicker.browser.test.tsx`).
 *Measured 2026-12-11 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build` on `feat/cire-host-ui-sdk-pilot`, and the same build with the
 five changed sources taken from `2dff8dfe7`; method and split in
-[[bundle-size-guards]] §`cire/host` raised for the UI SDK pilot.*
+[[bundle-size-guards]] §`cire/host` raised for the UI SDK pilot. The colour
+trigger then took the house control look; the final branch measures 595498 B,
+the budget line.*
 
 The first load does not move: both parts were lazy and stay lazy. What grows is
 what a lazy part fetches. The first ⌘K now downloads 65 KB gzip instead of 4 KB,
