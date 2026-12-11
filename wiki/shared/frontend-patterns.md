@@ -145,7 +145,7 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 
 ### Kobalte 2.1
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
 - **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
 - **It moves focus into a popover, and back to its trigger, only when the popover is modal.** A non-modal popover that should take focus as it opens and give it back as it closes uses `cire/host`'s `createPanelFocus` (`src/lib/popover-open.ts`).
 - **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
@@ -576,15 +576,16 @@ fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
 dialog opened from the panel may not close. Kobalte 2.1 unmounts a closed
 panel at once and gives focus back two frames after the close, so an exit is
 held only by `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`),
-which waits on the panel's own running animations and then, while the panel
-still holds focus, up to three frames more for Kobalte's hand-back
-([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
+which waits on the panel's own running animations and transitions and then,
+while the panel still holds focus, up to three frames more for Kobalte's
+hand-back ([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
 tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
 tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
-goes through the hold: the checklist row's `droplet-popover`
-(`TaskHolders.tsx`) keeps its exit and its keyboard browser test still
-passes, so the rule is to run a panel's keyboard test in the browser tier
-before giving it an exit, not to forbid one.
+goes through the hold: `@shared/ui`'s `Popover`, default `DropdownMenu` and
+`Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
+on the trigger after Escape closes each one opened from the keyboard, so the
+rule is to run a panel's keyboard test in the browser tier before giving it
+an exit, not to forbid one.
 
 ### A Kobalte popover focuses its first field as it opens, and Chromium rings it
 

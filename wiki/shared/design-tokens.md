@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-11
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -315,14 +315,12 @@ scrim, from `@starting-style` in and to the closed state out, through
 `animate-sheet-in` and `animate-sheet-out` in `tokens.css`. The slide is on
 `transform`, never `translate`, because the card's centring and the sheet's
 reset of it are both on `translate`: listed, it would fly a sheet in from the
-middle of the screen when a phone turns with it open. Kobalte keeps a closing
-panel mounted only while a keyframe run lasts, so the two utilities also run
-`ui-sheet-enter` and `ui-sheet-exit`, which write only `--ui-sheet-run` and
-move nothing. A run that wrote `transform` or `opacity` would beat the
-transition on the same property in Chromium and WebKit, the two names must
-not contain each other (Kobalte ends a close on the end of a run whose name
-the current one contains), and Tailwind drops an empty `@keyframes`, so a run
-with no declaration never reaches the stylesheet. At `md` and up the sheet is
+middle of the screen when a phone turns with it open. Kobalte unmounts a
+closed panel at once; `@shared/ui`'s exit hold keeps it drawn while the
+panel's own CSS animations and transitions run
+([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]),
+so the slide out is what keeps a closing sheet on the page, and the two
+utilities run no keyframes. At `md` and up the sheet is
 the centred card and runs the card's keyframes. Carried across `md` while
 open, it does not slide: down across it, it sits on the bottom edge at once;
 up across it, the card's entry runs again. `@starting-style` needs Chrome 117,
@@ -331,8 +329,9 @@ Firefox 129 and Safari 17.5, above the floor in [[frontend-patterns]]
 sheet appears at once and still slides out (or fades out, under reduced
 motion, below).
 `Modal`, on the same rule, has the same gap. `overlay-motion.browser.test.tsx` holds the slide, its
-pace and curve, the scrim, the turn-rounds, the `md` crossing and the
-reduced-motion fade ([[browser-tests]]); `musubi-surfaces.ts` holds Musubi's
+pace and curve, the scrim, the turn-rounds, the `md` crossing, the
+reduced-motion fade, and a closing sheet staying on the page until its slide
+or fade has ended ([[browser-tests]]); `musubi-surfaces.ts` holds Musubi's
 create-profile sheet sliding on a real page, and pulse's
 `share-sheet-motion.browser.test.tsx` holds its share sheet's first frame,
 sliding and fading.
@@ -350,11 +349,9 @@ engine has none, and the drag writes that easing and its length inline as the
 panel's and the scrim's `transition-duration` and `transition-timing-function`.
 A close ends once 3px of travel is left (`endWithinPx`, the owner's answer
 on #2288), since nobody watches a sheet's last pixels leave the screen; a
-return runs on to rest. A close writes the same length as their
-`animation-duration` too, so
-`ui-sheet-exit` runs as long as the slide and Kobalte keeps both mounted until
-the panel has left. Only the release takes the spring: a sheet closed by
-Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
+return runs on to rest. The exit hold waits on those transitions, so it keeps
+both drawn until the panel has left. Only the release takes the spring: a
+sheet closed by Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
 `--ui-ease-sheet`. Under reduced motion (the sheet's transitions are
 `opacity` alone) a close fades where the sheet was let go on the sheet's own
 exit, and a return fades out and back in over half of `--ui-dur-base` each,
@@ -418,8 +415,8 @@ menus and "More filters" dialog on the contract's 0.96 (`musubi-surfaces.ts`,
 The overlays reach them through utilities in `tokens.css`, not by reading
 the tokens in their own classes. `animate-in` runs `--ui-dur-fast` on
 `--ui-ease-out` and `animate-out` runs `--ui-dur-exit` on `--ui-ease-exit`;
-`animate-sheet-in` and `animate-sheet-out` time a sheet's transitions and
-runs on `--ui-dur-slow` and `--ui-dur-base`, both on `--ui-ease-sheet`;
+`animate-sheet-in` and `animate-sheet-out` time a sheet's transitions on
+`--ui-dur-slow` and `--ui-dur-base`, both on `--ui-ease-sheet`;
 `zoom-in` and `zoom-out` set the scale an element enters from and leaves to
 from `--ui-scale-enter` and `--ui-scale-exit`. Two pairs of names sit close:
 `--ui-scale-enter` is the token an app sets, `--ui-enter-scale` is what
@@ -440,10 +437,9 @@ Otherwise sure nothing moves"). The same block sets three more variables:
 `transform` no longer transitions; and `--ui-sheet-hidden-transform: none` and
 `--ui-sheet-hidden-opacity: 0`, which `sheet-hidden`, the state a sheet comes
 from and goes to, reads in place of its own height below the edge at full
-opacity. The scrim's fade is unchanged. The sheet's two runs read no variable,
-so they still run, move nothing, and keep a closing sheet mounted until its
-fade has ended. The accent menu's pop is its own `animation` shorthand,
-so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
+opacity. The scrim's fade is unchanged. The fade out, a transition like the
+slide, keeps a closing sheet drawn until it has ended. The accent menu's pop
+is its own `animation` shorthand, so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
 utilities: its own stylesheet drops every duration to 1ms
 ([[component-library]] §Overlays: `Modal`).
 `overlay-motion.browser.test.tsx` holds each of these in Chromium

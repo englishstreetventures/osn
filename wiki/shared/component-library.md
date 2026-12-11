@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 
 # Component Library (Zaidan)
@@ -1325,19 +1325,22 @@ Key behaviours you get by default:
 - **Tooltip** — hover only, panel hidden from assistive technology; §`Tooltip` above says why
 - **Switch** — not Kobalte: a native `<input type="checkbox" role="switch">`, visually hidden inside its label beside a painted track, so Space toggles it and it is announced as a switch. The element carries everything a switch needs, and it renders on the organiser portal, whose bundle budget had no room for Kobalte's form-control layer (~0.9 KB gzip there). Controlled: it shows `checked` and nothing else. Use it where flipping it *is* the action, and a `Checkbox` for a choice saved later with a form. `readOnly` is for someone who may read the setting but not change it — it stays in the tab order, announced as read-only, at full contrast — and `busy` holds it read-only and announced as busy while a change saves, so it keeps focus. `disabled` removes it from the tab order; prefer `readOnly` whenever the state is worth reading
 
-**A closing panel stays drawn through its exit animation.** Kobalte 2.1
+**A closing panel stays drawn through its exit.** Kobalte 2.1
 unmounts an overlay's parts the moment it closes, so `Dialog`, `Popover` and
 `DropdownMenu` keep theirs through `createExitHold`
 ([exit-hold.ts](../../shared/ui/src/ui/exit-hold.ts)). Each part registers
 itself with `useExitPart`; on close the hold keeps the parts drawn, in
-`data-closed`, until the animations running on the parts themselves have
-finished (not one running inside them, such as a countdown), for at most 10
-seconds; a reopen while they leave takes over at once. While a closed part still holds focus it waits up to three frames
-more, until Kobalte has handed focus back, so focus never falls to `<body>`
-([[frontend-patterns#Solid 2]]). With no animation running (reduced motion)
-it lets go a microtask after the close, and under happy-dom, which has no
-`CSSAnimation`, in the same flush. A component outside `@shared/ui` that animates its own Kobalte exit
-calls `createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
+`data-closed`, until the CSS animations and CSS transitions running on the
+parts themselves have finished (not one running inside them, such as a
+countdown), for at most 10 seconds; a reopen while they leave takes over at
+once. A `Dialog` sheet below `md` leaves on transitions alone, and the hold
+waits on those. While a closed part still holds focus it waits up to three
+frames more, until Kobalte has handed focus back, so focus never falls to
+`<body>` ([[frontend-patterns#Solid 2]]). With nothing running (reduced
+motion, except a sheet's fade) it lets go a microtask after the close, and
+under happy-dom, which has no `CSSAnimation`, in the same flush. A component
+outside `@shared/ui` that animates its own Kobalte exit calls
+`createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
 `TaskHolders` do.
 
 **`DialogTitle`'s weight is the contract's title weight.** It reads
@@ -1442,7 +1445,7 @@ safe too — the drag reads `isOpen()` after `close()` and, still open, springs
 back — but does not resist. A host closes or refuses in `onOpenChange` at
 once: one that closes later is read as a refusal, and its sheet springs back
 before it leaves. The drag owns only the panel's and the scrim's inline
-`transform`, `transition`, `animation-duration`, `opacity` and `box-shadow`
+`transform`, `transition`, `opacity` and `box-shadow`
 (a copy of the panel in its own colour under it while it is above rest), and
 never clears a whole `style`, since Kobalte writes `pointer-events` there and
 `DialogHeader` its height. `shared/ui/tests/dialog-drag.browser.test.tsx`

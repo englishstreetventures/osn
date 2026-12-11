@@ -374,16 +374,47 @@ describe("the step-up's hand-over below md", () => {
     ));
     const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
     await settle();
-    const runs: string[] = [];
-    const listen = (event: AnimationEvent) => {
-      if (event.target === sheet) runs.push(event.animationName);
+    const slid: string[] = [];
+    const listen = (event: TransitionEvent) => {
+      if (event.target === sheet && sheet.hasAttribute("data-closed")) {
+        slid.push(event.propertyName);
+      }
     };
-    document.addEventListener("animationstart", listen, true);
+    document.addEventListener("transitionrun", listen, true);
     await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 2000 });
-    document.removeEventListener("animationstart", listen, true);
-    expect(runs, "the sheet did not slide out").toContain("ui-sheet-exit");
+    document.removeEventListener("transitionrun", listen, true);
+    expect(slid, "the sheet did not slide out").toContain("transform");
     expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
+  });
+
+  it("cancels only once the sheet has left when its exit starts after a delay", async () => {
+    await page.viewport(390, 844);
+    const late = document.createElement("style");
+    late.textContent = '[role="dialog"][data-closed] { transition-delay: 400ms !important; }';
+    document.head.append(late);
+    try {
+      let goneAtHandOver: boolean | undefined;
+      const onCancel = vi.fn(() => {
+        goneAtHandOver = screen.queryByRole("dialog") === null;
+      });
+      render(() => (
+        <StepUpDialog
+          client={{} as StepUpClient}
+          onToken={() => {}}
+          onCancel={onCancel}
+          purpose="passkey_delete"
+          reason="To rename Work laptop, confirm it's you."
+        />
+      ));
+      const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+      await settle();
+      await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 2000 });
+      expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
+    } finally {
+      late.remove();
+    }
   });
 });
 
@@ -462,7 +493,7 @@ describe("a drag down the step-up sheet at 390px", () => {
     await settle();
     const finger = await dragTitle(sheet, sheet.offsetHeight * 0.5);
     await finger.lift();
-    expect(Number.parseFloat(sheet.style.animationDuration)).toBeGreaterThan(200);
+    expect(Number.parseFloat(sheet.style.transitionDuration)).toBeGreaterThan(200);
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 2000 });
     expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
   });
@@ -470,7 +501,7 @@ describe("a drag down the step-up sheet at 390px", () => {
   it("hands over within 2.1s however long the exit runs", async () => {
     await page.viewport(390, 844);
     const slow = document.createElement("style");
-    slow.textContent = '[role="dialog"] { animation-duration: 60s !important; }';
+    slow.textContent = '[role="dialog"][data-closed] { transition-duration: 60s !important; }';
     document.head.append(slow);
     try {
       let handedOver = 0;

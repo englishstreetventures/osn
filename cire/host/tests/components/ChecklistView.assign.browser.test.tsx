@@ -574,14 +574,14 @@ describe("the popover's motion", () => {
     await commands.emulateMedia({ reducedMotion: "reduce" });
     fireEvent.click(screen.getByRole("button", { name: "Assign people to Book venue" }));
     dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    for (const part of [dialog, dialog.querySelector(".droplet-popover-body")!]) {
-      expect(Number.parseFloat(getComputedStyle(part).animationDuration)).toBeLessThan(0.001);
-      expect(
-        getComputedStyle(part)
-          .animationDelay.split(", ")
-          .every((d) => d === "0s"),
-      ).toBe(true);
-    }
+    expect(dialog.getAnimations()).toEqual([]);
+    const body = dialog.querySelector(".droplet-popover-body")!;
+    expect(Number.parseFloat(getComputedStyle(body).animationDuration)).toBeLessThan(0.001);
+    expect(
+      getComputedStyle(body)
+        .animationDelay.split(", ")
+        .every((d) => d === "0s"),
+    ).toBe(true);
   });
 });
 
@@ -862,9 +862,9 @@ describe("the popover's pace follows the input", () => {
     ));
     fireEvent.click(screen.getByRole("button", { name: "Assign people to Book venue" }));
     const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const ms = Math.max(
-      ...dialog.getAnimations().map((a) => Number(a.effect!.getComputedTiming().duration)),
-    );
+    const opening = dialog.getAnimations();
+    expect(opening.length, "the panel ran nothing as it opened").toBeGreaterThan(0);
+    const ms = Math.max(...opening.map((a) => Number(a.effect!.getComputedTiming().duration)));
     await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(dialog.isConnected).toBe(false));

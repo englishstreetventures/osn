@@ -180,14 +180,8 @@ const SheetHandleContext = createContext<SheetHandle | null>(null);
 
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
-const PANEL_OWNS = [
-  "transform",
-  "transition",
-  "animation-duration",
-  "opacity",
-  "box-shadow",
-] as const;
-const SCRIM_OWNS = ["opacity", "transition", "animation-duration"] as const;
+const PANEL_OWNS = ["transform", "transition", "opacity", "box-shadow"] as const;
+const SCRIM_OWNS = ["opacity", "transition"] as const;
 
 interface Press {
   id: number;
@@ -441,15 +435,11 @@ function sheetDrag(
       const time = `${curve.duration}ms`;
       el.style.transitionDuration = time;
       el.style.transitionTimingFunction = readsLinearEasing() ? curve.easing : curve.fallback;
-      el.style.animationDuration = time;
     }
     context.close();
     flush();
     if (context.isOpen()) {
-      for (const el of timed) {
-        el.style.removeProperty("transition");
-        el.style.removeProperty("animation-duration");
-      }
+      for (const el of timed) el.style.removeProperty("transition");
       hold();
       phase = "dragging";
       return false;

@@ -898,8 +898,8 @@
  * scrim fades in on the same clock.
  *
  * Entry only, on `[data-expanded]`: a box holding live controls closes at
- * once. Kobalte holds a closing dialog mounted only while an animation runs
- * on it, so with none the palette and its scrim leave in one frame. The
+ * once. Kobalte unmounts a closing dialog at once, and the palette keeps no
+ * exit hold, so the palette and its scrim leave in one frame. The
  * reduced-motion block above zeroes both, and the palette appears at once.
  */
 @keyframes palette-rise-in {
@@ -933,8 +933,8 @@
  * stops them:
  *
  * - `rail-tip` — a row's label arriving beside its icon, a short fade and a
- *   4px slide out of the rail. No exit: Kobalte unmounts a tooltip at once
- *   when it has no closing animation, which is what a label should do.
+ *   4px slide out of the rail. No exit: Kobalte unmounts a tooltip at once,
+ *   which is what a label should do.
  * - `rail-label` — the row labels fading back in as the rail widens. The fade
  *   is held for the first part of the run by keyframe percentage, never by
  *   `animation-delay`, which the reduced-motion block leaves alone; until then
@@ -1141,10 +1141,9 @@
  * there at once, and goes at once.
  *
  * Kobalte removes a closing popover at once; the call site's
- * `createExitHold` (`@shared/ui` `exit-hold.ts`) keeps it drawn until the
- * animations on it have run. Two keyframes that change nothing set that
- * length where no transition runs: `droplet-open` as it opens,
- * `droplet-close` for the length of the exit.
+ * `createExitHold` (`@shared/ui` `exit-hold.ts`) keeps it drawn while the
+ * transitions on it run, and lets it go when they end. Where none runs, from
+ * the keyboard or under reduced motion, it goes in the frame it closes.
  *
  * The transitions are declared only under `no-preference`: the reduced-motion
  * clamp shortens a transition rather than removing it, and a starting style
@@ -1153,20 +1152,6 @@
  * not by `animation-delay`, for the same reader: the clamp zeroes durations
  * and leaves delays alone, and a delayed fade would hold the list back.
  */
-@keyframes droplet-open {
-  from,
-  to {
-    visibility: visible;
-  }
-}
-
-@keyframes droplet-close {
-  from,
-  to {
-    visibility: visible;
-  }
-}
-
 @keyframes droplet-content {
   from,
   20% {
@@ -1180,13 +1165,9 @@
 @utility droplet-popover {
   transform-origin: var(--kb-popover-content-transform-origin);
 
-  &[data-expanded] {
-    animation: droplet-open var(--dur-slow);
-  }
   &[data-closed] {
     opacity: 0;
     transform: scale(0.6);
-    animation: droplet-close var(--dur-fast);
   }
 
   @media (prefers-reduced-motion: no-preference) {

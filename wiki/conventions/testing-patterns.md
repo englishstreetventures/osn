@@ -12,7 +12,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
   - "[[tracing]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 
 # Testing Patterns
@@ -942,8 +942,9 @@ suite failed in file order and under two of three seeds.
 
 A closed overlay leaves the page in the same flush under happy-dom.
 `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`) keeps a closing
-panel drawn only while it has a running CSS animation, and happy-dom defines
-no `CSSAnimation`, so the hold lets go at once, as on the reduced-motion path.
+panel drawn only while it has a running CSS animation or transition, and
+happy-dom defines no `CSSAnimation`, so the hold lets go at once, as on the
+reduced-motion path.
 A test of what happens while an exit runs makes one that never ends:
 `exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` defines
 `CSSAnimation` and gives every dialog a running animation whose `finished`
