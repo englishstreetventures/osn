@@ -4,22 +4,34 @@
   "tasks": {
     // tests/d1/ bundles cire/billing's entry with the cire stack's compatibility
     // and runs it against local Stripe, so a change to any source the bundle,
-    // the runner or the migrations read reruns it. It writes its results
-    // outside this package, to the repository's e2e-artifacts/, which CI
-    // uploads; declared here, a cached run restores that file.
+    // the runner or the migrations read reruns it: the shared packages the
+    // bundle reaches (tests/d1/inputs.test.ts fails when it reaches one more),
+    // @shared/infra for the build options, the migrations and their splitter.
+    // It writes its results outside this package, to the repository's
+    // e2e-artifacts/, which CI uploads; declared here, a cached run restores
+    // those files.
     "test:d1": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
-        "$TURBO_ROOT$/shared/*/src/**",
-        "$TURBO_ROOT$/shared/*/package.json",
+        "$TURBO_ROOT$/shared/billing/src/**",
+        "$TURBO_ROOT$/shared/billing/package.json",
+        "$TURBO_ROOT$/shared/billing-worker/src/**",
         "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/shared/billing-worker/package.json",
+        "$TURBO_ROOT$/shared/db-utils/src/**",
+        "$TURBO_ROOT$/shared/db-utils/package.json",
+        "$TURBO_ROOT$/shared/observability/src/**",
+        "$TURBO_ROOT$/shared/observability/package.json",
+        "$TURBO_ROOT$/shared/infra/src/**",
+        "$TURBO_ROOT$/shared/infra/package.json",
         "$TURBO_ROOT$/cire/billing/src/**",
         "$TURBO_ROOT$/cire/billing/package.json",
         "$TURBO_ROOT$/cire/infra/src/**",
         "$TURBO_ROOT$/cire/infra/package.json",
         "$TURBO_ROOT$/tools/local-stripe/src/**",
         "$TURBO_ROOT$/tools/local-stripe/package.json",
+        "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/bun.lock"
       ],
       "outputs": ["$TURBO_ROOT$/e2e-artifacts/billing-local/**"]

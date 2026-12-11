@@ -7,12 +7,11 @@ import { gzipSync } from "node:zlib";
 import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { BILLING_WORKER_COMPATIBILITY } from "../src/billing-worker";
+import { BILLING_WORKER_BUILD, BILLING_WORKER_COMPATIBILITY } from "../src/billing-worker";
 import { evaluateCire, removeEvaluations, resourcesOf, stackEnv } from "./evaluate";
 
 afterAll(removeEvaluations);
@@ -192,10 +191,10 @@ describe("the billing Worker's bundle", () => {
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
   });
 
-  test("KB5: the stack bundles the billing Worker under BILLING_WORKER_COMPATIBILITY with WORKER_BUNDLE_EXTERNAL as its one build option, the two values @tools/local-billing bundles and runs it with", () => {
+  test("KB5: the stack bundles the billing Worker under BILLING_WORKER_COMPATIBILITY and BILLING_WORKER_BUILD, the two values @tools/local-billing bundles and runs it with", () => {
     const { props } = built;
     expect(props.compatibility).toEqual(BILLING_WORKER_COMPATIBILITY);
-    expect(props.build).toEqual({ input: { external: [...WORKER_BUNDLE_EXTERNAL] } });
+    expect(props.build).toEqual(BILLING_WORKER_BUILD);
   });
 
   test("KB4: in workerd, a binding to BillingService reaches every call, purchases included, one to BillingErasure reaches forget alone, the default export serves Stripe's webhook, and the queue handler acks a tick batch", async () => {
