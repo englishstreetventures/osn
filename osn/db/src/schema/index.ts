@@ -937,7 +937,10 @@ export const oauthAuthorizationCodes = sqliteTable(
     /** Unix seconds. */
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [index("oauth_codes_expires_idx").on(t.expiresAt)],
+  (t) => [
+    index("oauth_codes_expires_idx").on(t.expiresAt),
+    index("oauth_codes_account_idx").on(t.accountId),
+  ],
 );
 
 export type OauthAuthorizationCode = typeof oauthAuthorizationCodes.$inferSelect;

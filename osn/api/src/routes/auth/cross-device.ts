@@ -128,22 +128,26 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const staleErr = await ctx.liveSessionGate(
+          const live = await ctx.liveSession(
             "cross_device_approve",
             profile.accountId,
             claims,
             headers.cookie,
           );
-          if (staleErr) {
+          if (live.refusal) {
             set.status = 409;
-            return staleErr;
+            return live.refusal;
           }
           const stepUpToken = body.step_up_token ?? headers["x-step-up-token"];
           if (!stepUpToken) {
             set.status = 403;
             return { error: "step_up_required" };
           }
-          await run(auth.verifyStepUpForCrossDeviceApprove(profile.accountId, stepUpToken));
+          await run(
+            auth.verifyStepUpForCrossDeviceApprove(profile.accountId, stepUpToken, {
+              knownLiveFamilyId: live.familyId,
+            }),
+          );
           await run(
             auth.approveCrossDeviceLogin(
               params.requestId,

@@ -35,3 +35,8 @@ export function captureDisownToken(): void {
 export function disownToken(): string | null {
   return captured;
 }
+
+/** Clears the captured disown token from memory once it has been spent. */
+export function clearDisownToken(): void {
+  captured = null;
+}

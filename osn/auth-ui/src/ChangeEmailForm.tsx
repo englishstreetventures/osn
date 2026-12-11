@@ -57,6 +57,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
+  let refocusEmail = false;
 
   async function sendLink() {
     const begun = await props.accountClient.changeEmailBegin({ newEmail: newEmail() });
@@ -83,12 +84,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
 
   async function pollLink(): Promise<LinkPollStep> {
     const current = request();
-    if (!current) return "stop";
+    if (!current || phase() !== "check_email") return "stop";
     const answer = await props.accountClient.changeEmailStatus({
       requestId: current.requestId,
       claimSecret: current.claimSecret,
     });
-    if (request() !== current) return "stop";
+    if (request() !== current || phase() !== "check_email") return "stop";
     if (answer.status === "pending") {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
@@ -104,11 +105,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
 
   async function resendLink() {
     const current = request();
-    if (!current) return;
+    if (!current || phase() !== "check_email") return;
     if (linkStatus() === "expired") {
       try {
         await sendLink();
       } catch (err) {
+        if (phase() !== "check_email") return;
         setLinkError(RESEND_FAILED_LINE);
         setLinkStatus("error");
         throw err;
@@ -124,10 +126,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         claimSecret: current.claimSecret,
       });
     } catch (err) {
+      if (request() !== current || phase() !== "check_email") return;
       setLinkError(RESEND_FAILED_LINE);
       setLinkStatus("error");
       throw err;
     }
+    if (request() !== current || phase() !== "check_email") return;
     if (answer.status === "sent") {
       linkPoll.start();
       return;
@@ -156,6 +160,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     setRequest(null);
     setPairingCode(undefined);
     setError(null);
+    refocusEmail = true;
     setPhase("enter_email");
   }
 
@@ -208,6 +213,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           {(field) => (
             <>
               <Input
+                ref={(el) => {
+                  if (refocusEmail) {
+                    refocusEmail = false;
+                    queueMicrotask(() => el.focus());
+                  }
+                }}
                 type="email"
                 autocomplete="email"
                 autocapitalize="none"

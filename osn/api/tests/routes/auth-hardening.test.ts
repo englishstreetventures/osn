@@ -3,6 +3,7 @@ import {
   oauthAuthorizationCodes,
   passkeys,
   recoveryCodes,
+  securityEvents,
   sessions,
   totpCredentials,
 } from "@osn/db/schema";
@@ -21,9 +22,14 @@ import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { signUpCaller } from "../helpers/passkey-row";
-import { recoveredResponse } from "../helpers/recovery-link";
+import {
+  beginRecoveryThroughRoutes,
+  latestRecoveryLinkTo,
+  recoveredResponse,
+  recoveryStatusThroughRoutes,
+} from "../helpers/recovery-link";
 import { createAuthRoutes } from "../helpers/routes";
-import { mintStepUpToken } from "../helpers/step-up-session";
+import { mintingSession, mintStepUpToken } from "../helpers/step-up-session";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -404,5 +410,357 @@ describe("post-recovery provenance hold and disown cleanup", () => {
       .from(oauthAuthorizationCodes)
       .where(eq(oauthAuthorizationCodes.accountId, profile.accountId));
     expect(remainingOauthCodes).toEqual([]);
+  });
+
+  it("completeStepUpPasskey rejects a WebAuthn assertion with UV=0", async () => {
+    const { layer, db } = createTestLayerWithSqlite();
+    const auth = createAuthService(config);
+    const svc = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
+
+    const profile = await svc(auth.registerProfile("uv-zero@example.com", "uvzero"));
+    const credentialId = "cred_uv_zero_1";
+    await db.insert(passkeys).values({
+      id: "pk_uv_zero_1",
+      accountId: profile.accountId,
+      credentialId,
+      publicKey: Buffer.from([1, 2, 3, 4]).toString("base64"),
+      counter: 0,
+      transports: null,
+      createdAt: new Date(),
+      provenanceAmr: "webauthn",
+    });
+
+    const { options } = await svc(auth.beginStepUpPasskey(profile.accountId));
+    const rpIdHash = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(config.rpId)),
+    );
+    const authData = new Uint8Array(37);
+    authData.set(rpIdHash, 0);
+    authData[32] = 0x01;
+    authData[36] = 1;
+    const clientDataJSON = Buffer.from(
+      JSON.stringify({
+        type: "webauthn.get",
+        challenge: options.challenge,
+        origin: config.origin,
+      }),
+    ).toString("base64url");
+
+    const minting = await svc(mintingSession(profile.accountId));
+    const err = await svc(
+      Effect.flip(
+        auth.completeStepUpPasskey(
+          minting,
+          {
+            id: credentialId,
+            rawId: credentialId,
+            type: "public-key",
+            clientExtensionResults: {},
+            response: {
+              clientDataJSON,
+              authenticatorData: Buffer.from(authData).toString("base64url"),
+              signature: Buffer.from([1, 2, 3, 4]).toString("base64url"),
+            },
+          },
+          "passkey_delete",
+        ),
+      ),
+    );
+    expect(err._tag).toBe("AuthError");
+    expect(err.message).toMatch(/User verification/i);
+  });
+
+  it("refuses recovery_generate during W2 for TOTP, weak passkey even with exhausted codes, bare passkey, partial codes, and historical exhausted codes", async () => {
+    const { layer, db } = createTestLayerWithSqlite();
+    const auth = createAuthService(config);
+    const svc = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
+
+    const profile = await svc(auth.registerProfile("s-m1@example.com", "sm1user"));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const recoveredAt = nowSec - 60;
+    await db
+      .update(accounts)
+      .set({ lastRecoveredAt: recoveredAt })
+      .where(eq(accounts.id, profile.accountId));
+
+    const totpTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "totp", "recovery_generate"),
+    );
+    expect(
+      (await svc(Effect.flip(auth.verifyStepUpForRecoveryGenerate(profile.accountId, totpTok))))
+        ._tag,
+    ).toBe("AuthError");
+
+    const barePasskeyTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "passkey", "recovery_generate", null),
+    );
+    expect(
+      (
+        await svc(
+          Effect.flip(auth.verifyStepUpForRecoveryGenerate(profile.accountId, barePasskeyTok)),
+        )
+      )._tag,
+    ).toBe("AuthError");
+
+    await db.insert(recoveryCodes).values([
+      {
+        id: "rc_hist_1",
+        accountId: profile.accountId,
+        codeHash: "hash_hist_1",
+        usedAt: recoveredAt - 3600,
+        createdAt: recoveredAt - 7200,
+      },
+    ]);
+    const histOtpTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "otp", "recovery_generate"),
+    );
+    expect(
+      (await svc(Effect.flip(auth.verifyStepUpForRecoveryGenerate(profile.accountId, histOtpTok))))
+        ._tag,
+    ).toBe("AuthError");
+
+    await db.insert(recoveryCodes).values([
+      {
+        id: "rc_part_used",
+        accountId: profile.accountId,
+        codeHash: "hash_part_used",
+        usedAt: recoveredAt + 5,
+        createdAt: recoveredAt - 3600,
+      },
+      {
+        id: "rc_part_unused",
+        accountId: profile.accountId,
+        codeHash: "hash_part_unused",
+        usedAt: null,
+        createdAt: recoveredAt - 3600,
+      },
+    ]);
+    const partialOtpTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "otp", "recovery_generate"),
+    );
+    expect(
+      (
+        await svc(
+          Effect.flip(auth.verifyStepUpForRecoveryGenerate(profile.accountId, partialOtpTok)),
+        )
+      )._tag,
+    ).toBe("AuthError");
+
+    await db
+      .update(recoveryCodes)
+      .set({ usedAt: recoveredAt + 10 })
+      .where(eq(recoveryCodes.id, "rc_part_unused"));
+
+    const weakPasskeyTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "passkey", "recovery_generate", {
+        id: "pk_weak_exhaust",
+        provenance: "recovery",
+        createdAt: nowSec - 10,
+      }),
+    );
+    expect(
+      (
+        await svc(
+          Effect.flip(auth.verifyStepUpForRecoveryGenerate(profile.accountId, weakPasskeyTok)),
+        )
+      )._tag,
+    ).toBe("AuthError");
+
+    const freshOtpTok = await svc(
+      mintStepUpToken(auth, profile.accountId, "otp", "recovery_generate"),
+    );
+    await svc(auth.verifyStepUpForRecoveryGenerate(profile.accountId, freshOtpTok));
+  });
+
+  it("refuses beginPasskeyRegistration for a restricted session with a disallowed AMR or an expired session", async () => {
+    const { layer, db } = createTestLayerWithSqlite();
+    const strictAuth = createAuthService({
+      ...config,
+      passkeyRegisterAllowedAmr: ["webauthn"],
+    });
+    const svc = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
+
+    const profile = await svc(strictAuth.registerProfile("s-h1@example.com", "sh1user"));
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const disallowedHash = hashSessionToken("ses_disallowed_amr");
+    await db.insert(sessions).values({
+      id: disallowedHash,
+      accountId: profile.accountId,
+      familyId: "sfam_disallowed",
+      expiresAt: nowSec + 600,
+      createdAt: nowSec,
+      authenticatedAt: nowSec,
+      restrictedUntil: nowSec + 600,
+      restrictedAmr: "otp",
+    });
+    const disallowedErr = await svc(
+      Effect.flip(
+        strictAuth.beginPasskeyRegistration(profile.accountId, undefined, {
+          recoverySessionHash: disallowedHash,
+        }),
+      ),
+    );
+    expect(disallowedErr._tag).toBe("AuthError");
+    expect(disallowedErr.message).toBe("Step-up required");
+
+    const expiredHash = hashSessionToken("ses_expired_restricted");
+    await db.insert(sessions).values({
+      id: expiredHash,
+      accountId: profile.accountId,
+      familyId: "sfam_expired",
+      expiresAt: nowSec - 10,
+      createdAt: nowSec - 600,
+      authenticatedAt: nowSec - 600,
+      restrictedUntil: nowSec + 600,
+      restrictedAmr: "signup",
+    });
+    const expiredErr = await svc(
+      Effect.flip(
+        strictAuth.beginPasskeyRegistration(profile.accountId, undefined, {
+          recoverySessionHash: expiredHash,
+        }),
+      ),
+    );
+    expect(expiredErr._tag).toBe("AuthError");
+    expect(expiredErr.message).toBe("Step-up required");
+  });
+
+  it("disown preserves credentials from a later recovery even after that later recovery was disowned, and clears pending TOTP enrollments", async () => {
+    const { layer, db, email } = createTestLayerWithSqlite();
+    const stores = createDefaultCeremonyStores();
+    const sharedConfig = { ...config, ceremonyStores: stores };
+    const app = createAuthRoutes(sharedConfig, layer);
+    const auth = createAuthService(sharedConfig);
+    const svc = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
+
+    const profile = await svc(auth.registerProfile("disown-cap@example.com", "disowncap"));
+    const done = await recoveredResponse(app, () => email.recorded(), "disown-cap@example.com");
+    expect(done.status).toBe(201);
+    const tokenT1 = disownTokenFrom(() => email.recorded());
+    const [acct] = await db
+      .select({ lastRecoveredAt: accounts.lastRecoveredAt })
+      .from(accounts)
+      .where(eq(accounts.id, profile.accountId));
+    const t1 = acct!.lastRecoveredAt!;
+    const t2 = t1 + 100;
+
+    await db.insert(securityEvents).values({
+      id: "sev_later_rec",
+      accountId: profile.accountId,
+      kind: "account_recovered",
+      createdAt: t2,
+      acknowledgedAt: null,
+      ipHash: null,
+      uaLabel: null,
+    });
+    await db
+      .update(accounts)
+      .set({ lastRecoveredAt: null })
+      .where(eq(accounts.id, profile.accountId));
+
+    await db.insert(recoveryCodes).values([
+      {
+        id: "rc_in_t1",
+        accountId: profile.accountId,
+        codeHash: "hash_t1_cap",
+        usedAt: null,
+        createdAt: t1 + 10,
+      },
+      {
+        id: "rc_in_t2",
+        accountId: profile.accountId,
+        codeHash: "hash_t2_cap",
+        usedAt: null,
+        createdAt: t2 + 10,
+      },
+    ]);
+    await db.insert(totpCredentials).values({
+      id: "totp_in_t2",
+      accountId: profile.accountId,
+      secretCiphertext: Buffer.from([4, 5, 6]),
+      iv: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+      keyVersion: 1,
+      confirmedAt: t2 + 10,
+      lastUsedAt: null,
+      lastUsedStep: null,
+      createdAt: t2 + 10,
+    });
+    await stores.pendingTotpEnrollments.set(
+      profile.accountId,
+      {
+        ciphertextB64: "AQID",
+        ivB64: "AQIDBAUGBwgJCgsM",
+        keyVersion: 1,
+        expiresAt: Date.now() + 60_000,
+      },
+      60_000,
+    );
+
+    const res = await svc(auth.disownRecovery(tokenT1));
+    expect(res).toEqual({ status: "accepted" });
+
+    const leftCodes = await db
+      .select({ id: recoveryCodes.id })
+      .from(recoveryCodes)
+      .where(eq(recoveryCodes.accountId, profile.accountId));
+    expect(leftCodes.map((r) => r.id)).toEqual(["rc_in_t2"]);
+
+    const leftTotp = await db
+      .select({ id: totpCredentials.id })
+      .from(totpCredentials)
+      .where(eq(totpCredentials.accountId, profile.accountId));
+    expect(leftTotp.map((r) => r.id)).toEqual(["totp_in_t2"]);
+
+    expect(await stores.pendingTotpEnrollments.get(profile.accountId)).toBeNull();
+  });
+
+  it("rolls back lastRecoveredAt if security_events insert fails mid-recovery so a retry converges", async () => {
+    const { layer, db, sqlite, email } = createTestLayerWithSqlite();
+    const sharedConfig = { ...config, ceremonyStores: createDefaultCeremonyStores() };
+    const app = createAuthRoutes(sharedConfig, layer);
+    const auth = createAuthService(sharedConfig);
+    const svc = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
+
+    const profile = await svc(auth.registerProfile("rollback-rec@example.com", "rollbackrec"));
+    sqlite.run(
+      `CREATE TRIGGER fail_rec_event BEFORE INSERT ON security_events
+       WHEN NEW.kind = 'account_recovered'
+       BEGIN SELECT RAISE(ABORT, 'injected_event_fail'); END`,
+    );
+
+    const { res: beginRes, body: begun } = await beginRecoveryThroughRoutes(
+      app,
+      "rollback-rec@example.com",
+    );
+    expect(beginRes.status).toBe(202);
+    const link = latestRecoveryLinkTo(email.recorded(), "rollback-rec@example.com");
+    expect(link).not.toBeNull();
+    const confirmRes = await app.handle(
+      json(`/email-link/${link!.requestId}/confirm`, {
+        linkSecret: link!.linkSecret,
+        pairingPick: begun.pairingCode,
+      }),
+    );
+    expect(confirmRes.status).toBe(200);
+
+    const failedStatus = await recoveryStatusThroughRoutes(app, begun.requestId, begun.claimSecret);
+    expect(failedStatus.status).toBe(500);
+
+    const [afterFail] = await db
+      .select({ lastRecoveredAt: accounts.lastRecoveredAt })
+      .from(accounts)
+      .where(eq(accounts.id, profile.accountId));
+    expect(afterFail?.lastRecoveredAt).toBeNull();
+
+    sqlite.run("DROP TRIGGER fail_rec_event");
+
+    const retryStatus = await recoveryStatusThroughRoutes(app, begun.requestId, begun.claimSecret);
+    expect(retryStatus.status).toBe(201);
   });
 });

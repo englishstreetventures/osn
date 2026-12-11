@@ -50,6 +50,10 @@ describe("POST /token marker retraction", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: "DatabaseError",
+    });
   });
 
   it("keeps the marker on the benign concurrent-rotation race", async () => {
@@ -57,6 +61,10 @@ describe("POST /token marker retraction", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: `AuthError: ${ROTATION_RACE_MESSAGE}`,
+    });
   });
 
   it("retracts the marker when the token genuinely did not verify", async () => {
@@ -68,6 +76,10 @@ describe("POST /token marker retraction", () => {
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
     expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: "AuthError: Invalid or expired session",
+    });
   });
 
   it("retracts on an unrecognised failure — the predicate fails toward retraction", async () => {

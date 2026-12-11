@@ -5,8 +5,8 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, Match, Show, Switch } from "solid-js";
 
 import { PRODUCT_NAME } from "../lib/auth";
-import { recoveryClient } from "../lib/authClients";
-import { disownToken } from "../lib/disown";
+import { clearDisownToken, disownToken } from "../lib/disown";
+import { disownRecovery } from "../lib/disown-client";
 
 type State = "missing" | "confirm" | "done";
 
@@ -28,7 +28,8 @@ export function DisownRecoveryPage() {
     setBusy(true);
     setError(null);
     try {
-      await recoveryClient.disown({ token });
+      await disownRecovery(token);
+      clearDisownToken();
       setState("done");
     } catch (err) {
       setError(describeAuthError(err));
@@ -53,12 +54,19 @@ export function DisownRecoveryPage() {
               >
                 This link is no longer valid
               </h1>
-              <p class="text-muted-foreground text-ui-sm leading-ui-snug">
+              <p class="text-muted-foreground text-body">
                 Open the link straight from your security email to undo an account recovery. Links
                 work once and expire after 72 hours.
               </p>
             </div>
-            <a href="/" class={buttonVariants({ size: "lg", class: "w-full max-md:h-11" })}>
+            <a
+              href="/"
+              class={buttonVariants({
+                variant: "secondary",
+                size: "lg",
+                class: "w-full max-md:h-11",
+              })}
+            >
               Go to {PRODUCT_NAME}
             </a>
           </Card>
@@ -73,7 +81,7 @@ export function DisownRecoveryPage() {
               >
                 Undo this account recovery?
               </h1>
-              <p class="text-muted-foreground text-ui-sm leading-ui-snug">
+              <p class="text-muted-foreground text-body">
                 This signs out every device on your account, removes any passkeys, authenticator
                 app, or recovery codes added during this recovery, and lifts the recovery cooldown
                 so you can recover again if needed.
@@ -86,6 +94,9 @@ export function DisownRecoveryPage() {
                 )}
               </Show>
             </div>
+            <output class="sr-only" aria-live="polite" aria-atomic="true">
+              {busy() ? "Undoing recovery…" : ""}
+            </output>
             <Button size="lg" class="w-full max-md:h-11" busy={busy()} onClick={submit}>
               {busy() ? "Undoing recovery…" : "Undo this recovery"}
             </Button>
@@ -101,7 +112,7 @@ export function DisownRecoveryPage() {
               >
                 Recovery undone
               </h1>
-              <p class="text-muted-foreground text-ui-sm leading-ui-snug">
+              <p class="text-muted-foreground text-body">
                 If this link was still active, we signed out every device and removed credentials
                 added during that recovery. Sign in on {PRODUCT_NAME} with your passkey.
               </p>

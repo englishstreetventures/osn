@@ -11,11 +11,13 @@ import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { commitBatch, jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
-import { and, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { canBatch } from "../../lib/batch";
+import { bound as boundParam } from "../../lib/bound";
 import {
   metricEmailLinkSend,
   metricRecoveryCooldown,
@@ -304,30 +306,6 @@ export function createRecoveryFactorsModule(
       );
     }).pipe(Effect.withSpan("auth.recovery.email_status"));
 
-  const recoveryRowAt = (
-    accountId: string,
-    eventId: string,
-  ): Effect.Effect<number | null, DatabaseError, Db> =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-      const rows = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select({ createdAt: securityEvents.createdAt })
-            .from(securityEvents)
-            .where(
-              and(
-                eq(securityEvents.id, eventId),
-                eq(securityEvents.accountId, accountId),
-                eq(securityEvents.kind, "account_recovered"),
-              ),
-            )
-            .limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      return rows[0]?.createdAt ?? null;
-    });
-
   const completeRecoveryFactor = (
     profile: ProfileWithEmail,
     amr: RecoveryFactorAmr,
@@ -343,65 +321,125 @@ export function createRecoveryFactorsModule(
       const nowSec = Math.floor(Date.now() / 1000);
       const cooldownCutoff = nowSec - Math.floor(RECOVERY_COOLDOWN_MS / 1000);
       let recoveredAt = nowSec;
+      const claimEventId = eventId ?? genId("sev_");
+      const ipHash = sessionMeta?.ip ? hashIp(sessionMeta.ip) : null;
+      const uaLabel = sessionMeta?.uaLabel ?? null;
 
-      const claimed = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .update(accounts)
-            .set({ lastRecoveredAt: nowSec })
-            .where(
-              and(
-                eq(accounts.id, profile.accountId),
-                or(isNull(accounts.lastRecoveredAt), lte(accounts.lastRecoveredAt, cooldownCutoff)),
-              ),
+      const claimAccount = () =>
+        db
+          .update(accounts)
+          .set({ lastRecoveredAt: nowSec })
+          .where(
+            and(
+              eq(accounts.id, profile.accountId),
+              or(isNull(accounts.lastRecoveredAt), lte(accounts.lastRecoveredAt, cooldownCutoff)),
             ),
+          );
+
+      const claimedCount = yield* Effect.tryPromise({
+        try: async () => {
+          if (canBatch(db)) {
+            const recordEvent = db.insert(securityEvents).select(
+              db
+                .select({
+                  id: boundParam(claimEventId, securityEvents.id),
+                  accountId: boundParam(profile.accountId, securityEvents.accountId),
+                  kind: boundParam("account_recovered" as const, securityEvents.kind),
+                  createdAt: boundParam(nowSec, securityEvents.createdAt),
+                  acknowledgedAt: boundParam(null, securityEvents.acknowledgedAt),
+                  ipHash: boundParam(ipHash, securityEvents.ipHash),
+                  uaLabel: boundParam(uaLabel, securityEvents.uaLabel),
+                })
+                .from(accounts)
+                .where(and(eq(accounts.id, profile.accountId), sql`changes() = 1`)),
+            );
+            const wipeSessions = db.delete(sessions).where(
+              and(
+                eq(sessions.accountId, profile.accountId),
+                sql`changes() = 1`,
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(securityEvents)
+                    .where(
+                      and(
+                        eq(securityEvents.id, claimEventId),
+                        eq(securityEvents.accountId, profile.accountId),
+                        eq(securityEvents.kind, "account_recovered"),
+                      ),
+                    ),
+                ),
+              ),
+            );
+            const [claimed] = await db.batch([claimAccount(), recordEvent, wipeSessions]);
+            return rowsChanged(claimed);
+          }
+
+          const claimed = await claimAccount();
+          const changed = rowsChanged(claimed);
+          if (changed === 0) return 0;
+
+          let eventInserted = false;
+          try {
+            await db.insert(securityEvents).values({
+              id: claimEventId,
+              accountId: profile.accountId,
+              kind: "account_recovered",
+              createdAt: nowSec,
+              acknowledgedAt: null,
+              ipHash,
+              uaLabel,
+            });
+            eventInserted = true;
+            await db.delete(sessions).where(eq(sessions.accountId, profile.accountId));
+            return changed;
+          } catch (error) {
+            if (eventInserted) {
+              await db
+                .delete(securityEvents)
+                .where(eq(securityEvents.id, claimEventId))
+                .catch(() => undefined);
+            }
+            await db
+              .update(accounts)
+              .set({ lastRecoveredAt: profile.lastRecoveredAt })
+              .where(and(eq(accounts.id, profile.accountId), eq(accounts.lastRecoveredAt, nowSec)))
+              .catch(() => undefined);
+            throw error;
+          }
+        },
         catch: (cause) => new DatabaseError({ cause }),
       });
 
-      if (rowsChanged(claimed) === 0) {
-        const [ownAt, currentAccount] = yield* Effect.all(
-          [
-            eventId === undefined
-              ? Effect.succeed(null)
-              : recoveryRowAt(profile.accountId, eventId),
-            Effect.tryPromise({
-              try: () =>
-                db
-                  .select({ lastRecoveredAt: accounts.lastRecoveredAt })
-                  .from(accounts)
-                  .where(eq(accounts.id, profile.accountId))
-                  .limit(1),
-              catch: (cause) => new DatabaseError({ cause }),
-            }),
-          ],
-          { concurrency: "unbounded" },
-        );
-        const currentRecovery = currentAccount[0]?.lastRecoveredAt ?? null;
-        if (ownAt === null || currentRecovery === null || ownAt !== currentRecovery) {
+      if (claimedCount === 0) {
+        if (eventId === undefined) {
+          metricRecoveryCooldown("second_recovery_refused");
+          return yield* Effect.fail(new AuthError({ message: GENERIC_FAILURE }));
+        }
+        const rows = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ createdAt: securityEvents.createdAt })
+              .from(securityEvents)
+              .innerJoin(accounts, eq(accounts.id, securityEvents.accountId))
+              .where(
+                and(
+                  eq(securityEvents.id, eventId),
+                  eq(securityEvents.accountId, profile.accountId),
+                  eq(securityEvents.kind, "account_recovered"),
+                  eq(accounts.lastRecoveredAt, securityEvents.createdAt),
+                ),
+              )
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        const ownAt = rows[0]?.createdAt ?? null;
+        if (ownAt === null) {
           metricRecoveryCooldown("second_recovery_refused");
           return yield* Effect.fail(new AuthError({ message: GENERIC_FAILURE }));
         }
         recoveredAt = ownAt;
       } else {
-        const securityEventRow: typeof securityEvents.$inferInsert = {
-          id: eventId ?? genId("sev_"),
-          accountId: profile.accountId,
-          kind: "account_recovered",
-          createdAt: nowSec,
-          acknowledgedAt: null,
-          ipHash: sessionMeta?.ip ? hashIp(sessionMeta.ip) : null,
-          uaLabel: sessionMeta?.uaLabel ?? null,
-        };
-
-        yield* Effect.tryPromise({
-          try: () =>
-            commitBatch(db, [
-              db.delete(sessions).where(eq(sessions.accountId, profile.accountId)),
-              db.insert(securityEvents).values(securityEventRow),
-            ]),
-          catch: (cause) => new DatabaseError({ cause }),
-        });
-
         metricSessionSecurityInvalidation("account_recovered");
         metricSecurityEventRecorded("account_recovered");
       }
@@ -538,31 +576,44 @@ export function createRecoveryFactorsModule(
       const { db } = yield* Db;
       const nowSec = Math.floor(Date.now() / 1000);
 
-      const accountPasskeys = yield* Effect.tryPromise({
+      const laterEventMin = sql`(select min(${securityEvents.createdAt}) from ${securityEvents} where ${securityEvents.accountId} = ${accountId} and ${securityEvents.kind} in ('account_recovered', 'recovery_code_consume') and ${securityEvents.createdAt} > ${recoveredAt})`;
+      const laterAccountAtSql = sql`(select case when ${accounts.lastRecoveredAt} > ${recoveredAt} then ${accounts.lastRecoveredAt} end from ${accounts} where ${accounts.id} = ${accountId})`;
+
+      const joined = yield* Effect.tryPromise({
         try: () =>
           db
             .select({
-              id: passkeys.id,
-              createdAt: passkeys.createdAt,
-              provenanceAmr: passkeys.provenanceAmr,
+              lastRecoveredAt: accounts.lastRecoveredAt,
+              laterEventAt: sql<number | null>`${laterEventMin}`,
+              passkeyId: passkeys.id,
+              passkeyCreatedAt: passkeys.createdAt,
+              passkeyProvenanceAmr: passkeys.provenanceAmr,
             })
-            .from(passkeys)
-            .where(eq(passkeys.accountId, accountId)),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-
-      const [account] = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select({ lastRecoveredAt: accounts.lastRecoveredAt })
             .from(accounts)
-            .where(eq(accounts.id, accountId))
-            .limit(1),
+            .leftJoin(passkeys, eq(passkeys.accountId, accounts.id))
+            .where(eq(accounts.id, accountId)),
         catch: (cause) => new DatabaseError({ cause }),
       });
 
-      const current = account?.lastRecoveredAt ?? null;
-      const laterRecovery = current !== null && current > recoveredAt ? current : null;
+      const current = joined[0]?.lastRecoveredAt ?? null;
+      const laterAccountAt = current !== null && current > recoveredAt ? current : null;
+      const laterEventRaw = joined[0]?.laterEventAt ?? null;
+      const laterEventAt = laterEventRaw !== null ? Number(laterEventRaw) : null;
+      const laterRecovery =
+        laterAccountAt !== null && laterEventAt !== null
+          ? Math.min(laterAccountAt, laterEventAt)
+          : (laterAccountAt ?? laterEventAt);
+
+      const accountPasskeys = joined
+        .filter(
+          (row): row is typeof row & { passkeyId: string; passkeyCreatedAt: Date } =>
+            row.passkeyId !== null && row.passkeyCreatedAt !== null,
+        )
+        .map((row) => ({
+          id: row.passkeyId,
+          createdAt: row.passkeyCreatedAt,
+          provenanceAmr: row.passkeyProvenanceAmr,
+        }));
 
       const revocable = accountPasskeys.filter((row) => {
         const createdAtSec = Math.floor(row.createdAt.getTime() / 1000);
@@ -595,30 +646,25 @@ export function createRecoveryFactorsModule(
               and(
                 eq(passkeys.accountId, accountId),
                 inArray(passkeys.id, jsonEachIn(revocable.map((row) => row.id))),
+                sql`(${laterEventMin} is null or ${passkeys.createdAt} < ${laterEventMin})`,
+                sql`(${laterAccountAtSql} is null or ${passkeys.createdAt} < ${laterAccountAtSql})`,
                 sql`(select count(*) from ${passkeys} where ${passkeys.accountId} = ${accountId}) > ${revocable.length}`,
               ),
             ),
         );
       }
-      const recoveryCodeWindow =
-        laterRecovery !== null
-          ? and(
-              eq(recoveryCodes.accountId, accountId),
-              gte(recoveryCodes.createdAt, recoveredAt),
-              lt(recoveryCodes.createdAt, laterRecovery),
-            )
-          : and(eq(recoveryCodes.accountId, accountId), gte(recoveryCodes.createdAt, recoveredAt));
-      const totpWindow =
-        laterRecovery !== null
-          ? and(
-              eq(totpCredentials.accountId, accountId),
-              gte(totpCredentials.createdAt, recoveredAt),
-              lt(totpCredentials.createdAt, laterRecovery),
-            )
-          : and(
-              eq(totpCredentials.accountId, accountId),
-              gte(totpCredentials.createdAt, recoveredAt),
-            );
+      const recoveryCodeWindow = and(
+        eq(recoveryCodes.accountId, accountId),
+        gte(recoveryCodes.createdAt, recoveredAt),
+        sql`(${laterEventMin} is null or ${recoveryCodes.createdAt} < ${laterEventMin})`,
+        sql`(${laterAccountAtSql} is null or ${recoveryCodes.createdAt} < ${laterAccountAtSql})`,
+      );
+      const totpWindow = and(
+        eq(totpCredentials.accountId, accountId),
+        gte(totpCredentials.createdAt, recoveredAt),
+        sql`(${laterEventMin} is null or ${totpCredentials.createdAt} < ${laterEventMin})`,
+        sql`(${laterAccountAtSql} is null or ${totpCredentials.createdAt} < ${laterAccountAtSql})`,
+      );
 
       statements.push(
         db.delete(sessions).where(eq(sessions.accountId, accountId)),
@@ -636,6 +682,10 @@ export function createRecoveryFactorsModule(
         try: () => commitBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       });
+
+      yield* storeCall(stores.pendingTotpEnrollments, "delete", () =>
+        stores.pendingTotpEnrollments.delete(accountId),
+      ).pipe(Effect.catch(() => Effect.void));
 
       metricSessionSecurityInvalidation("recovery_disowned");
       metricSecurityEventRecorded("recovery_disowned");

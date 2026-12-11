@@ -260,7 +260,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
         {props.email}
       </strong>
     ) : (
-      (props.addressLabel ?? "your email address")
+      props.addressLabel?.trim() || "your email address"
     );
 
   const linkWord = () => (resent() ? "a new link" : "a link");

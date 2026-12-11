@@ -12,7 +12,7 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
@@ -66,6 +66,25 @@ type ProvenanceCheck =
   | { readonly gate: "totp_mutation"; readonly lastRecoveredAt: number | null }
   | { readonly gate: "account_export"; readonly lastRecoveredAt: number | null }
   | { readonly gate: "app_delete" };
+
+type ProvenanceGateSpec =
+  | {
+      readonly gate: "passkey_mutation";
+      readonly targetId: string;
+      readonly targetCreatedAt: number | null;
+      readonly lastRecoveredAt: number | null;
+    }
+  | { readonly gate: "email_change"; readonly lastRecoveredAt?: number | null }
+  | { readonly gate: "recovery_generate"; readonly lastRecoveredAt?: number | null }
+  | { readonly gate: "totp_mutation"; readonly lastRecoveredAt?: number | null }
+  | { readonly gate: "account_export"; readonly lastRecoveredAt?: number | null }
+  | { readonly gate: "app_delete" };
+
+/** Pre-resolved account/session facts a route already holds when verifying step-up. */
+export interface StepUpVerifyContext {
+  readonly lastRecoveredAt?: number | null;
+  readonly knownLiveFamilyId?: string;
+}
 
 /** The one check both app-data gates hand the verifier. */
 export const APP_DELETE_HOLD: ProvenanceCheck = { gate: "app_delete" };
@@ -140,30 +159,35 @@ export type StepUpEmailStatus =
 
 const LINK_EXPIRED = { status: "expired" } as const;
 
+interface ProvenanceRefusal {
+  readonly outcome: RecoveryCooldownOutcome;
+  readonly window: "w1" | "w2";
+}
+
 function provenanceRefusal(
   claims: StepUpProvenanceClaims,
   check: ProvenanceCheck,
   nowMs: number,
-): RecoveryCooldownOutcome | null {
-  const refusal = PROVENANCE_REFUSAL[check.gate];
+): ProvenanceRefusal | null {
+  const outcome = PROVENANCE_REFUSAL[check.gate];
   const assertedByPasskey = claims.amr.includes("webauthn");
 
-  if (check.gate === "app_delete" && !assertedByPasskey) return refusal;
+  if (check.gate === "app_delete" && !assertedByPasskey) return { outcome, window: "w1" };
 
   if (assertedByPasskey) {
     if (claims.provenance === null || claims.createdAt === null || claims.passkeyId === null) {
-      return refusal;
+      return { outcome, window: "w1" };
     }
     const weak = claims.provenance !== "webauthn";
     const inOwnWindow = nowMs - claims.createdAt * 1000 < RECOVERY_COOLDOWN_MS;
     if (weak && inOwnWindow) {
-      if (check.gate !== "passkey_mutation") return refusal;
+      if (check.gate !== "passkey_mutation") return { outcome, window: "w1" };
       if (
         check.targetCreatedAt !== null &&
         check.targetId !== claims.passkeyId &&
         check.targetCreatedAt <= claims.createdAt
       ) {
-        return refusal;
+        return { outcome, window: "w1" };
       }
     }
   }
@@ -175,7 +199,7 @@ function provenanceRefusal(
   if (nowMs - recoveredAt * 1000 >= RECOVERY_COOLDOWN_MS) return null;
 
   if (check.gate === "email_change") {
-    return claims.amr.includes("otp") ? refusal : null;
+    return claims.amr.includes("otp") ? { outcome, window: "w2" } : null;
   }
 
   const postRecoveryCredential =
@@ -185,7 +209,7 @@ function provenanceRefusal(
     check.gate === "totp_mutation" ||
     check.gate === "account_export"
   ) {
-    return !assertedByPasskey || postRecoveryCredential ? refusal : null;
+    return !assertedByPasskey || postRecoveryCredential ? { outcome, window: "w2" } : null;
   }
 
   if (!assertedByPasskey || postRecoveryCredential) {
@@ -194,7 +218,7 @@ function provenanceRefusal(
       check.targetId !== claims.passkeyId &&
       check.targetCreatedAt < recoveredAt
     ) {
-      return refusal;
+      return { outcome, window: "w2" };
     }
   }
   return null;
@@ -269,7 +293,8 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     expectedAccountId: string,
     allowedAmr: ReadonlySet<string>,
     expectedPurpose?: StepUpPurpose,
-    provenance?: ProvenanceCheck,
+    provenance?: ProvenanceGateSpec,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<
     {
       amr: string[];
@@ -340,20 +365,116 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
           : null;
       const assertingCreatedAt = typeof createdAtClaim === "number" ? createdAtClaim : null;
 
+      const { db } = yield* Db;
+      const nowMs = Date.now();
+      const nowSec = Math.floor(nowMs / 1000);
+      const needsAccountRead =
+        provenance !== undefined &&
+        provenance.gate !== "app_delete" &&
+        provenance.lastRecoveredAt === undefined;
+      const needsSessionCheck = verifyCtx?.knownLiveFamilyId !== familyId;
+
+      let resolvedLastRecoveredAt: number | null =
+        provenance !== undefined && provenance.gate !== "app_delete"
+          ? (provenance.lastRecoveredAt ?? null)
+          : null;
+      let sessionLive = !needsSessionCheck;
+
+      if (needsAccountRead && needsSessionCheck) {
+        const rows = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({
+                lastRecoveredAt: accounts.lastRecoveredAt,
+                sessionLive: sql<number>`exists (select 1 from ${sessions} where ${sessions.accountId} = ${accountId} and ${sessions.familyId} = ${familyId} and ${sessions.restrictedUntil} is null and ${sessions.expiresAt} > ${nowSec})`,
+              })
+              .from(accounts)
+              .where(eq(accounts.id, accountId))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        resolvedLastRecoveredAt = rows[0]?.lastRecoveredAt ?? null;
+        sessionLive = Number(rows[0]?.sessionLive ?? 0) === 1;
+      } else if (needsAccountRead) {
+        const rows = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ lastRecoveredAt: accounts.lastRecoveredAt })
+              .from(accounts)
+              .where(eq(accounts.id, accountId))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        resolvedLastRecoveredAt = rows[0]?.lastRecoveredAt ?? null;
+      } else if (needsSessionCheck) {
+        const live = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ id: sessions.id })
+              .from(sessions)
+              .where(
+                and(
+                  eq(sessions.accountId, accountId),
+                  eq(sessions.familyId, familyId),
+                  isNull(sessions.restrictedUntil),
+                  gt(sessions.expiresAt, nowSec),
+                ),
+              )
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        sessionLive = live.length > 0;
+      }
+
       if (provenance) {
-        const refusal = provenanceRefusal(
+        const resolvedCheck: ProvenanceCheck =
+          provenance.gate === "app_delete" || provenance.gate === "passkey_mutation"
+            ? provenance
+            : { gate: provenance.gate, lastRecoveredAt: resolvedLastRecoveredAt };
+        let refusal = provenanceRefusal(
           {
             amr,
             passkeyId: typeof passkeyIdClaim === "string" ? passkeyIdClaim : null,
             provenance: assertingProvenance,
             createdAt: assertingCreatedAt,
           },
-          provenance,
-          Date.now(),
+          resolvedCheck,
+          nowMs,
         );
+        if (
+          refusal !== null &&
+          refusal.window === "w2" &&
+          resolvedCheck.gate === "recovery_generate" &&
+          resolvedLastRecoveredAt !== null
+        ) {
+          const [agg] = yield* Effect.tryPromise({
+            try: () =>
+              db
+                .select({
+                  total: sql<number>`count(*)`,
+                  active: sql<number>`coalesce(sum(case when ${recoveryCodes.usedAt} is null then 1 else 0 end), 0)`,
+                  maxUsedAt: sql<number | null>`max(${recoveryCodes.usedAt})`,
+                })
+                .from(recoveryCodes)
+                .where(eq(recoveryCodes.accountId, accountId)),
+            catch: (cause) => new DatabaseError({ cause }),
+          });
+          const total = Number(agg?.total ?? 0);
+          const active = Number(agg?.active ?? 0);
+          const maxUsedAt =
+            agg?.maxUsedAt !== null && agg?.maxUsedAt !== undefined ? Number(agg.maxUsedAt) : null;
+          if (
+            total > 0 &&
+            active === 0 &&
+            maxUsedAt !== null &&
+            maxUsedAt >= resolvedLastRecoveredAt
+          ) {
+            refusal = null;
+          }
+        }
         if (refusal) {
           yield* record("provenance_blocked");
-          metricRecoveryCooldown(refusal);
+          metricRecoveryCooldown(refusal.outcome);
           if (
             provenance.gate === "app_delete" &&
             assertingProvenance !== null &&
@@ -374,25 +495,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         }
       }
 
-      const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const live = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select({ id: sessions.id })
-            .from(sessions)
-            .where(
-              and(
-                eq(sessions.accountId, accountId),
-                eq(sessions.familyId, familyId),
-                isNull(sessions.restrictedUntil),
-                gt(sessions.expiresAt, nowSec),
-              ),
-            )
-            .limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (live.length === 0) {
+      if (!sessionLive) {
         yield* record("session_ended");
         return yield* Effect.fail(new AuthError({ message: "Invalid step-up token" }));
       }
@@ -788,38 +891,26 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       });
     });
 
-  const readLastRecoveredAt = (
-    accountId: string,
-  ): Effect.Effect<number | null, DatabaseError, Db> =>
-    Effect.gen(function* () {
-      const { db } = yield* Db;
-      const rows = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select({ lastRecoveredAt: accounts.lastRecoveredAt })
-            .from(accounts)
-            .where(eq(accounts.id, accountId))
-            .limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      return rows[0]?.lastRecoveredAt ?? null;
-    });
-
   const verifyStepUpForEmailChange = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
-      yield* verifyStepUpToken(stepUpToken, accountId, emailChangeAllowedAmr, "email_change", {
-        gate: "email_change",
-        lastRecoveredAt,
-      });
+      yield* verifyStepUpToken(
+        stepUpToken,
+        accountId,
+        emailChangeAllowedAmr,
+        "email_change",
+        { gate: "email_change", lastRecoveredAt: verifyCtx?.lastRecoveredAt },
+        verifyCtx,
+      );
     });
 
   const verifyStepUpForCrossDeviceApprove = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
       yield* verifyStepUpToken(
@@ -827,12 +918,15 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         accountId,
         crossDeviceApproveAllowedAmr,
         "cross_device_approve",
+        undefined,
+        verifyCtx,
       );
     });
 
   const verifyStepUpForPasskeyRegister = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<PasskeyProvenance, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const result = yield* verifyStepUpToken(
@@ -840,6 +934,8 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         accountId,
         passkeyRegisterAllowedAmr,
         "passkey_register",
+        undefined,
+        verifyCtx,
       );
 
       if (result.amr.includes("webauthn")) {
@@ -857,60 +953,55 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
   const verifyStepUpForTotpEnroll = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
-      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_enroll", {
-        gate: "totp_mutation",
-        lastRecoveredAt,
-      });
+      yield* verifyStepUpToken(
+        stepUpToken,
+        accountId,
+        passkeyRegisterAllowedAmr,
+        "totp_enroll",
+        { gate: "totp_mutation", lastRecoveredAt: verifyCtx?.lastRecoveredAt },
+        verifyCtx,
+      );
     });
 
   const verifyStepUpForTotpDisable = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
-      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_disable", {
-        gate: "totp_mutation",
-        lastRecoveredAt,
-      });
+      yield* verifyStepUpToken(
+        stepUpToken,
+        accountId,
+        passkeyRegisterAllowedAmr,
+        "totp_disable",
+        { gate: "totp_mutation", lastRecoveredAt: verifyCtx?.lastRecoveredAt },
+        verifyCtx,
+      );
     });
 
   const verifyStepUpForRecoveryGenerate = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      const { db } = yield* Db;
-      const [lastRecoveredAt, codeRows] = yield* Effect.all(
-        [
-          readLastRecoveredAt(accountId),
-          Effect.tryPromise({
-            try: () =>
-              db
-                .select({ usedAt: recoveryCodes.usedAt })
-                .from(recoveryCodes)
-                .where(eq(recoveryCodes.accountId, accountId)),
-            catch: (cause) => new DatabaseError({ cause }),
-          }),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const exhaustedAllCodes = codeRows.length > 0 && codeRows.every((row) => row.usedAt !== null);
       yield* verifyStepUpToken(
         stepUpToken,
         accountId,
         recoveryGenerateAllowedAmr,
         "recovery_generate",
-        exhaustedAllCodes ? undefined : { gate: "recovery_generate", lastRecoveredAt },
+        { gate: "recovery_generate", lastRecoveredAt: verifyCtx?.lastRecoveredAt },
+        verifyCtx,
       );
     });
 
   const verifyStepUpForAccountDelete = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
       yield* verifyStepUpToken(
@@ -918,21 +1009,24 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         accountId,
         recoveryGenerateAllowedAmr,
         "account_delete",
+        undefined,
+        verifyCtx,
       );
     });
 
   const verifyStepUpForAccountExport = (
     accountId: string,
     stepUpToken: string,
+    verifyCtx?: StepUpVerifyContext,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
       yield* verifyStepUpToken(
         stepUpToken,
         accountId,
         recoveryGenerateAllowedAmr,
         "account_export",
-        { gate: "account_export", lastRecoveredAt },
+        { gate: "account_export", lastRecoveredAt: verifyCtx?.lastRecoveredAt },
+        verifyCtx,
       );
     });
 

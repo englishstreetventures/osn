@@ -905,4 +905,44 @@ describe("publicKeyCache LRU eviction", () => {
     expect(resA._tag).toBe("Failure");
     expect(resB._tag).toBe("Success");
   });
+
+  it("rejects public key JWK with empty key_ops and private JWK in resolvePublicKey", async () => {
+    const { publicKey, privateKey } = await generateArcKeyPair();
+    const emptyOpsJwk = JSON.parse(await exportKeyToJwk(publicKey)) as Record<string, unknown>;
+    emptyOpsJwk["key_ops"] = [];
+    await expect(importPublicKeyFromJwk(JSON.stringify(emptyOpsJwk))).rejects.toThrow(
+      ArcTokenError,
+    );
+
+    const layer = createTestLayer();
+    const privateJwk = await exportKeyToJwk(privateKey);
+    const now = new Date();
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.tryPromise({
+          try: () =>
+            db.insert(serviceAccounts).values({
+              serviceId: "bad-key-svc",
+              allowedScopes: "graph:read",
+              createdAt: now,
+              updatedAt: now,
+            }),
+          catch: (e) => e,
+        });
+        yield* Effect.tryPromise({
+          try: () =>
+            db.insert(serviceAccountKeys).values({
+              keyId: "bad-priv-kid",
+              serviceId: "bad-key-svc",
+              publicKeyJwk: privateJwk,
+              registeredAt: now,
+            }),
+          catch: (e) => e,
+        });
+        const err = yield* Effect.flip(resolvePublicKey("bad-priv-kid", "bad-key-svc"));
+        expect(err._tag).toBe("ArcTokenError");
+      }).pipe(Effect.provide(layer)),
+    );
+  });
 });

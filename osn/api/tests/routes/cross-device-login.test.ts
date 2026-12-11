@@ -222,6 +222,23 @@ describe("cross-device login routes", () => {
     );
     expect(otpRes.status).toBe(400);
 
+    const totpToken = await Effect.runPromise(
+      mintStepUpToken(auth, accountId, "totp", "cross_device_approve").pipe(
+        Effect.provide(cap.layer),
+      ),
+    );
+    const totpRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/approve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ secret, step_up_token: totpToken }),
+      }),
+    );
+    expect(totpRes.status).toBe(400);
+
     const wrongPurposeToken = await Effect.runPromise(
       mintStepUpToken(auth, accountId, "passkey", "recovery_generate").pipe(
         Effect.provide(cap.layer),
@@ -247,6 +264,25 @@ describe("cross-device login routes", () => {
       }),
     );
     expect(((await statusRes.json()) as { status: string }).status).toBe("pending");
+
+    const passkeyToken = await Effect.runPromise(
+      mintStepUpToken(auth, accountId, "passkey", "cross_device_approve").pipe(
+        Effect.provide(cap.layer),
+      ),
+    );
+    const headerRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/approve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+          "x-step-up-token": passkeyToken,
+        },
+        body: JSON.stringify({ secret }),
+      }),
+    );
+    expect(headerRes.status).toBe(200);
+    expect(await headerRes.json()).toEqual({ success: true });
   });
 
   it("reject returns 200 and marks request as rejected", async () => {

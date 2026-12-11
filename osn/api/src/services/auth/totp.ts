@@ -31,7 +31,7 @@ import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
 import { genId } from "./helpers";
 import type { SecurityEventsModule } from "./security-events";
-import type { MintingSession, StepUpModule } from "./step-up";
+import type { MintingSession, StepUpModule, StepUpVerifyContext } from "./step-up";
 import { storeCall } from "./store-call";
 import type { SessionMeta } from "./types";
 
@@ -210,13 +210,14 @@ export function createTotpModule(
   const beginTotpEnrollment = (
     accountId: string,
     stepUpToken: string,
+    opts?: { readonly email?: string; readonly stepUpContext?: StepUpVerifyContext },
   ): Effect.Effect<
     { otpauthUri: string; totpSecret: string },
     AuthError | DatabaseError | CoordinationError,
     Db
   > =>
     Effect.gen(function* () {
-      yield* verifyStepUpForTotpEnroll(accountId, stepUpToken);
+      yield* verifyStepUpForTotpEnroll(accountId, stepUpToken, opts?.stepUpContext);
       const ring = yield* keyRing();
 
       const existing = yield* confirmedCredential(accountId);
@@ -226,14 +227,23 @@ export function createTotpModule(
         );
       }
 
-      const { db } = yield* Db;
-      const accountRows = yield* Effect.tryPromise({
-        try: () => db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      const account = accountRows[0];
-      if (!account) {
-        return yield* Effect.fail(new AuthError({ message: "Account not found" }));
+      let accountEmail = opts?.email;
+      if (accountEmail === undefined) {
+        const { db } = yield* Db;
+        const accountRows = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ email: accounts.email })
+              .from(accounts)
+              .where(eq(accounts.id, accountId))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        const account = accountRows[0];
+        if (!account) {
+          return yield* Effect.fail(new AuthError({ message: "Account not found" }));
+        }
+        accountEmail = account.email;
       }
 
       const secret = generateTotpSecret();
@@ -251,7 +261,7 @@ export function createTotpModule(
       );
 
       return {
-        otpauthUri: totpUri({ secret, accountName: account.email, issuer: config.rpName }),
+        otpauthUri: totpUri({ secret, accountName: accountEmail, issuer: config.rpName }),
         totpSecret: base32Encode(secret),
       };
     }).pipe(withTotpOp("enroll_begin"));
@@ -359,13 +369,14 @@ export function createTotpModule(
     accountId: string,
     stepUpToken: string,
     eventMeta?: SessionMeta,
+    stepUpContext?: StepUpVerifyContext,
   ): Effect.Effect<
     { disabled: boolean },
     AuthError | DatabaseError | CoordinationError,
     Db | EmailService
   > =>
     Effect.gen(function* () {
-      yield* verifyStepUpForTotpDisable(accountId, stepUpToken);
+      yield* verifyStepUpForTotpDisable(accountId, stepUpToken, stepUpContext);
 
       const credential = yield* confirmedCredential(accountId);
       if (!credential) {

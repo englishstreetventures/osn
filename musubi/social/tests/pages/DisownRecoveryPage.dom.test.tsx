@@ -2,13 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testin
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  disown: vi.fn<(input: { token: string }) => Promise<void>>(),
+  disown: vi.fn<(token: string) => Promise<void>>(),
 }));
 
-vi.mock("../../src/lib/authClients", () => ({
-  recoveryClient: {
-    disown: (input: { token: string }) => mocks.disown(input),
-  },
+vi.mock("../../src/lib/disown-client", () => ({
+  disownRecovery: (token: string) => mocks.disown(token),
 }));
 
 import { captureDisownToken, disownToken } from "../../src/lib/disown";
@@ -25,8 +23,13 @@ describe("DisownRecoveryPage", () => {
     cleanup();
   });
 
-  it("strips #token from the URL on boot and submits only after an explicit button press", async () => {
-    mocks.disown.mockResolvedValue(undefined);
+  it("strips #token from the URL on boot, announces busy state, submits only after press, and clears the token on completion", async () => {
+    let finish!: () => void;
+    mocks.disown.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = () => resolve();
+      }),
+    );
     const fixture = `rdt_test.${"a".repeat(16)}`;
     window.history.replaceState(null, "", `/recovery/disown#token=${fixture}`);
     captureDisownToken();
@@ -41,8 +44,19 @@ describe("DisownRecoveryPage", () => {
     expect(mocks.disown).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Undo this recovery" }));
-    await waitFor(() => expect(mocks.disown).toHaveBeenCalledWith({ token: fixture }));
+    await waitFor(() => expect(mocks.disown).toHaveBeenCalledWith(fixture));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Undoing recovery…");
+
+    finish();
     expect(await screen.findByRole("heading", { name: "Recovery undone" })).toBeTruthy();
+    expect(disownToken()).toBeNull();
+
+    cleanup();
+    render(() => <DisownRecoveryPage />);
+    expect(
+      await screen.findByRole("heading", { name: "This link is no longer valid" }),
+    ).toBeTruthy();
   });
 
   it("keeps the token retryable when disown fails with a transport or rate-limit error", async () => {
@@ -62,7 +76,7 @@ describe("DisownRecoveryPage", () => {
     expect(mocks.disown).toHaveBeenCalledTimes(2);
   });
 
-  it("shows an invalid-link card when no token was present", async () => {
+  it("shows an invalid-link card with a secondary link when no token was present", async () => {
     window.history.replaceState(null, "", "/recovery/disown");
     captureDisownToken();
 
@@ -70,6 +84,8 @@ describe("DisownRecoveryPage", () => {
     expect(
       await screen.findByRole("heading", { name: "This link is no longer valid" }),
     ).toBeTruthy();
+    const link = screen.getByRole("link", { name: /Go to Musubi/ });
+    expect(link.className).toContain("bg-ui-surface-sunk");
     expect(mocks.disown).not.toHaveBeenCalled();
   });
 });

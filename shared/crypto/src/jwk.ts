@@ -110,7 +110,11 @@ export async function importPublicKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
   ) {
     throw new ArcTokenError({ message: "Invalid JWK: expected a public key" });
   }
-  return importJWK(parsed, ARC_ALG) as Promise<CryptoKey>;
+  const key = (await importJWK(parsed, ARC_ALG)) as CryptoKey;
+  if (key.type !== "public" || !key.usages.includes("verify")) {
+    throw new ArcTokenError({ message: "Invalid JWK: expected a verifying public key" });
+  }
+  return key;
 }
 
 /** Default ARC token TTL — 5 minutes. */

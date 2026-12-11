@@ -64,7 +64,7 @@ export function createAccountExportRoutes(
   const auth = createAuthService(authConfig);
   const contentDisposition = `attachment; filename="${exportFileName(authConfig.instanceName)}"`;
   const { run } = makeAppRunner<Db>(runtime, Layer.merge(dbLayer, loggerLayer));
-  const { liveSessionGate } = createLiveSessionCheck({ auth, run, cookieConfig });
+  const { liveSession } = createLiveSessionCheck({ auth, run, cookieConfig });
   const handleError = (e: unknown) => publicError(e, loggerLayer);
 
   type IpCtx = {
@@ -116,16 +116,11 @@ export function createAccountExportRoutes(
           return { error: "unauthorized" };
         }
 
-        const staleErr = await liveSessionGate(
-          "account_export",
-          profile.accountId,
-          claims,
-          headers.cookie,
-        );
-        if (staleErr) {
+        const live = await liveSession("account_export", profile.accountId, claims, headers.cookie);
+        if (live.refusal) {
           set.status = 409;
           metricAccountExportRequested("unauthorized");
-          return staleErr;
+          return live.refusal;
         }
 
         const stepUpToken = headers["x-step-up-token"];
@@ -135,7 +130,12 @@ export function createAccountExportRoutes(
           return { error: "step_up_required" };
         }
         try {
-          await run(auth.verifyStepUpForAccountExport(profile.accountId, stepUpToken));
+          await run(
+            auth.verifyStepUpForAccountExport(profile.accountId, stepUpToken, {
+              lastRecoveredAt: profile.lastRecoveredAt,
+              knownLiveFamilyId: live.familyId,
+            }),
+          );
         } catch (e) {
           if (!isAuthError(e)) throw e;
           set.status = 403;
