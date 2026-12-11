@@ -1,9 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { plans, products } from "@cire/billing/plans";
-import { createLocalStripe, pricesOf, type LocalStripe } from "@tools/local-stripe";
+import {
+  createLocalStripe,
+  pricesOf,
+  type LocalStripe,
+  type LocalStripeStore,
+} from "@tools/local-stripe";
 import { Miniflare, Request as MiniflareRequest, Response as MiniflareResponse } from "miniflare";
 
 import {
@@ -26,9 +31,6 @@ export type { BillingCall, OutboxEntry } from "./local";
 /** The id of the billing Worker's D1 database, under the state directory's `d1/`. */
 export const BILLING_D1_ID = "billing-db-local";
 
-/** The local Worker's webhook signing secret, which local Stripe signs every event under. */
-export const LOCAL_WEBHOOK_SECRET = "whsec_local_billing";
-
 const CRON = "*/15 * * * *";
 
 const CRON_MS = 15 * 60_000;
@@ -38,6 +40,17 @@ const TICK_QUEUE = "billing-tick-local";
 
 /** Where the billing D1 is kept under a state directory. */
 export const d1PersistDir = (stateDir: string): string => join(stateDir, "d1");
+
+/** Where local Stripe's objects are kept under a state directory, beside the D1 that names them. */
+export const stripeStatePath = (stateDir: string): string => join(stateDir, "stripe.json");
+
+const fileStore = (path: string): LocalStripeStore => ({
+  load: () => (existsSync(path) ? readFileSync(path, "utf8") : null),
+  save: (state) => {
+    writeFileSync(`${path}.next`, state);
+    renameSync(`${path}.next`, path);
+  },
+});
 
 /** A running local billing Worker. */
 export interface LocalBilling {
@@ -81,19 +94,23 @@ async function bundleFor(config: LocalBillingConfig): Promise<BillingBundle> {
 
 /**
  * Starts Cire's billing Worker, the bundle the cire stack deploys, in workerd
- * through Miniflare: a bridge that alone listens, the Worker on its own D1 and
- * queues with its outbound fetch held to local Stripe, and a sink for its
- * events queue. Applies the Worker's migrations before it answers.
+ * through Miniflare: a bridge in front, the Worker on its own D1 and queues
+ * with its outbound fetch held to local Stripe, and a sink for its events
+ * queue. Local Stripe's objects are kept in the state directory beside the
+ * D1. The webhook signing secret is drawn at each boot and shared with local
+ * Stripe alone. Applies the Worker's migrations before it answers.
  */
 export async function startLocalBilling(config: LocalBillingConfig): Promise<LocalBilling> {
   mkdirSync(config.stateDir, { recursive: true });
   const bundle = await bundleFor(config);
   const compatibility = billingCompatibility();
   const secret = randomBytes(32).toString("hex");
+  const webhookSecret = `whsec_${randomBytes(32).toString("hex")}`;
   const stripe = createLocalStripe({
     prices: pricesOf(plans, products),
-    webhookSecret: LOCAL_WEBHOOK_SECRET,
+    webhookSecret,
     idTag: Date.now().toString(36),
+    store: fileStore(stripeStatePath(config.stateDir)),
     deliver: async (body, signature) => {
       const answer = await miniflare.dispatchFetch("http://localhost/webhook", {
         method: "POST",
@@ -106,13 +123,14 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
   });
 
   const scheduled = async (): Promise<string> => {
+    stripe.sweep();
     const billing = await miniflare.getWorker("billing");
     const result = await billing.scheduled({ scheduledTime: new Date(), cron: CRON });
     return result.outcome;
   };
 
   const local = createLocalRoutes({ secret, stripe, scheduled, eventsUrl: config.eventsUrl });
-  const outbound = stripeOutbound(stripe);
+  const outbound = stripeOutbound(stripe, config.secretKey);
 
   const miniflare = new Miniflare({
     host: config.host,
@@ -146,7 +164,7 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
         bindings: {
           OSN_ENV: "local",
           BILLING_STRIPE_SECRET_KEY: config.secretKey,
-          STRIPE_BILLING_WEBHOOK_SECRET: LOCAL_WEBHOOK_SECRET,
+          STRIPE_BILLING_WEBHOOK_SECRET: webhookSecret,
           BILLING_RETURN_ORIGINS: config.returnOrigins,
           BILLING_CHECKOUT_ENABLED: "true",
           BILLING_PURCHASE_ENABLED: "true",
@@ -179,6 +197,7 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
       config.migrationsDir,
     );
   } catch (error) {
+    stripe.close();
     await miniflare.dispose();
     throw error;
   }
@@ -200,6 +219,7 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
     events: local.events,
     async stop() {
       if (timer !== undefined) clearInterval(timer);
+      stripe.close();
       await stripe.idle();
       await miniflare.dispose();
     },

@@ -19,7 +19,8 @@ export interface BillingCall {
  * One delivery of a purchase change from the Worker's events queue: the
  * queue's message id, which delivery of it this is, and the answer from
  * `BILLING_EVENTS_URL` (`null` when unset or unreachable). A retried message
- * is recorded once per delivery, as a consumer receives it.
+ * is recorded once per delivery, as a consumer receives it. A redirect is not
+ * followed: it is recorded as the answer, and the message is retried.
  */
 export interface OutboxEntry {
   readonly id: string;
@@ -87,6 +88,7 @@ export function createLocalRoutes(options: LocalRoutesOptions): LocalRoutes {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(message),
+        redirect: "manual",
       });
       await answer.body?.cancel();
       return answer.status;

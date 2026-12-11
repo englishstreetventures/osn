@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { connect } from "node:net";
 
+import type { OutboxEntry } from "../../src/local";
 import type { LocalBilling } from "../../src/runner";
-import { bootLocalBilling, removeStateDirs } from "./support/boot";
+import { bootLocalBilling, HOST_ORIGIN, removeStateDirs } from "./support/boot";
 
 setDefaultTimeout(60_000);
 
@@ -131,6 +132,27 @@ describe("the bridge refuses", () => {
     expect(await sendRaw({ method, path: "/check", headers: json, body: CHECK })).toBe(404);
   });
 
+  test.each(["same-origin", "same-site", "cross-site"])(
+    "the admin routes from a browser page, Sec-Fetch-Site: %s, with 403",
+    async (site) => {
+      expect(
+        await sendRaw({
+          path: "/__local/calls",
+          method: "GET",
+          headers: { "Sec-Fetch-Site": site },
+        }),
+      ).toBe(403);
+      expect(
+        await sendRaw({
+          path: "/__local/scheduled",
+          method: "POST",
+          host: `billing.cire.localhost:${port}`,
+          headers: { "Sec-Fetch-Site": site },
+        }),
+      ).toBe(403);
+    },
+  );
+
   test("and records none of the refused calls", async () => {
     expect(await calls()).toEqual([]);
   });
@@ -166,6 +188,17 @@ describe("the bridge serves", () => {
     ]);
   });
 
+  test("the admin routes to a typed URL, Sec-Fetch-Site: none, or to a client that sends none", async () => {
+    expect(
+      await sendRaw({
+        path: "/__local/calls",
+        method: "GET",
+        headers: { "Sec-Fetch-Site": "none" },
+      }),
+    ).toBe(200);
+    expect(await sendRaw({ path: "/__local/calls", method: "GET" })).toBe(200);
+  });
+
   test("the webhook, which refuses an unsigned event as the deployed Worker does", async () => {
     const answer = await fetch(`${billing.url}/webhook`, {
       method: "POST",
@@ -174,5 +207,97 @@ describe("the bridge serves", () => {
     });
     expect(answer.status).toBe(400);
     expect(await answer.json()).toMatchObject({ outcome: "invalid_signature" });
+  });
+});
+
+const hmacHex = async (secret: string, payload: string): Promise<string> => {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return Buffer.from(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)),
+  ).toString("hex");
+};
+
+let forgedCount = 0;
+
+describe("a webhook event signed under any secret but the boot's own", () => {
+  const routes: readonly (readonly [string, Pick<Sent, "host" | "headers">])[] = [
+    [
+      "past the bridge with MF-Route-Override and a forged Host",
+      { host: "evil.test", headers: { "MF-Route-Override": "billing" } },
+    ],
+    [
+      "past the bridge with MF-Route-Override on a loopback Host",
+      { headers: { "MF-Route-Override": "billing" } },
+    ],
+    [
+      "past the bridge with MF-Route-Override and MF-Original-URL",
+      {
+        host: "evil.test",
+        headers: { "MF-Route-Override": "billing", "MF-Original-URL": "http://127.0.0.1/webhook" },
+      },
+    ],
+    ["through the bridge", {}],
+  ];
+
+  test.each(routes)("is refused %s, and the purchase it names stays open", async (_name, sent) => {
+    forgedCount += 1;
+    const reference = `upg_forged_${forgedCount}`;
+    const started = await fetch(`${billing.url}/purchase`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify([
+        {
+          reference,
+          product: "wedding_gold",
+          successUrl: `${HOST_ORIGIN}/upgrade/done`,
+          cancelUrl: `${HOST_ORIGIN}/upgrade`,
+        },
+      ]),
+    });
+    const { url } = (await started.json()) as { url: string };
+    const session = url.split("/").at(-1) ?? "";
+    expect(session).toMatch(/^cs_local_/);
+    const body = JSON.stringify({
+      id: `evt_forged_${reference}`,
+      object: "event",
+      api_version: "2025-03-31.basil",
+      created: Math.floor(Date.now() / 1000),
+      livemode: false,
+      type: "checkout.session.expired",
+      data: {
+        object: {
+          id: session,
+          object: "checkout.session",
+          status: "expired",
+          url: null,
+          mode: "payment",
+          customer: null,
+          subscription: null,
+        },
+      },
+    });
+    const t = Math.floor(Date.now() / 1000);
+    const forged = `t=${t},v1=${await hmacHex("whsec_local_billing", `${t}.${body}`)}`;
+    const status = await sendRaw({
+      path: "/webhook",
+      host: sent.host,
+      headers: { ...json, "stripe-signature": forged, ...sent.headers },
+      body,
+    });
+    expect([400, 403]).toContain(status);
+    const read = await fetch(`${billing.url}/purchaseStatus`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify([{ reference }]),
+    });
+    expect(await read.json()).toMatchObject({ ok: true, status: "open" });
+    const outbox = (await (await fetch(`${billing.url}/__local/events`)).json()) as OutboxEntry[];
+    expect(outbox.filter((entry) => entry.reference === reference)).toEqual([]);
   });
 });
