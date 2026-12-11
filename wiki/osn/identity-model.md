@@ -2,7 +2,7 @@
 title: Identity Model — Accounts, Profiles & Organisations
 tags: [identity, accounts, profiles, organisations, multi-account]
 related:
-  - "[[one-account-with-profiles-over-osn-multi-profile]]"
+  - "[[one-account-with-personal-and-managed-profiles]]"
   - "[[social-graph]]"
   - "[[osn-core]]"
   - "[[backend-patterns]]"
@@ -12,12 +12,12 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 # Identity Model
 
 > [!important]
-> This page describes the model that runs today. The owner has decided to replace it with one account per person, managed profiles that cross apps, and personal alts inside each app: [[one-account-with-profiles-over-osn-multi-profile]]. Until that work lands, build against this page.
+> This page describes the model that runs today. The owner has decided to replace it with one account per person with up to five personal profiles and a main one, managed profiles that cross apps, and apps enabled per profile rather than per account: [[one-account-with-personal-and-managed-profiles]]. Until that work lands, build against this page.
 
 ## Terminology
 
