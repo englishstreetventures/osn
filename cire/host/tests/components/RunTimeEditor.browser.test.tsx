@@ -394,25 +394,33 @@ describe("the event picker", () => {
 });
 
 describe("the popover, from the keyboard", () => {
-  it("keeps Tab inside while open, and Escape hands the focus back", async () => {
-    await page.viewport(390, 1100);
-    checklist();
-    await screen.findByTestId("tasks-day_of");
-    triggerFor("Bring the rings").focus();
-    await userEvent.keyboard("{Enter}");
-    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-    const stops = dialog.querySelectorAll("input, select, button").length;
-    for (let i = 0; i < stops + 2; i++) {
-      await userEvent.keyboard("{Tab}");
-      expect(dialog.contains(document.activeElement), `Tab ${i + 1} stays in the popover`).toBe(
-        true,
+  for (const [name, key] of [
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ] as const) {
+    it(`opens on ${name}, keeps Tab inside while open, and Escape hands the focus back`, async () => {
+      await page.viewport(390, 1100);
+      checklist();
+      await screen.findByTestId("tasks-day_of");
+      triggerFor("Bring the rings").focus();
+      await userEvent.keyboard(key);
+      const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+      expect(dialog.hasAttribute("data-instant")).toBe(true);
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      const stops = dialog.querySelectorAll("input, select, button").length;
+      for (let i = 0; i < stops * 3; i++) {
+        await userEvent.keyboard("{Tab}");
+        expect(dialog.contains(document.activeElement), `Tab ${i + 1} stays in the popover`).toBe(
+          true,
+        );
+      }
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull(),
       );
-    }
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(triggerFor("Bring the rings")));
-  });
+      await waitFor(() => expect(document.activeElement).toBe(triggerFor("Bring the rings")));
+    });
+  }
 
   it("saves from the keyboard and leaves the focus on the trigger, now showing the time", async () => {
     await page.viewport(390, 1100);

@@ -1,19 +1,24 @@
 import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
-import { Popover } from "@kobalte/core/popover";
 import { useAuth } from "@shared/rp-auth/solid";
-import { createExitHold } from "@shared/ui/ui/exit-hold";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@ui-sdk/solid/popover";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
+import { createDroplet } from "../lib/droplet";
 import { splitIso } from "../lib/event-datetime";
 import type { EventRow } from "../lib/events-store";
-import { createOpenedBy, focusPanelOnOpen } from "../lib/popover-open";
 import { type ZonedTime, zonedTime } from "../lib/run-sheet-display";
 import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/run-time-write";
 import type { TaskRow } from "../lib/tasks-store";
@@ -79,13 +84,13 @@ function shownTime(task: TaskRow): ZonedTime | null {
 }
 
 const SLOT =
-  "border-border-strong bg-bg text-text-muted hover:border-gold hover:text-text data-[expanded]:border-gold data-[expanded]:text-gold-ink flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
+  "border-border-strong bg-bg text-text-muted hover:border-gold hover:text-text data-[open]:border-gold data-[open]:text-gold-ink flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
 const PILL =
   "font-body text-ui-xs inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-medium whitespace-nowrap tabular-nums";
 const PILL_INK = "border-border-strong text-text";
 const PILL_INK_REMOVED = "border-warn/60 text-warn";
 const PILL_CONTROL =
-  "hover:border-gold data-[expanded]:border-gold transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
+  "hover:border-gold data-[open]:border-gold transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
 
 function TimeFace(props: { task: TaskRow; time: ZonedTime }) {
   const away = () => {
@@ -144,8 +149,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   let trigger: HTMLButtonElement | undefined;
 
   const [open, setOpen] = createSignal(false);
-  const exit = createExitHold(open);
-  const openedBy = createOpenedBy();
+  const droplet = createDroplet();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -273,22 +277,18 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   return (
     <Popover
       open={open()}
-      onOpenChange={(next) => {
+      onOpenChange={(next, details) => {
         if (next) {
           reset();
+          droplet.opening(details);
           props.onOpen?.();
         }
         setOpen(next);
       }}
-      forceMount={exit.mounted()}
-      placement="bottom-end"
-      gutter={6}
-      modal
-      preventScroll={false}
+      modal="trap-focus"
     >
-      <Popover.Trigger
+      <PopoverTrigger
         ref={trigger}
-        {...openedBy.triggerProps}
         disabled={props.disabled}
         class={
           shown()
@@ -307,216 +307,214 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
         >
           {(at) => <TimeFace task={props.task} time={at()} />}
         </Show>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          ref={(el: HTMLElement) => {
-            exit.parts.clear();
-            exit.parts.add(el);
-          }}
-          onOpenAutoFocus={focusPanelOnOpen}
-          data-instant={openedBy.instant() ? "" : undefined}
-          class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align={droplet.align(trigger)}
+        sideOffset={6}
+        initialFocus="content"
+        ref={droplet.panel}
+        {...droplet.attrs()}
+        class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
+      >
+        <form
+          class="droplet-popover-body flex flex-col gap-4 p-4"
+          onSubmit={save}
+          novalidate
+          aria-busy={saving() ? "true" : undefined}
         >
-          <form
-            class="droplet-popover-body flex flex-col gap-4 p-4"
-            onSubmit={save}
-            novalidate
-            aria-busy={saving() ? "true" : undefined}
+          <PopoverTitle class={eyebrowClass({ tone: "muted" })}>Set task time</PopoverTitle>
+          <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
+
+          <Field
+            label="Event"
+            hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
           >
-            <Popover.Title class={eyebrowClass({ tone: "muted" })}>Set task time</Popover.Title>
-            <Popover.Description class="sr-only">{props.task.title}</Popover.Description>
-
-            <Field
-              label="Event"
-              hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
-            >
-              {(field) => (
-                <Select
-                  size="form"
-                  class="min-w-0"
-                  {...field}
-                  value={eventId()}
-                  onChange={(e) => pickEvent(e.currentTarget.value)}
-                >
-                  <option value="" selected={eventId() === ""}>
-                    No event — a fixed time
+            {(field) => (
+              <Select
+                size="form"
+                class="min-w-0"
+                {...field}
+                value={eventId()}
+                onChange={(e) => pickEvent(e.currentTarget.value)}
+              >
+                <option value="" selected={eventId() === ""}>
+                  No event — a fixed time
+                </option>
+                <Show when={props.events === null && !props.eventsFailed}>
+                  <option value="" disabled>
+                    Loading the events…
                   </option>
-                  <Show when={props.events === null && !props.eventsFailed}>
-                    <option value="" disabled>
-                      Loading the events…
+                </Show>
+                <Show when={eventId() !== "" && chosen() === null}>
+                  <option value={eventId()} selected>
+                    {props.events === null ? "Its event" : "An event no longer on the schedule"}
+                  </option>
+                </Show>
+                <For each={events()}>
+                  {(entry) => (
+                    <option value={entry.event.id} selected={entry.event.id === eventId()}>
+                      {entry.start
+                        ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
+                        : entry.event.name}
                     </option>
-                  </Show>
-                  <Show when={eventId() !== "" && chosen() === null}>
-                    <option value={eventId()} selected>
-                      {props.events === null ? "Its event" : "An event no longer on the schedule"}
-                    </option>
-                  </Show>
-                  <For each={events()}>
-                    {(entry) => (
-                      <option value={entry.event.id} selected={entry.event.id === eventId()}>
-                        {entry.start
-                          ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
-                          : entry.event.name}
-                      </option>
-                    )}
-                  </For>
-                </Select>
-              )}
-            </Field>
+                  )}
+                </For>
+              </Select>
+            )}
+          </Field>
 
-            <Show
-              when={eventId() !== ""}
-              fallback={
-                <>
-                  <DateAndTime
-                    date={date()}
-                    time={time()}
-                    onDate={(v) => {
-                      dateTouched = true;
-                      setDate(v);
-                    }}
-                    onTime={setTime}
-                  />
-                  <Field
-                    label="Time zone"
-                    hint={zone() ? describeTimeZone(zone(), date()) : undefined}
-                  >
-                    {(field) => (
-                      <Select
-                        size="form"
-                        class="min-w-0"
-                        {...field}
-                        value={zone()}
-                        onChange={(e) => {
-                          zoneTouched = true;
-                          setZone(e.currentTarget.value);
-                        }}
-                      >
-                        <For each={zoneGroups()}>
-                          {(group) => (
-                            <optgroup label={group.label}>
-                              <For each={group.zones}>{(z) => <option value={z}>{z}</option>}</For>
-                            </optgroup>
-                          )}
-                        </For>
-                      </Select>
-                    )}
-                  </Field>
-                </>
-              }
-            >
+          <Show
+            when={eventId() !== ""}
+            fallback={
               <>
-                <RadioGroup
-                  box="native"
-                  size="sm"
-                  orientation="vertical"
-                  name={`${id}-mode`}
-                  value={mode()}
-                  onChange={(value) => setMode(value === "clock" ? "clock" : "offset")}
-                  aria-label={`How the time follows ${eventName()}`}
+                <DateAndTime
+                  date={date()}
+                  time={time()}
+                  onDate={(v) => {
+                    dateTouched = true;
+                    setDate(v);
+                  }}
+                  onTime={setTime}
+                />
+                <Field
+                  label="Time zone"
+                  hint={zone() ? describeTimeZone(zone(), date()) : undefined}
                 >
-                  <RadioGroupItem value="offset" label="Before or after the start" />
-                  <RadioGroupItem value="clock" label="At a clock time" />
-                </RadioGroup>
-                <Show
-                  when={mode() === "offset"}
-                  fallback={
-                    <div class="flex flex-col gap-1.5">
-                      <DateAndTime
-                        date={date()}
-                        time={time()}
-                        onDate={(v) => {
-                          dateTouched = true;
-                          setDate(v);
-                        }}
-                        onTime={setTime}
-                      />
-                      <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
-                        {chosen()
-                          ? `On ${eventName()}'s clock: ${describeTimeZone(chosen()!.event.timezone, date())}`
-                          : "On the event's own clock."}
-                      </p>
-                    </div>
-                  }
-                >
-                  <div class="flex flex-col gap-1.5">
-                    <div class="flex items-end gap-2">
-                      <Field label="Minutes" class="w-24 shrink-0">
-                        {(field) => (
-                          <Input
-                            size="form"
-                            {...field}
-                            type="number"
-                            inputmode="numeric"
-                            min="0"
-                            max={String(MAX_OFFSET_MINUTES)}
-                            step="1"
-                            value={minutes()}
-                            onInput={(e) => setMinutes(e.currentTarget.value)}
-                          />
-                        )}
-                      </Field>
-                      <Field label="Before or after" class="min-w-0 flex-1">
-                        {(field) => (
-                          <Select
-                            size="form"
-                            {...field}
-                            value={direction()}
-                            onChange={(e) =>
-                              setDirection(e.currentTarget.value === "after" ? "after" : "before")
-                            }
-                          >
-                            <option value="before">before the start</option>
-                            <option value="after">after the start</option>
-                          </Select>
-                        )}
-                      </Field>
-                    </div>
-                    <p
-                      class="font-body text-text-muted text-ui-xs leading-ui-snug"
-                      aria-live="polite"
+                  {(field) => (
+                    <Select
+                      size="form"
+                      class="min-w-0"
+                      {...field}
+                      value={zone()}
+                      onChange={(e) => {
+                        zoneTouched = true;
+                        setZone(e.currentTarget.value);
+                      }}
                     >
-                      {lands()
-                        ? `${lands()}, on ${eventName()}'s clock`
-                        : `Moves with ${eventName()}.`}
+                      <For each={zoneGroups()}>
+                        {(group) => (
+                          <optgroup label={group.label}>
+                            <For each={group.zones}>{(z) => <option value={z}>{z}</option>}</For>
+                          </optgroup>
+                        )}
+                      </For>
+                    </Select>
+                  )}
+                </Field>
+              </>
+            }
+          >
+            <>
+              <RadioGroup
+                box="native"
+                size="sm"
+                orientation="vertical"
+                name={`${id}-mode`}
+                value={mode()}
+                onChange={(value) => setMode(value === "clock" ? "clock" : "offset")}
+                aria-label={`How the time follows ${eventName()}`}
+              >
+                <RadioGroupItem value="offset" label="Before or after the start" />
+                <RadioGroupItem value="clock" label="At a clock time" />
+              </RadioGroup>
+              <Show
+                when={mode() === "offset"}
+                fallback={
+                  <div class="flex flex-col gap-1.5">
+                    <DateAndTime
+                      date={date()}
+                      time={time()}
+                      onDate={(v) => {
+                        dateTouched = true;
+                        setDate(v);
+                      }}
+                      onTime={setTime}
+                    />
+                    <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
+                      {chosen()
+                        ? `On ${eventName()}'s clock: ${describeTimeZone(chosen()!.event.timezone, date())}`
+                        : "On the event's own clock."}
                     </p>
                   </div>
-                </Show>
-              </>
-            </Show>
-
-            <Show when={error()}>
-              {(message) => (
-                <Notice tone="danger" alert>
-                  {message()}
-                </Notice>
-              )}
-            </Show>
-
-            <div class="flex flex-wrap items-center gap-2 pt-1">
-              <Show when={hasTime()}>
-                <Button variant="subtle" onClick={() => void send(null)}>
-                  Clear time
-                </Button>
+                }
+              >
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex items-end gap-2">
+                    <Field label="Minutes" class="w-24 shrink-0">
+                      {(field) => (
+                        <Input
+                          size="form"
+                          {...field}
+                          type="number"
+                          inputmode="numeric"
+                          min="0"
+                          max={String(MAX_OFFSET_MINUTES)}
+                          step="1"
+                          value={minutes()}
+                          onInput={(e) => setMinutes(e.currentTarget.value)}
+                        />
+                      )}
+                    </Field>
+                    <Field label="Before or after" class="min-w-0 flex-1">
+                      {(field) => (
+                        <Select
+                          size="form"
+                          {...field}
+                          value={direction()}
+                          onChange={(e) =>
+                            setDirection(e.currentTarget.value === "after" ? "after" : "before")
+                          }
+                        >
+                          <option value="before">before the start</option>
+                          <option value="after">after the start</option>
+                        </Select>
+                      )}
+                    </Field>
+                  </div>
+                  <p
+                    class="font-body text-text-muted text-ui-xs leading-ui-snug"
+                    aria-live="polite"
+                  >
+                    {lands()
+                      ? `${lands()}, on ${eventName()}'s clock`
+                      : `Moves with ${eventName()}.`}
+                  </p>
+                </div>
               </Show>
-              <div class="ms-auto flex items-center gap-3">
-                <Button variant="subtle" onClick={() => setOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  aria-disabled={saving() ? "true" : undefined}
-                >
-                  {saving() ? "Saving…" : "Save"}
-                </Button>
-              </div>
+            </>
+          </Show>
+
+          <Show when={error()}>
+            {(message) => (
+              <Notice tone="danger" alert>
+                {message()}
+              </Notice>
+            )}
+          </Show>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <Show when={hasTime()}>
+              <Button variant="subtle" onClick={() => void send(null)}>
+                Clear time
+              </Button>
+            </Show>
+            <div class="ms-auto flex items-center gap-3">
+              <Button variant="subtle" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                aria-disabled={saving() ? "true" : undefined}
+              >
+                {saving() ? "Saving…" : "Save"}
+              </Button>
             </div>
-          </form>
-        </Popover.Content>
-      </Popover.Portal>
+          </div>
+        </form>
+      </PopoverContent>
     </Popover>
   );
 }
