@@ -244,6 +244,10 @@ describe("the page's one tooltip", () => {
     await frames();
     expect(shown.getAttribute("role")).toBe("tooltip");
     expect(shown.getAttribute("aria-hidden")).toBe("true");
+    const label = shown.getAttribute("aria-labelledby");
+    expect(label === null || document.getElementById(label) !== null).toBe(true);
+    shown.focus();
+    expect(document.activeElement).toBe(copy);
     expect(view.container.contains(shown)).toBe(false);
     expect(document.body.contains(shown)).toBe(true);
     expect(document.querySelectorAll("[data-tip-panel]")).toHaveLength(1);
