@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 602695 B | 602695 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, then the tooltip layer and date picker on UI SDK — see below)* |
+| cire/host | static | 602762 B | 602762 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, then the tooltip layer and date picker on UI SDK — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -409,7 +409,7 @@ build on the branch with `ColorPicker.tsx` and `CommandPalette.tsx` taken from
 `ActionTip`'s one tooltip panel and `DatePicker` move from Kobalte's `Popper`
 and `Popover` to UI SDK's popover (englishstreetventures/osn#2802), while the
 rail and the RSVP key keep Kobalte until the next pull request of the stack.
-The total grows by 757 B. The first load grows by 49032 B, because the tooltip
+The total grows by 824 B. The first load grows by 49065 B, because the tooltip
 layer mounts with the shell, so UI SDK's popup engine, until now loaded only
 with the colour picker or ⌘K, loads with the page. The rail's move to UI SDK
 brings the engine into the first load anyway, and Kobalte leaves it only when
@@ -418,12 +418,12 @@ brings the engine into the first load anyway, and Kobalte leaves it only when
 | Build | Total | First load |
 |---|---:|---:|
 | `37210e288`, Kobalte | 601938 B, 109 files | 281445 B, 75 chunks |
-| the branch, UI SDK | **602695 B**, 110 files (+757) | 330477 B, 76 chunks (+49032) |
+| the branch, UI SDK | **602762 B**, 110 files (+824) | 330510 B, 76 chunks (+49065) |
 
-Of the +757 B, the bundler moved the UI SDK code the shell and the lazy pickers
+Of the +824 B, the bundler moved the UI SDK code the shell and the lazy pickers
 now share into other chunks (a new `form` chunk of 1191 B; `src` +1722 B and
 `popover-open` +1693 B; `ColorPicker` −1460 B, `event-guest-details` −1791 B,
-`popup` −807 B), and the two components' own code is the rest. The threshold
+`popup` −807 B), and the two components' own code and the tooltip's rules in the stylesheet (+73 B) are the rest. The threshold
 is the measured total with no headroom, by the owner's rule for the move:
 until its phase 5 ends, a budget line takes the measured total.
 

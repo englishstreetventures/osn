@@ -135,14 +135,10 @@ export function TipLayer() {
       if (e.pointerType === "touch") return;
       const to = e.relatedTarget as Node | null;
       const current = shown();
-      if (onPanel(e.target)) {
-        if (via === "pointer" && !onPanel(to) && !current?.el.contains(to)) hide();
-        return;
-      }
-      const el = tipOf(e.target);
-      if (!el || el.contains(to)) return;
+      const el = onPanel(e.target) ? current?.el : tipOf(e.target);
+      if (!el || el.contains(to) || onPanel(to)) return;
       if (current === null) cancel();
-      else if (current.el === el && via === "pointer" && !onPanel(to)) hide();
+      else if (current.el === el && via === "pointer") hide();
     };
     const released = () => {
       window.clearTimeout(pressTimer);
