@@ -11,6 +11,7 @@ export interface BuiltWorker {
   readonly main: string;
   readonly modules: readonly string[];
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
+  readonly bindings: Readonly<Record<string, string>>;
   readonly routes: readonly string[];
 }
 

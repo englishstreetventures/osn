@@ -70,6 +70,37 @@ export function createDeletionReplayRoutes(
 
   return new Elysia({ prefix: "/internal/deletion-records" }).post(
     "/replay",
+    {
+      body: t.Union([
+        t.Object(
+          {
+            since: MS,
+            restoredAt: MS,
+            run: MS,
+            dryRun: t.Boolean(),
+            cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
+            holdRequestsBefore: t.Optional(MS),
+            release: t.Optional(t.Never()),
+          },
+          { additionalProperties: false },
+        ),
+        t.Object(
+          {
+            release: t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
+              minItems: 1,
+              maxItems: REPLAY_RELEASE_MAX,
+            }),
+            dryRun: t.Boolean(),
+            since: t.Optional(t.Never()),
+            restoredAt: t.Optional(t.Never()),
+            run: t.Optional(t.Never()),
+            cursor: t.Optional(t.Never()),
+            holdRequestsBefore: t.Optional(t.Never()),
+          },
+          { additionalProperties: false },
+        ),
+      ]),
+    },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
       const refused = refuseWithoutBearerSecret(
@@ -173,37 +204,6 @@ export function createDeletionReplayRoutes(
         set.status = tag === "ReplayStoreError" ? 503 : 500;
         return { error: tag === "ReplayStoreError" ? "bucket_unavailable" : "internal" };
       }
-    },
-    {
-      body: t.Union([
-        t.Object(
-          {
-            since: MS,
-            restoredAt: MS,
-            run: MS,
-            dryRun: t.Boolean(),
-            cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
-            holdRequestsBefore: t.Optional(MS),
-            release: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-        t.Object(
-          {
-            release: t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
-              minItems: 1,
-              maxItems: REPLAY_RELEASE_MAX,
-            }),
-            dryRun: t.Boolean(),
-            since: t.Optional(t.Never()),
-            restoredAt: t.Optional(t.Never()),
-            run: t.Optional(t.Never()),
-            cursor: t.Optional(t.Never()),
-            holdRequestsBefore: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-      ]),
     },
   );
 }

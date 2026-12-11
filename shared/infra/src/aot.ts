@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { Redacted } from "effect";
 import { aotFactory } from "elysia/plugin/aot/unplugin";
 import { createUnplugin } from "unplugin";
 
@@ -28,54 +29,103 @@ const hookOf = (hook: unknown): Hook | undefined => {
   return undefined;
 };
 
+/** What a capture module is given at build: the Worker's declared vars and the names of its tier's secrets. */
+export interface AotCapture {
+  readonly stage: string;
+  readonly vars: Readonly<Record<string, string>>;
+  readonly secrets: readonly string[];
+}
+
+const active = new Set<string[]>();
+let capturing: string[] | undefined;
+let turn: Promise<void> = Promise.resolve();
+let installed = false;
+
+function collectCaptureWarnings(): void {
+  if (installed) return;
+  installed = true;
+  const original = globalThis.console.warn.bind(globalThis.console);
+  globalThis.console.warn = (...parts: unknown[]) => {
+    const line = parts.map(String).join(" ");
+    if (line.includes(UNFROZEN_SLOTS) || line.includes(CAPTURE_FAILED)) {
+      for (const seen of capturing === undefined ? active : [capturing]) seen.push(line);
+    }
+    original(...parts);
+  };
+}
+
 /**
  * The Rolldown plugin that compiles the Worker's Elysia app at build time,
  * since workerd refuses the `new Function` Elysia 2 compiles with at runtime.
  * `strip: true` fails the build when any route still reaches the runtime
- * compiler, and a warning of an unfrozen validator slot fails it too.
+ * compiler, and a warning of an unfrozen validator slot fails it too. Elysia
+ * captures one app at a time per process (its `define` turn), so the wrapped
+ * `buildStart`s take turns too and a warning is charged to the build whose
+ * capture is running; one logged between captures is charged to every build
+ * then running.
  */
-export function elysiaAotPlugin(aot: ApiWorkerAot, stage: string) {
+export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
+  const define = {
+    __AOT_CAPTURE__: "true",
+    __AOT_STAGE__: JSON.stringify(capture.stage),
+    __AOT_VARS__: JSON.stringify(capture.vars),
+    __AOT_SECRETS__: JSON.stringify(capture.secrets),
+  } satisfies AotDefine;
   const plugin = createUnplugin(aotFactory).rolldown({
     entry: resolve(aot.entry),
     target: "workerd",
     strip: true,
-    define: { __AOT_CAPTURE__: "true", __AOT_STAGE__: JSON.stringify(stage) } satisfies AotDefine,
+    define,
   });
   if (Array.isArray(plugin))
     throw new AotCaptureError("the Elysia AOT plugin is one Rolldown plugin");
   const single: Exclude<typeof plugin, readonly unknown[]> = plugin;
   const buildStart = hookOf(single.buildStart);
   const buildEnd = hookOf(single.buildEnd);
-  const seen: string[] = [];
+  collectCaptureWarnings();
+  let seen: string[] = [];
   const wrapped = {
     ...single,
     async buildStart(...args: never[]) {
-      seen.length = 0;
-      const original = globalThis.console.warn;
-      globalThis.console.warn = (...parts: unknown[]) => {
-        const line = parts.map(String).join(" ");
-        if (line.includes(UNFROZEN_SLOTS) || line.includes(CAPTURE_FAILED)) seen.push(line);
-        original(...parts);
-      };
+      seen = [];
+      active.add(seen);
+      const own = seen;
+      const previous = turn;
+      let release = () => {};
+      turn = new Promise((done) => (release = done));
+      await previous;
+      capturing = own;
       try {
         await buildStart?.apply(this, args);
       } finally {
-        globalThis.console.warn = original;
+        capturing = undefined;
+        release();
       }
     },
     async buildEnd(...args: never[]) {
-      await buildEnd?.apply(this, args);
-      if (seen.length > 0) throw new AotCaptureError(seen.join("\n"));
+      const own = seen;
+      try {
+        await buildEnd?.apply(this, args);
+      } finally {
+        active.delete(own);
+      }
+      if (own.length > 0) throw new AotCaptureError(own.join("\n"));
     },
   };
-  ENTRIES.set(wrapped, resolve(aot.entry));
+  ENTRIES.set(wrapped, { entry: resolve(aot.entry), define });
   return wrapped;
 }
 
-const ENTRIES = new WeakMap<object, string>();
+const ENTRIES = new WeakMap<object, AotEntry>();
 
-/** The absolute capture module an AOT plugin made by {@link elysiaAotPlugin} evaluates, or undefined for any other plugin. */
-export function aotEntryOf(plugin: unknown): string | undefined {
+/** The absolute capture module an AOT plugin evaluates, and the constants it evaluates it with. */
+export interface AotEntry {
+  readonly entry: string;
+  readonly define: AotDefine;
+}
+
+/** The capture an AOT plugin made by {@link elysiaAotPlugin} evaluates, or undefined for any other plugin. */
+export function aotEntryOf(plugin: unknown): AotEntry | undefined {
   return plugin instanceof Object ? ENTRIES.get(plugin) : undefined;
 }
 
@@ -83,16 +133,47 @@ export function aotEntryOf(plugin: unknown): string | undefined {
 export type AotDefine = {
   readonly __AOT_CAPTURE__: "true" | "false";
   readonly __AOT_STAGE__: string;
+  readonly __AOT_VARS__: string;
+  readonly __AOT_SECRETS__: string;
 };
 
-/** Rolldown's `define` for the shipped bundle: the capture branch is dead code there. */
+/** Rolldown's `define` for the shipped bundle: the capture branch is dead code there, and reads nothing. */
 export function aotBundleDefine(stage: string): AotDefine {
-  return { __AOT_CAPTURE__: "false", __AOT_STAGE__: JSON.stringify(stage) };
+  return {
+    __AOT_CAPTURE__: "false",
+    __AOT_STAGE__: JSON.stringify(stage),
+    __AOT_VARS__: "{}",
+    __AOT_SECRETS__: "[]",
+  };
+}
+
+/**
+ * The Rolldown options every bundled API Worker builds with: the externals,
+ * and for one that runs Elysia the AOT plugin, the shipped constants and
+ * rolldown's own module order (an AOT bundle is one module, and under strict
+ * order Elysia's validator cycle initialises a subclass before its base).
+ */
+export function apiBundleOptions(
+  aot: ApiWorkerAot | null,
+  capture: AotCapture,
+  external: readonly string[],
+): NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]> {
+  if (aot === null) return { input: { external: [...external] } };
+  return {
+    input: {
+      external: [...external],
+      plugins: [elysiaAotPlugin(aot, capture)],
+      transform: { define: aotBundleDefine(capture.stage) },
+    },
+    output: { strictExecutionOrder: false },
+  };
 }
 
 /** The props a workerd test bundles a Worker from, as the stack evaluates them. */
 export interface BundleSourceProps {
   readonly main: string;
+  /** Every name the Worker's `env` holds, by kind: `var`, `secret`, or the binding's resource kind. */
+  readonly bindings: Readonly<Record<string, string>>;
   readonly build: NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]>;
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
 }
@@ -101,4 +182,22 @@ export interface BundleSourceProps {
 export interface BundleSource {
   readonly dir: string;
   readonly props: (stage: "dev" | "production", id: string) => Promise<BundleSourceProps>;
+}
+
+/** Each name of a Worker's evaluated `env` by kind: `var`, `secret`, or the bound resource's type. */
+export function bindingKinds(
+  env: NonNullable<import("@alchemy.run/cloudflare").WorkerProps["env"]>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [
+      name,
+      typeof value === "string"
+        ? "var"
+        : Redacted.isRedacted(value)
+          ? "secret"
+          : value instanceof Object && "Type" in value && typeof value.Type === "string"
+            ? value.Type
+            : "binding",
+    ]),
+  );
 }

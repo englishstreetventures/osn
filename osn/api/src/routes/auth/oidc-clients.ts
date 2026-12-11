@@ -29,6 +29,29 @@ export function createOidcClientRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/oidc/clients",
+      {
+        body: t.Object({
+          name: t.String({ minLength: 1, maxLength: 128 }),
+          redirect_uris: t.Array(t.String({ minLength: 1, maxLength: 1024 }), {
+            minItems: 1,
+            maxItems: 16,
+          }),
+          logo_url: t.Optional(t.String({ maxLength: 1024 })),
+          confidential: t.Optional(t.Boolean()),
+        }),
+        response: {
+          201: t.Object({
+            client: ownedClientSummary,
+            client_secret: t.Union([t.String(), t.Null()]),
+          }),
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          409: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "registerOidcClient", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -96,32 +119,19 @@ export function createOidcClientRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Object({
-          name: t.String({ minLength: 1, maxLength: 128 }),
-          redirect_uris: t.Array(t.String({ minLength: 1, maxLength: 1024 }), {
-            minItems: 1,
-            maxItems: 16,
-          }),
-          logo_url: t.Optional(t.String({ maxLength: 1024 })),
-          confidential: t.Optional(t.Boolean()),
-        }),
-        response: {
-          201: t.Object({
-            client: ownedClientSummary,
-            client_secret: t.Union([t.String(), t.Null()]),
-          }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          409: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "registerOidcClient", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/oidc/clients",
+      {
+        response: {
+          200: t.Object({ clients: t.Array(ownedClientSummary) }),
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "listOidcClients", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -149,19 +159,21 @@ export function createOidcClientRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ clients: t.Array(ownedClientSummary) }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "listOidcClients", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/oidc/clients/:clientId",
+      {
+        params: t.Object({ clientId: t.String({ minLength: 1, maxLength: 128 }) }),
+        response: {
+          200: t.Object({ success: t.Boolean() }),
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          404: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "disableOidcClient", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -192,18 +204,6 @@ export function createOidcClientRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({ clientId: t.String({ minLength: 1, maxLength: 128 }) }),
-        response: {
-          200: t.Object({ success: t.Boolean() }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          404: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "disableOidcClient", security: [{ bearerAuth: [] }] },
       },
     );
 }

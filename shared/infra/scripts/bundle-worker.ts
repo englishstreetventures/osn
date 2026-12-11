@@ -46,7 +46,7 @@ const isAotPlugin = (plugin: unknown): boolean => aotEntryOf(plugin) !== undefin
 
 function withoutAot(build: BundleSourceProps["build"]): BundleSourceProps["build"] {
   const plugins = [build.input?.plugins].flat(4).filter((plugin) => !isAotPlugin(plugin));
-  return { input: { ...build.input, plugins } };
+  return { ...build, input: { ...build.input, plugins } };
 }
 
 interface CapturedApp {
@@ -54,12 +54,18 @@ interface CapturedApp {
 }
 
 async function routesOf(build: BundleSourceProps["build"], stage: string): Promise<string[]> {
-  const entry = [build.input?.plugins]
+  const capture = [build.input?.plugins]
     .flat(4)
     .map(aotEntryOf)
-    .find((path) => path !== undefined);
-  if (entry === undefined) return [];
-  Object.assign(globalThis, { __AOT_CAPTURE__: true, __AOT_STAGE__: stage });
+    .find((found) => found !== undefined);
+  if (capture === undefined) return [];
+  const { entry, define } = capture;
+  Object.assign(globalThis, {
+    __AOT_CAPTURE__: true,
+    __AOT_STAGE__: stage,
+    __AOT_VARS__: JSON.parse(define.__AOT_VARS__),
+    __AOT_SECRETS__: JSON.parse(define.__AOT_SECRETS__),
+  });
   const mod: { readonly app?: CapturedApp } = await import(pathToFileURL(entry).href);
   if (mod.app === undefined) throw new Error(`${entry} exports no captured app`);
   return mod.app.routes.map((route) => `${route.method} ${route.path}`).toSorted();
@@ -116,6 +122,7 @@ const worker = {
   main: bundle.files[0]?.path,
   modules: bundle.files.map((file) => file.path),
   compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
+  bindings: props.bindings,
   routes: input.aot ? await routesOf(build, input.stage) : [],
 };
 writeFileSync(join(input.outdir, "worker.json"), `${JSON.stringify(worker, null, 2)}\n`);

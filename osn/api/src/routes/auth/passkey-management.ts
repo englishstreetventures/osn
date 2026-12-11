@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 
 import { resolveAccessTokenPrincipal } from "../../lib/auth-derive";
+import { parseOptionalJson } from "../../lib/optional-json-body";
 import type { AuthRouteContext } from "./context";
 import { errorResponse, passkeySummary } from "./response-schemas";
 
@@ -9,6 +10,16 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/passkeys",
+      {
+        response: {
+          200: t.Object({ passkeys: t.Array(passkeySummary) }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listPasskeys", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -40,19 +51,23 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ passkeys: t.Array(passkeySummary) }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listPasskeys", security: [{ bearerAuth: [] }] },
-      },
     )
     .patch(
       "/passkeys/:id",
+      {
+        params: t.Object({ id: t.String({ pattern: "^pk_[a-f0-9]{12}$" }) }),
+        body: t.Object({ label: t.String(), step_up_token: t.Optional(t.String()) }),
+        response: {
+          200: t.Object({ success: t.Boolean() }),
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "renamePasskey", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -100,11 +115,15 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .delete(
+      "/passkeys/:id",
       {
         params: t.Object({ id: t.String({ pattern: "^pk_[a-f0-9]{12}$" }) }),
-        body: t.Object({ label: t.String(), step_up_token: t.Optional(t.String()) }),
+        parse: parseOptionalJson,
+        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
-          200: t.Object({ success: t.Boolean() }),
+          200: t.Object({ success: t.Boolean(), remaining: t.Number() }),
           400: errorResponse,
           401: errorResponse,
           403: errorResponse,
@@ -112,11 +131,8 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "renamePasskey", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "deletePasskey", security: [{ bearerAuth: [] }] },
       },
-    )
-    .delete(
-      "/passkeys/:id",
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -170,20 +186,6 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({ id: t.String({ pattern: "^pk_[a-f0-9]{12}$" }) }),
-        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
-        response: {
-          200: t.Object({ success: t.Boolean(), remaining: t.Number() }),
-          400: errorResponse,
-          401: errorResponse,
-          403: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "deletePasskey", security: [{ bearerAuth: [] }] },
       },
     );
 }

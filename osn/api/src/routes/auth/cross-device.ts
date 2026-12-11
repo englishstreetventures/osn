@@ -11,6 +11,19 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/login/cross-device/begin",
+      {
+        response: {
+          200: t.Object({
+            requestId: t.String(),
+            cdlSecret: t.String(),
+            expiresAt: t.Number(),
+          }),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginCrossDeviceLogin" },
+      },
       async ({ set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -33,22 +46,32 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/cross-device/:requestId/status",
       {
+        params: t.Object({ requestId: t.String({ pattern: "^cdl_[a-f0-9]{12}$" }) }),
+        body: t.Object({ secret: t.String() }),
         response: {
-          200: t.Object({
-            requestId: t.String(),
-            cdlSecret: t.String(),
-            expiresAt: t.Number(),
-          }),
+          200: t.Union([
+            t.Object({
+              status: t.Literal("pending"),
+              uaLabel: t.Union([t.String(), t.Null()]),
+            }),
+            t.Object({
+              status: t.Literal("approved"),
+              session: tokenResponse,
+              profile: publicProfile,
+            }),
+            t.Object({ status: t.Literal("rejected") }),
+            t.Object({ status: t.Literal("expired") }),
+          ]),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginCrossDeviceLogin" },
+        detail: { operationId: "getCrossDeviceLoginStatus" },
       },
-    )
-    .post(
-      "/login/cross-device/:requestId/status",
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -80,32 +103,22 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/cross-device/:requestId/approve",
       {
         params: t.Object({ requestId: t.String({ pattern: "^cdl_[a-f0-9]{12}$" }) }),
         body: t.Object({ secret: t.String() }),
         response: {
-          200: t.Union([
-            t.Object({
-              status: t.Literal("pending"),
-              uaLabel: t.Union([t.String(), t.Null()]),
-            }),
-            t.Object({
-              status: t.Literal("approved"),
-              session: tokenResponse,
-              profile: publicProfile,
-            }),
-            t.Object({ status: t.Literal("rejected") }),
-            t.Object({ status: t.Literal("expired") }),
-          ]),
+          200: t.Object({ success: t.Boolean() }),
           400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getCrossDeviceLoginStatus" },
+        detail: { operationId: "approveCrossDeviceLogin", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/login/cross-device/:requestId/approve",
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -153,6 +166,9 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/cross-device/:requestId/reject",
       {
         params: t.Object({ requestId: t.String({ pattern: "^cdl_[a-f0-9]{12}$" }) }),
         body: t.Object({ secret: t.String() }),
@@ -160,15 +176,11 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
           200: t.Object({ success: t.Boolean() }),
           400: errorResponse,
           401: errorResponse,
-          409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "approveCrossDeviceLogin", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "rejectCrossDeviceLogin", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/login/cross-device/:requestId/reject",
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -193,18 +205,6 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({ requestId: t.String({ pattern: "^cdl_[a-f0-9]{12}$" }) }),
-        body: t.Object({ secret: t.String() }),
-        response: {
-          200: t.Object({ success: t.Boolean() }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "rejectCrossDeviceLogin", security: [{ bearerAuth: [] }] },
       },
     );
 }

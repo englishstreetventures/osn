@@ -22,6 +22,24 @@ export function createEmailLinkRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/email-link/:requestId/candidates",
+      {
+        params: requestIdParam,
+        body: t.Object({ linkSecret }),
+        response: {
+          200: t.Union([
+            t.Object({
+              status: t.Literal("ready"),
+              pairingCandidates: t.Array(t.String()),
+            }),
+            t.Object({ status: t.Literal("confirmed") }),
+            t.Object({ status: t.Literal("expired") }),
+          ]),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getEmailLinkCandidates" },
+      },
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -41,27 +59,25 @@ export function createEmailLinkRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/email-link/:requestId/confirm",
       {
         params: requestIdParam,
-        body: t.Object({ linkSecret }),
+        body: t.Object({
+          linkSecret,
+          pairingPick: t.String({ maxLength: 64 }),
+        }),
         response: {
-          200: t.Union([
-            t.Object({
-              status: t.Literal("ready"),
-              pairingCandidates: t.Array(t.String()),
-            }),
-            t.Object({ status: t.Literal("confirmed") }),
-            t.Object({ status: t.Literal("expired") }),
-          ]),
+          200: t.Object({
+            status: t.Union([t.Literal("confirmed"), t.Literal("declined"), t.Literal("expired")]),
+          }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getEmailLinkCandidates" },
+        detail: { operationId: "confirmEmailLink" },
       },
-    )
-    .post(
-      "/email-link/:requestId/confirm",
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -87,22 +103,6 @@ export function createEmailLinkRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: requestIdParam,
-        body: t.Object({
-          linkSecret,
-          pairingPick: t.String({ maxLength: 64 }),
-        }),
-        response: {
-          200: t.Object({
-            status: t.Union([t.Literal("confirmed"), t.Literal("declined"), t.Literal("expired")]),
-          }),
-          400: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "confirmEmailLink" },
       },
     );
 }

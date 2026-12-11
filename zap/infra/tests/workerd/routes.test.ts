@@ -86,21 +86,30 @@ async function keysFor(issuer: string): Promise<Keys> {
   };
 }
 
+function bindingsOf(stage: Stage): Record<string, string> {
+  return {
+    ...varsOf(stage).vars,
+    INTERNAL_SERVICE_SECRET: SERVICE_SECRET,
+    OSN_ARC_KID_SECRET: KID_SECRET,
+    ZAP_DELETION_REPLAY_SECRET: REPLAY_SECRET,
+  };
+}
+
+const D1 = ["DB"];
+const R2 = ["DELETION_RECORDS"];
+
+const served = (stage: Stage): string[] => [...D1, ...R2, ...Object.keys(bindingsOf(stage))];
+
 async function boot(outdir: string, built: BuiltWorker, stage: Stage, keys: Keys) {
-  const { vars, issuer } = varsOf(stage);
+  const { issuer } = varsOf(stage);
   const mf = new Miniflare({
     modules: modulesOf(outdir, built),
     modulesRoot: outdir,
     compatibilityDate: built.compatibility.date,
     compatibilityFlags: [...built.compatibility.flags],
-    d1Databases: { DB: ":memory:" },
-    r2Buckets: ["DELETION_RECORDS"],
-    bindings: {
-      ...vars,
-      INTERNAL_SERVICE_SECRET: SERVICE_SECRET,
-      OSN_ARC_KID_SECRET: KID_SECRET,
-      ZAP_DELETION_REPLAY_SECRET: REPLAY_SECRET,
-    },
+    d1Databases: Object.fromEntries(D1.map((name) => [name, ":memory:"])),
+    r2Buckets: R2,
+    bindings: bindingsOf(stage),
     outboundService: (request: Request) => {
       const url = new URL(request.url);
       if (url.href.startsWith(`${issuer}/.well-known/jwks.json`))
@@ -433,6 +442,14 @@ describe.each(["dev", "production"] as const)("zap-api's AOT bundle on workerd (
 
   afterAll(async () => {
     await mf?.dispose();
+  });
+
+  test("K11: the Worker is booted with every name the stack binds", () => {
+    expect(Object.keys(built.bindings).filter((name) => !served(stage).includes(name))).toEqual([]);
+  });
+
+  test("K11: the AOT bundle is one module, so rolldown's own execution order splits no chunk", () => {
+    expect(built.modules.filter((module) => !module.endsWith(".map"))).toEqual([built.main]);
   });
 
   test("K11: the table names every route the capture holds, no more and no fewer", () => {

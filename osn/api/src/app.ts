@@ -1,5 +1,5 @@
-import { cors } from "@elysiajs/cors";
-import { openapi } from "@elysiajs/openapi";
+import { cors } from "@elysia/cors";
+import { openapi } from "@elysia/openapi";
 import { DbLive } from "@osn/db/service";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
@@ -210,12 +210,6 @@ export interface AppDeps {
    * `services/organisation-billing`.
    */
   organisationBilling: OrganisationBillingConfig;
-  /**
-   * Elysia ahead-of-time handler compilation. AOT uses `new Function(...)`,
-   * which workerd forbids ("Code generation from strings disallowed"). The Bun
-   * path leaves this `true` (default, faster); the Workers entry passes `false`.
-   */
-  aot: boolean;
 }
 
 /**
@@ -277,10 +271,9 @@ export function createApp(deps: AppDeps) {
     deletionApps,
     deletionRecords,
     organisationBilling,
-    aot,
   } = deps;
 
-  const base = new Elysia({ aot })
+  const base = new Elysia()
     .use(
       cors({
         origin: corsOrigins,
@@ -308,6 +301,7 @@ export function createApp(deps: AppDeps) {
   const withDocs = includeOpenapiPlugin
     ? withRoot.use(
         openapi({
+          embedSpec: true,
           documentation: {
             info: { title: "OSN Identity API", version: "1.0.0" },
             components: {

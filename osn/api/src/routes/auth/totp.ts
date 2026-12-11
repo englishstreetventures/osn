@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 
 import { resolveAccessTokenPrincipal, resolveAccountWindowPrincipal } from "../../lib/auth-derive";
+import { parseOptionalJson } from "../../lib/optional-json-body";
 import type { AuthRouteContext } from "./context";
 import { errorResponse } from "./response-schemas";
 
@@ -10,6 +11,20 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/totp/enroll/begin",
+      {
+        parse: parseOptionalJson,
+        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
+        response: {
+          200: t.Object({ otpauthUri: t.String(), totpSecret: t.String() }),
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginTotpEnrollment", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -57,22 +72,24 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/totp/enroll/complete",
       {
-        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
+        body: t.Object({
+          code: t.String(),
+          label: t.Optional(t.String({ maxLength: 64 })),
+        }),
         response: {
-          200: t.Object({ otpauthUri: t.String(), totpSecret: t.String() }),
+          200: t.Object({ enrolled: t.Boolean() }),
           400: errorResponse,
           401: errorResponse,
-          403: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginTotpEnrollment", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "completeTotpEnrollment", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/totp/enroll/complete",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -119,24 +136,23 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .delete(
+      "/totp",
       {
-        body: t.Object({
-          code: t.String(),
-          label: t.Optional(t.String({ maxLength: 64 })),
-        }),
+        parse: parseOptionalJson,
+        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
-          200: t.Object({ enrolled: t.Boolean() }),
+          200: t.Object({ disabled: t.Boolean() }),
           400: errorResponse,
           401: errorResponse,
+          403: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "completeTotpEnrollment", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "disableTotp", security: [{ bearerAuth: [] }] },
       },
-    )
-    .delete(
-      "/totp",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -188,22 +204,24 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
-        response: {
-          200: t.Object({ disabled: t.Boolean() }),
-          400: errorResponse,
-          401: errorResponse,
-          403: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "disableTotp", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/totp/status",
+      {
+        response: {
+          200: t.Object({
+            enrolled: t.Boolean(),
+            label: t.Union([t.String(), t.Null()]),
+            lastUsedAt: t.Union([t.Number(), t.Null()]),
+            createdAt: t.Union([t.Number(), t.Null()]),
+          }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getTotpStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -238,21 +256,6 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        response: {
-          200: t.Object({
-            enrolled: t.Boolean(),
-            label: t.Union([t.String(), t.Null()]),
-            lastUsedAt: t.Union([t.Number(), t.Null()]),
-            createdAt: t.Union([t.Number(), t.Null()]),
-          }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getTotpStatus", security: [{ bearerAuth: [] }] },
       },
     );
 }

@@ -1,7 +1,7 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Data, type Redacted } from "effect";
 
-import { aotBundleDefine, ELYSIA_AOT_BUILD_VAR, elysiaAotPlugin, type ApiWorkerAot } from "./aot";
+import { apiBundleOptions, ELYSIA_AOT_BUILD_VAR, type ApiWorkerAot } from "./aot";
 import { PREBUILT_MODULE_RULES } from "./prebuilt";
 import { refuseUnadopted } from "./production";
 import { PRODUCTION_ADOPTIONS } from "./production-sites";
@@ -300,17 +300,17 @@ export const WORKER_BUNDLE_EXTERNAL: readonly string[] = [
   ...BUN_ONLY_MODULES,
 ];
 
+const emptyCapture = (input: ApiWorkerInput) => ({ stage: input.stage, vars: {}, secrets: [] });
+
 function bundleOptions(input: ApiWorkerInput): NonNullable<Cloudflare.WorkerProps["build"]> {
-  const external = [...WORKER_BUNDLE_EXTERNAL];
-  if (input.aot === null) return { input: { external } };
-  return {
-    input: {
-      external,
-      plugins: [elysiaAotPlugin(input.aot, input.stage)],
-      transform: { define: aotBundleDefine(input.stage) },
-    },
-    output: { strictExecutionOrder: false },
-  };
+  if (input.aot === null)
+    return apiBundleOptions(null, emptyCapture(input), WORKER_BUNDLE_EXTERNAL);
+  const row = tierSecrets(input.worker, tierOf(input.stage));
+  return apiBundleOptions(
+    input.aot,
+    { stage: input.stage, vars: input.vars, secrets: [...row.secrets, ...row.optional] },
+    WORKER_BUNDLE_EXTERNAL,
+  );
 }
 
 /**

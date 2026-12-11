@@ -1337,7 +1337,6 @@ async function buildFullApp() {
       includeObservabilityPlugin: false,
     },
   );
-  expect(built.deps.aot).toBe(false);
   seedClientRow(sqlite);
   return { app: createApp(built.deps), sqlite };
 }
@@ -1357,7 +1356,7 @@ describe("POST /authorize/decline in the whole app", () => {
     expect((await send(ALLOWED_ORIGIN)).status).toBe(400);
   });
 
-  it("refuses approved and profileId in the body on the Workers handler, and mints nothing", async () => {
+  it("drops approved and profileId from the body on the Workers handler, declines, and mints nothing", async () => {
     const { app, sqlite } = await buildFullApp();
     const { requestId, binding } = await startAuthorize({ app }, null, goodParams, FULL_APP_IP);
     const send = (extra: Record<string, unknown>) =>
@@ -1369,16 +1368,12 @@ describe("POST /authorize/decline in the whole app", () => {
       );
 
     const withExtras = await send({ approved: true, profileId: "usr_x" });
-    expect(withExtras.status).toBe(422);
-    expect(await withExtras.text()).not.toContain("cod_");
+    expect(withExtras.status).toBe(200);
+    const declined = new URL(((await withExtras.json()) as { redirectTo: string }).redirectTo);
+    expect(declined.searchParams.get("error")).toBe("access_denied");
+    expect(declined.searchParams.get("code")).toBeNull();
+    expect(declined.origin + declined.pathname).toBe(REDIRECT_URI);
     expect(sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
-
-    const plain = await send({});
-    expect(plain.status).toBe(200);
-    const url = new URL(((await plain.json()) as { redirectTo: string }).redirectTo);
-    expect(url.origin + url.pathname).toBe(REDIRECT_URI);
-    expect(url.searchParams.get("error")).toBe("access_denied");
-    expect(url.searchParams.get("code")).toBeNull();
   });
 });
 

@@ -499,7 +499,6 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     deletionApps: deletionAppsConfig(env),
     deletionRecords,
     organisationBilling: organisationBillingConfig(env, parts.billing ?? null),
-    aot: includeObservabilityPlugin,
   };
 
   return {

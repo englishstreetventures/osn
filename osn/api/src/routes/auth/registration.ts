@@ -22,6 +22,15 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/handle/:handle",
+      {
+        params: t.Object({ handle: t.String() }),
+        response: {
+          200: t.Object({ available: t.Boolean() }),
+          400: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "checkHandleAvailability" },
+      },
       async ({ params, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -41,18 +50,16 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           return { error: String(e) };
         }
       },
-      {
-        params: t.Object({ handle: t.String() }),
-        response: {
-          200: t.Object({ available: t.Boolean() }),
-          400: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "checkHandleAvailability" },
-      },
     )
     .post(
       "/register/email-verification-nonce",
+      {
+        response: {
+          200: t.Object({ nonce: t.String(), nonceSecret: t.String() }),
+          404: errorResponse,
+        },
+        detail: { operationId: "emailVerificationNonce" },
+      },
       ({ set }) => {
         const minted = auth.emailVerificationNonce();
         if (!minted) {
@@ -62,16 +69,40 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
         set.headers["cache-control"] = "no-store";
         return minted;
       },
-      {
-        response: {
-          200: t.Object({ nonce: t.String(), nonceSecret: t.String() }),
-          404: errorResponse,
-        },
-        detail: { operationId: "emailVerificationNonce" },
-      },
     )
     .post(
       "/register/begin",
+      {
+        body: t.Object({
+          email: t.String(),
+          handle: t.String(),
+          birthdate: t.String(),
+          displayName: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
+          turnstileToken: t.Optional(t.String()),
+          previous: t.Optional(
+            t.Object({
+              requestId: t.String({ pattern: emailLinkIdPattern("registration") }),
+              retireSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }),
+            }),
+          ),
+          emailVerificationToken: t.Optional(t.String({ maxLength: EMAIL_VERIFICATION_TOKEN_MAX })),
+          nonceSecret: t.Optional(t.String({ maxLength: 128 })),
+        }),
+        response: {
+          200: t.Object({
+            requestId: t.String(),
+            claimSecret: t.String(),
+            retireSecret: t.String(),
+            pairingCode: t.String(),
+            expiresAt: t.Number(),
+          }),
+          400: errorResponse,
+          422: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginRegistration" },
+      },
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -110,40 +141,33 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Object({
-          email: t.String(),
-          handle: t.String(),
-          birthdate: t.String(),
-          displayName: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
-          turnstileToken: t.Optional(t.String()),
-          previous: t.Optional(
-            t.Object({
-              requestId: t.String({ pattern: emailLinkIdPattern("registration") }),
-              retireSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }),
-            }),
-          ),
-          emailVerificationToken: t.Optional(t.String({ maxLength: EMAIL_VERIFICATION_TOKEN_MAX })),
-          nonceSecret: t.Optional(t.String({ maxLength: 128 })),
-        }),
-        response: {
-          200: t.Object({
-            requestId: t.String(),
-            claimSecret: t.String(),
-            retireSecret: t.String(),
-            pairingCode: t.String(),
-            expiresAt: t.Number(),
-          }),
-          400: errorResponse,
-          422: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "beginRegistration" },
-      },
     )
     .post(
       "/register/:requestId/status",
+      {
+        params: t.Object({
+          requestId: t.String({ pattern: emailLinkIdPattern("registration") }),
+        }),
+        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
+        response: {
+          200: t.Union([
+            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
+            t.Object({ status: t.Literal("expired") }),
+            t.Object({ status: t.Literal("conflict") }),
+          ]),
+          201: t.Object({
+            status: t.Literal("complete"),
+            profileId: t.String(),
+            handle: t.String(),
+            email: t.String(),
+            session: tokenResponse,
+          }),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getRegistrationStatus" },
+      },
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -179,33 +203,24 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/register/:requestId/resend",
       {
         params: t.Object({
           requestId: t.String({ pattern: emailLinkIdPattern("registration") }),
         }),
         body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          200: t.Union([
-            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
-            t.Object({ status: t.Literal("expired") }),
-            t.Object({ status: t.Literal("conflict") }),
-          ]),
-          201: t.Object({
-            status: t.Literal("complete"),
-            profileId: t.String(),
-            handle: t.String(),
-            email: t.String(),
-            session: tokenResponse,
+          200: t.Object({
+            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
           }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getRegistrationStatus" },
+        detail: { operationId: "resendRegistrationLink" },
       },
-    )
-    .post(
-      "/register/:requestId/resend",
       async ({ params, body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -224,21 +239,6 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({
-          requestId: t.String({ pattern: emailLinkIdPattern("registration") }),
-        }),
-        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
-        response: {
-          200: t.Object({
-            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
-          }),
-          400: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "resendRegistrationLink" },
       },
     );
 }

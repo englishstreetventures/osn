@@ -43,6 +43,10 @@ export function createWellKnownRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/.well-known/openid-configuration",
+      {
+        response: { 200: openidConfiguration },
+        detail: { operationId: "getOpenIdConfiguration" },
+      },
       () => ({
         issuer: authConfig.issuerUrl,
         authorization_endpoint: `${authConfig.issuerUrl}/authorize`,
@@ -76,21 +80,17 @@ export function createWellKnownRoutes(ctx: AuthRouteContext) {
           "email_verified",
         ],
       }),
-      {
-        response: { 200: openidConfiguration },
-        detail: { operationId: "getOpenIdConfiguration" },
-      },
     )
     .get(
       "/.well-known/jwks.json",
+      {
+        response: { 200: jwkSet },
+        detail: { operationId: "getJwks" },
+      },
       ({ set }) => {
         set.headers["cache-control"] = "public, max-age=300, stale-while-revalidate=60";
         metricAuthJwksServed();
         return jwksResponse;
-      },
-      {
-        response: { 200: jwkSet },
-        detail: { operationId: "getJwks" },
       },
     );
 }

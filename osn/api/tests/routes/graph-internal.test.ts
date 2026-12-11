@@ -9,7 +9,6 @@ import {
 } from "@shared/crypto";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
-import { Elysia } from "elysia";
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from "vitest";
 
 import { osnLoggerLayer } from "../../src/observability";
@@ -1936,32 +1935,6 @@ describe("internal graph routes (ARC-protected)", () => {
           error_class: expect.stringMatching(/SQLiteError$/),
           error_code: "SQLITE_CONSTRAINT_TRIGGER",
         },
-      ]);
-      expect(JSON.stringify(lines)).not.toContain(keyId);
-    });
-
-    it("names the route's pattern on its failure line when served without compilation", async () => {
-      const withSqlite = createTestLayerWithSqlite();
-      layer = withSqlite.layer;
-      const lines: LogLine[] = [];
-      const dynamic = new Elysia({ aot: false }).use(
-        createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines)),
-      );
-      const { keyId } = await setupArcService("revoke-dynamic-svc", "graph:read");
-      withSqlite.sqlite.run(
-        "CREATE TRIGGER refuse_key_revoke BEFORE UPDATE ON service_account_keys BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
-      );
-
-      const res = await dynamic.handle(
-        new Request(`http://localhost/graph/internal/service-keys/${keyId}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${SECRET}` },
-        }),
-      );
-
-      expect(res.status).toBe(500);
-      expect(errorLines(lines).map((line) => line.annotations["route"])).toEqual([
-        "/graph/internal/service-keys/:keyId",
       ]);
       expect(JSON.stringify(lines)).not.toContain(keyId);
     });

@@ -72,7 +72,7 @@ interface Suggestion {
 
 type SearchConnectionState = "none" | "pending_sent" | "pending_received" | "connected";
 
-interface ProfileSearchResult {
+export interface ProfileSearchResult {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
@@ -86,7 +86,7 @@ interface ProfileRow {
   avatarUrl: string | null;
 }
 
-interface OrganisationSearchResult {
+export interface OrganisationSearchResult {
   handle: string;
   name: string;
   avatarUrl: string | null;

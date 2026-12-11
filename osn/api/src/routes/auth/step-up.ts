@@ -71,6 +71,17 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/step-up/passkey/begin",
+      {
+        response: {
+          200: t.Object({ options: publicKeyCredentialRequestOptions }),
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginStepUpPasskey", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -105,20 +116,40 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/passkey/complete",
       {
+        body: t.Object({
+          assertion: t.Any(),
+          purpose: t.Optional(
+            t.Union([
+              t.Literal("account_delete"),
+              t.Literal("account_export"),
+              t.Literal("account_restore"),
+              t.Literal("pulse_app_delete"),
+              t.Literal("zap_app_delete"),
+              t.Literal("cire_app_delete"),
+              t.Literal("recovery_generate"),
+              t.Literal("passkey_register"),
+              t.Literal("passkey_delete"),
+              t.Literal("email_change"),
+              t.Literal("security_event_ack"),
+              t.Literal("totp_enroll"),
+              t.Literal("totp_disable"),
+            ]),
+          ),
+        }),
         response: {
-          200: t.Object({ options: publicKeyCredentialRequestOptions }),
+          200: stepUpTokenResponse,
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginStepUpPasskey", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "completeStepUpPasskey", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/passkey/complete",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -163,40 +194,28 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/email/begin",
       {
         body: t.Object({
-          assertion: t.Any(),
-          purpose: t.Optional(
-            t.Union([
-              t.Literal("account_delete"),
-              t.Literal("account_export"),
-              t.Literal("account_restore"),
-              t.Literal("pulse_app_delete"),
-              t.Literal("zap_app_delete"),
-              t.Literal("cire_app_delete"),
-              t.Literal("recovery_generate"),
-              t.Literal("passkey_register"),
-              t.Literal("passkey_delete"),
-              t.Literal("email_change"),
-              t.Literal("security_event_ack"),
-              t.Literal("totp_enroll"),
-              t.Literal("totp_disable"),
-            ]),
-          ),
+          purpose: PURPOSE,
         }),
         response: {
-          200: stepUpTokenResponse,
+          200: t.Object({
+            requestId: t.String(),
+            claimSecret: t.String(),
+            pairingCode: t.String(),
+            expiresAt: t.Number(),
+          }),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "completeStepUpPasskey", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "beginStepUpEmail", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/email/begin",
       async ({ body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -239,28 +258,32 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/email/:requestId/status",
       {
-        body: t.Object({
-          purpose: PURPOSE,
+        params: t.Object({
+          requestId: t.String({ pattern: emailLinkIdPattern("step_up") }),
         }),
+        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          200: t.Object({
-            requestId: t.String(),
-            claimSecret: t.String(),
-            pairingCode: t.String(),
-            expiresAt: t.Number(),
-          }),
+          200: t.Union([
+            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
+            t.Object({ status: t.Literal("expired") }),
+            t.Object({
+              status: t.Literal("complete"),
+              step_up_token: t.String(),
+              expires_in: t.Number(),
+            }),
+          ]),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginStepUpEmail", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "getStepUpEmailStatus", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/email/:requestId/status",
       async ({ params, body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -311,32 +334,26 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/email/:requestId/resend",
       {
         params: t.Object({
           requestId: t.String({ pattern: emailLinkIdPattern("step_up") }),
         }),
         body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          200: t.Union([
-            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
-            t.Object({ status: t.Literal("expired") }),
-            t.Object({
-              status: t.Literal("complete"),
-              step_up_token: t.String(),
-              expires_in: t.Number(),
-            }),
-          ]),
+          200: t.Object({
+            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
+          }),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getStepUpEmailStatus", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "resendStepUpEmailLink", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/email/:requestId/resend",
       async ({ params, body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -381,26 +398,40 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/totp/complete",
       {
-        params: t.Object({
-          requestId: t.String({ pattern: emailLinkIdPattern("step_up") }),
+        body: t.Object({
+          code: t.String(),
+          purpose: t.Optional(
+            t.Union([
+              t.Literal("account_delete"),
+              t.Literal("account_export"),
+              t.Literal("account_restore"),
+              t.Literal("pulse_app_delete"),
+              t.Literal("zap_app_delete"),
+              t.Literal("cire_app_delete"),
+              t.Literal("recovery_generate"),
+              t.Literal("passkey_register"),
+              t.Literal("passkey_delete"),
+              t.Literal("email_change"),
+              t.Literal("security_event_ack"),
+              t.Literal("totp_enroll"),
+              t.Literal("totp_disable"),
+            ]),
+          ),
         }),
-        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          200: t.Object({
-            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
-          }),
+          200: stepUpTokenResponse,
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "resendStepUpEmailLink", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "completeStepUpTotp", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/totp/complete",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -445,40 +476,21 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .get(
+      "/step-up/requests/:requestId",
       {
-        body: t.Object({
-          code: t.String(),
-          purpose: t.Optional(
-            t.Union([
-              t.Literal("account_delete"),
-              t.Literal("account_export"),
-              t.Literal("account_restore"),
-              t.Literal("pulse_app_delete"),
-              t.Literal("zap_app_delete"),
-              t.Literal("cire_app_delete"),
-              t.Literal("recovery_generate"),
-              t.Literal("passkey_register"),
-              t.Literal("passkey_delete"),
-              t.Literal("email_change"),
-              t.Literal("security_event_ack"),
-              t.Literal("totp_enroll"),
-              t.Literal("totp_disable"),
-            ]),
-          ),
-        }),
+        params: t.Object({ requestId: t.String({ minLength: 1, maxLength: 64 }) }),
         response: {
-          200: stepUpTokenResponse,
-          400: errorResponse,
+          200: t.Object({ purpose: t.Literal("cire_app_delete"), return_host: t.String() }),
           401: errorResponse,
+          404: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "completeStepUpTotp", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "readAppStepUpRequest", security: [{ bearerAuth: [] }] },
       },
-    )
-    .get(
-      "/step-up/requests/:requestId",
       async ({ params, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -522,21 +534,23 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/step-up/requests/:requestId/confirm",
       {
         params: t.Object({ requestId: t.String({ minLength: 1, maxLength: 64 }) }),
+        body: t.Object({ step_up_token: t.String({ minLength: 1 }) }),
         response: {
-          200: t.Object({ purpose: t.Literal("cire_app_delete"), return_host: t.String() }),
+          200: t.Object({ return_to: t.String() }),
           401: errorResponse,
+          403: t.Union([passkeyHeldResponse, errorResponse]),
           404: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "readAppStepUpRequest", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "confirmAppStepUpRequest", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/step-up/requests/:requestId/confirm",
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -593,20 +607,6 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({ requestId: t.String({ minLength: 1, maxLength: 64 }) }),
-        body: t.Object({ step_up_token: t.String({ minLength: 1 }) }),
-        response: {
-          200: t.Object({ return_to: t.String() }),
-          401: errorResponse,
-          403: t.Union([passkeyHeldResponse, errorResponse]),
-          404: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "confirmAppStepUpRequest", security: [{ bearerAuth: [] }] },
       },
     );
 }

@@ -32,6 +32,23 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/account/email/begin",
+      {
+        body: t.Object({ new_email: t.String() }),
+        response: {
+          200: t.Object({
+            requestId: t.String(),
+            claimSecret: t.String(),
+            pairingCode: t.String(),
+            expiresAt: t.Number(),
+          }),
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginEmailChange", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -68,26 +85,25 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Object({ new_email: t.String() }),
-        response: {
-          200: t.Object({
-            requestId: t.String(),
-            claimSecret: t.String(),
-            pairingCode: t.String(),
-            expiresAt: t.Number(),
-          }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "beginEmailChange", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/account/email/:requestId/status",
+      {
+        params: REQUEST_ID,
+        body: CLAIM,
+        response: {
+          200: t.Union([
+            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
+            t.Object({ status: t.Literal("confirmed") }),
+            t.Object({ status: t.Literal("expired") }),
+          ]),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getEmailChangeStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -114,25 +130,24 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/account/email/:requestId/resend",
       {
         params: REQUEST_ID,
         body: CLAIM,
         response: {
-          200: t.Union([
-            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
-            t.Object({ status: t.Literal("confirmed") }),
-            t.Object({ status: t.Literal("expired") }),
-          ]),
+          200: t.Object({
+            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
+          }),
           400: errorResponse,
           401: errorResponse,
+          409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getEmailChangeStatus", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "resendEmailChangeLink", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/account/email/:requestId/resend",
       async ({ params, body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
         const rlErr = await rateLimit(
@@ -169,24 +184,25 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/account/email/:requestId/complete",
       {
         params: REQUEST_ID,
-        body: CLAIM,
+        body: t.Object({
+          claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }),
+          step_up_token: t.String(),
+        }),
         response: {
-          200: t.Object({
-            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
-          }),
+          200: t.Object({ email: t.String() }),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "resendEmailChangeLink", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "completeEmailChange", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/account/email/:requestId/complete",
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -232,22 +248,6 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: REQUEST_ID,
-        body: t.Object({
-          claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }),
-          step_up_token: t.String(),
-        }),
-        response: {
-          200: t.Object({ email: t.String() }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "completeEmailChange", security: [{ bearerAuth: [] }] },
       },
     );
 }

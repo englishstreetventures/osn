@@ -15,6 +15,16 @@ export function createSecurityEventRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/account/security-events",
+      {
+        response: {
+          200: t.Object({ events: t.Array(securityEventSummary) }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listSecurityEvents", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -46,19 +56,23 @@ export function createSecurityEventRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ events: t.Array(securityEventSummary) }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listSecurityEvents", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/account/security-events/:id/ack",
+      {
+        params: t.Object({ id: t.String({ pattern: "^sev_[a-f0-9]{12}$" }) }),
+        body: t.Object({ step_up_token: t.Optional(t.String()) }),
+        response: {
+          200: t.Object({ acknowledged: t.Boolean() }),
+          400: errorResponse,
+          401: errorResponse,
+          403: t.Union([emailChangeHeldResponse, errorResponse]),
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "acknowledgeSecurityEvent", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -111,23 +125,22 @@ export function createSecurityEventRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/account/security-events/ack-all",
       {
-        params: t.Object({ id: t.String({ pattern: "^sev_[a-f0-9]{12}$" }) }),
         body: t.Object({ step_up_token: t.Optional(t.String()) }),
         response: {
-          200: t.Object({ acknowledged: t.Boolean() }),
+          200: t.Object({ acknowledged: t.Number() }),
           400: errorResponse,
           401: errorResponse,
-          403: t.Union([emailChangeHeldResponse, errorResponse]),
+          403: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "acknowledgeSecurityEvent", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "acknowledgeAllSecurityEvents", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/account/security-events/ack-all",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -175,19 +188,6 @@ export function createSecurityEventRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({ step_up_token: t.Optional(t.String()) }),
-        response: {
-          200: t.Object({ acknowledged: t.Number() }),
-          400: errorResponse,
-          401: errorResponse,
-          403: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "acknowledgeAllSecurityEvents", security: [{ bearerAuth: [] }] },
       },
     );
 }

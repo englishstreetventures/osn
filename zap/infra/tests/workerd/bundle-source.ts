@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import type { BundleSource, BundleSourceProps } from "@shared/infra";
+import { bindingKinds, type BundleSource, type BundleSourceProps } from "@shared/infra";
 
 import { evaluateZap, productionEnv, resourcesOf, stackEnv } from "../evaluate";
 
@@ -18,6 +18,7 @@ export const bundleSource: BundleSource = {
     }
     return {
       main: props.main,
+      bindings: bindingKinds(props.env ?? {}),
       build: props.build,
       compatibility: {
         date: props.compatibility?.date ?? "",

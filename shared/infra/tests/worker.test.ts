@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Redacted } from "effect";
 import { describe, expect, test } from "vitest";
 
+import { aotEntryOf } from "../src/aot";
 import { ProductionNotAdoptedError } from "../src/production";
 import { tierSecrets } from "../src/secrets/inventory";
 import { requireSecrets } from "../src/secrets/require";
@@ -401,7 +402,14 @@ describe("apiWorkerProps", () => {
     expect(build?.input?.transform?.define).toEqual({
       __AOT_CAPTURE__: "false",
       __AOT_STAGE__: JSON.stringify("dev"),
+      __AOT_VARS__: "{}",
+      __AOT_SECRETS__: "[]",
     });
+    const capture = [build?.input?.plugins].flat(4).map(aotEntryOf).find(Boolean);
+    expect(capture?.define.__AOT_VARS__).toBe(JSON.stringify(cireApiDev.vars));
+    expect(JSON.parse(capture?.define.__AOT_SECRETS__ ?? "[]")).toEqual(
+      expect.arrayContaining(Object.keys(cireApiDev.secrets)),
+    );
     const plugins = [build?.input?.plugins].flat(4);
     expect(
       plugins.map((plugin) => (plugin instanceof Object && "name" in plugin ? plugin.name : null)),

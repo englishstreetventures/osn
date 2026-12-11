@@ -25,6 +25,21 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/recovery/generate",
+      {
+        body: t.Object({
+          step_up_token: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({ recoveryCodes: t.Array(t.String()) }),
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "generateRecoveryCodes", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -79,24 +94,23 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Object({
-          step_up_token: t.Optional(t.String()),
-        }),
-        response: {
-          200: t.Object({ recoveryCodes: t.Array(t.String()) }),
-          400: errorResponse,
-          401: errorResponse,
-          403: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "generateRecoveryCodes", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/recovery/status",
+      {
+        response: {
+          200: t.Object({
+            active: t.Number(),
+            total: t.Number(),
+            generatedAt: t.Union([t.Number(), t.Null()]),
+          }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getRecoveryStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -129,23 +143,19 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({
-            active: t.Number(),
-            total: t.Number(),
-            generatedAt: t.Union([t.Number(), t.Null()]),
-          }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getRecoveryStatus", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/login/recovery/complete",
+      {
+        body: t.Object({ identifier: t.String(), code: t.String() }),
+        response: {
+          200: t.Object({ session: tokenResponse, profile: publicProfile }),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "completeRecoveryLogin" },
+      },
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -179,19 +189,27 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/recovery/email/begin",
       {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
+        body: t.Object({
+          identifier: t.String(),
+          turnstileToken: t.Optional(t.String()),
+        }),
         response: {
-          200: t.Object({ session: tokenResponse, profile: publicProfile }),
+          202: t.Object({
+            requestId: t.String(),
+            claimSecret: t.String(),
+            pairingCode: t.String(),
+            expiresAt: t.Number(),
+          }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "completeRecoveryLogin" },
+        detail: { operationId: "beginEmailRecovery" },
       },
-    )
-    .post(
-      "/login/recovery/email/begin",
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -225,27 +243,30 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/recovery/email/:requestId/status",
       {
-        body: t.Object({
-          identifier: t.String(),
-          turnstileToken: t.Optional(t.String()),
+        params: t.Object({
+          requestId: t.String({ pattern: emailLinkIdPattern("recovery") }),
         }),
+        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          202: t.Object({
-            requestId: t.String(),
-            claimSecret: t.String(),
-            pairingCode: t.String(),
-            expiresAt: t.Number(),
+          200: t.Union([
+            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
+            t.Object({ status: t.Literal("expired") }),
+          ]),
+          201: t.Object({
+            status: t.Literal("complete"),
+            session: tokenResponse,
+            profile: publicProfile,
           }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginEmailRecovery" },
+        detail: { operationId: "getEmailRecoveryStatus" },
       },
-    )
-    .post(
-      "/login/recovery/email/:requestId/status",
       async ({ params, body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -284,30 +305,24 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/recovery/email/:requestId/resend",
       {
         params: t.Object({
           requestId: t.String({ pattern: emailLinkIdPattern("recovery") }),
         }),
         body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
         response: {
-          200: t.Union([
-            t.Object({ status: t.Literal("pending"), pairingCode: t.Optional(t.String()) }),
-            t.Object({ status: t.Literal("expired") }),
-          ]),
-          201: t.Object({
-            status: t.Literal("complete"),
-            session: tokenResponse,
-            profile: publicProfile,
+          200: t.Object({
+            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
           }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "getEmailRecoveryStatus" },
+        detail: { operationId: "resendEmailRecoveryLink" },
       },
-    )
-    .post(
-      "/login/recovery/email/:requestId/resend",
       async ({ params, body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -335,24 +350,19 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/recovery/totp/complete",
       {
-        params: t.Object({
-          requestId: t.String({ pattern: emailLinkIdPattern("recovery") }),
-        }),
-        body: t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATTERN }) }),
+        body: t.Object({ identifier: t.String(), code: t.String() }),
         response: {
-          200: t.Object({
-            status: t.Union([t.Literal("sent"), t.Literal("limit"), t.Literal("expired")]),
-          }),
+          200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "resendEmailRecoveryLink" },
+        detail: { operationId: "completeTotpRecovery" },
       },
-    )
-    .post(
-      "/login/recovery/totp/complete",
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -388,19 +398,16 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
-        response: {
-          200: t.Object({ session: tokenResponse, profile: publicProfile }),
-          400: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "completeTotpRecovery" },
-      },
     )
     .post(
       "/login/recovery/end",
+      {
+        response: {
+          204: t.Void(),
+          429: errorResponse,
+        },
+        detail: { operationId: "endRecoverySession", security: [{ bearerAuth: [] }] },
+      },
       async ({ set, headers, server, request }) => {
         const claims = await resolveRecoveryTokenPrincipal(auth, headers.authorization);
         const binding = claims?.sessionBinding ?? null;
@@ -433,16 +440,19 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         } catch {}
         return;
       },
-      {
-        response: {
-          204: t.Void(),
-          429: errorResponse,
-        },
-        detail: { operationId: "endRecoverySession", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/recovery/disown",
+      {
+        body: t.Object({ token: t.String() }),
+        response: {
+          202: t.Object({ status: t.Literal("accepted") }),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "disownRecovery" },
+      },
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -465,16 +475,6 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({ token: t.String() }),
-        response: {
-          202: t.Object({ status: t.Literal("accepted") }),
-          400: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "disownRecovery" },
       },
     );
 }
