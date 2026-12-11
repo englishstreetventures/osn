@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 595498 B | 595498 B *(raised for Solid 2, the date picker, then the UI SDK pilot — see below)* |
+| cire/host | static | 601938 B | 601938 B *(raised for Solid 2, the date picker, the UI SDK pilot, then UI SDK beta.25 — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -248,8 +248,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 each app's gzip total. Each row now mirrors its `# measured` comment in
 `scripts/bundle-size-budgets.txt`, which moves with the threshold: every row
 but cire/host's was last raised on the Solid 2 branch, whose section below
-carries its measurements, and cire/host's for the UI SDK pilot, whose section
-follows it.
+carries its measurements, and cire/host's for UI SDK beta.25, whose section
+follows the pilot's.
 That file is still the one the guard reads; this table only mirrors it.*
 
 The Solid 2 raises left no headroom: each threshold is its measured total,
@@ -350,7 +350,8 @@ chunk 197 B, the stylesheet 293 B, and the rest of the graph −1246 B as
 shared modules moved between chunks.
 
 The colour trigger then took the house control look, and the total measured
-595498 B (89 B less) in the same build; the budget line holds that figure.
+595498 B (89 B less) in the same build; the budget line held that figure
+until UI SDK beta.25 (below).
 
 One trim was measured by reading the build and not kept. `sheet-presentation`
 is a chunk UI SDK fetches only for a popup set to `presentation="sheet"` or
@@ -369,6 +370,39 @@ cire/host build`, which ends with `guard-bundle-size.sh .`, on
 over `OrganiserApp`'s chunk and every chunk it imports statically (76 chunks
 before, 75 after). An opening: the chunk and its static imports that the first
 load does not already hold.*
+
+### `cire/host` raised for UI SDK beta.25
+
+Moving both UI SDK packages from `0.1.0-beta.24` to `0.1.0-beta.25`
+(englishstreetventures/osn#2801) adds 6440 B: 6412 B of UI SDK's own code, and
+28 B for the branch's own changes, a `container` on the colour picker's popover,
+the palette's Escape moved into `onQueryChange`, and `wrap-anywhere` on the
+palette's empty line. The `ColorPicker`, `CommandPalette` and stylesheet rows
+below hold them.
+
+| Chunk | beta.24 | beta.25 | Change |
+|---|---:|---:|---:|
+| `popup` | 43242 B | 47556 B | +4314 B |
+| `CommandPalette`, which carries `Command` | 20242 B | 21055 B | +813 B |
+| `keyboard` | 685 B | 1351 B | +666 B |
+| `sheet-presentation` | 13490 B | 14116 B | +626 B |
+| `ColorPicker` | 16136 B | 16288 B | +152 B |
+| the stylesheet, mostly UI SDK's `layer.css` | 29117 B | 29259 B | +142 B |
+| `pointer` | 1396 B | 1493 B | +97 B |
+| the bundler's runtime chunk | 197 B | gone | −197 B |
+| the rest of the graph | | | −173 B |
+| **Total** | **595498 B** | **601938 B** | **+6440 B** |
+
+Nothing in cire/host's code could be trimmed, and stubbing
+`sheet-presentation` stays turned down as above. The
+owner approved the raise on 2026-12-11; the threshold is the measured total
+with no headroom.
+
+*Measured 2026-12-11 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build` on `chore/cire-host-ui-sdk-beta-25` and on `9d55da1fd`, each
+file in `dist/_astro` compared by `gzip -nc | wc -c`; the 6412 B is the same
+build on the branch with `ColorPicker.tsx` and `CommandPalette.tsx` taken from
+`bff332417`, which measures 601910 B.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

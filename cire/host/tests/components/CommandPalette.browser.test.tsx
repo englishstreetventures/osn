@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
@@ -112,6 +112,29 @@ describe("the command palette's arrival", () => {
     expect(scrim.isConnected).toBe(false);
   });
 
+  it("leaves in one frame with a transition running inside it", async () => {
+    const { setOpen } = mount();
+    const { panel, scrim } = await parts();
+    await Promise.all([...panel.getAnimations(), ...scrim.getAnimations()].map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const field = screen.getByRole("combobox", { name: /search commands/i });
+      field.classList.add("slow-fade");
+      field.style.opacity = "0.5";
+      expect(field.getAnimations().length).toBeGreaterThan(0);
+
+      setOpen(false);
+      await new Promise(requestAnimationFrame);
+      expect(panel.isConnected).toBe(false);
+      expect(scrim.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+
   it("leaves in one frame when closed while it is still arriving", async () => {
     const root = document.documentElement.style;
     root.setProperty("--motion-scale", "10");
@@ -158,7 +181,85 @@ describe("the command palette's arrival", () => {
   });
 });
 
+function mountBehindOpener() {
+  const [open, setOpen] = createSignal(false);
+  const changes: boolean[] = [];
+  render(() => (
+    <>
+      <button type="button">Search and jump to</button>
+      <CommandPalette
+        open={open()}
+        onOpenChange={(next) => {
+          changes.push(next);
+          setOpen(next);
+        }}
+        wedding={RUTH}
+        weddings={[RUTH]}
+        onModule={() => {}}
+        onWedding={() => {}}
+        onAll={() => {}}
+        onSecurity={() => {}}
+        onSignOut={() => {}}
+      />
+    </>
+  ));
+  const opener = screen.getByRole("button", { name: "Search and jump to" });
+  opener.focus();
+  setOpen(true);
+  flush();
+  return { open, opener, changes };
+}
+
+async function focusedField() {
+  const field = await screen.findByRole("combobox", { name: /search commands/i });
+  await vi.waitFor(() => expect(document.activeElement).toBe(field));
+  return field as HTMLInputElement;
+}
+
+describe("the command palette's Escape", () => {
+  it("closes on one Escape with a query typed and returns the focus", async () => {
+    const { open, opener, changes } = mountBehindOpener();
+    const { panel } = await parts();
+    const field = await focusedField();
+    await userEvent.keyboard("gu");
+    expect(field.value).toBe("gu");
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(open()).toBe(false);
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(changes).toEqual([false]);
+  });
+
+  it("closes on one Escape with no query", async () => {
+    const { open, opener, changes } = mountBehindOpener();
+    const { panel } = await parts();
+    await focusedField();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(open()).toBe(false);
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(changes).toEqual([false]);
+  });
+});
+
 describe("the command palette's list", () => {
+  it("wraps a long unbroken query in its empty line, inside the panel", async () => {
+    mount();
+    await focusedField();
+    await userEvent.keyboard("a".repeat(120));
+
+    const empty = await vi.waitFor(() => {
+      const line = document.querySelector<HTMLElement>('[data-slot="command-empty"]');
+      expect(line?.textContent).toContain("Nothing matches");
+      return line!;
+    });
+    expect(empty.scrollWidth).toBeLessThanOrEqual(empty.clientWidth);
+  });
+
   it("scrolls the highlighted row into view while the field keeps the focus", async () => {
     mount();
     const list = await screen.findByRole("listbox", { name: "Commands" });

@@ -1,5 +1,6 @@
+import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -96,6 +97,78 @@ describe("ColorPicker's panel", () => {
     } finally {
       slow.remove();
     }
+  });
+});
+
+describe("ColorPicker's panel without the Popover API", () => {
+  let showPopover: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+  });
+
+  async function openPanel() {
+    await userEvent.click(screen.getByLabelText("Accent colour"));
+    return vi.waitFor(() => {
+      const panel = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      expect(panel, "the picker's panel").toBeTruthy();
+      return panel!;
+    });
+  }
+
+  it("renders inside the scrolled event drawer, beside its trigger, and takes a press there", async () => {
+    const changes: (string | null)[] = [];
+    render(() => (
+      <Modal open onClose={() => {}} label="Edit event" presentation="drawer" class="max-w-md">
+        <div class="h-[150vh]" />
+        <ColorPicker label="Accent" value="#808080" onChange={(next) => changes.push(next)} />
+        <div class="h-[150vh]" />
+      </Modal>
+    ));
+    const drawer = await vi.waitFor(() => {
+      const open = document.querySelector<HTMLDialogElement>("dialog[open]");
+      expect(open, "the open drawer").toBeTruthy();
+      return open!;
+    });
+    await Promise.all(drawer.getAnimations().map((a) => a.finished));
+    const trigger = screen.getByLabelText("Accent colour");
+    trigger.scrollIntoView({ block: "center" });
+    expect(drawer.scrollTop).toBeGreaterThan(0);
+
+    const panel = await openPanel();
+    expect(panel.closest("dialog")).toBe(drawer);
+    await vi.waitFor(() => expect(panel.dataset.side).toBe("bottom"));
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const below = trigger.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(Math.abs(box.top - below.bottom - 8)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.left - below.left)).toBeLessThanOrEqual(1);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(panel.contains(hit)).toBe(true);
+
+    const area = panel.querySelector<HTMLElement>('[data-slot="color-picker-area"]')!;
+    await userEvent.click(area, { position: { x: 2, y: 2 } });
+    expect(changes.at(-1)).toMatch(/^#[0-9A-F]{6}$/);
+    expect(changes.at(-1)).not.toBe("#808080");
+  });
+
+  it("leaves the panel where UI SDK puts it when no dialog holds the trigger", async () => {
+    let holder!: HTMLDivElement;
+    render(() => (
+      <div ref={holder} class="bg-bg text-text p-4">
+        <ColorPicker label="Accent" value="#808080" onChange={() => {}} />
+      </div>
+    ));
+
+    const panel = await openPanel();
+    expect(document.body.contains(panel)).toBe(true);
+    expect(holder.contains(panel)).toBe(false);
+    expect(panel.closest("dialog")).toBeNull();
   });
 });
 

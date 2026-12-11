@@ -1028,7 +1028,8 @@ stops every transition inside it on `[data-ending-style]`, so UI SDK, which
 holds a closing dialog while any animation inside it runs, has none to wait on. Under reduced motion the global switch zeroes both, and it appears
 at once. `tests/components/CommandPalette.browser.test.tsx` holds the first
 frame (below its place, no sideways offset, opacity under 1), the clock, the
-one-frame exit at rest and mid-arrival, and the reduced-motion case.
+one-frame exit at rest, mid-arrival and with a transition running inside it,
+and the reduced-motion case.
 
 **A disclosure grows open and closes at once.** As a `<details>` opens, its box
 grows from the summary row to its full height while the body drops 4px and
@@ -1576,7 +1577,8 @@ pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`;
-every other overlay stays on Kobalte. They keep the look they had. The colour picker's panel holds a saturation and
+every other overlay is still on Kobalte, and moves to UI SDK in later phases
+(englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
 hue track is `hue-track` in `global.css`: every hue at full saturation, from

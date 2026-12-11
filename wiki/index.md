@@ -183,7 +183,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
 - [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, managed profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
-- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, lazy chunks 78 KB heavier, and `@shared/ui` waits for a stable release
+- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, lazy chunks heavier while both libraries ship, and the decision to move every Kobalte component to UI SDK
 
 ## Compliance
 
