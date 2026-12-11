@@ -128,6 +128,15 @@ export const createInternalRoutes = (
   return new Elysia({ prefix: "/internal" })
     .post(
       "/register-service",
+      {
+        body: t.Object({
+          serviceId: t.String({ minLength: 1 }),
+          keyId: t.String({ minLength: 1 }),
+          publicKeyJwk: t.String({ minLength: 1 }),
+          allowedScopes: t.String({ minLength: 1 }),
+          expiresAt: t.Optional(t.Number()),
+        }),
+      },
       async ({ body, headers, set }) => {
         const secret = process.env.INTERNAL_SERVICE_SECRET;
         if (!secret) {
@@ -171,18 +180,10 @@ export const createInternalRoutes = (
           return { error: "Invalid public key JWK" };
         }
       },
-      {
-        body: t.Object({
-          serviceId: t.String({ minLength: 1 }),
-          keyId: t.String({ minLength: 1 }),
-          publicKeyJwk: t.String({ minLength: 1 }),
-          allowedScopes: t.String({ minLength: 1 }),
-          expiresAt: t.Optional(t.Number()),
-        }),
-      },
     )
     .delete(
       "/service-keys/:keyId",
+      { params: t.Object({ keyId: t.String({ minLength: 1 }) }) },
       ({ params, headers, set }) => {
         const secret = process.env.INTERNAL_SERVICE_SECRET;
         if (!secret) {
@@ -196,10 +197,15 @@ export const createInternalRoutes = (
         revokeServiceKey(params.keyId);
         return { ok: true };
       },
-      { params: t.Object({ keyId: t.String({ minLength: 1 }) }) },
     )
     .post(
       "/account-export",
+      {
+        body: t.Object({
+          account_id: t.String(),
+          profile_ids: t.Array(t.String()),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -233,15 +239,15 @@ export const createInternalRoutes = (
         set.headers["content-type"] = "application/x-ndjson";
         return ndjson;
       },
-      {
-        body: t.Object({
-          account_id: t.String(),
-          profile_ids: t.Array(t.String()),
-        }),
-      },
     )
     .post(
       "/account-deletion-preview",
+      {
+        body: t.Object({
+          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_EXPORT_PROFILE_IDS }),
+          deletesAt: t.Integer({ minimum: 0 }),
+        }),
+      },
       async ({ headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -253,15 +259,23 @@ export const createInternalRoutes = (
         if (!caller) return { error: "Unauthorized" };
         return { openActions: [] };
       },
-      {
-        body: t.Object({
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_EXPORT_PROFILE_IDS }),
-          deletesAt: t.Integer({ minimum: 0 }),
-        }),
-      },
     )
     .post(
       "/account-deleted",
+      {
+        body: t.Object({
+          accountId: t.String({ minLength: 1 }),
+          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_EXPORT_PROFILE_IDS }),
+          choices: t.Optional(
+            t.Record(
+              t.String({ maxLength: 128 }),
+              t.Object({ choice: t.String({ maxLength: 32 }) }),
+              { maxProperties: 500 },
+            ),
+          ),
+          deleteEverything: t.Optional(t.Boolean()),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -299,23 +313,16 @@ export const createInternalRoutes = (
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          accountId: t.String({ minLength: 1 }),
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_EXPORT_PROFILE_IDS }),
-          choices: t.Optional(
-            t.Record(
-              t.String({ maxLength: 128 }),
-              t.Object({ choice: t.String({ maxLength: 32 }) }),
-              { maxProperties: 500 },
-            ),
-          ),
-          deleteEverything: t.Optional(t.Boolean()),
-        }),
-      },
     )
     .post(
       "/chats",
+      {
+        body: t.Object({
+          memberProfileIds: t.Array(t.String(), { minItems: 2, maxItems: MAX_CHAT_MEMBERS }),
+          createdByProfileId: t.String({ minLength: 1 }),
+          title: t.Optional(t.String()),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
         if (!caller) return { error: "Unauthorized" };
@@ -344,16 +351,16 @@ export const createInternalRoutes = (
         set.status = 201;
         return { chatId: result.id };
       },
-      {
-        body: t.Object({
-          memberProfileIds: t.Array(t.String(), { minItems: 2, maxItems: MAX_CHAT_MEMBERS }),
-          createdByProfileId: t.String({ minLength: 1 }),
-          title: t.Optional(t.String()),
-        }),
-      },
     )
     .post(
       "/chats/:chatId/messages",
+      {
+        params: t.Object({ chatId: t.String({ minLength: 1 }) }),
+        body: t.Object({
+          senderProfileId: t.String({ minLength: 1 }),
+          body: t.String({ minLength: 1 }),
+        }),
+      },
       async ({ body, headers, params, set }) => {
         const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
         if (!caller) return { error: "Unauthorized" };
@@ -399,16 +406,16 @@ export const createInternalRoutes = (
           createdAt: result.createdAt.toISOString(),
         };
       },
-      {
-        params: t.Object({ chatId: t.String({ minLength: 1 }) }),
-        body: t.Object({
-          senderProfileId: t.String({ minLength: 1 }),
-          body: t.String({ minLength: 1 }),
-        }),
-      },
     )
     .get(
       "/chats/:chatId/messages",
+      {
+        params: t.Object({ chatId: t.String({ minLength: 1 }) }),
+        query: t.Object({
+          limit: t.Optional(t.Numeric()),
+          before: t.Optional(t.String()),
+        }),
+      },
       async ({ headers, params, query, set }) => {
         const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
         if (!caller) return { error: "Unauthorized" };
@@ -453,13 +460,6 @@ export const createInternalRoutes = (
             createdAt: m.createdAt.toISOString(),
           })),
         };
-      },
-      {
-        params: t.Object({ chatId: t.String({ minLength: 1 }) }),
-        query: t.Object({
-          limit: t.Optional(t.Numeric()),
-          before: t.Optional(t.String()),
-        }),
       },
     );
 };

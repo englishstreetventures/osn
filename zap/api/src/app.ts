@@ -1,4 +1,4 @@
-import { cors } from "@elysiajs/cors";
+import { cors } from "@elysia/cors";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { healthRoutes, observabilityPlugin } from "@shared/observability";
@@ -75,7 +75,7 @@ export function createApp(options: AppOptions = {}) {
     deletionRecordBucket = null,
   } = options;
 
-  return new Elysia({ aot: false })
+  return new Elysia()
     .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
     .use(observabilityPlugin())
     .use(healthRoutes({ serviceName: SERVICE_NAME }))
