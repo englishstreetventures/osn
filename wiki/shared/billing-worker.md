@@ -18,7 +18,8 @@ related:
   - "[[free-tier-limits]]"
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-10
+  - "[[testing-patterns]]"
+last-reviewed: 2026-12-12
 ---
 
 # The billing Worker
@@ -282,6 +283,74 @@ queue invocations' `cpuTime` in Workers Logs and record it here; lower
 `PURCHASE_LIMITS.check` only if it comes near 10 ms.
 
 *Unverified — no tick run has been deployed; the figure comes from Workers Logs after the first dev deploy.*
+
+## Running it locally
+
+[`@tools/local-billing`](../../tools/local-billing/src/runner.ts) runs Cire's
+billing Worker on a developer's machine. It bundles
+[`cire/billing/src/entry.ts`](../../cire/billing/src/entry.ts) with the Alchemy
+bundler the cire stack deploys with, under the same compatibility date and
+flags, and runs the bundle in workerd through Miniflare. The stack and the
+runner both read that compatibility from `BILLING_WORKER_COMPATIBILITY` in
+[`cire/infra/src/billing-worker.ts`](../../cire/infra/src/billing-worker.ts),
+and `KB5` in `cire/infra/tests/bundle.test.ts` fails if the stack stops using
+it. A local D1 and two local queues stand in for Cloudflare's, and
+[`@tools/local-stripe`](../../tools/local-stripe/src/index.ts) answers every
+Stripe call the Worker makes.
+
+```bash
+bun run --cwd tools/local-billing start
+```
+
+| Part | What runs locally |
+|---|---|
+| HTTP | `http://127.0.0.1:8790`, a bridge Worker in front of the billing Worker. `POST /<call>` with the call's arguments as a JSON array reaches `BillingService`; `POST /forget` reaches `BillingErasure`, as deployed; `POST /webhook` reaches the Worker's fetch handler; `/__local/*` are the admin routes below |
+| D1 | `.local-billing/d1` at the repository root, migrated at boot from [`migrations/`](../../shared/billing-worker/migrations). Each file goes in one D1 batch with its `d1_migrations` row, so a file lands whole or not at all, and a second boot applies none |
+| Queues | `billing-tick-local`, which the Worker consumes as deployed ([[#The tick]]), and `billing-events-cire-local`, which a sink Worker consumes. The sink posts each purchase change to `BILLING_EVENTS_URL` as `{ id, attempts, body }`, retries it when the answer is not 2xx, and records each delivery at `/__local/events` |
+| Stripe | The Worker's outbound `fetch` to `https://api.stripe.com` goes to local Stripe; any other address answers 502. Local Stripe sells Cire's plans and products, each price `price_<plan or product id>`, signs each event under `whsec_local_billing` and delivers it to `/webhook`, retrying three times 200 ms apart |
+| Cron | Every 15 minutes, as the stack declares it. `BILLING_LOCAL_CRON=off` stops it; `POST /__local/scheduled` runs it once |
+
+| Admin route | Does |
+|---|---|
+| `GET /__local/calls` | The calls the bridge passed on, `{ method, ref, feature }`, the last 10,000 |
+| `GET /__local/events` | Each purchase change the sink delivered, with the answer it got |
+| `POST /__local/scheduled` | Runs the cron once and answers `{ outcome }` |
+| `POST /__local/stripe/sessions/<id>/complete` | The buyer pays: `checkout.session.completed` |
+| `POST /__local/stripe/sessions/<id>/expire` | The session runs out: `checkout.session.expired` |
+| `POST /__local/stripe/sessions/<id>/expire-quietly` | The session runs out and its event is lost, so only the cron finds it |
+| `POST /__local/stripe/subscriptions/<id>/cancel` | The subscription ends: `customer.subscription.deleted` |
+
+The runner refuses to start, naming the variable and never its value, when
+`BILLING_LOCAL_HOST` is not `127.0.0.1`, `localhost` or `::1`, when
+`BILLING_STRIPE_SECRET_KEY` is not an `sk_test_` or `rk_test_` key, or when
+`BILLING_EVENTS_URL` is not a bare loopback origin. The bridge answers 403 to a
+request whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `[::1]`,
+`*.localhost`) or that carries an `Origin` header, so no web page can call it;
+415 to a call without `content-type: application/json`; 400 to a body that is
+not a JSON array; and 404 to any name that is not a call. The admin routes
+reach the runner through a Miniflare function binding, which any local process
+could call; each request on it must carry a secret the runner draws at boot and
+only its own Workers hold.
+
+| Variable | Default |
+|---|---|
+| `BILLING_LOCAL_HOST`, `BILLING_LOCAL_PORT` | `127.0.0.1`, `8790`; port `0` takes any free port |
+| `BILLING_LOCAL_STATE` | `.local-billing/` at the repository root, which git ignores |
+| `BILLING_LOCAL_CRON` | on; `off` stops it |
+| `BILLING_STRIPE_SECRET_KEY` | `sk_test_local`, which never leaves the machine |
+| `BILLING_EVENTS_URL` | unset: purchase changes are kept at `/__local/events` alone |
+| `BILLING_RETURN_ORIGINS`, `BILLING_PURCHASE_RETURN_ORIGINS` | `https://vendor.cire.localhost`, `https://host.cire.localhost` |
+| `BILLING_LOCAL_MIGRATIONS` | the Worker's own migrations |
+| `BILLING_LOCAL_BUNDLE_DIR` | unset: a bundle built at boot into the state directory. A directory given must already hold a bundle's `bundle.json` |
+
+`bun run --cwd tools/local-billing test` checks the boot refusals, the outbound
+rule and the secret on the function binding. `test:d1` boots the Worker and
+checks the bridge's refusals over a raw socket, the sink's retry, the
+migrations ledger, and one wedding purchase opened, paid, refunded, and expired
+by its webhook and by the cron. That last test writes each step's answer to
+`e2e-artifacts/billing-local/purchase.json`, which CI's D1 job uploads as
+`billing-local` ([[testing-patterns]]). workerd exports none of the Worker's
+spans, so a local run records none; the runner writes its own lines to stderr.
 
 ## Observability
 
