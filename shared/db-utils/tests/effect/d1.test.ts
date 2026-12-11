@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,6 +12,28 @@ import { makeEffectD1Layer, type D1QueryClient, type EffectD1Db } from "../../sr
 import { driverErrorText, rowsChanged } from "../../src/index";
 
 class TestD1Db extends Context.Service<TestD1Db, EffectD1Db>()("TestD1Db") {}
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+
+function workspaceSources(): string[] {
+  const { workspaces } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
+    workspaces: string[];
+  };
+  const dirs = workspaces.flatMap((pattern) => {
+    if (!pattern.endsWith("/*")) return [pattern];
+    const parent = pattern.slice(0, -2);
+    return readdirSync(join(REPO_ROOT, parent), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${parent}/${entry.name}`);
+  });
+  return dirs.flatMap((dir) => {
+    const src = join(REPO_ROOT, dir, "src");
+    if (!existsSync(src)) return [];
+    return readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.m?[jt]sx?$/.test(file))
+      .map((file) => `${dir}/src/${file}`);
+  });
+}
 
 function fakeD1(db: Database) {
   let prepares = 0;
@@ -96,12 +118,11 @@ describe("effect D1 layer", () => {
     await rt.dispose();
   });
 
-  it("does not use drizzle's EffectLogger layer", () => {
-    const dir = join(dirname(fileURLToPath(import.meta.url)), "../../src/effect");
-    const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
-    expect(files).toContain("d1.ts");
+  it("no workspace's source uses drizzle's EffectLogger layer", () => {
+    const files = workspaceSources();
+    expect(files).toContain("shared/db-utils/src/effect/d1.ts");
     const using = files.filter((file) =>
-      readFileSync(join(dir, file), "utf8").includes("EffectLogger.layer"),
+      readFileSync(join(REPO_ROOT, file), "utf8").includes("EffectLogger.layer"),
     );
     expect(using).toEqual([]);
   });

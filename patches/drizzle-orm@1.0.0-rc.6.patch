@@ -57,3 +57,31 @@ index 5396ed340d446b54a4290f052fbfa95798a78e7a..18d775ecab401e963f47aa04c2398621
  	}
  };
  var NoopLogger = class {
+diff --git a/runtime/core.js b/runtime/core.js
+index e8135ff2a637863c3df9b1e0b351a7d5337a7d90..263fec0aab6aa92dbbf4dbcf629b826505c87d03 100644
+--- a/runtime/core.js
++++ b/runtime/core.js
+@@ -21,8 +21,7 @@ function executePreparedQuery(runtime, query, logger, paramsInErrors, placeholde
+ 			return mapRows ? runtime.chain(rows, mapRows) : rows;
+ 		});
+ 		const attributes = {
+-			"drizzle.query.text": sql,
+-			"drizzle.query.params": JSON.stringify(params)
++			"drizzle.query.text": sql
+ 		};
+ 		return span("drizzle.execute", attributes, () => runtime.chain(runtime.detach(() => logger.logQuery(sql, params)), () => {
+ 			const rows = span("drizzle.driver.execute", attributes, () => runtime.attempt(() => run(params), onError));
+diff --git a/sql/sql.js b/sql/sql.js
+index 7093d1024559385c78c4f06b9f74514e4da01985..39db8ac3beeeb1d7e711f6eb3755c2fb79c911f5 100644
+--- a/sql/sql.js
++++ b/sql/sql.js
+@@ -44,8 +44,7 @@ var SQL = class SQL {
+ 		return tracer.startActiveSpan("drizzle.buildSQL", (span) => {
+ 			const query = this.buildQueryFromSourceParams(this.queryChunks, config);
+ 			span?.setAttributes({
+-				"drizzle.query.text": query.sql,
+-				"drizzle.query.params": JSON.stringify(query.params)
++				"drizzle.query.text": query.sql
+ 			});
+ 			return query;
+ 		});

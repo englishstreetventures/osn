@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { sql } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
@@ -34,6 +36,17 @@ describe("DrizzleQueryError, as patched", () => {
     expect(error.params).toEqual([NAME]);
     expect(Object.keys(error)).not.toContain("params");
   });
+});
+
+describe("drizzle's query spans, as patched", () => {
+  it.each(["drizzle-orm/runtime/core", "drizzle-orm/sql/sql"])(
+    "%s names the SQL on a span and never its bound values",
+    (specifier) => {
+      const lines = readFileSync(fileURLToPath(import.meta.resolve(specifier)), "utf8").split("\n");
+      expect(lines.some((line) => line.includes('"drizzle.query.text"'))).toBe(true);
+      expect(lines.filter((line) => line.includes("drizzle.query.params"))).toEqual([]);
+    },
+  );
 });
 
 describe("driverErrorText", () => {
