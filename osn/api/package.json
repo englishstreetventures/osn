@@ -12,8 +12,7 @@
   "scripts": {
     "dev": "portless",
     "dev:app": "dev-env bun run --watch src/local.ts --devloop",
-    "dev:wrangler": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir ./dist",
+    "build": "bun ../../shared/infra/scripts/bundle-worker.ts ../../musubi/infra/tests/workerd/bundle-source.ts dev OsnApi dist",
     "types": "wrangler types",
     "start": "bun run src/local.ts",
     "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.entry.json",

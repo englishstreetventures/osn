@@ -12,7 +12,15 @@
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**/*.bend"]
     },
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "!laws/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!laws/**",
+        "$TURBO_ROOT$/musubi/infra/src/**",
+        "$TURBO_ROOT$/musubi/infra/tests/evaluate.ts",
+        "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
+        "$TURBO_ROOT$/shared/infra/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts"
+      ]
     },
     "typecheck": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/astro-typecheck.ts", "!laws/**/*.bend"]
@@ -24,7 +32,16 @@
     // the repository's e2e-artifacts/, which CI uploads. Declared here, a
     // cached run restores that file instead of leaving the upload empty.
     "test:d1": {
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!laws/**",
+        "$TURBO_ROOT$/musubi/infra/src/**",
+        "$TURBO_ROOT$/musubi/infra/tests/evaluate.ts",
+        "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
+        "$TURBO_ROOT$/shared/infra/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts"
+      ],
       "outputs": ["$TURBO_ROOT$/e2e-artifacts/osn-api-workerd/**"]
     }
   }

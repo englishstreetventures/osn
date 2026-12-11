@@ -24,11 +24,17 @@ setDefaultTimeout(60_000);
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
 const PACKAGE_ROOT = join(import.meta.dirname, "../..");
+const MUSUBI_INFRA = join(REPO_ROOT, "musubi", "infra");
+const BUNDLE_HELPER = join(REPO_ROOT, "shared", "infra", "scripts", "bundle-worker.ts");
+const MUSUBI_BUNDLE_SOURCE = join(MUSUBI_INFRA, "tests", "workerd", "bundle-source.ts");
+
+interface BuiltWorker {
+  readonly main: string;
+  readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
+}
 const ARTIFACT_DIR = join(REPO_ROOT, "e2e-artifacts", "osn-api-workerd");
 
 interface WranglerToml {
-  readonly compatibility_date: string;
-  readonly compatibility_flags: string[];
   readonly vars: Readonly<Record<string, string>>;
   readonly durable_objects: {
     readonly bindings: readonly { readonly name: string; readonly class_name: string }[];
@@ -70,6 +76,7 @@ interface Mail {
 }
 
 let outdir: string;
+let built: BuiltWorker;
 let state: string;
 let mf: Miniflare;
 const steps: Step[] = [];
@@ -97,9 +104,9 @@ async function boot(): Promise<Miniflare> {
   const sqliteClasses = new Set(wrangler.migrations.flatMap((m) => m.new_sqlite_classes ?? []));
   const instance = new Miniflare({
     modulesRoot: outdir,
-    modules: [{ type: "ESModule", path: join(outdir, "entry.js") }],
-    compatibilityDate: wrangler.compatibility_date,
-    compatibilityFlags: wrangler.compatibility_flags,
+    modules: [{ type: "ESModule", path: join(outdir, built.main) }],
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
     bindings: {
       ...wrangler.vars,
       TRUSTED_PROXY_COUNT: "1",
@@ -254,10 +261,11 @@ beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "osn-api-workerd-build-"));
   state = await mkdtemp(join(tmpdir(), "osn-api-workerd-state-"));
   const build = Bun.spawnSync(
-    ["bunx", "wrangler", "deploy", "--dry-run", "--env=", "--outdir", outdir],
-    { cwd: PACKAGE_ROOT, stdout: "pipe", stderr: "pipe" },
+    ["bun", BUNDLE_HELPER, MUSUBI_BUNDLE_SOURCE, "dev", "OsnApi", outdir],
+    { cwd: MUSUBI_INFRA, stdout: "pipe", stderr: "pipe" },
   );
-  if (build.exitCode !== 0) throw new Error(`wrangler build failed: ${build.stderr.toString()}`);
+  if (build.exitCode !== 0) throw new Error(`bundle-worker failed: ${build.stderr.toString()}`);
+  built = JSON.parse(await Bun.file(join(outdir, "worker.json")).text()) as BuiltWorker;
 
   mf = await boot();
   const db = await mf.getD1Database("DB");

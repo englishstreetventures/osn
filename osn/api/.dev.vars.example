@@ -7,7 +7,7 @@
 # log-only email. That needs NO external services — it is the recommended default.
 #
 # Note: the FAST devloop is still `bun run dev` (Bun, :4000, native passkey/OTP,
-# full OTel). Use `bun run dev:wrangler` only for workerd parity checks.
+# full OTel). The workerd checks run the stack's AOT build: `bun run test:d1`.
 #
 # To force the non-local code paths locally, set OSN_ENV to something other than
 # "local" — but then ALL of the REQUIRED secrets below must be set or the Worker

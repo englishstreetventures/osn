@@ -1,0 +1,16 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/zap/infra/src/**",
+        "$TURBO_ROOT$/zap/infra/tests/evaluate.ts",
+        "$TURBO_ROOT$/zap/infra/tests/workerd/bundle-source.ts",
+        "$TURBO_ROOT$/shared/infra/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts"
+      ]
+    }
+  }
+}
