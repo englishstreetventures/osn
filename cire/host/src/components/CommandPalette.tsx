@@ -264,7 +264,7 @@ export default function CommandPalette(props: {
             </For>
           </CommandList>
 
-          <CommandEmpty class="font-body text-text-muted text-ui-sm text-center data-empty:px-3 data-empty:py-6">
+          <CommandEmpty class="font-body text-text-muted text-ui-sm text-center wrap-anywhere data-empty:px-3 data-empty:py-6">
             Nothing matches “{query()}”.
           </CommandEmpty>
         </Command>

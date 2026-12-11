@@ -183,12 +183,16 @@ describe("the command palette's arrival", () => {
 
 function mountBehindOpener() {
   const [open, setOpen] = createSignal(false);
+  const changes: boolean[] = [];
   render(() => (
     <>
       <button type="button">Search and jump to</button>
       <CommandPalette
         open={open()}
-        onOpenChange={setOpen}
+        onOpenChange={(next) => {
+          changes.push(next);
+          setOpen(next);
+        }}
         wedding={RUTH}
         weddings={[RUTH]}
         onModule={() => {}}
@@ -203,7 +207,7 @@ function mountBehindOpener() {
   opener.focus();
   setOpen(true);
   flush();
-  return { open, opener };
+  return { open, opener, changes };
 }
 
 async function focusedField() {
@@ -214,7 +218,7 @@ async function focusedField() {
 
 describe("the command palette's Escape", () => {
   it("closes on one Escape with a query typed and returns the focus", async () => {
-    const { open, opener } = mountBehindOpener();
+    const { open, opener, changes } = mountBehindOpener();
     const { panel } = await parts();
     const field = await focusedField();
     await userEvent.keyboard("gu");
@@ -225,10 +229,11 @@ describe("the command palette's Escape", () => {
     expect(open()).toBe(false);
     await vi.waitFor(() => expect(panel.isConnected).toBe(false));
     await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(changes).toEqual([false]);
   });
 
   it("closes on one Escape with no query", async () => {
-    const { open, opener } = mountBehindOpener();
+    const { open, opener, changes } = mountBehindOpener();
     const { panel } = await parts();
     await focusedField();
 
@@ -237,10 +242,24 @@ describe("the command palette's Escape", () => {
     expect(open()).toBe(false);
     await vi.waitFor(() => expect(panel.isConnected).toBe(false));
     await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(changes).toEqual([false]);
   });
 });
 
 describe("the command palette's list", () => {
+  it("wraps a long unbroken query in its empty line, inside the panel", async () => {
+    mount();
+    await focusedField();
+    await userEvent.keyboard("a".repeat(120));
+
+    const empty = await vi.waitFor(() => {
+      const line = document.querySelector<HTMLElement>('[data-slot="command-empty"]');
+      expect(line?.textContent).toContain("Nothing matches");
+      return line!;
+    });
+    expect(empty.scrollWidth).toBeLessThanOrEqual(empty.clientWidth);
+  });
+
   it("scrolls the highlighted row into view while the field keeps the focus", async () => {
     mount();
     const list = await screen.findByRole("listbox", { name: "Commands" });
