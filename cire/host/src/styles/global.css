@@ -2,6 +2,7 @@
  * genre: editorial · theme: cire house, two ramps · scope: app shell
  * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: rail + sheet
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
@@ -1222,19 +1223,21 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain Kobalte popovers — the date and colour pickers, the rail's
- * locked-module card — scale up a little from the side of the trigger they
- * opened on and fade in, as the shared menu's accent look does for every
- * portal menu (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast`
- * and `--ease-out`). Short and with no
+ * The plain popovers — the date picker and the rail's locked-module card on
+ * Kobalte, the colour picker on UI SDK — scale up a little from the side of
+ * the trigger they opened on and fade in, as the shared menu's accent look
+ * does for every portal menu (`@shared/ui` `menu-classes.ts`, on this file's
+ * `--dur-fast` and `--ease-out`). Short and with no
  * overshoot: a menu is reached for many times a session, and the droplet's
  * longer growth is kept for the checklist row it belongs to.
  *
- * Entry only: a menu closes at once.
+ * Entry only: a menu closes at once. On UI SDK the keyframes sit on
+ * `[data-open]`, which closing removes, and `[data-ending-style]` stops every
+ * transition inside, so the panel has no animation left for UI SDK to wait on.
  *
  * `--kb-popper-content-transform-origin` rather than the popover- or
  * menu-specific property: Kobalte sets it on the floating element of both
- * kinds.
+ * kinds. UI SDK sets `--transform-origin` on its popover content.
  */
 @keyframes menu-pop-in {
   from {
@@ -1244,11 +1247,35 @@
 }
 
 @utility menu-pop {
-  transform-origin: var(--kb-popper-content-transform-origin);
+  transform-origin: var(--kb-popper-content-transform-origin, var(--transform-origin));
 
-  &[data-expanded] {
+  &[data-expanded],
+  &[data-open] {
     animation: menu-pop-in var(--dur-fast) var(--ease-out);
   }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
+  }
+}
+
+/* ── The colour picker's hue track: hue-track ───────────────────────────────
+ * Every hue at full saturation and half lightness, left to right. UI SDK's
+ * own `--color-slider-background` paints the hues at the picked colour's
+ * saturation and brightness, which turns the track grey as the colour does.
+ */
+@utility hue-track {
+  background-image: linear-gradient(
+    to right,
+    hsl(0 100% 50%),
+    hsl(60 100% 50%),
+    hsl(120 100% 50%),
+    hsl(180 100% 50%),
+    hsl(240 100% 50%),
+    hsl(300 100% 50%),
+    hsl(360 100% 50%)
+  );
 }
 
 /* ── A tooltip arriving after its delay: tip-pop ────────────────────────────
