@@ -7,6 +7,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import { IconButton, TipLayer, TipNote } from "../../src/components/ActionTip";
+import DatePicker from "../../src/components/DatePicker";
 
 afterEach(async () => {
   cleanup();
@@ -163,6 +164,17 @@ describe("the page's one tooltip", () => {
     expect(panel()).toBeNull();
   });
 
+  it("shows the next control's tip when a script moves the focus on", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Copy message").focus();
+    await opened();
+    control("Allow everyone").focus();
+    await vi.waitFor(() => expect(panel()?.textContent).toBe("Allow everyone"));
+    await frames();
+    expect(document.querySelectorAll("[data-tip-panel]")).toHaveLength(1);
+  });
+
   it("closes on Escape, on activation, on a press, on leaving and on blur", async () => {
     await page.viewport(800, 600);
     await mount();
@@ -249,6 +261,34 @@ describe("the page's one tooltip", () => {
     expect(hit !== null && shown.contains(hit)).toBe(true);
   });
 
+  it("leaves in one frame with a transition running inside it", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    control("Copy message").focus();
+    const shown = await opened();
+    await Promise.all(shown.getAnimations().map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const inside = document.createElement("span");
+      inside.className = "slow-fade";
+      inside.style.display = "inline-block";
+      inside.textContent = "·";
+      shown.append(inside);
+      void getComputedStyle(inside).opacity;
+      inside.style.opacity = "0.5";
+      expect(inside.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(shown.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+
   it("shows nothing for a control whose tip is off, and keeps a trigger's own description", async () => {
     await page.viewport(800, 600);
     await mount();
@@ -312,6 +352,25 @@ describe("the page's one tooltip", () => {
     } finally {
       window.removeEventListener("keydown", later);
     }
+  });
+
+  it("closes on the Escape that also closes a popover open before it mounted", async () => {
+    await page.viewport(800, 600);
+    render(() => (
+      <div class="fixed right-4 bottom-4">
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    await userEvent.click(screen.getByRole("button", { name: /^Wedding date/ }));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await vi.waitFor(() => expect(document.activeElement).toBe(day));
+    await mount();
+    await userEvent.hover(control("Copy message"));
+    await opened();
+
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
   });
 
   it("shows a note's explanation on hover, which is also its hidden text, with no tab stop", async () => {
