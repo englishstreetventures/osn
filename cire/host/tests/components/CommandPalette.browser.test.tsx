@@ -50,8 +50,8 @@ function mount(wedding: WeddingSummary | null = RUTH) {
 
 async function parts() {
   const panel = await screen.findByRole("dialog", { name: "Command palette" });
-  const scrim = panel.parentElement!.previousElementSibling as HTMLElement;
-  expect(scrim.hasAttribute("data-expanded")).toBe(true);
+  const scrim = document.querySelector<HTMLElement>('[data-slot="dialog-backdrop"]')!;
+  expect(scrim.hasAttribute("data-open")).toBe(true);
   return { panel, scrim };
 }
 
@@ -155,6 +155,29 @@ describe("the command palette's arrival", () => {
     );
     expect(getComputedStyle(panel).opacity).toBe("1");
     expect(getComputedStyle(panel).transform).toBe("none");
+  });
+});
+
+describe("the command palette's list", () => {
+  it("scrolls the highlighted row into view while the field keeps the focus", async () => {
+    mount();
+    const list = await screen.findByRole("listbox", { name: "Commands" });
+    const field = screen.getByRole("combobox", { name: /search commands/i });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+
+    await userEvent.keyboard("{End}");
+
+    await vi.waitFor(() => {
+      const row = document.getElementById(field.getAttribute("aria-activedescendant")!)!;
+      expect(row.textContent).toContain("Sign out");
+      const shown = list.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(shown.top - 0.5);
+      expect(box.bottom).toBeLessThanOrEqual(shown.bottom + 0.5);
+    });
+    expect(list.scrollTop).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(field);
   });
 });
 

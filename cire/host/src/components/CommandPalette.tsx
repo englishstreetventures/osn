@@ -1,5 +1,15 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
-import { Dialog } from "@kobalte/core/dialog";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  createCommandController,
+} from "@ui-sdk/solid/command";
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
@@ -23,7 +33,7 @@ interface Command {
   run: () => void;
 }
 
-const OPTION_ID = (index: number) => `cmdk-option-${index}`;
+const GROUPS = ["Go to", "Weddings", "Account"] as const;
 
 function matches(command: Command, query: string): boolean {
   if (!query) return true;
@@ -39,14 +49,17 @@ function matches(command: Command, query: string): boolean {
  * which is what lets the chrome itself stay one row tall: an affordance that
  * would otherwise need a permanent button can live here instead.
  *
- * Built as a `combobox` over a `listbox` rather than as a menu, because the
- * input filters rather than types-ahead: the list is the result set, and
- * `aria-activedescendant` keeps focus in the field while the highlight moves.
- * Kobalte's dialog supplies the focus trap, escape-to-close, scroll lock and
- * focus restoration.
+ * Built on UI SDK's `Command` inside its `Dialog`: a `combobox` over an
+ * always-open `listbox`, where `aria-activedescendant` keeps focus in the field
+ * while the highlight moves, and the dialog supplies the focus trap, scroll
+ * lock and focus restoration. The palette keeps its own matcher (every word of
+ * a row's label, hint, keywords and group, as one substring search), Home and
+ * End on the highlight, and Escape closing it whatever the field holds.
  *
- * The ⌘K binding lives here rather than in the shell so the shortcut and the
- * surface it opens can never disagree about whether the palette exists.
+ * The ⌘K binding lives in `lib/command-shortcut.ts` so the first press can
+ * fetch this chunk.
+ *
+ * @see wiki/decisions/ui-sdk-pilot.md
  */
 export default function CommandPalette(props: {
   open: boolean;
@@ -62,8 +75,7 @@ export default function CommandPalette(props: {
   onSignOut: () => void;
 }) {
   const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(0);
-  let listRef: HTMLUListElement | undefined;
+  const highlight = createCommandController();
 
   const commands = createMemo((): Command[] => {
     const list: Command[] = [];
@@ -135,73 +147,47 @@ export default function CommandPalette(props: {
     return list;
   });
 
+  const byId = createMemo(() => new Map(commands().map((command) => [command.id, command])));
+  const groups = createMemo(() =>
+    GROUPS.map((name) => ({
+      name,
+      commands: commands().filter((command) => command.group === name),
+    })).filter((group) => group.commands.length > 0),
+  );
   const results = createMemo(() => commands().filter((command) => matches(command, query())));
-
-  const heading = (index: number) => {
-    const rows = results();
-    const row = rows[index];
-    if (!row) return null;
-    return index === 0 || rows[index - 1]!.group !== row.group ? row.group : null;
-  };
 
   function close() {
     haptic("dismiss");
     props.onOpenChange(false);
   }
 
-  function run(index: number) {
-    const command = results()[index];
+  function run(id: string) {
+    const command = byId().get(id);
     if (!command) return;
     props.onOpenChange(false);
     command.run();
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== "Home" && event.key !== "End") return;
     const rows = results();
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setActive((index) => (rows.length === 0 ? 0 : (index + 1) % rows.length));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActive((index) => (rows.length === 0 ? 0 : (index - 1 + rows.length) % rows.length));
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      setActive(0);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      setActive(Math.max(0, rows.length - 1));
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      run(active());
-    }
+    const row = event.key === "Home" ? rows[0] : rows.at(-1);
+    if (!row) return;
+    event.preventDefault();
+    highlight.setValue(row.id);
+  }
+
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
   }
 
   createEffect(
     () => props.open,
-    (open) => {
-      if (open) {
-        setQuery("");
-        setActive(0);
-      }
-    },
-  );
-
-  createEffect(
     () => {
-      if (!props.open) return null;
-      const count = results().length;
-      return active() >= count ? Math.max(0, count - 1) : null;
-    },
-    (inRange) => {
-      if (inRange !== null) setActive(inRange);
-    },
-  );
-
-  createEffect(
-    () => (props.open ? active() : null),
-    (index) => {
-      if (index === null || !listRef) return;
-      listRef.querySelector(`#${OPTION_ID(index)}`)?.scrollIntoView({ block: "nearest" });
+      setQuery("");
     },
   );
 
@@ -213,98 +199,83 @@ export default function CommandPalette(props: {
         else close();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay class="palette-scrim bg-bg/70 backdrop-blur-scrim fixed inset-0 z-40" />
-        <div class="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[12vh]">
-          <Dialog.Content class="palette-rise border-border bg-surface-raised rounded-ui-lg flex w-full max-w-lg flex-col overflow-hidden border shadow-(--elev-2) outline-none">
-            <Dialog.Title class="sr-only">Command palette</Dialog.Title>
+      <DialogBackdrop class="palette-scrim bg-bg/70 backdrop-blur-scrim fixed inset-0 m-0 size-auto border-0 p-0" />
+      <DialogContent
+        ref={(el: HTMLElement) => el.addEventListener("keydown", onEscape, true)}
+        class="palette-rise border-border bg-surface-raised rounded-ui-lg text-text fixed inset-x-4 top-[12vh] bottom-auto mx-auto my-0 flex h-auto w-auto max-w-lg flex-col overflow-hidden border p-0 shadow-(--elev-2) outline-none"
+      >
+        <DialogTitle class="sr-only">Command palette</DialogTitle>
 
-            <div class="border-border flex items-center gap-3 border-b px-4">
-              <span aria-hidden="true" class="text-gold text-ui-base shrink-0">
-                ⌘
-              </span>
-              <input
-                type="text"
-                role="combobox"
-                aria-expanded="true"
-                aria-controls="cmdk-list"
-                aria-activedescendant={results().length > 0 ? OPTION_ID(active()) : undefined}
-                aria-label="Search commands"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                placeholder="Jump to…"
-                value={query()}
-                onInput={(event) => {
-                  setQuery(event.currentTarget.value);
-                  setActive(0);
-                }}
-                onKeyDown={onKeyDown}
-                class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 outline-none"
-              />
-              <kbd class="font-body text-text-muted border-border text-ui-xs tracking-ui-wider hidden shrink-0 rounded-sm border px-1.5 py-0.5 uppercase sm:block">
-                Esc
-              </kbd>
-            </div>
+        <Command
+          query={query()}
+          onQueryChange={(next) => setQuery(next)}
+          filter={(item, text) => {
+            const command = byId().get(item.value);
+            return command ? matches(command, text) : false;
+          }}
+          onAction={run}
+          controller={highlight}
+          class="flex min-h-0 flex-col"
+        >
+          <div class="border-border flex items-center gap-3 border-b px-4">
+            <span aria-hidden="true" class="text-gold text-ui-base shrink-0">
+              ⌘
+            </span>
+            <CommandInput
+              aria-label="Search commands"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Jump to…"
+              onKeyDown={onKeyDown}
+              class="font-body text-text placeholder:text-text-muted text-ui-base min-w-0 flex-1 bg-transparent py-3.5 outline-none"
+            />
+            <kbd class="font-body text-text-muted border-border text-ui-xs tracking-ui-wider hidden shrink-0 rounded-sm border px-1.5 py-0.5 uppercase sm:block">
+              Esc
+            </kbd>
+          </div>
 
-            <ul
-              ref={listRef}
-              id="cmdk-list"
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
-              role="listbox"
-              aria-label="Commands"
-              class="flex max-h-[min(22rem,52vh)] min-h-0 flex-col overflow-y-auto p-1.5"
-            >
-              <For each={results()}>
-                {(command, index) => (
-                  <>
-                    <Show when={heading(index())}>
-                      {(group) => (
-                        <li
-                          role="presentation"
-                          class={`${eyebrowClass({ tone: "muted" })} px-3 pt-2.5 pb-1.5`}
-                        >
-                          {group()}
-                        </li>
-                      )}
-                    </Show>
-                    <li
-                      id={OPTION_ID(index())}
-                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
-                      role="option"
-                      aria-selected={active() === index() ? "true" : "false"}
-                      onPointerMove={() => setActive(index())}
-                      onClick={() => run(index())}
-                      class={`font-body transition-ui-colors flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) ${
-                        active() === index() ? "bg-gold/10 text-gold-ink" : "text-text-muted"
-                      }`}
-                    >
-                      <ModuleIcon icon={command.icon} />
-                      <span class="text-ui-sm min-w-0 flex-1 truncate">{command.label}</span>
-                      <Show when={command.hint}>
-                        {(hint) => (
-                          <span class="text-text-muted text-ui-xs hidden max-w-9/20 shrink-0 truncate sm:block">
-                            {hint()}
-                          </span>
-                        )}
-                      </Show>
-                    </li>
-                  </>
-                )}
-              </For>
+          <CommandList
+            aria-label="Commands"
+            class="flex max-h-[min(22rem,52vh)] min-h-0 flex-col overflow-y-auto p-1.5"
+          >
+            <For each={groups()}>
+              {(group) => (
+                <CommandGroup class="flex flex-col">
+                  <CommandGroupLabel
+                    class={`${eyebrowClass({ tone: "muted" })} px-3 pt-2.5 pb-1.5`}
+                  >
+                    {group.name}
+                  </CommandGroupLabel>
+                  <For each={group.commands}>
+                    {(command) => (
+                      <CommandItem
+                        value={command.id}
+                        label={command.label}
+                        class="font-body transition-ui-colors text-text-muted data-highlighted:bg-gold/10 data-highlighted:text-gold-ink flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)"
+                      >
+                        <ModuleIcon icon={command.icon} />
+                        <span class="text-ui-sm min-w-0 flex-1 truncate">{command.label}</span>
+                        <Show when={command.hint}>
+                          {(hint) => (
+                            <span class="text-text-muted text-ui-xs hidden max-w-9/20 shrink-0 truncate sm:block">
+                              {hint()}
+                            </span>
+                          )}
+                        </Show>
+                      </CommandItem>
+                    )}
+                  </For>
+                </CommandGroup>
+              )}
+            </For>
+          </CommandList>
 
-              <Show when={results().length === 0}>
-                <li
-                  role="presentation"
-                  class="font-body text-text-muted text-ui-sm px-3 py-6 text-center"
-                >
-                  Nothing matches “{query()}”.
-                </li>
-              </Show>
-            </ul>
-          </Dialog.Content>
-        </div>
-      </Dialog.Portal>
+          <CommandEmpty class="font-body text-text-muted text-ui-sm text-center data-empty:px-3 data-empty:py-6">
+            Nothing matches “{query()}”.
+          </CommandEmpty>
+        </Command>
+      </DialogContent>
     </Dialog>
   );
 }

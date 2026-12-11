@@ -2,6 +2,7 @@
  * genre: editorial · theme: cire house, two ramps · scope: app shell
  * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: rail + sheet
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
@@ -891,16 +892,18 @@
 }
 
 /* ── The command palette, arriving ──────────────────────────────────────────
- * ⌘K's centred Kobalte dialog fades up through the page: from transparent,
+ * ⌘K's centred UI SDK dialog fades up through the page: from transparent,
  * 10px below its place and at 98.5% of its size, scaled from its own centre
  * (a modal is not anchored to the trigger that opened it). It runs on
  * `--dur-base`, a rung slower than a hover, so the arrival can be seen; its
  * scrim fades in on the same clock.
  *
- * Entry only, on `[data-expanded]`: a box holding live controls closes at
- * once. Kobalte unmounts a closing dialog at once, and the palette keeps no
- * exit hold, so the palette and its scrim leave in one frame. The
- * reduced-motion block above zeroes both, and the palette appears at once.
+ * Entry only, on `[data-open]`: a box holding live controls closes at once.
+ * UI SDK keeps a closing dialog mounted while any animation runs on it;
+ * closing removes `data-open`, which cancels a running entry, and
+ * `data-ending-style` stops every transition inside, so the palette and its
+ * scrim leave in one frame. The reduced-motion block above zeroes both, and
+ * the palette appears at once.
  */
 @keyframes palette-rise-in {
   from {
@@ -916,13 +919,18 @@
 }
 
 @utility palette-rise {
-  &[data-expanded] {
+  &[data-open] {
     animation: palette-rise-in var(--dur-base) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 
 @utility palette-scrim {
-  &[data-expanded] {
+  &[data-open] {
     animation: palette-scrim-in var(--dur-base) var(--ease-out);
   }
 }
@@ -1222,19 +1230,24 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain Kobalte popovers — the date and colour pickers, the rail's
- * locked-module card — scale up a little from the side of the trigger they
- * opened on and fade in, as the shared menu's accent look does for every
- * portal menu (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast`
- * and `--ease-out`). Short and with no
+ * The plain popovers — the date picker, the rail's locked-module card and the
+ * RSVP key on Kobalte, the colour picker on UI SDK — scale up a little from
+ * the side of the trigger they opened on and fade in, as the shared menu's
+ * accent look does for every portal menu (`@shared/ui` `menu-classes.ts`, on
+ * this file's `--dur-fast` and `--ease-out`). Short and with no
  * overshoot: a menu is reached for many times a session, and the droplet's
  * longer growth is kept for the checklist row it belongs to.
  *
- * Entry only: a menu closes at once.
+ * Entry only: a menu closes at once. Kobalte keeps its keyframes on
+ * `[data-expanded]` and unmounts a closing popover in that frame. UI SDK keeps
+ * a closing panel mounted while any animation runs on it, so its keyframes sit
+ * on `[data-open]`, which closing removes, and `[data-ending-style]` stops
+ * every transition inside, leaving nothing for UI SDK to wait on
+ * (`ColorPicker.browser.test.tsx`).
  *
  * `--kb-popper-content-transform-origin` rather than the popover- or
  * menu-specific property: Kobalte sets it on the floating element of both
- * kinds.
+ * kinds. UI SDK sets `--transform-origin` on its popover content.
  */
 @keyframes menu-pop-in {
   from {
@@ -1244,11 +1257,35 @@
 }
 
 @utility menu-pop {
-  transform-origin: var(--kb-popper-content-transform-origin);
+  transform-origin: var(--kb-popper-content-transform-origin, var(--transform-origin));
 
-  &[data-expanded] {
+  &[data-expanded],
+  &[data-open] {
     animation: menu-pop-in var(--dur-fast) var(--ease-out);
   }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
+  }
+}
+
+/* ── The colour picker's hue track: hue-track ───────────────────────────────
+ * Every hue at full saturation and half lightness, left to right. UI SDK's
+ * own `--color-slider-background` paints the hues at the picked colour's
+ * saturation and brightness, which turns the track grey as the colour does.
+ */
+@utility hue-track {
+  background-image: linear-gradient(
+    to right,
+    hsl(0 100% 50%),
+    hsl(60 100% 50%),
+    hsl(120 100% 50%),
+    hsl(180 100% 50%),
+    hsl(240 100% 50%),
+    hsl(300 100% 50%),
+    hsl(360 100% 50%)
+  );
 }
 
 /* ── A tooltip arriving after its delay: tip-pop ────────────────────────────

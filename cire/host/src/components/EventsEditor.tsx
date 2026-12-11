@@ -1049,32 +1049,32 @@ function EventDrawer(props: {
 
         <div ref={palette} class="flex flex-col gap-2">
           <span class={fieldLabel}>Dress code palette</span>
-          <For each={props.event.dressCodePalette}>
+          <For each={props.event.dressCodePalette} keyed={false}>
             {(swatch, i) => (
               <div class="flex flex-wrap items-end gap-2">
-                <Field labelHidden label={`Swatch ${i() + 1} name`} class="flex-1">
+                <Field labelHidden label={`Swatch ${i + 1} name`} class="flex-1">
                   {(field) => (
                     <Input
                       size="form"
                       {...field}
                       data-swatch-name
-                      value={swatch.name}
+                      value={swatch().name}
                       placeholder="Blush"
-                      onInput={(e) => updateSwatch(i(), { name: e.currentTarget.value })}
+                      onInput={(e) => updateSwatch(i, { name: e.currentTarget.value })}
                     />
                   )}
                 </Field>
                 <ColorPicker
-                  label={`Swatch ${i() + 1} colour`}
-                  value={swatch.color}
-                  onChange={(c) => updateSwatch(i(), { color: c })}
+                  label={`Swatch ${i + 1} colour`}
+                  value={swatch().color}
+                  onChange={(c) => updateSwatch(i, { color: c })}
                 />
                 <Button
                   variant="bareDanger"
                   size="sm"
                   type="button"
-                  onClick={() => removeSwatch(i())}
-                  aria-label={`Remove swatch ${i() + 1}`}
+                  onClick={() => removeSwatch(i)}
+                  aria-label={`Remove swatch ${i + 1}`}
                 >
                   Remove
                 </Button>

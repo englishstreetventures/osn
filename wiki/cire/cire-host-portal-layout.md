@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-11
 ---
 # Host Portal Layout System
 
@@ -35,7 +35,7 @@ wide-layout code unreachable.
 
 Two things follow:
 
-- **The overlay scroll lock must not pad the root.** Every modal Kobalte overlay (dropdown menus, `@shared/ui`'s `Dialog`, the command palette) locks the page through `solid-prevent-scroll`, which pads `<html>` by `innerWidth − clientWidth` to stand in for the scrollbar it hides. Under a gutter that difference is the gutter, still there under `overflow: hidden`, so the padding would narrow the page twice and every right-aligned control would jump as a menu opens. `@supports (scrollbar-gutter: stable) { html { padding-right: 0 !important } }` cancels it; a browser without `scrollbar-gutter` (Safari before 18.2, on the support floor) keeps the padding, its only stand-in. Another app that takes a gutter needs the same pair.
+- **The overlay scroll lock must not pad the root.** Every modal Kobalte overlay (dropdown menus, `@shared/ui`'s `Dialog`) locks the page through `solid-prevent-scroll`, which pads `<html>` by `innerWidth − clientWidth` to stand in for the scrollbar it hides. Under a gutter that difference is the gutter, still there under `overflow: hidden`, so the padding would narrow the page twice and every right-aligned control would jump as a menu opens. `@supports (scrollbar-gutter: stable) { html { padding-right: 0 !important } }` cancels it; a browser without `scrollbar-gutter` (Safari before 18.2, on the support floor) keeps the padding, its only stand-in. Another app that takes a gutter needs the same pair. The command palette is UI SDK's `Dialog` ([[ui-sdk-pilot]]), whose own lock sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter`, so it needs no override.
 - **Nothing paints in the gutter.** A fixed box, a top-layer dialog and its `::backdrop`, and the root's own background all stop at it: Chromium on macOS draws it as an empty scrollbar track. On a short view a veil or a right-edge drawer ends 15px short of the window. Accepted: on a long page the live scrollbar already stood there.
 
 *Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px*

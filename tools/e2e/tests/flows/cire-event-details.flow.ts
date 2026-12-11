@@ -63,6 +63,8 @@ const joined = (items: readonly { time: string; label: string }[]) =>
 const [SPEECHES, TEA, GAMES] = CIRE_EVENT_EDIT.runOfShow;
 const ORGANISER_ORDER = joined([TEA, SPEECHES, GAMES]);
 const STORED_POLICY = `adults_only / welcome / ${CIRE_EVENT_EDIT.policyNote}`;
+const SWATCH_HEX = "#C9A54B";
+const SWATCH_NAME = "Gilt";
 
 test("cire-event-details", async ({ page, context, flow }) => {
   await claimFromOrganiserAddress(context);
@@ -162,6 +164,124 @@ test("cire-event-details", async ({ page, context, flow }) => {
     drawerOrder.order,
   );
 
+  const seededSwatches = await drawer.getByRole("button", { name: /^Remove swatch \d+$/ }).count();
+  const swatch = seededSwatches + 1;
+  const swatchTrigger = drawer.getByRole("button", { name: `Swatch ${swatch} colour colour` });
+  const hexField = page.getByLabel("Hex", { exact: true });
+  const pickerPanel = hexField.locator("xpath=ancestor::*[@role='dialog'][1]");
+  const swatchTriggerText = async () =>
+    ((await swatchTrigger.textContent()) ?? "").trim().toUpperCase();
+
+  const pickerOpened = await flow.step(
+    "add a dress-code swatch, name it, and open its colour picker",
+    async () => {
+      await drawer.getByRole("button", { name: "Add swatch" }).click();
+      const name = drawer.getByLabel(`Swatch ${swatch} name`, { exact: true });
+      await name.pressSequentially(SWATCH_NAME);
+      const typedName = await name.inputValue();
+      await swatchTrigger.click();
+      await expect(hexField).toBeVisible();
+      return {
+        typedName,
+        onTop: await pickerPanel.evaluate((panel) => {
+          const box = panel.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + 8);
+          return hit !== null && panel.contains(hit);
+        }),
+      };
+    },
+  );
+  flow.check("the Kitchen Tea's seeded dress-code swatches", 4, seededSwatches);
+  flow.check("a new swatch's name takes every letter typed", SWATCH_NAME, pickerOpened.typedName);
+  flow.check(
+    "the open picker sits over the event drawer, so a press lands on it",
+    true,
+    pickerOpened.onTop,
+  );
+
+  const steppedColour = await flow.step(
+    "step the swatch's colour with the arrow keys on the area and the hue",
+    async () => {
+      const read = async () => ({
+        field: await hexField.inputValue(),
+        trigger: await swatchTriggerText(),
+      });
+      const start = await read();
+      await page
+        .getByRole("slider", { name: `Swatch ${swatch} colour saturation and brightness` })
+        .focus();
+      await page.keyboard.press("ArrowUp");
+      const once = await read();
+      await page.keyboard.press("ArrowUp");
+      const twice = await read();
+      await page.getByRole("slider", { name: `Swatch ${swatch} colour hue` }).focus();
+      await page.keyboard.press("ArrowRight");
+      const hued = await read();
+      const reads = [start, once, twice, hued];
+      return {
+        distinct: new Set(reads.map((r) => r.field)).size,
+        agree: reads.every((r) => r.field === r.trigger && /^#[0-9A-F]{6}$/.test(r.field)),
+      };
+    },
+  );
+  flow.check(
+    "each arrow press on the area or the hue moves the swatch's colour",
+    4,
+    steppedColour.distinct,
+  );
+  flow.check(
+    "after each press the Hex field and the trigger read the same uppercase hex",
+    true,
+    steppedColour.agree,
+  );
+
+  const typedHex = await flow.step("type the swatch's hex code and close with Escape", async () => {
+    await hexField.fill(SWATCH_HEX);
+    await shot(page, "swatch-picker");
+    await page.keyboard.press("Escape");
+    await expect(hexField).toBeHidden();
+    return {
+      trigger: await swatchTriggerText(),
+      focusOnTrigger: await swatchTrigger.evaluate((el) => el === document.activeElement),
+      drawerOpen: await drawer.isVisible(),
+    };
+  });
+  flow.check("a typed hex reaches the swatch's trigger", SWATCH_HEX, typedHex.trigger);
+  flow.check(
+    "Escape closes the picker and hands focus back to its trigger",
+    true,
+    typedHex.focusOnTrigger,
+  );
+  flow.check("Escape closes the picker and leaves the drawer open", true, typedHex.drawerOpen);
+
+  const partialHex = await flow.step(
+    "leave a half-typed hex by pressing the picker's panel, and keep the swatch",
+    async () => {
+      await swatchTrigger.click();
+      await expect(hexField).toBeVisible();
+      await hexField.fill(SWATCH_HEX.slice(0, 4));
+      await pickerPanel.click({ position: { x: 6, y: 6 } });
+      const note = page.getByRole("status").filter({ hasText: "Needs 6" });
+      await expect(note).toBeVisible();
+      await shot(page, "swatch-picker-partial");
+      const read = {
+        note: ((await note.textContent()) ?? "").trim().toUpperCase(),
+        field: (await hexField.inputValue()).toUpperCase(),
+        trigger: await swatchTriggerText(),
+      };
+      await page.keyboard.press("Escape");
+      await expect(hexField).toBeHidden();
+      return read;
+    },
+  );
+  flow.check(
+    "leaving a half-typed hex says it kept the colour",
+    `NEEDS 6 DIGITS — KEPT ${SWATCH_HEX}`,
+    partialHex.note,
+  );
+  flow.check("the hex field goes back to the kept colour", SWATCH_HEX, partialHex.field);
+  flow.check("a half-typed hex never reaches the trigger", SWATCH_HEX, partialHex.trigger);
+
   await flow.step("give it getting-there notes and a guest policy", async () => {
     await drawer.getByLabel("Getting there (optional)").fill(CIRE_EVENT_EDIT.gettingThere);
     await drawer
@@ -217,6 +337,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       venue_name: string | null;
       address: string | null;
       dress_code_description: string | null;
+      dress_code_palette: string | null;
       getting_there: string | null;
       children_policy: string | null;
       plus_one_policy: string | null;
@@ -224,7 +345,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       updated_at: number;
     }>(
       DB_FILES.cire,
-      "SELECT description, venue_name, address, dress_code_description, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
+      "SELECT description, venue_name, address, dress_code_description, dress_code_palette, getting_there, children_policy, plus_one_policy, guest_policy_note, updated_at FROM events WHERE wedding_id = ? AND name = ?",
       CIRE_EVENT_EDIT.weddingId,
       CIRE_EVENT_EDIT.event,
     );
@@ -245,6 +366,11 @@ test("cire-event-details", async ({ page, context, flow }) => {
   flow.check("the preview warned of nothing", 0, applied.warnings.length);
 
   const row = kitchenTeaRow();
+  flow.check(
+    "events row dress_code_palette ends with the swatch picked in the picker",
+    JSON.stringify({ name: SWATCH_NAME, color: SWATCH_HEX }),
+    JSON.stringify(JSON.parse(row?.dress_code_palette ?? "[]").at(-1) ?? null),
+  );
   flow.check("events row venue_name", CIRE_EVENT_EDIT.venueName, row?.venue_name ?? "missing");
   flow.check("events row description", CIRE_EVENT_EDIT.description, row?.description ?? "missing");
   flow.check("events row address unchanged", CIRE_EVENT_EDIT.address, row?.address ?? "missing");
@@ -276,6 +402,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
       description: await drawer.getByLabel("Description", { exact: true }).inputValue(),
       runOfShow: await drawerRunOfShow(),
       gettingThere: await drawer.getByLabel("Getting there (optional)").inputValue(),
+      swatch: await swatchTriggerText(),
       policy: `${await selected("Children")} / ${await selected("Plus-ones")} / ${await drawer
         .getByLabel("Note", { exact: true })
         .inputValue()}`,
@@ -301,6 +428,7 @@ test("cire-event-details", async ({ page, context, flow }) => {
     CIRE_EVENT_EDIT.gettingThere,
     readBack.gettingThere,
   );
+  flow.check("the drawer reads the picked swatch colour back", SWATCH_HEX, readBack.swatch);
   flow.check(
     "the drawer reads the guest policy back",
     `${CIRE_EVENT_EDIT.children} / ${CIRE_EVENT_EDIT.plusOnes} / ${CIRE_EVENT_EDIT.policyNote}`,
@@ -714,6 +842,61 @@ test("cire-event-details", async ({ page, context, flow }) => {
     empty.text.includes("This wedding has no events,"),
   );
   flow.check("its button adds an event", "Add an event", empty.action);
+
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const paletteSearch = palette.getByRole("combobox", { name: "Search commands" });
+  const jumped = await flow.step("jump to the invite from the command palette", async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
+    await expect(paletteSearch).toBeFocused();
+    await paletteSearch.pressSequentially("invite");
+    const rows = palette.getByRole("option");
+    await expect(rows).toHaveCount(2);
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+    await shot(page, "palette");
+    const found = (await rows.allTextContents())
+      .map((text) => /^(Guests|Invite)/.exec(text)?.[1] ?? text)
+      .join(" | ");
+    await page.keyboard.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/w/${CIRE_BOUND.emptyWeddingId}/invite`);
+    return { found, url: new URL(page.url()).hash };
+  });
+  flow.check(
+    "the palette finds two rows for invite, in the rail's order",
+    "Guests | Invite",
+    jumped.found,
+  );
+  flow.check(
+    "Enter runs the highlighted row",
+    `#/w/${CIRE_BOUND.emptyWeddingId}/invite`,
+    jumped.url,
+  );
+
+  const dismissed = await flow.step(
+    "close the palette with Escape while it holds a query",
+    async () => {
+      const pill = page.getByRole("button", { name: "Search and jump to" });
+      await pill.focus();
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(palette).toBeVisible();
+      const reopened = await paletteSearch.inputValue();
+      await paletteSearch.pressSequentially("gu");
+      await page.keyboard.press("Escape");
+      await expect(palette).toBeHidden();
+      return {
+        reopened,
+        focusBack: await pill.evaluate((el) => el === document.activeElement),
+      };
+    },
+  );
+  flow.check("the palette reopens with an empty query", "", dismissed.reopened);
+  flow.check(
+    "Escape closes the palette and hands focus back to where it opened",
+    true,
+    dismissed.focusBack,
+  );
 
   const claimed = await flow.step("open the invitation from Preview invite", async () => {
     const minted = await page.evaluate(async (url) => {
