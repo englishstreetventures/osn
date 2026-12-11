@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.1.3
+
+### Patch Changes
+
+- 20799f9: The `cire-event-details` flow checks a dress-code swatch's colour picker over the event drawer and the command palette's search, Enter and Escape.
+
 ## 0.1.2
 
 ### Patch Changes

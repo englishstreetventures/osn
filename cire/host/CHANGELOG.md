@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.66.0
+
+### Minor Changes
+
+- 20799f9: The colour picker and the command palette run on UI SDK (`@ui-sdk/solid`), with the same props and look. The picker now works inside the event drawer, Escape from the palette hands the focus back to where it opened, and a dress-code swatch's name keeps every letter typed.
+
 ## 0.65.2
 
 ### Patch Changes

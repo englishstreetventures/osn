@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.71.1",
+      "version": "0.71.2",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -111,7 +111,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.65.1",
+      "version": "0.65.2",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -350,7 +350,7 @@
     },
     "musubi/billing-api": {
       "name": "@musubi/billing-api",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -407,7 +407,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.36.1",
+      "version": "0.37.0",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -439,7 +439,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.63.8",
+      "version": "3.64.0",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -471,7 +471,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.8.1",
+      "version": "7.8.2",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -495,7 +495,7 @@
     },
     "osn/client": {
       "name": "@osn/client",
-      "version": "5.2.0",
+      "version": "5.3.0",
       "dependencies": {
         "effect": "4.1.7",
       },
@@ -515,7 +515,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.33.7",
+      "version": "0.34.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -533,7 +533,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.30",
+      "version": "0.30.31",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -620,7 +620,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.25.1",
+      "version": "0.25.2",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -655,7 +655,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -693,7 +693,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.18.5",
+      "version": "0.18.6",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -745,7 +745,7 @@
     },
     "shared/email": {
       "name": "@shared/email",
-      "version": "0.25.1",
+      "version": "0.26.0",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -793,7 +793,7 @@
     },
     "shared/observability": {
       "name": "@shared/observability",
-      "version": "0.28.4",
+      "version": "0.29.0",
       "dependencies": {
         "@effect/opentelemetry": "4.1.7",
         "@opentelemetry/api": "^1.9.1",
@@ -824,7 +824,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.23",
+      "version": "0.8.24",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.19",
@@ -844,7 +844,7 @@
     },
     "shared/realtime": {
       "name": "@shared/realtime",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -968,7 +968,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -985,7 +985,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
@@ -1084,7 +1084,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.13.7",
+      "version": "0.13.8",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
