@@ -1,3 +1,4 @@
+import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -120,18 +121,35 @@ describe("ColorPicker's panel without the Popover API", () => {
     });
   }
 
-  it("renders inside the modal dialog that holds the trigger, and takes a press there", async () => {
+  it("renders inside the scrolled event drawer, beside its trigger, and takes a press there", async () => {
     const changes: (string | null)[] = [];
-    let dialog!: HTMLDialogElement;
     render(() => (
-      <dialog ref={dialog} class="bg-bg text-text p-4">
+      <Modal open onClose={() => {}} label="Edit event" presentation="drawer" class="max-w-md">
+        <div class="h-[150vh]" />
         <ColorPicker label="Accent" value="#808080" onChange={(next) => changes.push(next)} />
-      </dialog>
+        <div class="h-[150vh]" />
+      </Modal>
     ));
-    dialog.showModal();
+    const drawer = await vi.waitFor(() => {
+      const open = document.querySelector<HTMLDialogElement>("dialog[open]");
+      expect(open, "the open drawer").toBeTruthy();
+      return open!;
+    });
+    await Promise.all(drawer.getAnimations().map((a) => a.finished));
+    const trigger = screen.getByLabelText("Accent colour");
+    trigger.scrollIntoView({ block: "center" });
+    expect(drawer.scrollTop).toBeGreaterThan(0);
 
     const panel = await openPanel();
-    expect(panel.closest("dialog")).toBe(dialog);
+    expect(panel.closest("dialog")).toBe(drawer);
+    await vi.waitFor(() => expect(panel.dataset.side).toBe("bottom"));
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const below = trigger.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(Math.abs(box.top - below.bottom - 8)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.left - below.left)).toBeLessThanOrEqual(1);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(panel.contains(hit)).toBe(true);
 
     const area = panel.querySelector<HTMLElement>('[data-slot="color-picker-area"]')!;
     await userEvent.click(area, { position: { x: 2, y: 2 } });
