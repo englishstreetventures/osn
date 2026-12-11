@@ -9,6 +9,9 @@
     "type": "git",
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
+  "exports": {
+    "./billing-worker": "./src/billing-worker.ts"
+  },
   "scripts": {
     "typecheck": "bun check --no-script",
     "test": "bunx --bun vitest",

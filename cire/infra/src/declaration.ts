@@ -36,6 +36,8 @@ import {
   type StageNames,
 } from "@shared/infra";
 
+import { BILLING_WORKER_COMPATIBILITY } from "./billing-worker";
+
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
 export type BindingDescription =
   | { readonly kind: "d1" }
@@ -494,10 +496,7 @@ export function cireProductionApis(input: {
       main: BILLING_ENTRY,
       bundle: true,
       assets: null,
-      compatibility: {
-        date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
-      },
+      compatibility: BILLING_WORKER_COMPATIBILITY,
       domain: hosts.cireBilling,
       crons: ["*/15 * * * *"],
       workersDev: false,
@@ -705,10 +704,7 @@ export function cireDeclaration(input: {
       main: BILLING_ENTRY,
       bundle: true,
       assets: null,
-      compatibility: {
-        date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
-      },
+      compatibility: BILLING_WORKER_COMPATIBILITY,
       domain: hosts.cireBilling,
       crons: ["*/15 * * * *"],
       workersDev: false,
