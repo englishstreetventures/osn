@@ -41,7 +41,7 @@ beforeAll(async () => {
 afterAll(removeEvaluations);
 
 describe("zap-api on dev against Wrangler's production config", () => {
-  test("K2: binding, var and secret names are production's plus the tier marker and CORS list; the retired GrowthBook key is in neither", () => {
+  test("K2: binding, var and secret names match production; the retired GrowthBook key is in neither", () => {
     const production = wrangler.env.production;
     const secrets = tierSecrets("zap-api", "production");
     const productionNames = [
@@ -53,11 +53,8 @@ describe("zap-api on dev against Wrangler's production config", () => {
     ].toSorted();
     const devNames = Object.keys(resourcesOf(dev).ZapApi?.Props.env ?? {}).toSorted();
 
-    const devOnly = new Set(["OSN_ENV", "ZAP_CORS_ORIGIN"]);
     const productionOnly = new Set(["ZAP_DELETION_REPLAY_SECRET"]);
-    expect(devNames.filter((name) => !devOnly.has(name))).toEqual(
-      productionNames.filter((name) => !productionOnly.has(name)),
-    );
+    expect(devNames).toEqual(productionNames.filter((name) => !productionOnly.has(name)));
     expect(devNames).toEqual(
       [
         "DB",

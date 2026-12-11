@@ -99,7 +99,11 @@ export function createPasskeysModule(
   const callerRestriction = (
     accountId: string,
     sessionHash: string,
-  ): Effect.Effect<{ bypass: boolean; signUp: boolean }, DatabaseError, Db> =>
+  ): Effect.Effect<
+    { liveRestricted: boolean; bypass: boolean; signUp: boolean },
+    DatabaseError,
+    Db
+  > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
@@ -115,11 +119,12 @@ export function createPasskeysModule(
         catch: (cause) => new DatabaseError({ cause }),
       });
       const row = rows[0];
-      const none = { bypass: false, signUp: false };
-      if (!row || row.restrictedUntil === null || row.restrictedAmr === null) return none;
+      const none = { liveRestricted: false, bypass: false, signUp: false };
+      if (!row || row.restrictedUntil === null) return none;
       if (row.restrictedUntil <= Math.floor(Date.now() / 1000)) return none;
       return {
-        bypass: passkeyRegisterAllowedAmr.has(row.restrictedAmr),
+        liveRestricted: true,
+        bypass: row.restrictedAmr !== null && passkeyRegisterAllowedAmr.has(row.restrictedAmr),
         signUp: row.restrictedAmr === "signup",
       };
     });
@@ -160,7 +165,7 @@ export function createPasskeysModule(
 
       const restriction = caller
         ? yield* callerRestriction(accountId, caller.recoverySessionHash)
-        : { bypass: false, signUp: false };
+        : { liveRestricted: false, bypass: false, signUp: false };
       const recoveryEnrolment = existingPasskeys.length > 0 && restriction.bypass;
       const signUpEnrolment = existingPasskeys.length === 0 && restriction.signUp;
 
@@ -174,7 +179,9 @@ export function createPasskeysModule(
         account.lastRecoveredAt !== null &&
         Date.now() - account.lastRecoveredAt * 1000 < RECOVERY_COOLDOWN_MS;
       const firstPasskey = existingPasskeys.length === 0;
-      const bypass = caller ? firstPasskey || recoveryEnrolment : firstPasskey && recentlyRecovered;
+      const bypass = caller
+        ? (firstPasskey && restriction.liveRestricted) || recoveryEnrolment
+        : firstPasskey && recentlyRecovered;
       let provenanceAmr: PasskeyProvenance =
         (caller && !signUpEnrolment) || recentlyRecovered ? "recovery" : "webauthn";
       if (!bypass) {

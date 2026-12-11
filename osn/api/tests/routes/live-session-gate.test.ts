@@ -894,14 +894,17 @@ describe("POST /profiles/switch", () => {
 describe("a logged-out session's access token, minting a session or a factor", () => {
   it("cannot approve a cross-device sign-in, and the request stays pending", async () => {
     const h = makeApp();
-    const { ended, live } = await endedAndLive(h, "lsg-cdl@example.com", "lsgcdl");
+    const { profile, ended, live } = await endedAndLive(h, "lsg-cdl@example.com", "lsgcdl");
     const begun = await post(h, "/login/cross-device/begin", {});
     const { requestId, cdlSecret } = (await begun.json()) as {
       requestId: string;
       cdlSecret: string;
     };
-    const approve = (token: string) =>
-      post(h, `/login/cross-device/${requestId}/approve`, { token, body: { secret: cdlSecret } });
+    const approve = (token: string, stepUpToken?: string) =>
+      post(h, `/login/cross-device/${requestId}/approve`, {
+        token,
+        body: { secret: cdlSecret, ...(stepUpToken ? { step_up_token: stepUpToken } : {}) },
+      });
     const poll = async () =>
       (
         (await (
@@ -912,7 +915,10 @@ describe("a logged-out session's access token, minting a session or a factor", (
     expect(await answerOf(await approve(ended.accessToken))).toEqual(REFUSED);
     expect(await poll()).toBe("pending");
 
-    expect((await approve(live.accessToken)).status).toBe(200);
+    const stepUp = await h.svc(
+      mintStepUpToken(h.auth, profile.accountId, "passkey", "cross_device_approve"),
+    );
+    expect((await approve(live.accessToken, stepUp)).status).toBe(200);
     expect(await poll()).toBe("approved");
   });
 
@@ -1207,14 +1213,19 @@ const GATED: readonly GatedCall[] = [
   },
   {
     endpoint: "cross_device_approve",
-    prepare: async (h) => {
+    prepare: async (h, profile) => {
       const begun = (await (await post(h, "/login/cross-device/begin", {})).json()) as {
         requestId: string;
         cdlSecret: string;
       };
       return {
         path: `/login/cross-device/${begun.requestId}/approve`,
-        body: { secret: begun.cdlSecret },
+        body: {
+          secret: begun.cdlSecret,
+          step_up_token: await h.svc(
+            mintStepUpToken(h.auth, profile.accountId, "passkey", "cross_device_approve"),
+          ),
+        },
         ok: 200,
       };
     },

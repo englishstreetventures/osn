@@ -1,9 +1,17 @@
-import { accounts, passkeys, securityEvents, sessions } from "@osn/db/schema";
+import {
+  accounts,
+  oauthAuthorizationCodes,
+  passkeys,
+  recoveryCodes,
+  securityEvents,
+  sessions,
+  totpCredentials,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
-import { commitBatch, jsonEachIn } from "@shared/db-utils";
+import { commitBatch, jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect } from "effect";
 
@@ -333,16 +341,43 @@ export function createRecoveryFactorsModule(
     Effect.gen(function* () {
       const { db } = yield* Db;
       const nowSec = Math.floor(Date.now() / 1000);
-
-      const previousRecovery = profile.lastRecoveredAt;
+      const cooldownCutoff = nowSec - Math.floor(RECOVERY_COOLDOWN_MS / 1000);
       let recoveredAt = nowSec;
-      if (
-        previousRecovery !== null &&
-        Date.now() - previousRecovery * 1000 < RECOVERY_COOLDOWN_MS
-      ) {
-        const ownAt =
-          eventId === undefined ? null : yield* recoveryRowAt(profile.accountId, eventId);
-        if (ownAt === null || ownAt !== previousRecovery) {
+
+      const claimed = yield* Effect.tryPromise({
+        try: () =>
+          db
+            .update(accounts)
+            .set({ lastRecoveredAt: nowSec })
+            .where(
+              and(
+                eq(accounts.id, profile.accountId),
+                or(isNull(accounts.lastRecoveredAt), lte(accounts.lastRecoveredAt, cooldownCutoff)),
+              ),
+            ),
+        catch: (cause) => new DatabaseError({ cause }),
+      });
+
+      if (rowsChanged(claimed) === 0) {
+        const [ownAt, currentAccount] = yield* Effect.all(
+          [
+            eventId === undefined
+              ? Effect.succeed(null)
+              : recoveryRowAt(profile.accountId, eventId),
+            Effect.tryPromise({
+              try: () =>
+                db
+                  .select({ lastRecoveredAt: accounts.lastRecoveredAt })
+                  .from(accounts)
+                  .where(eq(accounts.id, profile.accountId))
+                  .limit(1),
+              catch: (cause) => new DatabaseError({ cause }),
+            }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const currentRecovery = currentAccount[0]?.lastRecoveredAt ?? null;
+        if (ownAt === null || currentRecovery === null || ownAt !== currentRecovery) {
           metricRecoveryCooldown("second_recovery_refused");
           return yield* Effect.fail(new AuthError({ message: GENERIC_FAILURE }));
         }
@@ -363,10 +398,6 @@ export function createRecoveryFactorsModule(
             commitBatch(db, [
               db.delete(sessions).where(eq(sessions.accountId, profile.accountId)),
               db.insert(securityEvents).values(securityEventRow),
-              db
-                .update(accounts)
-                .set({ lastRecoveredAt: nowSec })
-                .where(eq(accounts.id, profile.accountId)),
             ]),
           catch: (cause) => new DatabaseError({ cause }),
         });
@@ -439,6 +470,7 @@ export function createRecoveryFactorsModule(
 
   const disownRecovery = (
     token: string,
+    onRevoked?: (accountId: string) => Effect.Effect<void, never, Db>,
   ): Effect.Effect<RecoveryDisownAccepted, DatabaseError, Db> =>
     Effect.gen(function* () {
       const parsed = parseDisownToken(token);
@@ -484,6 +516,9 @@ export function createRecoveryFactorsModule(
         ),
       );
       metricRecoveryDisown(outcome);
+      if (onRevoked) {
+        yield* onRevoked(entry.accountId);
+      }
       return DISOWN_ACCEPTED;
     }).pipe(withAuthRecovery("disown"));
 
@@ -565,8 +600,31 @@ export function createRecoveryFactorsModule(
             ),
         );
       }
+      const recoveryCodeWindow =
+        laterRecovery !== null
+          ? and(
+              eq(recoveryCodes.accountId, accountId),
+              gte(recoveryCodes.createdAt, recoveredAt),
+              lt(recoveryCodes.createdAt, laterRecovery),
+            )
+          : and(eq(recoveryCodes.accountId, accountId), gte(recoveryCodes.createdAt, recoveredAt));
+      const totpWindow =
+        laterRecovery !== null
+          ? and(
+              eq(totpCredentials.accountId, accountId),
+              gte(totpCredentials.createdAt, recoveredAt),
+              lt(totpCredentials.createdAt, laterRecovery),
+            )
+          : and(
+              eq(totpCredentials.accountId, accountId),
+              gte(totpCredentials.createdAt, recoveredAt),
+            );
+
       statements.push(
         db.delete(sessions).where(eq(sessions.accountId, accountId)),
+        db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.accountId, accountId)),
+        db.delete(recoveryCodes).where(recoveryCodeWindow),
+        db.delete(totpCredentials).where(totpWindow),
         db.insert(securityEvents).values(securityEventRow),
         db
           .update(accounts)

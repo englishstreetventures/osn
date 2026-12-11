@@ -91,7 +91,8 @@ const misconfigured = (detail: string): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-function buildApp(env: Env): App {
+/** Constructs the Zap Worker Elysia app for the given environment bindings. */
+export function buildApp(env: Env): App {
   const nonLocal = isNonLocalEnv({ ZAP_ENV: env.ZAP_ENV, OSN_ENV: env.OSN_ENV });
 
   const jwksUrl = env.OSN_JWKS_URL;
@@ -104,7 +105,11 @@ function buildApp(env: Env): App {
     throw new Error("OSN_ISSUER_URL must be set and use HTTPS in non-local environments");
   }
 
-  const corsOrigins = resolveCorsOrigins({ ZAP_CORS_ORIGIN: env.ZAP_CORS_ORIGIN });
+  const corsOrigins = resolveCorsOrigins({
+    ZAP_CORS_ORIGIN: env.ZAP_CORS_ORIGIN,
+    ZAP_ENV: env.ZAP_ENV,
+    OSN_ENV: env.OSN_ENV,
+  });
   assertCorsOriginsConfigured(corsOrigins, nonLocal);
 
   return createApp({

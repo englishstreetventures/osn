@@ -97,6 +97,22 @@ export async function importKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
   return importJWK(parsed, ARC_ALG) as Promise<CryptoKey>;
 }
 
+/**
+ * Imports a public ES256 (EC P-256) JWK to a verifying CryptoKey.
+ * Rejects any JWK carrying private key material (`d` or `priv`).
+ */
+export async function importPublicKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
+  const parsed: unknown = typeof jwk === "string" ? JSON.parse(jwk) : jwk;
+  validateEs256Jwk(parsed);
+  if (
+    ("d" in parsed && parsed.d !== undefined) ||
+    ("priv" in parsed && (parsed as { priv?: unknown }).priv !== undefined)
+  ) {
+    throw new ArcTokenError({ message: "Invalid JWK: expected a public key" });
+  }
+  return importJWK(parsed, ARC_ALG) as Promise<CryptoKey>;
+}
+
 /** Default ARC token TTL — 5 minutes. */
 export const ARC_DEFAULT_TTL_SECONDS = 300;
 

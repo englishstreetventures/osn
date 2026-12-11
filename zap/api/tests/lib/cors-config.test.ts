@@ -1,5 +1,8 @@
+import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto";
 import { describe, it, expect } from "vitest";
 
+import { buildApp } from "../../src/index";
+import { registerServiceKey } from "../../src/lib/arc-middleware";
 import {
   assertCorsOriginsConfigured,
   isNonLocalEnv,
@@ -41,5 +44,27 @@ describe("cors-config", () => {
 
   it("permits an empty allowlist in local dev (no throw)", () => {
     expect(() => assertCorsOriginsConfigured([], false)).not.toThrow();
+  });
+
+  it("buildApp fails closed when OSN_ENV is production and ZAP_CORS_ORIGIN is unset", () => {
+    expect(() =>
+      buildApp({
+        OSN_ENV: "production",
+        OSN_JWKS_URL: "https://id.musubi.social/.well-known/jwks.json",
+        OSN_ISSUER_URL: "https://id.musubi.social",
+      }),
+    ).toThrow(/ZAP_CORS_ORIGIN must be set/);
+  });
+
+  it("registerServiceKey rejects a private JWK", async () => {
+    const { privateKey } = await generateArcKeyPair();
+    await expect(
+      registerServiceKey({
+        serviceId: "cire-api",
+        keyId: "kid_zap_priv",
+        publicKeyJwk: await exportKeyToJwk(privateKey),
+        allowedScopes: "chat:c2b",
+      }),
+    ).rejects.toThrow("expected a public key");
   });
 });

@@ -1,4 +1,4 @@
-import { accounts, passkeys, sessions, users } from "@osn/db/schema";
+import { accounts, passkeys, recoveryCodes, sessions, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { EmailService } from "@shared/email";
 import type {
@@ -62,6 +62,9 @@ type ProvenanceCheck =
       readonly lastRecoveredAt: number | null;
     }
   | { readonly gate: "email_change"; readonly lastRecoveredAt: number | null }
+  | { readonly gate: "recovery_generate"; readonly lastRecoveredAt: number | null }
+  | { readonly gate: "totp_mutation"; readonly lastRecoveredAt: number | null }
+  | { readonly gate: "account_export"; readonly lastRecoveredAt: number | null }
   | { readonly gate: "app_delete" };
 
 /** The one check both app-data gates hand the verifier. */
@@ -70,6 +73,9 @@ export const APP_DELETE_HOLD: ProvenanceCheck = { gate: "app_delete" };
 const PROVENANCE_REFUSAL = {
   passkey_mutation: "passkey_mutation_refused",
   email_change: "email_change_refused",
+  recovery_generate: "recovery_generate_refused",
+  totp_mutation: "totp_mutation_refused",
+  account_export: "account_export_refused",
   app_delete: "app_delete_refused",
 } as const satisfies Record<ProvenanceCheck["gate"], RecoveryCooldownOutcome>;
 
@@ -107,6 +113,7 @@ const STEP_UP_ACTION = {
   account_restore: "cancel the account's deletion",
   totp_enroll: "set up an authenticator app",
   totp_disable: "remove the authenticator app",
+  cross_device_approve: "approve a sign-in on another device",
   pulse_app_delete: "delete the account's Pulse data",
   zap_app_delete: "delete the account's Zap data",
   cire_app_delete: "remove the account's Cire data",
@@ -150,7 +157,7 @@ function provenanceRefusal(
     const weak = claims.provenance !== "webauthn";
     const inOwnWindow = nowMs - claims.createdAt * 1000 < RECOVERY_COOLDOWN_MS;
     if (weak && inOwnWindow) {
-      if (check.gate === "email_change" || check.gate === "app_delete") return refusal;
+      if (check.gate !== "passkey_mutation") return refusal;
       if (
         check.targetCreatedAt !== null &&
         check.targetId !== claims.passkeyId &&
@@ -173,6 +180,14 @@ function provenanceRefusal(
 
   const postRecoveryCredential =
     assertedByPasskey && claims.createdAt !== null && claims.createdAt >= recoveredAt;
+  if (
+    check.gate === "recovery_generate" ||
+    check.gate === "totp_mutation" ||
+    check.gate === "account_export"
+  ) {
+    return !assertedByPasskey || postRecoveryCredential ? refusal : null;
+  }
+
   if (!assertedByPasskey || postRecoveryCredential) {
     if (
       check.targetCreatedAt !== null &&
@@ -201,6 +216,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     passkeyRegisterAllowedAmr,
     emailChangeAllowedAmr,
     appDeleteAllowedAmr,
+    crossDeviceApproveAllowedAmr,
   } = ctx;
 
   const STEP_UP_AUDIENCE = "osn-step-up";
@@ -423,7 +439,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
               id: pk.credentialId,
               transports: storedTransports(pk.transports),
             })),
-            userVerification: "preferred",
+            userVerification: "required",
           }).then(requestOptions),
         catch: (cause) => new AuthError({ message: String(cause) }),
       });
@@ -473,6 +489,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             expectedChallenge: entry.challenge,
             expectedOrigin: config.origin,
             expectedRPID: config.rpId,
+            requireUserVerification: true,
             credential: {
               id: pk.credentialId,
               publicKey: new Uint8Array(Buffer.from(pk.publicKey, "base64")),
@@ -771,10 +788,9 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       });
     });
 
-  const verifyStepUpForEmailChange = (
+  const readLastRecoveredAt = (
     accountId: string,
-    stepUpToken: string,
-  ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
+  ): Effect.Effect<number | null, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
@@ -786,10 +802,32 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
+      return rows[0]?.lastRecoveredAt ?? null;
+    });
+
+  const verifyStepUpForEmailChange = (
+    accountId: string,
+    stepUpToken: string,
+  ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
+    Effect.gen(function* () {
+      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
       yield* verifyStepUpToken(stepUpToken, accountId, emailChangeAllowedAmr, "email_change", {
         gate: "email_change",
-        lastRecoveredAt: rows[0]?.lastRecoveredAt ?? null,
+        lastRecoveredAt,
       });
+    });
+
+  const verifyStepUpForCrossDeviceApprove = (
+    accountId: string,
+    stepUpToken: string,
+  ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
+    Effect.gen(function* () {
+      yield* verifyStepUpToken(
+        stepUpToken,
+        accountId,
+        crossDeviceApproveAllowedAmr,
+        "cross_device_approve",
+      );
     });
 
   const verifyStepUpForPasskeyRegister = (
@@ -821,7 +859,11 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     stepUpToken: string,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_enroll");
+      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
+      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_enroll", {
+        gate: "totp_mutation",
+        lastRecoveredAt,
+      });
     });
 
   const verifyStepUpForTotpDisable = (
@@ -829,7 +871,11 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     stepUpToken: string,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
-      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_disable");
+      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
+      yield* verifyStepUpToken(stepUpToken, accountId, passkeyRegisterAllowedAmr, "totp_disable", {
+        gate: "totp_mutation",
+        lastRecoveredAt,
+      });
     });
 
   const verifyStepUpForRecoveryGenerate = (
@@ -837,11 +883,28 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     stepUpToken: string,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
+      const { db } = yield* Db;
+      const [lastRecoveredAt, codeRows] = yield* Effect.all(
+        [
+          readLastRecoveredAt(accountId),
+          Effect.tryPromise({
+            try: () =>
+              db
+                .select({ usedAt: recoveryCodes.usedAt })
+                .from(recoveryCodes)
+                .where(eq(recoveryCodes.accountId, accountId)),
+            catch: (cause) => new DatabaseError({ cause }),
+          }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const exhaustedAllCodes = codeRows.length > 0 && codeRows.every((row) => row.usedAt !== null);
       yield* verifyStepUpToken(
         stepUpToken,
         accountId,
         recoveryGenerateAllowedAmr,
         "recovery_generate",
+        exhaustedAllCodes ? undefined : { gate: "recovery_generate", lastRecoveredAt },
       );
     });
 
@@ -863,11 +926,13 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     stepUpToken: string,
   ): Effect.Effect<void, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
+      const lastRecoveredAt = yield* readLastRecoveredAt(accountId);
       yield* verifyStepUpToken(
         stepUpToken,
         accountId,
         recoveryGenerateAllowedAmr,
         "account_export",
+        { gate: "account_export", lastRecoveredAt },
       );
     });
 
@@ -925,6 +990,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     resendStepUpEmail,
     verifyStepUpForPasskeyDelete,
     verifyStepUpForEmailChange,
+    verifyStepUpForCrossDeviceApprove,
     verifyStepUpForPasskeyRegister,
     verifyStepUpForTotpEnroll,
     verifyStepUpForTotpDisable,

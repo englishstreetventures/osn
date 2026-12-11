@@ -30,6 +30,7 @@ const PURPOSE = t.Union([
   t.Literal("security_event_ack"),
   t.Literal("totp_enroll"),
   t.Literal("totp_disable"),
+  t.Literal("cross_device_approve"),
 ]);
 
 const PENDING_DELETION_PURPOSES: ReadonlySet<StepUpPurpose> = new Set<StepUpPurpose>([
@@ -166,23 +167,7 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
       {
         body: t.Object({
           assertion: t.Any(),
-          purpose: t.Optional(
-            t.Union([
-              t.Literal("account_delete"),
-              t.Literal("account_export"),
-              t.Literal("account_restore"),
-              t.Literal("pulse_app_delete"),
-              t.Literal("zap_app_delete"),
-              t.Literal("cire_app_delete"),
-              t.Literal("recovery_generate"),
-              t.Literal("passkey_register"),
-              t.Literal("passkey_delete"),
-              t.Literal("email_change"),
-              t.Literal("security_event_ack"),
-              t.Literal("totp_enroll"),
-              t.Literal("totp_disable"),
-            ]),
-          ),
+          purpose: t.Optional(PURPOSE),
         }),
         response: {
           200: stepUpTokenResponse,
@@ -448,23 +433,7 @@ export function createStepUpRoutes(ctx: AuthRouteContext) {
       {
         body: t.Object({
           code: t.String(),
-          purpose: t.Optional(
-            t.Union([
-              t.Literal("account_delete"),
-              t.Literal("account_export"),
-              t.Literal("account_restore"),
-              t.Literal("pulse_app_delete"),
-              t.Literal("zap_app_delete"),
-              t.Literal("cire_app_delete"),
-              t.Literal("recovery_generate"),
-              t.Literal("passkey_register"),
-              t.Literal("passkey_delete"),
-              t.Literal("email_change"),
-              t.Literal("security_event_ack"),
-              t.Literal("totp_enroll"),
-              t.Literal("totp_disable"),
-            ]),
-          ),
+          purpose: t.Optional(PURPOSE),
         }),
         response: {
           200: stepUpTokenResponse,

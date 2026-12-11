@@ -280,12 +280,13 @@ export function createSessionsModule() {
   ): Effect.Effect<{ id: string; restricted: boolean }[], DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
+      const nowSec = Math.floor(Date.now() / 1000);
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
             .select({ id: sessions.id, restrictedUntil: sessions.restrictedUntil })
             .from(sessions)
-            .where(eq(sessions.accountId, accountId))
+            .where(and(eq(sessions.accountId, accountId), gt(sessions.expiresAt, nowSec)))
             .orderBy(desc(sessions.lastUsedAt))
             .limit(MAX_SESSIONS_PER_ACCOUNT),
         catch: (cause) => new DatabaseError({ cause }),

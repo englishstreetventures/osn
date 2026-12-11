@@ -14,6 +14,7 @@ import { NO_ORGANISATION_BILLING } from "../../src/services/organisation-billing
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { createAuthRoutes } from "../helpers/routes";
+import { mintStepUpToken } from "../helpers/step-up-session";
 
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
@@ -232,11 +233,14 @@ describe("the osn-recovery audience at the route boundary", () => {
     );
     expect(refused.status).toBe(401);
 
+    const stepUpToken = await runWithLayer(
+      mintStepUpToken(auth, user.accountId, "passkey", "cross_device_approve"),
+    );
     const allowed = await authApp.handle(
       new Request(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${ordinary}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ secret }),
+        body: JSON.stringify({ secret, step_up_token: stepUpToken }),
       }),
     );
     expect(allowed.status).toBe(200);

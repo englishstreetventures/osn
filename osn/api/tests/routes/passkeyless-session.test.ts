@@ -265,14 +265,14 @@ describe("an ordinary session of an account with no passkey and no deletion job"
     const { cookie, accessToken } = await h.signedIn(profile);
     const sessionRows = () =>
       h.sqlite.query("SELECT id FROM sessions WHERE account_id = ?").all(profile.accountId).length;
-    const approve = async () => {
+    const approve = async (stepUpToken?: string) => {
       const begun = (await (await h.post("/login/cross-device/begin", {})).json()) as {
         requestId: string;
         cdlSecret: string;
       };
       const res = await h.post(
         `/login/cross-device/${begun.requestId}/approve`,
-        { secret: begun.cdlSecret },
+        { secret: begun.cdlSecret, ...(stepUpToken ? { step_up_token: stepUpToken } : {}) },
         { authorization: `Bearer ${accessToken}`, cookie },
       );
       return { res, begun };
@@ -289,8 +289,11 @@ describe("an ordinary session of an account with no passkey and no deletion job"
     expect(counted.stale).toEqual([]);
 
     holdInertPasskeyIn(h.sqlite, profile.accountId);
-    expect((await approve()).res.status).toBe(200);
-    expect(sessionRows()).toBe(2);
+    const stepUp = await h.svc(
+      mintStepUpToken(h.auth, profile.accountId, "passkey", "cross_device_approve"),
+    );
+    expect((await approve(stepUp)).res.status).toBe(200);
+    expect(sessionRows()).toBe(3);
   });
 
   it("enrols its first passkey only behind a step-up, stamped with the step-up's factor", async () => {

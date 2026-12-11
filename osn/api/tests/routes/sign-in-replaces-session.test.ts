@@ -384,9 +384,12 @@ const ROUTES: readonly SessionRoute[] = [
         requestId: string;
         cdlSecret: string;
       };
+      const stepUpToken = await h.svc(
+        mintStepUpToken(h.auth, approver.accountId, "passkey", "cross_device_approve"),
+      );
       const approved = await h.request(
         `/login/cross-device/${requestId}/approve`,
-        { secret: cdlSecret },
+        { secret: cdlSecret, step_up_token: stepUpToken },
         { authorization: `Bearer ${tokens.accessToken}` },
       );
       expect(approved.status).toBe(200);

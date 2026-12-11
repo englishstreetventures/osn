@@ -159,6 +159,8 @@ export function zapProductionApis(input: {
       workersDev: false,
       previewUrls: false,
       vars: {
+        OSN_ENV: "production",
+        ZAP_CORS_ORIGIN: origin(input.hosts.musubiSocial),
         OSN_JWKS_URL: `${issuer}/.well-known/jwks.json`,
         OSN_ISSUER_URL: issuer,
         OSN_API_URL: issuer,

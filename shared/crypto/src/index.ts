@@ -3,6 +3,7 @@ export {
   generateArcKeyPair,
   exportKeyToJwk,
   importKeyFromJwk,
+  importPublicKeyFromJwk,
   thumbprintKid,
   signArcToken,
   ARC_DEFAULT_TTL_SECONDS,

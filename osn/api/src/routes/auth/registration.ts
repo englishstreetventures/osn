@@ -37,8 +37,9 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           const result = await run(auth.checkHandle(params.handle));
           return result;
         } catch (e) {
-          set.status = 400;
-          return { error: String(e) };
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
         }
       },
       {
@@ -47,13 +48,24 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
           200: t.Object({ available: t.Boolean() }),
           400: errorResponse,
           429: errorResponse,
+          500: errorResponse,
         },
         detail: { operationId: "checkHandleAvailability" },
       },
     )
     .post(
       "/register/email-verification-nonce",
-      ({ set }) => {
+      async ({ set, headers, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "email_verification_nonce",
+          rl.emailVerificationNonce,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
         const minted = auth.emailVerificationNonce();
         if (!minted) {
           set.status = 404;
@@ -66,6 +78,7 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
         response: {
           200: t.Object({ nonce: t.String(), nonceSecret: t.String() }),
           404: errorResponse,
+          429: errorResponse,
         },
         detail: { operationId: "emailVerificationNonce" },
       },

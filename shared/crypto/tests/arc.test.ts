@@ -20,7 +20,13 @@ import {
   evictExpiredTokens,
   tokenCacheSize,
 } from "../src/arc";
-import { generateArcKeyPair, exportKeyToJwk, importKeyFromJwk, ArcTokenError } from "../src/jwk";
+import {
+  generateArcKeyPair,
+  exportKeyToJwk,
+  importKeyFromJwk,
+  importPublicKeyFromJwk,
+  ArcTokenError,
+} from "../src/jwk";
 import { createTestLayer } from "./helpers/db";
 
 describe("exportKeyToJwk / importKeyFromJwk", () => {
@@ -55,6 +61,28 @@ describe("exportKeyToJwk / importKeyFromJwk", () => {
   it("rejects JWK missing coordinates", async () => {
     const badJwk = JSON.stringify({ kty: "EC", crv: "P-256" });
     await expect(importKeyFromJwk(badJwk)).rejects.toThrow("missing x or y");
+  });
+});
+
+describe("importPublicKeyFromJwk", () => {
+  it("imports a valid public ES256 JWK", async () => {
+    const { publicKey } = await generateArcKeyPair();
+    const jwk = await exportKeyToJwk(publicKey);
+    const imported = await importPublicKeyFromJwk(jwk);
+    expect(imported.algorithm).toMatchObject({ name: "ECDSA", namedCurve: "P-256" });
+    expect(imported.type).toBe("public");
+  });
+
+  it("rejects a JWK carrying a private scalar d", async () => {
+    const { privateKey } = await generateArcKeyPair();
+    const jwk = await exportKeyToJwk(privateKey);
+    await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
+  });
+
+  it("rejects a JWK carrying a priv parameter", async () => {
+    const { publicKey } = await generateArcKeyPair();
+    const jwk = { ...JSON.parse(await exportKeyToJwk(publicKey)), priv: "secret" };
+    await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
   });
 });
 

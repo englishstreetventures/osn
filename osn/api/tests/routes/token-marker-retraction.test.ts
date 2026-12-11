@@ -15,11 +15,21 @@ import { createAuthRoutes } from "../helpers/routes";
 const cookieConfig: CookieSessionConfig = { secure: false };
 const runtime = ManagedRuntime.make(Layer.empty);
 
+const allowAllRateLimit = async () => null;
+const loopbackIp = () => "127.0.0.1";
+const stubLimiters = {
+  tokenRefresh: { check: async () => true },
+  logout: { check: async () => true },
+};
+
 function appFailingWith(failure: unknown) {
   const ctx = {
     auth: { refreshTokens: () => Effect.fail(failure) },
     run: (effect: Effect.Effect<unknown, unknown>) => runtime.runPromise(effect),
     cookieConfig,
+    rateLimit: allowAllRateLimit,
+    socketIpOf: loopbackIp,
+    rl: stubLimiters,
   } as unknown as AuthRouteContext;
   return createTokenRoutes(ctx);
 }
@@ -110,6 +120,9 @@ describe("POST /logout", () => {
       },
       run: (effect: Effect.Effect<unknown, unknown>) => runtime.runPromise(effect),
       cookieConfig,
+      rateLimit: allowAllRateLimit,
+      socketIpOf: loopbackIp,
+      rl: stubLimiters,
     } as unknown as AuthRouteContext;
     return { app: createTokenRoutes(ctx), seen };
   }

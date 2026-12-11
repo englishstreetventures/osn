@@ -70,8 +70,10 @@ export type CheckEmailPurpose = "sign-up" | "recovery" | "step-up" | "email-chan
 export type CheckEmailStatus = "waiting" | "expired" | "error";
 
 export interface CheckEmailViewProps {
-  /** The address the link went to. Absent, the view says "your email address". */
+  /** The address the link went to. Absent, the view says `addressLabel` or "your email address". */
   email?: string;
+  /** Spoken/printed phrase used when `email` is omitted. Defaults to "your email address". */
+  addressLabel?: string;
   /** Which flow sent the link; picks what opening it is said to do. */
   purpose: CheckEmailPurpose;
   /**
@@ -258,7 +260,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
         {props.email}
       </strong>
     ) : (
-      "your email address"
+      (props.addressLabel ?? "your email address")
     );
 
   const linkWord = () => (resent() ? "a new link" : "a link");

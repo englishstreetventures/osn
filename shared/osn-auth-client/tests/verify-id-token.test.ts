@@ -121,6 +121,18 @@ describe("verifyIdToken", () => {
     expect(await verifyIdToken(token, JWKS_URL, opts({ nonce: "n-1" }))).toBeNull();
   });
 
+  it("rejects a token without an exp claim", async () => {
+    const token = await new SignJWT({ nonce: "n-1", osn_profile_id: "usr_alice" })
+      .setProtectedHeader({ alg: "ES256", kid })
+      .setSubject("pw_abc123")
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt()
+      .sign(signKey);
+
+    expect(await verifyIdToken(token, JWKS_URL, opts({ nonce: "n-1" }))).toBeNull();
+  });
+
   it("rejects a signature from an unknown key", async () => {
     const token = await mint({ nonce: "n-1" }, { key: otherSignKey });
 
