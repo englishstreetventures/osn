@@ -1,5 +1,14 @@
 # @musubi/billing-api
 
+## 0.1.11
+
+### Patch Changes
+
+- 4924f5b: Move drizzle-orm and drizzle-kit to 1.0.0-rc.6 and carry the query-error redaction patch forward. Integer `sql` select fields now decode with `.mapWith(Number)`, or drizzle's `count()`, so bun:sqlite returns numbers as D1 does.
+- Updated dependencies [4924f5b]
+  - @shared/billing@0.3.2
+  - @shared/db-utils@0.15.2
+
 ## 0.1.10
 
 ### Patch Changes

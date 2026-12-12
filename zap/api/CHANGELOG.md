@@ -1,5 +1,17 @@
 # @zap/api
 
+## 0.13.9
+
+### Patch Changes
+
+- 4924f5b: Move drizzle-orm and drizzle-kit to 1.0.0-rc.6 and carry the query-error redaction patch forward. Integer `sql` select fields now decode with `.mapWith(Number)`, or drizzle's `count()`, so bun:sqlite returns numbers as D1 does.
+- 4924f5b: When two erasures of one account overlap, only the call whose batch writes the `zap_account_purges` row answers `alreadyProcessed: false` and counts `ok` on `zap.account.erased`; the other answers `alreadyProcessed: true` and counts `repeat`. A first erasure reads what it kept from that row's insert and reads the ledger once, before its batch.
+- Updated dependencies [4924f5b]
+  - @shared/crypto@0.18.7
+  - @shared/db-utils@0.15.2
+  - @zap/db@0.7.16
+  - @shared/osn-auth-client@0.8.25
+
 ## 0.13.8
 
 ### Patch Changes
