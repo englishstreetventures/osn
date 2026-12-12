@@ -111,7 +111,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.66.2",
+      "version": "0.66.3",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",

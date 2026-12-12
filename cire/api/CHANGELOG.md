@@ -1,5 +1,16 @@
 # @cire/api
 
+## 0.71.4
+
+### Patch Changes
+
+- Updated dependencies [cb2ff53]
+  - @shared/crypto@0.18.8
+  - @shared/osn-auth-client@0.8.26
+  - @shared/observability@0.29.1
+  - @shared/email@0.26.1
+  - @shared/realtime@0.3.2
+
 ## 0.71.3
 
 ### Patch Changes

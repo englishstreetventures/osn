@@ -1,5 +1,15 @@
 # @zap/api
 
+## 0.13.10
+
+### Patch Changes
+
+- cb2ff53: Enforce public-key-only JWK import for verification keys, require the `exp` claim on verified ID tokens, align passkey step-up `userVerification` to `required`, add `webauthn` step-up (`cross_device_approve`) to cross-device login approval, extend the 72-hour post-recovery provenance hold and recovery-disown cleanup, add per-IP rate limits and fixed error messages on auth token and handle routes, enforce conditional cooldown updates on recovery completion, filter expired sessions in session classification and passkey enrolment, mount Musubi's `/recovery/disown` confirmation page, keep `ChangeEmailForm` confirmed links retryable on step-up cancel or failure with current-email copy and matching lab stories, and declare Zap's production `OSN_ENV` and `ZAP_CORS_ORIGIN` vars.
+- Updated dependencies [cb2ff53]
+  - @shared/crypto@0.18.8
+  - @shared/osn-auth-client@0.8.26
+  - @shared/observability@0.29.1
+
 ## 0.13.9
 
 ### Patch Changes
