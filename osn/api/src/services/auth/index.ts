@@ -124,6 +124,7 @@ export function createAuthService(config: AuthConfig) {
     verifyStepUpForRecoveryGenerate: stepUp.verifyStepUpForRecoveryGenerate,
     verifyStepUpForPasskeyDelete: stepUp.verifyStepUpForPasskeyDelete,
     verifyStepUpForEmailChange: stepUp.verifyStepUpForEmailChange,
+    verifyStepUpForCrossDeviceApprove: stepUp.verifyStepUpForCrossDeviceApprove,
     verifyStepUpForPasskeyRegister: stepUp.verifyStepUpForPasskeyRegister,
     verifyStepUpForTotpEnroll: stepUp.verifyStepUpForTotpEnroll,
     verifyStepUpForTotpDisable: stepUp.verifyStepUpForTotpDisable,

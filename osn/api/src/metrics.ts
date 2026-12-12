@@ -701,7 +701,8 @@ export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
   | "connection_revoked"
-  | "account_deletion";
+  | "account_deletion"
+  | "recovery_disowned";
 /**
  * One request's outcome: `ok` (cire answered 2xx), `rejected` (any other
  * status, a redirect included), `timeout`, `error` (unreachable, or the

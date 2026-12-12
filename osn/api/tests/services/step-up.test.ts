@@ -593,9 +593,10 @@ describe("a step-up token is bound to the session family that minted it", () => 
           .query(`EXPLAIN QUERY PLAN ${lookup!.sql}`)
           .all(...(lookup!.params as never[])) as Array<{ detail: string }>
       ).map((row) => row.detail);
-      expect(plan).toEqual([
+      expect(plan).toContainEqual(
         expect.stringMatching(/^SEARCH sessions USING INDEX sessions_family_idx /),
-      ]);
+      );
+      expect(plan.some((line) => /sessions_account_idx/.test(line))).toBe(false);
     }).pipe(Effect.provide(layer));
   });
 

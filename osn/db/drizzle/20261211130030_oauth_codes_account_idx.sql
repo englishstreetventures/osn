@@ -1,0 +1,1 @@
+CREATE INDEX `oauth_codes_account_idx` ON `oauth_authorization_codes` (`account_id`);

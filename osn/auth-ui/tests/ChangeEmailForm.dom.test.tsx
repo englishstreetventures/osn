@@ -79,8 +79,11 @@ describe("ChangeEmailForm", () => {
     expect(screen.getByText("42")).toBeTruthy();
     window.dispatchEvent(new Event("focus"));
     flush();
-    fireEvent.click(await screen.findByRole("button", { name: /Email me a link/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Email a link to my current address/ }),
+    );
     await screen.findByText("47");
+    expect(document.body.textContent).toContain("your current email address");
     window.dispatchEvent(new Event("focus"));
     flush();
   }
@@ -151,15 +154,110 @@ describe("ChangeEmailForm", () => {
     expect(account.changeEmailBegin).toHaveBeenCalledTimes(1);
   });
 
-  it("reads a refused complete in the wait, without the server's text", async () => {
+  it("shows a refused complete error without restarting polling or reopening step-up", async () => {
     account.changeEmailComplete.mockRejectedValue(
       apiError("PLANTED-complete-429", 429, "rate_limited"),
     );
     mount();
     await toStepUp();
     await waitFor(() => expect(account.changeEmailComplete).toHaveBeenCalledTimes(1));
-    await screen.findByRole("heading", { name: "Check your email" });
-    await waitFor(() => expect(document.body.textContent).toContain(WAIT));
+    const statusCallsAfterConfirm = account.changeEmailStatus.mock.calls.length;
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(WAIT);
     expect(document.body.textContent).not.toContain("PLANTED");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    window.dispatchEvent(new Event("focus"));
+    flush();
+    await Promise.resolve();
+    expect(account.changeEmailStatus).toHaveBeenCalledTimes(statusCallsAfterConfirm);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await dialogDescription("Confirm it's you")).toBe(
+      "To change your email, confirm it's you.",
+    );
+  });
+
+  it("keeps the confirmed new email retryable when the step-up dialog is cancelled", async () => {
+    account.changeEmailBegin.mockResolvedValue(CHANGE_REQUEST);
+    account.changeEmailStatus.mockResolvedValue({ status: "confirmed" });
+    mount();
+    fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    window.dispatchEvent(new Event("focus"));
+    flush();
+
+    expect(await dialogDescription("Confirm it's you")).toBe(
+      "To change your email, confirm it's you.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const retry = await screen.findByRole("button", { name: "Confirm it's you" });
+    expect(document.body.textContent).toContain("next@example.com");
+
+    fireEvent.click(retry);
+    expect(await dialogDescription("Confirm it's you")).toBe(
+      "To change your email, confirm it's you.",
+    );
+  });
+
+  it("returns focus to the New email input when Start again is pressed from the confirmed state", async () => {
+    account.changeEmailBegin.mockResolvedValue(CHANGE_REQUEST);
+    account.changeEmailStatus.mockResolvedValue({ status: "confirmed" });
+    mount();
+    fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    window.dispatchEvent(new Event("focus"));
+    flush();
+
+    expect(await dialogDescription("Confirm it's you")).toBe(
+      "To change your email, confirm it's you.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
+
+    const input = await screen.findByLabelText("New email");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it("does not restart polling when a resend resolves after polling already advanced to step-up", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveResend!: (value: { status: "sent" }) => void;
+      account.changeEmailBegin.mockResolvedValue(CHANGE_REQUEST);
+      account.changeEmailStatus.mockResolvedValue({ status: "pending" });
+      account.changeEmailResend.mockReturnValue(
+        new Promise<{ status: "sent" }>((resolve) => {
+          resolveResend = resolve;
+        }),
+      );
+      mount();
+      fireEvent.input(screen.getByLabelText("New email"), {
+        target: { value: "next@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
+      await vi.advanceTimersByTimeAsync(121_000);
+      flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "Resend link" }));
+      account.changeEmailStatus.mockResolvedValue({ status: "confirmed" });
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+      flush();
+
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      const statusCallsAtStepUp = account.changeEmailStatus.mock.calls.length;
+
+      resolveResend({ status: "sent" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      flush();
+
+      expect(account.changeEmailStatus).toHaveBeenCalledTimes(statusCallsAtStepUp);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

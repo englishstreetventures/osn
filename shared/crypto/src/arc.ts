@@ -17,7 +17,7 @@ import {
   ArcTokenError,
   ARC_ALG,
   ARC_DEFAULT_TTL_SECONDS,
-  importKeyFromJwk,
+  importPublicKeyFromJwk,
   normaliseScopes,
   signArcToken,
   validateTtl,
@@ -238,7 +238,7 @@ export const resolvePublicKey = (
     }
 
     const key = yield* Effect.tryPromise({
-      try: () => importKeyFromJwk(publicKeyJwk),
+      try: () => importPublicKeyFromJwk(publicKeyJwk),
       catch: (cause) => new ArcTokenError({ message: `Invalid public key for ${issuer}`, cause }),
     });
 

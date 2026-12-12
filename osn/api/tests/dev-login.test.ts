@@ -22,7 +22,7 @@ beforeAll(async () => {
 
 const SECRET = "d".repeat(32);
 
-const LOCAL = { OSN_ENV: "local", DEV_LOGIN_SECRET: SECRET };
+const LOCAL = { OSN_ENV: "local", DEV_LOGIN_SECRET: SECRET, TRUSTED_PROXY_COUNT: "1" };
 
 const RETURN_ORIGINS = "http://localhost:4322,http://localhost:4326";
 
@@ -277,7 +277,12 @@ describe("dev-login", () => {
     const granted = await app.handle(
       new Request("http://localhost/token", {
         method: "POST",
-        headers: { "Content-Type": "application/json", origin: ALLOWED_ORIGIN, cookie },
+        headers: {
+          "Content-Type": "application/json",
+          origin: ALLOWED_ORIGIN,
+          cookie,
+          "x-forwarded-for": "127.0.0.1",
+        },
         body: JSON.stringify({ grant_type: "refresh_token" }),
       }),
     );
@@ -394,6 +399,7 @@ describe("dev-login", () => {
           "Content-Type": "application/json",
           origin: ALLOWED_ORIGIN,
           cookie: `osn_session=${cookie}`,
+          "x-forwarded-for": "127.0.0.1",
         },
         body: JSON.stringify({ grant_type: "refresh_token" }),
       }),

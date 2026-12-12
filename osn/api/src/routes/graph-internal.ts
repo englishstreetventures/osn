@@ -9,7 +9,7 @@ import {
 import { Db, DbLive } from "@osn/db/service";
 import {
   evictPublicKeyCacheEntry,
-  importKeyFromJwk,
+  importPublicKeyFromJwk,
   PUBLIC_KEY_CACHE_TTL_SECONDS,
 } from "@shared/crypto";
 import { jsonEachIn } from "@shared/db-utils";
@@ -268,7 +268,7 @@ export function createInternalGraphRoutes(
             return { error: `Unknown scopes: ${invalidScopes.join(", ")}` };
           }
           try {
-            await importKeyFromJwk(body.publicKeyJwk);
+            await importPublicKeyFromJwk(body.publicKeyJwk);
           } catch {
             set.status = 400;
             return { error: "Invalid public key JWK" };

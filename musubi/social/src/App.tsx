@@ -89,8 +89,11 @@ const TermsPage = lazy(() => import("./pages/TermsPage").then((m) => ({ default:
 const VerifyEmailLinkPage = lazy(() =>
   import("./pages/VerifyEmailLinkPage").then((m) => ({ default: m.VerifyEmailLinkPage })),
 );
+const DisownRecoveryPage = lazy(() =>
+  import("./pages/DisownRecoveryPage").then((m) => ({ default: m.DisownRecoveryPage })),
+);
 
-const BARE_ROUTES = new Set(["/authorize"]);
+const BARE_ROUTES = new Set(["/authorize", "/recovery/disown"]);
 const BARE_PREFIXES = ["/verify/"];
 
 /**
@@ -280,6 +283,7 @@ const Router = createRouter({
     { path: "/settings/delete-account", component: routePage(DeleteAccountPage) },
     { path: "/confirm/:requestId", component: routePage(ConfirmRequestPage) },
     { path: "/authorize", component: routePage(AuthorizePage) },
+    { path: "/recovery/disown", component: routePage(DisownRecoveryPage) },
     { path: "/verify/:requestId", component: routePage(VerifyEmailLinkPage) },
     { path: "/privacy", component: routePage(PrivacyPage) },
     { path: "/terms", component: routePage(TermsPage) },

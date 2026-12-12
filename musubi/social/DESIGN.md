@@ -191,7 +191,7 @@ rest at 3:1 and unwaived (§Choices).
   | Utility | Size / line-height | Role |
   | --- | --- | --- |
   | `text-display` | 24 / 30 | page titles (`h1`) in the shell, `/authorize`'s client name (the `h1` on every screen that decides: sign-in, account, picker, consent, and the deletion window), large avatar initials, a number the person carries to another screen (`CheckEmailView`'s, and the numbers `ConfirmLinkPage` offers to pick from, in tabular figures; larger than the heading above them on purpose) |
-  | `text-title`   | 14 / 20 | person & org names, section headers, default Button labels; card and dialog titles at the size and 500, on their own leading (Dialog and card titles, below); the `h1` of a bare route whose page is one card (`/authorize`'s dead end and its load-error card; the emailed-link confirm page) |
+  | `text-title`   | 14 / 20 | person & org names, section headers, default Button labels; card and dialog titles at the size and 500, on their own leading (Dialog and card titles, below); the `h1` of a bare route whose page is one card (`/authorize`'s dead end and its load-error card; the emailed-link confirm page; `/recovery/disown`) |
   | `text-body`    | 13 / 18 | nav, tabs, `size="sm"` Button labels, body copy, subtitles |
   | `text-meta`    | 12 / 16 | handles, timestamps, captions, helper text |
 
@@ -1316,7 +1316,7 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
 - **Toasts** = top-center below `md`, one spacing step under the top bar
   (`--topbar-h` plus the notch inset), clear of the keyboard and the tab bar;
   bottom-right at `md+`.
-- The bare routes, `/authorize` and `/verify/:requestId`, render with **no
+- The bare routes, `/authorize`, `/verify/:requestId` and `/recovery/disown`, render with **no
   shell at any width**.
 
 Every dialog `@osn/auth-ui`'s views open themselves is a sheet below `md`:
@@ -1818,6 +1818,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". The page's own Cancel, which declines, sits 24px under the panel on `SignIn`'s half. While a recovery session is held, "Create one", the title row's Cancel and the page's Cancel are hidden, since leaving the view would lose it. `AuthorizeSignIn` reports the half on screen and the hold to the page. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, inside `RecoveryLoginForm` once a recovery link is, and inside `ChangeEmailForm` once the link to the new address is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
+| `DisownRecoveryPage` | `/recovery/disown`, a bare route with no app shell: the wordmark above one `Card padding="lg"` in `AuthorizePage`'s `<main>` column, `text-title` `h1` (taking focus on each state change) and `text-body` muted copy. The token is read from `#token=` on boot into memory and stripped from the URL; confirming spends it and clears memory. A polite `<output>` announces the busy state; the confirm and done cards take the default primary CTA, while the invalid/missing-link dead end takes `secondary` | `pages/DisownRecoveryPage.tsx`, `lib/disown.ts` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
 | `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading, and an intro where it has one (`PasskeysView` and `SessionsView` draw the heading alone), and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out as the account menu's Sign out does, with its toast or its line. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |

@@ -162,9 +162,10 @@ export const ChangedToALongAddress = state(
 export const RefusedThenChanged = state(
   "a change refused, then made",
   <>
-    The first change is refused, as osn-api refuses a step-up token it will not take: back to the
-    wait with "That didn&apos;t work. Try again." and focus on its heading. The request is still
-    confirmed, so the next poll opens a new sheet, and a new passkey step-up makes the change.
+    The first change is refused, as osn-api refuses a step-up token it will not take: the form stays
+    on the confirmed step with the new address still confirmed, shows the error notice, and puts
+    focus on the confirmed line. Press <Mono>Try again</Mono> to reopen the step-up sheet, and a new
+    passkey step-up makes the change, or <Mono>Start again</Mono> to return to the address.
   </>,
   () => {
     let tries = 0;
@@ -178,4 +179,18 @@ export const RefusedThenChanged = state(
       },
     });
   },
+);
+
+export const StepUpCancelled = state(
+  "confirmed, step-up cancelled",
+  <>
+    The link confirms and opens the step-up sheet; close or cancel the sheet to see the confirmed
+    state with <Mono>Confirm it&apos;s you</Mono> and <Mono>Start again</Mono>, keeping the
+    confirmed request in memory instead of looping back to the wait.
+  </>,
+  () =>
+    account({
+      changeEmailStatus: () => Promise.resolve({ status: "confirmed" }),
+      changeEmailComplete: () => after(1500, () => ({ email: "ada.new@example.com" })),
+    }),
 );

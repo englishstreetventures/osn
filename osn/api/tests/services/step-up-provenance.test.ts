@@ -381,7 +381,13 @@ describe("fail-closed shapes", () => {
   it.effect("a webauthn token carrying no provenance claims is refused", () =>
     Effect.gen(function* () {
       const { profile, original } = yield* seedWithOldPasskey("prov-bare@example.com", "provbare");
-      const bare = yield* mintStepUpToken(auth, profile.accountId, "passkey", "passkey_delete");
+      const bare = yield* mintStepUpToken(
+        auth,
+        profile.accountId,
+        "passkey",
+        "passkey_delete",
+        null,
+      );
 
       const err = yield* Effect.flip(
         auth.verifyStepUpForPasskeyDelete(profile.accountId, bare, original.id),
@@ -389,7 +395,13 @@ describe("fail-closed shapes", () => {
       expect(err._tag).toBe("AuthError");
       expect(err.message).toMatch(TOO_NEW);
 
-      const bareChange = yield* mintStepUpToken(auth, profile.accountId, "passkey", "email_change");
+      const bareChange = yield* mintStepUpToken(
+        auth,
+        profile.accountId,
+        "passkey",
+        "email_change",
+        null,
+      );
       const changeErr = yield* Effect.flip(
         auth.verifyStepUpForEmailChange(profile.accountId, bareChange),
       );

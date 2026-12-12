@@ -133,7 +133,12 @@ plaintext `http://`.
 
 Every env needs an expected issuer, `OSN_ISSUER_URL`, whatever its tier. It
 must equal osn-api's own `OSN_ISSUER_URL` byte for byte, or every signed-in
-request is refused, so change both in one deploy. Only the `https` rule depends
+request is refused, so change both in one deploy. Production declares
+`OSN_ENV = "production"` and `ZAP_CORS_ORIGIN = "https://musubi.social"` (in
+both `zap/infra/src/declaration.ts` and `zap/api/wrangler.toml`), and
+`zap/api/src/index.ts` passes `ZAP_ENV` and `OSN_ENV` into `resolveCorsOrigins`
+so any non-local deploy without an explicit `ZAP_CORS_ORIGIN` fails closed at
+boot. Only the `https` rule depends
 on the tier, since a Worker with no tier var reads as local. The verifier checks
 `iss` because another OSN deployment's token verifies against that deployment's
 own JWKS. zap-api reads its tier (`ZAP_ENV ?? OSN_ENV`) from the request's

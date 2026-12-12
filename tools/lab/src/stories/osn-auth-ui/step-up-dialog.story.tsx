@@ -598,6 +598,22 @@ export const Phone: Story = {
   },
 };
 
+export const EmailChange = state(
+  "email change, current-address link",
+  <>
+    For <Mono>email_change</Mono>, the emailed-link factor reads{" "}
+    <Mono>Email a link to my current address</Mono> and its waiting view says the link went to{" "}
+    <Mono>your current email address</Mono>, distinguishing it from the new address just confirmed.
+  </>,
+  {
+    client: client(),
+    runPasskeyCeremony: heldCeremony,
+    totpClient: authenticator,
+    purpose: "email_change",
+    reason: "To change your email, confirm it's you.",
+  },
+);
+
 type PlaygroundArgs = {
   purpose: (typeof PURPOSES)[number];
   passkeyOnly: boolean;
@@ -616,6 +632,7 @@ const PURPOSES = [
   "recovery_generate",
   "security_event_ack",
   "email_change",
+  "cross_device_approve",
   "account_delete",
   "cire_app_delete",
 ] as const satisfies readonly StepUpPurpose[];
@@ -639,6 +656,7 @@ const PURPOSE_LINES = {
   recovery_generate: { reason: "To generate recovery codes, confirm it's you." },
   security_event_ack: { reason: "To acknowledge these alerts, confirm it's you." },
   email_change: { reason: "To change your email, confirm it's you." },
+  cross_device_approve: { reason: "To approve a sign-in on another device, confirm it's you." },
   account_delete: {
     warning: "Confirm it's you to delete your account. You have 7 days to change your mind.",
   },

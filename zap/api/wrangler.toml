@@ -109,6 +109,8 @@ bucket_name = "zap-deletion-records"
 # OSN_ISSUER_URL byte for byte — a mismatch 401s every authenticated request,
 # so the two flip in the same deploy. Set before first deploy.
 [env.production.vars]
+OSN_ENV = "production"
+ZAP_CORS_ORIGIN = "https://musubi.social"
 OSN_JWKS_URL = "https://id.musubi.social/.well-known/jwks.json"
 OSN_ISSUER_URL = "https://id.musubi.social"
 # zapGraphBridge sends ARC tokens and INTERNAL_SERVICE_SECRET to this origin,

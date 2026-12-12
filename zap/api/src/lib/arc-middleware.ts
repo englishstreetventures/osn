@@ -1,5 +1,5 @@
 import {
-  importKeyFromJwk,
+  importPublicKeyFromJwk,
   metricArcTokenVerification,
   verifyArcToken,
   type ArcTokenPayload,
@@ -52,7 +52,7 @@ export async function registerServiceKey(input: RegisterServiceKeyInput): Promis
       `kid ${input.keyId} is already bound to service ${existing.issuer}`,
     );
   }
-  const publicKey = await importKeyFromJwk(input.publicKeyJwk);
+  const publicKey = await importPublicKeyFromJwk(input.publicKeyJwk);
   const scopes = new Set(
     input.allowedScopes
       .split(",")

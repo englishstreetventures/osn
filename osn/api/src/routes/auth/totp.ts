@@ -34,15 +34,15 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const staleErr = await ctx.liveSessionGate(
+          const live = await ctx.liveSession(
             "totp_enroll_begin",
             profile.accountId,
             claims,
             headers.cookie,
           );
-          if (staleErr) {
+          if (live.refusal) {
             set.status = 409;
-            return staleErr;
+            return live.refusal;
           }
           const headerToken = headers["x-step-up-token"];
           const stepUpToken = body?.step_up_token ?? headerToken;
@@ -50,7 +50,15 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
             set.status = 403;
             return { error: "step_up_required" };
           }
-          return await run(auth.beginTotpEnrollment(profile.accountId, stepUpToken));
+          return await run(
+            auth.beginTotpEnrollment(profile.accountId, stepUpToken, {
+              email: profile.email,
+              stepUpContext: {
+                lastRecoveredAt: profile.lastRecoveredAt,
+                knownLiveFamilyId: live.familyId,
+              },
+            }),
+          );
         } catch (e) {
           const { status, body: errBody } = handleError(e);
           set.status = status;
@@ -159,15 +167,15 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const staleErr = await ctx.liveSessionGate(
+          const live = await ctx.liveSession(
             "totp_disable",
             profile.accountId,
             claims,
             headers.cookie,
           );
-          if (staleErr) {
+          if (live.refusal) {
             set.status = 409;
-            return staleErr;
+            return live.refusal;
           }
           const headerToken = headers["x-step-up-token"];
           const stepUpToken = body?.step_up_token ?? headerToken;
@@ -180,6 +188,7 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
               profile.accountId,
               stepUpToken,
               sessionMetaFrom(headers, socketIpOf({ server, request })),
+              { lastRecoveredAt: profile.lastRecoveredAt, knownLiveFamilyId: live.familyId },
             ),
           );
         } catch (e) {
