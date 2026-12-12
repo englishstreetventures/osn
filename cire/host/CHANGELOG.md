@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.66.3
+
+### Patch Changes
+
+- 4c3a06e: Wait for the refreshed RSVP `Declined` tally before scrolling with `revealWhere` in `GuestsStack.browser.test.tsx`.
+
 ## 0.66.2
 
 ### Patch Changes
