@@ -444,7 +444,8 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
           db
             .select({
               ...getTableColumns(sessions),
-              ordinaryAllowed: sql<number>`${ordinarySessionAllowed(db, sessions.accountId)}`,
+              ordinaryAllowed:
+                sql<number>`${ordinarySessionAllowed(db, sessions.accountId)}`.mapWith(Number),
             })
             .from(sessions)
             .where(eq(sessions.id, sessionId))
@@ -479,7 +480,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         return yield* Effect.fail(new AuthError({ message: "Invalid or expired session" }));
       }
 
-      if (session.restrictedUntil === null && !Number(session.ordinaryAllowed)) {
+      if (session.restrictedUntil === null && !session.ordinaryAllowed) {
         metricSessionPasskeylessRefused("session_cookie");
         return yield* Effect.fail(
           new AuthError({ message: "Invalid or expired session", metricResult: "forbidden" }),
@@ -669,11 +670,15 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
               familyId: sessions.familyId,
               expiresAt: sql<number>`coalesce(${sessions.restrictedUntil}, ${
                 nowSec + refreshTokenTtl
-              })`.as(sessions.expiresAt.name),
+              })`
+                .mapWith(Number)
+                .as(sessions.expiresAt.name),
               createdAt: bound(nowSec, sessions.createdAt),
               authenticatedAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${
                 sessions.createdAt
-              })`.as(sessions.authenticatedAt.name),
+              })`
+                .mapWith(Number)
+                .as(sessions.authenticatedAt.name),
               uaLabel: sessions.uaLabel,
               lastUsedAt: bound(nowSec, sessions.lastUsedAt),
               restrictedUntil: sessions.restrictedUntil,

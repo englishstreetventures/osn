@@ -105,7 +105,7 @@ export function createEmailChangeModule(
                 gte(emailChanges.completedAt, windowStart),
               ),
             );
-          return Number(row?.count ?? 0);
+          return row?.count ?? 0;
         },
         catch: (cause) => new DatabaseError({ cause }),
       });
@@ -333,15 +333,16 @@ export function createEmailChangeModule(
       );
       const notifyIfChanged = Effect.tryPromise(() =>
         db
-          .select({ email: accounts.email, recorded: sql<number>`${ownChangeRecorded}` })
+          .select({
+            email: accounts.email,
+            recorded: sql<number>`${ownChangeRecorded}`.mapWith(Number),
+          })
           .from(accounts)
           .where(eq(accounts.id, accountId))
           .limit(1),
       ).pipe(
         Effect.flatMap(([row]) =>
-          row && (row.email === newEmail || Number(row.recorded) === 1)
-            ? notifyPrevious
-            : Effect.void,
+          row && (row.email === newEmail || row.recorded === 1) ? notifyPrevious : Effect.void,
         ),
         Effect.ignore,
       );

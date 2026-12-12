@@ -134,7 +134,7 @@ export function holdsOwnOptOut(row: {
     const db = yield* DbService;
     const rows = yield* dbQuery(() =>
       db
-        .select({ one: sql<number>`1` })
+        .select({ one: sql<number>`1`.mapWith(Number) })
         .from(emailSuppressions)
         .where(
           and(

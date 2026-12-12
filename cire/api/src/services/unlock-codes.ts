@@ -132,8 +132,11 @@ export const unlockCodeService = {
               .select({
                 tier: weddings.tier,
                 codeId: sql<string | null>`(${spentCodeId(db, redemptionId)})`,
-                codeLive: sql<number>`EXISTS (SELECT 1 FROM ${unlockCodes} WHERE ${codeUsable(db, hash, weddingId, now)})`,
-                purchase: sql<number>`${purchaseInFlight(weddingId, nowS)}`,
+                codeLive:
+                  sql<number>`EXISTS (SELECT 1 FROM ${unlockCodes} WHERE ${codeUsable(db, hash, weddingId, now)})`.mapWith(
+                    Number,
+                  ),
+                purchase: sql<number>`${purchaseInFlight(weddingId, nowS)}`.mapWith(Number),
               })
               .from(weddings)
               .where(and(eq(weddings.id, weddingId), weddingIsLive)),

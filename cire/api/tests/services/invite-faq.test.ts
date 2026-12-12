@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingFaqs, weddingInviteCustomisations } from "@cire/db";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { DbService } from "../../src/db";
@@ -104,12 +104,12 @@ describe("inviteFaqService", () => {
       inviteFaqService.create(BOOTSTRAP_WEDDING_ID, { question: "One more", answer: "No." }),
     );
     expect(failureOf(exit)).toBeInstanceOf(FaqLimitReached);
-    const count = db
-      .select({ n: sql<number>`count(*)` })
+    const faqs = db
+      .select({ n: count() })
       .from(weddingFaqs)
       .where(eq(weddingFaqs.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()[0]!.n;
-    expect(count).toBe(FAQ_LIMITS.maxEntries);
+    expect(faqs).toBe(FAQ_LIMITS.maxEntries);
   });
 
   it("counts the cap per wedding", async () => {

@@ -86,7 +86,9 @@ function resolveSeat(
           rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
           optOuts:
             request.countOptOuts === true
-              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`
+              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
+                  Number,
+                )
               : sql<null>`null`,
         })
         .from(families)
@@ -115,7 +117,7 @@ function resolveSeat(
       email: row.email,
       rsvpClosed: isRsvpClosed(row.rsvpDeadline, row.rsvpDeadlineTimezone, new Date()),
     };
-    return request.countOptOuts === true ? { ...seat, optOuts: Number(row.optOuts ?? 0) } : seat;
+    return request.countOptOuts === true ? { ...seat, optOuts: row.optOuts ?? 0 } : seat;
   });
 }
 

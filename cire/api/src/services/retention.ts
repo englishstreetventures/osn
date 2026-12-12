@@ -14,7 +14,7 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
 
@@ -208,7 +208,10 @@ const eventDated = sql`(${events.startAt} glob ${DATE_FIRST} and (${events.endAt
 
 const eventUndated = sql`((case when ${eventDated} then 0 else 1 end) = 1)`;
 
-const creationReadable = sql<number>`coalesce(${outerColumn(weddings.createdAt)} < ${EPOCH_SECONDS_CEILING}, 0)`;
+const creationReadable =
+  sql<number>`coalesce(${outerColumn(weddings.createdAt)} < ${EPOCH_SECONDS_CEILING}, 0)`.mapWith(
+    Number,
+  );
 
 /** Where a wedding stands against its three years from creation. */
 export type CreationBoundState = "near" | "passed";
@@ -254,8 +257,8 @@ export function creationBoundColumns(now: Date) {
   const inWindow = sql`(${outerColumn(weddings.deletedAt)} is null and ${creationReadable} and ${createdBefore(now.getTime() + CREATION_BOUND_WARNING_MS)})`;
   return {
     state: sql<CreationBoundState | null>`(case when ${inWindow} then (case when ${hasUndatedEvent} or not ${hasEvent} then (case when ${createdBefore(now.getTime())} then 'passed' else 'near' end) end) end)`,
-    noEvents: sql<number>`(case when ${inWindow} then not ${hasEvent} else 0 end)`,
-    createdAt: sql<number>`${outerColumn(weddings.createdAt)}`,
+    noEvents: sql<number>`(case when ${inWindow} then not ${hasEvent} else 0 end)`.mapWith(Number),
+    createdAt: sql<number>`${outerColumn(weddings.createdAt)}`.mapWith(Number),
   };
 }
 
@@ -386,13 +389,16 @@ export const retentionService = {
       const finalEventAt = sql<
         string | null
       >`max(case when ${dated} then max(${events.endAt}, ${events.startAt}) end)`;
-      const noEvents = sql<number>`(count(${events.id}) = 0)`;
-      const undated = sql<number>`(sum(case when ${dated} then 0 else 1 end) > 0)`;
+      const noEvents = sql<number>`(count(${events.id}) = 0)`.mapWith(Number);
+      const undated = sql<number>`(sum(case when ${dated} then 0 else 1 end) > 0)`.mapWith(Number);
       const createdAt = sql<
         number | null
-      >`(case when ${undated} then ${outerColumn(weddings.createdAt)} end)`;
-      const dueByCreation = sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.getTime())}, 0)`;
-      const kept = sql<number>`(${undated} and not ${dueByCreation})`;
+      >`(case when ${undated} then ${outerColumn(weddings.createdAt)} end)`.mapWith(Number);
+      const dueByCreation =
+        sql<number>`coalesce(${createdAt} < ${creationCutoffSeconds(now.getTime())}, 0)`.mapWith(
+          Number,
+        );
+      const kept = sql<number>`(${undated} and not ${dueByCreation})`.mapWith(Number);
       const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}))`;
       const rows = yield* dbQuery(() =>
         db
@@ -402,7 +408,7 @@ export const retentionService = {
             createdAt,
             noEvents,
             kept,
-            keptWeddings: sql<number>`sum(${kept}) over ()`,
+            keptWeddings: sql<number>`sum(${kept}) over ()`.mapWith(Number),
           })
           .from(weddings)
           .leftJoin(events, eq(events.weddingId, weddings.id))
@@ -895,9 +901,9 @@ function countGiftSummaries(
             .select({
               weddingId: registryClaims.weddingId,
               status: registryClaims.status,
-              quantity: sql<number>`sum(max(${registryClaims.quantity}, 0))`,
-              firstAt: sql<number>`min(${registryClaims.createdAt})`,
-              lastAt: sql<number>`max(${registryClaims.createdAt})`,
+              quantity: sql<number>`sum(max(${registryClaims.quantity}, 0))`.mapWith(Number),
+              firstAt: sql<number>`min(${registryClaims.createdAt})`.mapWith(Number),
+              lastAt: sql<number>`max(${registryClaims.createdAt})`.mapWith(Number),
             })
             .from(registryClaims)
             .where(
@@ -914,10 +920,12 @@ function countGiftSummaries(
             .select({
               weddingId: registryContributions.weddingId,
               currency: giftCurrency,
-              count: sql<number>`count(*)`,
-              amountMinor: sql<number>`sum(max(${registryContributions.amountMinor}, 0))`,
-              firstAt: sql<number>`min(${registryContributions.createdAt})`,
-              lastAt: sql<number>`max(${registryContributions.createdAt})`,
+              count: count(),
+              amountMinor: sql<number>`sum(max(${registryContributions.amountMinor}, 0))`.mapWith(
+                Number,
+              ),
+              firstAt: sql<number>`min(${registryContributions.createdAt})`.mapWith(Number),
+              lastAt: sql<number>`max(${registryContributions.createdAt})`.mapWith(Number),
             })
             .from(registryContributions)
             .where(
@@ -988,12 +996,14 @@ function countGiftSummaries(
     const numbered = db
       .select({
         weddingId: registryContributions.weddingId,
-        amountMinor: sql<number>`max(${registryContributions.amountMinor}, 0)`.as("listed_minor"),
+        amountMinor: sql<number>`max(${registryContributions.amountMinor}, 0)`
+          .mapWith(Number)
+          .as("listed_minor"),
         currency: giftCurrency.as("listed_currency"),
-        createdAt: sql<number>`${registryContributions.createdAt}`.as("listed_at"),
-        n: sql<number>`row_number() over (partition by ${registryContributions.weddingId} order by ${registryContributions.createdAt}, ${registryContributions.id})`.as(
-          "listed_n",
-        ),
+        createdAt: sql<number>`${registryContributions.createdAt}`.mapWith(Number).as("listed_at"),
+        n: sql<number>`row_number() over (partition by ${registryContributions.weddingId} order by ${registryContributions.createdAt}, ${registryContributions.id})`
+          .mapWith(Number)
+          .as("listed_n"),
       })
       .from(registryContributions)
       .where(

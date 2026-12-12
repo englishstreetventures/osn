@@ -698,7 +698,10 @@ export const claimService = {
             deactivatedAt: families.deactivatedAt,
             email: guests.email,
             emailSource: guests.emailSource,
-            emailOptedOut: sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`,
+            emailOptedOut:
+              sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`.mapWith(
+                Number,
+              ),
             eventId: guestEvents.eventId,
           })
           .from(guests)

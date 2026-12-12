@@ -85,8 +85,14 @@ export const organiserRsvpService = {
           .select({
             familyId: guests.familyId,
             plusOneOf: guests.plusOneOfGuestId,
-            eventInWedding: sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`,
-            invited: sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`,
+            eventInWedding:
+              sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
+                Number,
+              ),
+            invited:
+              sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
+                Number,
+              ),
           })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))

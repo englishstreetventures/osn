@@ -324,7 +324,7 @@ async function fillGuests(n: number): Promise<void> {
 }
 
 async function realGuestTotal(): Promise<number> {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(guests);
+  const [{ n }] = await db.select({ n: count() }).from(guests);
   return n;
 }
 
@@ -3315,7 +3315,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ),
       );
 
-      const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(guests);
+      const [{ n }] = await db.select({ n: count() }).from(guests);
       expect(n).toBe(BASE_GUEST_CAP);
       expect(outcomes.toSorted()).toEqual(["CapacityExceeded", "created"]);
       const named = await db
@@ -3328,7 +3328,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .from(guestEvents)
         .where(eq(guestEvents.guestId, named[0]!.id));
       expect(links).toHaveLength(named[0]!.of === GUEST_1 ? 2 : 1);
-      const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(guestEvents);
+      const [{ total }] = await db.select({ total: count() }).from(guestEvents);
       expect(total).toBe(3 + links.length);
     },
     MF_TIMEOUT_MS,

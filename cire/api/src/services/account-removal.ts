@@ -1,6 +1,6 @@
 import { guestAccountLinks, weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
@@ -39,7 +39,10 @@ export interface HeldPayoutWedding {
 /** Weddings the refusal lists; a person holds the account of a handful at most. */
 export const MAX_LISTED_HOLDS = 50;
 
-const RANK = sql<number>`min(CASE ${weddingHosts.role} WHEN 'owner' THEN 1 WHEN 'editor' THEN 2 WHEN 'host' THEN 2 WHEN 'viewer' THEN 3 ELSE 4 END)`;
+const RANK =
+  sql<number>`min(CASE ${weddingHosts.role} WHEN 'owner' THEN 1 WHEN 'editor' THEN 2 WHEN 'host' THEN 2 WHEN 'viewer' THEN 3 ELSE 4 END)`.mapWith(
+    Number,
+  );
 
 const ROLE_OF_RANK = ["owner", "editor", "viewer", "helper"] as const satisfies readonly SeatRole[];
 
@@ -56,9 +59,15 @@ function seats(
           name: weddings.displayName,
           deletedAt: weddings.deletedAt,
           rank: RANK,
-          soleOwner: sql<number>`CASE WHEN ${RANK} = 1 AND ${weddings.deletedAt} IS NULL AND NOT ${otherOwnerOn(outerColumn(weddings.id), profileIds)} THEN 1 ELSE 0 END`,
-          payoutHolder: sql<number>`max(CASE WHEN ${weddingHosts.role} = 'owner' AND ${payoutHeldSeat(outerColumn(weddings.id), outerColumn(weddingHosts.osnProfileId), profileIds)} THEN 1 ELSE 0 END)`,
-          total: sql<number>`count(*) OVER ()`,
+          soleOwner:
+            sql<number>`CASE WHEN ${RANK} = 1 AND ${weddings.deletedAt} IS NULL AND NOT ${otherOwnerOn(outerColumn(weddings.id), profileIds)} THEN 1 ELSE 0 END`.mapWith(
+              Number,
+            ),
+          payoutHolder:
+            sql<number>`max(CASE WHEN ${weddingHosts.role} = 'owner' AND ${payoutHeldSeat(outerColumn(weddings.id), outerColumn(weddingHosts.osnProfileId), profileIds)} THEN 1 ELSE 0 END)`.mapWith(
+              Number,
+            ),
+          total: sql<number>`count(*) OVER ()`.mapWith(Number),
         })
         .from(weddingHosts)
         .innerJoin(weddings, eq(weddings.id, weddingHosts.weddingId))
@@ -73,10 +82,10 @@ function seats(
       seats: rows.map((row) => ({
         weddingId: row.weddingId,
         name: row.name,
-        role: ROLE_OF_RANK[Number(row.rank) - 1] ?? "helper",
-        soleOwner: Number(row.soleOwner) === 1,
+        role: ROLE_OF_RANK[row.rank - 1] ?? "helper",
+        soleOwner: row.soleOwner === 1,
         deleted: row.deletedAt !== null,
-        payoutHolder: Number(row.payoutHolder) === 1,
+        payoutHolder: row.payoutHolder === 1,
       })),
       more: Math.max(0, total - rows.length),
     };
@@ -134,8 +143,8 @@ function guestPlan(
         .select({
           weddingId: weddings.id,
           name: weddings.displayName,
-          seats: sql<number>`count(*)`,
-          total: sql<number>`count(*) OVER ()`,
+          seats: count(),
+          total: sql<number>`count(*) OVER ()`.mapWith(Number),
         })
         .from(guestAccountLinks)
         .innerJoin(weddings, eq(weddings.id, guestAccountLinks.weddingId))
@@ -154,7 +163,7 @@ function guestPlan(
       weddings: rows.map((row) => ({
         weddingId: row.weddingId,
         name: row.name,
-        seats: Number(row.seats),
+        seats: row.seats,
       })),
       more: Math.max(0, total - rows.length),
     };

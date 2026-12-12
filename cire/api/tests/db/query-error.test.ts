@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { sql } from "drizzle-orm";
+import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Cause, Effect, Exit } from "effect";
 import { Miniflare } from "miniflare";
@@ -34,6 +37,17 @@ describe("DrizzleQueryError, as patched", () => {
     expect(error.params).toEqual([NAME]);
     expect(Object.keys(error)).not.toContain("params");
   });
+});
+
+describe("drizzle's query spans, as patched", () => {
+  it.each(["drizzle-orm/runtime/core", "drizzle-orm/sql/sql"])(
+    "%s names the SQL on a span and never its bound values",
+    (specifier) => {
+      const lines = readFileSync(fileURLToPath(import.meta.resolve(specifier)), "utf8").split("\n");
+      expect(lines.some((line) => line.includes('"drizzle.query.text"'))).toBe(true);
+      expect(lines.filter((line) => line.includes("drizzle.query.params"))).toEqual([]);
+    },
+  );
 });
 
 describe("driverErrorText", () => {
@@ -104,6 +118,20 @@ describe("a real D1 failure", () => {
     expect(String(defect)).not.toContain("UNIQUE constraint failed");
     expect(driverErrorText(defect)).toContain("UNIQUE constraint failed: people.name");
     expect(driverErrorText(defect)).not.toContain(NAME);
+  });
+
+  it("keeps the bound name out of the defect even when the driver hands it to the error", async () => {
+    const loud = drizzleD1((await mf.getD1Database("DB")) as D1Database, { paramsInErrors: true });
+    const write = () => dbQuery(() => loud.run(sql`insert into people (name) values (${NAME})`));
+    await Effect.runPromiseExit(write());
+    const exit = await Effect.runPromiseExit(write());
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (!Exit.isFailure(exit)) return;
+    const defect = Cause.squash(exit.cause);
+    expect(defect).toBeInstanceOf(DrizzleQueryError);
+    expect((defect as DrizzleQueryError).params).toEqual([NAME]);
+    for (const text of renderings(defect)) expect(text).not.toContain(NAME);
   });
 
   it("logs the failure without the bound name", async () => {

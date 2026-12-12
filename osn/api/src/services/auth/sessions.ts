@@ -206,7 +206,10 @@ export function createSessionsModule() {
       const mark = db
         .update(sessions)
         .set({
-          replacedAt: sql<number>`coalesce(${sessions.replacedAt}, ${Math.floor(nowMs / 1000)})`,
+          replacedAt:
+            sql<number>`coalesce(${sessions.replacedAt}, ${Math.floor(nowMs / 1000)})`.mapWith(
+              Number,
+            ),
         })
         .where(
           and(
@@ -350,8 +353,8 @@ export function createSessionsModule() {
               id: sessions.id,
               familyId: sessions.familyId,
               allowed: options?.requirePasskey
-                ? sql<number>`${ordinarySessionAllowed(db, accountId)}`
-                : sql<number>`1`,
+                ? sql<number>`${ordinarySessionAllowed(db, accountId)}`.mapWith(Number)
+                : sql<number>`1`.mapWith(Number),
             })
             .from(sessions)
             .where(
@@ -374,7 +377,7 @@ export function createSessionsModule() {
             : null;
       const row = hash === null ? undefined : rows.find((r) => r.id === hash);
       return row
-        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !Number(row.allowed) }
+        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !row.allowed }
         : null;
     }).pipe(Effect.withSpan("auth.session.check_live"));
 
@@ -499,7 +502,10 @@ export function createSessionsModule() {
             .select({
               id: sessions.id,
               uaLabel: sessions.uaLabel,
-              signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
+              signedInAt:
+                sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`.mapWith(
+                  Number,
+                ),
               lastUsedAt: sessions.lastUsedAt,
               expiresAt: sessions.expiresAt,
               isCurrent:

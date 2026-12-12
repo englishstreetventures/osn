@@ -191,7 +191,7 @@ describe("zap account erasure", () => {
     },
   );
 
-  it.live("two overlapping erasures of one account both answer what was kept", () => {
+  it.live("two overlapping erasures of one account: one erases, both answer what was kept", () => {
     const { db } = createTestDb();
     const { db: heldDb, hold } = holdQueries(db);
     const layer = Layer.succeed(Db, { db: heldDb });
@@ -210,10 +210,14 @@ describe("zap account erasure", () => {
 
       expect(second.kept).toHaveLength(1);
       expect(answered.kept).toEqual(second.kept);
+      expect({ first: answered.alreadyProcessed, second: second.alreadyProcessed }).toEqual({
+        first: true,
+        second: false,
+      });
     }).pipe(Effect.provide(layer));
   });
 
-  it("reads once before its batch, and once after to answer, on a first erasure and a repeat", async () => {
+  it("reads once, before its batch, on a first erasure and on a repeat", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const reads = () => captured.filter((statement) => statement.sql.startsWith("select")).length;
     await Effect.runPromise(
@@ -224,7 +228,7 @@ describe("zap account erasure", () => {
         yield* seedMessage(chat.id, ME, "Y2lwaGVy", new Date());
         captured.length = 0;
         expect((yield* purgeAccount("acc_me", [ME])).kept).toHaveLength(1);
-        expect(reads()).toBe(2);
+        expect(reads()).toBe(1);
         captured.length = 0;
         expect((yield* purgeAccount("acc_me", [ME])).alreadyProcessed).toBe(true);
         expect(captured).toHaveLength(1);

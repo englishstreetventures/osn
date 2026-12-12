@@ -1,6 +1,6 @@
 import { directoryVendors, vendorEnquiries, weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { type Db, DbService, dbQuery, outerColumn } from "../db";
@@ -311,10 +311,10 @@ const sendAsEmail = (
             .run(),
         undefined,
       );
-      const count = ended === undefined ? 0 : rowsChanged(ended);
-      if (count > 0) {
+      const givenUp = ended === undefined ? 0 : rowsChanged(ended);
+      if (givenUp > 0) {
         yield* Effect.logError("vendor enquiry emails could not be sent and are no longer tried", {
-          enquiries: count,
+          enquiries: givenUp,
         });
       }
     }
@@ -416,8 +416,10 @@ export const claimReviewService = {
           dbQuery(() =>
             db
               .select({
-                n: sql<number>`count(*)`,
-                oldest: sql<number | null>`min(${directoryVendors.reviewRequestedAt})`,
+                n: count(),
+                oldest: sql<number | null>`min(${directoryVendors.reviewRequestedAt})`.mapWith(
+                  Number,
+                ),
               })
               .from(directoryVendors)
               .where(isNotNull(directoryVendors.reviewOrgId))

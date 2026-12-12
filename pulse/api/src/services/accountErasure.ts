@@ -27,6 +27,7 @@ import type {
 } from "@shared/observability/metrics";
 import {
   and,
+  count,
   eq,
   exists,
   gt,
@@ -620,9 +621,9 @@ const upcomingHostedGroups = (profileIds: ReadonlyArray<string>) =>
             seriesId: events.seriesId,
             title: sql<string>`CASE WHEN ${events.seriesId} IS NULL THEN ${events.title} ELSE coalesce(${eventSeries.title}, ${events.title}) END`,
             firstStart,
-            count: sql<number>`count(*)`,
-            groups: sql<number>`count(*) OVER ()`,
-            total: sql<number>`sum(count(*)) OVER ()`,
+            count: count(),
+            groups: sql<number>`count(*) OVER ()`.mapWith(Number),
+            total: sql<number>`sum(count(*)) OVER ()`.mapWith(Number),
           })
           .from(events)
           .leftJoin(eventSeries, eq(eventSeries.id, events.seriesId))
@@ -713,8 +714,8 @@ const keptOf = (profileIds: ReadonlyArray<string>) =>
       try: () =>
         db
           .select({
-            count: sql<number>`count(*)`,
-            until: sql<number | null>`max(${events.hardDeleteAt})`,
+            count: count(),
+            until: sql<number | null>`max(${events.hardDeleteAt})`.mapWith(Number),
           })
           .from(events)
           .where(
@@ -728,11 +729,11 @@ const keptOf = (profileIds: ReadonlyArray<string>) =>
     return keptItems(row?.count ?? 0, row?.until ?? null);
   });
 
-const keptItems = (count: number, until: number | null): ReadonlyArray<KeptItem> =>
-  count > 0 && until !== null
+const keptItems = (hosted: number, until: number | null): ReadonlyArray<KeptItem> =>
+  hosted > 0 && until !== null
     ? [
         {
-          what: `${count} event${count === 1 ? "" : "s"} you hosted, shown to ${count === 1 ? "its" : "their"} guests as cancelled`,
+          what: `${hosted} event${hosted === 1 ? "" : "s"} you hosted, shown to ${hosted === 1 ? "its" : "their"} guests as cancelled`,
           erasedOn: until,
           requestUrl: null,
         },

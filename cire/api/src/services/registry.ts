@@ -12,6 +12,7 @@ import {
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   getTableColumns,
@@ -22,8 +23,8 @@ import {
   lte,
   ne,
   or,
-  type SQL,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -941,7 +942,7 @@ function claimedByItem(weddingId: string): Effect.Effect<Map<string, number>, ne
       db
         .select({
           itemId: registryClaims.itemId,
-          claimed: sql<number>`coalesce(sum(${registryClaims.quantity}), 0)`,
+          claimed: sql<number>`coalesce(sum(${registryClaims.quantity}), 0)`.mapWith(Number),
         })
         .from(registryClaims)
         .where(
@@ -952,7 +953,7 @@ function claimedByItem(weddingId: string): Effect.Effect<Map<string, number>, ne
     );
     const map = new Map<string, number>();
     for (const r of rows as { itemId: string; claimed: number }[]) {
-      map.set(r.itemId, Number(r.claimed) || 0);
+      map.set(r.itemId, r.claimed);
     }
     return map;
   });
@@ -1075,8 +1076,11 @@ function contributionsByCurrency(
         .select({
           itemId: registryContributions.itemId,
           currency: key,
-          totalMinor: sql<number>`coalesce(sum(coalesce(${registryContributions.primaryAmountMinor}, ${registryContributions.amountMinor})), 0)`,
-          count: sql<number>`count(*)`,
+          totalMinor:
+            sql<number>`coalesce(sum(coalesce(${registryContributions.primaryAmountMinor}, ${registryContributions.amountMinor})), 0)`.mapWith(
+              Number,
+            ),
+          count: count(),
         })
         .from(registryContributions)
         .where(
@@ -1091,8 +1095,8 @@ function contributionsByCurrency(
     return (rows as CurrencyTotal[]).map((row) => ({
       itemId: row.itemId ?? null,
       currency: String(row.currency ?? "").toUpperCase(),
-      totalMinor: Number(row.totalMinor ?? 0) || 0,
-      count: Number(row.count ?? 0) || 0,
+      totalMinor: row.totalMinor,
+      count: row.count,
     }));
   });
 }
@@ -1490,16 +1494,16 @@ export const registryService = {
           familyId: unionColumn(registryClaims.familyId),
           familyName: unionColumn(families.familyName),
           displayName: unionColumn(registryClaims.displayName),
-          quantity: sql<number | null>`${registryClaims.quantity}`.as("quantity"),
+          quantity: sql<number | null>`${registryClaims.quantity}`.mapWith(Number).as("quantity"),
           status: sql<string>`${registryClaims.status}`.as("status"),
           note: unionColumn(registryClaims.note),
           noteHiddenAt: unionColumn(registryClaims.noteHiddenAt),
-          amountMinor: sql<number | null>`NULL`.as("amount_minor"),
+          amountMinor: sql<number | null>`NULL`.mapWith(Number).as("amount_minor"),
           currency: sql<string | null>`NULL`.as("currency"),
-          primaryAmountMinor: sql<number | null>`NULL`.as("primary_amount_minor"),
+          primaryAmountMinor: sql<number | null>`NULL`.mapWith(Number).as("primary_amount_minor"),
           primaryCurrency: sql<string | null>`NULL`.as("primary_currency"),
           fxRate: sql<string | null>`NULL`.as("fx_rate"),
-          paidIntoEarlierAccount: sql<number>`0`.as("paid_into_earlier_account"),
+          paidIntoEarlierAccount: sql<number>`0`.mapWith(Number).as("paid_into_earlier_account"),
           thankedAt: unionColumn(registryClaims.thankedAt),
           createdAt: sql<Date>`${registryClaims.createdAt}`
             .mapWith(registryClaims.createdAt)
@@ -1519,7 +1523,7 @@ export const registryService = {
           familyId: unionColumn(registryContributions.familyId),
           familyName: unionColumn(families.familyName),
           displayName: unionColumn(registryContributions.displayName),
-          quantity: sql<number | null>`NULL`.as("quantity"),
+          quantity: sql<number | null>`NULL`.mapWith(Number).as("quantity"),
           status: unionColumn(registryContributions.status),
           note: unionColumn(registryContributions.message),
           noteHiddenAt: unionColumn(registryContributions.noteHiddenAt),
@@ -1529,9 +1533,9 @@ export const registryService = {
           primaryCurrency: unionColumn(registryContributions.primaryCurrency),
           fxRate: unionColumn(registryContributions.fxRate),
           paidIntoEarlierAccount:
-            sql<number>`(${registryContributions.stripeAccountId} IS NOT NULL AND ${registryContributions.stripeAccountId} IS NOT (SELECT current_row.stripe_account_id FROM ${registrySettings} current_row WHERE current_row.wedding_id = ${weddingId}))`.as(
-              "paid_into_earlier_account",
-            ),
+            sql<number>`(${registryContributions.stripeAccountId} IS NOT NULL AND ${registryContributions.stripeAccountId} IS NOT (SELECT current_row.stripe_account_id FROM ${registrySettings} current_row WHERE current_row.wedding_id = ${weddingId}))`
+              .mapWith(Number)
+              .as("paid_into_earlier_account"),
           thankedAt: unionColumn(registryContributions.thankedAt),
           createdAt: sql<Date>`${registryContributions.createdAt}`
             .mapWith(registryContributions.createdAt)
@@ -2131,10 +2135,19 @@ export const registryService = {
             settings: registrySettings,
             currency: weddings.currency,
             payoutHolderAbsent: payoutHolderAbsentSql(),
-            ownsTarget: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`,
-            controls: sql<number>`(${source.weddingId} IS NOT NULL AND ${controlsSourceAccount(weddingId, osnProfileId)})`,
-            ownersFit: sql<number>`(${source.weddingId} IS NOT NULL AND ${ownersSitBesideSource(weddingId)})`,
-            currencyFits: sql<number>`(${source.weddingId} IS NOT NULL AND ${sourceCurrencyFits(weddingId)})`,
+            ownsTarget: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`.mapWith(Number),
+            controls:
+              sql<number>`(${source.weddingId} IS NOT NULL AND ${controlsSourceAccount(weddingId, osnProfileId)})`.mapWith(
+                Number,
+              ),
+            ownersFit:
+              sql<number>`(${source.weddingId} IS NOT NULL AND ${ownersSitBesideSource(weddingId)})`.mapWith(
+                Number,
+              ),
+            currencyFits:
+              sql<number>`(${source.weddingId} IS NOT NULL AND ${sourceCurrencyFits(weddingId)})`.mapWith(
+                Number,
+              ),
           })
           .from(weddings)
           .leftJoin(registrySettings, eq(registrySettings.weddingId, weddings.id))
@@ -2300,7 +2313,7 @@ export const registryService = {
           .select({
             tier: weddings.tier,
             currency: weddings.currency,
-            owns: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`,
+            owns: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`.mapWith(Number),
             accountId: registrySettings.stripeAccountId,
           })
           .from(weddings)
@@ -2344,15 +2357,19 @@ export const registryService = {
       const [row] = yield* dbQuery(() =>
         db
           .select({
-            owns: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`,
+            owns: sql<number>`${ownsLiveWedding(weddingId, osnProfileId)}`.mapWith(Number),
             accountId: registrySettings.stripeAccountId,
-            mayJoin: sql<number>`${accountMayJoin(weddingId, osnProfileId, accountId)}`,
-            currencyFits: sql<number>`${accountCurrencyFits(weddingId, accountCurrency)}`,
+            mayJoin: sql<number>`${accountMayJoin(weddingId, osnProfileId, accountId)}`.mapWith(
+              Number,
+            ),
+            currencyFits: sql<number>`${accountCurrencyFits(weddingId, accountCurrency)}`.mapWith(
+              Number,
+            ),
             liveElsewhere: sql<number>`EXISTS (SELECT 1 FROM ${registrySettings} other
                                                JOIN ${weddings} ow ON ow.id = other.wedding_id
                                                WHERE other.stripe_account_id = ${accountId}
                                                  AND other.wedding_id <> ${weddingId}
-                                                 AND ow.deleted_at IS NULL)`,
+                                                 AND ow.deleted_at IS NULL)`.mapWith(Number),
           })
           .from(weddings)
           .leftJoin(registrySettings, eq(registrySettings.weddingId, weddings.id))
@@ -2537,8 +2554,10 @@ export const registryService = {
             settings: registrySettings,
             currency: weddings.currency,
             payoutHolderAbsent: payoutHolderAbsentSql(),
-            owns: sql<number>`${ownsLiveWedding(input.weddingId, input.osnProfileId)}`,
-            handToAllowed: sql<number>`${handToAllowed}`,
+            owns: sql<number>`${ownsLiveWedding(input.weddingId, input.osnProfileId)}`.mapWith(
+              Number,
+            ),
+            handToAllowed: sql<number>`${handToAllowed}`.mapWith(Number),
           })
           .from(weddings)
           .leftJoin(registrySettings, eq(registrySettings.weddingId, weddings.id))
@@ -3452,18 +3471,15 @@ export const registryService = {
       const [agg] = yield* dbQuery(() =>
         db
           .select({
-            count: sql<number>`count(*)`,
-            maxSort: sql<number>`coalesce(max(${registryItems.sortOrder}), -1)`,
+            count: count(),
+            maxSort: sql<number>`coalesce(max(${registryItems.sortOrder}), -1)`.mapWith(Number),
           })
           .from(registryItems)
           .where(eq(registryItems.weddingId, input.weddingId))
           .all(),
       );
-      const { count, maxSort } = (agg as { count: number; maxSort: number } | undefined) ?? {
-        count: 0,
-        maxSort: -1,
-      };
-      if (Number(count) >= MAX_ITEMS_PER_WEDDING) {
+      const { count: items, maxSort } = agg ?? { count: 0, maxSort: -1 };
+      if (items >= MAX_ITEMS_PER_WEDDING) {
         return yield* Effect.fail(new RegistryItemLimitReached());
       }
       const now = new Date();
@@ -3481,7 +3497,7 @@ export const registryService = {
         allowPartial,
         targetMinor: input.targetMinor ?? null,
         category: input.category,
-        sortOrder: Number(maxSort) + 1,
+        sortOrder: maxSort + 1,
         createdAt: now,
         updatedAt: now,
       };
@@ -3560,7 +3576,9 @@ export const registryService = {
       if (updated.kind === "cash_fund") return toItemDto(updated, 0, raisedOf(updated));
       const [claimedRow] = yield* dbQuery(() =>
         db
-          .select({ claimed: sql<number>`coalesce(sum(${registryClaims.quantity}), 0)` })
+          .select({
+            claimed: sql<number>`coalesce(sum(${registryClaims.quantity}), 0)`.mapWith(Number),
+          })
           .from(registryClaims)
           .where(
             and(
@@ -3571,7 +3589,7 @@ export const registryService = {
           )
           .all(),
       );
-      const claimed = Number((claimedRow as { claimed: number } | undefined)?.claimed ?? 0) || 0;
+      const claimed = claimedRow?.claimed ?? 0;
       return toItemDto(updated, claimed);
     }).pipe(Effect.withSpan("cire.registry.updateItem"));
   },
@@ -3630,12 +3648,12 @@ export const registryService = {
       if (!imageKey) return { kind, allowPartial, imageKey: null, imageKeyOrphaned: false };
       const [row] = yield* dbQuery(() =>
         db
-          .select({ total: sql<number>`count(*)` })
+          .select({ total: count() })
           .from(registryItems)
           .where(and(eq(registryItems.weddingId, weddingId), eq(registryItems.imageKey, imageKey)))
           .all(),
       );
-      const remaining = Number((row as { total: number } | undefined)?.total ?? 0) || 0;
+      const remaining = row?.total ?? 0;
       return { kind, allowPartial, imageKey, imageKeyOrphaned: remaining === 0 };
     }).pipe(Effect.withSpan("cire.registry.removeItem"));
   },
