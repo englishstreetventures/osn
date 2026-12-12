@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync, rmSync } from "node:fs";
 
 import type { D1Database } from "@cloudflare/workers-types";
 import type { HubStub } from "@shared/realtime/server";
@@ -11,25 +12,42 @@ import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wed
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { readZip } from "../test-helpers/zip";
 
-const HOOK_TIMEOUT_MS = 60_000;
-const wrangler = Bun.TOML.parse(
-  await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text(),
-) as { compatibility_date: string; compatibility_flags: string[] };
+const HOOK_TIMEOUT_MS = 120_000;
+const API = `${import.meta.dirname}/../..`;
+const OUTDIR = `${API}/.wrangler/entry-test`;
+
+interface BuiltWorker {
+  readonly main: string;
+  readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
+}
+
+function buildEntry(): BuiltWorker {
+  rmSync(OUTDIR, { recursive: true, force: true });
+  const build = Bun.spawnSync(
+    [
+      "bun",
+      `${API}/../../shared/infra/scripts/bundle-worker.ts`,
+      `${API}/../infra/tests/workerd/bundle-source.ts`,
+      "dev",
+      "CireApi",
+      OUTDIR,
+    ],
+    { cwd: API, stdout: "pipe", stderr: "pipe" },
+  );
+  if (build.exitCode !== 0) throw new Error(`bundle-worker failed: ${build.stderr.toString()}`);
+  return JSON.parse(readFileSync(`${OUTDIR}/worker.json`, "utf8"));
+}
+
+let built: BuiltWorker;
 let mf: Miniflare;
 
 beforeAll(async () => {
-  const outdir = `${import.meta.dirname}/../../.wrangler/entry-test`;
-  const build = Bun.spawnSync(["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir], {
-    cwd: `${import.meta.dirname}/../..`,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (build.exitCode !== 0) throw new Error(`wrangler build failed: ${build.stderr.toString()}`);
+  built = buildEntry();
   mf = new Miniflare({
-    modules: true,
-    scriptPath: `${outdir}/entry.js`,
-    compatibilityDate: wrangler.compatibility_date,
-    compatibilityFlags: wrangler.compatibility_flags,
+    modules: [{ type: "ESModule", path: `${OUTDIR}/${built.main}` }],
+    modulesRoot: OUTDIR,
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
     d1Databases: { DB: "cire-test-entry" },
     durableObjects: { REALTIME_HUB: { className: "TopicHub", useSQLite: true } },
     bindings: {
@@ -78,11 +96,6 @@ describe("src/entry.ts on workerd", () => {
 });
 
 describe("the wedding archive on workerd", () => {
-  const PRODUCTION_FLAGS = [
-    "nodejs_compat",
-    "nodejs_compat_populate_process_env",
-    "legacy_module_registry",
-  ];
   const W = "wed_workerd";
   const OWNER = "usr_workerd_owner";
   let archiveMf: Miniflare;
@@ -90,10 +103,10 @@ describe("the wedding archive on workerd", () => {
 
   beforeAll(async () => {
     archiveMf = new Miniflare({
-      modules: true,
-      scriptPath: `${import.meta.dirname}/../../.wrangler/entry-test/entry.js`,
-      compatibilityDate: wrangler.compatibility_date,
-      compatibilityFlags: PRODUCTION_FLAGS,
+      modules: [{ type: "ESModule", path: `${OUTDIR}/${built.main}` }],
+      modulesRoot: OUTDIR,
+      compatibilityDate: built.compatibility.date,
+      compatibilityFlags: [...built.compatibility.flags],
       d1Databases: { DB: "cire-test-archive" },
       r2Buckets: ["ASSETS", "SHEETS", "DELETION_RECORDS"],
       durableObjects: { REALTIME_HUB: { className: "TopicHub", useSQLite: true } },

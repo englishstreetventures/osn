@@ -29,11 +29,16 @@ const hookOf = (hook: unknown): Hook | undefined => {
   return undefined;
 };
 
-/** What a capture module is given at build: the Worker's declared vars and the names of its tier's secrets. */
+/**
+ * What a capture module is given at build: the Worker's declared vars, the
+ * secret names any tier of the Worker may hold (so a secret set by hand on
+ * the Worker already has its routes compiled), and its binding names.
+ */
 export interface AotCapture {
   readonly stage: string;
   readonly vars: Readonly<Record<string, string>>;
   readonly secrets: readonly string[];
+  readonly bindings: readonly string[];
 }
 
 const active = new Set<string[]>();
@@ -70,6 +75,7 @@ export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
     __AOT_STAGE__: JSON.stringify(capture.stage),
     __AOT_VARS__: JSON.stringify(capture.vars),
     __AOT_SECRETS__: JSON.stringify(capture.secrets),
+    __AOT_BINDINGS__: JSON.stringify(capture.bindings),
   } satisfies AotDefine;
   const plugin = createUnplugin(aotFactory).rolldown({
     entry: resolve(aot.entry),
@@ -135,6 +141,7 @@ export type AotDefine = {
   readonly __AOT_STAGE__: string;
   readonly __AOT_VARS__: string;
   readonly __AOT_SECRETS__: string;
+  readonly __AOT_BINDINGS__: string;
 };
 
 /** Rolldown's `define` for the shipped bundle: the capture branch is dead code there, and reads nothing. */
@@ -144,6 +151,7 @@ export function aotBundleDefine(stage: string): AotDefine {
     __AOT_STAGE__: JSON.stringify(stage),
     __AOT_VARS__: "{}",
     __AOT_SECRETS__: "[]",
+    __AOT_BINDINGS__: "[]",
   };
 }
 

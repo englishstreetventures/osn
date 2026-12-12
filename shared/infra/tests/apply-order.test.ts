@@ -83,7 +83,7 @@ const stack = (events: Event[], failDatabase: boolean) =>
         worker: "osn-api",
         name: "osn-api-production",
         stage: "production",
-        main: "../../osn/api/src/entry.ts",
+        main: "tests/fixtures/api-worker/index.ts",
         bundle: true,
         assets: null,
         aot: null,

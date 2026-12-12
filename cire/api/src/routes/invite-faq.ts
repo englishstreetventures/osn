@@ -46,117 +46,105 @@ export const createInviteFaqRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .post(
-          "/invite/faqs",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return internalError;
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(FaqEntryBody)(raw);
-                const faq = yield* inviteFaqService.create(weddingId, body);
-                return { faq };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("FaqLimitReached", () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "faq_limit_reached" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    yield* Effect.logError("invite faq create failed", { weddingId });
-                    set.status = 500;
-                    return internalError;
-                  }),
-                ),
+        .post("/invite/faqs", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return internalError;
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(FaqEntryBody)(raw);
+              const faq = yield* inviteFaqService.create(weddingId, body);
+              return { faq };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .put(
-          "/invite/faqs/order",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return internalError;
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(FaqOrderBody)(raw);
-                yield* inviteFaqService.reorder(weddingId, body.orderedIds);
-                return { ok: true as const };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    yield* Effect.logError("invite faq reorder failed", { weddingId });
-                    set.status = 500;
-                    return internalError;
-                  }),
-                ),
+              Effect.catchTag("FaqLimitReached", () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "faq_limit_reached" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .put(
-          "/invite/faqs/:faqId",
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return internalError;
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(FaqEntryBody)(raw);
-                const faq = yield* inviteFaqService.update(weddingId, params.faqId, body);
-                return { faq };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("FaqNotInWedding", () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "faq_not_found" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    yield* Effect.logError("invite faq update failed", { weddingId });
-                    set.status = 500;
-                    return internalError;
-                  }),
-                ),
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  yield* Effect.logError("invite faq create failed", { weddingId });
+                  set.status = 500;
+                  return internalError;
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
+            ),
+          );
+        })
+        .put("/invite/faqs/order", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return internalError;
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(FaqOrderBody)(raw);
+              yield* inviteFaqService.reorder(weddingId, body.orderedIds);
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  yield* Effect.logError("invite faq reorder failed", { weddingId });
+                  set.status = 500;
+                  return internalError;
+                }),
+              ),
+            ),
+          );
+        })
+        .put("/invite/faqs/:faqId", manualParse, async ({ weddingId, params, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return internalError;
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(FaqEntryBody)(raw);
+              const faq = yield* inviteFaqService.update(weddingId, params.faqId, body);
+              return { faq };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTag("FaqNotInWedding", () =>
+                Effect.sync(() => {
+                  set.status = 404;
+                  return { error: "faq_not_found" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  yield* Effect.logError("invite faq update failed", { weddingId });
+                  set.status = 500;
+                  return internalError;
+                }),
+              ),
+            ),
+          );
+        })
         .delete("/invite/faqs/:faqId", async ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;

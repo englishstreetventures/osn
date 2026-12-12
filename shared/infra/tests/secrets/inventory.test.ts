@@ -193,7 +193,7 @@ describe("secret inventory", () => {
   test("cire-api needs the owner-notice mark key on both tiers, and no other Worker holds it", () => {
     const name = "CIRE_OWNER_NOTICE_MARK_SECRET";
     expect(reads("cire/api/src", name)).toBe(true);
-    const entry = read("cire/api/src/index.ts")
+    const entry = read("cire/api/src/worker-app.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
     expect(entry).toMatch(

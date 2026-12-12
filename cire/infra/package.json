@@ -13,6 +13,7 @@
     "typecheck": "bun check --no-script",
     "test": "bunx --bun vitest",
     "test:run": "bunx --bun vitest run",
+    "test:d1": "CIRE_WORKERD_TIER=1 bunx --bun vitest run",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "plan:dev": "CI=true DO_NOT_TRACK=1 bun alchemy plan --stage dev",
     "deploy:dev": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes",
@@ -31,7 +32,9 @@
     "effect": "4.1.7"
   },
   "devDependencies": {
+    "@shared/crypto": "workspace:*",
     "@shared/typescript-config": "workspace:*",
+    "miniflare": "^4.20260730.0",
     "vitest": "5.1.2"
   }
 }

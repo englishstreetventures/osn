@@ -108,6 +108,7 @@ export const createOrganiserRsvpChangeReadRoutes = (db: Db, osnAuthOptions: OsnA
         })
         .post(
           "/rsvp-changes/seen",
+          manualParse,
           async ({ weddingId, osnProfileId, request, set }) => {
             if (!weddingId || !osnProfileId) {
               set.status = 500;
@@ -131,7 +132,6 @@ export const createOrganiserRsvpChangeReadRoutes = (db: Db, osnAuthOptions: OsnA
               ),
             );
           },
-          manualParse,
         ),
     );
 
@@ -148,31 +148,33 @@ export const createOrganiserRsvpChangeWriteRoutes = (db: Db, osnAuthOptions: Osn
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingEditor(db)).put(
-        "/rsvp-changes/digest",
-        async ({ weddingId, osnProfileId, request, set }) => {
-          if (!weddingId || !osnProfileId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          const raw: unknown = await request.json().catch(() => null);
-          return runCire(
-            Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(RsvpDigestBody)(raw);
-              const enabled = yield* rsvpChangeService.setDigest(
-                weddingId,
-                osnProfileId,
-                body.enabled,
-              );
-              return { enabled };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTag("SchemaError", () => invalidBody(set)),
-              Effect.catchTag("RsvpChangeError", () => internalError(set)),
-              Effect.catchDefect(() => internalError(set)),
-            ),
-          );
-        },
-        manualParse,
-      ),
+      group
+        .use(weddingEditor(db))
+        .put(
+          "/rsvp-changes/digest",
+          manualParse,
+          async ({ weddingId, osnProfileId, request, set }) => {
+            if (!weddingId || !osnProfileId) {
+              set.status = 500;
+              return { error: "Internal error" };
+            }
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(RsvpDigestBody)(raw);
+                const enabled = yield* rsvpChangeService.setDigest(
+                  weddingId,
+                  osnProfileId,
+                  body.enabled,
+                );
+                return { enabled };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => invalidBody(set)),
+                Effect.catchTag("RsvpChangeError", () => internalError(set)),
+                Effect.catchDefect(() => internalError(set)),
+              ),
+            );
+          },
+        ),
     );

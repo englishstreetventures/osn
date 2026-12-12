@@ -19,6 +19,7 @@
         "$TURBO_ROOT$/musubi/billing-api/package.json",
         "$TURBO_ROOT$/bun.lock",
         "$TURBO_ROOT$/cire/api/src/index.ts",
+        "$TURBO_ROOT$/cire/api/src/worker-app.ts",
         "$TURBO_ROOT$/cire/api/src/services/osn-bridge.ts"
       ]
     },

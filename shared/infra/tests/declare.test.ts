@@ -44,7 +44,7 @@ const api = (stage: string, name = `cire-api-${stage}`) =>
     worker: "cire-api",
     name,
     stage,
-    main: "../../cire/api/src/index.ts",
+    main: "tests/fixtures/api-worker/index.ts",
     bundle: true,
     assets: null,
     aot: null,

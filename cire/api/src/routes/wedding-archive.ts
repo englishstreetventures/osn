@@ -57,50 +57,46 @@ export const createWeddingArchiveRoutes = (
         .use(weddingOwner(db))
         .use(rateLimitMiddlewareByUser(options.archiveLimiter))
         .use(rateLimitMiddlewareByUser(options.exportLimiter))
-        .post(
-          "/archive",
-          async ({ weddingId, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const effectDb = options.effectDb;
-            const plan = await runCire(
-              (effectDb === undefined
-                ? Effect.die(new Error("wedding archive: no EffectDbService was provided"))
-                : weddingArchiveService
-                    .read(weddingId)
-                    .pipe(
-                      Effect.provideService(DbService, db),
-                      Effect.provideService(EffectDbService, effectDb),
-                    )
-              ).pipe(
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    metricWeddingArchiveDownload("error");
-                    yield* Effect.logError("wedding archive read failed", { weddingId });
-                    return null;
-                  }),
-                ),
+        .post("/archive", { parse: () => ({}) }, async ({ weddingId, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const effectDb = options.effectDb;
+          const plan = await runCire(
+            (effectDb === undefined
+              ? Effect.die(new Error("wedding archive: no EffectDbService was provided"))
+              : weddingArchiveService
+                  .read(weddingId)
+                  .pipe(
+                    Effect.provideService(DbService, db),
+                    Effect.provideService(EffectDbService, effectDb),
+                  )
+            ).pipe(
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  metricWeddingArchiveDownload("error");
+                  yield* Effect.logError("wedding archive read failed", { weddingId });
+                  return null;
+                }),
               ),
-            );
-            if (plan === null) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const stream = weddingArchiveService.stream(plan, {
-              assets: options.assets,
-              sheets: options.sheets,
-            });
-            return new Response(stream, {
-              status: 200,
-              headers: {
-                "content-type": "application/zip",
-                "content-disposition": `attachment; filename="cire-wedding-${plan.wedding.slug}.zip"`,
-                "cache-control": "private, no-store",
-              },
-            });
-          },
-          { parse: () => ({}) },
-        ),
+            ),
+          );
+          if (plan === null) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const stream = weddingArchiveService.stream(plan, {
+            assets: options.assets,
+            sheets: options.sheets,
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: {
+              "content-type": "application/zip",
+              "content-disposition": `attachment; filename="cire-wedding-${plan.wedding.slug}.zip"`,
+              "cache-control": "private, no-store",
+            },
+          });
+        }),
     );

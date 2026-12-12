@@ -72,7 +72,7 @@ const pass = (
  */
 export function weddingRunSheet(db: Db) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 
@@ -96,7 +96,7 @@ export function weddingRunSheet(db: Db) {
         result.weddingTier,
       );
     })
-    .onBeforeHandle({ as: "scoped" }, ({ weddingGateError, set }) => {
+    .onBeforeHandle("plugin", ({ weddingGateError, set }) => {
       if (weddingGateError) {
         set.status = weddingGateError.status;
         return weddingGateError.body;

@@ -647,6 +647,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # cire-api's AOT bundle on workerd, for the dev and production builds and
+      # for production holding every secret any tier may hold
+      # (cire/infra/tests/workerd/routes.test.ts): each captured route's
+      # status, twenty cold requests at once, each build's time and the
+      # bundle's size. On failure too; a cached run restores the file
+      # (cire/infra/turbo.json declares it as the task's output).
+      - name: Upload cire-api workerd route results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cire-api-workerd-routes
+          path: cire/infra/e2e-artifacts/k11.json
+          if-no-files-found: warn
+          retention-days: 14
+
       # Each production database's move to Alchemy's migrator, proved on local
       # D1 (shared/infra/tests/d1/ledger-conversion.test.ts): per database,
       # the ledger counts before and after, and every write the move sent.

@@ -115,6 +115,7 @@ export const createVendorDirectoryWriteRoutes = (
         .use(rateLimitMiddlewareByUser(limiter))
         .post(
           "/directory/:directoryVendorId/add",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -151,6 +152,5 @@ export const createVendorDirectoryWriteRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );

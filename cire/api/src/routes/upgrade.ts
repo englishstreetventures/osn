@@ -115,6 +115,7 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
         .use(rateLimitMiddlewareByUser(deps.limiter))
         .post(
           "/upgrade/session",
+          { parse: () => ({}) },
           async ({ weddingId, request, osnProfileId, set }) => {
             if (!weddingId || !osnProfileId) {
               set.status = 500;
@@ -180,6 +181,5 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
               ),
             );
           },
-          { parse: () => ({}) },
         ),
     );

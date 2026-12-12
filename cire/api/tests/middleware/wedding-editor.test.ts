@@ -71,8 +71,8 @@ function buildDb(): Db {
 
 function buildApp(profileId?: string) {
   const db = buildDb();
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: profileId }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: profileId }))
     .group("/weddings/:weddingId", (group) =>
       group.use(weddingEditor(db)).get("/probe", ({ weddingId, weddingIsOwner, weddingRole }) => ({
         weddingId,
@@ -149,8 +149,8 @@ describe("weddingEditor", () => {
   it("derives the wedding's slug for the owner and an editor co-host alike", async () => {
     const db = buildDb();
     const slugApp = (profileId: string) =>
-      new Elysia({ aot: false })
-        .resolve(() => ({ osnProfileId: profileId }))
+      new Elysia()
+        .derive(() => ({ osnProfileId: profileId }))
         .group("/weddings/:weddingId", (group) =>
           group.use(weddingEditor(db)).get("/probe", ({ weddingSlug }) => ({ weddingSlug })),
         );

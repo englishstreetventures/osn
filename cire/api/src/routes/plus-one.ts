@@ -71,6 +71,7 @@ export const createPlusOneRoutes = (
     .use(sessionAuth(db))
     .put(
       "/:guestId",
+      { parse: () => ({}) },
       async ({ request, params, familyId, memberGuestId, set }) => {
         if (!familyId) {
           set.status = 401;
@@ -105,7 +106,6 @@ export const createPlusOneRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     )
     .delete("/:guestId", async ({ request, params, familyId, memberGuestId, set }) => {
       if (!familyId) {

@@ -29,7 +29,7 @@ const pass = (role: "admin" | "member") => ({
  */
 export function vendorOrgMember(orgId: string, orgMembership: OsnOrgMembershipResolver) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const osnProfileId = readOsnProfileId(ctx);
 
       if (!osnProfileId) return fail(401, "unauthorised");
@@ -39,7 +39,7 @@ export function vendorOrgMember(orgId: string, orgMembership: OsnOrgMembershipRe
 
       return pass(role);
     })
-    .onBeforeHandle({ as: "scoped" }, ({ orgGateError, set }) => {
+    .onBeforeHandle("plugin", ({ orgGateError, set }) => {
       if (orgGateError) {
         set.status = orgGateError.status;
         return orgGateError.body;

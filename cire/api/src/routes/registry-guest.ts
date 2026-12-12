@@ -287,123 +287,117 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
   new Elysia({ prefix: "/api/invite" })
     .use(sessionAuth(db))
     .use(rateLimitMiddleware(deps.limiter))
-    .post(
-      "/:slug/registry/contribute",
-      async ({ params, familyId, request, set }) => {
-        if (!familyId) return unauthorisedSync(set);
-        const raw: unknown = await request.json().catch(() => null);
-        return runCire(
-          Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
-            const context = yield* registryService.contributionContext({
-              slug: params.slug,
-              familyId,
-              itemId: body.itemId,
-            });
-            const { itemId, itemTitle } = context;
+    .post("/:slug/registry/contribute", manualParse, async ({ params, familyId, request, set }) => {
+      if (!familyId) return unauthorisedSync(set);
+      const raw: unknown = await request.json().catch(() => null);
+      return runCire(
+        Effect.gen(function* () {
+          const body = yield* Schema.decodeUnknownEffect(ContributeBody)(raw);
+          const context = yield* registryService.contributionContext({
+            slug: params.slug,
+            familyId,
+            itemId: body.itemId,
+          });
+          const { itemId, itemTitle } = context;
 
-            const openAttempt = yield* registryService.findReusableContribution({
-              weddingId: context.weddingId,
-              stripeAccountId: context.stripeAccountId,
-              familyId,
-              itemId,
+          const openAttempt = yield* registryService.findReusableContribution({
+            weddingId: context.weddingId,
+            stripeAccountId: context.stripeAccountId,
+            familyId,
+            itemId,
+            amountMinor: body.amountMinor,
+            currency: context.currency,
+            message: body.message,
+            displayName: body.displayName,
+            since: new Date(Date.now() - GIFT_ATTEMPT_WINDOW_MS),
+          });
+          if (openAttempt) {
+            const existing = yield* deps.stripe.retrieveCheckoutSession({
+              accountId: context.stripeAccountId,
+              sessionId: openAttempt.sessionId,
+            });
+            if (existing) return { url: existing.url };
+          }
+
+          const giftUrl = `${deps.guestOrigin.replace(/\/+$/, "")}/cire/registry?slug=${encodeURIComponent(params.slug)}`;
+          const contributionId = `rct_${crypto.randomUUID()}`;
+
+          const stored = yield* registryService.createPendingContribution({
+            id: contributionId,
+            weddingId: context.weddingId,
+            stripeAccountId: context.stripeAccountId,
+            stripeAccountType: context.stripeAccountType,
+            familyId,
+            itemId,
+            itemTitle,
+            amountMinor: body.amountMinor,
+            currency: context.currency,
+            message: body.message,
+            displayName: body.displayName,
+          });
+          if (!stored) return yield* internal(set);
+
+          const session = yield* deps.stripe
+            .createCheckoutSession({
+              accountId: context.stripeAccountId,
               amountMinor: body.amountMinor,
               currency: context.currency,
-              message: body.message,
-              displayName: body.displayName,
-              since: new Date(Date.now() - GIFT_ATTEMPT_WINDOW_MS),
-            });
-            if (openAttempt) {
-              const existing = yield* deps.stripe.retrieveCheckoutSession({
-                accountId: context.stripeAccountId,
-                sessionId: openAttempt.sessionId,
-              });
-              if (existing) return { url: existing.url };
-            }
-
-            const giftUrl = `${deps.guestOrigin.replace(/\/+$/, "")}/cire/registry?slug=${encodeURIComponent(params.slug)}`;
-            const contributionId = `rct_${crypto.randomUUID()}`;
-
-            const stored = yield* registryService.createPendingContribution({
-              id: contributionId,
-              weddingId: context.weddingId,
-              stripeAccountId: context.stripeAccountId,
-              stripeAccountType: context.stripeAccountType,
-              familyId,
-              itemId,
-              itemTitle,
-              amountMinor: body.amountMinor,
-              currency: context.currency,
-              message: body.message,
-              displayName: body.displayName,
-            });
-            if (!stored) return yield* internal(set);
-
-            const session = yield* deps.stripe
-              .createCheckoutSession({
-                accountId: context.stripeAccountId,
+              productName: "Wedding gift",
+              successUrl: `${giftUrl}&gift=thanks`,
+              cancelUrl: `${giftUrl}&gift=cancelled`,
+              metadata: { contributionId },
+              clientReferenceId: contributionId,
+              expiresAt: Math.floor(Date.now() / 1000) + GIFT_CHECKOUT_LIFETIME_SECONDS,
+              idempotencyKey: yield* giftIdempotencyKey({
+                stripeAccountId: context.stripeAccountId,
+                familyId,
+                slug: params.slug,
                 amountMinor: body.amountMinor,
                 currency: context.currency,
-                productName: "Wedding gift",
-                successUrl: `${giftUrl}&gift=thanks`,
-                cancelUrl: `${giftUrl}&gift=cancelled`,
-                metadata: { contributionId },
-                clientReferenceId: contributionId,
-                expiresAt: Math.floor(Date.now() / 1000) + GIFT_CHECKOUT_LIFETIME_SECONDS,
-                idempotencyKey: yield* giftIdempotencyKey({
-                  stripeAccountId: context.stripeAccountId,
-                  familyId,
-                  slug: params.slug,
-                  amountMinor: body.amountMinor,
-                  currency: context.currency,
-                  itemId,
-                  message: body.message,
-                  displayName: body.displayName,
-                }),
-              })
-              .pipe(
-                Effect.tapError(() =>
-                  registryService.abandonPendingContribution({ contributionId }),
-                ),
-              );
+                itemId,
+                message: body.message,
+                displayName: body.displayName,
+              }),
+            })
+            .pipe(
+              Effect.tapError(() => registryService.abandonPendingContribution({ contributionId })),
+            );
 
-            const attached = yield* registryService.attachCheckoutSession({
-              contributionId,
-              checkoutSessionId: session.id,
-            });
-            if (attached === "missing") return yield* internal(set);
+          const attached = yield* registryService.attachCheckoutSession({
+            contributionId,
+            checkoutSessionId: session.id,
+          });
+          if (attached === "missing") return yield* internal(set);
 
-            return { url: session.url };
-          }).pipe(
-            Effect.provideService(DbService, db),
-            Effect.catchTag("SchemaError", () => badRequest(set)),
-            Effect.catchTag("RegistryNotVisible", () => notVisible(set)),
-            Effect.catchTag("RegistryPreviewSession", () => previewReadOnly(set)),
-            Effect.catchTag("CashGiftsUnavailable", () =>
-              Effect.sync(() => {
-                set.status = 409;
-                return { error: "cash_gifts_unavailable" };
-              }),
-            ),
-            Effect.catchTag("FundUnavailable", () =>
-              Effect.sync(() => {
-                set.status = 409;
-                return { error: "fund_unavailable" };
-              }),
-            ),
-            Effect.catchTag("StripeError", () =>
-              Effect.sync(() => {
-                set.status = 502;
-                return { error: "stripe_unavailable" };
-              }),
-            ),
-            Effect.tapDefect(logDefect),
-            Effect.catchDefect(() => internal(set)),
+          return { url: session.url };
+        }).pipe(
+          Effect.provideService(DbService, db),
+          Effect.catchTag("SchemaError", () => badRequest(set)),
+          Effect.catchTag("RegistryNotVisible", () => notVisible(set)),
+          Effect.catchTag("RegistryPreviewSession", () => previewReadOnly(set)),
+          Effect.catchTag("CashGiftsUnavailable", () =>
+            Effect.sync(() => {
+              set.status = 409;
+              return { error: "cash_gifts_unavailable" };
+            }),
           ),
-        );
-      },
-      manualParse,
-    );
+          Effect.catchTag("FundUnavailable", () =>
+            Effect.sync(() => {
+              set.status = 409;
+              return { error: "fund_unavailable" };
+            }),
+          ),
+          Effect.catchTag("StripeError", () =>
+            Effect.sync(() => {
+              set.status = 502;
+              return { error: "stripe_unavailable" };
+            }),
+          ),
+          Effect.tapDefect(logDefect),
+          Effect.catchDefect(() => internal(set)),
+        ),
+      );
+    });
 
 /** Options for {@link createRegistryGuestClaimRoutes}. */
 export interface RegistryGuestClaimDeps {
@@ -460,6 +454,7 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
     .use(sessionAuth(db))
     .post(
       "/:slug/registry/items/:itemId/claim",
+      manualParse,
       async ({ params, familyId, request, set }) => {
         if (!familyId) return unauthorisedSync(set);
         const raw: unknown = await request.json().catch(() => null);
@@ -501,7 +496,6 @@ export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimD
           ),
         );
       },
-      manualParse,
     )
     .delete("/:slug/registry/items/:itemId/claim", ({ params, familyId, set }) => {
       if (!familyId) return unauthorisedSync(set);

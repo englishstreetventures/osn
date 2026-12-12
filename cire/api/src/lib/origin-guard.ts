@@ -20,7 +20,7 @@ function pathnameOf(url: string): string {
  */
 export function originGuard(allowedOrigins: readonly string[]) {
   const allow = new Set(allowedOrigins);
-  return new Elysia().onBeforeHandle({ as: "global" }, ({ request, set }) => {
+  return new Elysia().onBeforeHandle("global", ({ request, set }) => {
     if (!STATE_CHANGING.has(request.method)) return;
     if (allow.size === 0) return;
     if (EXEMPT_PATHS.has(pathnameOf(request.url))) return;

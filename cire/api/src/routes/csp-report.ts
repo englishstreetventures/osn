@@ -287,6 +287,7 @@ export const createCspReportRoutes = ({ limiter, siteOrigins }: CspReportRouteOp
 
   return new Elysia({ prefix: "/api/csp-report" }).post(
     "/",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       set.status = 204;
 
@@ -332,6 +333,5 @@ export const createCspReportRoutes = ({ limiter, siteOrigins }: CspReportRouteOp
       } catch {}
       return null;
     },
-    { parse: () => ({}) },
   );
 };

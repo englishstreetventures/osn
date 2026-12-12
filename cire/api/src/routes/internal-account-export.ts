@@ -32,6 +32,7 @@ export const createInternalAccountExportRoutes = (
 ) =>
   new Elysia({ prefix: "/internal" }).post(
     "/account-export",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       if (
         !(await osnArcAdmits(request.headers.get("authorization"), osnArc, OSN_ARC_SCOPES.export))
@@ -62,5 +63,4 @@ export const createInternalAccountExportRoutes = (
         headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
       });
     },
-    { parse: () => ({}) },
   );

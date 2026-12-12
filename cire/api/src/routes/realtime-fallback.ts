@@ -19,6 +19,7 @@ export interface RealtimeFallbackRouteOptions {
 export const createRealtimeFallbackRoutes = ({ limiter }: RealtimeFallbackRouteOptions) =>
   new Elysia({ prefix: "/api/realtime" }).post(
     "/fallback",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       set.status = 204;
 
@@ -51,5 +52,4 @@ export const createRealtimeFallbackRoutes = ({ limiter }: RealtimeFallbackRouteO
       } catch {}
       return null;
     },
-    { parse: () => ({}) },
   );

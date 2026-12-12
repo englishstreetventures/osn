@@ -1,5 +1,3 @@
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
-
 import { buildApp, type Env } from "./worker-app";
 
 function captureEnv(): Env {
@@ -9,9 +7,8 @@ function captureEnv(): Env {
   return {
     ...__AOT_VARS__,
     ...secrets,
-    DB: {} as D1Database,
-    DELETION_RECORDS: {} as R2Bucket,
-  };
+    ...Object.fromEntries(__AOT_BINDINGS__.map((name) => [name, {}])),
+  } as Env;
 }
 
 /**

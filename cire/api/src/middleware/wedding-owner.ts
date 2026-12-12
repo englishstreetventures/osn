@@ -48,7 +48,7 @@ const pass = (weddingId: string, slug: string, tier: Tier) => ({
  */
 export function weddingOwner(db: Db) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 
@@ -66,7 +66,7 @@ export function weddingOwner(db: Db) {
       }
       return pass(weddingId, result.weddingSlug, result.weddingTier);
     })
-    .onBeforeHandle({ as: "scoped" }, ({ weddingGateError, set }) => {
+    .onBeforeHandle("plugin", ({ weddingGateError, set }) => {
       if (weddingGateError) {
         set.status = weddingGateError.status;
         return weddingGateError.body;
@@ -83,7 +83,7 @@ export function weddingOwner(db: Db) {
  */
 export function weddingOwnerIncludingDeleted(db: Db) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 
@@ -103,7 +103,7 @@ export function weddingOwnerIncludingDeleted(db: Db) {
       }
       return pass(weddingId, result.weddingSlug, result.weddingTier);
     })
-    .onBeforeHandle({ as: "scoped" }, ({ weddingGateError, set }) => {
+    .onBeforeHandle("plugin", ({ weddingGateError, set }) => {
       if (weddingGateError) {
         set.status = weddingGateError.status;
         return weddingGateError.body;

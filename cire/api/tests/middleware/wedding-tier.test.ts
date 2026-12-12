@@ -65,8 +65,8 @@ function gated(db: Db, caller: string, gate: RoleGate, min: PaidTier) {
         : gate === "owner"
           ? weddingOwner(db)
           : weddingRunSheet(db);
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: caller }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: caller }))
     .group("/w/:weddingId", (g) =>
       g
         .use(role)
@@ -85,13 +85,13 @@ function ungated(db: Db, caller: string, gate: RoleGate) {
         : gate === "owner"
           ? weddingOwner(db)
           : weddingRunSheet(db);
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: caller }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: caller }))
     .group("/w/:weddingId", (g) => g.use(role).get("/thing", () => ({ ok: true })));
 }
 
 function standalone(db: Db, min: PaidTier) {
-  return new Elysia({ aot: false }).group("/w/:weddingId", (g) =>
+  return new Elysia().group("/w/:weddingId", (g) =>
     g.use(weddingTier(db, min)).get("/thing", () => ({ ok: true })),
   );
 }
@@ -195,9 +195,7 @@ describe("weddingTier behind a role gate costs no query of its own", () => {
 describe("weddingTier fails closed on what it cannot trust", () => {
   it("refuses with 402 when the route carries no wedding id, reading nothing", async () => {
     const { db, selectCount } = countingDb(buildDb("crimson"));
-    const app = new Elysia({ aot: false })
-      .use(weddingTier(db, "gold"))
-      .get("/no-wedding", () => ({ ok: true }));
+    const app = new Elysia().use(weddingTier(db, "gold")).get("/no-wedding", () => ({ ok: true }));
     const res = await appRequest(app, "/no-wedding");
     expect(res.status).toBe(402);
     expect(await jsonBody(res)).toEqual(paymentRequired("gold"));
@@ -206,8 +204,8 @@ describe("weddingTier fails closed on what it cannot trust", () => {
 
   it("ignores a parked tier it does not recognise and reads the wedding's own", async () => {
     const { db, selectCount } = countingDb(buildDb("ivory"));
-    const app = new Elysia({ aot: false })
-      .resolve(() => ({ weddingTier: "platinum" }))
+    const app = new Elysia()
+      .derive(() => ({ weddingTier: "platinum" }))
       .group("/w/:weddingId", (g) =>
         g.use(weddingTier(db, "gold")).get("/thing", () => ({ ok: true })),
       );

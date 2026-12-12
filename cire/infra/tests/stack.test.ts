@@ -4,6 +4,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  aotEntryOf,
   archivedPlaceholder,
   BILLING_SERVICE,
   FREEZE_MIGRATION,
@@ -881,16 +882,25 @@ describe("the cire stack on production", () => {
     ).toEqual(["@cire/vendor", "@cire/landing"]);
   });
 
-  test("KP8: production bundles cire-api from the entry dev bundles, and serves the guest site's assets as dev does", () => {
+  test("KP8: production bundles cire-api from the entry and capture module dev bundles, with dev's externals, output and plugins, and serves the guest site's assets as dev does", () => {
     const prod = resourcesOf(production);
     const devs = resourcesOf(dev);
-    const upload = (id: string, resources: typeof prod) => ({
-      main: resources[id]?.Props.main,
-      build: resources[id]?.Props.build,
-      rules: resources[id]?.Props.rules,
-    });
+    const upload = (id: string, resources: typeof prod) => {
+      const build = resources[id]?.Props.build;
+      const plugins = [build?.input?.plugins].flat(4);
+      return {
+        main: resources[id]?.Props.main,
+        rules: resources[id]?.Props.rules,
+        external: build?.input?.external,
+        output: build?.output,
+        plugins: plugins.map((plugin) =>
+          plugin instanceof Object && "name" in plugin ? plugin.name : null,
+        ),
+        capture: plugins.map(aotEntryOf).find(Boolean)?.entry,
+      };
+    };
     expect(upload("CireApi", prod)).toEqual(upload("CireApi", devs));
-    expect(prod.CireApi?.Props.build).toBeDefined();
+    expect(upload("CireApi", prod).capture).toMatch(/cire\/api\/src\/aot-capture\.ts$/);
     const routing = (resources: typeof prod) => {
       const assets: unknown = resources.CireInvites?.Props.assets;
       return typeof assets === "object" && assets !== null

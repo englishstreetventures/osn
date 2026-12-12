@@ -112,83 +112,71 @@ export const createVendorWriteRoutes = (
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "crimson"))
-        .post(
-          "/vendors",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateVendorBody)(raw);
-                const vendor = yield* vendorsService.create({
-                  weddingId,
-                  name: body.name,
-                  category: body.category,
-                  status: body.status,
-                  contactName: body.contactName ?? null,
-                  email: body.email ?? null,
-                  phone: body.phone ?? null,
-                  notes: body.notes ?? null,
-                  quotedMinor: body.quotedMinor ?? null,
-                });
-                return { vendor };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        )
-        .post(
-          "/vendors/reorder",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderVendorsBody)(raw);
-                yield* vendorsService.reorder(weddingId, body.status, body.orderedIds);
-                return { ok: true as const };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        )
-        .patch(
-          "/vendors/:vendorId",
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(UpdateVendorBody)(raw);
-                const vendor = yield* vendorsService.update(weddingId, params.vendorId, {
-                  name: body.name,
-                  category: body.category,
-                  status: body.status,
-                  contactName: body.contactName,
-                  email: body.email,
-                  phone: body.phone,
-                  notes: body.notes,
-                  quotedMinor: body.quotedMinor,
-                });
-                return { vendor };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        )
+        .post("/vendors", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(CreateVendorBody)(raw);
+              const vendor = yield* vendorsService.create({
+                weddingId,
+                name: body.name,
+                category: body.category,
+                status: body.status,
+                contactName: body.contactName ?? null,
+                email: body.email ?? null,
+                phone: body.phone ?? null,
+                notes: body.notes ?? null,
+                quotedMinor: body.quotedMinor ?? null,
+              });
+              return { vendor };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .post("/vendors/reorder", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(ReorderVendorsBody)(raw);
+              yield* vendorsService.reorder(weddingId, body.status, body.orderedIds);
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .patch("/vendors/:vendorId", manualParse, async ({ weddingId, params, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(UpdateVendorBody)(raw);
+              const vendor = yield* vendorsService.update(weddingId, params.vendorId, {
+                name: body.name,
+                category: body.category,
+                status: body.status,
+                contactName: body.contactName,
+                email: body.email,
+                phone: body.phone,
+                notes: body.notes,
+                quotedMinor: body.quotedMinor,
+              });
+              return { vendor };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
         .delete("/vendors/:vendorId", async ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
           return runCire(
@@ -202,6 +190,7 @@ export const createVendorWriteRoutes = (
         })
         .post(
           "/vendors/:vendorId/list-in-directory",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -235,7 +224,6 @@ export const createVendorWriteRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );
 };

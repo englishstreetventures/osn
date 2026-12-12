@@ -80,6 +80,7 @@ async function routesOf(build: BundleSourceProps["build"], stage: string): Promi
     __AOT_STAGE__: stage,
     __AOT_VARS__: JSON.parse(define.__AOT_VARS__),
     __AOT_SECRETS__: JSON.parse(define.__AOT_SECRETS__),
+    __AOT_BINDINGS__: JSON.parse(define.__AOT_BINDINGS__),
   });
   const mod: { readonly app?: CapturedApp } = await import(pathToFileURL(entry).href);
   if (mod.app === undefined) throw new Error(`${entry} exports no captured app`);

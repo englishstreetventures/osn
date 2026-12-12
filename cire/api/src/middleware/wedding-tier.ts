@@ -42,7 +42,7 @@ interface TierGateError {
 export function weddingTier(db: Db, min: PaidTier) {
   const refusal: TierGateError = { status: 402, body: { error: "payment_required", tier: min } };
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       if (hasWeddingGateError(ctx))
         return { tierGateError: undefined as TierGateError | undefined };
       const weddingId = ctx.params?.weddingId;
@@ -71,7 +71,7 @@ export function weddingTier(db: Db, min: PaidTier) {
       );
       return { tierGateError: refusal as TierGateError | undefined };
     })
-    .onBeforeHandle({ as: "scoped" }, ({ tierGateError, set }) => {
+    .onBeforeHandle("plugin", ({ tierGateError, set }) => {
       if (tierGateError) {
         set.status = tierGateError.status;
         return tierGateError.body;

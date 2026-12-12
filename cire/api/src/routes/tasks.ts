@@ -173,82 +173,74 @@ export const createTaskWriteRoutes = (
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
         .use(rateLimitMiddlewareByUser(limiter))
-        .post(
-          "/tasks",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw);
-                const task = yield* tasksService.create({
-                  weddingId,
-                  title: body.title,
-                  timeframeBucket: body.timeframeBucket,
-                  notes: body.notes,
-                  dueAt: body.dueAt,
-                });
-                yield* signals.tasksChanged(weddingId, request);
-                return { task };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+        .post("/tasks", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(CreateTaskBody)(raw);
+              const task = yield* tasksService.create({
+                weddingId,
+                title: body.title,
+                timeframeBucket: body.timeframeBucket,
+                notes: body.notes,
+                dueAt: body.dueAt,
+              });
+              yield* signals.tasksChanged(weddingId, request);
+              return { task };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .patch(
-          "/tasks/reorder",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderTasksBody)(raw);
-                const moved = yield* tasksService.reorder(
-                  weddingId,
-                  body.timeframeBucket,
-                  body.orderedIds,
-                );
-                if (moved > 0) yield* signals.tasksChanged(weddingId, request);
-                return { ok: true as const };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+              Effect.catchDefect(() =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
+            ),
+          );
+        })
+        .patch("/tasks/reorder", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(ReorderTasksBody)(raw);
+              const moved = yield* tasksService.reorder(
+                weddingId,
+                body.timeframeBucket,
+                body.orderedIds,
+              );
+              if (moved > 0) yield* signals.tasksChanged(weddingId, request);
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
+              ),
+            ),
+          );
+        })
         .get("/tasks/templates/:templateId", async ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -274,6 +266,7 @@ export const createTaskWriteRoutes = (
         })
         .post(
           "/tasks/templates/:templateId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -317,65 +310,61 @@ export const createTaskWriteRoutes = (
               ),
             );
           },
-          manualParse,
         )
-        .patch(
-          "/tasks/:taskId",
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw);
-                const task = yield* tasksService.update({
-                  weddingId,
-                  taskId: params.taskId,
-                  patch: body,
-                });
-                if (Object.keys(body).length > 0) yield* signals.tasksChanged(weddingId, request);
-                return { task };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("TaskNotInWedding", () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "task_not_found" };
-                  }),
-                ),
-                Effect.catchTag("EventNotInWedding", () =>
-                  Effect.sync(() => {
-                    set.status = 422;
-                    return { error: "event_not_in_wedding" };
-                  }),
-                ),
-                Effect.catchTag("RunTimeOutOfRange", () =>
-                  Effect.sync(() => {
-                    set.status = 422;
-                    return { error: "run_time_out_of_range" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+        .patch("/tasks/:taskId", manualParse, async ({ weddingId, params, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(UpdateTaskBody)(raw);
+              const task = yield* tasksService.update({
+                weddingId,
+                taskId: params.taskId,
+                patch: body,
+              });
+              if (Object.keys(body).length > 0) yield* signals.tasksChanged(weddingId, request);
+              return { task };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
+              Effect.catchTag("TaskNotInWedding", () =>
+                Effect.sync(() => {
+                  set.status = 404;
+                  return { error: "task_not_found" };
+                }),
+              ),
+              Effect.catchTag("EventNotInWedding", () =>
+                Effect.sync(() => {
+                  set.status = 422;
+                  return { error: "event_not_in_wedding" };
+                }),
+              ),
+              Effect.catchTag("RunTimeOutOfRange", () =>
+                Effect.sync(() => {
+                  set.status = 422;
+                  return { error: "run_time_out_of_range" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
+              ),
+            ),
+          );
+        })
         .put(
           "/tasks/:taskId/assignees/:hostId",
+          manualParse,
           ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -389,10 +378,10 @@ export const createTaskWriteRoutes = (
               set,
             );
           },
-          manualParse,
         )
         .delete(
           "/tasks/:taskId/assignees/:hostId",
+          manualParse,
           ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -406,7 +395,6 @@ export const createTaskWriteRoutes = (
               set,
             );
           },
-          manualParse,
         )
         .delete("/tasks/:taskId", async ({ weddingId, params, request, set }) => {
           if (!weddingId) {

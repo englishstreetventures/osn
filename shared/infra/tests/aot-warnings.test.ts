@@ -25,7 +25,7 @@ const bundle = (name: "clean" | "warning") =>
         stack: { name, stage: "dev" },
         extraOptions: apiBundleOptions(
           { entry: join(FIXTURES, `${name}-capture.ts`) },
-          { stage: "dev", vars: {}, secrets: [] },
+          { stage: "dev", vars: {}, secrets: [], bindings: [] },
           [],
         ),
       });

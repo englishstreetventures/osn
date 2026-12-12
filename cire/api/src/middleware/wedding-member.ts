@@ -96,7 +96,7 @@ function authorizeFor(weddingId: string, osnProfileId: string, options: WeddingM
  */
 export function weddingMember(db: Db, options: WeddingMemberOptions = {}) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 
@@ -122,7 +122,7 @@ export function weddingMember(db: Db, options: WeddingMemberOptions = {}) {
         result.rsvpDigestEnabled,
       );
     })
-    .onBeforeHandle({ as: "scoped" }, ({ weddingGateError, set }) => {
+    .onBeforeHandle("plugin", ({ weddingGateError, set }) => {
       if (weddingGateError) {
         set.status = weddingGateError.status;
         return weddingGateError.body;

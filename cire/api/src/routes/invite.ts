@@ -115,25 +115,21 @@ function publicInvite(db: Db, slug: string, set: Context["set"]) {
  * so it gets the unknown-slug answer — never a 500 or an error log line.
  */
 export const createInviteResolveRoutes = (db: Db) =>
-  new Elysia({ prefix: "/api/invite" }).post(
-    "/resolve",
-    async ({ request, set }) => {
-      const raw: unknown = await request.json().catch(() => null);
-      return runCire(
-        Schema.decodeUnknownEffect(InviteResolveBody)(raw).pipe(
-          Effect.flatMap(({ slug }) => publicInvite(db, slug, set)),
-          Effect.catchTag("SchemaError", () =>
-            Effect.sync(() => {
-              set.headers["cache-control"] = "no-store";
-              set.status = 404;
-              return { error: "Not found" };
-            }),
-          ),
+  new Elysia({ prefix: "/api/invite" }).post("/resolve", manualParse, async ({ request, set }) => {
+    const raw: unknown = await request.json().catch(() => null);
+    return runCire(
+      Schema.decodeUnknownEffect(InviteResolveBody)(raw).pipe(
+        Effect.flatMap(({ slug }) => publicInvite(db, slug, set)),
+        Effect.catchTag("SchemaError", () =>
+          Effect.sync(() => {
+            set.headers["cache-control"] = "no-store";
+            set.status = 404;
+            return { error: "Not found" };
+          }),
         ),
-      );
-    },
-    manualParse,
-  );
+      ),
+    );
+  });
 
 /**
  * Public invite routes (no auth), mounted under /api/invite. Kept in a sibling
@@ -442,72 +438,65 @@ export const createInviteOrganiserRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .put(
-          "/invite/text",
-          async ({ request, weddingId, weddingSlug, set }) => {
-            if (!weddingId || !weddingSlug) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteTextBody)(raw);
-                return yield* inviteService.upsertText(weddingId, weddingSlug, body);
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    yield* Effect.logError("invite text save failed", { weddingId });
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+        .put("/invite/text", manualParse, async ({ request, weddingId, weddingSlug, set }) => {
+          if (!weddingId || !weddingSlug) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(InviteTextBody)(raw);
+              return yield* inviteService.upsertText(weddingId, weddingSlug, body);
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .put(
-          "/invite/theme",
-          async ({ request, weddingId, weddingSlug, set }) => {
-            if (!weddingId || !weddingSlug) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(InviteThemeBody)(raw);
-                return yield* inviteService.upsertTheme(weddingId, weddingSlug, body);
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Invalid colour or font" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.gen(function* () {
-                    yield* Effect.logError("invite theme save failed", { weddingId });
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  yield* Effect.logError("invite text save failed", { weddingId });
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
+            ),
+          );
+        })
+        .put("/invite/theme", manualParse, async ({ request, weddingId, weddingSlug, set }) => {
+          if (!weddingId || !weddingSlug) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(InviteThemeBody)(raw);
+              return yield* inviteService.upsertTheme(weddingId, weddingSlug, body);
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Invalid colour or font" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.gen(function* () {
+                  yield* Effect.logError("invite theme save failed", { weddingId });
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
+              ),
+            ),
+          );
+        })
         .put(
           "/invite/design",
+          manualParse,
           async ({ request, weddingId, weddingSlug, weddingTier, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -548,10 +537,10 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/invite/envelope",
+          manualParse,
           async ({ request, weddingId, weddingSlug, weddingTier, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -593,10 +582,10 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/invite/visibility",
+          manualParse,
           async ({ request, weddingId, weddingSlug, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -625,10 +614,10 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .post(
           "/invite/image/:slot",
+          manualParse,
           async ({ request, params, weddingId, weddingSlug, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -699,7 +688,6 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .delete("/invite/image/:slot", ({ params, weddingId, weddingSlug, set }) => {
           if (!weddingId || !weddingSlug) {
@@ -729,6 +717,7 @@ export const createInviteOrganiserRoutes = (
         })
         .put(
           "/invite/image/:slot/crop",
+          manualParse,
           async ({ request, params, weddingId, weddingSlug, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -773,10 +762,10 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .post(
           "/events/:eventId/image",
+          manualParse,
           async ({ request, params, weddingId, weddingSlug, set }) => {
             if (!weddingId || !weddingSlug) {
               set.status = 500;
@@ -849,7 +838,6 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .delete("/events/:eventId/image", ({ params, weddingId, set }) => {
           if (!weddingId) {
@@ -882,6 +870,7 @@ export const createInviteOrganiserRoutes = (
         })
         .put(
           "/events/:eventId/image/crop",
+          manualParse,
           async ({ request, params, weddingId, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -922,6 +911,5 @@ export const createInviteOrganiserRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );

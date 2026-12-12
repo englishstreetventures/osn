@@ -177,6 +177,7 @@ export function createVendorEnquiriesRoutes(
     .use(rateLimitMiddlewareByUser(limiter))
     .post(
       "/enquiries/:id/messages",
+      manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
         if (!profileId) return unauthorisedSync(set);
         const raw: unknown = await request.json().catch(() => null);
@@ -204,10 +205,10 @@ export function createVendorEnquiriesRoutes(
           ),
         );
       },
-      manualParse,
     )
     .post(
       "/enquiries/:id/quote",
+      manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
         if (!profileId) return unauthorisedSync(set);
         const raw: unknown = await request.json().catch(() => null);
@@ -258,6 +259,5 @@ export function createVendorEnquiriesRoutes(
           ),
         );
       },
-      manualParse,
     );
 }

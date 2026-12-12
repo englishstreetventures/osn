@@ -43,8 +43,8 @@ function buildDb(): Db {
 
 function buildApp(profileId?: string) {
   const db = buildDb();
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: profileId }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: profileId }))
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingSeat(db))

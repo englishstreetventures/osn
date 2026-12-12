@@ -21,7 +21,7 @@ import { sessionService } from "../services/session";
  */
 export function sessionAuth(db: Db) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async ({ request }) => {
+    .derive("plugin", async ({ request }) => {
       const token = parseSessionToken(request.headers.get("cookie"));
       if (!token) {
         return {
@@ -41,7 +41,7 @@ export function sessionAuth(db: Db) {
       );
       return { familyId: session?.familyId, memberGuestId: session?.memberGuestId ?? null };
     })
-    .onBeforeHandle({ as: "scoped" }, ({ familyId, set }) => {
+    .onBeforeHandle("plugin", ({ familyId, set }) => {
       if (!familyId) {
         set.status = 401;
         return { error: "Unauthorized" };

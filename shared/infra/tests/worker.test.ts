@@ -10,6 +10,7 @@ import { tierSecrets } from "../src/secrets/inventory";
 import { requireSecrets } from "../src/secrets/require";
 import type { Tier } from "../src/stage";
 import {
+  AotEntryMissingError,
   apiWorkerProps,
   AotWithoutBundleError,
   BindingNameClashError,
@@ -41,7 +42,7 @@ const cireApiDev: ApiWorkerInput = {
   worker: "cire-api",
   name: "cire-api-dev",
   stage: "dev",
-  main: "../../cire/api/src/index.ts",
+  main: "tests/fixtures/api-worker/index.ts",
   bundle: true,
   assets: null,
   aot: null,
@@ -286,7 +287,7 @@ describe("apiWorkerProps", () => {
       ...cireApiDev,
       worker: "osn-api",
       name: "osn-api-dev",
-      main: "../../osn/api/src/index.ts",
+      main: "tests/fixtures/api-worker/index.ts",
       vars: {},
       secrets: requireSecrets({ worker: "osn-api", stage: "dev", env }),
     });
@@ -404,6 +405,7 @@ describe("apiWorkerProps", () => {
       __AOT_STAGE__: JSON.stringify("dev"),
       __AOT_VARS__: "{}",
       __AOT_SECRETS__: "[]",
+      __AOT_BINDINGS__: "[]",
     });
     const capture = [build?.input?.plugins].flat(4).map(aotEntryOf).find(Boolean);
     expect(capture?.define.__AOT_VARS__).toBe(JSON.stringify(cireApiDev.vars));
@@ -414,6 +416,35 @@ describe("apiWorkerProps", () => {
     expect(
       plugins.map((plugin) => (plugin instanceof Object && "name" in plugin ? plugin.name : null)),
     ).toEqual(["elysia-aot"]);
+  });
+
+  test("B13: a production capture compiles the routes of every secret any tier of the Worker may hold, never one production forbids, and is told every binding name", () => {
+    const build = apiWorkerProps(
+      { ...cireApiProduction, aot: { entry: "../../cire/api/src/aot-capture.ts" } },
+      ["cire-api-production"],
+    ).build;
+    const capture = [build?.input?.plugins].flat(4).map(aotEntryOf).find(Boolean);
+    const secrets: string[] = JSON.parse(capture?.define.__AOT_SECRETS__ ?? "[]");
+    expect(tierSecrets("cire-api", "production").secrets).not.toContain("STRIPE_SECRET_KEY");
+    expect(secrets).toContain("STRIPE_SECRET_KEY");
+    expect(secrets).toEqual(
+      expect.arrayContaining([...tierSecrets("cire-api", "production").secrets]),
+    );
+    for (const name of tierSecrets("cire-api", "production").forbidden)
+      expect(secrets).not.toContain(name);
+    expect(JSON.parse(capture?.define.__AOT_BINDINGS__ ?? "[]")).toEqual(
+      Object.keys(cireApiProduction.bindings).toSorted(),
+    );
+  });
+
+  test("B14: a bundled Worker whose source imports elysia is refused without an AOT entry, and built with one", () => {
+    const elysiaWorker = { ...cireApiDev, main: "tests/fixtures/aot/clean-worker.ts" };
+    expect(thrown(() => apiWorkerProps(elysiaWorker))).toBeInstanceOf(AotEntryMissingError);
+    expect(
+      apiWorkerProps({ ...elysiaWorker, aot: { entry: "tests/fixtures/aot/clean-capture.ts" } })
+        .build?.output,
+    ).toEqual({ strictExecutionOrder: false });
+    expect(apiWorkerProps({ ...elysiaWorker, bundle: false })).not.toHaveProperty("build");
   });
 
   test("B11: no Worker var or secret may take Elysia's build marker", () => {

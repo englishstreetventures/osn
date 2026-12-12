@@ -72,6 +72,7 @@ export const createOrganiserPlusOneRoutes = (db: Db, osnAuthOptions: OsnAuthOpti
         .use(weddingEditor(db))
         .put(
           "/guests/:guestId/plus-one",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -102,10 +103,10 @@ export const createOrganiserPlusOneRoutes = (db: Db, osnAuthOptions: OsnAuthOpti
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/families/:familyId/plus-one",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -136,10 +137,10 @@ export const createOrganiserPlusOneRoutes = (db: Db, osnAuthOptions: OsnAuthOpti
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/guests/:guestId/plus-one/name",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) {
               set.status = 500;
@@ -166,6 +167,5 @@ export const createOrganiserPlusOneRoutes = (db: Db, osnAuthOptions: OsnAuthOpti
               ),
             );
           },
-          manualParse,
         ),
     );
