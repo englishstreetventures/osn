@@ -3071,12 +3071,13 @@ describe("the replies draw near the screen", () => {
     })!;
     const read = await viaHeldRead(1280, 800);
     read.release({ events: [after, ...RSVPS_300.events.slice(1)] });
-    const key = `${EVENT.id}/${guest.guestId}`;
-    await vi.waitFor(async () => {
-      const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
-      expect(placed.textContent).toContain("Declined");
+    await vi.waitFor(() => {
+      const dt = [...document.querySelectorAll("dt")].find((el) => el.textContent === "Declined");
+      expect(dt?.nextElementSibling?.textContent).toBe(String(after.declined));
     });
+    const key = `${EVENT.id}/${guest.guestId}`;
     const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+    expect(placed.textContent).toContain("Declined");
     const want = mergeRows(after).findIndex((r) => r.guestId === guest.guestId);
     const position = Number(placed.getAttribute("aria-rowindex")) - 2;
     expectPass(
