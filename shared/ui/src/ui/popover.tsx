@@ -75,7 +75,7 @@ const POPOVER_PADDING = {
 } satisfies Readonly<Record<"none" | "tight" | "default", string>>;
 
 const PANEL =
-  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:w-60 base:rounded-ui-md base:border base:text-ui-sm base:shadow-md base:outline-none base:forced-colors:focus-visible:outline-2 base:forced-colors:focus-visible:outline-offset-2 base:forced-colors:focus-visible:outline-solid";
+  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:w-60 base:wrap-break-word base:rounded-ui-md base:border base:text-ui-sm base:shadow-md base:outline-none base:forced-colors:focus-visible:outline-2 base:forced-colors:focus-visible:outline-offset-2 base:forced-colors:focus-visible:outline-solid";
 
 const RING = "base:focus-visible:ring-2 base:focus-visible:ring-ui-focus";
 

@@ -294,6 +294,19 @@ describe("focus", () => {
   });
 });
 
+describe("what the panel holds", () => {
+  it("breaks a long word with no break in it inside the panel", async () => {
+    const word = "https://example.com/" + "a".repeat(120);
+    render(() => basic(word));
+    const el = await opened();
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const box = el.getBoundingClientRect();
+    expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+    expect(el.textContent).toBe(word);
+  });
+});
+
 describe("where the panel renders", () => {
   it("renders inside an open modal dialog, with no container passed, and takes a press there", async () => {
     withoutPopoverApi();

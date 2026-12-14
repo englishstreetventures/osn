@@ -40,8 +40,10 @@ const DEFAULT_LIMIT = 4;
  *
  * `topLayer` is the exception to be aware of rather than a hole in that: while
  * it is on and a toast is showing, the container is in the top layer, and the
- * `z-index` decides nothing against anything else that is. Nothing in these
- * apps but a modal dialog is, and a toast and a consent banner do not overlap
+ * `z-index` decides nothing against anything else that is. A modal dialog is,
+ * and so is an open popover on UI SDK (`@shared/ui`'s `Popover` among them):
+ * whichever entered the top layer last paints above. Without `topLayer`, such a
+ * popover paints above every toast. A toast and a consent banner do not overlap
  * in practice — but "below consent" is a claim about numbers, and numbers stop
  * applying up there.
  */
