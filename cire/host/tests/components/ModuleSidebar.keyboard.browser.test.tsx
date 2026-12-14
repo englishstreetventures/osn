@@ -463,9 +463,9 @@ describe("in the sheet", () => {
     expect(paintsOutline(upgradeButton()!)).toBe(true);
 
     await userEvent.tab({ shift: true });
-    expect(focused()).toBe(row);
+    await expect.poll(focused).toBe(row);
     await userEvent.tab();
-    expect(focused()).toBe(upgradeButton());
+    await expect.poll(focused).toBe(upgradeButton());
   });
 
   it("moves on from the card's last button to the next row in the sheet", async () => {
@@ -474,7 +474,7 @@ describe("in the sheet", () => {
 
     await userEvent.tab();
 
-    expect(focused()).toBe(lockedRow("Run sheet"));
+    await expect.poll(focused).toBe(lockedRow("Run sheet"));
     await expect.poll(upgradeButton).toBeNull();
     expect(sheet()).toBeTruthy();
   });
