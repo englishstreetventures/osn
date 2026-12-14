@@ -429,9 +429,9 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         <Card variant="muted" radius="md" padding="sm">
           <ul
             translate="no"
-            class="font-ui-mono text-ui-sm text-ui-ink grid grid-cols-1 gap-2 md:grid-cols-2"
+            class="font-ui-mono text-ui-sm leading-ui-tight text-ui-ink grid grid-cols-1 gap-3"
           >
-            <For each={codes()!}>{(c) => <li class="whitespace-nowrap">{c}</li>}</For>
+            <For each={codes()!}>{(c) => <li class="text-balance">{c}</li>}</For>
           </ul>
         </Card>
         <Show when={clip.failure()}>

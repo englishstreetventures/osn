@@ -1,16 +1,22 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-const CODE_HEX_LENGTH = 16;
+const CODE_BYTES = 16;
+const GROUP_HEX_LENGTH = 4;
+const PEPPER_DOMAIN_LABEL = "osn-recovery-code\0";
 
 /** Default number of codes per generation. */
 export const RECOVERY_CODE_COUNT = 10;
 
-/** Generates one recovery code with 64 bits of entropy. */
+/** Generates one recovery code with 128 bits of entropy, formatted in eight 4-hex groups. */
 export function generateRecoveryCode(): string {
-  const hex = Array.from(randomBytes(CODE_HEX_LENGTH / 2), (byte) =>
+  const hex = Array.from(randomBytes(CODE_BYTES), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  const groups: string[] = [];
+  for (let i = 0; i < hex.length; i += GROUP_HEX_LENGTH) {
+    groups.push(hex.slice(i, i + GROUP_HEX_LENGTH));
+  }
+  return groups.join("-");
 }
 
 /** Generates a full batch of `count` recovery codes. */
@@ -18,16 +24,30 @@ export function generateRecoveryCodes(count: number = RECOVERY_CODE_COUNT): stri
   return Array.from({ length: count }, () => generateRecoveryCode());
 }
 
-function normaliseCode(input: string): string {
+/** Strips non-hex separators and lowercases a recovery or unlock code before hashing. */
+export function normaliseRecoveryCode(input: string): string {
   return input.toLowerCase().replace(/[^0-9a-f]/g, "");
 }
 
 /**
- * SHA-256 hash of the normalised code. Hex-encoded so it sits naturally in
- * a TEXT column and can be compared byte-for-byte.
+ * Hex-encoded digest of the normalised code for database storage.
+ *
+ * When `pepper` is provided, computes a domain-separated HMAC-SHA-256 keyed by
+ * `pepper`. Without `pepper`, computes plain SHA-256 (used for unpeppered
+ * unlock codes and transitional reads of legacy rows). Passing an empty string
+ * throws `TypeError` rather than silently keying HMAC with an empty secret.
  */
-export function hashRecoveryCode(code: string): string {
-  const normalised = normaliseCode(code);
+export function hashRecoveryCode(code: string, pepper?: string): string {
+  const normalised = normaliseRecoveryCode(code);
+  if (pepper !== undefined) {
+    if (pepper.length === 0) {
+      throw new TypeError("recovery code pepper must be non-empty");
+    }
+    return createHmac("sha256", pepper)
+      .update(PEPPER_DOMAIN_LABEL)
+      .update(normalised)
+      .digest("hex");
+  }
   return createHash("sha256").update(normalised).digest("hex");
 }
 
@@ -36,8 +56,8 @@ export function hashRecoveryCode(code: string): string {
  * Returns false for length mismatch (the hash is always 64 hex chars so a
  * mismatch here indicates a malformed stored value — treat as invalid).
  */
-export function verifyRecoveryCode(input: string, storedHash: string): boolean {
-  const computed = hashRecoveryCode(input);
+export function verifyRecoveryCode(input: string, storedHash: string, pepper?: string): boolean {
+  const computed = hashRecoveryCode(input, pepper);
   if (computed.length !== storedHash.length) return false;
   return timingSafeEqual(Buffer.from(computed, "utf8"), Buffer.from(storedHash, "utf8"));
 }

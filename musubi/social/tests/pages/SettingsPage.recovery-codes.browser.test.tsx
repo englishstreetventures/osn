@@ -24,7 +24,10 @@ const fixture = vi.hoisted(() => ({
   generateGate: null as Promise<void> | null,
 }));
 
-const CODES = Array.from({ length: 10 }, (_, i) => `3f9a-0c1b-77de-a${String(i).padStart(3, "0")}`);
+const CODES = Array.from(
+  { length: 10 },
+  (_, i) => `3f9a-0c1b-77de-a${String(i).padStart(3, "0")}-4e2c-8b1d-9a0f-55e1`,
+);
 
 vi.mock("@osn/auth-ui/ProfileOnboarding", () => ({ ProfileOnboarding: () => null }));
 vi.mock("../../src/components/SignedOutNote", () => ({
@@ -404,11 +407,13 @@ describe("the codes", () => {
   function textRects(li: HTMLElement) {
     const range = document.createRange();
     range.selectNodeContents(li);
-    return { lines: range.getClientRects().length, box: range.getBoundingClientRect() };
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    const lines = new Set(rects.map((r) => Math.round(r.top))).size;
+    return { lines, box: range.getBoundingClientRect() };
   }
 
   it.each([320, 390, 768])(
-    "each sit on one line, inside the well, none touching another (%ipx)",
+    "fit inside the well in one column, none touching another (%ipx)",
     async (width) => {
       await page.viewport(width, 1000);
       mount();
@@ -419,7 +424,8 @@ describe("the codes", () => {
       const edge = list.getBoundingClientRect();
       const texts = items.map(textRects);
       for (const { lines, box } of texts) {
-        expect(lines).toBe(1);
+        expect(lines).toBeLessThanOrEqual(width < 768 ? 2 : 1);
+        expect(lines).toBeGreaterThanOrEqual(1);
         expect(box.left).toBeGreaterThanOrEqual(edge.left - 0.5);
         expect(box.right).toBeLessThanOrEqual(edge.right + 0.5);
       }
@@ -434,7 +440,7 @@ describe("the codes", () => {
         }
       }
       const columns = new Set(texts.map(({ box }) => Math.round(box.left)));
-      expect(columns.size).toBe(width < 768 ? 1 : 2);
+      expect(columns.size).toBe(1);
       expect(list.getAttribute("translate")).toBe("no");
       await settle();
       await page.screenshot({ path: `${SHOTS}/codes-lines-${width}.png` });

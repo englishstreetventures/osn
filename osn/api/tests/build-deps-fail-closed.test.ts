@@ -99,6 +99,35 @@ describe("buildAppDeps OSN_ORIGIN non-local guard", () => {
       ),
     ).rejects.toThrow(/OSN_ORIGIN must be set in non-local environments/);
   });
+
+  it("throws in non-local when OSN_SESSION_IP_PEPPER_PREVIOUS is shorter than 32 bytes", async () => {
+    await expect(
+      buildAppDeps(
+        {
+          OSN_ENV: "production",
+          OSN_ISSUER_URL: "https://api.osn.test",
+          OSN_CORS_ORIGIN: "https://app.osn.test",
+          OSN_ORIGIN: "https://app.osn.test",
+          OSN_RP_ID: "osn.test",
+          OSN_JWT_PRIVATE_KEY: privB64,
+          OSN_JWT_PUBLIC_KEY: pubB64,
+          OSN_SESSION_IP_PEPPER: "x".repeat(32),
+          OSN_SESSION_IP_PEPPER_PREVIOUS: "too-short",
+          OSN_PAIRWISE_SALT: "p".repeat(32),
+          INTERNAL_SERVICE_SECRET: "i".repeat(32),
+          OSN_ARC_KID_SECRET: "k".repeat(32),
+          OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
+        },
+        nonLocalParts(),
+      ),
+    ).rejects.toThrow(/OSN_SESSION_IP_PEPPER_PREVIOUS must be at least 32 bytes/);
+  });
+
+  it("normalises empty OSN_SESSION_IP_PEPPER to undefined in local mode", async () => {
+    const built = await buildAppDeps({ OSN_SESSION_IP_PEPPER: "" }, nonLocalParts());
+    expect(built.deps.authConfig.sessionIpPepper).toBeUndefined();
+    expect(built.deps.authConfig.sessionIpPepperPrevious).toBeUndefined();
+  });
 });
 
 describe("buildAppDeps TOTP-encryption-key non-local guard", () => {

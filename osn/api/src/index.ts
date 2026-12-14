@@ -88,6 +88,7 @@ export interface Env {
   OSN_JWT_PRIVATE_KEY?: string;
   OSN_JWT_PUBLIC_KEY?: string;
   OSN_SESSION_IP_PEPPER?: string;
+  OSN_SESSION_IP_PEPPER_PREVIOUS?: string;
   OSN_TOTP_ENCRYPTION_KEY?: string;
   OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   OSN_PAIRWISE_SALT?: string;

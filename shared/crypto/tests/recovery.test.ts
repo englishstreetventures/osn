@@ -18,13 +18,14 @@ import {
   generateRecoveryCode,
   generateRecoveryCodes,
   hashRecoveryCode,
+  normaliseRecoveryCode,
   verifyRecoveryCode,
 } from "../src/recovery";
 
 describe("generateRecoveryCode", () => {
-  it("produces dashed hex of the expected shape", () => {
+  it("produces 128-bit dashed hex in 8 groups of 4", () => {
     const code = generateRecoveryCode();
-    expect(code).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+    expect(code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
   });
 
   it("produces fresh codes on each call", () => {
@@ -33,8 +34,11 @@ describe("generateRecoveryCode", () => {
   });
 
   it("writes every byte as two hex digits, the small ones padded", () => {
-    fixedBytes.next = [0x00, 0x0f, 0x10, 0xff, 0x01, 0x02, 0xab, 0xcd];
-    expect(generateRecoveryCode()).toBe("000f-10ff-0102-abcd");
+    fixedBytes.next = [
+      0x00, 0x0f, 0x10, 0xff, 0x01, 0x02, 0xab, 0xcd, 0x03, 0x04, 0x56, 0x78, 0x9a, 0xbc, 0xde,
+      0xf0,
+    ];
+    expect(generateRecoveryCode()).toBe("000f-10ff-0102-abcd-0304-5678-9abc-def0");
   });
 });
 
@@ -49,18 +53,45 @@ describe("generateRecoveryCodes", () => {
   });
 });
 
+describe("normaliseRecoveryCode", () => {
+  it("strips separators and lowercases hex characters", () => {
+    expect(normaliseRecoveryCode("ABCD-1234 5678-EF00")).toBe("abcd12345678ef00");
+  });
+});
+
 describe("hashRecoveryCode", () => {
   it("produces the same hash for dashed and undashed input", () => {
-    const code = "abcd-1234-5678-ef00";
-    expect(hashRecoveryCode(code)).toBe(hashRecoveryCode("abcd12345678ef00"));
+    const code = "abcd-1234-5678-ef00-0123-4567-89ab-cdef";
+    expect(hashRecoveryCode(code)).toBe(hashRecoveryCode("abcd12345678ef000123456789abcdef"));
   });
 
   it("is case-insensitive", () => {
-    expect(hashRecoveryCode("ABCD-1234-5678-EF00")).toBe(hashRecoveryCode("abcd-1234-5678-ef00"));
+    expect(hashRecoveryCode("ABCD-1234-5678-EF00-0123-4567-89AB-CDEF")).toBe(
+      hashRecoveryCode("abcd-1234-5678-ef00-0123-4567-89ab-cdef"),
+    );
   });
 
   it("ignores whitespace", () => {
-    expect(hashRecoveryCode("abcd 1234 5678 ef00")).toBe(hashRecoveryCode("abcd-1234-5678-ef00"));
+    expect(hashRecoveryCode("abcd 1234 5678 ef00 0123 4567 89ab cdef")).toBe(
+      hashRecoveryCode("abcd-1234-5678-ef00-0123-4567-89ab-cdef"),
+    );
+  });
+
+  it("produces a domain-separated peppered HMAC distinct from unpeppered SHA-256 and other peppers", () => {
+    const code = "abcd-1234-5678-ef00-0123-4567-89ab-cdef";
+    const pepperA = "a".repeat(32);
+    const pepperB = "b".repeat(32);
+    const unpeppered = hashRecoveryCode(code);
+    const withA = hashRecoveryCode(code, pepperA);
+    const withB = hashRecoveryCode(code, pepperB);
+    expect(withA).toMatch(/^[0-9a-f]{64}$/);
+    expect(withA).not.toBe(unpeppered);
+    expect(withA).not.toBe(withB);
+    expect(hashRecoveryCode("ABCD 1234 5678 EF00 0123 4567 89AB CDEF", pepperA)).toBe(withA);
+  });
+
+  it("throws TypeError when given an empty string pepper", () => {
+    expect(() => hashRecoveryCode("abcd-1234-5678-ef00", "")).toThrow(TypeError);
   });
 });
 
@@ -74,6 +105,16 @@ describe("verifyRecoveryCode", () => {
     const code = generateRecoveryCode();
     const other = generateRecoveryCode();
     expect(verifyRecoveryCode(other, hashRecoveryCode(code))).toBe(false);
+  });
+
+  it("accepts a matching peppered hash and rejects unpeppered or wrong-pepper hashes", () => {
+    const code = generateRecoveryCode();
+    const pepper = "p".repeat(32);
+    const stored = hashRecoveryCode(code, pepper);
+    expect(verifyRecoveryCode(code, stored, pepper)).toBe(true);
+    expect(verifyRecoveryCode(code, stored)).toBe(false);
+    expect(verifyRecoveryCode(code, hashRecoveryCode(code), pepper)).toBe(false);
+    expect(verifyRecoveryCode(code, stored, "q".repeat(32))).toBe(false);
   });
 
   it("rejects a malformed stored hash without throwing", () => {

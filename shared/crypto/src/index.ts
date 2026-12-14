@@ -31,5 +31,6 @@ export {
   generateRecoveryCode,
   generateRecoveryCodes,
   hashRecoveryCode,
+  normaliseRecoveryCode,
   verifyRecoveryCode,
 } from "./recovery";

@@ -90,6 +90,7 @@ export type EnvVars = {
   readonly OSN_JWT_PRIVATE_KEY?: string;
   readonly OSN_JWT_PUBLIC_KEY?: string;
   readonly OSN_SESSION_IP_PEPPER?: string;
+  readonly OSN_SESSION_IP_PEPPER_PREVIOUS?: string;
   readonly OSN_TOTP_ENCRYPTION_KEY?: string;
   readonly OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   readonly OSN_PAIRWISE_SALT?: string;
@@ -342,10 +343,16 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
 
   const envNonLocal = isNonLocal(env);
 
-  const sessionIpPepper = env.OSN_SESSION_IP_PEPPER;
+  const sessionIpPepper = env.OSN_SESSION_IP_PEPPER || undefined;
   if (envNonLocal && (!sessionIpPepper || sessionIpPepper.length < 32)) {
     throw new Error(
       "OSN_SESSION_IP_PEPPER must be set to at least 32 bytes in non-local environments",
+    );
+  }
+  const sessionIpPepperPrevious = env.OSN_SESSION_IP_PEPPER_PREVIOUS || undefined;
+  if (envNonLocal && sessionIpPepperPrevious !== undefined && sessionIpPepperPrevious.length < 32) {
+    throw new Error(
+      "OSN_SESSION_IP_PEPPER_PREVIOUS must be at least 32 bytes when set in non-local environments",
     );
   }
 
@@ -403,6 +410,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     accessTokenTtl: Number(env.OSN_ACCESS_TOKEN_TTL) || 300,
     refreshTokenTtl: parseRefreshTokenTtl(env.OSN_REFRESH_TOKEN_TTL),
     sessionIpPepper,
+    sessionIpPepperPrevious,
     totpEncryptionKeys,
     pairwiseSalt,
     authorizeUiUrl: env.OSN_AUTHORIZE_UI_URL,
