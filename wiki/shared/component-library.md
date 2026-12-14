@@ -237,7 +237,8 @@ as something else, such as a `Button`, by spreading the attributes it is given:
   `sideOffset` (default 0, flush, where UI SDK's own default is 4). UI SDK flips
   the side when there is no room; the wrapper also flips `start` to `end` and back,
   as Kobalte did, when the panel would pass the window's 8px margin and the other
-  end passes it by less (`cire/ui`'s dietary picker opens at `start`). `anchor`
+  end passes it by less, worked out once each time it opens (`cire/ui`'s dietary
+  picker opens at `start`). `anchor`
   places it against an element with no trigger (`GuestsEditor`'s cut-short heads).
 - **Where it renders.** Into the last open modal `<dialog>` (`portal-mount.ts`),
   else `<body>`, read as it appears; `container` overrides that. Without a

@@ -9,7 +9,7 @@ import {
 } from "@ui-sdk/solid/popover";
 import type { RenderProp } from "@ui-sdk/solid/primitive";
 import { clsx } from "clsx";
-import { createContext, omit, useContext, type ParentComponent } from "solid-js";
+import { createContext, createSignal, omit, useContext, type ParentComponent } from "solid-js";
 
 import { portalMount } from "./portal-mount";
 import type { PartProps, SafeProps } from "./props";
@@ -112,8 +112,8 @@ type PopoverContentProps = PartProps<SafeProps<"div">> &
  * with none. `side` defaults to `"bottom"` and `align` to `"center"`; it
  * flips to the other side where there is no room, and from one end of the
  * anchor to the other, as Kobalte did, where its own end would pass the
- * window's 8px margin and the other passes it by less. `sideOffset` is the gap,
- * 0 by default.
+ * window's 8px margin and the other passes it by less, worked out each time it
+ * opens. `sideOffset` is the gap, 0 by default.
  *
  * Focus stays where it is as it opens; `initialFocus` moves it in, and
  * `finalFocus` says where it goes back to on a close from inside, or after a
@@ -133,7 +133,7 @@ type PopoverContentProps = PartProps<SafeProps<"div">> &
  */
 const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
   const trigger = useContext(TriggerContext);
-  let panel: HTMLElement | undefined;
+  const [panel, setPanel] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
   const others = omit(
     props,
     "class",
@@ -148,11 +148,31 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
     "ref",
     "children",
   );
+  let flip:
+    | { panel: HTMLElement; anchor: Anchor; wanted: Align; side: Side; align: Align }
+    | undefined;
   const align = (): Align => {
     const wanted = props.align ?? "center";
     const anchor = props.anchor ?? trigger?.el;
-    if (wanted === "center" || !anchor || !panel?.isConnected) return wanted;
-    return flipped(wanted, props.side ?? "bottom", anchor.getBoundingClientRect(), panel);
+    const el = panel();
+    if (wanted === "center" || !anchor || !el?.isConnected) return wanted;
+    const side = props.side ?? "bottom";
+    if (
+      flip?.panel === el &&
+      flip.anchor === anchor &&
+      flip.wanted === wanted &&
+      flip.side === side
+    ) {
+      return flip.align;
+    }
+    flip = {
+      panel: el,
+      anchor,
+      wanted,
+      side,
+      align: flipped(wanted, side, anchor.getBoundingClientRect(), el),
+    };
+    return flip.align;
   };
   const container = () =>
     props.container ?? portalMount() ?? (typeof document === "undefined" ? null : document.body);
@@ -160,7 +180,7 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
     <SdkPopoverContent
       ref={[
         (el: HTMLElement) => {
-          panel = el;
+          setPanel(el);
         },
         props.ref,
       ]}

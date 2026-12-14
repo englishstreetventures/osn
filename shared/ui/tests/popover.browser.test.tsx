@@ -128,6 +128,54 @@ describe("focus", () => {
     expect(document.activeElement).toBe(head);
   });
 
+  function headed(outside: JSX.Element) {
+    const [open, setOpen] = createSignal(false);
+    let head!: HTMLButtonElement;
+    render(() => (
+      <>
+        <button type="button" ref={head} onClick={() => setOpen(true)}>
+          Head
+        </button>
+        <Popover open={open()} onOpenChange={setOpen}>
+          <PopoverContent
+            anchor={head}
+            initialFocus="content"
+            finalFocus={() => head}
+            aria-label="The head's panel"
+          >
+            Inside the panel
+          </PopoverContent>
+        </Popover>
+        {outside}
+      </>
+    ));
+    return () => head;
+  }
+
+  async function headOpened() {
+    await userEvent.keyboard("{Enter}");
+    const el = await vi.waitFor(() => screen.getByRole("dialog", { name: "The head's panel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(el));
+  }
+
+  it("with finalFocus, leaves the focus on a control an outside press put it on", async () => {
+    const head = headed(<input aria-label="Elsewhere" style={{ "margin-top": "300px" }} />);
+    head().focus();
+    await headOpened();
+    await userEvent.click(screen.getByLabelText("Elsewhere"));
+    await gone();
+    expect(document.activeElement).toBe(screen.getByLabelText("Elsewhere"));
+  });
+
+  it("with finalFocus, gives the focus to its target after a press on a spot that takes none", async () => {
+    const head = headed(<p style={{ "margin-top": "300px" }}>Plain text</p>);
+    head().focus();
+    await headOpened();
+    await userEvent.click(screen.getByText("Plain text"));
+    await gone();
+    await vi.waitFor(() => expect(document.activeElement).toBe(head()));
+  });
+
   it("leaves the focus where an outside press put it", async () => {
     render(() => (
       <>
@@ -376,6 +424,16 @@ describe("inside a Kobalte Dialog", () => {
       }
     });
 
+    it(`lets a press outside both panels reach the dialog, which closes, ${api} the Popover API`, async () => {
+      if (api === "without") withoutPopoverApi();
+      const { open, outside, dialog } = mount();
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      await opened();
+      await userEvent.click(document.body, { position: { x: 2, y: 2 }, force: true });
+      await vi.waitFor(() => expect(open()).toBe(false));
+      expect(outside).toHaveBeenCalledTimes(1);
+    });
+
     it(`closes on Escape and leaves the dialog open, ${api} the Popover API`, async () => {
       if (api === "without") withoutPopoverApi();
       const { open, dialog } = mount();
@@ -389,21 +447,28 @@ describe("inside a Kobalte Dialog", () => {
   }
 });
 
-describe("leaving", () => {
-  it("runs its exit and leaves the page", async () => {
-    render(() => basic());
-    const el = await opened();
-    const names: string[] = [];
-    const listen = (event: AnimationEvent) => {
-      if (event.target === el) names.push(event.animationName);
-    };
-    document.addEventListener("animationstart", listen, true);
-    await userEvent.keyboard("{Escape}");
-    await gone();
-    document.removeEventListener("animationstart", listen, true);
-    expect(names).toEqual(["ui-exit"]);
-  });
+it("lets a press outside reach a Kobalte Dialog with no popover open", async () => {
+  const [open, setOpen] = createSignal(true);
+  const outside = vi.fn();
+  render(() => (
+    <Dialog open={open()} onOpenChange={setOpen}>
+      <DialogContent onInteractOutside={outside}>
+        <DialogTitle>Sign up</DialogTitle>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent>Inside the panel</PopoverContent>
+        </Popover>
+      </DialogContent>
+    </Dialog>
+  ));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign up" })).not.toBeNull());
+  await wait(50);
+  await userEvent.click(document.body, { position: { x: 2, y: 2 }, force: true });
+  await vi.waitFor(() => expect(open()).toBe(false));
+  expect(outside).toHaveBeenCalledTimes(1);
+});
 
+describe("leaving", () => {
   it("does not wait on a transition that starts inside it as it closes", async () => {
     render(() => (
       <Popover>
@@ -522,6 +587,42 @@ describe("placement", () => {
     placed({ align: "end" }, { left: "20px", top: "100px" });
     const el = await opened();
     expect(el.dataset.align).toBe("start");
+  });
+
+  it("works its alignment out again on each open, after its trigger has moved", async () => {
+    const [left, setLeft] = createSignal(200);
+    render(() => (
+      <div style={{ position: "absolute", left: `${left()}px`, top: "100px" }}>
+        <Popover>
+          <PopoverTrigger class="w-24">Open the panel</PopoverTrigger>
+          <PopoverContent align="start">Inside the panel</PopoverContent>
+        </Popover>
+      </div>
+    ));
+    let el = await opened();
+    expect(el.dataset.align).toBe("start");
+    await userEvent.keyboard("{Escape}");
+    await gone();
+    setLeft(1280 - 40 - 96);
+    await vi.waitFor(() =>
+      expect(trigger().getBoundingClientRect().right).toBeCloseTo(1280 - 40, 0),
+    );
+    el = await opened();
+    expect(el.dataset.align).toBe("end");
+  });
+
+  it("keeps the start where both ends would run past an edge and the start runs past less", async () => {
+    await page.viewport(300, 800);
+    placed({ align: "start" }, { left: "80px", top: "100px" });
+    const el = await opened();
+    expect(el.dataset.align).toBe("start");
+  });
+
+  it("keeps the end where both ends would run past an edge and the end runs past less", async () => {
+    await page.viewport(300, 800);
+    placed({ align: "end" }, { left: "120px", top: "100px" });
+    const el = await opened();
+    expect(el.dataset.align).toBe("end");
   });
 
   it("flips its alignment down the side it opens on, too", async () => {

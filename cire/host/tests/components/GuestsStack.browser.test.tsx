@@ -773,7 +773,8 @@ describe("moving within the stack", () => {
       button.getAttribute("aria-expanded") === "false",
     );
     await userEvent.click(button);
-    await screen.findByRole("dialog");
+    const reopened = await screen.findByRole("dialog");
+    await vi.waitFor(() => expect(document.activeElement).toBe(reopened));
     await userEvent.click(button);
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass(
@@ -787,6 +788,10 @@ describe("moving within the stack", () => {
     expectPass(
       "event name: a press elsewhere closes it",
       button.getAttribute("aria-expanded") === "false",
+    );
+    expectPass(
+      "event name: a press on a field keeps the focus there",
+      document.activeElement === card.querySelector("input"),
     );
     const brunch = [
       ...card.querySelectorAll<HTMLElement>("[data-head-strip] [data-event-head]"),
