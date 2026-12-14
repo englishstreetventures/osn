@@ -1,5 +1,14 @@
 # @tools/lab
 
+## 0.4.4
+
+### Patch Changes
+
+- 9c5eccf: Store Zap inbound ARC service keys in D1 (`service_accounts`, `service_account_keys`) with a bounded per-isolate LRU verification cache, cross-isolate revocation, per-IP rate limiting on internal service-key management endpoints, and constant-time secret verification with a 32-character minimum in non-local tiers. Require Turnstile verification on OSN recovery-code and authenticator recovery completion endpoints, forward `turnstileToken` from `@osn/client` and `@osn/auth-ui`, and update the Turnstile lab stories and browser tests.
+- Updated dependencies [9c5eccf]
+  - @osn/client@5.4.0
+  - @osn/auth-ui@7.8.4
+
 ## 0.4.3
 
 ### Patch Changes

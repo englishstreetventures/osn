@@ -1,5 +1,12 @@
 # @osn/api
 
+## 0.30.34
+
+### Patch Changes
+
+- Updated dependencies [9c5eccf]
+  - @zap/db@0.8.0
+
 ## 0.30.33
 
 ### Patch Changes
