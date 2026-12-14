@@ -799,7 +799,7 @@ wrong once on the way to the households, and the helper handles it:
   and then the scroll event must say where the page went. A test sees the
   frame out of place only with a reader that runs first in every frame,
   started before the change, and the change made inside a frame's callbacks
-  (`everyFrame` in `GuestsStack.browser.test.tsx`): a read after
+  (`everyFrame` in `cire/host/tests/test-support/guests-stack.ts`): a read after
   `await frames(1)` runs after the library's own correction.
 - **Place rows with `top`, in list order.** A `transform` makes each row a
   containing block for the bar that sticks inside it; list order keeps Tab in
@@ -906,8 +906,8 @@ more things hold:
   as it enters the box, to restore what the browser dropped when it left, such
   as a table's sideways scroll.
 
-`cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
-each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
+The `GuestsStack.*.browser.test.tsx` files in `cire/host/tests/components/`
+hold one case for each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
 draw near the screen says what a host sees. The browser's find in page cannot
 find a row that is not drawn: on Households the list's own search does, and on
 Edit "Fix N errors" goes to an error wherever its card is; the cost the owner
