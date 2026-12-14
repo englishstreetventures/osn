@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Component Library (Zaidan)
@@ -222,14 +222,23 @@ glyph as it was.
 
 ### `Popover` — a house wrapper over UI SDK's
 
-`Popover`, `PopoverTrigger` and `PopoverContent` wrap `@ui-sdk/solid`'s popover
-(`shared/ui/src/ui/popover.tsx`). It is not modal. `Popover` takes `open`,
-`defaultOpen` and `onOpenChange(open, details)`; `details.reason` says why it
+`Popover`, `PopoverTrigger`, `PopoverContent`, `PopoverTitle` and
+`PopoverDescription` wrap `@ui-sdk/solid`'s popover
+(`shared/ui/src/ui/popover.tsx`). It is not modal unless `modal` says so:
+`modal="trap-focus"` keeps Tab inside the open panel and leaves the page free
+to scroll, as a small form wants (`cire/host`'s time editor). `Popover` takes
+`open`, `defaultOpen` and `onOpenChange(open, details)`; `details.reason` says why it
 closes (`"escape-key"`, `"outside-press"`, `"focus-out"`, …) and
 `details.event` holds the press, so a controlled caller refuses a close by not
 passing it on. `PopoverTrigger` is a `<button type="button">`; `render` draws it
 as something else, such as a `Button`, by spreading the attributes it is given:
-`render={(attrs) => <Button {...attrs} variant="ghost" />}`.
+`render={(attrs) => <Button {...attrs} variant="ghost" />}`. `PopoverTitle` (an
+`<h2>`) names the panel and `PopoverDescription` (a `<p>`) describes it; each
+takes `render` to draw another element, and neither takes markup or text props.
+None of the three has a look of its own, and `shadcn/no-restyle` refuses a
+class on them, a class on a plain element drawn through `render` included: a
+trigger or title with a look of its own is a small component of the caller's,
+passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
 
 `PopoverContent` decides where the panel goes and how it moves:
 
@@ -237,29 +246,48 @@ as something else, such as a `Button`, by spreading the attributes it is given:
   `sideOffset` (default 0, flush, where UI SDK's own default is 4). UI SDK flips
   the side when there is no room; the wrapper also flips `start` to `end` and back,
   as Kobalte did, when the panel would pass the window's 8px margin and the other
-  end passes it by less, worked out once each time it opens (`cire/ui`'s dietary
-  picker opens at `start`). `anchor`
+  end passes it by less (`cire/ui`'s dietary picker opens at `start`). It works
+  that out each time UI SDK places the panel: as it opens, and again when one of
+  its props changes while it is open, not when the panel merely grows.
+  `flipAlign={false}` keeps the alignment asked for, and UI SDK slides the panel
+  inside the window instead (`cire/host`'s date and colour pickers). `anchor`
   places it against an element with no trigger (`GuestsEditor`'s cut-short heads).
 - **Where it renders.** Into the last open modal `<dialog>` (`portal-mount.ts`),
-  else `<body>`, read as it appears; `container` overrides that. Without a
-  target UI SDK would render it in place, where it would take the text style
-  and the clipping of whatever it is written in. Where the browser has the
-  Popover API it paints in the top layer, so a `frame` `Modal` does not clip it.
+  else `<body>`, read as it appears; `container` overrides that.
+  `container={null}` renders it where it is written, as UI SDK does by default:
+  it stays in that element's form and inherits whatever the house panel does
+  not set, and it takes the clipping of what it is written in where the browser
+  has no top layer, where it goes to `<body>`. Inside another UI SDK popup it
+  goes to that popup's container. `undefined` is the house default, so an
+  expression that can be `undefined` ends in `?? null` (`cire/host`'s module
+  card). Where the browser has the Popover API it paints in the top layer, so a
+  `frame` `Modal` does not clip it.
 - **Focus.** It stays where it is as the panel opens; `initialFocus="content"`
   moves it in, and `finalFocus` names where it goes on a close from inside. A
   press on a spot that takes no focus gives it back to the trigger. Tab from
   the open trigger moves into the panel: to its first control, or to a panel
   with none, which then draws `ring-ui-focus`. In a contrast theme the panel
-  draws a 2px solid outline instead.
+  draws a 2px solid outline instead. `focusRing={false}` draws neither, for a
+  caller that shows focus its own way.
 - **Motion.** It grows from the corner facing its anchor — twelve
   `data-side`/`data-align` keyword corners, left-to-right only — on the shared
   `ui-enter` and leaves on `ui-exit` while UI SDK holds it in
   `data-ending-style`. UI SDK waits on every animation and transition that
   starts inside the panel at the close, so the panel stops its descendants'
-  transitions then, and leaves on its own exit alone.
+  transitions then, and leaves on its own exit alone. `motion` names a class
+  with the caller's own entry, exit and corner instead (`cire/host`'s
+  `menu-pop` and `droplet-popover`): the house's motion and corner go, and
+  transitions inside the panel at the close run as the caller's styles say.
 - **Size.** 240px wide (`w-60`) unless the caller's `class` sets a width; a
   long word with no break in it, such as a pasted address, wraps inside it
-  (`wrap-break-word`).
+  (`wrap-break-word`). `padding` is `"none"`, `"tight"` (4px), `"default"`
+  (8px) or `"loose"` (12px).
+- **Look.** `variant="accent"` is cire's portal look, as the menu's `accent`
+  (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
+  shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
+  its own, so it keeps the text of where it is written (`cire/host`'s pickers,
+  module card, reply key and checklist popovers). The default look sets the
+  small text step and `shadow-md`.
 
 > [!important] Why `PopoverContent` carries `data-kb-top-layer` twice
 > Kobalte's `Dialog` defaults to `modal: true` and sets `aria-hidden="true"` on
@@ -1157,11 +1185,12 @@ The orb's drawing engine is not a dependency: it is upstream source vendored int
 > `scripts/bundle-size-budgets.txt`, and the rules they obey in
 > [[bundle-size-guards]].
 
-> [!note] Two cire parts run on UI SDK
-> `cire/host`'s `ColorPicker` and `CommandPalette` are built on UI SDK
-> (`@ui-sdk/solid`, pinned to a beta), not on Kobalte or this package. It is a
-> pilot: a new shared component stays on Kobalte, and [[ui-sdk-pilot]] says
-> what the pilot measured and when to look again.
+> [!note] UI SDK under `cire/host`
+> `cire/host`'s `ColorPicker` sits on UI SDK's colour picker inside this
+> package's `Popover`, and its `CommandPalette` on UI SDK's dialog
+> (`@ui-sdk/solid`, pinned to a beta). [[ui-sdk-pilot]] says what the pilot
+> measured and links the design for moving the rest of this package off
+> Kobalte.
 
 ## Class composition: the `base:` prefix and `clsx()`
 
@@ -2165,7 +2194,7 @@ both:
   business, not the component's.
 - **`gap-*` on a container whose children are the caller's** — `Card`,
   `CardContent`, `CardFooter`, `CardHeader`, `Modal`, `DialogFooter`,
-  `DialogHeader`, `PopoverTrigger`, `DropdownMenuTrigger`. The rhythm between a
+  `DialogHeader`, `PopoverContent`, `PopoverTrigger`, `DropdownMenuTrigger`. The rhythm between a
   caller's own children belongs to the caller. `gap-*` on `Button` does not: the
   space between a button's icon and its label is the button's.
 
