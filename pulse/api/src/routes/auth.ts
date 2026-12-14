@@ -12,10 +12,10 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia } from "elysia";
 
 import {
-  buildOidcTxCookie,
-  buildWebSessionCookie,
-  clearOidcTxCookie,
-  clearWebSessionCookie,
+  buildOidcTxCookies,
+  buildWebSessionCookies,
+  clearOidcTxCookies,
+  clearWebSessionCookies,
   parseOidcTxCookie,
   parseWebSessionToken,
 } from "../lib/cookie";
@@ -83,10 +83,9 @@ const errorRedirect = (
   reason: string,
   secure: boolean,
 ): Response => {
-  const clear = clearOidcTxCookie({ secure });
   const url = new URL(returnTo ?? loginFallbackUrl);
   url.searchParams.set("auth_error", reason);
-  return redirect(url.toString(), [clear]);
+  return redirect(url.toString(), clearOidcTxCookies({ secure }));
 };
 
 export interface AuthRouteOptions {
@@ -173,12 +172,13 @@ export const createAuthRoutes = (
           });
         }
         metricOidcLogin("start");
-        return redirect(started.authorizeUrl, [
-          buildOidcTxCookie(started.tx, {
+        return redirect(
+          started.authorizeUrl,
+          buildOidcTxCookies(started.tx, {
             secure: secureCookies,
             maxAgeSeconds: started.txMaxAgeSeconds,
           }),
-        ]);
+        );
       },
       {
         detail: {
@@ -209,7 +209,7 @@ export const createAuthRoutes = (
           metricOidcLogin("bad_request");
           return errorRedirect(null, loginFallbackUrl, "sign_in_unavailable", secureCookies);
         }
-        const tx = parseOidcTxCookie(request.headers.get("cookie"));
+        const tx = parseOidcTxCookie(request.headers.get("cookie"), secureCookies);
 
         if (typeof query["error"] === "string") {
           metricOidcLogin("provider_error");
@@ -242,13 +242,28 @@ export const createAuthRoutes = (
           return errorRedirect(result.returnTo, loginFallbackUrl, "sign_in_failed", secureCookies);
         }
 
+        const priorToken = parseWebSessionToken(request.headers.get("cookie"), secureCookies);
+        if (priorToken && priorToken !== session.token) {
+          try {
+            await runtime.runPromise(
+              webSessionService
+                .revoke(priorToken)
+                .pipe(
+                  Effect.catchCause(() =>
+                    Effect.logError("OIDC callback could not revoke prior web session"),
+                  ),
+                ),
+            );
+          } catch {}
+        }
+
         metricOidcLogin("callback_ok");
         return redirect(result.returnTo, [
-          buildWebSessionCookie(session.token, {
+          ...buildWebSessionCookies(session.token, {
             secure: secureCookies,
             maxAgeSeconds: SESSION_TTL_SECONDS,
           }),
-          clearOidcTxCookie({ secure: secureCookies }),
+          ...clearOidcTxCookies({ secure: secureCookies }),
         ]);
       },
       {
@@ -275,7 +290,7 @@ export const createAuthRoutes = (
           set.status = 429;
           return { error: "rate_limited" } as const;
         }
-        const token = parseWebSessionToken(request.headers.get("cookie"));
+        const token = parseWebSessionToken(request.headers.get("cookie"), secureCookies);
         if (!token) return { signedIn: false as const };
         const session = await runtime.runPromise(
           webSessionService.validate(token).pipe(
@@ -328,7 +343,7 @@ export const createAuthRoutes = (
           set.status = 429;
           return { error: "rate_limited" } as const;
         }
-        const token = parseWebSessionToken(request.headers.get("cookie"));
+        const token = parseWebSessionToken(request.headers.get("cookie"), secureCookies);
         if (token) {
           await runtime.runPromise(
             Effect.gen(function* () {
@@ -345,7 +360,7 @@ export const createAuthRoutes = (
             }).pipe(Effect.catchTag("WebSessionWriteError", () => Effect.void)),
           );
         }
-        set.headers["set-cookie"] = clearWebSessionCookie({ secure: secureCookies });
+        set.headers["set-cookie"] = clearWebSessionCookies({ secure: secureCookies });
         return { ok: true } as const;
       },
       {

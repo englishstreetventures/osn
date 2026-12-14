@@ -164,9 +164,9 @@ async function guestCookie(app: App, publicId = FAMILY): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  const token = /cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
+  const token = /__Host-cire_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
   expect(token).toBeTruthy();
-  return `cire_session=${token}`;
+  return `__Host-cire_session=${token}`;
 }
 
 function contribute(app: App, cookie: string | null, body: unknown, slug = SLUG) {

@@ -1,33 +1,64 @@
-import { buildClearCookie, buildCookie, parseCookie } from "@shared/osn-auth-client/cookie";
+import {
+  buildClearCookie,
+  buildClearHostCookies,
+  buildCookie,
+  buildHostCookie,
+  buildHostCookieSet,
+  hostCookieName,
+  parseCookie,
+  parseHostCookie,
+} from "@shared/osn-auth-client/cookie";
 import type { SessionCookieOptions } from "@shared/osn-auth-client/cookie";
 
 const GUEST_COOKIE_NAME = "cire_session";
 const ORGANISER_COOKIE_NAME = "cire_org_session";
 const OIDC_TX_COOKIE_NAME = "cire_oidc_tx";
-const removalCookieName = (secure: boolean) => (secure ? "__Host-cire_removal" : "cire_removal");
+const removalCookieName = (secure: boolean) => hostCookieName("cire_removal", secure);
 
 export function buildSessionCookie(token: string, opts: SessionCookieOptions): string {
-  return buildCookie(GUEST_COOKIE_NAME, token, opts);
+  return buildHostCookie(GUEST_COOKIE_NAME, token, opts);
+}
+
+export function buildSessionCookies(token: string, opts: SessionCookieOptions): string[] {
+  return buildHostCookieSet(GUEST_COOKIE_NAME, token, opts);
 }
 
 export function clearSessionCookie(opts: { secure: boolean }): string {
-  return buildClearCookie(GUEST_COOKIE_NAME, opts);
+  return buildClearCookie(hostCookieName(GUEST_COOKIE_NAME, opts.secure), opts);
 }
 
-export function parseSessionToken(cookieHeader: string | null): string | null {
-  return parseCookie(cookieHeader, GUEST_COOKIE_NAME);
+export function clearSessionCookies(opts: { secure: boolean }): string[] {
+  return buildClearHostCookies(GUEST_COOKIE_NAME, opts);
+}
+
+export function parseSessionToken(
+  cookieHeader: string | null,
+  secure: boolean = false,
+): string | null {
+  return parseHostCookie(cookieHeader, GUEST_COOKIE_NAME, secure);
 }
 
 export function buildOrganiserSessionCookie(token: string, opts: SessionCookieOptions): string {
-  return buildCookie(ORGANISER_COOKIE_NAME, token, opts);
+  return buildHostCookie(ORGANISER_COOKIE_NAME, token, opts);
+}
+
+export function buildOrganiserSessionCookies(token: string, opts: SessionCookieOptions): string[] {
+  return buildHostCookieSet(ORGANISER_COOKIE_NAME, token, opts);
 }
 
 export function clearOrganiserSessionCookie(opts: { secure: boolean }): string {
-  return buildClearCookie(ORGANISER_COOKIE_NAME, opts);
+  return buildClearCookie(hostCookieName(ORGANISER_COOKIE_NAME, opts.secure), opts);
 }
 
-export function parseOrganiserSessionToken(cookieHeader: string | null): string | null {
-  return parseCookie(cookieHeader, ORGANISER_COOKIE_NAME);
+export function clearOrganiserSessionCookies(opts: { secure: boolean }): string[] {
+  return buildClearHostCookies(ORGANISER_COOKIE_NAME, opts);
+}
+
+export function parseOrganiserSessionToken(
+  cookieHeader: string | null,
+  secure: boolean = false,
+): string | null {
+  return parseHostCookie(cookieHeader, ORGANISER_COOKIE_NAME, secure);
 }
 
 /**
@@ -37,15 +68,26 @@ export function parseOrganiserSessionToken(cookieHeader: string | null): string 
  * cookie-safe.
  */
 export function buildOidcTxCookie(value: string, opts: SessionCookieOptions): string {
-  return buildCookie(OIDC_TX_COOKIE_NAME, value, opts);
+  return buildHostCookie(OIDC_TX_COOKIE_NAME, value, opts);
+}
+
+export function buildOidcTxCookies(value: string, opts: SessionCookieOptions): string[] {
+  return buildHostCookieSet(OIDC_TX_COOKIE_NAME, value, opts);
 }
 
 export function clearOidcTxCookie(opts: { secure: boolean }): string {
-  return buildClearCookie(OIDC_TX_COOKIE_NAME, opts);
+  return buildClearCookie(hostCookieName(OIDC_TX_COOKIE_NAME, opts.secure), opts);
 }
 
-export function parseOidcTxCookie(cookieHeader: string | null): string | null {
-  return parseCookie(cookieHeader, OIDC_TX_COOKIE_NAME);
+export function clearOidcTxCookies(opts: { secure: boolean }): string[] {
+  return buildClearHostCookies(OIDC_TX_COOKIE_NAME, opts);
+}
+
+export function parseOidcTxCookie(
+  cookieHeader: string | null,
+  secure: boolean = false,
+): string | null {
+  return parseHostCookie(cookieHeader, OIDC_TX_COOKIE_NAME, secure);
 }
 
 export function buildRemovalCookie(value: string, opts: SessionCookieOptions): string {

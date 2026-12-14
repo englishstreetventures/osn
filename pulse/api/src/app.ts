@@ -118,7 +118,7 @@ export function createApp(options: AppOptions = {}) {
     .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
     .use(observabilityPlugin())
     // WARNING: a route mounted above originGuard skips its CSRF check.
-    .use(originGuard(corsOrigins ?? []))
+    .use(originGuard(corsOrigins ?? [], secureCookies))
     .use(healthRoutes({ serviceName: SERVICE_NAME }))
     .get("/", () => ({ status: "ok", service: SERVICE_NAME }));
 
@@ -179,19 +179,36 @@ export function createApp(options: AppOptions = {}) {
           commsBlast: write.comms_blast,
         },
         clientIpConfig,
+        secureCookies,
       ),
     )
     .use(
-      createSeriesRoutes(dbLayer, verification, undefined, {
-        seriesCreate: write.series_create,
-        seriesUpdate: write.series_update,
-      }),
+      createSeriesRoutes(
+        dbLayer,
+        verification,
+        undefined,
+        {
+          seriesCreate: write.series_create,
+          seriesUpdate: write.series_update,
+        },
+        secureCookies,
+      ),
     )
     .use(createVenuesRoutes(dbLayer, verification))
-    .use(createSettingsRoutes(dbLayer, verification))
-    .use(createCloseFriendsRoutes(dbLayer, verification, undefined, write.close_friend_mutate))
-    .use(createOnboardingRoutes(dbLayer, verification))
-    .use(createAccountRoutes(dbLayer, verification))
+    .use(createSettingsRoutes(dbLayer, verification, undefined, secureCookies))
+    .use(
+      createCloseFriendsRoutes(
+        dbLayer,
+        verification,
+        undefined,
+        write.close_friend_mutate,
+        secureCookies,
+      ),
+    )
+    .use(
+      createOnboardingRoutes(dbLayer, verification, undefined, undefined, undefined, secureCookies),
+    )
+    .use(createAccountRoutes(dbLayer, verification, undefined, secureCookies))
     .use(createInternalRoutes(dbLayer, verification));
 }
 

@@ -826,8 +826,8 @@ describe("D1 session routing at the entry points", () => {
 
   describe("a refused guest request never reaches the session lookup", () => {
     const refusingLimiter = { limit: async () => ({ success: false }) };
-    const GUEST_COOKIE = "cire_session=no-such-session";
-    const ORGANISER_COOKIE = "cire_org_session=no-such-organiser-session";
+    const GUEST_COOKIE = "__Host-cire_session=no-such-session";
+    const ORGANISER_COOKIE = "__Host-cire_org_session=no-such-organiser-session";
     const cases: {
       name: string;
       method: string;
@@ -983,7 +983,7 @@ describe("D1 session routing at the entry points", () => {
           "cf-connecting-ip": "203.0.113.9",
           upgrade: "websocket",
           origin: portal,
-          cookie: "cire_org_session=no-such-session",
+          cookie: "__Host-cire_org_session=no-such-session",
         },
       }) as Parameters<NonNullable<typeof handler.fetch>>[0],
       env,
@@ -1878,7 +1878,7 @@ describe("RSVP CSV export at the Worker entry", () => {
     const token = await seedOrganiserSession(db, "usr_csv_owner");
     const res = await handler.fetch!(
       new Request("https://api.example.com/api/organiser/weddings/wed_csv/rsvps.csv", {
-        headers: { "cf-connecting-ip": "203.0.113.20", cookie: `cire_org_session=${token}` },
+        headers: { "cf-connecting-ip": "203.0.113.20", cookie: `__Host-cire_org_session=${token}` },
       }) as Parameters<NonNullable<typeof handler.fetch>>[0],
       { ...BASE_ENV, DB: DB_REALTIME } as unknown as Parameters<
         NonNullable<typeof handler.fetch>
@@ -1939,7 +1939,7 @@ describe("realtime subscribe at the Worker entry", () => {
           "cf-connecting-ip": "203.0.113.9",
           upgrade: "websocket",
           origin: PORTAL,
-          cookie: `cire_org_session=${token}`,
+          cookie: `__Host-cire_org_session=${token}`,
         },
       }) as Parameters<NonNullable<typeof handler.fetch>>[0],
       envWith(hubResponse),
@@ -1978,7 +1978,7 @@ describe("realtime subscribe at the Worker entry", () => {
             "cf-connecting-ip": "203.0.113.9",
             upgrade: "websocket",
             origin: PORTAL,
-            cookie: `cire_org_session=${token}`,
+            cookie: `__Host-cire_org_session=${token}`,
           },
         }) as Parameters<NonNullable<typeof handler.fetch>>[0],
         env,
@@ -1989,7 +1989,7 @@ describe("realtime subscribe at the Worker entry", () => {
     expect(logs).toMatch(new RegExp(`ERROR \\(#\\d+\\): ${HUB_MISSING}`));
     const list = await handler.fetch!(
       new Request("https://api.example.com/api/organiser/weddings", {
-        headers: { cookie: `cire_org_session=${token}` },
+        headers: { cookie: `__Host-cire_org_session=${token}` },
       }) as Parameters<NonNullable<typeof handler.fetch>>[0],
       env,
       ctx,
@@ -2011,7 +2011,7 @@ describe("realtime subscribe at the Worker entry", () => {
             "cf-connecting-ip": "203.0.113.9",
             upgrade: "websocket",
             origin: PORTAL,
-            cookie: `cire_org_session=${token}`,
+            cookie: `__Host-cire_org_session=${token}`,
           },
         }) as Parameters<NonNullable<typeof handler.fetch>>[0],
         env,
@@ -2066,7 +2066,7 @@ describe("realtime subscribe at the Worker entry", () => {
       const response = handler.fetch!(
         new Request("https://api.example.com/api/organiser/weddings/wed_rt/hosts/usr_rt_cohost", {
           method: "DELETE",
-          headers: { origin: PORTAL, cookie: `cire_org_session=${token}` },
+          headers: { origin: PORTAL, cookie: `__Host-cire_org_session=${token}` },
         }) as Parameters<NonNullable<typeof handler.fetch>>[0],
         env,
         recordingCtx,
@@ -2159,7 +2159,7 @@ describe("co-host add at the Worker entry", () => {
           method: "POST",
           headers: {
             origin: PORTAL,
-            cookie: `cire_org_session=${token}`,
+            cookie: `__Host-cire_org_session=${token}`,
             "content-type": "application/json",
             "cf-connecting-ip": "203.0.113.30",
           },
@@ -2314,7 +2314,10 @@ describe("vendor billing on the Worker's fetch entry", () => {
     try {
       return await handler.fetch!(
         new Request(`https://api.example.com/api/vendor/orgs/${ORG}/billing`, {
-          headers: { "cf-connecting-ip": "203.0.113.30", cookie: `cire_org_session=${token}` },
+          headers: {
+            "cf-connecting-ip": "203.0.113.30",
+            cookie: `__Host-cire_org_session=${token}`,
+          },
         }) as Parameters<NonNullable<typeof handler.fetch>>[0],
         {
           ...BASE_ENV,

@@ -18,9 +18,15 @@ export const createSettingsRoutes = (
   dbLayer: Layer.Layer<Db> = DbLive,
   verification: OsnTokenVerification = DEFAULT_VERIFICATION,
   _testKey?: CryptoKey,
+  secureCookies: boolean = false,
 ) => {
   const runtime = ManagedRuntime.make(dbLayer);
-  const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
+  const resolveCaller = makeCallerResolver({
+    runtime,
+    verification,
+    testKey: _testKey,
+    secureCookies,
+  });
   return new Elysia({ prefix: "/me" }).patch(
     "/settings",
     async ({ body, headers, set }) => {

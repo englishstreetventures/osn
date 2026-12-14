@@ -83,11 +83,16 @@ const cookieFrom = (res: Response, name: string): string | null => {
   return header ? (header.split(";")[0] ?? null) : null;
 };
 
-const startLogin = async (app: App, query = `?return_to=${encodeURIComponent(RETURN_TO)}`) => {
+const startLogin = async (
+  app: App,
+  query = `?return_to=${encodeURIComponent(RETURN_TO)}`,
+  secureCookies = true,
+) => {
   const res = await get(app, `/api/auth/oidc/start${query}`);
   expect(res.status).toBe(302);
   const authorizeUrl = new URL(res.headers.get("location") ?? "");
-  const cookie = cookieFrom(res, "pulse_oidc_tx");
+  const txName = secureCookies ? "__Host-pulse_oidc_tx" : "pulse_oidc_tx";
+  const cookie = cookieFrom(res, txName);
   expect(cookie).not.toBeNull();
   return {
     res,
@@ -122,10 +127,11 @@ describe("GET /api/auth/oidc/start", () => {
     expect(authorizeUrl.searchParams.get("nonce")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("redirect_uri")).not.toContain("return_to");
 
-    const cookie = res.headers.getSetCookie().find((c) => c.startsWith("pulse_oidc_tx="));
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith("__Host-pulse_oidc_tx="));
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Secure");
+    expect(res.headers.getSetCookie()).toContainEqual(expect.stringContaining("pulse_oidc_tx=;"));
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -146,7 +152,7 @@ describe("GET /api/auth/oidc/start", () => {
     const res = await get(app, "/api/auth/oidc/start?return_to=https%3A%2F%2Fevil.test%2Fsteal");
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "invalid_return_to" });
-    expect(cookieFrom(res, "pulse_oidc_tx")).toBeNull();
+    expect(cookieFrom(res, "__Host-pulse_oidc_tx")).toBeNull();
   });
 
   it("bounces to the login page when the tier has no OIDC credentials", async () => {
@@ -188,13 +194,20 @@ describe("GET /api/auth/oidc/callback", () => {
     expect(res.headers.get("location")).toBe(RETURN_TO);
     expect(stub.calls).toHaveLength(1);
 
-    const session = cookieFrom(res, "pulse_web_session");
-    expect(session).toMatch(/^pulse_web_session=.+/);
+    const session = cookieFrom(res, "__Host-pulse_web_session");
+    expect(session).toMatch(/^__Host-pulse_web_session=.+/);
     const sessionHeader = res.headers
       .getSetCookie()
-      .find((c) => c.startsWith("pulse_web_session="));
+      .find((c) => c.startsWith("__Host-pulse_web_session="));
     expect(sessionHeader).toContain("Max-Age=604800");
     expect(sessionHeader).toContain("HttpOnly");
+    expect(sessionHeader).toContain("Secure");
+    expect(res.headers.getSetCookie()).toContainEqual(
+      expect.stringContaining("pulse_web_session=;"),
+    );
+    expect(res.headers.getSetCookie()).toContainEqual(
+      expect.stringContaining("__Host-pulse_oidc_tx=;"),
+    );
     expect(res.headers.getSetCookie()).toContainEqual(expect.stringContaining("pulse_oidc_tx=;"));
 
     const probe = await get(app, "/api/auth/session", { cookie: session ?? "" });
@@ -221,7 +234,7 @@ describe("GET /api/auth/oidc/callback", () => {
     expect(location.origin + location.pathname).toBe(RETURN_TO);
     expect(location.searchParams.get("auth_error")).toBe("sign_in_declined");
     expect(location.search).not.toContain("access_denied");
-    expect(cookieFrom(res, "pulse_web_session")).toBeNull();
+    expect(cookieFrom(res, "__Host-pulse_web_session")).toBeNull();
   });
 
   it("refuses a state that does not match the transaction cookie", async () => {
@@ -232,7 +245,7 @@ describe("GET /api/auth/oidc/callback", () => {
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("auth_error")).toBe("sign_in_failed");
     expect(stub.calls).toHaveLength(0);
-    expect(cookieFrom(res, "pulse_web_session")).toBeNull();
+    expect(cookieFrom(res, "__Host-pulse_web_session")).toBeNull();
   });
 
   it("falls back to the login page when there is no transaction cookie", async () => {
@@ -251,7 +264,7 @@ describe("GET /api/auth/oidc/callback", () => {
     const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, { cookie });
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("auth_error")).toBe("sign_in_failed");
-    expect(cookieFrom(res, "pulse_web_session")).toBeNull();
+    expect(cookieFrom(res, "__Host-pulse_web_session")).toBeNull();
   });
 
   it("refuses an ID token minted for a different nonce", async () => {
@@ -262,7 +275,7 @@ describe("GET /api/auth/oidc/callback", () => {
     const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, { cookie });
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("auth_error")).toBe("sign_in_failed");
-    expect(cookieFrom(res, "pulse_web_session")).toBeNull();
+    expect(cookieFrom(res, "__Host-pulse_web_session")).toBeNull();
   });
 
   it("bounces to the login page when the tier has no OIDC credentials", async () => {
@@ -270,6 +283,85 @@ describe("GET /api/auth/oidc/callback", () => {
     const res = await get(app, "/api/auth/oidc/callback?code=abc&state=x");
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("auth_error")).toBe("sign_in_unavailable");
+  });
+
+  it("refuses an unprefixed pulse_oidc_tx cookie when secureCookies is true", async () => {
+    const { app, idToken, stub } = harness({ secureCookies: true });
+    const { state, nonce, cookie } = await startLogin(app);
+    idToken.value = await issuer.signIdToken({ nonce });
+    const stripped = cookie.replace("__Host-", "");
+
+    const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, {
+      cookie: stripped,
+    });
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location") ?? "").searchParams.get("auth_error")).toBe(
+      "sign_in_failed",
+    );
+    expect(stub.calls).toHaveLength(0);
+    expect(cookieFrom(res, "__Host-pulse_web_session")).toBeNull();
+  });
+
+  it("revokes a pre-existing web session cookie once the new session is created", async () => {
+    const { app, runtime, idToken } = harness();
+    const prior = await runtime.runPromise(webSessionService.create(identity));
+    const { state, nonce, cookie: txCookie } = await startLogin(app);
+    idToken.value = await issuer.signIdToken({ nonce });
+
+    const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, {
+      cookie: `${txCookie}; __Host-pulse_web_session=${prior.token}`,
+    });
+    expect(res.status).toBe(302);
+    const nextSession = cookieFrom(res, "__Host-pulse_web_session");
+    expect(nextSession).toMatch(/^__Host-pulse_web_session=.+/);
+
+    const priorProbe = await get(app, "/api/auth/session", {
+      cookie: `__Host-pulse_web_session=${prior.token}`,
+    });
+    expect(await priorProbe.json()).toEqual({ signedIn: false });
+
+    const nextProbe = await get(app, "/api/auth/session", { cookie: nextSession ?? "" });
+    expect(await nextProbe.json()).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+  });
+
+  it("leaves a pre-existing web session live when callback validation fails", async () => {
+    const { app, runtime } = harness();
+    const prior = await runtime.runPromise(webSessionService.create(identity));
+    const { cookie: txCookie } = await startLogin(app);
+
+    const res = await get(app, "/api/auth/oidc/callback?code=abc&state=wrong-state", {
+      cookie: `${txCookie}; __Host-pulse_web_session=${prior.token}`,
+    });
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location") ?? "").searchParams.get("auth_error")).toBe(
+      "sign_in_failed",
+    );
+
+    const priorProbe = await get(app, "/api/auth/session", {
+      cookie: `__Host-pulse_web_session=${prior.token}`,
+    });
+    expect(await priorProbe.json()).toMatchObject({ signedIn: true, osnProfileId: "usr_alice" });
+  });
+
+  it("completes sign-in even if revoking the pre-existing web session fails", async () => {
+    const { app, runtime, idToken } = harness();
+    const prior = await runtime.runPromise(webSessionService.create(identity));
+    const { state, nonce, cookie: txCookie } = await startLogin(app);
+    idToken.value = await issuer.signIdToken({ nonce });
+    const spy = vi
+      .spyOn(webSessionService, "revoke")
+      .mockReturnValueOnce(Effect.die(new Error("simulated revoke fault")));
+
+    try {
+      const res = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, {
+        cookie: `${txCookie}; __Host-pulse_web_session=${prior.token}`,
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(RETURN_TO);
+      expect(cookieFrom(res, "__Host-pulse_web_session")).toMatch(/^__Host-pulse_web_session=.+/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -286,7 +378,7 @@ describe("GET /api/auth/session", () => {
     const created = await runtime.runPromise(webSessionService.create(identity));
 
     const res = await get(app, "/api/auth/session", {
-      cookie: `pulse_web_session=${created.token}`,
+      cookie: `__Host-pulse_web_session=${created.token}`,
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
@@ -325,7 +417,7 @@ describe("GET /api/auth/session", () => {
     );
 
     const res = await get(app, "/api/auth/session", {
-      cookie: `pulse_web_session=${created.token}`,
+      cookie: `__Host-pulse_web_session=${created.token}`,
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ signedIn: true, displayName: "Alice Renamed" });
@@ -336,11 +428,19 @@ describe("GET /api/auth/session", () => {
     const stale = await runtime.runPromise(webSessionService.create(identity, -1));
 
     expect(
-      await (await get(app, "/api/auth/session", { cookie: "pulse_web_session=nope" })).json(),
+      await (
+        await get(app, "/api/auth/session", { cookie: "__Host-pulse_web_session=nope" })
+      ).json(),
     ).toEqual({ signedIn: false });
     expect(
       await (
-        await get(app, "/api/auth/session", { cookie: `pulse_web_session=${stale.token}` })
+        await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${stale.token}` })
+      ).json(),
+    ).toEqual({ signedIn: false });
+    const live = await runtime.runPromise(webSessionService.create(identity));
+    expect(
+      await (
+        await get(app, "/api/auth/session", { cookie: `pulse_web_session=${live.token}` })
       ).json(),
     ).toEqual({ signedIn: false });
   });
@@ -357,14 +457,22 @@ describe("POST /api/auth/signout", () => {
   it("clears the cookie and drops the session row", async () => {
     const { app, runtime } = harness();
     const created = await runtime.runPromise(webSessionService.create(identity));
-    const cookie = `pulse_web_session=${created.token}`;
+    const cookie = `__Host-pulse_web_session=${created.token}`;
 
     const res = await post(app, "/api/auth/signout", { cookie });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    const cleared = res.headers.getSetCookie().find((c) => c.startsWith("pulse_web_session="));
-    expect(cleared).toContain("pulse_web_session=;");
-    expect(cleared).toContain("Max-Age=0");
+    const clearedHost = res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("__Host-pulse_web_session="));
+    expect(clearedHost).toContain("__Host-pulse_web_session=;");
+    expect(clearedHost).toContain("Max-Age=0");
+    expect(clearedHost).toContain("Secure");
+    const clearedLegacy = res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("pulse_web_session="));
+    expect(clearedLegacy).toContain("pulse_web_session=;");
+    expect(clearedLegacy).toContain("Max-Age=0");
 
     expect(await (await get(app, "/api/auth/session", { cookie })).json()).toEqual({
       signedIn: false,
@@ -391,20 +499,20 @@ describe("POST /api/auth/signout", () => {
     );
 
     const res = await post(app, "/api/auth/signout?all=1", {
-      cookie: `pulse_web_session=${here.token}`,
+      cookie: `__Host-pulse_web_session=${here.token}`,
     });
     expect(res.status).toBe(200);
 
     for (const token of [here.token, elsewhere.token]) {
       expect(
         await (
-          await get(app, "/api/auth/session", { cookie: `pulse_web_session=${token}` })
+          await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${token}` })
         ).json(),
       ).toEqual({ signedIn: false });
     }
     expect(
       await (
-        await get(app, "/api/auth/session", { cookie: `pulse_web_session=${other.token}` })
+        await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${other.token}` })
       ).json(),
     ).toMatchObject({ signedIn: true, osnProfileId: "usr_bob" });
   });

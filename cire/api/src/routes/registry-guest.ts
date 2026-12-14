@@ -88,9 +88,12 @@ const logDefect = (cause: unknown) => Effect.logError("registry guest handler de
  * true: a guest must never be offered a button that cannot lead anywhere, nor
  * pay for a gift nothing will record.
  */
-export const createRegistryGuestListRoutes = (db: Db, deps: { readonly takesPayments: boolean }) =>
+export const createRegistryGuestListRoutes = (
+  db: Db,
+  deps: { readonly takesPayments: boolean; readonly secureCookies?: boolean },
+) =>
   new Elysia({ prefix: "/api/invite" })
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, deps.secureCookies ?? false))
     .get("/:slug/registry", ({ params, familyId, set }) => {
       if (!familyId) return unauthorisedSync(set);
       set.headers["cache-control"] = "no-store";
@@ -187,9 +190,9 @@ export const createRegistryGuestImageRoutes = (
  * your own claims is what the gift page does on every mount, and putting it
  * behind the write limiter would 429 a NAT'd household for browsing.
  */
-export const createRegistryGuestMineRoutes = (db: Db) =>
+export const createRegistryGuestMineRoutes = (db: Db, secureCookies: boolean = false) =>
   new Elysia({ prefix: "/api/invite" })
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .get("/:slug/registry/mine", ({ params, familyId, set }) => {
       if (!familyId) return unauthorisedSync(set);
       set.headers["cache-control"] = "no-store";
@@ -285,7 +288,7 @@ export interface RegistryContributeDeps {
  */
 export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeDeps) =>
   new Elysia({ prefix: "/api/invite" })
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, deps.guestOrigin.startsWith("https://")))
     .use(rateLimitMiddleware(deps.limiter))
     .post(
       "/:slug/registry/contribute",
@@ -409,6 +412,8 @@ export const createRegistryContributeRoutes = (db: Db, deps: RegistryContributeD
 export interface RegistryGuestClaimDeps {
   /** Per-IP limiter for the two guest writes. Required. */
   readonly limiter: RateLimiterBackend;
+  /** True on HTTPS tiers (`__Host-cire_session`); false on local HTTP. */
+  readonly secureCookies?: boolean;
 }
 
 /**
@@ -457,7 +462,7 @@ export interface RegistryGuestClaimDeps {
 export const createRegistryGuestClaimRoutes = (db: Db, deps: RegistryGuestClaimDeps) =>
   new Elysia({ prefix: "/api/invite" })
     .use(rateLimitMiddleware(deps.limiter))
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, deps.secureCookies ?? false))
     .post(
       "/:slug/registry/items/:itemId/claim",
       async ({ params, familyId, request, set }) => {

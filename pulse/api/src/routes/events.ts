@@ -275,9 +275,15 @@ export const createEventsRoutes = (
     commsBlast?: RateLimiterBackend;
   } = {},
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
+  secureCookies: boolean = false,
 ) => {
   const runtime = ManagedRuntime.make(dbLayer);
-  const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
+  const resolveCaller = makeCallerResolver({
+    runtime,
+    verification,
+    testKey: _testKey,
+    secureCookies,
+  });
   const eventCreateLimiter =
     writeRateLimiters.eventCreate ?? createDefaultWriteRateLimiter("event_create");
   const eventUpdateLimiter =

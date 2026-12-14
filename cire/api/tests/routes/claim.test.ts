@@ -22,7 +22,7 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { hostCodeService } from "../../src/services/host-code";
-import { eff } from "../test-helpers";
+import { appRequest, eff } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { eventIdsOf, guestNamed } from "../test-helpers/plus-one";
 
@@ -968,5 +968,59 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
     expect(body.preview).toBe(true);
     expect(body.accountLink).toEqual({ enabled: false });
     expect(body).not.toHaveProperty("member");
+  });
+
+  it("uses __Host-cire_session strictly over HTTPS on claim, restore, member clear, and signout", async () => {
+    const origin = "https://invite.cire.test";
+    const httpsDb = createDb(":memory:");
+    seedDb(httpsDb);
+    const httpsApp = createApp(httpsDb, {
+      webOrigin: origin,
+      allowedOrigins: [origin],
+      claimLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+      claimSessionLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+
+    const claimed = await appRequest(httpsApp, "/api/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin },
+      body: JSON.stringify({ publicId: "TESTFOR-JOY-DD44" }),
+    });
+    expect(claimed.status).toBe(200);
+    const setCookies = claimed.headers.getAll("set-cookie");
+    const hostCookie = setCookies.find((c) => c.startsWith("__Host-cire_session="))!;
+    expect(hostCookie).toContain("Secure");
+    expect(setCookies.find((c) => c.startsWith("cire_session=;"))).toContain("Max-Age=0");
+    const token = hostCookie.split(";")[0]!.split("=")[1]!;
+
+    const refusedLegacy = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
+      headers: { cookie: `cire_session=${token}` },
+    });
+    expect(refusedLegacy.status).toBe(401);
+
+    const okHost = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
+      headers: { cookie: `__Host-cire_session=${token}` },
+    });
+    expect(okHost.status).toBe(200);
+
+    const clearMember = await appRequest(httpsApp, "/api/claim/member", {
+      method: "DELETE",
+      headers: { origin, cookie: `__Host-cire_session=${token}` },
+    });
+    expect(clearMember.status).toBe(204);
+
+    const signout = await appRequest(httpsApp, "/api/claim/signout", {
+      method: "POST",
+      headers: { origin, cookie: `__Host-cire_session=${token}` },
+    });
+    expect(signout.status).toBe(204);
+    const outCookies = signout.headers.getAll("set-cookie");
+    expect(outCookies.find((c) => c.startsWith("__Host-cire_session=;"))).toContain("Max-Age=0");
+    expect(outCookies.find((c) => c.startsWith("cire_session=;"))).toContain("Max-Age=0");
+
+    const afterSignout = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
+      headers: { cookie: `__Host-cire_session=${token}` },
+    });
+    expect(afterSignout.status).toBe(401);
   });
 });

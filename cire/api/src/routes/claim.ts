@@ -16,8 +16,8 @@ import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import { type AccountLinking, isAccountLinkingOn } from "../lib/account-linking";
 import {
-  buildSessionCookie,
-  clearSessionCookie,
+  buildSessionCookies,
+  clearSessionCookies,
   parseOrganiserSessionToken,
   parseSessionToken,
 } from "../lib/cookie";
@@ -55,6 +55,7 @@ function accountLinkGate(
   linking: AccountLinking,
   request: Request,
   memberGuestId: string | null,
+  secureCookies: boolean,
 ): AccountLinkGate {
   const waitUntil = getWaitUntil(request);
   return {
@@ -63,7 +64,7 @@ function accountLinkGate(
       waitUntil?.(answer);
       return answer;
     },
-    osnSessionToken: parseOrganiserSessionToken(request.headers.get("cookie")),
+    osnSessionToken: parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
     memberGuestId,
     resolveAccountId: linking.resolveAccountId,
     avatarOrigins: linking.avatarOrigins,
@@ -89,8 +90,9 @@ export interface ClaimRouteOptions {
 export const createClaimRoutes = (
   db: Db,
   { webOrigin, limiter, turnstileVerifier = null, accountLinking }: ClaimRouteOptions,
-) =>
-  new Elysia({ prefix: "/api/claim" }).use(rateLimitMiddleware(limiter)).post(
+) => {
+  const secureCookies = webOrigin.startsWith("https://");
+  return new Elysia({ prefix: "/api/claim" }).use(rateLimitMiddleware(limiter)).post(
     "/",
     async ({ request, set }) => {
       set.headers["cache-control"] = "no-store";
@@ -109,7 +111,7 @@ export const createClaimRoutes = (
           const { publicId } = yield* Schema.decodeUnknownEffect(ClaimBody)(raw);
           const result = yield* claimService.lookup(
             publicId.trim().toUpperCase(),
-            accountLinkGate(accountLinking, request, null),
+            accountLinkGate(accountLinking, request, null, secureCookies),
           );
           const member = result.member?.guestId ?? null;
           const session: { token: string; expiresAt: Date } | undefined = yield* sessionService
@@ -119,8 +121,8 @@ export const createClaimRoutes = (
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
           }
           if (session) {
-            set.headers["set-cookie"] = buildSessionCookie(session.token, {
-              secure: webOrigin.startsWith("https://"),
+            set.headers["set-cookie"] = buildSessionCookies(session.token, {
+              secure: secureCookies,
               maxAgeSeconds: SESSION_TTL_SECONDS,
             });
           }
@@ -144,6 +146,7 @@ export const createClaimRoutes = (
     },
     { parse: () => ({}) },
   );
+};
 
 export interface ClaimSignoutRouteOptions {
   /** Primary origin (used for the cleared cookie's `secure` flag). */
@@ -181,14 +184,15 @@ export interface ClaimSignoutRouteOptions {
 export const createClaimSignoutRoutes = (
   db: Db,
   { webOrigin, limiter }: ClaimSignoutRouteOptions,
-) =>
-  new Elysia({ prefix: "/api/claim" })
+) => {
+  const secureCookies = webOrigin.startsWith("https://");
+  return new Elysia({ prefix: "/api/claim" })
     .use(rateLimitMiddleware(limiter))
     .post("/signout", async ({ request, set }) => {
-      const token = parseSessionToken(request.headers.get("cookie"));
+      const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
 
-      set.headers["set-cookie"] = clearSessionCookie({
-        secure: webOrigin.startsWith("https://"),
+      set.headers["set-cookie"] = clearSessionCookies({
+        secure: secureCookies,
       });
       set.headers["cache-control"] = "no-store";
 
@@ -204,6 +208,7 @@ export const createClaimSignoutRoutes = (
       set.status = 204;
       return null;
     });
+};
 
 class SessionNotForWedding extends Data.TaggedError("SessionNotForWedding") {}
 
@@ -246,14 +251,15 @@ export interface ClaimSessionRouteOptions {
 export const createClaimSessionRoutes = (
   db: Db,
   { webOrigin, limiter, accountLinking }: ClaimSessionRouteOptions,
-) =>
-  new Elysia({ prefix: "/api/claim" })
+) => {
+  const secureCookies = webOrigin.startsWith("https://");
+  return new Elysia({ prefix: "/api/claim" })
     .use(rateLimitMiddleware(limiter))
     .onBeforeHandle({ as: "scoped" }, ({ set }) => {
       set.headers["cache-control"] = "no-store";
       set.headers.vary = "Origin, Cookie";
     })
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .get("/session", async ({ familyId, memberGuestId, set, query, request }) => {
       if (!familyId) {
         set.status = 401;
@@ -272,10 +278,10 @@ export const createClaimSessionRoutes = (
           if (!ownsWedding) return yield* Effect.fail(new SessionNotForWedding());
           const result = yield* claimService.restore(
             familyId,
-            accountLinkGate(accountLinking, request, memberGuestId),
+            accountLinkGate(accountLinking, request, memberGuestId, secureCookies),
           );
           const chosen = result.member?.guestId ?? null;
-          const token = parseSessionToken(request.headers.get("cookie"));
+          const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
           if (memberGuestId === null && chosen !== null && token) {
             const write = sessionService.setMember(token, familyId, chosen).pipe(
               Effect.tap(() => Effect.sync(() => metricHouseholdMemberChosen("auto_single"))),
@@ -291,8 +297,8 @@ export const createClaimSessionRoutes = (
           Effect.catchTag("InvalidCredentials", () =>
             Effect.sync(() => {
               set.status = 401;
-              set.headers["set-cookie"] = clearSessionCookie({
-                secure: webOrigin.startsWith("https://"),
+              set.headers["set-cookie"] = clearSessionCookies({
+                secure: secureCookies,
               });
               return { error: "Invalid credentials" };
             }),
@@ -306,6 +312,7 @@ export const createClaimSessionRoutes = (
         ),
       );
     });
+};
 
 export interface ClaimMemberRouteOptions {
   /** Per-IP limiter. Shares the restore route's page-load-sized budget. */
@@ -317,6 +324,8 @@ export interface ClaimMemberRouteOptions {
    * it is written; absent, every removal answers 503 (`lib/deletion-records.ts`).
    */
   deletionRecords?: DeletionRecordStore;
+  /** True on HTTPS tiers (`__Host-` cookies); false on local HTTP. */
+  secureCookies?: boolean;
 }
 
 const LINKING_OFF: AccountLinkState = { enabled: false };
@@ -432,6 +441,7 @@ export const createClaimMemberRoutes = (
     limiter,
     accountLinking,
     deletionRecords = missingDeletionRecordStore(),
+    secureCookies = false,
   }: ClaimMemberRouteOptions,
 ) =>
   new Elysia({ prefix: "/api/claim" })
@@ -439,7 +449,7 @@ export const createClaimMemberRoutes = (
     .onBeforeHandle({ as: "scoped" }, ({ set }) => {
       set.headers["cache-control"] = "no-store";
     })
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .post(
       "/member",
       async ({ familyId, request, set }) => {
@@ -447,7 +457,7 @@ export const createClaimMemberRoutes = (
           set.status = 401;
           return { error: "Unauthorized" };
         }
-        const token = parseSessionToken(request.headers.get("cookie"));
+        const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
         if (!token) {
           set.status = 401;
           return { error: "Unauthorized" };
@@ -470,7 +480,7 @@ export const createClaimMemberRoutes = (
                   ? accountLinkService
                       .householdState(
                         familyId,
-                        parseOrganiserSessionToken(request.headers.get("cookie")),
+                        parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
                         {
                           guestId,
                           resolveAccountId: accountLinking.resolveAccountId,
@@ -552,7 +562,7 @@ export const createClaimMemberRoutes = (
       { parse: () => ({}) },
     )
     .delete("/member", async ({ familyId, request, set }) => {
-      const token = parseSessionToken(request.headers.get("cookie"));
+      const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
       if (familyId && token) {
         const cleared = await runCire(
           sessionService.setMember(token, familyId, null).pipe(

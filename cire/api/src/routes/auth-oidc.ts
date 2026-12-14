@@ -7,10 +7,10 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import {
-  buildOidcTxCookie,
-  buildOrganiserSessionCookie,
-  clearOidcTxCookie,
-  clearOrganiserSessionCookie,
+  buildOidcTxCookies,
+  buildOrganiserSessionCookies,
+  clearOidcTxCookies,
+  clearOrganiserSessionCookies,
   parseOidcTxCookie,
   parseOrganiserSessionToken,
 } from "../lib/cookie";
@@ -69,7 +69,7 @@ const portalLoginFor = (
 };
 
 const errorRedirect = (location: string, secure: boolean): Response =>
-  redirect(location, [clearOidcTxCookie({ secure })]);
+  redirect(location, clearOidcTxCookies({ secure }));
 
 export interface AuthOidcRouteOptions {
   /** Fully-built RP config; `null` ⇒ the tier has no OIDC credentials. */
@@ -170,12 +170,13 @@ export const createAuthOidcRoutes = (
         });
       }
       metricOidcLogin("start");
-      return redirect(started.authorizeUrl, [
-        buildOidcTxCookie(started.tx, {
+      return redirect(
+        started.authorizeUrl,
+        buildOidcTxCookies(started.tx, {
           secure: secureCookies,
           maxAgeSeconds: started.txMaxAgeSeconds,
         }),
-      ]);
+      );
     })
     .get("/oidc/callback", async ({ query, request }) => {
       if (!oidc) {
@@ -185,7 +186,7 @@ export const createAuthOidcRoutes = (
           secureCookies,
         );
       }
-      const tx = parseOidcTxCookie(request.headers.get("cookie"));
+      const tx = parseOidcTxCookie(request.headers.get("cookie"), secureCookies);
 
       if (typeof query["error"] === "string") {
         metricOidcLogin("provider_error");
@@ -228,20 +229,34 @@ export const createAuthOidcRoutes = (
         );
       }
 
+      const priorToken = parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies);
+      if (priorToken) {
+        try {
+          await runCire(
+            organiserSessionService.revoke(priorToken).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchCause(() =>
+                Effect.logError("OIDC callback could not revoke prior organiser session"),
+              ),
+            ),
+          );
+        } catch {}
+      }
+
       metricOidcLogin("callback_ok");
       return redirect(result.returnTo, [
-        buildOrganiserSessionCookie(session.token, {
+        ...buildOrganiserSessionCookies(session.token, {
           secure: secureCookies,
           maxAgeSeconds: SESSION_TTL_SECONDS,
         }),
-        clearOidcTxCookie({ secure: secureCookies }),
+        ...clearOidcTxCookies({ secure: secureCookies }),
       ]);
     });
 
   const sessionRoutes = new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(sessionLimiter))
     .get("/session", async ({ request }) => {
-      const token = parseOrganiserSessionToken(request.headers.get("cookie"));
+      const token = parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies);
       if (!token) return { signedIn: false as const };
       const session = await runCire(
         organiserSessionService.validate(token).pipe(
@@ -264,7 +279,7 @@ export const createAuthOidcRoutes = (
       };
     })
     .post("/signout", async ({ request, query, set }) => {
-      const token = parseOrganiserSessionToken(request.headers.get("cookie"));
+      const token = parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies);
       if (token) {
         await runCire(
           Effect.gen(function* () {
@@ -284,7 +299,7 @@ export const createAuthOidcRoutes = (
           ),
         );
       }
-      set.headers["set-cookie"] = clearOrganiserSessionCookie({ secure: secureCookies });
+      set.headers["set-cookie"] = clearOrganiserSessionCookies({ secure: secureCookies });
       return { ok: true };
     });
 
