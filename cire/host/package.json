@@ -17,7 +17,7 @@
     "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",
     "test:run": "bunx --bun vitest run --project 'unit*'",
-    "test:browser": "bunx --bun vitest run --project browser",
+    "test:browser": "bunx --bun vitest run --project browser --project browser-touch",
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },
   "dependencies": {

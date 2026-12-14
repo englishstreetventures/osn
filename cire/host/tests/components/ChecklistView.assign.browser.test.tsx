@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cdp, commands, page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -22,6 +22,7 @@ import {
   setCachedTasks,
   type TaskRow,
 } from "../../src/lib/tasks-store";
+import { assignOpeningMs } from "../test-support/assign-pace";
 
 const row = (over: Partial<TaskRow>): TaskRow => ({
   id: "tsk_1",
@@ -248,14 +249,7 @@ const optionNamed = (listbox: HTMLElement, name: string) =>
     .getAllByRole("option")
     .find((o) => o.querySelector("[data-name]")?.textContent === name)!;
 
-let touchedBy: string | undefined;
-
-beforeEach(async ({ task }) => {
-  if (touchedBy !== undefined && touchedBy !== task.id) {
-    throw new Error(
-      `"${task.name}" runs after touch emulation was turned on; move it above "the popover's pace follows the input"`,
-    );
-  }
+beforeEach(async () => {
   __resetTasksCache();
   __resetHostsCache();
   authFetch.mockReset();
@@ -852,41 +846,9 @@ describe("a re-read of the seats while the popover is open, in Chrome", () => {
 });
 
 describe("the popover's pace follows the input", () => {
-  async function openingMs() {
-    answering(FOUR);
-    seedTasks([row({ id: "a", title: "Book venue" })]);
-    render(() => (
-      <div style={{ padding: "16px" }}>
-        <ChecklistView weddingId="wed_1" canEdit={true} />
-      </div>
-    ));
-    fireEvent.click(screen.getByRole("button", { name: "Assign people to Book venue" }));
-    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const opening = dialog.getAnimations();
-    expect(opening.length, "the panel ran nothing as it opened").toBeGreaterThan(0);
-    const ms = Math.max(...opening.map((a) => Number(a.effect!.getComputedTiming().duration)));
-    await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(dialog.isConnected).toBe(false));
-    cleanup();
-    return ms;
-  }
-
   it("opens in 200ms with a mouse", async () => {
     await page.viewport(1280, 800);
     expect(matchMedia("(pointer: fine)").matches).toBe(true);
-    expect(await openingMs()).toBeLessThanOrEqual(200);
-  });
-
-  it("keeps 320ms on touch", async ({ task }) => {
-    await page.viewport(1280, 800);
-    touchedBy = task.id;
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    try {
-      expect(matchMedia("(pointer: coarse)").matches).toBe(true);
-      expect(await openingMs()).toBe(320);
-    } finally {
-      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    }
+    expect(await assignOpeningMs(authFetch, FOUR, ME.hostId)).toBeLessThanOrEqual(200);
   });
 });

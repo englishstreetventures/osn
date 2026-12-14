@@ -9,9 +9,10 @@ export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   test: {
     ...base.test,
-    projects: base.test?.projects?.filter(
-      (project) =>
-        typeof project !== "object" || !("test" in project) || project.test?.name !== "browser",
-    ),
+    projects: base.test?.projects?.filter((project) => {
+      if (typeof project !== "object" || !("test" in project)) return true;
+      const name = project.test?.name;
+      return typeof name !== "string" || !name.startsWith("browser");
+    }),
   },
 });
