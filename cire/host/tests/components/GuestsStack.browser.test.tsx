@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { screen, within } from "@tools/solid-testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -744,6 +744,7 @@ describe("moving within the stack", () => {
       "event name: the whole name opens",
       panel.textContent?.includes("Sangeet night and welcome dinner") === true,
     );
+    await vi.waitFor(() => expect(document.activeElement).toBe(panel));
     expectPass(
       "event name: the head says it is open",
       button.getAttribute("aria-expanded") === "true",
@@ -754,9 +755,10 @@ describe("moving within the stack", () => {
     );
     expectPass(
       "event name: no head mounts a popover of its own",
-      document.querySelector(
-        "[data-head-strip] [data-closed], [data-head-strip] [data-expanded]",
-      ) === null,
+      document.querySelectorAll('[data-slot="popover-content"]').length === 1 &&
+        panel.matches('[data-slot="popover-content"]') &&
+        panel.closest("[data-edit-card]") === null &&
+        card.querySelector("[data-head-strip] [data-slot]") === null,
     );
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -767,6 +769,14 @@ describe("moving within the stack", () => {
     expectPass(
       "event name: the head says it is closed",
       button.getAttribute("aria-expanded") === "false",
+    );
+    await userEvent.click(button);
+    await screen.findByRole("dialog");
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expectPass(
+      "event name: a press on the open head closes it, and it stays closed",
+      screen.queryByRole("dialog") === null && button.getAttribute("aria-expanded") === "false",
     );
     const other = document
       .querySelectorAll("[data-edit-card]")[1]!
@@ -780,7 +790,12 @@ describe("moving within the stack", () => {
       "event name: one popover at a time",
       document.querySelectorAll("[role=dialog]").length === 1,
     );
-    other.remove();
+    const fits = document.createElement("style");
+    fits.textContent = "[data-event-head] { font-size: 2px !important; }";
+    document.head.append(fits);
+    onTestFinished(() => fits.remove());
+    await page.viewport(1279, 800);
+    await vi.waitFor(() => expect(other.isConnected).toBe(false));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass("event name: no popover outlives its head", screen.queryByRole("dialog") === null);
   });

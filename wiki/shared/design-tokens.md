@@ -318,7 +318,7 @@ reset of it are both on `translate`: listed, it would fly a sheet in from the
 middle of the screen when a phone turns with it open. Kobalte unmounts a
 closed panel at once; `@shared/ui`'s exit hold keeps it drawn while the
 panel's own CSS animations and transitions run
-([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]),
+([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]),
 so the slide out is what keeps a closing sheet on the page, and the two
 utilities run no keyframes. At `md` and up the sheet is
 the centred card and runs the card's keyframes. Carried across `md` while
@@ -338,7 +338,7 @@ sliding and fading.
 
 **A `Dialog` sheet dragged and let go settles on a spring, not a token.**
 Below `md` a sheet follows a finger dragged down its title row
-([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]] has the gesture), and once let go it closes
+([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]] has the gesture), and once let go it closes
 or goes back on a critically damped spring with a 0.3s response, started at
 the speed the sheet had: the owner's "Soft spring, 300-360ms" on #2288
 (2026-11-23). Its length and curve differ with every release, so no token

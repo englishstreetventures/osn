@@ -27,6 +27,7 @@
  * pair clears the contrast floor the contract asks of it so the components can
  * be asserted without a waiver.
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/design-tokens/tokens.css";
 

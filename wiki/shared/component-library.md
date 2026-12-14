@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # Component Library (Zaidan)
@@ -110,7 +110,7 @@ shared/ui/src/
     ├── orb.tsx             ← Orb — a dotted sphere that moves while something is in progress; its own export
     ├── orb-api.ts          ← the types the `./ui/orb` export gives a consumer; no code
     ├── otp-input.tsx       ← OtpInput (6-digit code verification)
-    ├── popover.tsx         ← Popover, PopoverTrigger, … (Kobalte)
+    ├── popover.tsx         ← Popover, PopoverTrigger, PopoverContent (UI SDK)
     ├── portal-mount.ts     ← where a popover's or a menu's panel portals: the open modal dialog, else <body>
     ├── props.ts            ← SafeProps — element props minus innerHTML/innerText/textContent
     ├── qr-code.tsx         ← QrCode
@@ -200,31 +200,74 @@ spreads its rest props onto an element therefore type-checks
 prop passing and is a script tag. `shared/ui/src/ui/props.ts` omits the three,
 so the mistake is a compile error. Anything that genuinely needs to write markup
 reaches for a bare element and says why. `Badge`, `Checkbox`, `Input`, the
-menu's parts, `PopoverContent`, `RadioGroup`, `Select`, `Switch`, the table's
+menu's parts, `PopoverTrigger`, `PopoverContent`, `RadioGroup`, `Select`, `Switch`, the table's
 parts, `Textarea` and `Tooltip` are typed with it; `Notice` and `Chip` go
 further and take an allow-list of props. `shared/ui/tests/ui/markup-props.test.tsx`
-fails the type check if the menu's parts, `PopoverContent`, `Chip` or `Badge`
+fails the type check if the menu's parts, the popover's parts, `Chip` or `Badge`
 takes markup again, and `shared/ui/tests/ui/notice.dom.test.tsx` does the same for `Notice`.
 
 ### `InfoPopover` — the form-field explainer
 
 A circled glyph beside a form label, opening a `Popover` panel that says what the
 field is for. `glyph` chooses the character (`?` by default, `i` where the panel
-states a fact rather than answering a question), and `placement` chooses the side —
-Kobalte's default `"bottom"` opens the panel over whatever sits below the trigger,
+states a fact rather than answering a question), and `side` chooses the side —
+the default `"bottom"` opens the panel over whatever sits below the trigger,
 which for a field label is the input itself, so a form field usually wants `"top"`.
 
-The trigger is a native `<button type="button">`: Kobalte's `ButtonRoot` supplies
-that default, so it never submits the form it sits inside. `@shared/ui`'s own tests
+The trigger is a native `<button type="button">`: UI SDK's popover trigger
+renders one, so it never submits the form it sits inside. `@shared/ui`'s own tests
 hold that guarantee rather than trusting it.
 
-> [!important] Why `PopoverContent` carries `data-kb-top-layer`
+### `Popover` — a house wrapper over UI SDK's
+
+`Popover`, `PopoverTrigger` and `PopoverContent` wrap `@ui-sdk/solid`'s popover
+(`shared/ui/src/ui/popover.tsx`). It is not modal. `Popover` takes `open`,
+`defaultOpen` and `onOpenChange(open, details)`; `details.reason` says why it
+closes (`"escape-key"`, `"outside-press"`, `"focus-out"`, …) and
+`details.event` holds the press, so a controlled caller refuses a close by not
+passing it on. `PopoverTrigger` is a `<button type="button">`; `render` draws it
+as something else, such as a `Button`, by spreading the attributes it is given:
+`render={(attrs) => <Button {...attrs} variant="ghost" />}`.
+
+`PopoverContent` decides where the panel goes and how it moves:
+
+- **Placement.** `side` (default `"bottom"`), `align` (default `"center"`),
+  `sideOffset` (default 0, flush, where UI SDK's own default is 4). UI SDK flips
+  the side when there is no room; the wrapper also flips `start` to `end` and back,
+  as Kobalte did, when the panel would pass the window's 8px margin and the other
+  end passes it by less (`cire/ui`'s dietary picker opens at `start`). `anchor`
+  places it against an element with no trigger (`GuestsEditor`'s cut-short heads).
+- **Where it renders.** Into the last open modal `<dialog>` (`portal-mount.ts`),
+  else `<body>`, read as it appears; `container` overrides that. Without a
+  target UI SDK would render it in place, where it would take the text style
+  and the clipping of whatever it is written in. Where the browser has the
+  Popover API it paints in the top layer, so a `frame` `Modal` does not clip it.
+- **Focus.** It stays where it is as the panel opens; `initialFocus="content"`
+  moves it in, and `finalFocus` names where it goes on a close from inside. A
+  press on a spot that takes no focus gives it back to the trigger. Tab from
+  the open trigger moves into the panel: to its first control, or to a panel
+  with none, which then draws `ring-ui-focus`. In a contrast theme the panel
+  draws a 2px solid outline instead.
+- **Motion.** It grows from the corner facing its anchor — twelve
+  `data-side`/`data-align` keyword corners, left-to-right only — on the shared
+  `ui-enter` and leaves on `ui-exit` while UI SDK holds it in
+  `data-ending-style`. UI SDK waits on every animation and transition that
+  starts inside the panel at the close, so the panel stops its descendants'
+  transitions then, and leaves on its own exit alone.
+
+> [!important] Why `PopoverContent` carries `data-kb-top-layer` twice
 > Kobalte's `Dialog` defaults to `modal: true` and sets `aria-hidden="true"` on
 > everything outside itself — including nodes portalled to `<body>` after it
-> opened, which it reaches with a `MutationObserver`. `PopoverContent` portals to
-> `<body>`, so a popover opened from inside a dialog would be visible on screen
-> and absent from the accessibility tree. `data-kb-top-layer` is what exempts a
-> node from that walk; Kobalte itself sets it on `ToastRegion` and nowhere else.
+> opened, which it reaches with a `MutationObserver`. A popover opened from
+> inside a dialog would be visible on screen and absent from the accessibility
+> tree. `data-kb-top-layer` is what exempts a node from that walk; Kobalte
+> itself sets it on `ToastRegion`. The walk adds the marked nodes it finds
+> *inside* a newly added node, never the node itself, so the panel carries the
+> mark and so does a `display: contents` wrapper around its children: the
+> wrapper keeps the panel unhidden, and the panel's own mark makes `Dialog`'s
+> `onInteractOutside` read a press anywhere on it as inside (`dialog.tsx`).
+> The panel also takes `pointer-events: auto`, since a modal `Dialog` sets
+> `pointer-events: none` on `<body>`.
 >
 > It sits on `PopoverContent` rather than behind a prop, because a prop is
 > something every call site inside a dialog has to remember. Outside a dialog
@@ -233,7 +276,8 @@ hold that guarantee rather than trusting it.
 > A test covering this **must flush macrotasks first**: the hide defers through
 > `setTimeout` then `requestAnimationFrame`, so a check made immediately passes
 > while the panel is in fact hidden. `shared/ui/tests/ui/info-popover.dom.test.tsx`
-> holds the guarantee, rendering the popover inside a real `Dialog`.
+> and `shared/ui/tests/popover.browser.test.tsx` hold the guarantee, rendering the
+> popover inside a real `Dialog`, the second with and without the Popover API.
 
 ### `Notice` — five tones, three sizes, a mark that is a shape
 
@@ -938,8 +982,8 @@ opened, so the last is on top) and carries
 click on a row lands. With no modal open it portals to `<body>` with no such
 mark: Kobalte reads the mark outside modals too, and a press inside a marked
 panel never counts as outside another open layer. In a dialog the panel is
-clipped by the dialog's own scroll box and by a `frame` modal, as a popover is
-(englishstreetventures/osn#1089).
+clipped by the dialog's own scroll box and by a `frame` modal. A popover's
+panel is not, where the browser has the Popover API: it paints in the top layer.
 
 **`menu-classes.ts`** holds every class the menu renders. **`menu-touch-classes.ts`**
 holds `MENU_TOUCH`, the rows of a menu drawn without Kobalte: the guest site's
@@ -1087,7 +1131,8 @@ import CireButton from "@cire/ui/button";
 
 | Package                    | Role                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `@kobalte/core`            | Headless UI primitives (Dialog, Popover, Tooltip, Tabs, DropdownMenu)                       |
+| `@kobalte/core`            | Headless UI primitives (Dialog, Tooltip, Tabs, DropdownMenu)                                |
+| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Popover); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
 | `class-variance-authority` | Type-safe variant definitions for Button, Badge                                             |
 | `clsx`                     | Conditional class string joining                                                            |
 
@@ -1185,7 +1230,7 @@ const visibleTabs = createMemo(() => tabs.filter((t) => t.show()));
 
 ### One popup for a list, not one per row
 
-Each Kobalte `Tooltip`, `Popover` or `DropdownMenu` root builds its state, ids
+Each `Tooltip`, `Popover` or `DropdownMenu` root builds its state, ids
 and positioning context when it mounts, opened or not. One per row of a long
 list — a tooltip on each household's four icons, a menu on each household's
 "⋯" — is hundreds of roots of which the reader can open one. Draw the rows'
@@ -1200,10 +1245,14 @@ controls as plain buttons and mount the popup once:
   `DropdownMenuContent` takes `onCloseAutoFocus` to give focus back to that
   button, and an `aria-label` to name the menu. The household list's "⋯"
   (`cire/host/src/components/GuestTable.tsx`).
-- **A popover**: one `Popover` with `anchorRef` set to the pressed button, and
-  `PopoverContent`'s `onInteractOutside` (a second press on the open button is
-  not outside) and `onCloseAutoFocus` (focus back to it). The editor's cut-short
-  event heads (`GuestsEditor.tsx`).
+- **A popover**: one controlled `Popover` with no trigger, `PopoverContent`'s
+  `anchor` set to the pressed button, `initialFocus="content"`, and
+  `finalFocus` naming the button. Its `onOpenChange` ignores a close whose
+  `details.event` lands on the open button (`"outside-press"` for the press,
+  `"focus-out"` for the focus it takes), so the button's own click toggles it.
+  UI SDK neither closes nor moves a panel whose anchor leaves the page, so the
+  button's `onCleanup` closes it. The editor's cut-short event heads
+  (`GuestsEditor.tsx`).
 - **A tooltip**: cire's host portal draws one panel for the page from `data-tip`
   attributes (`cire/host/src/components/ActionTip.tsx`).
 
@@ -1301,9 +1350,9 @@ its ink stays `--ui-ink`.
 
 **`Badge`'s weight.** The label reads the contract's title weight through `font-ui-title`, so an app sets it once with `--ui-weight-title`, for every shared part that reads it, rather than per badge with a class. Where no app maps it the weight is 600, which is what pulse draws; Musubi maps 500 and draws no `Badge`, and the lab draws Musubi's 500 except in `BadgeWeights`' unmapped column, which lends `initial` ([[design-tokens]], §The tokens). The `eyebrow` treatment sets size, case and tracking and leaves the weight alone. A badge is a label, not a control: it carries no focus classes, so a caller never inherits a ring drawn on `focus` with the outline removed, which §Focus above rules out. `shared/ui/tests/badge.browser.test.tsx` checks 600 unmapped and 500 under a wrapper that sets the token, for every variant in both treatments; `shared/ui/tests/badge-default.browser.test.tsx` holds every computed style of the unmapped badge as a snapshot, which a change that moves pulse's badges must rewrite in the open.
 
-### Kobalte components (Dialog, Popover, Tooltip, Tabs)
+### Overlay components (Dialog, Popover, Tooltip, Tabs)
 
-These wrap Kobalte primitives with styling. They provide proper accessibility by default:
+These wrap Kobalte primitives, and `Popover` UI SDK's, with styling. They provide proper accessibility by default:
 
 ```tsx
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/dialog";
@@ -1326,14 +1375,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/
 Key behaviours you get by default:
 
 - **Dialog** — portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
-- **Popover** — portaled, auto-positioned, outside click/Escape dismisses. Focus moves into the panel and back to its trigger only when it is `modal`; a non-modal popover that should take focus uses `cire/host`'s `createPanelFocus` ([[frontend-patterns#Solid 2]])
+- **Popover** — UI SDK's, portaled, auto-positioned, outside press and Escape dismiss; focus moves in only with `initialFocus` (§`Popover` above)
 - **DropdownMenu** — portaled, roving focus by arrow keys, typeahead; §`DropdownMenu` above for its looks and rows
 - **Tabs** — `role="tablist"` / `role="tab"` / `role="tabpanel"`, keyboard arrow navigation
 - **Tooltip** — hover only, panel hidden from assistive technology; §`Tooltip` above says why
 - **Switch** — not Kobalte: a native `<input type="checkbox" role="switch">`, visually hidden inside its label beside a painted track, so Space toggles it and it is announced as a switch. The element carries everything a switch needs, and it renders on the organiser portal, whose bundle budget had no room for Kobalte's form-control layer (~0.9 KB gzip there). Controlled: it shows `checked` and nothing else. Use it where flipping it *is* the action, and a `Checkbox` for a choice saved later with a form. `readOnly` is for someone who may read the setting but not change it — it stays in the tab order, announced as read-only, at full contrast — and `busy` holds it read-only and announced as busy while a change saves, so it keeps focus. `disabled` removes it from the tab order; prefer `readOnly` whenever the state is worth reading
 
 **A closing panel stays drawn through its exit.** Kobalte 2.1
-unmounts an overlay's parts the moment it closes, so `Dialog`, `Popover` and
+unmounts an overlay's parts the moment it closes, so `Dialog` and
 `DropdownMenu` keep theirs through `createExitHold`
 ([exit-hold.ts](../../shared/ui/src/ui/exit-hold.ts)). Each part registers
 itself with `useExitPart`; on close the hold keeps the parts drawn, in
@@ -1347,9 +1396,9 @@ frames more, until Kobalte has handed focus back, so focus never falls to
 motion, except a sheet's fade) it lets go a microtask after the close, and
 under happy-dom, which has no `CSSAnimation`, in the same flush. A component
 outside `@shared/ui` that animates its own Kobalte exit calls
-`createExitHold` itself. A UI SDK popover needs no hold: UI SDK keeps a
-closing popup drawn while the transitions its exit starts run, as
-`cire/host`'s droplet popovers rely on.
+`createExitHold` itself. A UI SDK popover, `@shared/ui`'s `Popover` among them,
+needs no hold: UI SDK keeps a closing popup drawn while the animations and
+transitions its exit starts run, as `cire/host`'s droplet popovers rely on.
 
 **`DialogTitle`'s weight is the contract's title weight.** It reads
 `--ui-weight-title` through `font-ui-title`, which falls back to 600, so an app
@@ -1964,8 +2013,9 @@ platform performs when focus lands on a descendant it believes sits outside the
 box — so a `hidden` panel can be slid sideways with no affordance to slide back.
 `overflow: clip` is not a scroll container and has no scroll offset to move.
 Both axes have to say it: beside an `auto` axis, `clip` computes to `hidden`
-(CSS Overflow 3 §3.1). This does not change what a popover portalled into the
-open dialog can do — it is clipped by the frame either way; see englishstreetventures/osn#1089.
+(CSS Overflow 3 §3.1). A `PopoverContent` inside the frame paints in the top
+layer where the browser has the Popover API, and is not clipped; a
+`DropdownMenuContent` portalled into the dialog is.
 
 #### `presentation`, for where the panel sits
 
@@ -2005,7 +2055,7 @@ two move differently: `Modal`'s sheet rises `--ui-distance-enter` as it fades
 in and sinks `--ui-distance-exit` as it fades out, like its card, while
 `Dialog`'s sheet slides its whole height up and back down at full opacity,
 and under reduced motion fades in place instead
-([[#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+([[#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 
 #### A dialog that only an answer closes
 
@@ -2461,7 +2511,9 @@ Three more `Button` rules (`cire/ui/src/button.tsx`). `bare` keeps `min-h-6 min-
 
 Other `@cire/ui` rules that are easy to break:
 
-- **The dietary picker's popover form is its own entry point** (`dietary-presets-popover.tsx`). Kobalte's popover is about 18.7 KB gzip and would push the guest invite past its size guard ([[bundle-size-guards]]). It cannot sit inside a `frame` `Modal`, whose dialog is `overflow-clip` and cuts the panel off.
+- **The dietary picker's popover form is its own entry point** (`dietary-presets-popover.tsx`). It pulls in UI SDK's popup engine, about 47 KB gzip, which would push the guest invite past its size guard ([[bundle-size-guards]]).
+
+  *Measured 2026-12-14 — `bun run --cwd cire/host build` on 905acefd8, then Node's `gzipSync` (default level) of `cire/host/dist/_astro/popup.*.js`, UI SDK's popup chunk: 47272 B*
 - **The picker names its `<fieldset>` with `aria-label`, not a `<legend>`** (`dietary-presets.tsx`). Callers wrap it in a fieldset whose legend names the household member; a second, inner legend makes screen readers announce only that one and drop the member's name from every checkbox.
 - **`createSlidingPill` stops observing each item when its element goes**, not only when the component unmounts: a tab strip inside `<For>` rebuilds its rows on every switch, and a kept observation holds a dead subtree.
 - **`themeBootScript` accepts only a plain dotted storage key** (`lib/theme-boot.ts`). The script is inlined in `<head>`, so a key that could close the element or the string would write markup there; any other key fails the build.
@@ -3075,7 +3127,7 @@ what a "tone is not carried by hue alone" assertion needs to tell apart. See
 [[browser-tests]].
 
 - Components render standard HTML — tests use `@tools/solid-testing` with role/label queries ([[testing-patterns#Solid component tests]])
-- **Kobalte portals**: Dialog, Popover and Tooltip content is portaled to `<body>`. Use `screen.queryByText()` (searches full document) instead of `container.querySelector()` (searches render container only)
+- **Portals**: Dialog and Tooltip content (Kobalte) and `PopoverContent` (UI SDK) render outside the render container — `<body>`, or for `PopoverContent` an open modal `<dialog>`. Use `screen.queryByText()` (searches full document) instead of `container.querySelector()` (searches render container only); find a popover's panel by `[data-slot="popover-content"]`. A test that deletes `HTMLElement.prototype.showPopover` to stand for a browser without the Popover API also adds `[popover]:not(:popover-open) { display: block }`: UI SDK still sets `popover="manual"`, and Chromium's own stylesheet hides a closed `[popover]`
 - **`Tooltip`'s panel is `aria-hidden`**, so `getByRole("tooltip")` skips it: find it with `document.querySelector('[role="tooltip"]')`. While it is open its words are in the document twice, the hidden copy and the panel, so `getByText(<its text>)` throws
 - **`base:` prefixed class selectors**: Component default classes are prefixed with `base:` in the DOM (e.g. `base:relative` instead of `relative`). CSS selectors must escape the colon: `span.base\\:relative`. Consumer-provided classes (via `class` prop) are NOT prefixed and can be selected normally
 - **Avatar DOM structure**: The `Avatar` wrapper has `base:relative` class. The fallback text is inside a nested `<span>`. Tests that find avatars should use `span.base\\:relative`

@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../src/ui/dropdown-menu";
-import { PopoverContent } from "../../src/ui/popover";
+import { PopoverContent, PopoverTrigger } from "../../src/ui/popover";
 
 describe("the menu's, the popover's, the chip's and the badge's parts", () => {
   it("refuse the props that write markup", () => {
@@ -42,6 +42,8 @@ describe("the menu's, the popover's, the chip's and the badge's parts", () => {
         <DropdownMenuGroup innerHTML="<img src=x onerror=alert(1)>" />
         {/* @ts-expect-error — markup is not a popover panel's prop. */}
         <PopoverContent innerHTML="<img src=x onerror=alert(1)>" />
+        {/* @ts-expect-error — markup is not a popover trigger's prop. */}
+        <PopoverTrigger innerHTML="<img src=x onerror=alert(1)>" />
         {/* @ts-expect-error — markup is not a chip's prop: its words are children. */}
         <Chip innerHTML="<img src=x onerror=alert(1)>">live</Chip>
         {/* @ts-expect-error — nor is a title: a badge explains itself in a Tooltip. */}

@@ -98,7 +98,7 @@ const OVERLAYS: Record<"dialog" | "popover" | "menu" | "accent" | "tooltip", Ove
     )),
     open: () => userEvent.click(button("Open popover")()),
     trigger: button("Open popover"),
-    panel: () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    panel: () => document.querySelector<HTMLElement>('[data-slot="popover-content"]'),
     close: () => escape(OVERLAYS.popover.panel),
   },
   menu: {
@@ -359,7 +359,7 @@ describe("a fade with no scale", () => {
 });
 
 describe("an anchored panel's origin", () => {
-  for (const overlay of [OVERLAYS.popover, OVERLAYS.tooltip, OVERLAYS.menu]) {
+  for (const overlay of [OVERLAYS.tooltip, OVERLAYS.menu]) {
     it(`${overlay.name}: grows from its trigger, through Kobalte's origin variable`, async () => {
       render(overlay.view);
       const panel = await openPanel(overlay);

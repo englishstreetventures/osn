@@ -310,7 +310,7 @@ export const Everything = () => {
 
       <Entry name="Popover" from="@shared/ui/ui/popover">
         <Popover>
-          <PopoverTrigger as={Button} variant="ghost">
+          <PopoverTrigger render={(attrs) => <Button {...attrs} variant="ghost" />}>
             What is a handle?
           </PopoverTrigger>
           <PopoverContent>The name people find you by, across every app.</PopoverContent>
