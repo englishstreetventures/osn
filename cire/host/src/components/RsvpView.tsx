@@ -9,7 +9,6 @@ import DietaryPresets from "@cire/ui/dietary-presets-popover";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
-import { Popover } from "@kobalte/core/popover";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -21,6 +20,7 @@ import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover";
 import {
   type Accessor,
   createEffect,
@@ -42,7 +42,6 @@ import {
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { CIRE_MARKETING_URL } from "../lib/osn";
-import { createPanelFocus } from "../lib/popover-open";
 import {
   fetchRsvpChangeRows,
   isRsvpChangeRows,
@@ -353,50 +352,47 @@ function attestationFor(target: EditTarget) {
 }
 
 function ReplyKey() {
-  const [open, setOpen] = createSignal(false);
-  const focus = createPanelFocus(open);
   return (
-    <Popover placement="bottom-end" gutter={4} open={open()} onOpenChange={setOpen}>
-      <Popover.Trigger
-        as={KeyButton}
-        ref={focus.trigger}
+    <Popover>
+      <PopoverTrigger
         aria-label={KEY_LABEL}
         data-tip={KEY_LABEL}
+        render={(attrs) => <KeyButton {...attrs} />}
       >
         <Info aria-hidden="true" strokeWidth={1.75} class="size-4" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          ref={focus.panel}
-          aria-label={KEY_LABEL}
-          onInteractOutside={focus.onInteractOutside}
-          class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none"
-        >
-          <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
-            <li class="flex items-start gap-2">
-              <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
-                New
-              </span>
-              <span>{NEW_TEXT}.</span>
-            </li>
-            <For each={Object.values(PROVENANCE)}>
-              {(p) => (
-                <li class="flex items-start gap-2">
-                  <span class="flex w-8 shrink-0 justify-center pt-0.5">
-                    <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-                  </span>
-                  <span>
-                    <span class="text-text inline-block font-medium first-letter:uppercase">
-                      {p.name}
-                    </span>{" "}
-                    — {sentence(p.text)}
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Popover.Content>
-      </Popover.Portal>
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        initialFocus="content"
+        aria-label={KEY_LABEL}
+        class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
+      >
+        <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
+          <li class="flex items-start gap-2">
+            <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
+              New
+            </span>
+            <span>{NEW_TEXT}.</span>
+          </li>
+          <For each={Object.values(PROVENANCE)}>
+            {(p) => (
+              <li class="flex items-start gap-2">
+                <span class="flex w-8 shrink-0 justify-center pt-0.5">
+                  <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
+                </span>
+                <span>
+                  <span class="text-text inline-block font-medium first-letter:uppercase">
+                    {p.name}
+                  </span>{" "}
+                  — {sentence(p.text)}
+                </span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </PopoverContent>
     </Popover>
   );
 }

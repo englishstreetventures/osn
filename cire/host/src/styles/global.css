@@ -941,8 +941,11 @@
  * stops them:
  *
  * - `rail-tip` — a row's label arriving beside its icon, a short fade and a
- *   4px slide out of the rail. No exit: Kobalte unmounts a tooltip at once,
- *   which is what a label should do.
+ *   4px slide out of the rail, on `[data-open]`. No exit: a label goes at
+ *   once. UI SDK keeps a closing tooltip drawn while any transition inside it
+ *   runs, so `[data-ending-style]` stops every transition inside, as
+ *   `menu-pop` does (`ModuleSidebar.collapse.browser.test.tsx`). The slide
+ *   moves and scales nothing about a point, so no `transform-origin`.
  * - `rail-label` — the row labels fading back in as the rail widens. The fade
  *   is held for the first part of the run by keyframe percentage, never by
  *   `animation-delay`, which the reduced-motion block leaves alone; until then
@@ -970,8 +973,13 @@
 }
 
 @utility rail-tip {
-  &[data-expanded] {
+  &[data-open] {
     animation: rail-tip-in var(--dur-fast) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 
@@ -1248,24 +1256,24 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain popovers — the rail's locked-module card and the RSVP key on
- * Kobalte, the date and colour pickers on UI SDK — scale up a little from
- * the side of the trigger they opened on and fade in, as the shared menu's
- * accent look does for every portal menu (`@shared/ui` `menu-classes.ts`, on
- * this file's `--dur-fast` and `--ease-out`). Short and with no
- * overshoot: a menu is reached for many times a session, and the droplet's
- * longer growth is kept for the checklist row it belongs to.
+ * The plain popovers on UI SDK — the date and colour pickers, the rail's
+ * locked-module card and the RSVP key — scale up a little from the corner at
+ * the trigger they opened on and fade in, as the shared menu's accent look
+ * does for every portal menu (`@shared/ui` `menu-classes.ts`, on this file's
+ * `--dur-fast` and `--ease-out`). Short and with no overshoot: a menu is
+ * reached for many times a session, and the droplet's longer growth is kept
+ * for the checklist row it belongs to.
  *
- * Entry only: a menu closes at once. Kobalte keeps its keyframes on
- * `[data-expanded]` and unmounts a closing popover in that frame. UI SDK keeps
- * a closing panel mounted while any animation runs on it, so its keyframes sit
- * on `[data-open]`, which closing removes, and `[data-ending-style]` stops
- * every transition inside, leaving nothing for UI SDK to wait on
- * (`ColorPicker.browser.test.tsx`, `DatePicker.browser.test.tsx`).
+ * Entry only: a menu closes at once. UI SDK keeps a closing panel mounted
+ * while any animation runs on it, so the keyframes sit on `[data-open]`,
+ * which closing removes, and `[data-ending-style]` stops every transition
+ * inside, leaving nothing for UI SDK to wait on (`ColorPicker`, `DatePicker`,
+ * `ModuleSidebar.keyboard` and `RsvpView.badges` browser tests).
  *
- * `--kb-popper-content-transform-origin` rather than the popover- or
- * menu-specific property: Kobalte sets it on the floating element of both
- * kinds. UI SDK sets `--transform-origin` on its popover content.
+ * The corner comes from the `data-side` and `data-align` UI SDK sets as it
+ * places the panel: the edge facing the trigger, at the end the panel lines up
+ * with, or its middle when centred. UI SDK's own `--transform-origin` is a
+ * point on the trigger, the panel's gap away.
  */
 @keyframes menu-pop-in {
   from {
@@ -1275,9 +1283,42 @@
 }
 
 @utility menu-pop {
-  transform-origin: var(--kb-popper-content-transform-origin, var(--transform-origin));
+  --pop-x: center;
+  --pop-y: top;
+  transform-origin: var(--pop-x) var(--pop-y);
 
-  &[data-expanded],
+  &[data-side="top"] {
+    --pop-y: bottom;
+  }
+
+  &:is([data-side="left"], [data-side="right"]) {
+    --pop-y: center;
+  }
+
+  &[data-side="left"] {
+    --pop-x: right;
+  }
+
+  &[data-side="right"] {
+    --pop-x: left;
+  }
+
+  &:is([data-side="top"], [data-side="bottom"])[data-align="start"] {
+    --pop-x: left;
+  }
+
+  &:is([data-side="top"], [data-side="bottom"])[data-align="end"] {
+    --pop-x: right;
+  }
+
+  &:is([data-side="left"], [data-side="right"])[data-align="start"] {
+    --pop-y: top;
+  }
+
+  &:is([data-side="left"], [data-side="right"])[data-align="end"] {
+    --pop-y: bottom;
+  }
+
   &[data-open] {
     animation: menu-pop-in var(--dur-fast) var(--ease-out);
   }

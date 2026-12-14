@@ -1,6 +1,6 @@
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cdp, page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -181,6 +181,7 @@ afterEach(async () => {
   delete document.documentElement.dataset.theme;
   window.scrollTo(0, 0);
   await userEvent.unhover(document.body);
+  await commands.emulateMedia({ forcedColors: "none" });
 });
 
 interface AXNode {
@@ -710,6 +711,37 @@ describe("the reply key", () => {
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(key));
+  });
+
+  it("draws a focus outline on its panel in a contrast theme", async () => {
+    await page.viewport(1280, 800);
+    await commands.emulateMedia({ forcedColors: "active" });
+    renderPage(THREE);
+    await ready(rowsOf(THREE));
+    within(viewBar()).getByRole("button", { name: "What the reply icons mean" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
+    const style = getComputedStyle(dialog);
+    expect(style.outlineStyle).toBe("solid");
+    expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("grows from its top right corner, under the key's right edge", async () => {
+    await page.viewport(1280, 800);
+    renderPage(THREE);
+    await ready(rowsOf(THREE));
+    const key = within(viewBar()).getByRole("button", { name: "What the reply icons mean" });
+    await userEvent.click(key);
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+
+    expect(getComputedStyle(dialog).animationName).toBe("menu-pop-in");
+    expect(getComputedStyle(dialog).transformOrigin).toBe(`${dialog.offsetWidth}px 0px`);
+    await Promise.all(dialog.getAnimations().map((a) => a.finished));
+    const at = dialog.getBoundingClientRect();
+    const from = key.getBoundingClientRect();
+    expect(at.right).toBeCloseTo(from.right, 0);
+    expect(at.top - from.bottom).toBeCloseTo(4, 0);
   });
 
   it("sits in the phone's search row at the search box's height", async () => {

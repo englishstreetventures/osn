@@ -203,6 +203,26 @@ describe("DatePicker, the calendar", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Venue" }));
   });
 
+  it("grows from its top left corner, under the trigger's left edge", async () => {
+    render(() => (
+      <div class="p-8">
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    const trigger = screen.getByText(/20 March 2027/).closest("button")!;
+    await userEvent.click(trigger);
+    const grid = await waitFor(() => screen.getByRole("grid"));
+    const popover = grid.closest<HTMLElement>("[role='dialog']")!;
+
+    expect(getComputedStyle(popover).animationName).toBe("menu-pop-in");
+    expect(getComputedStyle(popover).transformOrigin).toBe("0px 0px");
+    await Promise.all(popover.getAnimations().map((run) => run.finished));
+    const at = popover.getBoundingClientRect();
+    const from = trigger.getBoundingClientRect();
+    expect(at.left).toBeCloseTo(from.left, 0);
+    expect(at.top - from.bottom).toBeCloseTo(8, 0);
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     const popover = await openOnTheTwentieth();
 

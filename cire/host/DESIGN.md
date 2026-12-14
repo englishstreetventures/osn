@@ -644,8 +644,8 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (on Kobalte, the module card and the reply
-key's panel; on UI SDK, the date and colour pickers and the droplet popovers), every portal menu (the shared menu's accent
+popover the portal draws itself (all on UI SDK: the module card, the reply
+key's panel, the date and colour pickers and the droplet popovers), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -989,21 +989,24 @@ until the pointer or a key moves there. In a contrast theme
 keyboard opened draws a 2px outline, as the colour picker's trigger does. Left to its default, UI SDK would
 focus the first field or the list, and Chromium draws the ring on that even
 after a mouse click. A screen reader hears the popover's name;
-Tab moves into the form or the list.
+Tab moves into the form or the list. The RSVP table's reply key opens its
+panel the same way, contrast-theme outline included.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
 phone menu — is the shared `DropdownMenu` on its accent look, whose panel pops
 at this file's `--dur-fast` and `--ease-out`; the date and colour pickers,
-the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the side
-of the trigger they opened on (`--kb-popper-content-transform-origin`, which
-Kobalte sets for popovers and menus alike, or `--transform-origin`, which UI
-SDK sets on the date and colour pickers' panels), with no overshoot. Neither has an
-exit: both close at once. UI SDK keeps a closing panel mounted while any
-animation inside it runs, so `menu-pop` runs on `[data-open]`, which closing
-removes, and stops every transition inside the panel on `[data-ending-style]`.
-A new menu is the shared `DropdownMenu` on its accent look; a new Kobalte or
-UI SDK popover takes `menu-pop` unless it belongs to a checklist row.
+the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the corner
+at the trigger they opened on, with no overshoot: the panel's edge that faces
+the trigger, at the end it lines up with, or that edge's middle when it is
+centred (from the `data-side` and `data-align` UI SDK sets as it places the
+panel; its own `--transform-origin` is a point on the trigger, the gap away).
+Neither has an exit: both close at once. UI SDK keeps a closing panel mounted
+while any animation inside it runs, so `menu-pop` runs on `[data-open]`, which
+closing removes, and stops every transition inside the panel on
+`[data-ending-style]`. A new menu is the shared `DropdownMenu` on its accent
+look; a new UI SDK popover takes `menu-pop` unless it belongs to a checklist
+row.
 
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
@@ -1363,14 +1366,14 @@ Each choice, and what it was weighed against:
   reader announces a changed state on a focused button where it often skips a
   changed name. The cost: a screen reader hears both ("Expand sidebar,
   collapsed").
-- **Labels move into a tooltip.** On the collapsed rail a row shows a Kobalte
+- **Labels move into a tooltip.** On the collapsed rail a row shows a UI SDK
   tooltip 8px to the right of the rail: the label, then the module's hint in
   `--text-muted`, or for a locked row "Included with <Tier>" in `--gold-ink`.
   It is `--surface-raised` with a `--border` hairline, radius `md`,
-  `shadow-md`, and `z-50`: Kobalte copies the content's `z-index` onto the
-  element it positions, and without one the tooltip paints under the top bar.
-  It opens after 300ms of hover, so a pointer crossing the rail opens nothing,
-  and at once on keyboard focus; never on touch. It is for the eye only:
+  `shadow-md`, and `z-50`, which keeps it over the top bar in a browser with no
+  top layer. It opens after 300ms of hover, so a pointer crossing the rail
+  opens nothing, and at once on keyboard focus, Escape's return to a locked
+  row included; never on touch. It is for the eye only:
   `aria-hidden`, and nothing points at it. A collapsed row's name is still its
   label and its description still its hint — a hidden copy it points at, where
   the expanded row uses `title` — so a screen reader hears the same in both
@@ -1591,9 +1594,11 @@ pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
-The date picker, `ActionTip`'s panel and a checklist row's two droplet
-popovers are on its popover too; every other overlay is still on Kobalte, and
-moves to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
+The date picker, `ActionTip`'s panel, a checklist row's two droplet
+popovers, the rail's module card and tooltips and the RSVP table's reply key
+are on its popover and tooltip too, so `cire/host` imports no Kobalte of its
+own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
+to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
 hue track is `hue-track` in `global.css`: every hue at full saturation, from

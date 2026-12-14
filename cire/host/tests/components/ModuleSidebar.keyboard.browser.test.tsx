@@ -14,6 +14,7 @@ vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
+import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -46,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const d of document.querySelectorAll("dialog[open]")) (d as HTMLDialogElement).close();
   cleanup();
+  localStorage.removeItem(RAIL_PREFERENCE_KEY);
 });
 
 function mountAt(width: number, opts: { canManage?: boolean } = {}) {
@@ -70,6 +72,12 @@ async function tabTo(target: Element, limit = 12): Promise<void> {
 
 const focused = () => document.activeElement;
 const upgradeButton = () => screen.queryByRole("button", { name: "Upgrade to Gold" });
+const cardOf = (button: Element) => button.closest<HTMLElement>('[role="dialog"]')!;
+const origin = (el: Element) => getComputedStyle(el).transformOrigin.split(" ").map(parseFloat);
+const size = (el: Element) => {
+  const style = getComputedStyle(el);
+  return { width: parseFloat(style.width), height: parseFloat(style.height) };
+};
 
 function paintsOutline(el: Element): boolean {
   const style = getComputedStyle(el);
@@ -152,11 +160,13 @@ describe("on the rail", () => {
     await tabTo(row);
     await userEvent.keyboard("{Enter}");
     await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
 
     await userEvent.keyboard("{Enter}");
 
     const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
     await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(card.isConnected).toBe(false);
 
     await userEvent.keyboard("{Escape}");
 
@@ -196,6 +206,154 @@ describe("on the rail", () => {
     expect(focused()).toBe(document.body);
   });
 
+  it("gives focus back to the row on Escape after a pointer's preview has closed", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.hover(row);
+    await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
+    await userEvent.unhover(row);
+    await expect.poll(upgradeButton).toBeNull();
+
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(upgradeButton).toBeNull();
+    await expect.poll(focused).toBe(row);
+  });
+
+  it("grows the card from its top left corner, level with the row", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+
+    expect(getComputedStyle(card).animationName).toBe("menu-pop-in");
+    expect(origin(card)).toEqual([0, 0]);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    expect(card.getBoundingClientRect().top).toBeCloseTo(row.getBoundingClientRect().top, 0);
+    expect(card.getBoundingClientRect().left - row.getBoundingClientRect().right).toBeCloseTo(8, 0);
+  });
+
+  it("lines the card up with the row's foot when the window ends below the row", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const foot = lockedRow(container, "Vendors").getBoundingClientRect().bottom;
+    await page.viewport(1280, Math.ceil(foot) + 48);
+    const row = lockedRow(container, "Vendors");
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    const upgrade = await screen.findByRole("button", { name: "Upgrade to Crimson" });
+    await expect.poll(focused).toBe(upgrade);
+    const card = cardOf(upgrade);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+
+    expect(card.getBoundingClientRect().bottom).toBeCloseTo(row.getBoundingClientRect().bottom, 0);
+    expect(card.getBoundingClientRect().top).toBeGreaterThan(8);
+    expect(origin(card)).toEqual([0, size(card).height]);
+  });
+
+  async function openAt(container: HTMLElement, label: string, height: number) {
+    await page.viewport(1280, height);
+    const row = lockedRow(container, label);
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    const card = document.activeElement!.closest<HTMLElement>('[role="dialog"]')!;
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    return { row: row.getBoundingClientRect(), card: card.getBoundingClientRect() };
+  }
+
+  async function measure(container: HTMLElement, label: string) {
+    const { row, card } = await openAt(container, label, 900);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector('[role="dialog"][data-open]')).toBeNull();
+    return { top: row.top, bottom: row.bottom, height: card.height };
+  }
+
+  it("lines the card up with the row's foot once its own foot would come within 8px of the window's", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Vendors");
+    const height = Math.ceil(at.top + at.height + 4);
+    expect(height).toBeLessThan(at.top + at.bottom);
+
+    const { row, card } = await openAt(container, "Vendors", height);
+    expect(card.bottom).toBeCloseTo(row.bottom, 0);
+  });
+
+  it("keeps the card level with a row in the window's top half, even when its foot passes the window's", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Checklist");
+    const height = Math.ceil(at.top + at.bottom);
+    expect(at.top + at.height).toBeGreaterThan(height - 8);
+
+    const { row, card } = await openAt(container, "Checklist", height);
+    expect(Math.abs(card.top - row.top)).toBeLessThan(4);
+  });
+
+  it("keeps the card level with a row in the window's bottom half when the card fits below it", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Vendors");
+    const height = Math.round((at.top + at.height + 8 + at.top + at.bottom) / 2);
+    expect(at.top + at.height + 8).toBeLessThan(height);
+    expect(height).toBeLessThan(at.top + at.bottom);
+
+    const { row, card } = await openAt(container, "Vendors", height);
+    expect(card.top).toBeCloseTo(row.top, 0);
+  });
+
+  it("leaves in one frame with a transition running inside it", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    await tabTo(lockedRow(container, "Checklist"));
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+    expect(card.hasAttribute("data-open")).toBe(true);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const upgrade = upgradeButton()!;
+      upgrade.classList.add("slow-fade");
+      void getComputedStyle(upgrade).opacity;
+      upgrade.style.opacity = "0.5";
+      expect(upgrade.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(card.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+
+  it("shows a collapsed item's tooltip on focus without moving the focus", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const overview = within(rail(container)).getByRole("button", { name: "Overview" });
+
+    await tabTo(overview);
+
+    const tip = await vi.waitFor(() => {
+      const shown = document.querySelector<HTMLElement>("[data-rail-tip]");
+      expect(shown?.textContent).toContain("Overview");
+      return shown!;
+    });
+    expect(focused()).toBe(overview);
+    expect(tip.contains(focused())).toBe(false);
+  });
+
   it("keeps a card the pointer opened once the keyboard has gone into it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
@@ -213,6 +371,38 @@ describe("on the rail", () => {
     await new Promise((done) => setTimeout(done, 600));
     expect(upgradeButton()).not.toBeNull();
     expect(focused()).toBe(upgradeButton());
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(upgradeButton).toBeNull();
+    await expect.poll(focused).toBe(row);
+  });
+
+  it("closes a pointer's preview once the pointer leaves the card", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.hover(row);
+    await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
+    const card = cardOf(upgradeButton()!);
+    await userEvent.hover(card);
+    await userEvent.unhover(card);
+    await expect.poll(() => card.isConnected, { timeout: 5000 }).toBe(false);
+  });
+
+  it("shows no label on a collapsed row the mouse's Cancel gives the focus back to", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.click(row);
+    await expect.poll(upgradeButton).not.toBeNull();
+    await userEvent.click(upgradeButton()!);
+    const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect.poll(focused).toBe(row);
+
+    await new Promise(requestAnimationFrame);
+    expect(document.querySelector("[data-rail-tip]")).toBeNull();
   });
 });
 
@@ -273,9 +463,9 @@ describe("in the sheet", () => {
     expect(paintsOutline(upgradeButton()!)).toBe(true);
 
     await userEvent.tab({ shift: true });
-    expect(focused()).toBe(row);
+    await expect.poll(focused).toBe(row);
     await userEvent.tab();
-    expect(focused()).toBe(upgradeButton());
+    await expect.poll(focused).toBe(upgradeButton());
   });
 
   it("moves on from the card's last button to the next row in the sheet", async () => {
@@ -284,9 +474,24 @@ describe("in the sheet", () => {
 
     await userEvent.tab();
 
-    expect(focused()).toBe(lockedRow("Run sheet"));
+    await expect.poll(focused).toBe(lockedRow("Run sheet"));
     await expect.poll(upgradeButton).toBeNull();
     expect(sheet()).toBeTruthy();
+  });
+
+  it("grows the card from the middle of its foot, above the row", async () => {
+    const row = await openSheetAndCard();
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+
+    expect(origin(card)).toEqual([size(card).width / 2, size(card).height]);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    await vi.waitFor(() =>
+      expect(row.getBoundingClientRect().top - card.getBoundingClientRect().bottom).toBeCloseTo(
+        8,
+        0,
+      ),
+    );
   });
 
   it("closes only the card on Escape, leaving the sheet open on the row", async () => {
@@ -338,5 +543,44 @@ describe("in the sheet", () => {
 
     await expect.poll(() => screen.queryByRole("dialog", { name: /upgrade: gold/i })).toBeNull();
     await expect.poll(focused).toBe(sheetTrigger());
+  });
+});
+
+describe("the sheet's card without the Popover API", () => {
+  let showPopover: PropertyDescriptor | undefined;
+
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
+
+  beforeEach(() => {
+    showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+  });
+
+  it("renders inside the menu, on top, and takes a press there", async () => {
+    await page.viewport(414, 896);
+    mountAt(375);
+    await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.click(within(sheet).getByRole("button", { name: /^Checklist — locked/ }));
+
+    const upgrade = await vi.waitFor(() => {
+      const found = upgradeButton();
+      expect(found, "the card's upgrade button").not.toBeNull();
+      return found!;
+    });
+    expect(sheet.contains(upgrade)).toBe(true);
+    expect(upgrade.closest('[aria-hidden="true"]')).toBeNull();
+    const at = upgrade.getBoundingClientRect();
+    const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+    expect(hit !== null && upgrade.contains(hit), "the upgrade button is on top").toBe(true);
+
+    await userEvent.click(upgrade);
+    await screen.findByRole("dialog", { name: /upgrade: gold/i });
   });
 });

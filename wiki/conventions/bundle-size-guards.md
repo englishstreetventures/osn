@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # Guards with a threshold
@@ -464,6 +464,37 @@ each `.js` and `.css` file in `dist/_astro` by Node's `gzipSync`, default
 level; first load summed over `OrganiserApp`'s chunk, the renderer chunk and
 every chunk they import statically, followed through the bare `import "./x"`
 and `import … from "./x"` forms.*
+
+### `cire/host` raised for the rail and the RSVP key on UI SDK
+
+The collapsed rail's tooltips, its locked-module card and the RSVP table's
+reply key move from Kobalte's `Tooltip` and `Popover` to UI SDK's
+(englishstreetventures/osn#2802), and `cire/host/package.json` no longer lists
+`@kobalte/core`. Kobalte's `Popover`, `Tooltip` and menus stay in the build,
+because `@shared/ui`'s overlays still use them until a later phase, so its
+bytes do not leave. The total grows by 3106 B. By file, with the guard's
+`gzip -n`: the portal's first chunk, which holds `ModuleSidebar` and
+`RsvpView`, grows 2180 B: the two components' code on UI SDK's parts, with the
+card's foot alignment and the tip's return on Escape, and UI SDK's tooltip,
+which nothing in the build used before; the chunk beside the
+module list grows 1542 B and the palette's chunk shrinks 1241 B, as the
+bundler regroups the UI SDK helpers they share; the popup chunk grows 545 B;
+`GuestsEditor`'s chunk grows 153 B and the popover chunk shrinks 139 B; the
+other 105 files, the stylesheet among them, add 66 B between them. The
+threshold is the measured total, by the owner's rule for the move.
+
+| Build | Total (guard) | First load |
+|---|---:|---:|
+| `4364fb495`, Kobalte | 603250 B, 111 files | 328808 B, 77 chunks |
+| the branch, UI SDK | **606356 B**, 111 files (+3106) | 333405 B, 78 chunks (+4597) |
+
+*Measured 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `4364fb495` and
+on `refactor/cire-host-ui-sdk-sidebar-rsvp`. Chunks and first load: each `.js`
+and `.css` file in `dist/_astro` by Node's `gzipSync`, default level; first
+load summed over `OrganiserApp`'s chunk, the renderer chunk and every chunk
+they import statically, followed through the bare `import "./x"` and
+`import … from "./x"` forms.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

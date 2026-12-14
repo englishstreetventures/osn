@@ -253,3 +253,30 @@ describe("the RSVP table's badge explanations", () => {
     }
   });
 });
+
+describe("the reply key's panel", () => {
+  it("leaves in one frame with a transition running inside it", async () => {
+    await renderTable();
+    await userEvent.click(screen.getByRole("button", { name: "What the reply icons mean" }));
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+    expect(dialog.hasAttribute("data-open")).toBe(true);
+    await Promise.all(dialog.getAnimations().map((a) => a.finished));
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      const line = dialog.querySelector("li")!;
+      line.classList.add("slow-fade");
+      void getComputedStyle(line).opacity;
+      line.style.opacity = "0.5";
+      expect(line.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(dialog.isConnected).toBe(false);
+    } finally {
+      slow.remove();
+    }
+  });
+});

@@ -13,14 +13,17 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-host-portal-layout]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # UI SDK pilot: cire/host's colour picker and command palette
 
 `cire/host`'s `ColorPicker` and `CommandPalette` are built on UI SDK
 (`@ui-sdk/solid` and `@ui-sdk/core`, pinned to `0.1.0-beta.25`), not Kobalte.
-Every other overlay in the repository is still on Kobalte or on the platform
+So are the rest of `cire/host`'s own popovers and tooltips
+(englishstreetventures/osn#2802), and `cire/host/package.json` lists no
+`@kobalte/core`. Every other overlay in the repository, `@shared/ui`'s that
+`cire/host` still renders among them, is still on Kobalte or on the platform
 `<dialog>` ([[native-dialog-over-kobalte]]). The pilot
 (englishstreetventures/osn#2714) asked whether `@shared/ui` should move its
 primitives to UI SDK. **The owner decided on 2026-12-11 to move off Kobalte**:
