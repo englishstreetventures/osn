@@ -32,7 +32,7 @@ interface TooltipProps {
    * feeds both, so neither copy can drift from the other.
    */
   text: string;
-  /** What the explanation is about: a badge, a glyph, a chip. One element, never a control. */
+  /** What the explanation is about: a badge, a glyph, a chip. One element, never a control and never inside one. */
   children: JSX.Element;
 }
 

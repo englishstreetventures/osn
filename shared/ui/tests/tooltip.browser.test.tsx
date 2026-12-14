@@ -114,11 +114,11 @@ describe("Tooltip, from the keyboard", () => {
     await userEvent.tab();
     const away = screen.getByRole("button", { name: "Away" });
     expect(document.activeElement).toBe(away);
-    away.blur();
-    badge().focus({ focusVisible: true } as FocusOptions);
+    await userEvent.hover(screen.getByText("Host-entered"));
     const again = await opened();
-    away.focus();
+    expect(document.activeElement).toBe(away);
     await userEvent.tab();
+    expect(again.isConnected).toBe(true);
     expect(again.contains(document.activeElement)).toBe(false);
   });
 
@@ -251,6 +251,31 @@ describe("Tooltip and Escape", () => {
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 2000 });
+  });
+
+  it("stays open for a press on its panel inside a Kobalte dialog, and leaves the dialog open", async () => {
+    render(() => (
+      <Dialog>
+        <DialogTrigger>Open dialog</DialogTrigger>
+        <DialogContent>
+          <DialogTitle>A dialog</DialogTitle>
+          <p>
+            <Tooltip text={TEXT}>
+              <span>Host-entered</span>
+            </Tooltip>
+          </p>
+        </DialogContent>
+      </Dialog>
+    ));
+    await userEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.hover(screen.getByText("Host-entered"));
+    const tip = await opened();
+    await movePointer({ selector: '[role="tooltip"]', steps: 10 });
+    await userEvent.click(tip);
+    await wait(400);
+    expect(tip.isConnected).toBe(true);
+    expect(dialog.isConnected).toBe(true);
   });
 
   it("lets Escape go on to where the focus is when the pointer opened the tip", async () => {

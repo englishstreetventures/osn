@@ -108,6 +108,31 @@ describe("Tooltip timing", () => {
     expect(panelSaying("A much longer explanation than the label it explains")).toBe(panel);
   });
 
+  it("stays while the pointer leaves the label by its side and drops onto a wider panel flipped below", async () => {
+    render(() => (
+      <div style={{ padding: "4px 160px" }}>
+        <Tooltip text="A much longer explanation than the label it explains">
+          <span data-testid="short">Hi</span>
+        </Tooltip>
+        <button type="button" style={{ "margin-left": "240px" }}>
+          Away
+        </button>
+      </div>
+    ));
+    const label = screen.getByTestId("short");
+    await userEvent.hover(label);
+    const panel = await waitForPanel("A much longer explanation than the label it explains");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    expect(panel.dataset.side).toBe("bottom");
+    const own = label.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(box.right).toBeGreaterThan(own.right + 40);
+    await movePointer({ selector: '[data-testid="short"]', x: 0.5, y: 0.3, steps: 2 });
+    await movePointer({ selector: '[role="tooltip"]', x: 0.92, y: 0.1, steps: 24 });
+    await wait(150);
+    expect(panelSaying("A much longer explanation than the label it explains")).toBe(panel);
+  });
+
   it("goes once the pointer comes to rest between the label and the panel", async () => {
     render(() => <Badges />);
     await userEvent.hover(screen.getByTestId("first"));

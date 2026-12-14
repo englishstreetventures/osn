@@ -475,7 +475,8 @@ a screen reader reads once, and in a panel shown on hover and on keyboard
 focus, which no screen reader reads. Its callers are cire's RSVP table badges,
 the run sheet's "Event removed" flag and the top bar's role chip
 (`cire/host`). It takes no `class`; the label's look stays on the caller's own
-element inside it, which must be one element and never a control.
+element inside it, which must be one element, never a control and never inside
+one, since the label is a button.
 
 What a screen reader gets — the label once as a button, the words once as its
 description. Taking any one of these out turns a browser test red:
@@ -531,7 +532,10 @@ What a mouse, a keyboard and a touch screen get:
   wide, 4px above the label, flipped below where there is no room, and it
   grows from the middle of the edge facing the label (`data-side` keyword
   corners). It renders into the last open modal `<dialog>` (`portalMount`),
-  else `<body>`, so it works inside a `Modal`; it takes no `container`, since no
+  else `<body>`, so it works inside a `Modal`. It carries `data-kb-top-layer`
+  and `pointer-events: auto`, as `PopoverContent` does, so inside a Kobalte
+  `Dialog`, which sets `pointer-events: none` on `<body>`, a press on the panel
+  lands and does not close the dialog; it takes no `container`, since no
   caller needs another place.
 
 The panel is UI SDK's popover, one root per label, mounted only while its panel
@@ -573,10 +577,12 @@ Test files hold the guarantees, in real Chrome.
 `shared/ui/tests/tooltip.browser.test.tsx` holds the button, the description
 once and as written, the panel taking no focus, keyboard open and close,
 Escape inside a `Popover`, a Kobalte `Dialog` and a `Modal`, Escape going on
-from a pointer's panel, the panel wrapping under a line that does not wrap,
+from a pointer's panel, a press on the panel inside a Kobalte `Dialog`, the
+panel wrapping under a line that does not wrap,
 the leave in one frame, and the ring.
 `shared/ui/tests/tooltip-timing.browser.test.tsx` holds the timing and the
-crossing with Playwright's real pointer, and
+crossing with Playwright's real pointer, above the label and flipped below it,
+and
 `overlay-motion.browser.test.tsx` the motion and grow corner beside the other
 overlays'. `cire/host/tests/components/RsvpView.badges.browser.test.tsx` holds
 them where the component is used: every badge reached by Tab in row order with
