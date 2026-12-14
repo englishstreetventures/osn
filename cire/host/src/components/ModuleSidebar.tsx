@@ -99,13 +99,8 @@ function RailTip(props: {
     const enter = () => {
       if (el.matches(":focus-visible")) setOpen(true);
     };
-    const leave = () => setOpen(false);
     el.addEventListener("focusin", enter);
-    el.addEventListener("focusout", leave);
-    return () => {
-      el.removeEventListener("focusin", enter);
-      el.removeEventListener("focusout", leave);
-    };
+    return () => el.removeEventListener("focusin", enter);
   });
   return (
     <Tooltip

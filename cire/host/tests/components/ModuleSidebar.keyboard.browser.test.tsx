@@ -204,6 +204,23 @@ describe("on the rail", () => {
     expect(focused()).toBe(document.body);
   });
 
+  it("gives focus back to the row on Escape after a pointer's preview has closed", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.hover(row);
+    await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
+    await userEvent.unhover(row);
+    await expect.poll(upgradeButton).toBeNull();
+
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(upgradeButton).toBeNull();
+    await expect.poll(focused).toBe(row);
+  });
+
   it("grows the card from its top left corner, level with the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);

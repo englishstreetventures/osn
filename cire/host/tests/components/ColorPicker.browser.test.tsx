@@ -75,6 +75,20 @@ describe("ColorPicker's trigger", () => {
 });
 
 describe("ColorPicker's panel", () => {
+  it("grows from its top left corner, under the trigger's left edge", async () => {
+    const trigger = mount();
+    await userEvent.click(trigger);
+    const panel = await screen.findByRole("dialog");
+
+    expect(getComputedStyle(panel).animationName).toBe("menu-pop-in");
+    expect(getComputedStyle(panel).transformOrigin).toBe("0px 0px");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const at = panel.getBoundingClientRect();
+    const from = trigger.getBoundingClientRect();
+    expect(at.left).toBeCloseTo(from.left, 0);
+    expect(at.top - from.bottom).toBeCloseTo(8, 0);
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     const trigger = mount();
     await userEvent.click(trigger);

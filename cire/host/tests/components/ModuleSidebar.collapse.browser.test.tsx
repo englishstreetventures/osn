@@ -388,6 +388,8 @@ describe("the collapsed rail at desktop width", () => {
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.activeElement).toBe(vendors()));
     await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsIncluded with Crimson"));
+    vendors().blur();
+    await vi.waitFor(() => expect(tip()).toBeNull());
   });
 
   it("takes a row's label away in one frame with a transition running inside it", async () => {

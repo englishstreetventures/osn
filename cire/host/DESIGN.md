@@ -989,7 +989,8 @@ until the pointer or a key moves there. In a contrast theme
 keyboard opened draws a 2px outline, as the colour picker's trigger does. Left to its default, UI SDK would
 focus the first field or the list, and Chromium draws the ring on that even
 after a mouse click. A screen reader hears the popover's name;
-Tab moves into the form or the list.
+Tab moves into the form or the list. The RSVP table's reply key opens its
+panel the same way, contrast-theme outline included.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's

@@ -620,13 +620,16 @@ around:
   opens on keyboard focus only, and skips focus a popup restores
   (`restoreFocus` in `foundation/kernel/modality.js`). The collapsed rail's
   locked row shows its label again after Escape by listening on the row for
-  `:focus-visible` focus itself (`RailTip`'s `trigger`).
+  `:focus-visible` focus itself (`RailTip`'s `trigger`); UI SDK's own
+  `focusout` on the trigger still closes it.
 - **A tooltip's content stays in the page while closed.** A query by text
   finds a closed tooltip's words beside the card's; `RailTip` renders its
   words only while it shows.
 
-`ModuleSidebar.keyboard.browser.test.tsx` and
-`ModuleSidebar.collapse.browser.test.tsx` hold all three.
+`ModuleSidebar.keyboard.browser.test.tsx` holds the first,
+`ModuleSidebar.collapse.browser.test.tsx` the second, and
+`ModuleSidebar.dom.test.tsx` the third: it finds each card's "Included with"
+line by text.
 
 ### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
 
