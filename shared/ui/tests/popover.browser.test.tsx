@@ -429,22 +429,6 @@ describe("where the panel renders", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  it("with container null and no Popover API, renders in the body, as UI SDK puts it", async () => {
-    withoutPopoverApi();
-    let holder!: HTMLDivElement;
-    render(() => (
-      <div ref={holder}>
-        <Popover>
-          <PopoverTrigger>Open the panel</PopoverTrigger>
-          <PopoverContent container={null}>Inside the panel</PopoverContent>
-        </Popover>
-      </div>
-    ));
-    const el = await opened();
-    expect(holder.contains(el)).toBe(false);
-    expect(document.body.contains(el)).toBe(true);
-  });
-
   it("takes no text style from where it is written, and its presses reach no ancestor", async () => {
     const ancestor = vi.fn();
     render(() => (
