@@ -16,6 +16,7 @@ import {
   API_LABELS,
   BIRTHDATE,
   CIRE_GIFT_LIST,
+  CIRE_DECLINE_ADDRESS,
   CIRE_ORGANISER,
   CLOCK_T0,
   DB_FILES,
@@ -890,17 +891,26 @@ export function guestSitePaths(page: Page): readonly string[] {
  * `/authorize`, which hands the first-party portal a code with no screen, and
  * cire-api's callback, which exchanges it and sets `cire_org_session`.
  *
- * With `arriveAt`, the portal root with a query the portal reads and drops
+ * With `{ arriveAt }`, the portal root with a query the portal reads and drops
  * (`/?name=…`), the page first opens that address signed out, as a link from
  * elsewhere would, and the sign-in starts from the `/login/?returnTo=` the
  * portal sends it to. It checks that `returnTo` is that address; the callback
  * lands on it, and the portal leaves it for the wedding list.
  *
+ * With `"login-page"`, the page already sits on the portal's `/login/`, as
+ * `declineCireHostSignIn` leaves it, and the sign-in starts there with no
+ * navigation, so whatever that page holds is what the sign-in resumes from.
+ *
  * Each call spends two of cire-api's OIDC redirect legs (15 a minute per
  * address), one `/dev/login` (10) and one osn-api `/authorize` (20);
  * `tests/flows.test.ts` caps how many flows may call it.
  */
-export async function signInToCireHost(flow: Flow, page: Page, arriveAt?: string): Promise<void> {
+export async function signInToCireHost(
+  flow: Flow,
+  page: Page,
+  from?: { readonly arriveAt: string } | "login-page",
+): Promise<void> {
+  const arriveAt = typeof from === "object" ? from.arriveAt : undefined;
   const authorizePages: string[] = [];
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame() && frame.url().startsWith(`${ORIGINS.musubi}/authorize`)) {
@@ -918,7 +928,12 @@ export async function signInToCireHost(flow: Flow, page: Page, arriveAt?: string
   const sessionsBefore = organiserSessions();
   const returnTo = await flow.step("organiser: sign in to the portal with musubi", async () => {
     let carried: string | null = null;
-    if (arriveAt === undefined) {
+    if (from === "login-page") {
+      const here = new URL(page.url());
+      expect(here.origin + here.pathname, "already on the portal's sign-in page").toBe(
+        `${ORIGINS.cireHost}/login/`,
+      );
+    } else if (arriveAt === undefined) {
       await page.goto(`${ORIGINS.cireHost}/login/`);
     } else {
       await page.goto(`${ORIGINS.cireHost}${arriveAt}`);
@@ -946,6 +961,90 @@ export async function signInToCireHost(flow: Flow, page: Page, arriveAt?: string
     1,
     organiserSessions() - sessionsBefore,
   );
+}
+
+/**
+ * Starts the cire organiser portal's sign-in signed out, from the portal root,
+ * and cancels it on Musubi's sign-in form, leaving `page` on the portal's
+ * `/login/` with the notice the decline brings. Resolves to a counter of the
+ * cire-api OIDC legs routed from `CIRE_DECLINE_ADDRESS` so far.
+ *
+ * It must run before the context holds an OSN session: with one, osn-api's
+ * `/authorize` hands the first-party portal a code with no screen, and there
+ * is nothing to cancel. The flow then signs in from the page this leaves, with
+ * `"login-page"` as the sign-in fixture's third argument.
+ *
+ * cire-api's two legs and osn-api's `/authorize`, `/authorize/decline` and the
+ * form's own calls go from `CIRE_DECLINE_ADDRESS`; the routes stay for the
+ * rest of the flow, so its later sign-in spends that address as well. Musubi's
+ * signed-out form starts a conditional passkey request as it settles; the step
+ * waits for its answer before Cancel, so the line is in the record on every
+ * run. Needs `test.use({ turnstile: true })`.
+ */
+export async function declineCireHostSignIn(
+  flow: Flow,
+  page: Page,
+): Promise<{ readonly sent: () => number }> {
+  const context = page.context();
+  const legs = await routeOidcLegsFrom(context, ORIGINS.cireApi, CIRE_DECLINE_ADDRESS);
+  await callOsnApiFrom(context, CIRE_DECLINE_ADDRESS);
+  const sessionsBefore = organiserSessions();
+
+  const returnTo = await flow.step("organiser, signed out, opens the portal root", async () => {
+    await page.goto(`${ORIGINS.cireHost}/`);
+    await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
+    return new URL(page.url()).searchParams.get("returnTo");
+  });
+  flow.check("decline: the portal sends the root on to sign-in", "/", returnTo ?? "no returnTo");
+
+  await flow.step("decline: Continue with musubi, then Cancel on Musubi's form", async () => {
+    const passkeyBegin = page.waitForResponse(
+      (response) =>
+        response.url() === `${ORIGINS.osnApi}/login/passkey/begin` &&
+        response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    await page.waitForURL((url) => url.href.startsWith(`${ORIGINS.musubi}/authorize`));
+    await passkeyBegin;
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  });
+
+  const notice = page.getByRole("alert");
+  await flow.step("decline: back on the portal's sign-in page with the notice", async () => {
+    await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
+    await expect(notice).toBeVisible();
+  });
+  flow.check(
+    "decline: the sign-in page says the sign-in was cancelled",
+    "Error: Sign-in was cancelled. Nothing was shared with Cire.",
+    ((await notice.textContent()) ?? "").trim(),
+  );
+  const landed = new URL(page.url());
+  flow.check(
+    "decline: the notice's marker is gone from the address",
+    false,
+    landed.searchParams.has("auth_error"),
+  );
+  flow.check(
+    "decline: the root carries no page to resume",
+    false,
+    landed.searchParams.has("returnTo"),
+  );
+  flow.check(
+    "decline: Musubi's form asked for a passkey",
+    true,
+    flow.saw("POST osn-api /login/passkey/begin 200"),
+  );
+  flow.check(
+    "decline: the decline was taken",
+    true,
+    flow.saw("POST osn-api /authorize/decline 200"),
+  );
+  flow.check("decline: cire-api's two legs went from the decline address", 2, legs.sent());
+  const cookie = await cookieNamed(context, ORIGINS.cireApi, "cire_org_session");
+  flow.check("decline: no cire_org_session set", false, cookie !== undefined);
+  flow.check("decline: no organiser_sessions row added", 0, organiserSessions() - sessionsBefore);
+  return legs;
 }
 
 /**
