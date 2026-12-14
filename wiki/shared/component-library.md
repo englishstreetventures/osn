@@ -500,13 +500,17 @@ What a mouse, a keyboard and a touch screen get:
   house ring on the label: 2px solid `--ui-focus`, inside the label's own edge
   (`focus-visible:*:-outline-offset-2`), so it follows the label's radius and a
   line that clips its overflow, as the RSVP table's meta line does, cannot cut
-  it off. An outline stays drawn in a contrast theme, in the system's colour.
+  it off. A label of bare text, with no element of its own, gets the ring on
+  the button instead. An outline stays drawn in a contrast theme, in the
+  system's colour.
 - **Escape** on a panel the keyboard opened closes it and nothing else, and
   the focus stays on the label: the panel is the top UI SDK layer, which
   prevents the key's default, so an enclosing popover, a Kobalte `Dialog` or a
   modal `<dialog>` stays open until a second Escape. On a panel the pointer
   opened, Escape closes it in a capture listener and goes on to wherever the
-  focus is, as `ActionTip`'s does: a search field still clears.
+  focus is, as `ActionTip`'s does: a search field still clears. Inside a
+  dialog or a popover it stops there, so the same press does not close that
+  too (WCAG 2.1 SC 1.4.13: dismissed without moving the focus).
 - **A pointer opens it after 400ms** and grows it from the label with a fade
   and the shared entry scale (§Motion in [[design-tokens]]); a reader who
   asked for reduced motion sees none. A label reached while another panel is

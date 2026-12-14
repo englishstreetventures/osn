@@ -1,5 +1,6 @@
 import { Button } from "@shared/ui/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   Dialog,
   DialogClose,
@@ -526,14 +527,14 @@ export const TooltipStory = () => (
   <div class="text-body flex max-w-xs flex-wrap items-center gap-3">
     Ada Lovelace
     <Tooltip text="Recorded by a host (phone/paper RSVP)">
-      <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral">
         Host-entered
-      </span>
+      </Chip>
     </Tooltip>
     <Tooltip text="Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.">
-      <span class="border-border text-meta inline-block w-24 rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral" treatment="tag" class="w-24">
         Household-entered
-      </span>
+      </Chip>
     </Tooltip>
   </div>
 );

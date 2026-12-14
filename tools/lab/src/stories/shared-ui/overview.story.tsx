@@ -319,9 +319,9 @@ export const Everything = () => {
 
       <Entry name="Tooltip" from="@shared/ui/ui/tooltip">
         <Tooltip text="Recorded by a host (phone/paper RSVP)">
-          <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+          <Chip variant="outline" tone="neutral">
             Host-entered
-          </span>
+          </Chip>
         </Tooltip>
       </Entry>
     </div>

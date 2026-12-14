@@ -283,6 +283,56 @@ describe("Tooltip and Escape", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("closes a tip the pointer opened inside a modal dialog and leaves the dialog open", async () => {
+    const [open, setOpen] = createSignal(true);
+    const result = render(() => (
+      <Modal open={open()} onClose={() => setOpen(false)} label="A modal">
+        <button type="button">Before</button>
+        <p>
+          <Tooltip text={TEXT}>
+            <span>Host-entered</span>
+          </Tooltip>
+        </p>
+      </Modal>
+    ));
+    const dialog = result.container.querySelector("dialog")!;
+    await userEvent.hover(screen.getByText("Host-entered"));
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(open()).toBe(true);
+    expect(dialog.open).toBe(true);
+  });
+
+  it("closes a tip the pointer opened inside a popover and leaves the popover open", async () => {
+    render(() => (
+      <div style={{ padding: "160px 40px" }}>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent>
+            <Tooltip text={TEXT}>
+              <span>Host-entered</span>
+            </Tooltip>
+          </PopoverContent>
+        </Popover>
+      </div>
+    ));
+    screen.getByRole("button", { name: "Open the panel" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const popover = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      if (!found) throw new Error("no popover");
+      return found;
+    });
+    await userEvent.hover(screen.getByText("Host-entered"));
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(popover.isConnected).toBe(true);
+  });
+
   it("renders inside an open modal dialog, and Escape closes the tip and leaves the dialog open", async () => {
     const [open, setOpen] = createSignal(true);
     const result = render(() => (
@@ -398,6 +448,23 @@ describe("Tooltip's focus ring", () => {
     document.body.append(probe);
     expect(style.outlineColor).toBe(getComputedStyle(probe).color);
     probe.remove();
+  });
+
+  it("draws the outline on the trigger when its child is bare text", async () => {
+    render(() => (
+      <p>
+        <button type="button">Before</button> <Tooltip text={TEXT}>Host-entered</Tooltip>
+      </p>
+    ));
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.tab();
+    const trigger = document.activeElement as HTMLElement;
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger).not.toBe(screen.getByRole("button", { name: "Before" }));
+    const style = getComputedStyle(trigger);
+    expect(style.outlineStyle).toBe("solid");
+    expect(style.outlineWidth).toBe("2px");
+    expect(style.outlineOffset).toBe("-2px");
   });
 
   it("draws none on a mouse press", async () => {

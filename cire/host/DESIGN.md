@@ -1268,9 +1268,9 @@ ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
 does, since the window would clip it outside. A badge inside `@shared/ui`'s
 `Tooltip` draws the ring inside its own edge too, on the badge itself, since
 the RSVP meta line that holds most of them clips what passes its box: on a
-14px icon or a word with no padding the ring covers the badge's outer 2px,
-which the owner's brief for the keyboard tooltips chose over a ring the line
-would cut off. A colour hover on anything that takes focus takes
+14px icon or a word with no padding the ring covers the badge's outer 2px.
+Whether to keep that, or let the line make room for a ring outside the badge,
+is open for the owner on englishstreetventures/osn#2803. A colour hover on anything that takes focus takes
 `transition-ui-colors`, which names `color`, `background-color`, `border-color`
 and `text-decoration-color` and is defined in each cire app's stylesheet, never
 `transition-colors`: that one also fades `outline-color`, so the ring would

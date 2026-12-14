@@ -9,8 +9,11 @@ const OPEN_DELAY = 400;
 const SKIP_DELAY = 300;
 
 const TRIGGER =
-  "base:inline-block base:[cursor:inherit] base:[text-align:inherit] base:[text-indent:inherit] base:[text-shadow:inherit] base:[text-transform:inherit] base:[word-spacing:inherit] base:outline-none " +
-  "base:focus-visible:*:outline-2 base:focus-visible:*:outline-solid base:focus-visible:*:-outline-offset-2 base:focus-visible:*:outline-ui-focus";
+  "base:inline-block base:[cursor:inherit] base:[text-align:inherit] base:[text-indent:inherit] base:[text-shadow:inherit] base:[text-transform:inherit] base:[word-spacing:inherit] base:[-webkit-tap-highlight-color:transparent] base:outline-none " +
+  "base:focus-visible:*:outline-2 base:focus-visible:*:outline-solid base:focus-visible:*:-outline-offset-2 base:focus-visible:*:outline-ui-focus " +
+  "base:focus-visible:not-has-[>:not([hidden])]:outline-2 base:focus-visible:not-has-[>:not([hidden])]:outline-solid base:focus-visible:not-has-[>:not([hidden])]:-outline-offset-2 base:focus-visible:not-has-[>:not([hidden])]:outline-ui-focus";
+
+const LAYER = 'dialog, [role="dialog"], [role="alertdialog"], [data-slot="popover-content"]';
 
 const PANEL =
   "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:max-w-ui-xs base:rounded-ui-md base:border base:px-2 base:py-1 base:text-ui-xs base:leading-ui-snug base:shadow-md " +
@@ -60,7 +63,8 @@ function inTriangle(p: Point, a: Point, b: Point, c: Point) {
  *
  * Keyboard focus draws the house focus ring on the trigger's child, 2px of
  * `--ui-focus` inside its own edge, so it follows the child's radius and a
- * line that clips its overflow cannot cut it off. A mouse press draws none.
+ * line that clips its overflow cannot cut it off; a child of bare text gets
+ * the ring on the trigger instead. A mouse press draws none.
  *
  * The panel is UI SDK's popover, mounted only while it is open, placed above
  * the trigger (below where there is no room). It renders into the last open
@@ -69,7 +73,8 @@ function inTriangle(p: Point, a: Point, b: Point, c: Point) {
  * closes it and nothing else, and the focus stays on the trigger; a second
  * Escape reaches whatever it sits in. Escape on a panel the pointer opened
  * closes it and goes on to wherever the focus is, such as a search field it
- * clears.
+ * clears, unless the trigger sits in a dialog or a popover, which the same
+ * press would otherwise close as well.
  *
  * ## Timing and motion
  *
@@ -103,7 +108,8 @@ export function Tooltip(props: TooltipProps) {
     timer = undefined;
   };
 
-  let at: Point | undefined;
+  let atX = Number.NaN;
+  let atY = Number.NaN;
   let apex: Point | undefined;
   let toward: HTMLElement | undefined;
   let rest: number | undefined;
@@ -129,7 +135,9 @@ export function Tooltip(props: TooltipProps) {
   };
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !event.defaultPrevented) close();
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    close();
+    if (trigger.closest(LAYER)) event.preventDefault();
   };
 
   const listen = (on: boolean) => {
@@ -147,6 +155,8 @@ export function Tooltip(props: TooltipProps) {
     listen(false);
     apex = undefined;
     window.clearTimeout(rest);
+    panel = undefined;
+    toward = undefined;
     if (via === null) return;
     via = null;
     closedAt = performance.now();
@@ -182,7 +192,8 @@ export function Tooltip(props: TooltipProps) {
   });
 
   const track = (event: PointerEvent) => {
-    at = { x: event.clientX, y: event.clientY };
+    atX = event.clientX;
+    atY = event.clientY;
   };
 
   const leave =
@@ -193,7 +204,7 @@ export function Tooltip(props: TooltipProps) {
       const next = event.relatedTarget as Node | null;
       if (from()?.contains(next) || to()?.contains(next)) return;
       const point = { x: event.clientX, y: event.clientY };
-      apex = at ?? point;
+      apex = Number.isNaN(atX) ? point : { x: atX, y: atY };
       toward = to();
       if (!crossing(point)) close();
     };

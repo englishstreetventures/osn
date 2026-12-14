@@ -141,13 +141,24 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
 
 /**
  * The RSVP table's first badge in a reply's meta line, reached by Tab from the
- * control before it: it takes the focus, shows its explanation at once in a
- * tooltip, and has the same words as its description. Escape closes the
+ * control before it. A reply the host records first gives its guest the
+ * Host-entered badge, since the flow's wedding has no reply of its own. The
+ * badge takes the focus, shows its explanation at once in a tooltip, and has
+ * the same words as its description. Escape closes the
  * tooltip and leaves the focus on the badge. Shot open, at a desktop width.
  */
 export async function badgeTip(flow: Flow, page: Page): Promise<void> {
   await page.setViewportSize(DESKTOP);
   await page.emulateMedia({ colorScheme: "light" });
+  await flow.step("buttons: record a reply, which marks its guest Host-entered", async () => {
+    await page
+      .getByRole("button", { name: /^Record reply for / })
+      .first()
+      .click();
+    await page.getByLabel("Status").selectOption("attending");
+    await page.getByRole("button", { name: "Save reply" }).click();
+    await expect(page.getByRole("button", { name: "Save reply" })).toHaveCount(0);
+  });
   const badge = page.locator("tbody [data-meta] button").first();
   await expect(badge).toBeVisible();
   await flow.step("buttons: Tab onto the first RSVP badge", async () => {
@@ -162,7 +173,7 @@ export async function badgeTip(flow: Flow, page: Page): Promise<void> {
     await page.keyboard.press("Tab");
     await expect(badge).toBeFocused();
   });
-  const tip = page.getByRole("tooltip");
+  const tip = page.locator('[role="tooltip"]:visible');
   await expect(tip).toBeVisible();
   const said = (await tip.textContent()) ?? "";
   flow.check("buttons: the focused RSVP badge's tooltip says something", true, said.length > 0);
