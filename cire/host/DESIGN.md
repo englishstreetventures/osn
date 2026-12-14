@@ -984,7 +984,9 @@ first frame.
 **A row's popover opens with the focus on its panel.** The `role="dialog"`
 element takes the focus (UI SDK's `initialFocus="content"`), with no ring of
 its own, so no field wears the focus ring and nobody in a list is highlighted
-until the pointer or a key moves there. Left to its default, UI SDK would
+until the pointer or a key moves there. In a contrast theme
+(`forced-colors`), where its border no longer stands out, a panel the
+keyboard opened draws a 2px outline, as the colour picker's trigger does. Left to its default, UI SDK would
 focus the first field or the list, and Chromium draws the ring on that even
 after a mouse click. A screen reader hears the popover's name;
 Tab moves into the form or the list.

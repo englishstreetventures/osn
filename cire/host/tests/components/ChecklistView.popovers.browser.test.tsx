@@ -428,7 +428,7 @@ describe("the droplet, caught mid-flight", () => {
     expect(y).toBeCloseTo(box.top >= at.bottom ? 0 : box.height, 0);
   });
 
-  it("lets a press outside the time popover through to what it lands on, and closes it", async () => {
+  it("lets a press outside the time popover through to what it lands on, once, and closes it, the focus staying where the press put it", async () => {
     await page.viewport(1280, 800);
     const answer = authFetch.getMockImplementation()!;
     authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -442,16 +442,32 @@ describe("the droplet, caught mid-flight", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "Set task time" });
     await settled(dialog);
-    await userEvent.click(screen.getByRole("checkbox", { name: TITLE }));
+    const box = screen.getByRole("checkbox", { name: TITLE });
+    await userEvent.click(box);
     await waitFor(() => expect(dialog.isConnected).toBe(false));
+    const patches = () =>
+      authFetch.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/tasks/date") &&
+          (init as RequestInit | undefined)?.method === "PATCH",
+      ).length;
     await waitFor(() =>
-      expect(
-        authFetch.mock.calls.map(
-          ([url, init]) =>
-            `${(init as RequestInit | undefined)?.method ?? "GET"} ${String(url).split("/").pop()}`,
-        ),
-      ).toContain("PATCH date"),
+      expect((screen.getByRole("checkbox", { name: TITLE }) as HTMLInputElement).checked).toBe(
+        true,
+      ),
     );
+    expect(patches()).toBe(1);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
+    );
+    const again = await screen.findByRole("dialog", { name: "Set task time" });
+    await settled(again);
+    const field = screen.getByLabelText("Task");
+    await userEvent.click(field);
+    await waitFor(() => expect(again.isConnected).toBe(false));
+    expect(document.activeElement).toBe(field);
+    expect(patches()).toBe(1);
   });
 
   it("leaves by shrinking towards 60% and fading, drawn until its exit has run", async () => {

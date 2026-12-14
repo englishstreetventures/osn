@@ -315,7 +315,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
         initialFocus="content"
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
+        class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
       >
         <form
           class="droplet-popover-body flex flex-col gap-4 p-4"

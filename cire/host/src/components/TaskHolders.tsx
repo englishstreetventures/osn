@@ -183,7 +183,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         initialFocus="content"
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
+        class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
         onKeyDown={(e: KeyboardEvent) => {
           if (e.target === e.currentTarget && !(e.key === "Tab" && e.shiftKey)) {
             fromPanel?.(e);
