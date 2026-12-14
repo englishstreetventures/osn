@@ -5,7 +5,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 
 import { Dialog, DialogContent, DialogTitle } from "../src/ui/dialog";
 import { InfoPopover } from "../src/ui/info-popover";
-import { frames, wait } from "./test-support/motion";
+import { emulateMedia, frames, wait } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
 
@@ -94,6 +94,27 @@ describe("InfoPopover", () => {
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(document.activeElement).toBe(glyph);
     expect(ring()).toBe(true);
+  });
+
+  it("draws a solid outline on its glyph for the keyboard in a contrast theme", async () => {
+    await emulateMedia({ forcedColors: "active" });
+    try {
+      render(() => (
+        <>
+          <InfoPopover body="What the field is for." />
+          <input aria-label="Before" />
+        </>
+      ));
+      const glyph = screen.getByRole("button", { name: "More info" });
+      screen.getByLabelText("Before").focus();
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(document.activeElement).toBe(glyph);
+      const style = getComputedStyle(glyph);
+      expect(style.outlineStyle).toBe("solid");
+      expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(2);
+    } finally {
+      await emulateMedia({ forcedColors: "none" });
+    }
   });
 
   it("does not drag a Kobalte sheet it was opened from", async () => {
