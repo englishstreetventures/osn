@@ -20,7 +20,7 @@ packages:
   - "@shared/crypto"
   - "@osn/api"
   - "@pulse/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 # ARC Tokens (S2S Auth)
 
@@ -494,7 +494,7 @@ Revocation is immediate *in the process that performs it* (it calls `evictPublic
 
 `verifyArcToken` accepts an optional `expectedIssuer`. When supplied, jose enforces that the signed `iss` claim equals it. The OSN ARC middleware (`requireArc`) passes the issuer it resolved the key for (`peeked.iss`), so the signed `iss` is **cryptographically** bound to the `kid`→issuer DB mapping, not just checked via the DB lookup. A token whose signed `iss` differs from the service its `kid` is registered under is rejected at verification.
 
-Zap's in-memory registry (`zap/api/src/lib/arc-middleware.ts`) also passes the registered issuer as `expectedIssuer`, with an explicit `payload.iss !== registered.issuer` check as well. osn-api's tokens to an app are pinned to `iss: "osn-api"` by `verifyOsnArcToken` ([[#osn-api as issuer — published outbound keys]]).
+Zap's D1-backed key registry (`zap/api/src/lib/arc-middleware.ts`, persisted in `zap/db`'s `service_accounts` / `service_account_keys` tables with a bounded per-isolate LRU cache) also passes the registered issuer as `expectedIssuer`, with an explicit `payload.iss !== entry.issuer` check as well. osn-api's tokens to an app are pinned to `iss: "osn-api"` by `verifyOsnArcToken` ([[#osn-api as issuer — published outbound keys]]).
 
 `expectedIssuer` is **optional** for backward compatibility — omitting it leaves `iss` unenforced (existing crypto-level behaviour).
 

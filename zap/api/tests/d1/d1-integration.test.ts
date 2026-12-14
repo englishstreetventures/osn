@@ -1,8 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import type { D1Database as DrizzleD1, R2Bucket } from "@cloudflare/workers-types";
+import { exportKeyToJwk, generateArcKeyPair, signArcToken } from "@shared/crypto/jwk";
 import { createD1Db } from "@shared/db-utils";
-import { chatMembers, chats, messages, zapAccountPurges } from "@zap/db/schema";
+import {
+  chatMembers,
+  chats,
+  messages,
+  serviceAccountKeys,
+  serviceAccounts,
+  zapAccountPurges,
+} from "@zap/db/schema";
 import { Db } from "@zap/db/service";
 import { createSchemaSql } from "@zap/db/testing";
 import { eq, sql } from "drizzle-orm";
@@ -10,6 +18,7 @@ import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
 import worker, { type Env } from "../../src/index";
+import { _resetServiceKeyCacheForTests } from "../../src/lib/arc-middleware";
 import { MAX_CHAT_MEMBERS } from "../../src/lib/limits";
 import { DELETED_SENDER, purgeAccount } from "../../src/services/accountErasure";
 import {
@@ -60,7 +69,15 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of [messages, chatMembers, chats, zapAccountPurges]) {
+  _resetServiceKeyCacheForTests();
+  for (const table of [
+    serviceAccountKeys,
+    serviceAccounts,
+    messages,
+    chatMembers,
+    chats,
+    zapAccountPurges,
+  ]) {
     await rawDb.delete(table);
   }
   resetConsentGate();
@@ -329,6 +346,93 @@ describe("zap-api's Worker entry and its deletion records", () => {
         .from(zapAccountPurges)
         .where(eq(zapAccountPurges.accountId, "acc_replayed")),
     ).toHaveLength(1);
+  });
+
+  it("persists and revokes inbound ARC service keys across isolates over async D1", async () => {
+    const pair = await generateArcKeyPair();
+    const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
+    const secret = "zap-d1-internal-service-secret-0123456789";
+    const kid = "d1-cire-kid";
+    const env: Env = {
+      DB: entryD1,
+      OSN_ISSUER_URL: OSN_ISSUER,
+      OSN_JWKS_URL: `${OSN_ISSUER}/.well-known/jwks.json`,
+    };
+    process.env.INTERNAL_SERVICE_SECRET = secret;
+    try {
+      const reg = await worker.fetch(
+        new Request("http://localhost/internal/register-service", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": "203.0.113.9",
+            authorization: `Bearer ${secret}`,
+          },
+          body: JSON.stringify({
+            serviceId: "cire-api",
+            keyId: kid,
+            publicKeyJwk,
+            allowedScopes: "chat:c2b",
+          }),
+        }),
+        env,
+      );
+      expect(reg.status).toBe(200);
+
+      _resetServiceKeyCacheForTests();
+      const token = await signArcToken(pair.privateKey, {
+        iss: "cire-api",
+        aud: "zap-api",
+        scope: "chat:c2b",
+        kid,
+      });
+      const prov = await worker.fetch(
+        new Request("http://localhost/internal/chats", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `ARC ${token}`,
+          },
+          body: JSON.stringify({
+            memberProfileIds: [ALICE, BOB],
+            createdByProfileId: ALICE,
+          }),
+        }),
+        env,
+      );
+      expect(prov.status).toBe(201);
+
+      const rev = await worker.fetch(
+        new Request(`http://localhost/internal/service-keys/${kid}`, {
+          method: "DELETE",
+          headers: {
+            "cf-connecting-ip": "203.0.113.9",
+            authorization: `Bearer ${secret}`,
+          },
+        }),
+        env,
+      );
+      expect(rev.status).toBe(200);
+
+      _resetServiceKeyCacheForTests();
+      const afterRevoke = await worker.fetch(
+        new Request("http://localhost/internal/chats", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `ARC ${token}`,
+          },
+          body: JSON.stringify({
+            memberProfileIds: [ALICE, BOB],
+            createdByProfileId: ALICE,
+          }),
+        }),
+        env,
+      );
+      expect(afterRevoke.status).toBe(401);
+    } finally {
+      delete process.env.INTERNAL_SERVICE_SECRET;
+    }
   });
 });
 

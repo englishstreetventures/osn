@@ -11,7 +11,7 @@ related:
   - "[[arc-tokens]]"
   - "[[monorepo-structure]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # Zap
@@ -87,7 +87,7 @@ All three routes are protected by ARC token verification (audience `zap-api`, sc
 
 #### `chat:c2b` scope
 
-The `chat:c2b` scope is the ARC permission gate for all c2b operations. It is granted when a service (e.g. `cire-api`) registers its ARC public key with zap-api's `POST /internal/register-service` requesting `allowedScopes: "chat:c2b"`, the only scope a registration may hold. A token that claims `iss: "osn-api"` never reaches the registry: it is verified against the keys osn-api publishes, and the registry refuses a key registered for `osn-api` ([[arc-tokens#osn-api as issuer — published outbound keys]]). See the zap-api production bring-up runbook for the registration steps. Registration also refuses to overwrite a kid registered to another `serviceId`: every caller holds the same `INTERNAL_SERVICE_SECRET`, so an overwrite would let one service take over another's kid.
+The `chat:c2b` scope is the ARC permission gate for all c2b operations. It is granted when a service (e.g. `cire-api`) registers its ARC public key with zap-api's `POST /internal/register-service` requesting `allowedScopes: "chat:c2b"`, the only scope a registration may hold. Inbound registrations and revocations (`DELETE /internal/service-keys/:keyId`) are persisted in Zap's D1 tables (`service_accounts` and `service_account_keys`, mirroring `osn/db`) with a bounded per-isolate LRU public-key cache (1,000 entries, 300 s TTL, immediately evicted on register or revoke). Both registration and revocation routes are gated by per-IP rate limiting (currently per-isolate in-memory behind `RateLimiterBackend`) and `INTERNAL_SERVICE_SECRET` compared with `timingSafeEqualString` (`@shared/crypto/timing-safe`), requiring at least 32 characters in non-local tiers. A token that claims `iss: "osn-api"` never reaches the registry: it is verified against the keys osn-api publishes, and the registry refuses a key registered for `osn-api` ([[arc-tokens#osn-api as issuer — published outbound keys]]). See the zap-api production bring-up runbook for the registration steps. Registration also refuses to overwrite a kid registered to another `serviceId` or a revoked kid: every caller holds the same `INTERNAL_SERVICE_SECRET`, so an overwrite would let one service take over another's kid or un-revoke a compromised key.
 
 ### DSAR / account-export
 

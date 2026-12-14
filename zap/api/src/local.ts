@@ -25,6 +25,7 @@ const app = createApp({
   corsOrigins,
   deletionRecords: r2DeletionRecordStore(bucket),
   deletionRecordBucket: bucket,
+  clientIpConfig: {},
 });
 
 const port = process.env.PORT || 3002;

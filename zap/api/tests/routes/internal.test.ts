@@ -5,13 +5,15 @@ import {
   memoryDeletionRecordStore,
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
-import { chatMembers } from "@zap/db/schema";
+import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import { chatMembers, serviceAccountKeys } from "@zap/db/schema";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 
-import { _resetServiceKeysForTests } from "../../src/lib/arc-middleware";
+import { _resetServiceKeyCacheForTests } from "../../src/lib/arc-middleware";
 import { MAX_EXPORT_PROFILE_IDS } from "../../src/lib/limits";
+import { createDefaultZapRateLimiters } from "../../src/routes/chats";
 import { createInternalRoutes } from "../../src/routes/internal";
 import {
   createCapturingTestLayer,
@@ -42,15 +44,30 @@ let osn: Awaited<ReturnType<typeof osnArc>>;
 const osnToken = async (scope: string, claims: { iss?: string; aud?: string } = {}) =>
   (await osn.token(scope, claims)).replace(/^ARC /, "");
 
+let savedOsnEnv: string | undefined;
+let savedZapEnv: string | undefined;
+let savedSecret: string | undefined;
+
 beforeEach(async () => {
-  _resetServiceKeysForTests();
+  _resetServiceKeyCacheForTests();
   osn = await osnArc();
+  savedOsnEnv = process.env.OSN_ENV;
+  savedZapEnv = process.env.ZAP_ENV;
+  savedSecret = process.env.INTERNAL_SERVICE_SECRET;
+  delete process.env.OSN_ENV;
+  delete process.env.ZAP_ENV;
   process.env.INTERNAL_SERVICE_SECRET = SECRET;
 });
 
 afterEach(() => {
   osn.restore();
   vi.restoreAllMocks();
+  if (savedOsnEnv === undefined) delete process.env.OSN_ENV;
+  else process.env.OSN_ENV = savedOsnEnv;
+  if (savedZapEnv === undefined) delete process.env.ZAP_ENV;
+  else process.env.ZAP_ENV = savedZapEnv;
+  if (savedSecret === undefined) delete process.env.INTERNAL_SERVICE_SECRET;
+  else process.env.INTERNAL_SERVICE_SECRET = savedSecret;
 });
 
 function post(
@@ -58,15 +75,36 @@ function post(
   path: string,
   body: unknown,
   auth?: string,
+  extraHeaders?: Record<string, string>,
 ) {
   return app.handle(
     new Request(`http://localhost${path}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        "cf-connecting-ip": "203.0.113.7",
         ...(auth ? { authorization: auth } : {}),
+        ...extraHeaders,
       },
       body: JSON.stringify(body),
+    }),
+  );
+}
+
+function del(
+  app: ReturnType<typeof createInternalRoutes>,
+  path: string,
+  auth?: string,
+  extraHeaders?: Record<string, string>,
+) {
+  return app.handle(
+    new Request(`http://localhost${path}`, {
+      method: "DELETE",
+      headers: {
+        "cf-connecting-ip": "203.0.113.7",
+        ...(auth ? { authorization: auth } : {}),
+        ...extraHeaders,
+      },
     }),
   );
 }
@@ -110,6 +148,262 @@ describe("zap internal routes — register-service gates", () => {
       `Bearer ${SECRET}`,
     );
     expect(res.status).toBe(400);
+  });
+
+  it("rejects empty normalised scopes with 400", async () => {
+    const res = await post(
+      createInternalRoutes(createTestLayer(), osn.verification),
+      "/internal/register-service",
+      { ...registerBody(), allowedScopes: " , " },
+      `Bearer ${SECRET}`,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects non-integer or negative expiresAt with 422", async () => {
+    const app = createInternalRoutes(createTestLayer(), osn.verification);
+    for (const expiresAt of [-1, 12.5]) {
+      const res = await post(
+        app,
+        "/internal/register-service",
+        { ...registerBody(), expiresAt },
+        `Bearer ${SECRET}`,
+      );
+      expect(res.status).toBe(422);
+    }
+  });
+
+  it.each([
+    ["OSN_ENV", "production"],
+    ["ZAP_ENV", "staging"],
+  ] as const)(
+    "returns 501 when INTERNAL_SERVICE_SECRET is shorter than 32 chars in non-local tier (%s=%s)",
+    async (envKey, envVal) => {
+      process.env[envKey] = envVal;
+      process.env.INTERNAL_SERVICE_SECRET = "s".repeat(31);
+      const app = createInternalRoutes(createTestLayer(), osn.verification);
+      const reg = await post(
+        app,
+        "/internal/register-service",
+        registerBody(),
+        `Bearer ${"s".repeat(31)}`,
+      );
+      expect(reg.status).toBe(501);
+      const rev = await del(app, `/internal/service-keys/${KID}`, `Bearer ${"s".repeat(31)}`);
+      expect(rev.status).toBe(501);
+    },
+  );
+
+  it("allows a short INTERNAL_SERVICE_SECRET in local dev and sets Cache-Control: no-store", async () => {
+    process.env.INTERNAL_SERVICE_SECRET = "local-dev-secret";
+    const app = createInternalRoutes(createTestLayer(), osn.verification);
+    const reg = await post(
+      app,
+      "/internal/register-service",
+      registerBody(),
+      "Bearer local-dev-secret",
+    );
+    expect(reg.status).toBe(200);
+    expect(reg.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("returns 429 on missing cf-connecting-ip, rate-limit exhaustion, or throwing limiter", async () => {
+    const layer = createTestLayer();
+    const tightLimiters = {
+      ...createDefaultZapRateLimiters(),
+      registerService: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      revokeServiceKey: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    };
+    const app = createInternalRoutes(layer, osn.verification, undefined, tightLimiters);
+
+    const noIp = await app.handle(
+      new Request("http://localhost/internal/register-service", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${SECRET}` },
+        body: JSON.stringify(registerBody()),
+      }),
+    );
+    expect(noIp.status).toBe(429);
+
+    const noIpDel = await app.handle(
+      new Request(`http://localhost/internal/service-keys/${KID}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${SECRET}` },
+      }),
+    );
+    expect(noIpDel.status).toBe(429);
+
+    expect(
+      (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
+    ).toBe(200);
+    expect(
+      (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
+    ).toBe(429);
+
+    expect((await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(200);
+    expect((await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(429);
+
+    const throwingLimiter: RateLimiterBackend = {
+      check: () => Promise.reject(new Error("limiter down")),
+    };
+    const brokenApp = createInternalRoutes(layer, osn.verification, undefined, {
+      ...createDefaultZapRateLimiters(),
+      registerService: throwingLimiter,
+      revokeServiceKey: throwingLimiter,
+    });
+    expect(
+      (await post(brokenApp, "/internal/register-service", registerBody(), `Bearer ${SECRET}`))
+        .status,
+    ).toBe(429);
+    expect((await del(brokenApp, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(
+      429,
+    );
+  });
+
+  it("persists registered keys across isolates, revokes across isolates, and refuses revoked or mismatched kids", async () => {
+    const { layer, db } = createTestDb();
+    const isolateA = createInternalRoutes(layer, osn.verification);
+    const isolateB = createInternalRoutes(layer, osn.verification);
+
+    const reg = await post(
+      isolateA,
+      "/internal/register-service",
+      registerBody(),
+      `Bearer ${SECRET}`,
+    );
+    expect(reg.status).toBe(200);
+
+    _resetServiceKeyCacheForTests();
+    const token = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: KID,
+    });
+    const okOnB = await post(
+      isolateB,
+      "/internal/chats",
+      { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+      `ARC ${token}`,
+    );
+    expect(okOnB.status).toBe(201);
+
+    const mismatch = await post(
+      isolateA,
+      "/internal/register-service",
+      { ...registerBody(), serviceId: "other-service" },
+      `Bearer ${SECRET}`,
+    );
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toEqual({ error: "kid_serviceid_mismatch" });
+
+    const unknownRevoke = await del(
+      isolateA,
+      "/internal/service-keys/no-such-kid",
+      `Bearer ${SECRET}`,
+    );
+    expect(unknownRevoke.status).toBe(404);
+    expect(await unknownRevoke.json()).toEqual({ error: "Key not found" });
+
+    const revoked = await del(isolateA, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`);
+    expect(revoked.status).toBe(200);
+    expect(await revoked.json()).toEqual({ ok: true });
+    expect(revoked.headers.get("cache-control")).toBe("no-store");
+
+    const [rowAfterFirst] = await db
+      .select({ revokedAt: serviceAccountKeys.revokedAt })
+      .from(serviceAccountKeys)
+      .where(eq(serviceAccountKeys.keyId, KID));
+    expect(rowAfterFirst!.revokedAt).not.toBeNull();
+
+    const rejectedImmediate = await post(
+      isolateA,
+      "/internal/chats",
+      { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+      `ARC ${token}`,
+    );
+    expect(rejectedImmediate.status).toBe(401);
+
+    _resetServiceKeyCacheForTests();
+    const rejectedFreshIsolate = await post(
+      isolateB,
+      "/internal/chats",
+      { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+      `ARC ${token}`,
+    );
+    expect(rejectedFreshIsolate.status).toBe(401);
+
+    const repeatRevoke = await del(isolateA, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`);
+    expect(repeatRevoke.status).toBe(200);
+    expect(await repeatRevoke.json()).toEqual({ ok: true, alreadyRevoked: true });
+    const [rowAfterRepeat] = await db
+      .select({ revokedAt: serviceAccountKeys.revokedAt })
+      .from(serviceAccountKeys)
+      .where(eq(serviceAccountKeys.keyId, KID));
+    expect(rowAfterRepeat!.revokedAt).toBe(rowAfterFirst!.revokedAt);
+
+    const reregisterRevoked = await post(
+      isolateA,
+      "/internal/register-service",
+      registerBody(),
+      `Bearer ${SECRET}`,
+    );
+    expect(reregisterRevoked.status).toBe(409);
+    expect(await reregisterRevoked.json()).toEqual({ error: "kid_revoked" });
+  });
+
+  it("rejects expired keys and rejects malformed iss or oversized kid before querying DB", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const app = createInternalRoutes(layer, osn.verification);
+
+    const reg = await post(
+      app,
+      "/internal/register-service",
+      { ...registerBody(), keyId: "expired-kid", expiresAt: Math.floor(Date.now() / 1_000) - 10 },
+      `Bearer ${SECRET}`,
+    );
+    expect(reg.status).toBe(200);
+
+    const expiredToken = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "expired-kid",
+    });
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${expiredToken}`,
+        )
+      ).status,
+    ).toBe(401);
+
+    const badIssToken = await signArcToken(privateKey, {
+      iss: "INVALID ISSUER!",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "some-kid",
+    });
+    const longKidToken = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "k".repeat(129),
+    });
+    captured.length = 0;
+    for (const bad of [badIssToken, longKidToken]) {
+      const res = await post(
+        app,
+        "/internal/chats",
+        { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+        `ARC ${bad}`,
+      );
+      expect(res.status).toBe(401);
+    }
+    expect(captured).toEqual([]);
   });
 });
 

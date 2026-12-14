@@ -24,6 +24,7 @@ const ZAP_METRICS = {
   accountErased: "zap.account.erased",
   deletionRecordWrites: "zap.deletion.record.writes",
   deletionReplayRecords: "zap.deletion.replay.records",
+  internalRateLimited: "zap.internal.rate_limited",
 } as const;
 
 type ChatType = "dm" | "group" | "event";
@@ -192,3 +193,16 @@ export const metricDeletionReplayRecord = (
   outcome: ReplayOutcome | "unreadable",
   dryRun: boolean,
 ): void => deletionReplayRecords.inc({ kind: "account_erased", outcome, dry_run: dryRun });
+
+/** Bounded endpoint names for internal service-key admin rate limiting. */
+export type ZapInternalRateLimitedEndpoint = "register_service" | "revoke_service_key";
+
+const internalRateLimited = createCounter<{ endpoint: ZapInternalRateLimitedEndpoint }>({
+  name: ZAP_METRICS.internalRateLimited,
+  description: "Internal service-key requests rejected by per-IP rate limiting",
+  unit: "{rejection}",
+});
+
+/** Records a per-IP rate-limit refusal on an internal service-key route. */
+export const metricInternalRateLimited = (endpoint: ZapInternalRateLimitedEndpoint): void =>
+  internalRateLimited.inc({ endpoint });

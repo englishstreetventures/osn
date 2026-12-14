@@ -120,6 +120,7 @@ export function buildApp(env: Env): App {
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
+    clientIpConfig: { trustCloudflare: true },
   });
 }
 
