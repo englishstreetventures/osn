@@ -644,8 +644,9 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (all on UI SDK: the module card, the reply
-key's panel, the date and colour pickers and the droplet popovers), every portal menu (the shared menu's accent
+popover the portal draws itself (all `@shared/ui`'s `Popover`, on UI SDK: the
+module card, the reply key's panel, the date and colour pickers and the
+droplet popovers), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -933,7 +934,7 @@ opened on, from the `data-side` and `data-align` UI SDK sets as it places the
 panel. It hangs from the trigger's end, or from its start where the end would
 push it past the window's start edge further than the start would push it past
 the other (the leftmost column's time editor at a desk), and grows from that
-corner (`lib/droplet.ts`). The exit shrinks
+corner (`@shared/ui`'s `Popover` flips it). The exit shrinks
 to 60% and fades, its corners going on to 10px, on `--dur-fast` and
 `--ease-out`. Opened from the keyboard (Enter or Space on the trigger, which
 sets `data-instant`), the popover neither grows nor fades: it is there at
@@ -1005,8 +1006,8 @@ Neither has an exit: both close at once. UI SDK keeps a closing panel mounted
 while any animation inside it runs, so `menu-pop` runs on `[data-open]`, which
 closing removes, and stops every transition inside the panel on
 `[data-ending-style]`. A new menu is the shared `DropdownMenu` on its accent
-look; a new UI SDK popover takes `menu-pop` unless it belongs to a checklist
-row.
+look; a new popover is `@shared/ui`'s `Popover` with `motion="menu-pop"`, or
+`motion="droplet-popover"` on a checklist row.
 
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
@@ -1594,10 +1595,10 @@ pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
-The date picker, `ActionTip`'s panel, a checklist row's two droplet
-popovers, the rail's module card and tooltips and the RSVP table's reply key
-are on its popover and tooltip too, so `cire/host` imports no Kobalte of its
-own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
+The date picker, a checklist row's two droplet popovers, the rail's module
+card and the RSVP table's reply key are `@shared/ui`'s `Popover`, which runs
+on UI SDK's; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
+popover and tooltip directly, so `cire/host` imports no Kobalte of its own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
 to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The

@@ -14,13 +14,13 @@ import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Select } from "@shared/ui/ui/select";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover";
 import {
   type Accessor,
   createEffect,
@@ -364,10 +364,15 @@ function ReplyKey() {
       <PopoverContent
         side="bottom"
         align="end"
+        flipAlign={false}
         sideOffset={4}
         initialFocus="content"
+        motion="menu-pop"
+        variant="accent"
+        padding="loose"
+        container={null}
         aria-label={KEY_LABEL}
-        class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
+        class="w-72"
       >
         <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
           <li class="flex items-start gap-2">
