@@ -84,6 +84,49 @@ describe("Tooltip timing", () => {
     await wait(COOL);
   });
 
+  it("stays while the pointer leaves the label by its side and rises onto a wider panel", async () => {
+    render(() => (
+      <div style={{ padding: "160px 160px" }}>
+        <Tooltip text="A much longer explanation than the label it explains">
+          <span data-testid="short">Hi</span>
+        </Tooltip>
+        <button type="button" style={{ "margin-left": "240px" }}>
+          Away
+        </button>
+      </div>
+    ));
+    const label = screen.getByTestId("short");
+    await userEvent.hover(label);
+    const panel = await waitForPanel("A much longer explanation than the label it explains");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const own = label.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(box.right).toBeGreaterThan(own.right + 40);
+    await movePointer({ selector: '[data-testid="short"]', x: 0.5, y: 0.7, steps: 2 });
+    await movePointer({ selector: '[role="tooltip"]', x: 0.92, y: 0.6, steps: 24 });
+    await wait(150);
+    expect(panelSaying("A much longer explanation than the label it explains")).toBe(panel);
+  });
+
+  it("goes once the pointer comes to rest between the label and the panel", async () => {
+    render(() => <Badges />);
+    await userEvent.hover(screen.getByTestId("first"));
+    const panel = await waitForPanel("First explained");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    const label = screen.getByRole("button", { name: "First" }).getBoundingClientRect();
+    const gap = panel.getBoundingClientRect().bottom;
+    const y = (gap + label.top) / 2;
+    expect(label.top - gap).toBeGreaterThan(2);
+    await movePointer({
+      selector: 'button:has([data-testid="first"])',
+      y: (y - label.top) / label.height,
+      steps: 3,
+    });
+    expect(panelSaying("First explained")).toBe(panel);
+    await vi.waitFor(() => expect(panels()).toEqual([]), { timeout: 400, interval: 5 });
+    await wait(COOL);
+  });
+
   it("opens a neighbour at once and still, from its first frame", async () => {
     render(() => <Badges />);
     await userEvent.hover(screen.getByTestId("first"));
@@ -143,6 +186,21 @@ describe("Tooltip timing", () => {
     const second = await waitForPanel("Second explained");
     expect(second.hasAttribute("data-instant")).toBe(false);
     expect(second.getAnimations()).toHaveLength(1);
+  });
+
+  it("closes a hover's panel when the keyboard opens another, which shows at once and still", async () => {
+    render(() => <Badges />);
+    await userEvent.hover(screen.getByTestId("second"));
+    await waitForPanel("Second explained");
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "First" }));
+    const first = await waitForPanel("First explained");
+    await frames();
+    expect(first.hasAttribute("data-instant")).toBe(true);
+    expect(first.getAnimations()).toHaveLength(0);
+    expect(panels()).toEqual([first]);
+    (document.activeElement as HTMLElement).blur();
+    await moveAway();
   });
 
   it("keeps nothing from a panel that unmounted while open", async () => {

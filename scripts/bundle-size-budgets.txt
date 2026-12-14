@@ -101,7 +101,12 @@ cire/invites   worker  232900   # measured 232864
 # leave UI SDK's raw popover for the wrapper. The bundler moves the wrapper's chunk under a new name (+108 B),
 # the two pickers' chunks grow 104 B for the wrapper's props, and the portal's first chunk and the tooltip's
 # shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
-cire/host      static  605551   # measured 605551
+# cire/host is then lowered by 2151 B for @shared/ui's Tooltip on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-15): the RSVP badges, the run sheet's flag and the top bar's chip leave Kobalte's tooltip. Two chunks go
+# (-18888 B) and two grow (+17672 B) as the bundler regroups the Kobalte code the other overlays still share; the
+# tooltip chunk shrinks 1002 B and the stylesheet grows 152 B for the focus ring and panel rules; 85 B less is
+# spread over the other files. The base measured 605609 B on this machine. The threshold is the measured total.
+cire/host      static  603458   # measured 603458
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

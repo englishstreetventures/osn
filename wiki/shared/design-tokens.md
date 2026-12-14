@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-15
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -393,7 +393,7 @@ tests take the scrolled shots.
 
 **A fade with no scale is the two scale tokens at 1.** An app whose overlays
 should fade without moving sets `--ui-scale-enter` and `--ui-scale-exit` to 1
-on its root. Every Kobalte overlay — `Dialog` as a card (and as a sheet at
+on its root. Every shared overlay — `Dialog` as a card (and as a sheet at
 `md` and up), `Popover`, both `DropdownMenu` looks and `Tooltip` — then
 changes only its opacity, since
 `zoom-in` and `zoom-out` read those tokens and nothing else in the keyframes

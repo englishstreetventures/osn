@@ -1,0 +1,8 @@
+---
+"@shared/ui": minor
+"@cire/host": patch
+"@tools/e2e": patch
+"@tools/lab": patch
+---
+
+`@shared/ui`'s `Tooltip` runs on UI SDK's popover instead of Kobalte's tooltip, and its label becomes a keyboard stop: a `<button>` described by the explanation, which shows its panel at once on keyboard focus and draws the house focus ring inside the label's own edge. The panel mounts only while it is open, renders into an open modal dialog, and lets Escape go on when the pointer opened it. cire's RSVP badges, run-sheet flag and top-bar role chip gain the tab stop; the end-to-end suite Tabs onto an RSVP badge; the lab's Tooltip story says so.

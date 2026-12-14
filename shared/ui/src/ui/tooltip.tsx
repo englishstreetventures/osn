@@ -1,102 +1,267 @@
-import { Tooltip as KobalteTooltip } from "@kobalte/core/tooltip";
 import type { JSX } from "@solidjs/web";
-import { createSignal, omit } from "solid-js";
+import { Popover as SdkPopover, PopoverContent as SdkPopoverContent } from "@ui-sdk/solid/popover";
+import { createSignal, createUniqueId, omit, onCleanup, Show } from "solid-js";
 
-import type { SafeProps } from "./props";
-
-function TriggerSpan(props: SafeProps<"span"> & { type?: string }) {
-  const rest = omit(props, "type", "aria-describedby");
-  return <span {...rest} />;
-}
+import { portalMount } from "./portal-mount";
 
 const OPEN_DELAY = 400;
 
-const CLOSE_DELAY = 0;
-
 const SKIP_DELAY = 300;
+
+const TRIGGER =
+  "base:inline-block base:[cursor:inherit] base:[text-align:inherit] base:[text-indent:inherit] base:[text-shadow:inherit] base:[text-transform:inherit] base:[word-spacing:inherit] base:outline-none " +
+  "base:focus-visible:*:outline-2 base:focus-visible:*:outline-solid base:focus-visible:*:-outline-offset-2 base:focus-visible:*:outline-ui-focus";
+
+const PANEL =
+  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:max-w-ui-xs base:rounded-ui-md base:border base:px-2 base:py-1 base:text-ui-xs base:leading-ui-snug base:shadow-md " +
+  "base:data-[open]:not-data-[instant]:animate-in base:data-[open]:fade-in-0 base:data-[open]:zoom-in base:data-[side=top]:origin-bottom base:data-[side=bottom]:origin-top";
+
+type Via = "pointer" | "keyboard";
+
+let shown: (() => void) | undefined;
+
+let closedAt = Number.NEGATIVE_INFINITY;
 
 interface TooltipProps {
   /**
-   * The explanation. A screen reader gets it once, as hidden text after the
-   * children; a mouse user sees it in a panel on hover. One string feeds both,
-   * so neither copy can drift from the other.
+   * The explanation. A screen reader gets it as the trigger's description; a
+   * sighted reader sees it in a panel on hover or keyboard focus. One string
+   * feeds both, so neither copy can drift from the other.
    */
   text: string;
-  /** What the pointer rests on: a badge, a glyph. Passive, never a control. */
+  /** What the explanation is about: a badge, a glyph, a chip. One element, never a control. */
   children: JSX.Element;
 }
 
+type Point = { x: number; y: number };
+
+const REST = 100;
+
+function inTriangle(p: Point, a: Point, b: Point, c: Point) {
+  const side = (p1: Point, p2: Point, p3: Point) =>
+    (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
+  const d1 = side(p, a, b);
+  const d2 = side(p, b, c);
+  const d3 = side(p, c, a);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+}
+
 /**
- * A short label that explains itself on hover.
+ * A short label that explains itself on hover and on keyboard focus.
  *
- * The panel is for the eye only. It is `aria-hidden`, and nothing points at it,
- * because the same words already sit in the trigger as `sr-only` text. The
- * hidden copy is `normal-case`, because a trigger inside an `uppercase` run
- * would otherwise pass the transform to a screen reader as capitals.
+ * The trigger is a `<button type="button">` around the children, so it is a
+ * tab stop named by the children's own words, and it points `aria-describedby`
+ * at a hidden copy of `text` inside it. A screen reader therefore hears the
+ * explanation once, as the description, whether the panel is open or not, and
+ * as written even inside an `uppercase` run. The panel is for the eye only:
+ * `role="tooltip"`, `aria-hidden`, and never focused. Pressing the trigger
+ * does nothing but close the panel. Use it where the explanation is a
+ * convenience; an explanation a reader needs belongs in visible text.
  *
- * Hover only. The trigger is not focusable, so it adds no tab stop, and Kobalte
- * ignores touch, so keyboard and touch users never see the panel. Use it where
- * the explanation is a convenience; an explanation a reader needs belongs in
- * visible text.
+ * Keyboard focus draws the house focus ring on the trigger's child, 2px of
+ * `--ui-focus` inside its own edge, so it follows the child's radius and a
+ * line that clips its overflow cannot cut it off. A mouse press draws none.
  *
- * The panel portals to `<body>`. Inside a modal `<dialog>` that paints under
- * the top layer, so this is not for a trigger inside a `Modal`.
+ * The panel is UI SDK's popover, mounted only while it is open, placed above
+ * the trigger (below where there is no room). It renders into the last open
+ * modal `<dialog>` (`portalMount`), else `<body>`; no caller needs another
+ * place, so it takes no `container`. Escape on a panel the keyboard opened
+ * closes it and nothing else, and the focus stays on the trigger; a second
+ * Escape reaches whatever it sits in. Escape on a panel the pointer opened
+ * closes it and goes on to wherever the focus is, such as a search field it
+ * clears.
  *
  * ## Timing and motion
  *
- * A panel opens {@link OPEN_DELAY}ms after the pointer arrives, grows from the
- * label with a fade and the shared entry scale, and goes the moment the pointer
- * leaves, with no exit. Moving from one label to the next within
- * {@link SKIP_DELAY}ms of a panel closing opens the next at once, and that
- * panel does not animate: a row of badges read one after another shows each
- * explanation in place rather than replaying the entry on every one.
+ * A pointer opens it {@link OPEN_DELAY}ms after it arrives; a press closes
+ * it, so a touch, which presses as it arrives, never opens one. That panel
+ * grows from the trigger with a fade and the shared entry scale. It stays
+ * while the pointer heads from the trigger onto it, inside the triangle from
+ * the last point on the trigger to the panel's near edge, and while it rests
+ * on either; it goes the moment the pointer leaves that path, or
+ * {@link REST}ms after it stops on the way, with no exit. While another panel
+ * is open, or within {@link SKIP_DELAY}ms of one closing, the next opens at
+ * once and does not animate, so a row of badges read one after another shows
+ * each explanation in place. One panel is open at a time.
  *
- * Kobalte opens those at once but gives the panel nothing to say so, and its
- * warm-up state is shared by every Kobalte tooltip on the page, cire's sidebar
- * ones included. So the open is measured instead: an open that lands sooner
- * than half the delay after the pointer arrived is an instant one. Kobalte's
- * delayed open is a timer of the full delay, never early, so half of it parts
- * the two with room for timer jitter. The root is controlled, so the panel
- * mounts once with `data-instant` already on it.
- *
- * Reduced motion needs nothing here: `tokens.css` switches `animate-in` off
- * for the whole page.
+ * Keyboard focus opens it at once and still, as every tooltip the keyboard
+ * opens here does, and blur closes it. A focus that comes with a pointer press
+ * opens nothing. Reduced motion needs nothing here: `tokens.css` switches
+ * `animate-in` off for the whole page.
  */
 export function Tooltip(props: TooltipProps) {
-  const [open, setOpen] = createSignal(false);
+  const id = createUniqueId();
+  const [open, setOpen] = createSignal<Via | null>(null);
   const [instant, setInstant] = createSignal(false);
-  let arrivedAt = Number.NEGATIVE_INFINITY;
-  const onOpenChange = (next: boolean) => {
-    setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
-    setOpen(next);
+  let via: Via | null = null;
+  let trigger!: HTMLButtonElement;
+  let panel: HTMLElement | undefined;
+  let timer: number | undefined;
+
+  const cancel = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
   };
+
+  let at: Point | undefined;
+  let apex: Point | undefined;
+  let toward: HTMLElement | undefined;
+  let rest: number | undefined;
+
+  const crossing = (point: Point) => {
+    window.clearTimeout(rest);
+    if (!apex || !toward) return false;
+    const box = toward.getBoundingClientRect();
+    const near = box.top >= apex.y ? box.top : box.bottom;
+    if (!inTriangle(point, apex, { x: box.left, y: near }, { x: box.right, y: near })) return false;
+    rest = window.setTimeout(close, REST);
+    return true;
+  };
+
+  const onMove = (event: PointerEvent) => {
+    const target = event.target as Node | null;
+    if (trigger.contains(target) || panel?.contains(target)) {
+      apex = undefined;
+      window.clearTimeout(rest);
+      return;
+    }
+    if (!crossing({ x: event.clientX, y: event.clientY })) close();
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) close();
+  };
+
+  const listen = (on: boolean) => {
+    if (on) {
+      document.addEventListener("pointermove", onMove, true);
+      document.addEventListener("keydown", onKey, true);
+    } else {
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("keydown", onKey, true);
+    }
+  };
+
+  function close() {
+    cancel();
+    listen(false);
+    apex = undefined;
+    window.clearTimeout(rest);
+    if (via === null) return;
+    via = null;
+    closedAt = performance.now();
+    if (shown === close) shown = undefined;
+    setOpen(null);
+  }
+
+  function show(how: Via, now: boolean) {
+    cancel();
+    const reveal = (still: boolean) => {
+      if (shown !== close) shown?.();
+      shown = close;
+      via = how;
+      listen(how === "pointer");
+      setInstant(still);
+      setOpen(how);
+    };
+    if (now || shown !== undefined || performance.now() - closedAt < SKIP_DELAY) reveal(true);
+    else {
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        reveal(false);
+      }, OPEN_DELAY);
+    }
+  }
+
+  onCleanup(() => {
+    cancel();
+    listen(false);
+    window.clearTimeout(rest);
+    if (shown === close) shown = undefined;
+    via = null;
+  });
+
+  const track = (event: PointerEvent) => {
+    at = { x: event.clientX, y: event.clientY };
+  };
+
+  const leave =
+    (from: () => HTMLElement | undefined, to: () => HTMLElement | undefined) =>
+    (event: PointerEvent) => {
+      if (via === null) cancel();
+      if (via !== "pointer") return;
+      const next = event.relatedTarget as Node | null;
+      if (from()?.contains(next) || to()?.contains(next)) return;
+      const point = { x: event.clientX, y: event.clientY };
+      apex = at ?? point;
+      toward = to();
+      if (!crossing(point)) close();
+    };
+
   return (
-    <KobalteTooltip
-      placement="top"
-      gutter={4}
-      openDelay={OPEN_DELAY}
-      closeDelay={CLOSE_DELAY}
-      skipDelayDuration={SKIP_DELAY}
-      open={open()}
-      onOpenChange={onOpenChange}
-    >
-      <KobalteTooltip.Trigger
-        as={TriggerSpan}
-        class="base:inline-block"
-        onPointerEnter={() => (arrivedAt = performance.now())}
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-describedby={id}
+        class={TRIGGER}
+        onPointerEnter={(event) => {
+          track(event);
+          if (via === null && timer === undefined) show("pointer", false);
+        }}
+        onPointerMove={track}
+        onPointerLeave={leave(
+          () => trigger,
+          () => panel,
+        )}
+        onPointerDown={() => close()}
+        onClick={() => close()}
+        onFocus={() => {
+          if (trigger.matches(":focus-visible")) show("keyboard", true);
+        }}
+        onBlur={() => {
+          if (via === "keyboard") close();
+        }}
       >
         {props.children}
-        <span class="base:sr-only base:normal-case">{props.text}</span>
-      </KobalteTooltip.Trigger>
-      <KobalteTooltip.Portal>
-        <KobalteTooltip.Content
-          aria-hidden="true"
-          data-instant={instant() ? "" : undefined}
-          class="base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:max-w-ui-xs base:rounded-ui-md base:border base:px-2 base:py-1 base:text-ui-xs base:leading-ui-snug base:shadow-md base:origin-(--kb-popper-content-transform-origin) base:data-[expanded]:not-data-[instant]:animate-in base:data-[expanded]:fade-in-0 base:data-[expanded]:zoom-in"
-        >
+        <span id={id} hidden>
           {props.text}
-        </KobalteTooltip.Content>
-      </KobalteTooltip.Portal>
-    </KobalteTooltip>
+        </span>
+      </button>
+      <Show when={open()}>
+        <SdkPopover
+          open
+          onOpenChange={(next, details) => {
+            if (!next && details.reason !== "focus-out") close();
+          }}
+        >
+          <SdkPopoverContent
+            ref={(el: HTMLElement) => {
+              panel = el;
+            }}
+            anchor={trigger}
+            side="top"
+            sideOffset={4}
+            initialFocus="none"
+            finalFocus="none"
+            container={portalMount() ?? document.body}
+            aria-hidden="true"
+            data-instant={instant() ? "" : undefined}
+            data-kb-top-layer=""
+            class={PANEL}
+            onPointerMove={track}
+            onPointerLeave={leave(
+              () => panel,
+              () => trigger,
+            )}
+            render={(attrs) => (
+              <div {...omit(attrs, "aria-labelledby", "tabindex")} role="tooltip" />
+            )}
+          >
+            {props.text}
+          </SdkPopoverContent>
+        </SdkPopover>
+      </Show>
+    </>
   );
 }

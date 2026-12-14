@@ -689,9 +689,6 @@ describe("the reply key", () => {
     renderPage(THREE);
     await ready(rowsOf(THREE));
     const key = within(viewBar()).getByRole("button", { name: "What the reply icons mean" });
-    expect(
-      document.querySelectorAll("tbody [data-provenance] button, tbody button[data-tip]"),
-    ).toHaveLength(0);
     key.focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });

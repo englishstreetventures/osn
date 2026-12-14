@@ -1001,7 +1001,7 @@ describe("RsvpView", () => {
     expect(within(rowFor("Ada Sharma")).queryByText("Host-updated")).toBeNull();
   });
 
-  it("reads each badge's explanation to a screen reader, not from a hover title", async () => {
+  it("reads each badge's explanation to a screen reader as the badge's description, not from a hover title", async () => {
     const [ada, bo, dev] = VIEW.events[0]!.guests;
     const view = {
       events: [
@@ -1023,18 +1023,20 @@ describe("RsvpView", () => {
     render(() => <RsvpView weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
-    const cellNamed = (text: string) =>
-      screen.getByRole("cell", { name: (name) => name.includes(text) });
+    const badge = (name: string, description: string) =>
+      screen.getByRole("button", { name, description });
     expect(
-      cellNamed(
-        "Household-entered Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.",
+      badge(
+        "Household-entered",
+        "Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.",
       ),
     ).toBeTruthy();
-    expect(cellNamed("linked musubi Sent from a signed-in linked musubi account")).toBeTruthy();
-    expect(cellNamed("Host-entered Recorded by a host (phone/paper RSVP)")).toBeTruthy();
+    expect(badge("linked musubi", "Sent from a signed-in linked musubi account")).toBeTruthy();
+    expect(badge("Host-entered", "Recorded by a host (phone/paper RSVP)")).toBeTruthy();
     expect(
-      cellNamed(
-        "Host-updated A host last set this status. The dietary requirements are still the ones the guest or their household gave.",
+      badge(
+        "Host-updated",
+        "A host last set this status. The dietary requirements are still the ones the guest or their household gave.",
       ),
     ).toBeTruthy();
     expect(document.querySelector("tbody [title]")).toBeNull();

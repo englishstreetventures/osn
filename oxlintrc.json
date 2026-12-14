@@ -401,7 +401,6 @@
           "shared/ui/tests/modal.browser.test.tsx": 2,
           "shared/ui/tests/orb.browser.test.tsx": 2,
           "shared/ui/tests/overlay-motion.look.browser.test.tsx": 1,
-          "shared/ui/tests/tooltip.browser.test.tsx": 1,
           "tools/e2e/tests/processes.test.ts": 3
         }
       }
