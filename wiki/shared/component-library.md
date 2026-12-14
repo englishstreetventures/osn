@@ -278,6 +278,9 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   with the caller's own entry, exit and corner instead (`cire/host`'s
   `menu-pop` and `droplet-popover`): the house's motion and corner go, and
   transitions inside the panel at the close run as the caller's styles say.
+  It takes motion classes only: `shadcn/no-restyle` reads `class` and not
+  `motion`, so a colour or shape class put there passes the lint and breaks
+  the rule all the same.
 - **Size.** 240px wide (`w-60`) unless the caller's `class` sets a width; a
   long word with no break in it, such as a pasted address, wraps inside it
   (`wrap-break-word`). `padding` is `"none"`, `"tight"` (4px), `"default"`

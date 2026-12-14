@@ -1154,9 +1154,8 @@
  * their own first frame. It arrives from `[data-starting-style]`, which UI SDK
  * holds on the panel for its first frame: UI SDK finishes at once any
  * transition the panel starts as it mounts, so a growth from `@starting-style`
- * would never show. The starting style's selector also outranks the call
- * site's `rounded-md`, a single class the cascade would otherwise let win the
- * round corners. UI SDK sets `data-starting-style` again when the popover
+ * would never show. The starting style's selector also outranks the panel's
+ * `rounded-ui-md`, so the round corners show. UI SDK sets `data-starting-style` again when the popover
  * opens while it is still closing, so a panel caught that way (`data-caught`)
  * takes no starting style and grows from the size it reached. Leaving, on
  * `[data-ending-style]`, it shrinks to 60% and fades, ease-out on the fast
