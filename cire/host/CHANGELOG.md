@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.66.7
+
+### Patch Changes
+
+- 4327363: The collapsed rail's tooltips, its locked-module card and the RSVP table's reply key run on UI SDK's tooltip and popover in place of Kobalte, with the same look, and `@cire/host` no longer depends on `@kobalte/core`. A card the mouse opens no longer rings its Upgrade button; the keyboard still does. The module card and the reply key's panel grow from the corner Kobalte grew them from, and so do the date and colour pickers' panels. In a contrast theme the reply key's panel draws a focus outline once the keyboard opens it.
+- 65bdc7c: A checklist row's two popovers, the one that puts people on a task and the one that sets its time, run on UI SDK's popover in place of Kobalte, with the same look and the same droplet growth and exit. A press outside the time popover now reaches what it lands on as well as closing the popover, as the people popover's always has. In a contrast theme, either panel the keyboard opens now draws a focus outline.
+- 1cb8599: The icon tooltips and the date picker run on UI SDK's popover in place of Kobalte, with the same look. A tooltip stays open while the pointer moves onto it. The date picker opens inside the event drawer and takes presses there on browsers without the Popover API, Escape inside it closes the picker and not the drawer, and Tab from its last button moves on to the next field instead of dropping the focus to the page.
+
 ## 0.66.6
 
 ### Patch Changes
