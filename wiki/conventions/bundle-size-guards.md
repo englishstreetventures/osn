@@ -472,9 +472,9 @@ reply key move from Kobalte's `Tooltip` and `Popover` to UI SDK's
 (englishstreetventures/osn#2802), and `cire/host/package.json` no longer lists
 `@kobalte/core`. Kobalte's `Popover`, `Tooltip` and menus stay in the build,
 because `@shared/ui`'s overlays still use them until a later phase, so its
-bytes do not leave. The total grows by 3110 B. By file, with the guard's
+bytes do not leave. The total grows by 3106 B. By file, with the guard's
 `gzip -n`: the portal's first chunk, which holds `ModuleSidebar` and
-`RsvpView`, grows 2184 B: the two components' code on UI SDK's parts, with the
+`RsvpView`, grows 2180 B: the two components' code on UI SDK's parts, with the
 card's foot alignment and the tip's return on Escape, and UI SDK's tooltip,
 which nothing in the build used before; the chunk beside the
 module list grows 1542 B and the palette's chunk shrinks 1241 B, as the
@@ -486,7 +486,7 @@ threshold is the measured total, by the owner's rule for the move.
 | Build | Total (guard) | First load |
 |---|---:|---:|
 | `4364fb495`, Kobalte | 603250 B, 111 files | 328808 B, 77 chunks |
-| the branch, UI SDK | **606360 B**, 111 files (+3110) | 333409 B, 78 chunks (+4601) |
+| the branch, UI SDK | **606356 B**, 111 files (+3106) | 333405 B, 78 chunks (+4597) |
 
 *Measured 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with `guard-bundle-size.sh .`, on `4364fb495` and

@@ -82,7 +82,7 @@ const TIP_DELAY_MS = 300;
 const EDGE = 8;
 
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
-  omit(attrs, "aria-describedby", "aria-labelledby");
+  omit(attrs, "aria-describedby");
 
 function RailTip(props: {
   enabled: boolean;

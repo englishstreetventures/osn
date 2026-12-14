@@ -160,11 +160,13 @@ describe("on the rail", () => {
     await tabTo(row);
     await userEvent.keyboard("{Enter}");
     await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
 
     await userEvent.keyboard("{Enter}");
 
     const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
     await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(card.isConnected).toBe(false);
 
     await userEvent.keyboard("{Escape}");
 
@@ -255,6 +257,58 @@ describe("on the rail", () => {
     expect(origin(card)).toEqual([0, size(card).height]);
   });
 
+  async function openAt(container: HTMLElement, label: string, height: number) {
+    await page.viewport(1280, height);
+    const row = lockedRow(container, label);
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    const card = document.activeElement!.closest<HTMLElement>('[role="dialog"]')!;
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+    return { row: row.getBoundingClientRect(), card: card.getBoundingClientRect() };
+  }
+
+  async function measure(container: HTMLElement, label: string) {
+    const { row, card } = await openAt(container, label, 900);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector('[role="dialog"][data-open]')).toBeNull();
+    return { top: row.top, bottom: row.bottom, height: card.height };
+  }
+
+  it("lines the card up with the row's foot once its own foot would come within 8px of the window's", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Vendors");
+    const height = Math.ceil(at.top + at.height + 4);
+    expect(height).toBeLessThan(at.top + at.bottom);
+
+    const { row, card } = await openAt(container, "Vendors", height);
+    expect(card.bottom).toBeCloseTo(row.bottom, 0);
+  });
+
+  it("keeps the card level with a row in the window's top half, even when its foot passes the window's", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Checklist");
+    const height = Math.ceil(at.top + at.bottom);
+    expect(at.top + at.height).toBeGreaterThan(height - 8);
+
+    const { row, card } = await openAt(container, "Checklist", height);
+    expect(Math.abs(card.top - row.top)).toBeLessThan(4);
+  });
+
+  it("keeps the card level with a row in the window's bottom half when the card fits below it", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const at = await measure(container, "Vendors");
+    const height = Math.round((at.top + at.height + 8 + at.top + at.bottom) / 2);
+    expect(at.top + at.height + 8).toBeLessThan(height);
+    expect(height).toBeLessThan(at.top + at.bottom);
+
+    const { row, card } = await openAt(container, "Vendors", height);
+    expect(card.top).toBeCloseTo(row.top, 0);
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
@@ -317,6 +371,38 @@ describe("on the rail", () => {
     await new Promise((done) => setTimeout(done, 600));
     expect(upgradeButton()).not.toBeNull();
     expect(focused()).toBe(upgradeButton());
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(upgradeButton).toBeNull();
+    await expect.poll(focused).toBe(row);
+  });
+
+  it("closes a pointer's preview once the pointer leaves the card", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.hover(row);
+    await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
+    const card = cardOf(upgradeButton()!);
+    await userEvent.hover(card);
+    await userEvent.unhover(card);
+    await expect.poll(() => card.isConnected, { timeout: 5000 }).toBe(false);
+  });
+
+  it("shows no label on a collapsed row the mouse's Cancel gives the focus back to", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await userEvent.click(row);
+    await expect.poll(upgradeButton).not.toBeNull();
+    await userEvent.click(upgradeButton()!);
+    const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect.poll(focused).toBe(row);
+
+    await new Promise(requestAnimationFrame);
+    expect(document.querySelector("[data-rail-tip]")).toBeNull();
   });
 });
 
