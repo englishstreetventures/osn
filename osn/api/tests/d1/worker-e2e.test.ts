@@ -399,6 +399,19 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     session = sessionCookie(res);
   });
 
+  it("answers the signed-in deletion preview, which skips Elysia's response normalising", async () => {
+    const res = await call("deletion preview", "GET", "/account/deletion-preview", {
+      ip: MAIN_IP,
+      bearer: access,
+    });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.json).sort()).toEqual([
+      "could_not_check",
+      "open_actions",
+      "pending_invites",
+    ]);
+  });
+
   it("mints a step-up token through an emailed link", async () => {
     const before = mail.length;
     const begin = await call("step-up link sent", "POST", "/step-up/email/begin", {

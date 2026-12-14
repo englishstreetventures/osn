@@ -4,10 +4,16 @@ import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import type { TSchema } from "typebox";
+import { Value } from "typebox/value";
 import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 
 import * as metrics from "../../src/metrics";
 import { type AccountErasureRateLimiters } from "../../src/routes/account-erasure";
+import {
+  accountDeletionConflictResponse,
+  accountDeletionPreviewResponse,
+} from "../../src/routes/auth/response-schemas";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import {
@@ -25,6 +31,11 @@ import { holdQueries } from "../helpers/held-query";
 import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
+
+function expectExactly(schema: TSchema, body: unknown): void {
+  expect(Value.Check(schema, body)).toBe(true);
+  expect(Value.Clean(schema, structuredClone(body))).toEqual(body);
+}
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -763,7 +774,9 @@ describe("the organisations an account owns", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    const { open_actions } = (await res.json()) as { open_actions: OpenAction[] };
+    const body: unknown = await res.json();
+    expectExactly(accountDeletionPreviewResponse, body);
+    const { open_actions } = body as { open_actions: OpenAction[] };
     const of = (orgId: string) => open_actions.find((a) => a.organisation.id === orgId);
     expect(open_actions).toHaveLength(3);
     expect(of(withAdmin.id)).toEqual({
@@ -841,7 +854,9 @@ describe("the organisations an account owns", () => {
 
     const waiting = await attempt();
     expect(waiting.status).toBe(409);
-    const open = (await waiting.json()) as { error: string; open_actions: OpenAction[] };
+    const openBody: unknown = await waiting.json();
+    expectExactly(accountDeletionConflictResponse, openBody);
+    const open = openBody as { error: string; open_actions: OpenAction[] };
     expect(open.error).toBe("open_actions");
     expect(open.open_actions.map((a) => a.id)).toEqual([action]);
 

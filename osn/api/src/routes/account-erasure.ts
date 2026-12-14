@@ -20,6 +20,7 @@ import { resolveAccessTokenPrincipal, resolveAccountWindowPrincipal } from "../l
 import { forkBackground } from "../lib/background";
 import type { CookieSessionConfig } from "../lib/cookie-session";
 import { instrumentDeletionRecords, neverBlocking } from "../lib/deletion-records";
+import { largeBodyJson } from "../lib/large-body-json";
 import { createLiveSessionCheck } from "../lib/live-session";
 import { parseOptionalJson } from "../lib/optional-json-body";
 import { publicError } from "../lib/public-error";
@@ -360,7 +361,11 @@ export function createAccountErasureRoutes(
             run(preview(profile.accountId)),
             run(countPendingInvitesOfAccount(profile.accountId)),
           ]);
-          return { ...previewBody(owned, apps, candidates), pending_invites: pendingInvites };
+          return largeBodyJson(
+            accountDeletionPreviewResponse,
+            { ...previewBody(owned, apps, candidates), pending_invites: pendingInvites },
+            200,
+          );
         } catch (e) {
           const { status, body: errBody } = handleError(e);
           set.status = status;
@@ -465,13 +470,17 @@ export function createAccountErasureRoutes(
 
           const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
           const fresh = previewBody(owned, apps, candidates);
-          const refusedWithFresh = async (error: "could_not_check" | "stale_choices") => ({
-            error,
-            ...fresh,
-            pending_invites: await run(countPendingInvitesOfAccount(profile.accountId)),
-          });
+          const refusedWithFresh = async (error: "could_not_check" | "stale_choices") =>
+            largeBodyJson(
+              accountDeletionConflictResponse,
+              {
+                error,
+                ...fresh,
+                pending_invites: await run(countPendingInvitesOfAccount(profile.accountId)),
+              },
+              409,
+            );
           if (fresh.could_not_check.length > 0) {
-            set.status = 409;
             metricAccountDeletionRequested("could_not_check");
             return refusedWithFresh("could_not_check");
           }
@@ -497,20 +506,22 @@ export function createAccountErasureRoutes(
               return { error: "invalid_choice", action: checked.action };
             }
             if (checked.kind === "stale") {
-              set.status = 409;
               metricAccountDeletionRequested("stale_choices");
               return refusedWithFresh("stale_choices");
             }
             if (checked.kind === "open") {
-              set.status = 409;
               metricAccountDeletionRequested("error");
-              return {
-                error: "open_actions",
-                open_actions: [
-                  ...checked.organisations.map((org) => toOpenAction(org, candidates)),
-                  ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
-                ],
-              };
+              return largeBodyJson(
+                accountDeletionConflictResponse,
+                {
+                  error: "open_actions",
+                  open_actions: [
+                    ...checked.organisations.map((org) => toOpenAction(org, candidates)),
+                    ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
+                  ],
+                },
+                409,
+              );
             }
             choices = checked.choices;
           }
