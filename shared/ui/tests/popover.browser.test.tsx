@@ -6,7 +6,13 @@ import { page, userEvent } from "vitest/browser";
 
 import { Dialog, DialogContent, DialogTitle } from "../src/ui/dialog";
 import { Modal } from "../src/ui/modal";
-import { Popover, PopoverContent, PopoverTrigger } from "../src/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../src/ui/popover";
 import { emulateMedia, frames, wait } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
@@ -249,6 +255,36 @@ describe("focus", () => {
     expect(getComputedStyle(el).boxShadow).not.toMatch(/0px 0px 0px 2px/);
   });
 
+  it("with focusRing off, takes Tab into a panel with no control and draws no ring, nor an outline in a contrast theme", async () => {
+    render(() => (
+      <>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent focusRing={false}>Inside the panel</PopoverContent>
+        </Popover>
+        <input aria-label="After" />
+      </>
+    ));
+    trigger().focus();
+    await userEvent.keyboard("{Enter}");
+    const el = await vi.waitFor(() => {
+      const found = panel();
+      if (!found) throw new Error("no panel");
+      return found;
+    });
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(el);
+    expect(el.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(el).boxShadow).not.toMatch(/0px 0px 0px 2px/);
+    expect(el.hasAttribute("focusring")).toBe(false);
+    await emulateMedia({ forcedColors: "active" });
+    try {
+      expect(getComputedStyle(el).outlineStyle).toBe("none");
+    } finally {
+      await emulateMedia({ forcedColors: "none" });
+    }
+  });
+
   it("takes Tab from its open trigger to the panel's first control", async () => {
     render(() =>
       basic(
@@ -369,6 +405,44 @@ describe("where the panel renders", () => {
     ));
     const el = await opened();
     expect(el.parentElement).toBe(target);
+  });
+
+  it("with container null, renders where it is written: takes its text style and belongs to its form", async () => {
+    const submit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    let form!: HTMLFormElement;
+    render(() => (
+      <form ref={form} class="uppercase" onSubmit={submit}>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent container={null}>
+            <input aria-label="Inside the panel" />
+          </PopoverContent>
+        </Popover>
+        <button type="submit">Save</button>
+      </form>
+    ));
+    const el = await opened();
+    expect(form.contains(el)).toBe(true);
+    expect(getComputedStyle(el).textTransform).toBe("uppercase");
+    screen.getByLabelText("Inside the panel").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("with container null and no Popover API, renders in the body, as UI SDK puts it", async () => {
+    withoutPopoverApi();
+    let holder!: HTMLDivElement;
+    render(() => (
+      <div ref={holder}>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent container={null}>Inside the panel</PopoverContent>
+        </Popover>
+      </div>
+    ));
+    const el = await opened();
+    expect(holder.contains(el)).toBe(false);
+    expect(document.body.contains(el)).toBe(true);
   });
 
   it("takes no text style from where it is written, and its presses reach no ancestor", async () => {
@@ -624,6 +698,33 @@ describe("placement", () => {
     expect(el.dataset.align).toBe("end");
   });
 
+  it("works its alignment out again when a prop changes while it is open, once it has grown past the edge", async () => {
+    const [wide, setWide] = createSignal(false);
+    const [gap, setGap] = createSignal(0);
+    render(() => (
+      <div style={{ position: "absolute", left: `${1280 - 8 - 300}px`, top: "100px" }}>
+        <Popover>
+          <PopoverTrigger class="w-24">Open the panel</PopoverTrigger>
+          <PopoverContent align="start" sideOffset={gap()} class="w-fit">
+            <div style={{ width: wide() ? "400px" : "200px" }}>Inside the panel</div>
+          </PopoverContent>
+        </Popover>
+      </div>
+    ));
+    const el = await opened();
+    expect(el.dataset.align).toBe("start");
+    setWide(true);
+    await vi.waitFor(() => expect(el.offsetWidth).toBeGreaterThan(400));
+    await frames();
+    expect(el.dataset.align).toBe("start");
+    setGap(1);
+    await vi.waitFor(() => expect(el.dataset.align).toBe("end"));
+    expect(el.getBoundingClientRect().right).toBeCloseTo(
+      trigger().getBoundingClientRect().right,
+      0,
+    );
+  });
+
   it("keeps the start where both ends would run past an edge and the start runs past less", async () => {
     await page.viewport(300, 800);
     placed({ align: "start" }, { left: "80px", top: "100px" });
@@ -655,6 +756,25 @@ describe("placement", () => {
       trigger().getBoundingClientRect().bottom,
       0,
     );
+  });
+
+  it("keeps the alignment it is given with flipAlign off, slid inside the window's edge", async () => {
+    render(() => (
+      <div style={{ position: "absolute", right: "20px", top: "100px" }}>
+        <Popover>
+          <PopoverTrigger class="w-24">Open the panel</PopoverTrigger>
+          <PopoverContent align="start" flipAlign={false}>
+            Inside the panel
+          </PopoverContent>
+        </Popover>
+      </div>
+    ));
+    const el = await opened();
+    expect(el.dataset.align).toBe("start");
+    const box = el.getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(box.left).toBeLessThan(trigger().getBoundingClientRect().left - 1);
+    expect(el.hasAttribute("flipalign")).toBe(false);
   });
 
   it("sits against the anchor it is given, with no trigger", async () => {
@@ -721,5 +841,172 @@ describe("closing from outside", () => {
     await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
     await gone();
     expect(open()).toBe(false);
+  });
+});
+
+describe("a caller's own motion", () => {
+  let sheet: HTMLStyleElement | undefined;
+  afterEach(() => {
+    sheet?.remove();
+    sheet = undefined;
+  });
+  function style(css: string) {
+    sheet = document.createElement("style");
+    sheet.textContent = `@layer utilities { ${css} }`;
+    document.head.append(sheet);
+  }
+
+  it("runs the caller's entry and corner in place of the house's, and leaves in one frame with no exit of its own", async () => {
+    style(`
+      @keyframes caller-in { from { opacity: 0.5; } }
+      .caller-pop { transform-origin: 3px 5px; }
+      .caller-pop[data-open] { animation: caller-in 150ms linear; }
+    `);
+    render(() => (
+      <Popover>
+        <PopoverTrigger>Open the panel</PopoverTrigger>
+        <PopoverContent motion="caller-pop" align="start">
+          Inside the panel
+        </PopoverContent>
+      </Popover>
+    ));
+    await userEvent.click(trigger());
+    const el = await vi.waitFor(() => {
+      const found = panel();
+      if (!found) throw new Error("no panel");
+      return found;
+    });
+    expect(getComputedStyle(el).animationName).toBe("caller-in");
+    expect(getComputedStyle(el).transformOrigin).toBe("3px 5px");
+    expect(el.hasAttribute("motion")).toBe(false);
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+
+    await userEvent.keyboard("{Escape}");
+    await new Promise(requestAnimationFrame);
+    expect(el.isConnected).toBe(false);
+  });
+
+  it("stays drawn through the caller's own exit, with no house exit beside it", async () => {
+    style(`
+      .caller-drop { transition: opacity 300ms linear; }
+      .caller-drop[data-ending-style] { opacity: 0; }
+    `);
+    render(() => (
+      <Popover>
+        <PopoverTrigger>Open the panel</PopoverTrigger>
+        <PopoverContent motion="caller-drop">Inside the panel</PopoverContent>
+      </Popover>
+    ));
+    const el = await opened();
+    const closed = performance.now();
+    await userEvent.keyboard("{Escape}");
+    await new Promise(requestAnimationFrame);
+    expect(el.isConnected).toBe(true);
+    expect(getComputedStyle(el).animationName).toBe("none");
+    await vi.waitFor(() => expect(el.isConnected).toBe(false), { timeout: 2000, interval: 10 });
+    expect(performance.now() - closed).toBeGreaterThan(250);
+  });
+});
+
+describe("the accent look", () => {
+  it("floats on the app's own --elev-2, else the contract's --ui-elev-2, and takes its text size and wrapping from where it is written", async () => {
+    const [own, setOwn] = createSignal(true);
+    render(() => (
+      <div
+        style={{
+          "font-size": "20px",
+          "overflow-wrap": "anywhere",
+          ...(own() ? { "--elev-2": "0 0 0 3px rgb(255, 0, 0)" } : {}),
+        }}
+      >
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent variant="accent" container={null}>
+            Inside the panel
+          </PopoverContent>
+        </Popover>
+      </div>
+    ));
+    const el = await opened();
+    const style = getComputedStyle(el);
+    expect(style.boxShadow).toMatch(/rgb\(255, 0, 0\) 0px 0px 0px 3px$/);
+    expect(style.fontSize).toBe("20px");
+    expect(style.overflowWrap).toBe("anywhere");
+    expect(el.hasAttribute("variant")).toBe(false);
+    setOwn(false);
+    await frames();
+    expect(getComputedStyle(el).boxShadow).toMatch(/rgba\(0, 0, 0, 0\.12\) 0px 8px 24px 0px$/);
+  });
+
+  it("keeps the house look by default: its own size, wrapping and shadow", async () => {
+    render(() => (
+      <div style={{ "font-size": "20px", "overflow-wrap": "anywhere" }}>
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent container={null}>Inside the panel</PopoverContent>
+        </Popover>
+      </div>
+    ));
+    const style = getComputedStyle(await opened());
+    expect(style.fontSize).not.toBe("20px");
+    expect(style.overflowWrap).toBe("break-word");
+  });
+
+  it("pads 12px with padding loose", async () => {
+    render(() => (
+      <Popover>
+        <PopoverTrigger>Open the panel</PopoverTrigger>
+        <PopoverContent padding="loose">Inside the panel</PopoverContent>
+      </Popover>
+    ));
+    expect(getComputedStyle(await opened()).padding).toBe("12px");
+  });
+});
+
+describe("modal", () => {
+  it("keeps Tab inside the panel with modal trap-focus, and leaves the page free to scroll", async () => {
+    render(() => (
+      <>
+        <Popover modal="trap-focus">
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent initialFocus="content">
+            <button type="button">First</button>
+            <button type="button">Last</button>
+          </PopoverContent>
+        </Popover>
+        <button type="button">After</button>
+      </>
+    ));
+    await opened();
+    const first = screen.getByRole("button", { name: "First" });
+    const last = screen.getByRole("button", { name: "Last" });
+    last.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(first);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
+    expect(panel()).not.toBeNull();
+    for (const el of [document.documentElement, document.body]) {
+      expect(getComputedStyle(el).overflow).not.toBe("hidden");
+    }
+  });
+});
+
+describe("title and description", () => {
+  it("is named by its PopoverTitle and described by its PopoverDescription", async () => {
+    render(() => (
+      <Popover>
+        <PopoverTrigger>Open the panel</PopoverTrigger>
+        <PopoverContent>
+          <PopoverTitle render={(attrs) => <p {...attrs} />}>Set the time</PopoverTitle>
+          <PopoverDescription>For the ceremony</PopoverDescription>
+        </PopoverContent>
+      </Popover>
+    ));
+    await opened();
+    const dialog = screen.getByRole("dialog", { name: "Set the time" });
+    const described = dialog.getAttribute("aria-describedby");
+    expect(described && document.getElementById(described)?.textContent).toBe("For the ceremony");
+    expect(screen.getByText("Set the time").tagName).toBe("P");
   });
 });
