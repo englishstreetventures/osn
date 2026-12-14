@@ -216,7 +216,9 @@ which for a field label is the input itself, so a form field usually wants `"top
 
 The trigger is a native `<button type="button">`: UI SDK's popover trigger
 renders one, so it never submits the form it sits inside. `@shared/ui`'s own tests
-hold that guarantee rather than trusting it.
+hold that guarantee rather than trusting it. A press focuses the glyph, so its
+ring shows on `:focus-visible` only: a keyboard user sees it, a press leaves the
+glyph as it was.
 
 ### `Popover` — a house wrapper over UI SDK's
 

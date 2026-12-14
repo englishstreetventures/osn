@@ -739,7 +739,9 @@ describe("moving within the stack", () => {
     )!;
     button.focus();
     await userEvent.keyboard("{Enter}");
-    const panel = await screen.findByRole("dialog");
+    const panel = await screen.findByRole("dialog", {
+      name: "Event: Sangeet night and welcome dinner",
+    });
     expectPass(
       "event name: the whole name opens",
       panel.textContent?.includes("Sangeet night and welcome dinner") === true,
@@ -778,6 +780,24 @@ describe("moving within the stack", () => {
       "event name: a press on the open head closes it, and it stays closed",
       screen.queryByRole("dialog") === null && button.getAttribute("aria-expanded") === "false",
     );
+    await userEvent.click(button);
+    await screen.findByRole("dialog");
+    await userEvent.click(card.querySelector("input")!);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expectPass(
+      "event name: a press elsewhere closes it",
+      button.getAttribute("aria-expanded") === "false",
+    );
+    const brunch = [
+      ...card.querySelectorAll<HTMLElement>("[data-head-strip] [data-event-head]"),
+    ].find((head) => head.textContent === "Farewell brunch")!;
+    const wide = document.createElement("style");
+    wide.textContent = `[data-event-head="${brunch.dataset.eventHead}"] { letter-spacing: 1em !important; }`;
+    document.head.append(wide);
+    onTestFinished(() => wide.remove());
+    await page.viewport(1279, 800);
+    const brunchHead = "[data-head-strip] button[aria-label='Event: Farewell brunch']";
+    await vi.waitFor(() => expect(card.querySelector(brunchHead)).not.toBeNull());
     const other = document
       .querySelectorAll("[data-edit-card]")[1]!
       .querySelector<HTMLButtonElement>(
@@ -789,6 +809,14 @@ describe("moving within the stack", () => {
     expectPass(
       "event name: one popover at a time",
       document.querySelectorAll("[role=dialog]").length === 1,
+    );
+    wide.textContent = `[data-event-head="${brunch.dataset.eventHead}"] { font-size: 2px !important; }`;
+    await page.viewport(1280, 800);
+    await vi.waitFor(() => expect(card.querySelector(brunchHead)).toBeNull());
+    await new Promise((settle) => requestAnimationFrame(settle));
+    expectPass(
+      "event name: a head that leaves closes only its own popover",
+      other.isConnected && other.getAttribute("aria-expanded") === "true",
     );
     const fits = document.createElement("style");
     fits.textContent = "[data-event-head] { font-size: 2px !important; }";

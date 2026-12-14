@@ -496,6 +496,32 @@ load summed over `OrganiserApp`'s chunk, the renderer chunk and every chunk
 they import statically, followed through the bare `import "./x"` and
 `import … from "./x"` forms.*
 
+### `cire/host` lowered for `@shared/ui`'s Popover on UI SDK
+
+`@shared/ui`'s `Popover` moves from Kobalte's popover to UI SDK's
+(englishstreetventures/osn#2803), and with it the guest editor's cut-short
+event names, the one `cire/host` caller. The total falls by 1021 B. By file,
+with the guard's `gzip -n`: Kobalte's popover chunk shrinks 1176 B, since
+`@shared/ui`'s other overlays keep only the parts they share with it;
+`GuestsEditor`'s chunk shrinks 159 B, as `lib/popover-open` goes; the
+stylesheet grows 306 B for the panel's corner, exit and focus-ring rules; two
+other chunks move by 8 B between them. UI SDK's popup chunk is unchanged and
+still loads with the shell. The threshold is the measured total, by the
+owner's rule for the move.
+
+| Build | Total (guard) | First load (JS) |
+|---|---:|---:|
+| `905acefd8`, Kobalte | 606356 B, 111 files | 333405 B, 78 chunks |
+| the branch, UI SDK | **605335 B**, 111 files (−1021) | 332213 B, 78 chunks (−1192) |
+
+*Measured 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `905acefd8` and
+on `refactor/shared-ui-sdk-popover`. By file: `gzip -n` of each
+`.js` and `.css` file in `dist/_astro`, matched across builds by name without
+the hash. First load: Node's `gzipSync`, default level, summed over the `.js`
+of `OrganiserApp`'s chunk, the renderer chunk and every chunk they import
+statically.*
+
 ### `cire/host` went **up** on a change that made the first load smaller
 
 Worth recording, because it is the one way this guard's number can move in the

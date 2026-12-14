@@ -76,6 +76,26 @@ describe("InfoPopover", () => {
     expect(el.getBoundingClientRect().bottom).toBeCloseTo(glyph.top, 0);
   });
 
+  it("rings its glyph for the keyboard, not for a mouse press", async () => {
+    render(() => (
+      <>
+        <InfoPopover body="What the field is for." />
+        <input aria-label="Before" />
+      </>
+    ));
+    const glyph = screen.getByRole("button", { name: "More info" });
+    const ring = () => /0px 0px 0px 2px/.test(getComputedStyle(glyph).boxShadow);
+    await open();
+    expect(document.activeElement).toBe(glyph);
+    expect(ring()).toBe(false);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(panel()).toBeNull());
+    screen.getByLabelText("Before").focus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(glyph);
+    expect(ring()).toBe(true);
+  });
+
   it("does not drag a Kobalte sheet it was opened from", async () => {
     await page.viewport(390, 844);
     const [isOpen, setOpen] = createSignal(true);

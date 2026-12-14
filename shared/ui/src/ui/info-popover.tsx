@@ -29,7 +29,7 @@ export function InfoPopover(props: InfoPopoverProps) {
     <Popover>
       <PopoverTrigger
         aria-label={props.label ?? "More info"}
-        class="bg-ui-surface-sunk text-ui-ink-secondary hover:bg-ui-surface-sunk/80 focus:ring-ui-focus rounded-ui-pill text-ui-xs ml-1 inline-flex h-4 w-4 items-center justify-center font-semibold focus:ring-2 focus:outline-none"
+        class="bg-ui-surface-sunk text-ui-ink-secondary hover:bg-ui-surface-sunk/80 focus-visible:ring-ui-focus rounded-ui-pill text-ui-xs ml-1 inline-flex h-4 w-4 items-center justify-center font-semibold focus-visible:ring-2 focus-visible:outline-none"
       >
         {props.glyph ?? "?"}
       </PopoverTrigger>
