@@ -30,3 +30,24 @@ Attacker run 2026-12-14 against origin/main 905acefd8. 20 findings: 5 high, 11 m
 
 ## Sound
 Phase 2 merged; scripts exist except item 11; `popover-open.ts` has one importer (`GuestsEditor.tsx:69`); cire/ui popover renders only in cire/host; only cire/host has UI SDK setup; Escape inside a Kobalte Dialog safe (UI SDK prevents default first; Kobalte skips prevented events).
+
+# Run 2 — after the shape change (plan at 7c5d7b6e2)
+
+14 findings: 1 high, 7 medium, 6 low.
+
+1. (high) With no portal target UI SDK renders the panel in place (`@ui-sdk/solid/dist/popup.js:33-48`; `portalTarget(undefined)` is null with a top layer, `@ui-sdk/core/dist/foundation/platform/platform.js:26-29`). Kobalte portalled to body; phase 2 passed `container={document.body}` (`cire/host/src/components/ActionTip.tsx:200`). RSVP badge tips would inherit `whitespace-nowrap` (`RsvpView.tsx:1076-1083`, `:1091-1097`; texts at `:203`, `:208`); Register's InfoPopover pointer events would reach a Kobalte sheet's drag handler (`shared/ui/src/ui/dialog.tsx:306-335`, `:541`).
+2. (medium) `portal-mount.ts:27-31` takes the last `dialog:modal` in the document, not `closest`, and never `[role="dialog"]`, which every UI SDK panel carries. Without the Popover API the rule would portal into Kobalte's translated, scrolling `DialogContent` (`dialog.tsx:141`, `:659`) — #1089's clipping. GuestsEditor's popover has no trigger (`GuestsEditor.tsx:761-783`).
+3. (medium) PR A needs `anchor`, `initialFocus`/`finalFocus`, an outside-press filter in `onOpenChange` (controlled popovers ignore `details.cancel()`, `foundation/kernel/details.d.ts:171`; today `GuestsEditor.tsx:776-779`), and the alignment flip (`dietary-presets-popover.tsx:40`).
+4. (medium) Kobalte's non-modal popover moves no focus in (`@kobalte/core/dist/popover/DNth4B1F.js:115-120`; `component-library.md:1329`); UI SDK `initialFocus` defaults to `"auto"` (`popover.d.ts:141-144`). No default chosen.
+5. (medium) `cire/ui` declares no `@ui-sdk/core`; isolated install, so its test stylesheet cannot resolve `layer.css`.
+6. (medium) "ActionTip's way" misdescribed: it is one page-level `TipLayer` (`ActionTip.tsx:59-90`, `:196-215`), the per-list option the first run raised.
+7. (medium) The Tooltip's new tab stop has no focus-ring requirement; an outside ring would be clipped by `RsvpView.tsx:1078`.
+8. (medium) `ColorPicker.tsx:13`, `:163` is a phase-2 UI SDK popover the plan omits; ActionTip is unmentioned outside PR C.
+9. (low) Wrong citations: `tokens.css:376` (stale text is `:322`, `:329`, `:349`, `:375-377`); corner lives in `global.css:1189-1202`, not `droplet.ts`; clipping test is `popover-in-modal.browser.test.tsx:66-74`.
+10. (low) `overlay-motion.browser.test.tsx:362` loops over popover, tooltip and menu; DropdownMenu stays on Kobalte, so the loop splits.
+11. (low) UI SDK's reason for the exclude is one shared core copy (`@ui-sdk/core/skills/ui-sdk/references/build-interface.md:106`); a dev-server open passes either way. tools/lab needs no dependency.
+12. (low) Only `cire/host/vitest.config.ts` has a `browser-touch` project (`scripts/tests/browser-touch-files.test.ts:6`).
+13. (low) Kobalte `gutter` defaulted to 0 (`@kobalte/core/dist/popper/DmYRMMWm.js:151`); UI SDK `sideOffset` defaults to 4 (`position.js:225`).
+14. (low) PR B deleted rules it also kept; `cire-rsvp` never opens Guests (`cire-rsvp.flow.ts:48`); `cire-seating` does (`:75`, `:491`).
+
+Sound: test and source paths exist; `createPanelFocus` only in GuestsEditor/popover-open; dev scripts exist; `test:e2e <flow>` filters (`tools/e2e/src/launcher.ts:356`); CI runs E2E on stacked PRs (`ci.yml:6`); `holdOverlay` works with UI SDK's exit wait (`overlay-frames.ts:65-78`); UI SDK's exit waits for keyframes too (`foundation/motion/presence.js:153-176`); app browser tests import app stylesheets; lab layer order holds; UI SDK `anchor` and `anchor-hidden` cover GuestsEditor.
