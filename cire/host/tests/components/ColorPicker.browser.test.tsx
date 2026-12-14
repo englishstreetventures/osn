@@ -125,6 +125,14 @@ describe("ColorPicker's panel", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
+  it("moves focus to its first control as it opens", async () => {
+    await userEvent.click(mount());
+    await screen.findByRole("dialog");
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(screen.getByLabelText("Accent saturation and brightness"));
+  });
+
   it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     const trigger = mount();

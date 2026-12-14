@@ -239,6 +239,19 @@ describe("on the rail", () => {
     expect(card.getBoundingClientRect().left - row.getBoundingClientRect().right).toBeCloseTo(8, 0);
   });
 
+  it("puts the card in the rail right after its row, where a screen reader reads it next", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+
+    expect(container.contains(card)).toBe(true);
+    expect(row.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("lines the card up with the row's foot when the window ends below the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);

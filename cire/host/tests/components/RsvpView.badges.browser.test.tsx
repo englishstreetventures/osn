@@ -281,6 +281,22 @@ describe("the reply key's panel", () => {
     expect(at.right).toBeGreaterThan(key.getBoundingClientRect().right + 1);
   });
 
+  it("puts the key's panel in the page right after the key, where a screen reader reads it next", async () => {
+    authFetch.mockResolvedValue(
+      new Response(JSON.stringify(PAYLOAD), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const { container } = render(() => <RsvpView weddingId="wed_1" />);
+    const key = await screen.findByRole("button", { name: "What the reply icons mean" });
+    await userEvent.click(key);
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+
+    expect(container.contains(dialog)).toBe(true);
+    expect(key.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     await renderTable();
     await userEvent.click(screen.getByRole("button", { name: "What the reply icons mean" }));

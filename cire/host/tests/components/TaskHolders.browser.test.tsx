@@ -196,6 +196,15 @@ describe("which end of its trigger the assign popover hangs from", () => {
     expect(x).toBeCloseTo(width, 0);
   });
 
+  it("sits in the page right after its trigger, where a screen reader reads it next", async () => {
+    const trigger = holders(600);
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+
+    expect(trigger.closest("body > div")!.contains(dialog)).toBe(true);
+    expect(trigger.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("hangs from the trigger's start in a narrow window, where that spills it less far off the page", async () => {
     const { align, x } = await opened(320, 32);
     expect(align).toBe("start");
