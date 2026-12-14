@@ -442,3 +442,42 @@ describe("in the sheet", () => {
     await expect.poll(focused).toBe(sheetTrigger());
   });
 });
+
+describe("the sheet's card without the Popover API", () => {
+  let showPopover: PropertyDescriptor | undefined;
+
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
+
+  beforeEach(() => {
+    showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+  });
+
+  it("renders inside the menu, on top, and takes a press there", async () => {
+    await page.viewport(414, 896);
+    mountAt(375);
+    await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.click(within(sheet).getByRole("button", { name: /^Checklist — locked/ }));
+
+    const upgrade = await vi.waitFor(() => {
+      const found = upgradeButton();
+      expect(found, "the card's upgrade button").not.toBeNull();
+      return found!;
+    });
+    expect(sheet.contains(upgrade)).toBe(true);
+    expect(upgrade.closest('[aria-hidden="true"]')).toBeNull();
+    const at = upgrade.getBoundingClientRect();
+    const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+    expect(hit !== null && upgrade.contains(hit), "the upgrade button is on top").toBe(true);
+
+    await userEvent.click(upgrade);
+    await screen.findByRole("dialog", { name: /upgrade: gold/i });
+  });
+});

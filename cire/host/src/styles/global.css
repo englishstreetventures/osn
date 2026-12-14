@@ -1268,7 +1268,7 @@
  * while any animation runs on it, so the keyframes sit on `[data-open]`,
  * which closing removes, and `[data-ending-style]` stops every transition
  * inside, leaving nothing for UI SDK to wait on (`ColorPicker`, `DatePicker`,
- * `ModuleSidebar.keyboard` and `RsvpView.events` browser tests).
+ * `ModuleSidebar.keyboard` and `RsvpView.badges` browser tests).
  *
  * The corner comes from the `data-side` and `data-align` UI SDK sets as it
  * places the panel: the edge facing the trigger, at the end the panel lines up
