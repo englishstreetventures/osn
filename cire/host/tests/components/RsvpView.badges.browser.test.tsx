@@ -255,6 +255,32 @@ describe("the RSVP table's badge explanations", () => {
 });
 
 describe("the reply key's panel", () => {
+  it("keeps lining up with the key's end beside the window's left edge, slid inside it", async () => {
+    authFetch.mockResolvedValue(
+      new Response(JSON.stringify(PAYLOAD), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await page.viewport(1280, 800);
+    render(() => (
+      <div style={{ width: "260px" }}>
+        <RsvpView weddingId="wed_1" />
+      </div>
+    ));
+    const key = await screen.findByRole("button", { name: "What the reply icons mean" });
+    expect(key.getBoundingClientRect().right).toBeLessThan(288);
+    await userEvent.click(key);
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+    await Promise.all(dialog.getAnimations().map((a) => a.finished));
+
+    expect(dialog.dataset.align).toBe("end");
+    expect(getComputedStyle(dialog).transformOrigin).toBe(`${dialog.offsetWidth}px 0px`);
+    const at = dialog.getBoundingClientRect();
+    expect(at.left).toBeGreaterThanOrEqual(0);
+    expect(at.right).toBeGreaterThan(key.getBoundingClientRect().right + 1);
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     await renderTable();
     await userEvent.click(screen.getByRole("button", { name: "What the reply icons mean" }));

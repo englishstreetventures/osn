@@ -1,7 +1,7 @@
 import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 import ColorPicker from "../../src/components/ColorPicker";
@@ -87,6 +87,55 @@ describe("ColorPicker's panel", () => {
     const from = trigger.getBoundingClientRect();
     expect(at.left).toBeCloseTo(from.left, 0);
     expect(at.top - from.bottom).toBeCloseTo(8, 0);
+  });
+
+  it("keeps lining up with the trigger's start beside the window's right edge, slid inside it", async () => {
+    await page.viewport(1280, 800);
+    render(() => (
+      <div class="bg-bg text-text" style={{ position: "absolute", top: "40px", right: "16px" }}>
+        <ColorPicker label="Accent" value="#808080" onChange={() => {}} />
+      </div>
+    ));
+    const trigger = screen.getByLabelText("Accent colour");
+    await userEvent.click(trigger);
+    const panel = await screen.findByRole("dialog");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+
+    expect(panel.dataset.align).toBe("start");
+    expect(getComputedStyle(panel).transformOrigin).toBe("0px 0px");
+    const at = panel.getBoundingClientRect();
+    expect(at.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(at.left).toBeLessThan(trigger.getBoundingClientRect().left - 1);
+    expect(at.right).toBeGreaterThan(trigger.getBoundingClientRect().right + 1);
+  });
+
+  it("submits the form it sits in on Enter in the hex field", async () => {
+    const submit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    render(() => (
+      <form class="bg-bg text-text p-4" onSubmit={submit}>
+        <ColorPicker label="Accent" value="#808080" onChange={() => {}} />
+        <button type="submit">Save</button>
+      </form>
+    ));
+    await userEvent.click(screen.getByLabelText("Accent colour"));
+    await screen.findByRole("dialog");
+    const hex = screen.getByLabelText("Hex");
+    hex.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    const trigger = mount();
+    await userEvent.click(trigger);
+    const panel = await screen.findByRole("dialog");
+    await Promise.all(panel.getAnimations().map((a) => a.finished));
+    await userEvent.click(panel, { position: { x: 4, y: 4 } });
+    expect(document.activeElement).toBe(panel);
+    await userEvent.keyboard("x");
+    expect(panel.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(panel).outlineStyle).toBe("none");
   });
 
   it("leaves in one frame with a transition running inside it", async () => {
