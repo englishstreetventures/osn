@@ -1,6 +1,6 @@
 {
   "name": "@cire/api",
-  "version": "0.71.2",
+  "version": "0.71.4",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -43,7 +43,7 @@
     "@shared/rate-limit": "workspace:*",
     "@shared/realtime": "workspace:*",
     "@shared/turnstile": "workspace:*",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",
     "elysia": "2.0.0-rc.7",
     "exact-mirror": "1.2.8",

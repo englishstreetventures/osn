@@ -45,7 +45,9 @@ export const MAX_SEATING_EXPORT_ROWS = 4000;
  * wedding.
  */
 export const allPlansRowCount = (weddingId: string) =>
-  sql<number>`(SELECT count(*) FROM ${seatingTables} LEFT JOIN ${seatingAssignments} ON ${seatingAssignments.tableId} = ${seatingTables.id} WHERE ${seatingTables.eventId} IN (SELECT ${events.id} FROM ${events} WHERE ${events.weddingId} = ${weddingId}))`;
+  sql<number>`(SELECT count(*) FROM ${seatingTables} LEFT JOIN ${seatingAssignments} ON ${seatingAssignments.tableId} = ${seatingTables.id} WHERE ${seatingTables.eventId} IN (SELECT ${events.id} FROM ${events} WHERE ${events.weddingId} = ${weddingId}))`.mapWith(
+    Number,
+  );
 
 const HEADER = ["Event", "Table", "Capacity", "Guest", "Household", "RSVP"];
 

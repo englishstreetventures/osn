@@ -49,6 +49,7 @@ export function createAuthContext(config: AuthConfig) {
   );
   const emailChangeAllowedAmr = new Set<string>(["webauthn", "otp"]);
   const appDeleteAllowedAmr = new Set<string>(["webauthn"]);
+  const crossDeviceApproveAllowedAmr = new Set<string>(["webauthn"]);
   const jtiStore = config.stepUpJtiStore ?? createInMemoryJtiStore();
   const challengeClaims = config.passkeyChallengeClaims ?? createInMemoryChallengeClaimStore();
   const nonceClaims =
@@ -134,6 +135,7 @@ export function createAuthContext(config: AuthConfig) {
     passkeyRegisterAllowedAmr,
     emailChangeAllowedAmr,
     appDeleteAllowedAmr,
+    crossDeviceApproveAllowedAmr,
     jtiStore,
     challengeClaims,
     nonceClaims,

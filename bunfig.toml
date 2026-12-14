@@ -16,7 +16,7 @@ minimumReleaseAge = 259200
 # — dated no more than 30 days out, and the check fails once that date has
 # passed. Add the marker in the same commit as the exclude; when it fires,
 # remove the name from the array below and turn its paragraph into a
-# removed-entry note like the two below. The same script also fails if
+# removed-entry note like the ones below. The same script also fails if
 # `minimumReleaseAge` above drops below 259200 (3 days) — lowering the soak
 # window itself is a decision that belongs in a reviewed PR, not a quiet edit.
 #
@@ -39,4 +39,11 @@ minimumReleaseAge = 259200
 # but a wrong reachability claim in the file that governs the soak policy would
 # misprice the next fast-uri decision, and there has already been one: six more
 # high advisories landed across 3.1.6 and 3.1.7.
+#
+# @ui-sdk/core and @ui-sdk/solid were removed 2026-12-14. They were added
+# 2026-12-11 so cire/host could install 0.1.0-beta.25 inside its soak, which the
+# owner allowed to start moving cire/host off Kobalte
+# (englishstreetventures/osn#2801). Both soaks cleared 2026-12-13T10:26Z, so the
+# exclude bought nothing further and would have let every later @ui-sdk release
+# install with no soak at all.
 minimumReleaseAgeExcludes = []

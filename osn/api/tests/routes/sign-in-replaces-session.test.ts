@@ -384,9 +384,12 @@ const ROUTES: readonly SessionRoute[] = [
         requestId: string;
         cdlSecret: string;
       };
+      const stepUpToken = await h.svc(
+        mintStepUpToken(h.auth, approver.accountId, "passkey", "cross_device_approve"),
+      );
       const approved = await h.request(
         `/login/cross-device/${requestId}/approve`,
-        { secret: cdlSecret },
+        { secret: cdlSecret, step_up_token: stepUpToken },
         { authorization: `Bearer ${tokens.accessToken}` },
       );
       expect(approved.status).toBe(200);
@@ -831,6 +834,24 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
     expect((await h.grant(leaving.token)).status).toBe(400);
     expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
     expect(await h.svc(cancelErasure(leaving.profile.accountId))).toEqual({ cancelled: true });
+  });
+
+  it("keeps the time the handle was first marked replaced when another sign-in marks it again", async () => {
+    const h = makeHarness();
+    const leaving = await scheduledBeforeRestoreRecords(h);
+    const firstMarked = Math.floor(Date.now() / 1000) - 86_400;
+    h.sqlite
+      .query("UPDATE sessions SET replaced_at = ? WHERE family_id = ?")
+      .run(firstMarked, leaving.familyId!);
+
+    const res = await passkeySignIn(h, await withPasskey(h, "newcomer"), leaving.token);
+
+    expect(res.status).toBe(200);
+    expect(
+      h.sqlite
+        .query("SELECT replaced_at AS at FROM sessions WHERE family_id = ?")
+        .all(leaving.familyId!),
+    ).toEqual([{ at: firstMarked }]);
   });
 
   it("fails a renewal the mark would refuse when the mark lands while it rotates", async () => {

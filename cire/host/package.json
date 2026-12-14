@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.65.2",
+  "version": "0.66.6",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -17,7 +17,7 @@
     "test": "bunx --bun vitest --project 'unit*'",
     "test:mutation": "TZ=Australia/Sydney bun ../../tools/stryker/src/cli.ts",
     "test:run": "bunx --bun vitest run --project 'unit*'",
-    "test:browser": "bunx --bun vitest run --project browser",
+    "test:browser": "bunx --bun vitest run --project browser --project browser-touch",
     "typecheck": "bun ../../scripts/astro-typecheck.ts"
   },
   "dependencies": {
@@ -41,6 +41,8 @@
     "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/virtual-core": "3.19.17",
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/solid": "0.1.0-beta.25",
     "astro": "7.4.14",
     "cropperjs": "2.3.1",
     "lucide": "1.77.0",

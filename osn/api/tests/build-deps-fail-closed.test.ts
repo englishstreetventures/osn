@@ -62,6 +62,12 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     ).rejects.toThrow(/does not import as a signing key/);
   });
 
+  it("throws when the PRIVATE JWK is pasted into the public slot", async () => {
+    await expect(
+      loadJwtKeyPair({ OSN_JWT_PRIVATE_KEY: privB64, OSN_JWT_PUBLIC_KEY: privB64 }),
+    ).rejects.toThrow(/expected a public key/i);
+  });
+
   it("accepts a genuine private key", async () => {
     const pair = await loadJwtKeyPair({
       OSN_JWT_PRIVATE_KEY: privB64,

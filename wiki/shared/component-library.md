@@ -19,6 +19,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[testing-patterns]]"
   - "[[native-dialog-over-kobalte]]"
+  - "[[ui-sdk-pilot]]"
 packages:
   - "@shared/ui"
   - "@osn/auth-ui"
@@ -1104,6 +1105,12 @@ The orb's drawing engine is not a dependency: it is upstream source vendored int
 > are in [[native-dialog-over-kobalte]]; the budgets are in
 > `scripts/bundle-size-budgets.txt`, and the rules they obey in
 > [[bundle-size-guards]].
+
+> [!note] Two cire parts run on UI SDK
+> `cire/host`'s `ColorPicker` and `CommandPalette` are built on UI SDK
+> (`@ui-sdk/solid`, pinned to a beta), not on Kobalte or this package. It is a
+> pilot: a new shared component stays on Kobalte, and [[ui-sdk-pilot]] says
+> what the pilot measured and when to look again.
 
 ## Class composition: the `base:` prefix and `clsx()`
 

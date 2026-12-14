@@ -108,11 +108,15 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
       "/login/cross-device/:requestId/approve",
       {
         params: t.Object({ requestId: t.String({ pattern: "^cdl_[a-f0-9]{12}$" }) }),
-        body: t.Object({ secret: t.String() }),
+        body: t.Object({
+          secret: t.String(),
+          step_up_token: t.Optional(t.String()),
+        }),
         response: {
           200: t.Object({ success: t.Boolean() }),
           400: errorResponse,
           401: errorResponse,
+          403: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
@@ -141,16 +145,26 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const staleErr = await ctx.liveSessionGate(
+          const live = await ctx.liveSession(
             "cross_device_approve",
             profile.accountId,
             claims,
             headers.cookie,
           );
-          if (staleErr) {
+          if (live.refusal) {
             set.status = 409;
-            return staleErr;
+            return live.refusal;
           }
+          const stepUpToken = body.step_up_token ?? headers["x-step-up-token"];
+          if (!stepUpToken) {
+            set.status = 403;
+            return { error: "step_up_required" };
+          }
+          await run(
+            auth.verifyStepUpForCrossDeviceApprove(profile.accountId, stepUpToken, {
+              knownLiveFamilyId: live.familyId,
+            }),
+          );
           await run(
             auth.approveCrossDeviceLogin(
               params.requestId,

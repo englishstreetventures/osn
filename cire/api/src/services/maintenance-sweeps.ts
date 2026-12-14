@@ -438,7 +438,9 @@ export const maintenanceSweeps = {
             db
               .select({
                 due: count(),
-                held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`,
+                held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`.mapWith(
+                  Number,
+                ),
               })
               .from(weddings)
               .where(pastWindow),
@@ -462,8 +464,8 @@ export const maintenanceSweeps = {
         catch: failRead,
       });
       const [totals] = totalRows;
-      const due = Number(totals?.due ?? 0);
-      let held = Number(totals?.held ?? 0);
+      const due = totals?.due ?? 0;
+      let held = totals?.held ?? 0;
       const unheld = due - held;
       if (unheld > MAX_PURGES_PER_RUN) {
         yield* Effect.logInfo("wedding purge hit its per-run cap", {

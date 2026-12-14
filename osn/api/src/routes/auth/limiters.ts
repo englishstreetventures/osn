@@ -36,6 +36,8 @@ export type AuthRateLimiters = Readonly<{
   registerStatus: RateLimiterBackend;
   /** Sign-up link Resend (unauthenticated, SENDS MAIL, per-IP). */
   registerResend: RateLimiterBackend;
+  /** Email Verification API nonce mint (unauthenticated, per-IP). */
+  emailVerificationNonce: RateLimiterBackend;
   /**
    * Emailed-link confirm (unauthenticated, per-IP). The 256-bit secret and the
    * per-request wipe are the real gate; this is the brake on flooding.
@@ -47,6 +49,10 @@ export type AuthRateLimiters = Readonly<{
    */
   emailLinkCandidates: RateLimiterBackend;
   handleCheck: RateLimiterBackend;
+  /** Cookie-backed refresh token grant (per-IP). */
+  tokenRefresh: RateLimiterBackend;
+  /** Session logout (per-IP). */
+  logout: RateLimiterBackend;
   passkeyLoginBegin: RateLimiterBackend;
   passkeyLoginComplete: RateLimiterBackend;
   passkeyRegisterBegin: RateLimiterBackend;
@@ -214,9 +220,16 @@ export const AUTH_RATE_LIMITS = {
   registerBegin: { ns: "register_begin", maxRequests: 5, windowMs: MINUTE_MS },
   registerStatus: { ns: "register_status", maxRequests: 60, windowMs: MINUTE_MS },
   registerResend: { ns: "register_resend", maxRequests: 5, windowMs: MINUTE_MS },
+  emailVerificationNonce: {
+    ns: "email_verification_nonce",
+    maxRequests: 30,
+    windowMs: MINUTE_MS,
+  },
   emailLinkConfirm: { ns: "email_link_confirm", maxRequests: 10, windowMs: MINUTE_MS },
   emailLinkCandidates: { ns: "email_link_candidates", maxRequests: 20, windowMs: MINUTE_MS },
   handleCheck: { ns: "handle_check", maxRequests: 30, windowMs: MINUTE_MS },
+  tokenRefresh: { ns: "token_refresh", maxRequests: 60, windowMs: MINUTE_MS },
+  logout: { ns: "logout", maxRequests: 30, windowMs: MINUTE_MS },
   passkeyLoginBegin: { ns: "passkey_login_begin", maxRequests: 60, windowMs: MINUTE_MS },
   passkeyLoginComplete: { ns: "passkey_login_complete", maxRequests: 20, windowMs: MINUTE_MS },
   passkeyRegisterBegin: { ns: "passkey_register_begin", maxRequests: 10, windowMs: MINUTE_MS },

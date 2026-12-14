@@ -296,10 +296,12 @@ export function buildUnseenHouseholdsQuery(db: Db, weddingId: string, osnProfile
       familyId: w.familyId,
       familyName: families.familyName,
       kind: sql<RsvpChangeKind>`${w.kind}`,
-      last: sql<number>`max(${w.seq})`.as("last"),
-      at: sql<number>`max(${w.createdAt})`.as("at"),
-      households: sql<number>`(SELECT count(DISTINCT "family_id") FROM "w")`.as("households"),
-      scanned: sql<number>`(SELECT count(*) FROM "w")`.as("scanned"),
+      last: sql<number>`max(${w.seq})`.mapWith(Number).as("last"),
+      at: sql<number>`max(${w.createdAt})`.mapWith(Number).as("at"),
+      households: sql<number>`(SELECT count(DISTINCT "family_id") FROM "w")`
+        .mapWith(Number)
+        .as("households"),
+      scanned: sql<number>`(SELECT count(*) FROM "w")`.mapWith(Number).as("scanned"),
     })
     .from(w)
     .innerJoin(families, eq(families.id, w.familyId))
@@ -337,8 +339,8 @@ export function buildUnseenPairsQuery(db: Db, weddingId: string, osnProfileId: s
     .select({
       guestId: w.guestId,
       eventId: w.eventId,
-      first: sql<number>`min(${w.seq})`.as("first"),
-      last: sql<number>`max(${w.seq})`.as("last"),
+      first: sql<number>`min(${w.seq})`.mapWith(Number).as("first"),
+      last: sql<number>`max(${w.seq})`.mapWith(Number).as("last"),
     })
     .from(w)
     .groupBy(w.guestId, w.eventId)

@@ -1,7 +1,8 @@
-import { commitBatch, jsonEachIn } from "@shared/db-utils";
+import { commitBatchResults, jsonEachIn } from "@shared/db-utils";
 import { chatMembers, chats, messages, zapAccountPurges } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
-import { and, eq, inArray, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, notExists, notInArray, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -58,7 +59,8 @@ const ledgerOf = (accountId: string) =>
 /**
  * Erases `profileIds`' Zap data for the account `accountId`. A repeat for the
  * same account, or a second call that overlaps the first, writes nothing more
- * and answers what the first one kept.
+ * and answers `alreadyProcessed: true` with what the first one kept: the call
+ * whose batch wrote the account's ledger row is the one that erased it.
  */
 export const purgeAccount = (
   accountId: string,
@@ -74,7 +76,9 @@ export const purgeAccount = (
           .select({
             keptMessages: sql<
               number | null
-            >`(SELECT ${zapAccountPurges.keptMessages} FROM ${zapAccountPurges} WHERE ${eq(zapAccountPurges.accountId, accountId)})`,
+            >`(SELECT ${zapAccountPurges.keptMessages} FROM ${zapAccountPurges} WHERE ${eq(zapAccountPurges.accountId, accountId)})`.mapWith(
+              Number,
+            ),
             chatIds: sql<string>`(SELECT json_group_array(DISTINCT ${chatMembers.chatId}) FROM ${chatMembers} WHERE ${inArray(chatMembers.profileId, profiles)})`,
           })
           .from(sql`(SELECT 1)`),
@@ -94,52 +98,56 @@ export const purgeAccount = (
           .where(and(eq(otherMember.chatId, chatId), notInArray(otherMember.profileId, profiles))),
       );
 
-    yield* Effect.tryPromise({
-      try: () =>
-        commitBatch(db, [
-          ...(chatIds.length > 0
-            ? [
-                db
-                  .delete(messages)
-                  .where(
-                    and(
-                      inArray(messages.chatId, jsonEachIn(chatIds)),
-                      noOtherMember(messages.chatId),
-                    ),
-                  ),
-              ]
-            : []),
-          db.delete(chatMembers).where(inArray(chatMembers.profileId, profiles)),
-          ...(chatIds.length > 0
-            ? [
-                db.delete(chats).where(
-                  and(
-                    inArray(chats.id, jsonEachIn(chatIds)),
-                    notExists(
-                      db
-                        .select({ one: sql`1` })
-                        .from(chatMembers)
-                        .where(eq(chatMembers.chatId, chats.id)),
-                    ),
-                  ),
+    const removals: BatchItem<"sqlite">[] = [
+      ...(chatIds.length > 0
+        ? [
+            db
+              .delete(messages)
+              .where(
+                and(inArray(messages.chatId, jsonEachIn(chatIds)), noOtherMember(messages.chatId)),
+              ),
+          ]
+        : []),
+      db.delete(chatMembers).where(inArray(chatMembers.profileId, profiles)),
+      ...(chatIds.length > 0
+        ? [
+            db.delete(chats).where(
+              and(
+                inArray(chats.id, jsonEachIn(chatIds)),
+                notExists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(chatMembers)
+                    .where(eq(chatMembers.chatId, chats.id)),
                 ),
-              ]
-            : []),
+              ),
+            ),
+          ]
+        : []),
+    ];
+
+    const results = yield* Effect.tryPromise({
+      try: () =>
+        commitBatchResults(db, [
+          ...removals,
           db
             .insert(zapAccountPurges)
             .select(
               db
                 .select({
                   accountId: sql<string>`${accountId}`.as("account_id"),
-                  processedAt: sql<number>`${Math.floor(Date.now() / 1_000)}`.as("processed_at"),
-                  keptMessages: sql<number>`count(*)`.as("kept_messages"),
+                  processedAt: sql<number>`${Math.floor(Date.now() / 1_000)}`
+                    .mapWith(Number)
+                    .as("processed_at"),
+                  keptMessages: count().as("kept_messages"),
                 })
                 .from(messages)
                 .where(
                   and(inArray(messages.senderProfileId, profiles), isNotNull(messages.ciphertext)),
                 ),
             )
-            .onConflictDoNothing({ target: zapAccountPurges.accountId }),
+            .onConflictDoNothing({ target: zapAccountPurges.accountId })
+            .returning({ keptMessages: zapAccountPurges.keptMessages }),
           db
             .update(messages)
             .set({ senderProfileId: DELETED_SENDER, body: null })
@@ -152,7 +160,12 @@ export const purgeAccount = (
       catch: (cause) => new ZapErasureDbError({ cause }),
     }).pipe(Effect.tapError(() => Effect.sync(() => metricAccountErased("error"))));
 
-    const keptMessages = yield* ledgerOf(accountId);
+    const [recorded] = results[removals.length] as ReadonlyArray<{ keptMessages: number }>;
+    if (!recorded) {
+      metricAccountErased("repeat");
+      const keptMessages = yield* ledgerOf(accountId);
+      return { alreadyProcessed: true, kept: keptItems(keptMessages ?? 0) };
+    }
     metricAccountErased("ok");
-    return { alreadyProcessed: false, kept: keptItems(keptMessages ?? 0) };
+    return { alreadyProcessed: false, kept: keptItems(recorded.keptMessages) };
   }).pipe(Effect.withSpan("zap.account_erasure.purge"));

@@ -1,5 +1,32 @@
 # @osn/osn
 
+## 3.65.0
+
+### Minor Changes
+
+- 9c5eccf: Store Zap inbound ARC service keys in D1 (`service_accounts`, `service_account_keys`) with a bounded per-isolate LRU verification cache, cross-isolate revocation, per-IP rate limiting on internal service-key management endpoints, and constant-time secret verification with a 32-character minimum in non-local tiers. Require Turnstile verification on OSN recovery-code and authenticator recovery completion endpoints, forward `turnstileToken` from `@osn/client` and `@osn/auth-ui`, and update the Turnstile lab stories and browser tests.
+
+## 3.64.2
+
+### Patch Changes
+
+- cb2ff53: Enforce public-key-only JWK import for verification keys, require the `exp` claim on verified ID tokens, align passkey step-up `userVerification` to `required`, add `webauthn` step-up (`cross_device_approve`) to cross-device login approval, extend the 72-hour post-recovery provenance hold and recovery-disown cleanup, add per-IP rate limits and fixed error messages on auth token and handle routes, enforce conditional cooldown updates on recovery completion, filter expired sessions in session classification and passkey enrolment, mount Musubi's `/recovery/disown` confirmation page, keep `ChangeEmailForm` confirmed links retryable on step-up cancel or failure with current-email copy and matching lab stories, and declare Zap's production `OSN_ENV` and `ZAP_CORS_ORIGIN` vars.
+- Updated dependencies [cb2ff53]
+  - @shared/crypto@0.18.8
+  - @shared/observability@0.29.1
+  - @osn/db@0.34.2
+  - @shared/email@0.26.1
+
+## 3.64.1
+
+### Patch Changes
+
+- 4924f5b: Move drizzle-orm and drizzle-kit to 1.0.0-rc.6 and carry the query-error redaction patch forward. Integer `sql` select fields now decode with `.mapWith(Number)`, or drizzle's `count()`, so bun:sqlite returns numbers as D1 does.
+- Updated dependencies [4924f5b]
+  - @osn/db@0.34.1
+  - @shared/crypto@0.18.7
+  - @shared/db-utils@0.15.2
+
 ## 3.64.0
 
 ### Minor Changes

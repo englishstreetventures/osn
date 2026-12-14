@@ -15,11 +15,21 @@ import { createAuthRoutes } from "../helpers/routes";
 const cookieConfig: CookieSessionConfig = { secure: false };
 const runtime = ManagedRuntime.make(Layer.empty);
 
+const allowAllRateLimit = async () => null;
+const loopbackIp = () => "127.0.0.1";
+const stubLimiters = {
+  tokenRefresh: { check: async () => true },
+  logout: { check: async () => true },
+};
+
 function appFailingWith(failure: unknown) {
   const ctx = {
     auth: { refreshTokens: () => Effect.fail(failure) },
     run: (effect: Effect.Effect<unknown, unknown>) => runtime.runPromise(effect),
     cookieConfig,
+    rateLimit: allowAllRateLimit,
+    socketIpOf: loopbackIp,
+    rl: stubLimiters,
   } as unknown as AuthRouteContext;
   return createTokenRoutes(ctx);
 }
@@ -40,6 +50,10 @@ describe("POST /token marker retraction", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: "DatabaseError",
+    });
   });
 
   it("keeps the marker on the benign concurrent-rotation race", async () => {
@@ -47,6 +61,10 @@ describe("POST /token marker retraction", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: `AuthError: ${ROTATION_RACE_MESSAGE}`,
+    });
   });
 
   it("retracts the marker when the token genuinely did not verify", async () => {
@@ -58,6 +76,10 @@ describe("POST /token marker retraction", () => {
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
     expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
+    expect(await res.json()).toEqual({
+      error: "invalid_grant",
+      message: "AuthError: Invalid or expired session",
+    });
   });
 
   it("retracts on an unrecognised failure — the predicate fails toward retraction", async () => {
@@ -110,6 +132,9 @@ describe("POST /logout", () => {
       },
       run: (effect: Effect.Effect<unknown, unknown>) => runtime.runPromise(effect),
       cookieConfig,
+      rateLimit: allowAllRateLimit,
+      socketIpOf: loopbackIp,
+      rl: stubLimiters,
     } as unknown as AuthRouteContext;
     return { app: createTokenRoutes(ctx), seen };
   }

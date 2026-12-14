@@ -6,7 +6,7 @@ import {
   buildSessionCookies,
   readSessionCookie,
 } from "../../lib/cookie-session";
-import { sessionStatusUnknown } from "../../lib/grant-failure";
+import { publicGrantErrorMessage, sessionStatusUnknown } from "../../lib/grant-failure";
 import { metricAuthTokenRefreshMalformed } from "../../metrics";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
@@ -15,7 +15,7 @@ import { errorResponse, tokenResponse } from "./response-schemas";
 const PROFILE_ID_PATTERN = /^usr_[a-z0-9_]{1,64}$/;
 
 export function createTokenRoutes(ctx: AuthRouteContext) {
-  const { auth, run, cookieConfig } = ctx;
+  const { auth, run, cookieConfig, rateLimit, socketIpOf, rl } = ctx;
   return new Elysia()
     .post(
       "/token",
@@ -27,11 +27,23 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
         response: {
           200: tokenResponse,
           400: errorResponse,
+          429: errorResponse,
         },
         detail: { operationId: "refreshSession" },
       },
-      async ({ body, set, headers }) => {
+      async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
+
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "token_refresh",
+          rl.tokenRefresh,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
 
         const { grant_type, profile_id } = body as { grant_type: string; profile_id?: string };
 
@@ -61,17 +73,30 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
           if (!sessionStatusUnknown(e)) {
             set.headers["set-cookie"] = buildClearSessionMarkerCookie(cookieConfig);
           }
-          return { error: "invalid_grant", message: String(e) };
+          return { error: "invalid_grant", message: publicGrantErrorMessage(e) };
         }
       },
     )
     .post(
       "/logout",
       {
-        response: { 200: t.Object({ success: t.Boolean() }) },
+        response: {
+          200: t.Object({ success: t.Boolean() }),
+          429: errorResponse,
+        },
         detail: { operationId: "logout" },
       },
-      async ({ set, headers }) => {
+      async ({ set, headers, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "logout",
+          rl.logout,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
         const cookieToken = readSessionCookie(headers.cookie, cookieConfig);
         if (cookieToken) {
           try {

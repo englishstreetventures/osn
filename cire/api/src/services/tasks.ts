@@ -396,7 +396,7 @@ export const tasksService = {
       const db = yield* DbService;
       const [agg] = yield* dbQuery(() =>
         db
-          .select({ max: sql<number | null>`max(${tasks.sortOrder})` })
+          .select({ max: sql<number | null>`max(${tasks.sortOrder})`.mapWith(Number) })
           .from(tasks)
           .where(
             and(

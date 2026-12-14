@@ -8,7 +8,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[email-links]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-11
 ---
 
 # Step-up (sudo) tokens
@@ -17,23 +17,24 @@ The most sensitive endpoints require short-lived, high-assurance tokens. A stole
 
 ## When step-up is required
 
-There are **five** allow-lists, and only three of them are config knobs.
+There are **six** allow-lists, and only three of them are config knobs.
 `recoveryGenerateAllowedAmr` is read by several gates despite its name, so
 widening it widens every one of them — the table below is by gate rather than
 by knob for exactly that reason.
 
 | Gate | Allow-list | `webauthn` | `otp` | `totp` |
 |---|---|---|---|---|
-| `POST /recovery/generate` | `recoveryGenerateAllowedAmr` | yes | yes | **yes** |
+| `POST /recovery/generate` | `recoveryGenerateAllowedAmr`, with the provenance hold unless all recovery codes are exhausted | yes | yes | **yes** |
 | `DELETE /account` | `recoveryGenerateAllowedAmr` | yes | yes | **yes** |
-| `GET /account/export` (DSAR) | `recoveryGenerateAllowedAmr` | yes | yes | **yes** |
+| `GET /account/export` (DSAR) | `recoveryGenerateAllowedAmr`, with the provenance hold | yes | yes | **yes** |
 | `POST /account/restore` (cancel a pending deletion) | `recoveryGenerateAllowedAmr` | yes | yes | **yes** |
 | `POST /account/security-events/:id/ack` + `/ack-all` | `recoveryGenerateAllowedAmr` | yes | yes | **yes** |
 | `/internal/step-up/verify` (Pulse / Zap app delete) | `appDeleteAllowedAmr` (`context.ts`), with the provenance hold | yes | **no** | **no** |
 | `POST /step-up/requests/:id/confirm` (an app's step-up request: cire's removal of a host's data) | `appDeleteAllowedAmr`, with the provenance hold | yes | **no** | **no** |
+| `POST /login/cross-device/:requestId/approve` | `crossDeviceApproveAllowedAmr` (`context.ts`), no `AuthConfig` field | yes | **no** | **no** |
 | `POST /passkey/register/{begin,complete}` | `passkeyRegisterAllowedAmr` | yes | yes | **yes** |
-| `POST /totp/enroll/begin` | `passkeyRegisterAllowedAmr` | yes | yes | **yes** |
-| `DELETE /totp` | `passkeyRegisterAllowedAmr` | yes | yes | **yes** |
+| `POST /totp/enroll/begin` | `passkeyRegisterAllowedAmr`, with the provenance hold | yes | yes | **yes** |
+| `DELETE /totp` | `passkeyRegisterAllowedAmr`, with the provenance hold | yes | yes | **yes** |
 | `DELETE /passkeys/:id` and `PATCH /passkeys/:id` (rename) | `passkeyDeleteAllowedAmr` | yes | **no** | **no** |
 | `POST /account/email/:requestId/complete` | `emailChangeAllowedAmr` (`context.ts`), no `AuthConfig` field | yes | yes | **no** |
 
@@ -99,8 +100,8 @@ Three factors — a passkey, a link emailed to the account's own address and an 
 
 | Route | Purpose |
 |---|---|
-| `POST /step-up/passkey/begin` | WebAuthn assertion options, scoped to the caller's account |
-| `POST /step-up/passkey/complete` | Verifies signed assertion, returns `{ step_up_token, expires_in }` |
+| `POST /step-up/passkey/begin` | WebAuthn assertion options (`userVerification: "required"`), scoped to the caller's account |
+| `POST /step-up/passkey/complete` | Verifies signed assertion (`requireUserVerification: true`), returns `{ step_up_token, expires_in }` |
 | `POST /step-up/email/begin` | `{ purpose }`: mails a link to the account's own address for that purpose; answers `{ requestId, claimSecret, pairingCode, expiresAt }` |
 | `POST /step-up/email/:requestId/status` | `{ claimSecret }`: `pending`, `expired`, or, once the link is confirmed with the typed number, `complete` with `{ step_up_token, expires_in }` — once |
 | `POST /step-up/email/:requestId/resend` | Another link for the same request |
@@ -243,6 +244,7 @@ An amr-only check says *how* the user proved themselves, not *what for*. Without
 | `security_event_ack` | both acknowledge paths |
 | `totp_enroll` | `POST /totp/enroll/begin` |
 | `totp_disable` | `DELETE /totp` |
+| `cross_device_approve` | `POST /login/cross-device/:requestId/approve` (`webauthn` only) |
 
 The union lives in `StepUpPurpose` (`shared/observability/src/metrics/attrs.ts`), mirrored client-side as `StepUpPurpose` in `@osn/client` so the browser SDK stays free of a server dep. `StepUpDialog` takes a `purpose` prop and forwards it to whichever `/complete` route the user picks.
 

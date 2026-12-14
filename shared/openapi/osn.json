@@ -5471,6 +5471,27 @@
               }
             },
             "description": "Response for status 429"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 500"
           }
         }
       }
@@ -5592,6 +5613,9 @@
                 "properties": {
                   "secret": {
                     "type": "string"
+                  },
+                  "step_up_token": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -5605,6 +5629,9 @@
                 "properties": {
                   "secret": {
                     "type": "string"
+                  },
+                  "step_up_token": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -5617,6 +5644,9 @@
               "schema": {
                 "properties": {
                   "secret": {
+                    "type": "string"
+                  },
+                  "step_up_token": {
                     "type": "string"
                   }
                 },
@@ -5689,6 +5719,27 @@
               }
             },
             "description": "Response for status 401"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 403"
           },
           "409": {
             "content": {
@@ -6572,6 +6623,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6589,6 +6643,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6605,6 +6662,9 @@
                     "type": "string"
                   },
                   "identifier": {
+                    "type": "string"
+                  },
+                  "turnstileToken": {
                     "type": "string"
                   }
                 },
@@ -7355,6 +7415,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -7372,6 +7435,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -7388,6 +7454,9 @@
                     "type": "string"
                   },
                   "identifier": {
+                    "type": "string"
+                  },
+                  "turnstileToken": {
                     "type": "string"
                   }
                 },
@@ -7562,6 +7631,27 @@
               }
             },
             "description": "Response for status 200"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 429"
           }
         }
       }
@@ -15013,6 +15103,27 @@
               }
             },
             "description": "Response for status 404"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 429"
           }
         }
       }
@@ -15860,7 +15971,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -15888,7 +16000,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -15916,7 +16029,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -16705,7 +16819,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -16734,7 +16849,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -16763,7 +16879,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -17325,7 +17442,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -17356,7 +17474,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -17387,7 +17506,8 @@
                       "email_change",
                       "security_event_ack",
                       "totp_enroll",
-                      "totp_disable"
+                      "totp_disable",
+                      "cross_device_approve"
                     ],
                     "type": "string"
                   }
@@ -17645,6 +17765,27 @@
               }
             },
             "description": "Response for status 400"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 429"
           }
         }
       }

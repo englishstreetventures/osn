@@ -21,6 +21,12 @@ function recordingApp() {
     },
     run: (effect: Effect.Effect<unknown, unknown>) => runtime.runPromise(effect),
     cookieConfig,
+    rateLimit: async () => null,
+    socketIpOf: () => "127.0.0.1",
+    rl: {
+      tokenRefresh: { check: async () => true },
+      logout: { check: async () => true },
+    },
   } as unknown as AuthRouteContext;
   return { app: createTokenRoutes(ctx), grants };
 }

@@ -7,7 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-14
 ---
 # The RSVP table
 
@@ -189,6 +189,7 @@ rules; `RsvpView.dom.test.tsx` and `RsvpView.changes.dom.test.tsx` the panel, th
 counts and the New marks in happy-dom; `RsvpView.events.browser.test.tsx` the
 tab list, keys, sorting and stuck head row in real Chromium inside the real
 `ModuleShell` ([[browser-tests]]); `GuestsStack.browser.test.tsx` the stuck
-stack, the search moves, the narrow line, and a first reply recorded deep in
+stack, the search moves and the narrow line, and
+`GuestsStack.replies-order.browser.test.tsx` a first reply recorded deep in
 the list under each reply order and Household, at 1280 and 390, with the page
 held on every frame and the guest filed by their reply once the sort changes.

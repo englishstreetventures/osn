@@ -11,7 +11,7 @@ related:
   - "[[arc-tokens]]"
   - "[[monorepo-structure]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # Zap
@@ -87,7 +87,7 @@ All three routes are protected by ARC token verification (audience `zap-api`, sc
 
 #### `chat:c2b` scope
 
-The `chat:c2b` scope is the ARC permission gate for all c2b operations. It is granted when a service (e.g. `cire-api`) registers its ARC public key with zap-api's `POST /internal/register-service` requesting `allowedScopes: "chat:c2b"`, the only scope a registration may hold. A token that claims `iss: "osn-api"` never reaches the registry: it is verified against the keys osn-api publishes, and the registry refuses a key registered for `osn-api` ([[arc-tokens#osn-api as issuer — published outbound keys]]). See the zap-api production bring-up runbook for the registration steps. Registration also refuses to overwrite a kid registered to another `serviceId`: every caller holds the same `INTERNAL_SERVICE_SECRET`, so an overwrite would let one service take over another's kid.
+The `chat:c2b` scope is the ARC permission gate for all c2b operations. It is granted when a service (e.g. `cire-api`) registers its ARC public key with zap-api's `POST /internal/register-service` requesting `allowedScopes: "chat:c2b"`, the only scope a registration may hold. Inbound registrations and revocations (`DELETE /internal/service-keys/:keyId`) are persisted in Zap's D1 tables (`service_accounts` and `service_account_keys`, mirroring `osn/db`) with a bounded per-isolate LRU public-key cache (1,000 entries, 300 s TTL, immediately evicted on register or revoke). Both registration and revocation routes are gated by per-IP rate limiting (currently per-isolate in-memory behind `RateLimiterBackend`) and `INTERNAL_SERVICE_SECRET` compared with `timingSafeEqualString` (`@shared/crypto/timing-safe`), requiring at least 32 characters in non-local tiers. A token that claims `iss: "osn-api"` never reaches the registry: it is verified against the keys osn-api publishes, and the registry refuses a key registered for `osn-api` ([[arc-tokens#osn-api as issuer — published outbound keys]]). See the zap-api production bring-up runbook for the registration steps. Registration also refuses to overwrite a kid registered to another `serviceId` or a revoked kid: every caller holds the same `INTERNAL_SERVICE_SECRET`, so an overwrite would let one service take over another's kid or un-revoke a compromised key.
 
 ### DSAR / account-export
 
@@ -107,11 +107,11 @@ osn-api reaches Zap for every account deleted, verified against its published ke
 | Route | Scope | What it does |
 |---|---|---|
 | `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: answers no actions, as Zap holds nothing that needs the person's answer. |
-| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, read back from that row: one item when end-to-end messages stay in chats with other members. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
+| `POST /internal/account-deleted` | `account:erase` | Once the account's 7-day window has passed ([`services/accountErasure.ts`](../../zap/api/src/services/accountErasure.ts)): deletes each chat the person's profiles leave with no one, with its messages; removes their other memberships; replaces their sender id with `deleted` on what stays, and wipes the body of a plain-text message they wrote, while an end-to-end message keeps its ciphertext; replaces them as creator of every chat that stays. One read (the ledger row and the profiles' chats), then one batch whose statements each check membership as they run, so a member who joins in between keeps the chat. The batch writes the `zap_account_purges` row after the deletes and before the senders are replaced, counting the end-to-end messages that stayed, so the count agrees with what the batch kept. Answers what Zap kept, from the count that row's insert returns: one item when end-to-end messages stay in chats with other members. The call whose batch wrote the row is the one that erased the account; a repeat, or a second call that overlaps the first, writes nothing more and answers `alreadyProcessed: true` with what the first kept, read from the row. The body carries no email address. |
 
 The list route answers `""` for a body the erasure wiped, and an export leaves wiped messages out, so the other member of a consumer-to-business chat reads the erased person's message as empty and unnamed (`zap/api/tests/routes/internal.test.ts`).
 
-Counted as `zap.account.erased` (`ok`, `repeat`, `error`). The contract all apps implement is in [[account-deletion#The app contract]].
+Counted as `zap.account.erased`: `ok` for the call that wrote the ledger row, `repeat` for every other call, `error` for a failed batch. The contract all apps implement is in [[account-deletion#The app contract]].
 
 zap-api writes each erasure to its deletion-records bucket before it erases anything ([[backup-dr]]). When that write fails it erases nothing and answers 503, and osn-api calls again on its next pass. A Worker with no bucket bound refuses every erasure.
 
@@ -133,7 +133,12 @@ plaintext `http://`.
 
 Every env needs an expected issuer, `OSN_ISSUER_URL`, whatever its tier. It
 must equal osn-api's own `OSN_ISSUER_URL` byte for byte, or every signed-in
-request is refused, so change both in one deploy. Only the `https` rule depends
+request is refused, so change both in one deploy. Production declares
+`OSN_ENV = "production"` and `ZAP_CORS_ORIGIN = "https://musubi.social"` (in
+both `zap/infra/src/declaration.ts` and `zap/api/wrangler.toml`), and
+`zap/api/src/index.ts` passes `ZAP_ENV` and `OSN_ENV` into `resolveCorsOrigins`
+so any non-local deploy without an explicit `ZAP_CORS_ORIGIN` fails closed at
+boot. Only the `https` rule depends
 on the tier, since a Worker with no tier var reads as local. The verifier checks
 `iss` because another OSN deployment's token verifies against that deployment's
 own JWKS. zap-api reads its tier (`ZAP_ENV ?? OSN_ENV`) from the request's

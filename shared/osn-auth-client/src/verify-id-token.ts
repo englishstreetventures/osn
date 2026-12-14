@@ -80,6 +80,7 @@ async function verifyWithKey(
       algorithms: ["ES256"],
       audience: options.audience,
       issuer: options.issuer,
+      requiredClaims: ["exp"],
       clockTolerance: CLOCK_TOLERANCE_SECONDS,
     });
 

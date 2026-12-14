@@ -1,5 +1,28 @@
 # @tools/e2e
 
+## 0.1.5
+
+### Patch Changes
+
+- cb2ff53: Enforce public-key-only JWK import for verification keys, require the `exp` claim on verified ID tokens, align passkey step-up `userVerification` to `required`, add `webauthn` step-up (`cross_device_approve`) to cross-device login approval, extend the 72-hour post-recovery provenance hold and recovery-disown cleanup, add per-IP rate limits and fixed error messages on auth token and handle routes, enforce conditional cooldown updates on recovery completion, filter expired sessions in session classification and passkey enrolment, mount Musubi's `/recovery/disown` confirmation page, keep `ChangeEmailForm` confirmed links retryable on step-up cancel or failure with current-email copy and matching lab stories, and declare Zap's production `OSN_ENV` and `ZAP_CORS_ORIGIN` vars.
+- Updated dependencies [cb2ff53]
+  - @osn/db@0.34.2
+
+## 0.1.4
+
+### Patch Changes
+
+- 4924f5b: Move drizzle-orm and drizzle-kit to 1.0.0-rc.6 and carry the query-error redaction patch forward. Integer `sql` select fields now decode with `.mapWith(Number)`, or drizzle's `count()`, so bun:sqlite returns numbers as D1 does.
+- Updated dependencies [4924f5b]
+  - @osn/db@0.34.1
+  - @pulse/db@0.20.38
+
+## 0.1.3
+
+### Patch Changes
+
+- 20799f9: The `cire-event-details` flow checks a dress-code swatch's colour picker over the event drawer and the command palette's search, Enter and Escape.
+
 ## 0.1.2
 
 ### Patch Changes

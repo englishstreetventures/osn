@@ -206,7 +206,10 @@ export function createSessionsModule() {
       const mark = db
         .update(sessions)
         .set({
-          replacedAt: sql<number>`coalesce(${sessions.replacedAt}, ${Math.floor(nowMs / 1000)})`,
+          replacedAt:
+            sql<number>`coalesce(${sessions.replacedAt}, ${Math.floor(nowMs / 1000)})`.mapWith(
+              Number,
+            ),
         })
         .where(
           and(
@@ -280,12 +283,13 @@ export function createSessionsModule() {
   ): Effect.Effect<{ id: string; restricted: boolean }[], DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
+      const nowSec = Math.floor(Date.now() / 1000);
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
             .select({ id: sessions.id, restrictedUntil: sessions.restrictedUntil })
             .from(sessions)
-            .where(eq(sessions.accountId, accountId))
+            .where(and(eq(sessions.accountId, accountId), gt(sessions.expiresAt, nowSec)))
             .orderBy(desc(sessions.lastUsedAt))
             .limit(MAX_SESSIONS_PER_ACCOUNT),
         catch: (cause) => new DatabaseError({ cause }),
@@ -350,8 +354,8 @@ export function createSessionsModule() {
               id: sessions.id,
               familyId: sessions.familyId,
               allowed: options?.requirePasskey
-                ? sql<number>`${ordinarySessionAllowed(db, accountId)}`
-                : sql<number>`1`,
+                ? sql<number>`${ordinarySessionAllowed(db, accountId)}`.mapWith(Number)
+                : sql<number>`1`.mapWith(Number),
             })
             .from(sessions)
             .where(
@@ -374,7 +378,7 @@ export function createSessionsModule() {
             : null;
       const row = hash === null ? undefined : rows.find((r) => r.id === hash);
       return row
-        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !Number(row.allowed) }
+        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !row.allowed }
         : null;
     }).pipe(Effect.withSpan("auth.session.check_live"));
 
@@ -499,7 +503,10 @@ export function createSessionsModule() {
             .select({
               id: sessions.id,
               uaLabel: sessions.uaLabel,
-              signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
+              signedInAt:
+                sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`.mapWith(
+                  Number,
+                ),
               lastUsedAt: sessions.lastUsedAt,
               expiresAt: sessions.expiresAt,
               isCurrent:

@@ -42,7 +42,10 @@ export const rosterExportService = {
           .select({
             publicId: families.publicId,
             familyName: families.familyName,
-            guestCount: sql<number>`(SELECT count(*) FROM ${guests} WHERE ${guests.familyId} = ${outerColumn(families.id)})`,
+            guestCount:
+              sql<number>`(SELECT count(*) FROM ${guests} WHERE ${guests.familyId} = ${outerColumn(families.id)})`.mapWith(
+                Number,
+              ),
             codeSharedAt: families.codeSharedAt,
             firstOpenedAt: families.firstOpenedAt,
             deactivatedAt: families.deactivatedAt,

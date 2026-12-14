@@ -29,7 +29,7 @@ export const payoutHolderAbsentSql = (row: SettingsColumns = SETTINGS_ROW): SQL<
     SELECT 1 FROM ${weddingHosts} payout_seat
     WHERE payout_seat.wedding_id = ${row.weddingId}
       AND payout_seat.osn_profile_id = ${row.holder}
-      AND payout_seat.role = 'owner'))`;
+      AND payout_seat.role = 'owner'))`.mapWith(Number);
 
 /**
  * 1 when `osnProfileId` is the holder of the account `weddingId` names now.
@@ -41,4 +41,4 @@ export const holdsPayoutAccountSql = (weddingId: SQL, osnProfileId: SQL): SQL<nu
     SELECT 1 FROM ${registrySettings} payout_row
     WHERE payout_row.wedding_id = ${weddingId}
       AND payout_row.stripe_account_id IS NOT NULL
-      AND payout_row.stripe_connected_by_osn_profile_id = ${osnProfileId})`;
+      AND payout_row.stripe_connected_by_osn_profile_id = ${osnProfileId})`.mapWith(Number);

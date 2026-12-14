@@ -1,4 +1,4 @@
-import { importKeyFromJwk } from "@shared/crypto/jwk";
+import { importPublicKeyFromJwk } from "@shared/crypto/jwk";
 
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const NEGATIVE_TTL_MS = 30 * 1000;
@@ -130,7 +130,7 @@ async function fetchPublicKey(
   }
 
   try {
-    return await importKeyFromJwk(jwk);
+    return await importPublicKeyFromJwk(jwk);
   } catch {
     recordNegative(ck);
     return null;

@@ -9,6 +9,7 @@ import {
 } from "../../src/services/cire-organiser-revoke";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
+import { recoveredResponse } from "../helpers/recovery-link";
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
 
@@ -143,7 +144,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
       .all()
       .map((row) => row.id);
 
-  return { app, sqlite, logs, send, register, addProfile, grantConsent, mintCode, codeIds };
+  return { app, sqlite, email, logs, send, register, addProfile, grantConsent, mintCode, codeIds };
 }
 
 const signOutEverywhereElse = (cookie: string, accessToken: string) =>
@@ -512,5 +513,48 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
 
     expect(res.status).toBe(404);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("POST /recovery/disown ends cire organiser sessions", () => {
+  it("calls cire for every profile of the account when a valid disown token is submitted, and sends nothing on an invalid token", async () => {
+    const h = setup();
+    const ada = await h.register("ada-disown@example.com", "ada_disown");
+    h.addProfile(ada.accountId, "usr_ada_disown_2", "ada_disown_2");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+
+    const done = await recoveredResponse(h.app, () => h.email.recorded(), "ada-disown@example.com");
+    expect(done.status).toBe(201);
+    const notice = h.email.recorded().find((r) => r.template === "recovery-used");
+    const match = /#token=([^\s"<]+)/.exec((notice?.text ?? "") + (notice?.html ?? ""));
+    expect(match).toBeTruthy();
+    const token = decodeURIComponent(match![1]!);
+
+    const calls = fakeCire();
+    const invalidRes = await h.send(
+      new Request("http://localhost/recovery/disown", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: `rdt_invalid.${"a".repeat(16)}` }),
+      }),
+    );
+    expect(invalidRes.status).toBe(202);
+    expect(calls).toEqual([]);
+
+    const validRes = await h.send(
+      new Request("http://localhost/recovery/disown", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      }),
+    );
+    expect(validRes.status).toBe(202);
+    expect(calls.map((c) => c.body)).toEqual(
+      expect.arrayContaining([
+        { osnProfileId: ada.profileId },
+        { osnProfileId: "usr_ada_disown_2" },
+      ]),
+    );
+    expect(calls).toHaveLength(2);
   });
 });

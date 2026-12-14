@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ColorPicker from "../../src/components/ColorPicker";
 
+const swatchOf = (name: string) =>
+  screen
+    .getByLabelText(name)
+    .querySelector<HTMLElement>('[data-slot="color-picker-swatch"]')
+    ?.style.getPropertyValue("--color-picker-color");
+
 describe("ColorPicker", () => {
   afterEach(cleanup);
 
@@ -28,26 +34,30 @@ describe("ColorPicker", () => {
   });
 
   it("shows the caller's fallback colour when the value is null", () => {
-    const { container } = render(() => (
-      <ColorPicker
-        label="Page"
-        value={null}
-        fallback="oklch(19.96% 0.0331 147.34)"
-        onChange={() => {}}
-      />
+    const fallback = "oklch(19.96% 0.0331 147.34)";
+    render(() => (
+      <>
+        <ColorPicker label="Page" value={null} fallback={fallback} onChange={() => {}} />
+        <ColorPicker label="Chosen" value={fallback} onChange={() => {}} />
+        <ColorPicker label="Bare" value={null} onChange={() => {}} />
+      </>
     ));
     expect(screen.getByLabelText("Page colour").textContent).toContain("Default");
-    const swatch = container.querySelector('[aria-label="Page colour"] [style*="background"]');
-    expect(swatch).not.toBeNull();
-    const style = (swatch as HTMLElement).getAttribute("style") ?? "";
-    expect(style.toLowerCase()).not.toContain("#d4af37");
+    expect(swatchOf("Page colour")).toBeTruthy();
+    expect(swatchOf("Page colour")).toBe(swatchOf("Chosen colour"));
+    expect(swatchOf("Page colour")).not.toBe(swatchOf("Bare colour"));
   });
 
   it("falls back to the stand-in when neither the value nor the fallback parses", () => {
     render(() => (
-      <ColorPicker label="Accent" value={null} fallback="rebeccapurple" onChange={() => {}} />
+      <>
+        <ColorPicker label="Accent" value={null} fallback="rebeccapurple" onChange={() => {}} />
+        <ColorPicker label="Gold" value="#D4AF37" onChange={() => {}} />
+      </>
     ));
     expect(screen.getByLabelText("Accent colour").textContent).toContain("Default");
+    expect(swatchOf("Accent colour")).toBeTruthy();
+    expect(swatchOf("Accent colour")).toBe(swatchOf("Gold colour"));
   });
 
   it("shows 'Default' (not a hex) and no clear control when value is null", () => {
@@ -58,13 +68,27 @@ describe("ColorPicker", () => {
 
   it("emits a hex string when a full hex is typed into the labelled Hex field", async () => {
     const onChange = vi.fn();
-    render(() => <ColorPicker label="Accent" value="#d4af37" onChange={onChange} />);
+    const [value, setValue] = createSignal<string | null>("#d4af37");
+    render(() => (
+      <>
+        <ColorPicker
+          label="Accent"
+          value={value()}
+          onChange={(next) => {
+            onChange(next);
+            setValue(next);
+          }}
+        />
+        <ColorPicker label="Typed" value="#112233" onChange={() => {}} />
+      </>
+    ));
 
     fireEvent.click(screen.getByLabelText("Accent colour"));
     const hex = await waitFor(() => screen.getByLabelText("Hex") as HTMLInputElement);
     fireEvent.input(hex, { target: { value: "#112233" } });
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("#112233"));
+    await waitFor(() => expect(swatchOf("Accent colour")).toBe(swatchOf("Typed colour")));
   });
 
   it("does not emit while the typed hex is still partial/invalid", async () => {
@@ -126,6 +150,7 @@ describe("ColorPicker", () => {
     const hex = await waitFor(() => screen.getByLabelText("Hex") as HTMLInputElement);
     fireEvent.input(hex, { target: { value: "11aa22" } });
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("#11AA22"));
+    expect(hex.value).toBe("11aa22");
 
     fireEvent.blur(hex);
     await waitFor(() => expect(hex.value.toUpperCase()).toBe("#11AA22"));
@@ -179,16 +204,28 @@ describe("ColorPicker", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("emits null when 'Use default' is clicked", () => {
+  it("emits null when 'Use default' is clicked, beside the trigger or in the panel", async () => {
     const onChange = vi.fn();
     render(() => <ColorPicker label="Accent" value="#112233" onChange={onChange} />);
     fireEvent.click(screen.getByText("Use default"));
     expect(onChange).toHaveBeenCalledWith(null);
+
+    fireEvent.click(screen.getByLabelText("Accent colour"));
+    const panel = await waitFor(() => screen.getByRole("dialog"));
+    const inside = screen.getAllByText("Use default").find((button) => panel.contains(button));
+    fireEvent.click(inside!);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("reflects an external value change on the trigger", async () => {
+  it("reflects an external value change on the trigger, the swatch and the Hex field", async () => {
     const [value, setValue] = createSignal<string | null>("#112233");
-    render(() => <ColorPicker label="Accent" value={value()} onChange={() => {}} />);
+    render(() => (
+      <>
+        <ColorPicker label="Accent" value={value()} onChange={() => {}} />
+        <ColorPicker label="Chosen" value="#abcdef" onChange={() => {}} />
+      </>
+    ));
     expect(screen.getByLabelText("Accent colour").textContent?.toUpperCase()).toContain("#112233");
 
     setValue("#abcdef");
@@ -197,5 +234,14 @@ describe("ColorPicker", () => {
         "#ABCDEF",
       ),
     );
+    expect(swatchOf("Accent colour")).toBe(swatchOf("Chosen colour"));
+
+    fireEvent.click(screen.getByLabelText("Accent colour"));
+    const hex = await waitFor(() => screen.getByLabelText("Hex") as HTMLInputElement);
+    expect(hex.value.toUpperCase()).toBe("#ABCDEF");
+    fireEvent.input(hex, { target: { value: "#1a" } });
+    fireEvent.blur(hex);
+    const note = await waitFor(() => screen.getByText(/Needs 6 digits/));
+    expect(note.textContent).toContain("#ABCDEF");
   });
 });

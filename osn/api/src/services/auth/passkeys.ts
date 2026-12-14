@@ -99,7 +99,7 @@ export function createPasskeysModule(
   const callerRestriction = (
     accountId: string,
     sessionHash: string,
-  ): Effect.Effect<{ bypass: boolean; signUp: boolean }, DatabaseError, Db> =>
+  ): Effect.Effect<{ legacyFirst: boolean; bypass: boolean; signUp: boolean }, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
@@ -108,6 +108,7 @@ export function createPasskeysModule(
             .select({
               restrictedUntil: sessions.restrictedUntil,
               restrictedAmr: sessions.restrictedAmr,
+              expiresAt: sessions.expiresAt,
             })
             .from(sessions)
             .where(and(eq(sessions.id, sessionHash), eq(sessions.accountId, accountId)))
@@ -115,11 +116,13 @@ export function createPasskeysModule(
         catch: (cause) => new DatabaseError({ cause }),
       });
       const row = rows[0];
-      const none = { bypass: false, signUp: false };
-      if (!row || row.restrictedUntil === null || row.restrictedAmr === null) return none;
-      if (row.restrictedUntil <= Math.floor(Date.now() / 1000)) return none;
+      const none = { legacyFirst: false, bypass: false, signUp: false };
+      if (!row || row.restrictedUntil === null) return none;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (row.restrictedUntil <= nowSec || row.expiresAt <= nowSec) return none;
       return {
-        bypass: passkeyRegisterAllowedAmr.has(row.restrictedAmr),
+        legacyFirst: row.restrictedAmr === null,
+        bypass: row.restrictedAmr !== null && passkeyRegisterAllowedAmr.has(row.restrictedAmr),
         signUp: row.restrictedAmr === "signup",
       };
     });
@@ -135,7 +138,7 @@ export function createPasskeysModule(
   > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const [accountResult, profileResult, existingPasskeys] = yield* Effect.all(
+      const [accountResult, profileResult, existingPasskeys, restriction] = yield* Effect.all(
         [
           Effect.tryPromise({
             try: () => db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1),
@@ -149,6 +152,9 @@ export function createPasskeysModule(
             try: () => db.select().from(passkeys).where(eq(passkeys.accountId, accountId)),
             catch: (cause) => new DatabaseError({ cause }),
           }),
+          caller
+            ? callerRestriction(accountId, caller.recoverySessionHash)
+            : Effect.succeed({ legacyFirst: false, bypass: false, signUp: false }),
         ],
         { concurrency: "unbounded" },
       );
@@ -158,9 +164,6 @@ export function createPasskeysModule(
         return yield* Effect.fail(new AuthError({ message: "Account not found" }));
       }
 
-      const restriction = caller
-        ? yield* callerRestriction(accountId, caller.recoverySessionHash)
-        : { bypass: false, signUp: false };
       const recoveryEnrolment = existingPasskeys.length > 0 && restriction.bypass;
       const signUpEnrolment = existingPasskeys.length === 0 && restriction.signUp;
 
@@ -174,7 +177,9 @@ export function createPasskeysModule(
         account.lastRecoveredAt !== null &&
         Date.now() - account.lastRecoveredAt * 1000 < RECOVERY_COOLDOWN_MS;
       const firstPasskey = existingPasskeys.length === 0;
-      const bypass = caller ? firstPasskey || recoveryEnrolment : firstPasskey && recentlyRecovered;
+      const bypass = caller
+        ? signUpEnrolment || restriction.bypass || (firstPasskey && restriction.legacyFirst)
+        : firstPasskey && recentlyRecovered;
       let provenanceAmr: PasskeyProvenance =
         (caller && !signUpEnrolment) || recentlyRecovered ? "recovery" : "webauthn";
       if (!bypass) {

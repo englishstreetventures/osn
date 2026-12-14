@@ -620,19 +620,21 @@ describe("StepUpDialog — factors the ceremony would refuse", () => {
     expect(refuses.query(TOTP_BUTTON)).toBeNull();
   });
 
-  it.each(["pulse_app_delete", "zap_app_delete", "cire_app_delete"] as const)(
-    "%s offers the passkey alone — removing an app's data takes one",
-    async (purpose) => {
-      const refuses = await mountBesideAnAdmittingCeremony(purpose);
-      expect(refuses.get(/Use passkey/i)).toBeTruthy();
-      expect(refuses.query(/Email me a link/i)).toBeNull();
-      expect(refuses.query(TOTP_BUTTON)).toBeNull();
-    },
-  );
+  it.each([
+    "pulse_app_delete",
+    "zap_app_delete",
+    "cire_app_delete",
+    "cross_device_approve",
+  ] as const)("%s offers the passkey alone — removing an app's data takes one", async (purpose) => {
+    const refuses = await mountBesideAnAdmittingCeremony(purpose);
+    expect(refuses.get(/Use passkey/i)).toBeTruthy();
+    expect(refuses.query(/Email me a link/i)).toBeNull();
+    expect(refuses.query(TOTP_BUTTON)).toBeNull();
+  });
 
   it("email_change keeps the emailed link but not the authenticator", async () => {
     const refuses = await mountBesideAnAdmittingCeremony("email_change");
-    expect(refuses.get(/Email me a link/i)).toBeTruthy();
+    expect(refuses.get(/Email a link to my current address/i)).toBeTruthy();
     expect(refuses.query(TOTP_BUTTON)).toBeNull();
   });
 

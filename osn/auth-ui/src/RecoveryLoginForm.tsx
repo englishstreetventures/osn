@@ -18,6 +18,7 @@ import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   createUniqueId,
   flush,
@@ -113,8 +114,9 @@ interface RecoveryLoginFormBaseProps {
    */
   runPasskeyRegistration?: RunPasskeyRegistration;
   /**
-   * Cloudflare Turnstile sitekey. When provided, the email path renders the
-   * challenge and rides the token on `/login/recovery/email/begin`.
+   * Cloudflare Turnstile sitekey. When provided, all three recovery factor
+   * steps render the challenge and ride the token on `/login/recovery/complete`,
+   * `/login/recovery/email/begin`, and `/login/recovery/totp/complete`.
    */
   turnstileSiteKey?: string;
   /** Colour scheme of the Turnstile challenge: the host's theme, else the device's (`"auto"`). */
@@ -222,6 +224,8 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   const [turnstileToken, setTurnstileToken] = createSignal<string | null>(null);
   const turnstileOn = () => turnstileEnabled(props.turnstileSiteKey);
   let resetTurnstile: (() => void) | undefined;
+  let submitButton: HTMLButtonElement | undefined;
+  const [waitingOnChallenge, setWaitingOnChallenge] = createSignal<HTMLElement | null>(null);
 
   const [waiting, setWaitingSignal] = createSignal<Waiting | null>(null);
   let waitingOn: Waiting | null = null;
@@ -266,10 +270,58 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   function show(next: View, focusOn?: () => HTMLElement | undefined) {
     setError(null);
     setLeaving(false);
+    setTurnstileToken(null);
+    resetTurnstile = undefined;
+    submitButton = undefined;
+    setWaitingOnChallenge(null);
     setView(next);
     flush();
     (focusOn?.() ?? root?.querySelector<HTMLElement>("[data-step-focus]"))?.focus();
   }
+
+  const challengeReadyForSubmit = () => {
+    const current = view();
+    if (current === "code") return Boolean(identifier().trim() && code().trim());
+    if (current === "email-identify") return Boolean(email().trim());
+    if (current === "totp") return Boolean(identifier().trim() && code().length === 6);
+    return false;
+  };
+
+  function holdForSubmit(): boolean {
+    const challenge = root?.querySelector<HTMLElement>('[role="group"][tabindex="-1"]');
+    if (!challenge) return false;
+    challenge.focus();
+    setWaitingOnChallenge(challenge);
+    challenge.addEventListener(
+      "focusout",
+      () => {
+        setWaitingOnChallenge((prev) => (prev === challenge ? null : prev));
+      },
+      { once: true },
+    );
+    return true;
+  }
+
+  createEffect(
+    () => {
+      const heldChallenge = waitingOnChallenge();
+      if (!heldChallenge || busy()) return null;
+      if (!challengeReadyForSubmit() || (turnstileOn() && !turnstileToken())) return null;
+      return heldChallenge;
+    },
+    (heldChallenge) => {
+      if (!heldChallenge) return;
+      setWaitingOnChallenge(null);
+      if (document.activeElement === heldChallenge) submitButton?.focus();
+    },
+  );
+
+  createRenderEffect(
+    () => !busy() && turnstileOn() && !turnstileToken() && challengeReadyForSubmit(),
+    (lost) => {
+      if (lost && submitButton && document.activeElement === submitButton) holdForSubmit();
+    },
+  );
 
   const restrictedFactorsAvailable = () =>
     webauthnSupported &&
@@ -461,15 +513,27 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
 
   async function submitRecoveryCode(e: Event) {
     e.preventDefault();
-    if (busy()) return;
+    if (busy() || !identifier().trim() || !code().trim()) return;
+    if (turnstileOn() && !turnstileToken()) {
+      setError(plainError("Please complete the verification challenge above."));
+      return;
+    }
     setBusy(true);
     setError(null);
     const mine = epoch;
     try {
-      const result = await props.client.loginWithRecoveryCode({
-        identifier: identifier().trim(),
-        code: code().trim(),
-      });
+      const token = turnstileToken() ?? undefined;
+      let result: Awaited<ReturnType<RecoveryClient["loginWithRecoveryCode"]>>;
+      try {
+        const payload: Parameters<RecoveryClient["loginWithRecoveryCode"]>[0] = {
+          identifier: identifier().trim(),
+          code: code().trim(),
+        };
+        if (token) payload.turnstileToken = token;
+        result = await props.client.loginWithRecoveryCode(payload);
+      } finally {
+        if (turnstileOn()) resetTurnstile?.();
+      }
       await adoptSession(result.session);
       props.onSuccess?.();
     } catch (err) {
@@ -489,7 +553,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     e.preventDefault();
     if (busy() || !email().trim()) return;
     if (turnstileOn() && !turnstileToken()) {
-      setError(plainError("Please complete the verification challenge below."));
+      setError(plainError("Please complete the verification challenge above."));
       return;
     }
     setBusy(true);
@@ -522,18 +586,26 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   async function verifyTotpCode() {
-    if (busy() || code().length !== 6) return;
+    if (busy() || !identifier().trim() || code().length !== 6) return;
+    if (turnstileOn() && !turnstileToken()) {
+      setError(plainError("Please complete the verification challenge above."));
+      return;
+    }
     setBusy(true);
     setError(null);
     const sentFor = identifier().trim();
     const mine = epoch;
     let emptied = false;
     try {
-      beginRestricted(
-        await props.client.totpRecoveryComplete({ identifier: sentFor, code: code() }),
-        sentFor,
-      );
+      const token = turnstileToken() ?? undefined;
+      const payload: Parameters<RecoveryClient["totpRecoveryComplete"]>[0] = {
+        identifier: sentFor,
+        code: code(),
+      };
+      if (token) payload.turnstileToken = token;
+      beginRestricted(await props.client.totpRecoveryComplete(payload), sentFor);
     } catch (err) {
+      if (turnstileOn()) resetTurnstile?.();
       if (mine !== epoch || view() !== "totp") return;
       const line = fieldError(describeAuthError(err, "recovery"), err);
       if (line.invalid || statusOf(err) === 0) {
@@ -762,10 +834,14 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
           {step({
             action: (
               <Button
+                ref={(el: HTMLButtonElement) => (submitButton = el)}
                 type="submit"
                 {...stepAction(props.host)}
                 busy={busy()}
-                disabled={!busy() && (!identifier() || !code())}
+                disabled={
+                  !busy() &&
+                  (!identifier().trim() || !code().trim() || (turnstileOn() && !turnstileToken()))
+                }
               >
                 {busy() ? "Signing in…" : "Sign in with recovery code"}
               </Button>
@@ -807,6 +883,12 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                     />
                   )}
                 </Field>
+                <TurnstileWidget
+                  siteKey={props.turnstileSiteKey}
+                  theme={props.turnstileTheme}
+                  onToken={setTurnstileToken}
+                  onReady={(c) => (resetTurnstile = c.reset)}
+                />
                 {errorLine()}
               </>
             ),
@@ -819,6 +901,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
           {step({
             action: (
               <Button
+                ref={(el: HTMLButtonElement) => (submitButton = el)}
                 type="submit"
                 {...stepAction(props.host)}
                 busy={busy()}
@@ -854,7 +937,6 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   theme={props.turnstileTheme}
                   onToken={setTurnstileToken}
                   onReady={(c) => (resetTurnstile = c.reset)}
-                  alternative="A recovery code doesn't need this challenge: go back and choose “Use a recovery code”."
                 />
                 {errorLine()}
               </>
@@ -887,10 +969,16 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
         {step({
           action: (
             <Button
+              ref={(el: HTMLButtonElement) => (submitButton = el)}
               {...stepAction(props.host)}
               onClick={verifyTotpCode}
               busy={busy()}
-              disabled={!busy() && (!identifier().trim() || code().length !== 6)}
+              disabled={
+                !busy() &&
+                (!identifier().trim() ||
+                  code().length !== 6 ||
+                  (turnstileOn() && !turnstileToken()))
+              }
             >
               {busy() ? "Checking…" : "Continue"}
             </Button>
@@ -920,8 +1008,14 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   Code from your authenticator app
                 </span>
                 <OtpInput value={code()} onChange={typed(setCode)} {...codeRow(totpCodeLabelId)} />
-                {errorLine()}
               </div>
+              <TurnstileWidget
+                siteKey={props.turnstileSiteKey}
+                theme={props.turnstileTheme}
+                onToken={setTurnstileToken}
+                onReady={(c) => (resetTurnstile = c.reset)}
+              />
+              {errorLine()}
             </>
           ),
         })}

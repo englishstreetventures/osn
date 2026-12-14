@@ -1,6 +1,6 @@
 {
   "name": "@musubi/billing-api",
-  "version": "0.1.10",
+  "version": "0.1.12",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -24,13 +24,13 @@
     "@shared/billing": "workspace:*",
     "@shared/db-utils": "workspace:*",
     "@shared/observability": "workspace:*",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",
     "@shared/typescript-config": "workspace:*",
-    "drizzle-kit": "1.0.0-rc.5",
+    "drizzle-kit": "1.0.0-rc.6",
     "miniflare": "^4.20260730.0",
     "vitest": "5.1.2"
   }

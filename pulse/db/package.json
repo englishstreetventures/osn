@@ -1,6 +1,6 @@
 {
   "name": "@pulse/db",
-  "version": "0.20.37",
+  "version": "0.20.38",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@shared/db-utils": "workspace:*",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },
   "devDependencies": {
@@ -41,7 +41,7 @@
     "@shared/typescript-config": "workspace:*",
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.0.3",
-    "drizzle-kit": "1.0.0-rc.5",
+    "drizzle-kit": "1.0.0-rc.6",
     "vitest": "5.1.2",
     "wrangler": "4.164.0"
   }

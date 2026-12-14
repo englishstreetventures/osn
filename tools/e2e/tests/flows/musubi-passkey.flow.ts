@@ -1404,10 +1404,43 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     `${asked.waiting.status} ${asked.waiting.uaLabel}`,
   );
   const approval = await flow.step("cross-device: this browser approves the phone", async () => {
+    const stepUpToken = await page.evaluate(
+      async ({ api, authorization }) => {
+        const headers = { Authorization: authorization, "Content-Type": "application/json" };
+        const beginRes = await fetch(`${api}/step-up/passkey/begin`, {
+          method: "POST",
+          credentials: "include",
+          headers,
+        });
+        if (!beginRes.ok) throw new Error(`step-up begin ${beginRes.status}`);
+        const { options } = (await beginRes.json()) as {
+          options: PublicKeyCredentialRequestOptionsJSON;
+        };
+        const asserted = await navigator.credentials.get({
+          publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+        });
+        if (!(asserted instanceof PublicKeyCredential)) {
+          throw new Error("no passkey assertion");
+        }
+        const completeRes = await fetch(`${api}/step-up/passkey/complete`, {
+          method: "POST",
+          credentials: "include",
+          headers,
+          body: JSON.stringify({
+            assertion: asserted.toJSON(),
+            purpose: "cross_device_approve",
+          }),
+        });
+        if (!completeRes.ok) throw new Error(`step-up complete ${completeRes.status}`);
+        const { step_up_token } = (await completeRes.json()) as { step_up_token: string };
+        return step_up_token;
+      },
+      { api: ORIGINS.osnApi, authorization: pageBearer },
+    );
     const url = `${crossDevice}/${asked.requestId}/approve`;
     const response = await context.request.post(url, {
       headers: { ...fromMusubi, authorization: pageBearer },
-      data: { secret: asked.secret },
+      data: { secret: asked.secret, step_up_token: stepUpToken },
     });
     flow.recordRequest("POST", url, response.status());
     return response.status();

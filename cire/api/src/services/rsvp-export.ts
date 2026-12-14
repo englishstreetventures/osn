@@ -237,7 +237,8 @@ export const rsvpExportService = {
               dietary: rsvps.dietary,
               dietaryPresets: rsvps.dietaryPresets,
               consentSource: rsvps.consentSource,
-              statusRecordedByHost: sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`,
+              statusRecordedByHost:
+                sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`.mapWith(Number),
               submittedByGuestId: rsvps.submittedByGuestId,
               submittedViaLink: rsvps.submittedViaLink,
               submittedByFirstName: submitter.firstName,
@@ -457,7 +458,8 @@ export const rsvpExportService = {
               dietary: rsvps.dietary,
               dietaryPresets: rsvps.dietaryPresets,
               consentSource: rsvps.consentSource,
-              statusRecordedByHost: sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`,
+              statusRecordedByHost:
+                sql<number>`${rsvps.recordedByOsnProfileId} IS NOT NULL`.mapWith(Number),
             })
             .from(rsvps)
             .innerJoin(guests, eq(rsvps.guestId, guests.id))

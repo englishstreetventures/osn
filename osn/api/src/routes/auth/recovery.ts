@@ -20,6 +20,7 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     replaceSession,
     cookieConfig,
     rateLimitKey,
+    forkCireOrganiserRevoke,
   } = ctx;
 
   return new Elysia()
@@ -64,15 +65,15 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
             set.status = 401;
             return { error: "unauthorized" };
           }
-          const staleErr = await ctx.liveSessionGate(
+          const live = await ctx.liveSession(
             "recovery_generate",
             profile.accountId,
             claims,
             headers.cookie,
           );
-          if (staleErr) {
+          if (live.refusal) {
             set.status = 409;
-            return staleErr;
+            return live.refusal;
           }
           const headerToken = headers["x-step-up-token"];
           const stepUpToken = body.step_up_token ?? headerToken;
@@ -80,7 +81,12 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
             set.status = 403;
             return { error: "step_up_required" };
           }
-          await run(auth.verifyStepUpForRecoveryGenerate(profile.accountId, stepUpToken));
+          await run(
+            auth.verifyStepUpForRecoveryGenerate(profile.accountId, stepUpToken, {
+              lastRecoveredAt: profile.lastRecoveredAt,
+              knownLiveFamilyId: live.familyId,
+            }),
+          );
           const result = await run(
             auth.generateRecoveryCodesForAccount(
               profile.accountId,
@@ -147,7 +153,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     .post(
       "/login/recovery/complete",
       {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
+        body: t.Object({
+          identifier: t.String(),
+          code: t.String(),
+          turnstileToken: t.Optional(t.String()),
+        }),
         response: {
           200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,
@@ -157,6 +167,8 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         detail: { operationId: "completeRecoveryLogin" },
       },
       async ({ body, set, headers, server, request }) => {
+        set.headers["cache-control"] = "no-store";
+
         const rlErr = await rateLimit(
           headers,
           socketIpOf({ server, request }),
@@ -166,6 +178,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         if (rlErr) {
           set.status = 429;
           return rlErr;
+        }
+        const tsErr = await turnstileGate("recovery_complete", body.turnstileToken, headers);
+        if (tsErr) {
+          set.status = 400;
+          return tsErr;
         }
         try {
           const result = await run(
@@ -354,7 +371,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     .post(
       "/login/recovery/totp/complete",
       {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
+        body: t.Object({
+          identifier: t.String(),
+          code: t.String(),
+          turnstileToken: t.Optional(t.String()),
+        }),
         response: {
           200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,
@@ -375,6 +396,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         if (rlErr) {
           set.status = 429;
           return rlErr;
+        }
+        const tsErr = await turnstileGate("recovery_totp_complete", body.turnstileToken, headers);
+        if (tsErr) {
+          set.status = 400;
+          return tsErr;
         }
         try {
           const result = await run(
@@ -467,7 +493,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           return rlErr;
         }
         try {
-          const result = await run(auth.disownRecovery(body.token));
+          const result = await run(
+            auth.disownRecovery(body.token, (accountId) =>
+              forkCireOrganiserRevoke(accountId, "recovery_disowned"),
+            ),
+          );
           set.status = 202;
           return result;
         } catch (e) {

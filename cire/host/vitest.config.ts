@@ -22,6 +22,36 @@ const unitExclude = ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,
 // WARNING: under a UTC runner the zone tests also pass against a browserTimeZone that returns "UTC"; keep a non-UTC TZ.
 const unitEnv = { TZ: "Australia/Sydney" };
 
+const TOUCH = "tests/**/*.touch.browser.test.{ts,tsx}";
+
+// WARNING: touch emulation switched off leaves a Linux page with no hover, so touch tests get a browser of their own.
+function browserProject(name: string, include: string[], exclude: string[] = []) {
+  return {
+    plugins: plugins(),
+    test: {
+      name,
+      include,
+      exclude: ["**/node_modules/**", "**/dist/**", ...exclude],
+      passWithNoTests: true,
+      browser: {
+        enabled: true,
+        provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
+        headless: true,
+        instances: [{ browser: "chromium" as const }],
+        commands: {
+          emulateMedia,
+          servePhotos,
+          startRealtimeServer,
+          pushRealtime,
+          dropRealtime,
+          realtimeSocketCount,
+          stopRealtimeServer,
+        },
+      },
+    },
+  };
+}
+
 export default defineConfig({
   test: {
     projects: [
@@ -61,29 +91,8 @@ export default defineConfig({
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },
       },
-      {
-        plugins: plugins(),
-        test: {
-          name: "browser",
-          include: ["tests/**/*.browser.test.{ts,tsx}"],
-          passWithNoTests: true,
-          browser: {
-            enabled: true,
-            provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
-            headless: true,
-            instances: [{ browser: "chromium" }],
-            commands: {
-              emulateMedia,
-              servePhotos,
-              startRealtimeServer,
-              pushRealtime,
-              dropRealtime,
-              realtimeSocketCount,
-              stopRealtimeServer,
-            },
-          },
-        },
-      },
+      browserProject("browser", ["tests/**/*.browser.test.{ts,tsx}"], [TOUCH]),
+      browserProject("browser-touch", [TOUCH]),
     ],
   },
 });

@@ -53,7 +53,7 @@ export function giftCountSql(db: Db, weddingId: string): SQL<number> {
     registryContributions,
     and(eq(registryContributions.weddingId, weddingId), ne(registryContributions.status, "failed")),
   );
-  return sql<number>`(${claims} + ${cash})`;
+  return sql<number>`(${claims} + ${cash})`.mapWith(Number);
 }
 
 const iso = (at: Date | null): string => (at ? at.toISOString() : "");
@@ -106,13 +106,13 @@ export const giftExportService = {
           itemTitle: sql<string | null>`${registryItems.title}`.as("item_title"),
           familyName: unionColumn(families.familyName),
           displayName: unionColumn(registryClaims.displayName),
-          quantity: sql<number | null>`${registryClaims.quantity}`.as("quantity"),
+          quantity: sql<number | null>`${registryClaims.quantity}`.mapWith(Number).as("quantity"),
           status: sql<string>`${registryClaims.status}`.as("status"),
           note: unionColumn(registryClaims.note),
           noteHiddenAt: unionColumn(registryClaims.noteHiddenAt),
-          amountMinor: sql<number | null>`NULL`.as("amount_minor"),
+          amountMinor: sql<number | null>`NULL`.mapWith(Number).as("amount_minor"),
           currency: sql<string | null>`NULL`.as("currency"),
-          primaryAmountMinor: sql<number | null>`NULL`.as("primary_amount_minor"),
+          primaryAmountMinor: sql<number | null>`NULL`.mapWith(Number).as("primary_amount_minor"),
           primaryCurrency: sql<string | null>`NULL`.as("primary_currency"),
           fxRate: sql<string | null>`NULL`.as("fx_rate"),
           thankedAt: unionColumn(registryClaims.thankedAt),
@@ -131,7 +131,7 @@ export const giftExportService = {
           itemTitle: unionColumn(registryContributions.itemTitle),
           familyName: unionColumn(families.familyName),
           displayName: unionColumn(registryContributions.displayName),
-          quantity: sql<number | null>`NULL`.as("quantity"),
+          quantity: sql<number | null>`NULL`.mapWith(Number).as("quantity"),
           status: unionColumn(registryContributions.status),
           note: unionColumn(registryContributions.message),
           noteHiddenAt: unionColumn(registryContributions.noteHiddenAt),

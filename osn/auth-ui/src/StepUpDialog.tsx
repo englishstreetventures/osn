@@ -79,6 +79,7 @@ const PURPOSE_FACTORS = {
   passkey_register: { email: true, totp: true },
   totp_enroll: { email: true, totp: true },
   totp_disable: { email: true, totp: true },
+  cross_device_approve: { email: false, totp: false },
   passkey_delete: { email: false, totp: false },
   email_change: { email: true, totp: false },
 } satisfies Record<StepUpPurpose, { email: boolean; totp: boolean }>;
@@ -571,7 +572,11 @@ export function StepUpDialog(props: StepUpDialogProps) {
                     busy={waiting() === "emailBegin"}
                     disabled={busy() && waiting() !== "emailBegin"}
                   >
-                    {waiting() === "emailBegin" ? "Sending…" : "Email me a link"}
+                    {waiting() === "emailBegin"
+                      ? "Sending…"
+                      : props.purpose === "email_change"
+                        ? "Email a link to my current address"
+                        : "Email me a link"}
                   </Button>
                 </Show>
                 <Show when={totpOffered()}>
@@ -590,6 +595,9 @@ export function StepUpDialog(props: StepUpDialogProps) {
             <Show when={mode() === "email"}>
               <CheckEmailView
                 purpose="step-up"
+                addressLabel={
+                  props.purpose === "email_change" ? "your current email address" : undefined
+                }
                 status={linkStatus()}
                 errorMessage={linkError()}
                 pairingCode={pairingCode()}

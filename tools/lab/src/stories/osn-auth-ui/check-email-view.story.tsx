@@ -343,6 +343,7 @@ interface PlaygroundArgs extends StoryArgs {
   purpose: CheckEmailPurpose;
   status: CheckEmailStatus;
   email: string;
+  addressLabel: string;
   resendWaitSeconds: number;
   errorMessage: string;
   changeEmail: boolean;
@@ -352,14 +353,16 @@ interface PlaygroundArgs extends StoryArgs {
 /**
  * The wait is read when one starts, so a new value only shows on a fresh
  * view: the frame below is rebuilt whenever it changes. Clear the address to
- * see the wording with none. A number of one to six digits is drawn; anything
- * else, the empty default included, draws none.
+ * see the wording with none (or set `addressLabel` to override "your email
+ * address"). A number of one to six digits is drawn; anything else, the empty
+ * default included, draws none.
  */
 export const Playground: Story<PlaygroundArgs> = {
   args: {
     purpose: "sign-up",
     status: "waiting",
     email: EMAIL,
+    addressLabel: "",
     resendWaitSeconds: 30,
     errorMessage: "",
     changeEmail: true,
@@ -376,6 +379,7 @@ export const Playground: Story<PlaygroundArgs> = {
         {(key) => (
           <CheckEmailView
             email={args.email || undefined}
+            addressLabel={args.addressLabel || undefined}
             purpose={args.purpose}
             status={args.status}
             errorMessage={args.errorMessage || undefined}

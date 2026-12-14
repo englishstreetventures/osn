@@ -1,5 +1,10 @@
 import type { Db } from "@osn/db/service";
-import { generateArcKeyPair, importKeyFromJwk, thumbprintKid } from "@shared/crypto";
+import {
+  generateArcKeyPair,
+  importKeyFromJwk,
+  importPublicKeyFromJwk,
+  thumbprintKid,
+} from "@shared/crypto";
 import {
   type DeletionRecordStore,
   missingDeletionRecordStore,
@@ -183,7 +188,7 @@ export async function loadJwtKeyPair(env: EnvVars) {
         'OSN_JWT_PRIVATE_KEY does not import as a signing key (missing "sign" usage — is it the public JWK?)',
       );
     }
-    const publicKey = await importKeyFromJwk(atob(rawPub));
+    const publicKey = await importPublicKeyFromJwk(atob(rawPub));
     const kid = await thumbprintKid(publicKey);
     const jwtPublicKeyJwk = await exportJWK(publicKey);
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };

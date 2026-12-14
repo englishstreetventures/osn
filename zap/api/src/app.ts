@@ -2,6 +2,7 @@ import { cors } from "@elysia/cors";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { healthRoutes, observabilityPlugin } from "@shared/observability";
+import type { ClientIpOptions } from "@shared/rate-limit";
 import { DbLive, type Db } from "@zap/db/service";
 import type { Layer } from "effect";
 import { Elysia } from "elysia";
@@ -58,6 +59,12 @@ interface AppOptions {
    * replay answers 501.
    */
   deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * Trusted client-IP extraction policy for per-IP rate limiters. Defaults to
+   * `{ trustCloudflare: true }` (Workers edge); local Bun dev passes `{}` so
+   * socket peer addresses resolve directly.
+   */
+  clientIpConfig?: Omit<ClientIpOptions, "socketIp">;
 }
 
 /**
@@ -73,6 +80,7 @@ export function createApp(options: AppOptions = {}) {
     corsOrigins,
     deletionRecords,
     deletionRecordBucket = null,
+    clientIpConfig = { trustCloudflare: true },
   } = options;
 
   return new Elysia()
@@ -80,8 +88,8 @@ export function createApp(options: AppOptions = {}) {
     .use(observabilityPlugin())
     .use(healthRoutes({ serviceName: SERVICE_NAME }))
     .get("/", () => ({ status: "ok", service: SERVICE_NAME }))
-    .use(createChatsRoutes(dbLayer, verification, undefined, rateLimiters))
-    .use(createInternalRoutes(dbLayer, verification, deletionRecords))
+    .use(createChatsRoutes(dbLayer, verification, undefined, rateLimiters, clientIpConfig))
+    .use(createInternalRoutes(dbLayer, verification, deletionRecords, rateLimiters, clientIpConfig))
     .use(createDeletionReplayRoutes(deletionRecordBucket, dbLayer));
 }
 

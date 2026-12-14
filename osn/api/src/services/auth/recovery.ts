@@ -8,7 +8,7 @@ import {
 import { commitBatch } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
 import type { SecurityEventKind } from "@shared/observability/metrics";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
@@ -339,19 +339,21 @@ export function createRecoveryModule(
         try: () =>
           db
             .select({
-              active: sql<number>`sum(case when ${recoveryCodes.usedAt} is null then 1 else 0 end)`,
-              total: sql<number>`count(*)`,
-              generatedAt: sql<number | null>`max(${recoveryCodes.createdAt})`,
+              active:
+                sql<number>`sum(case when ${recoveryCodes.usedAt} is null then 1 else 0 end)`.mapWith(
+                  Number,
+                ),
+              total: count(),
+              generatedAt: sql<number | null>`max(${recoveryCodes.createdAt})`.mapWith(Number),
             })
             .from(recoveryCodes)
             .where(eq(recoveryCodes.accountId, accountId)),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      const generatedAt = rows[0]?.generatedAt;
       return {
-        active: Number(rows[0]?.active ?? 0),
-        total: Number(rows[0]?.total ?? 0),
-        generatedAt: generatedAt == null ? null : Number(generatedAt),
+        active: rows[0]?.active ?? 0,
+        total: rows[0]?.total ?? 0,
+        generatedAt: rows[0]?.generatedAt ?? null,
       };
     });
 

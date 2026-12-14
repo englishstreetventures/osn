@@ -255,7 +255,7 @@ for (const theme of THEMES) {
         />
       ));
       const list = await vi.waitFor(() => screen.getByRole("listbox", { name: "Commands" }));
-      const label = list.querySelector('li[role="presentation"]')!;
+      const label = list.querySelector('[data-slot="command-group-label"]')!;
       expect(label).not.toBeNull();
       const esc = [...document.querySelectorAll("kbd")].find(
         (k) => k.textContent?.trim() === "Esc",

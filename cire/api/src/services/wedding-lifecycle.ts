@@ -152,10 +152,10 @@ export const weddingLifecycleService = {
           .select({
             slug: weddings.slug,
             deletedAt: weddings.deletedAt,
-            owner: sql<number>`${ownerSeat(weddingId, osnProfileId)}`,
-            purchase: sql<number>`${purchaseInFlight(weddingId, nowS)}`,
-            gift: sql<number>`${giftInFlight(weddingId, nowS)}`,
-            claimed: sql<number>`${changeClaimLive(nowMs)}`,
+            owner: sql<number>`${ownerSeat(weddingId, osnProfileId)}`.mapWith(Number),
+            purchase: sql<number>`${purchaseInFlight(weddingId, nowS)}`.mapWith(Number),
+            gift: sql<number>`${giftInFlight(weddingId, nowS)}`.mapWith(Number),
+            claimed: sql<number>`${changeClaimLive(nowMs)}`.mapWith(Number),
           })
           .from(weddings)
           .where(eq(weddings.id, weddingId));
@@ -260,7 +260,7 @@ export const weddingLifecycleService = {
         db
           .select({
             deletedAt: weddings.deletedAt,
-            owner: sql<number>`${ownerSeat(weddingId, osnProfileId)}`,
+            owner: sql<number>`${ownerSeat(weddingId, osnProfileId)}`.mapWith(Number),
           })
           .from(weddings)
           .where(eq(weddings.id, weddingId));

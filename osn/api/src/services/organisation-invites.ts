@@ -203,7 +203,9 @@ export function createOrganisationInviteService() {
             targetDeletedAt: standingTargetAccount.deletedAt,
             targetRole: standingTargetRow.role,
             inviteExpiresAt: standingInvite.expiresAt,
-            blocked: sql<number>`${blockBetween(db, callerId, targetId)}`.as("blocked"),
+            blocked: sql<number>`${blockBetween(db, callerId, targetId)}`
+              .mapWith(Number)
+              .as("blocked"),
           })
           .from(organisations)
           .leftJoin(standingCaller, eq(standingCaller.id, callerId))

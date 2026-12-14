@@ -12,5 +12,7 @@ import { type AnyColumn, type SQL, sql } from "drizzle-orm";
  */
 export function displayRank(column: AnyColumn, keys: readonly string[]): SQL<number> {
   const whens = keys.map((key, index) => sql`WHEN ${key} THEN ${index}`);
-  return sql<number>`CASE ${column} ${sql.join(whens, sql` `)} ELSE ${keys.length} END`;
+  return sql<number>`CASE ${column} ${sql.join(whens, sql` `)} ELSE ${keys.length} END`.mapWith(
+    Number,
+  );
 }

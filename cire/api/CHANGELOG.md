@@ -1,5 +1,27 @@
 # @cire/api
 
+## 0.71.4
+
+### Patch Changes
+
+- Updated dependencies [cb2ff53]
+  - @shared/crypto@0.18.8
+  - @shared/osn-auth-client@0.8.26
+  - @shared/observability@0.29.1
+  - @shared/email@0.26.1
+  - @shared/realtime@0.3.2
+
+## 0.71.3
+
+### Patch Changes
+
+- 4924f5b: Move drizzle-orm and drizzle-kit to 1.0.0-rc.6 and carry the query-error redaction patch forward. Integer `sql` select fields now decode with `.mapWith(Number)`, or drizzle's `count()`, so bun:sqlite returns numbers as D1 does.
+- Updated dependencies [4924f5b]
+  - @cire/db@0.46.2
+  - @shared/crypto@0.18.7
+  - @shared/db-utils@0.15.2
+  - @shared/osn-auth-client@0.8.25
+
 ## 0.71.2
 
 ### Patch Changes

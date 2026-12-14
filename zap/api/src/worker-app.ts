@@ -69,7 +69,11 @@ export function buildApp(env: Env): App {
     throw new Error("OSN_ISSUER_URL must be set and use HTTPS in non-local environments");
   }
 
-  const corsOrigins = resolveCorsOrigins({ ZAP_CORS_ORIGIN: env.ZAP_CORS_ORIGIN });
+  const corsOrigins = resolveCorsOrigins({
+    ZAP_CORS_ORIGIN: env.ZAP_CORS_ORIGIN,
+    ZAP_ENV: env.ZAP_ENV,
+    OSN_ENV: env.OSN_ENV,
+  });
   assertCorsOriginsConfigured(corsOrigins, nonLocal);
 
   return createApp({
@@ -80,5 +84,6 @@ export function buildApp(env: Env): App {
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
+    clientIpConfig: { trustCloudflare: true },
   });
 }

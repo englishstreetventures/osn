@@ -124,7 +124,10 @@ export function createProfileService(authService: AuthService) {
               .select({
                 maxProfiles: accounts.maxProfiles,
                 email: accounts.email,
-                profileCount: sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`,
+                profileCount:
+                  sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`.mapWith(
+                    Number,
+                  ),
               })
               .from(accounts)
               .where(eq(accounts.id, accountId))

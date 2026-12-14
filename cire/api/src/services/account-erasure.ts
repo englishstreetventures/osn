@@ -19,7 +19,7 @@ import {
   weddingUpgradePurchases,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -493,7 +493,10 @@ function eraseOwnedWedding(
             .returning({
               role: weddingHosts.role,
               osnProfileId: weddingHosts.osnProfileId,
-              payoutHolder: sql<number>`(${holdsPayoutAccountSql(sql`${weddingId}`, outerColumn(weddingHosts.osnProfileId))} AND EXISTS (SELECT 1 FROM ${weddings} payout_wedding WHERE payout_wedding.id = ${weddingId} AND payout_wedding.deleted_at IS NULL))`,
+              payoutHolder:
+                sql<number>`(${holdsPayoutAccountSql(sql`${weddingId}`, outerColumn(weddingHosts.osnProfileId))} AND EXISTS (SELECT 1 FROM ${weddings} payout_wedding WHERE payout_wedding.id = ${weddingId} AND payout_wedding.deleted_at IS NULL))`.mapWith(
+                  Number,
+                ),
             }),
         ]),
       catch: (e) => new AccountErasureError({ reason: String(e) }),
@@ -513,7 +516,7 @@ function eraseOwnedWedding(
     if (!deleted && taken.length === 0) return null;
     const owners = taken.filter((seat) => seat.role === "owner");
     const leavers = owners.map((seat) => seat.osnProfileId);
-    const payoutHolderLeft = owners.some((seat) => Number(seat.payoutHolder) === 1);
+    const payoutHolderLeft = owners.some((seat) => seat.payoutHolder === 1);
     const outcome = deleted ? "deleted" : "seat_removed";
     metricAccountDeletionWedding(outcome);
     yield* Effect.logInfo("account erasure: a wedding the person owned").pipe(
@@ -574,7 +577,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
             ? []
             : [
                 db
-                  .select({ held: sql<number>`count(*)` })
+                  .select({ held: count() })
                   .from(weddings)
                   .where(
                     and(
@@ -733,9 +736,11 @@ function eraseAccountRows(input: EraseInput, now: Date) {
           db
             .select({
               owned: keepsHeld
-                ? sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0) - (SELECT count(*) FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND ${heldOwnerSeat("left_seat", p)})`
-                : sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0)`,
-              lower: sql<number>`coalesce(sum(${weddingHosts.role} <> 'owner'), 0)`,
+                ? sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0) - (SELECT count(*) FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND ${heldOwnerSeat("left_seat", p)})`.mapWith(
+                    Number,
+                  )
+                : sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0)`.mapWith(Number),
+              lower: sql<number>`coalesce(sum(${weddingHosts.role} <> 'owner'), 0)`.mapWith(Number),
             })
             .from(weddingHosts)
             .where(inProfiles(weddingHosts.osnProfileId, p)),
@@ -752,11 +757,11 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const [held] = host ? [] : (results[2] as ReadonlyArray<{ held: number }>);
     const [left] = results[results.length - 1] as ReadonlyArray<{ owned: number; lower: number }>;
     return {
-      ownerSeatsLeft: Number(left?.owned ?? 0),
-      lowerSeatsLeft: Number(left?.lower ?? 0),
+      ownerSeatsLeft: left?.owned ?? 0,
+      lowerSeatsLeft: left?.lower ?? 0,
       lowerSeats: lower.map((row) => ({ weddingId: row.weddingId, profileId: row.osnProfileId })),
       lowerSeatWeddings: [...new Set(lower.map((row) => row.weddingId))],
-      heldWeddings: Number(held?.held ?? 0),
+      heldWeddings: held?.held ?? 0,
     };
   }).pipe(Effect.withSpan("cire.account_deletion.cleanup"));
 }

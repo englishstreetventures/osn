@@ -38,7 +38,7 @@ export interface ChangeEmailFormProps {
   runPasskeyCeremony?: RunPasskeyCeremony;
 }
 
-type Phase = "enter_email" | "check_email" | "step_up" | "finishing" | "done";
+type Phase = "enter_email" | "check_email" | "confirmed" | "step_up" | "finishing" | "done";
 
 const RESEND_WAIT_SECONDS = 120;
 
@@ -57,6 +57,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
+  let refocusEmail = false;
 
   async function sendLink() {
     const begun = await props.accountClient.changeEmailBegin({ newEmail: newEmail() });
@@ -83,17 +84,18 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
 
   async function pollLink(): Promise<LinkPollStep> {
     const current = request();
-    if (!current) return "stop";
+    if (!current || phase() !== "check_email") return "stop";
     const answer = await props.accountClient.changeEmailStatus({
       requestId: current.requestId,
       claimSecret: current.claimSecret,
     });
-    if (request() !== current) return "stop";
+    if (request() !== current || phase() !== "check_email") return "stop";
     if (answer.status === "pending") {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
     }
     if (answer.status === "confirmed") {
+      setError(null);
       setPhase("step_up");
       return "stop";
     }
@@ -103,11 +105,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
 
   async function resendLink() {
     const current = request();
-    if (!current) return;
+    if (!current || phase() !== "check_email") return;
     if (linkStatus() === "expired") {
       try {
         await sendLink();
       } catch (err) {
+        if (phase() !== "check_email") return;
         setLinkError(RESEND_FAILED_LINE);
         setLinkStatus("error");
         throw err;
@@ -123,10 +126,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         claimSecret: current.claimSecret,
       });
     } catch (err) {
+      if (request() !== current || phase() !== "check_email") return;
       setLinkError(RESEND_FAILED_LINE);
       setLinkStatus("error");
       throw err;
     }
+    if (request() !== current || phase() !== "check_email") return;
     if (answer.status === "sent") {
       linkPoll.start();
       return;
@@ -141,11 +146,21 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     throw new Error("The link expired");
   }
 
+  function cancelStepUp() {
+    setPhase("confirmed");
+  }
+
+  function retryStepUp() {
+    setError(null);
+    setPhase("step_up");
+  }
+
   function changeAddress() {
     linkPoll.stop();
     setRequest(null);
     setPairingCode(undefined);
     setError(null);
+    refocusEmail = true;
     setPhase("enter_email");
   }
 
@@ -166,10 +181,8 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       setPhase("done");
       props.onChanged?.(result.email);
     } catch (e) {
-      setLinkError(describeAuthError(e));
-      setLinkStatus("error");
-      setPhase("check_email");
-      linkPoll.start();
+      setError(fieldError(describeAuthError(e), e));
+      setPhase("confirmed");
     } finally {
       setBusy(false);
     }
@@ -200,6 +213,12 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           {(field) => (
             <>
               <Input
+                ref={(el) => {
+                  if (refocusEmail) {
+                    refocusEmail = false;
+                    queueMicrotask(() => el.focus());
+                  }
+                }}
                 type="email"
                 autocomplete="email"
                 autocapitalize="none"
@@ -230,6 +249,29 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         />
       </Show>
 
+      <Show when={phase() === "confirmed"}>
+        <p
+          ref={takeFocus}
+          tabindex="-1"
+          class="text-ui-sm leading-ui-snug text-ui-ink-secondary focus:outline-none"
+        >
+          We&apos;ve confirmed{" "}
+          <strong class="text-ui-ink font-medium wrap-anywhere" translate="no">
+            {newEmail()}
+          </strong>
+          . Confirm it&apos;s you to finish changing your email.
+        </p>
+        {errorLine()}
+        <div class="flex flex-col gap-2">
+          <Button class="max-md:h-10" onClick={retryStepUp}>
+            {error() ? "Try again" : "Confirm it's you"}
+          </Button>
+          <Button variant="outline" class="max-md:h-10" onClick={changeAddress}>
+            Start again
+          </Button>
+        </div>
+      </Show>
+
       <Show when={phase() === "step_up"}>
         <StepUpDialog
           client={props.stepUpClient}
@@ -237,7 +279,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           purpose="email_change"
           reason="To change your email, confirm it's you."
           onToken={(tok) => void complete(tok)}
-          onCancel={changeAddress}
+          onCancel={cancelStepUp}
         />
       </Show>
 

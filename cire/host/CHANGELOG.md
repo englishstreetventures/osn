@@ -1,5 +1,48 @@
 # @cire/host
 
+## 0.66.6
+
+### Patch Changes
+
+- f79cd7b: Split `GuestsStack.browser.test.tsx` into seven files so Vitest runs them side by side, and run the touch-emulation tests in a `browser-touch` project of their own, so the page they leave without hover on Linux is never used by another file.
+
+## 0.66.5
+
+### Patch Changes
+
+- 4657fd4: UI SDK releases wait out the three-day release-age soak again: the exception that let cire/host install 0.1.0-beta.25 early is gone now that its soak has passed.
+
+## 0.66.4
+
+### Patch Changes
+
+- @shared/realtime@0.3.2
+
+## 0.66.3
+
+### Patch Changes
+
+- 4c3a06e: Wait for the refreshed RSVP `Declined` tally before scrolling with `revealWhere` in `GuestsStack.browser.test.tsx`.
+
+## 0.66.2
+
+### Patch Changes
+
+- Updated dependencies [4924f5b]
+  - @shared/db-utils@0.15.2
+
+## 0.66.1
+
+### Patch Changes
+
+- 37210e2: The colour picker and the command palette run on UI SDK `0.1.0-beta.25`. The colour picker's panel opens inside the event drawer on browsers without the Popover API, and one Escape closes the command palette through UI SDK's own query callback. A long query with no spaces now wraps inside the palette's "Nothing matches" line instead of running past the panel's edge.
+
+## 0.66.0
+
+### Minor Changes
+
+- 20799f9: The colour picker and the command palette run on UI SDK (`@ui-sdk/solid`), with the same props and look. The picker now works inside the event drawer, Escape from the palette hands the focus back to where it opened, and a dress-code swatch's name keeps every letter typed.
+
 ## 0.65.2
 
 ### Patch Changes

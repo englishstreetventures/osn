@@ -25,9 +25,12 @@ describe("AuthRateLimitedEndpoint", () => {
       register_begin: true,
       register_status: true,
       register_resend: true,
+      email_verification_nonce: true,
       email_link_confirm: true,
       email_link_candidates: true,
       handle_check: true,
+      token_refresh: true,
+      logout: true,
       passkey_login_begin: true,
       passkey_login_complete: true,
       passkey_register_begin: true,
@@ -89,7 +92,7 @@ describe("AuthRateLimitedEndpoint", () => {
       totp_disable: true,
       totp_status: true,
     } as const satisfies Record<AuthRateLimitedEndpoint, true>;
-    expect(Object.keys(members)).toHaveLength(66);
+    expect(Object.keys(members)).toHaveLength(69);
     expect(Object.keys(members)).not.toContain("otp_begin");
     expect(Object.keys(members)).not.toContain("otp_complete");
     expect(Object.keys(members)).not.toContain("magic_begin");

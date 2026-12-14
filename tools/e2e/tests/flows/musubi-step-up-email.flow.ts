@@ -12,7 +12,6 @@ import {
   confirmLinkOnPage,
   cookieNamed,
   expect,
-  holdMethod,
   linkFor,
   mailFor,
   queryOne,
@@ -305,23 +304,23 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     form,
   );
 
-  const statusUrl = `${ORIGINS.osnApi}/account/email/${change.requestId}/status`;
-  const heldStatus = holdMethod("POST");
-  await page.route(statusUrl, heldStatus.handler);
+  const confirmedLine = form.getByText(
+    `We've confirmed ${NEW_EMAIL}. Confirm it's you to finish changing your email.`,
+  );
   const refused = await flow.step("osn-api refuses the first complete", async () => {
     const answered = page.waitForResponse(
       (r) => r.url() === completeUrl && r.request().method() === "POST",
     );
     await sheet.getByRole("button", { name: "Use passkey" }).click();
     const response = await answered;
-    await expect(waitHeading).toBeVisible();
+    await expect(confirmedLine).toBeVisible();
     await expect(form.getByText("That didn't work. Try again.")).toBeVisible();
     return response.status();
   });
   flow.check("the first complete is refused", 400, refused);
   flow.check(
-    "after the refusal, focus is on the wait's heading",
-    "Check your email",
+    "after the refusal, focus is on the confirmed line",
+    `We've confirmed ${NEW_EMAIL}. Confirm it's you to finish changing your email.`,
     await page.evaluate(() => document.activeElement?.textContent ?? ""),
   );
   await changeEmailShots(
@@ -331,14 +330,12 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     form.getByText("That didn't work. Try again."),
     form,
   );
-  heldStatus.release();
-  await page.unroute(statusUrl, heldStatus.handler);
 
   const finishing = form.getByText("Changing your email…");
   await flow.step(
-    "the step-up opens again, and a new passkey step-up sends the change",
+    "Try again opens the step-up, and a new passkey step-up sends the change",
     async () => {
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await form.getByRole("button", { name: "Try again" }).click();
       await expect(sheet).toBeVisible();
       await sheet.getByRole("button", { name: "Use passkey" }).click();
       await expect(finishing).toBeFocused();

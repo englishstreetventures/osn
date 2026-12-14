@@ -45,17 +45,28 @@ export const mintingSession = (
     return { accountId, familyId, sessionHash };
   });
 
+const DEFAULT_TEST_PASSKEY: AssertingCredential = {
+  id: "pk_test_seeded",
+  provenance: "webauthn",
+  createdAt: 1,
+};
+
 /** `issueStepUpToken`, bound to a session {@link mintingSession} seeds for `accountId`. */
 export const mintStepUpToken = (
   auth: Pick<AuthService, "issueStepUpToken">,
   accountId: string,
   factor: StepUpFactor,
   purpose?: StepUpPurpose,
-  asserting?: AssertingCredential,
-) =>
-  Effect.flatMap(mintingSession(accountId), (minting) =>
-    auth.issueStepUpToken(minting, factor, purpose, asserting),
+  asserting?: AssertingCredential | null,
+) => {
+  const credential =
+    asserting === null
+      ? undefined
+      : (asserting ?? (factor === "passkey" ? DEFAULT_TEST_PASSKEY : undefined));
+  return Effect.flatMap(mintingSession(accountId), (minting) =>
+    auth.issueStepUpToken(minting, factor, purpose, credential),
   );
+};
 
 /** `completeStepUpTotp`, bound to a session {@link mintingSession} seeds for `accountId`. */
 export const completeTotpStepUp = (

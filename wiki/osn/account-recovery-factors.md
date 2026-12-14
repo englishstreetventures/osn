@@ -8,7 +8,7 @@ related:
   - "[[sessions]]"
   - "[[identity-model]]"
   - "[[email-links]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-14
 ---
 
 # Account recovery factors — TOTP and email-verified recovery
@@ -485,7 +485,9 @@ account's own address, so an unthrottled endpoint floods the victim's inbox.
   link never counts), and 20 links a day per account in all. Per-IP limits
   alone are defeated by a rotating fleet, which this issuer already sees.
   [[email-links]] §Recovery has the table.
-- Extend the turnstile endpoint literal union and gate `begin`.
+- Gate `POST /login/recovery/email/begin`, `POST /login/recovery/complete`, and
+  `POST /login/recovery/totp/complete` with `turnstileGate` ahead of handle
+  resolution and lockout recording ([[turnstile]]).
 - Confirm side: the shared link challenge — `MAX_OTP_ATTEMPTS` wrong secrets
   end a request; a wrong typed number ends it and counts on the per-account
   lockout (`recovery-lockout-store.ts` shape, five in 15 minutes).

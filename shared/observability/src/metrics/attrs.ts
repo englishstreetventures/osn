@@ -184,6 +184,7 @@ export type StepUpPurpose =
   | "account_restore"
   | "totp_enroll"
   | "totp_disable"
+  | "cross_device_approve"
   | "pulse_app_delete"
   | "zap_app_delete"
   | "cire_app_delete";
@@ -237,6 +238,9 @@ export type RecoveryCooldownOutcome =
   | "second_recovery_refused"
   | "passkey_mutation_refused"
   | "email_change_refused"
+  | "recovery_generate_refused"
+  | "totp_mutation_refused"
+  | "account_export_refused"
   | "app_delete_refused";
 
 /**
@@ -433,9 +437,12 @@ export type AuthRateLimitedEndpoint =
   | "register_begin"
   | "register_status"
   | "register_resend"
+  | "email_verification_nonce"
   | "email_link_confirm"
   | "email_link_candidates"
   | "handle_check"
+  | "token_refresh"
+  | "logout"
   | "passkey_login_begin"
   | "passkey_login_complete"
   | "passkey_register_begin"

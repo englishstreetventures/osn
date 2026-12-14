@@ -34,3 +34,17 @@ export function sessionStatusUnknown(e: unknown): boolean {
  * the constant plus this comment is the cheaper guarantee.
  */
 export const ROTATION_RACE_MESSAGE = "Session rotated by a concurrent grant";
+
+/**
+ * Safe fixed wire message for a failed `POST /token` grant. Never echoes raw
+ * error text, while preserving the two static prefixes `@osn/client` uses to
+ * recognise a transient database error or concurrent-rotation race.
+ */
+export function publicGrantErrorMessage(e: unknown): string {
+  const failure = taggedFailure(e);
+  if (failure?._tag === "DatabaseError") return "DatabaseError";
+  if (failure?._tag === "AuthError" && failure.message === ROTATION_RACE_MESSAGE) {
+    return `AuthError: ${ROTATION_RACE_MESSAGE}`;
+  }
+  return "AuthError: Invalid or expired session";
+}

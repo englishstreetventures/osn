@@ -112,8 +112,15 @@ export interface RecoveryClient {
   /**
    * Exchange an identifier + recovery code for a session. Consumes the code
    * (single-use) and revokes all other sessions for the account.
+   *
+   * Pass `turnstileToken` wherever the sign-in surface renders a widget: once a
+   * Turnstile secret is configured the server requires one and fails closed.
    */
-  loginWithRecoveryCode(input: { identifier: string; code: string }): Promise<RecoveryLoginResult>;
+  loginWithRecoveryCode(input: {
+    identifier: string;
+    code: string;
+    turnstileToken?: string;
+  }): Promise<RecoveryLoginResult>;
   /**
    * Ask for an account-recovery link by email. Unauthenticated.
    *
@@ -151,8 +158,15 @@ export interface RecoveryClient {
    * The same restricted session, from an authenticator-app code instead. This
    * is the path for somebody who has lost the device AND cannot reach the
    * mailbox. `identifier` may be a handle or an email address.
+   *
+   * Pass `turnstileToken` wherever the sign-in surface renders a widget: once a
+   * Turnstile secret is configured the server requires one and fails closed.
    */
-  totpRecoveryComplete(input: { identifier: string; code: string }): Promise<RecoveryLoginResult>;
+  totpRecoveryComplete(input: {
+    identifier: string;
+    code: string;
+    turnstileToken?: string;
+  }): Promise<RecoveryLoginResult>;
   /**
    * End a restricted recovery session by its own access token, as the UI
    * holding it leaves recovery without a passkey. The server deletes that
@@ -211,7 +225,11 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
     };
   };
 
-  const loginWithRecoveryCode = async (input: { identifier: string; code: string }) => {
+  const loginWithRecoveryCode = async (input: {
+    identifier: string;
+    code: string;
+    turnstileToken?: string;
+  }) => {
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/complete`,
@@ -323,7 +341,11 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
     return { status: json.status };
   };
 
-  const totpRecoveryComplete = async (input: { identifier: string; code: string }) => {
+  const totpRecoveryComplete = async (input: {
+    identifier: string;
+    code: string;
+    turnstileToken?: string;
+  }) => {
     const res = await reach(
       RecoveryError,
       `${base}/login/recovery/totp/complete`,

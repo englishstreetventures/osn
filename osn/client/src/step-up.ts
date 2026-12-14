@@ -77,6 +77,7 @@ export type StepUpPurpose =
   | "account_restore"
   | "totp_enroll"
   | "totp_disable"
+  | "cross_device_approve"
   | "pulse_app_delete"
   | "zap_app_delete"
   | "cire_app_delete";

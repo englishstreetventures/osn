@@ -178,6 +178,18 @@ describe("jwks-cache", () => {
     expect(await resolvePublicKeyForKid("absent-kid", URL_1)).toBeNull();
   });
 
+  it("rejects a JWK containing private key material and returns null", async () => {
+    const pair = await generateKeyPair("ES256", { extractable: true });
+    const privateJwk = {
+      ...(await exportJWK(pair.privateKey)),
+      kid: "priv-kid",
+      alg: "ES256",
+      use: "sig",
+    };
+    routes.set(URL_1, [privateJwk]);
+    expect(await resolvePublicKeyForKid("priv-kid", URL_1)).toBeNull();
+  });
+
   it("negative cache: two consecutive unknown-kid lookups → ONE fetch", async () => {
     routes.set(URL_1, [jwkA]);
     expect(await resolvePublicKeyForKid("absent-kid", URL_1)).toBeNull();

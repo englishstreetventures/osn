@@ -3,6 +3,7 @@ import {
   createRateLimiter,
   getClientIp,
   isUnresolvedIp,
+  type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
 import { DbLive, type Db } from "@zap/db/service";
@@ -43,7 +44,7 @@ async function resolveProfileId(
   return { profileId: claims.profileId };
 }
 
-/** Rate limiter configuration for Zap write endpoints. */
+/** Rate limiter configuration for Zap write and internal service-key endpoints. */
 export interface ZapRateLimiters {
   /** POST /chats — 20 req/IP/min */
   readonly createChat: RateLimiterBackend;
@@ -51,6 +52,12 @@ export interface ZapRateLimiters {
   readonly sendMessage: RateLimiterBackend;
   /** POST /chats/:id/members — 30 req/IP/min */
   readonly addMember: RateLimiterBackend;
+  /** POST /internal/register-service — 20 req/IP/min */
+  readonly registerService: RateLimiterBackend;
+  /** DELETE /internal/service-keys/:keyId — 20 req/IP/min */
+  readonly revokeServiceKey: RateLimiterBackend;
+  /** Cold ARC key-cache misses on /internal/chats* — 60 req/IP/min */
+  readonly arcKeyMiss: RateLimiterBackend;
 }
 
 export function createDefaultZapRateLimiters(): ZapRateLimiters {
@@ -58,6 +65,9 @@ export function createDefaultZapRateLimiters(): ZapRateLimiters {
     createChat: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
     sendMessage: createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     addMember: createRateLimiter({ maxRequests: 30, windowMs: 60_000 }),
+    registerService: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
+    revokeServiceKey: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
+    arcKeyMiss: createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
   };
 }
 
@@ -66,8 +76,18 @@ export const createChatsRoutes = (
   verification: OsnTokenVerification = DEFAULT_VERIFICATION,
   _testKey?: CryptoKey,
   rateLimiters: ZapRateLimiters = createDefaultZapRateLimiters(),
+  clientIpConfig: Omit<ClientIpOptions, "socketIp"> = { trustCloudflare: true },
 ) => {
   const runtime = ManagedRuntime.make(dbLayer);
+  const resolveIp = (
+    headers: Record<string, string | undefined>,
+    server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+    request: Request,
+  ) =>
+    getClientIp(headers, {
+      ...clientIpConfig,
+      socketIp: server?.requestIP?.(request)?.address ?? null,
+    });
   return new Elysia({ prefix: "/chats" })
     .get(
       "/",
@@ -141,8 +161,8 @@ export const createChatsRoutes = (
           memberProfileIds: t.Optional(t.Array(t.String(), { maxItems: MAX_CHAT_MEMBERS })),
         }),
       },
-      async ({ body, headers, set }) => {
-        const ip = getClientIp(headers, { trustCloudflare: true });
+      async ({ body, headers, set, server, request }) => {
+        const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.createChat.check(ip))) {
           set.status = 429;
           return { message: "Too many requests" } as const;
@@ -282,8 +302,8 @@ export const createChatsRoutes = (
         params: t.Object({ id: t.String() }),
         body: t.Object({ profileId: t.String() }),
       },
-      async ({ params, body, headers, set }) => {
-        const ip = getClientIp(headers, { trustCloudflare: true });
+      async ({ params, body, headers, set, server, request }) => {
+        const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.addMember.check(ip))) {
           set.status = 429;
           return { message: "Too many requests" } as const;
@@ -408,8 +428,8 @@ export const createChatsRoutes = (
           nonce: t.String({ maxLength: MAX_NONCE_LENGTH }),
         }),
       },
-      async ({ params, body, headers, set }) => {
-        const ip = getClientIp(headers, { trustCloudflare: true });
+      async ({ params, body, headers, set, server, request }) => {
+        const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.sendMessage.check(ip))) {
           set.status = 429;
           return { message: "Too many requests" } as const;

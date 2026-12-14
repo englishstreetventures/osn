@@ -1,6 +1,6 @@
 import { families, guests, weddingEntitlements, weddings } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, type Column, eq, getTableName, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { and, type Column, count, eq, getTableName, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -58,7 +58,9 @@ export function tiersBelow(tier: Tier): Tier[] {
  */
 export function tierRankSql(tier: Column | SQL): SQL<number> {
   const ranks = TIERS.map((name, rank) => sql`WHEN ${name} THEN ${rank}`);
-  return sql<number>`(CASE ${tier} ${sql.join(ranks, sql` `)} ELSE ${TIERS.indexOf("ivory")} END)`;
+  return sql<number>`(CASE ${tier} ${sql.join(ranks, sql` `)} ELSE ${TIERS.indexOf("ivory")} END)`.mapWith(
+    Number,
+  );
 }
 
 /** The guest ceiling each tier gives a wedding. Real guests only: the
@@ -149,7 +151,9 @@ export function peopleLimitSql(weddingId: string): SQL<number> {
   const limits = TIERS.filter((tier) => tier !== "ivory").map(
     (tier) => sql`WHEN ${tier} THEN ${TIER_PEOPLE_LIMIT[tier]}`,
   );
-  return sql<number>`(SELECT CASE ${qualified(weddings, weddings.tier)} ${sql.join(limits, sql` `)} ELSE ${TIER_PEOPLE_LIMIT.ivory} END FROM ${weddings} WHERE ${qualified(weddings, weddings.id)} = ${weddingId})`;
+  return sql<number>`(SELECT CASE ${qualified(weddings, weddings.tier)} ${sql.join(limits, sql` `)} ELSE ${TIER_PEOPLE_LIMIT.ivory} END FROM ${weddings} WHERE ${qualified(weddings, weddings.id)} = ${weddingId})`.mapWith(
+    Number,
+  );
 }
 
 /** Raised when a guest-adding write would breach the wedding's tier cap. */
@@ -164,7 +168,9 @@ function guestCapSql(weddingId: string): SQL<number> {
   const ceilings = TIERS.filter((tier) => tier !== "ivory").map(
     (tier) => sql`WHEN ${tier} THEN ${TIER_GUEST_CAP[tier]}`,
   );
-  return sql<number>`(SELECT CASE ${weddings.tier} ${sql.join(ceilings, sql` `)} ELSE ${BASE_GUEST_CAP} END FROM ${weddings} WHERE ${weddings.id} = ${weddingId})`;
+  return sql<number>`(SELECT CASE ${weddings.tier} ${sql.join(ceilings, sql` `)} ELSE ${BASE_GUEST_CAP} END FROM ${weddings} WHERE ${weddings.id} = ${weddingId})`.mapWith(
+    Number,
+  );
 }
 
 /**
@@ -190,13 +196,15 @@ function qualified(table: SQLiteTable, column: Column): SQL {
 }
 
 function realGuestCountSql(weddingId: string): SQL<number> {
-  return sql<number>`(SELECT count(*) FROM ${guests} INNER JOIN ${families} ON ${qualified(guests, guests.familyId)} = ${qualified(families, families.id)} WHERE ${qualified(families, families.weddingId)} = ${weddingId} AND ${qualified(families, families.kind)} <> 'host')`;
+  return sql<number>`(SELECT count(*) FROM ${guests} INNER JOIN ${families} ON ${qualified(guests, guests.familyId)} = ${qualified(families, families.id)} WHERE ${qualified(families, families.weddingId)} = ${weddingId} AND ${qualified(families, families.kind)} <> 'host')`.mapWith(
+    Number,
+  );
 }
 
 function countGuests(db: Db, weddingId: string): Effect.Effect<number, never, never> {
   return dbQuery(() =>
     db
-      .select({ n: sql<number>`count(*)` })
+      .select({ n: count() })
       .from(guests)
       .innerJoin(families, eq(guests.familyId, families.id))
       .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
@@ -217,7 +225,7 @@ function tierAndGuestCount(
   ).pipe(
     Effect.map((rows) => ({
       tier: normaliseTier(rows[0]?.tier),
-      current: Number(rows[0]?.n ?? 0),
+      current: rows[0]?.n ?? 0,
     })),
   );
 }
@@ -289,7 +297,9 @@ export function mayUsePremiumTemplates(tier: Tier, holdsPremiumTemplates: boolea
  * `(wedding_id, entitlement)`.
  */
 export function holdsPremiumTemplatesSql(weddingId: string | SQL): SQL<number> {
-  return sql<number>`EXISTS (SELECT 1 FROM ${weddingEntitlements} WHERE ${weddingEntitlements.weddingId} = ${weddingId} AND ${weddingEntitlements.entitlement} = 'premium_templates')`;
+  return sql<number>`EXISTS (SELECT 1 FROM ${weddingEntitlements} WHERE ${weddingEntitlements.weddingId} = ${weddingId} AND ${weddingEntitlements.entitlement} = 'premium_templates')`.mapWith(
+    Number,
+  );
 }
 
 export const tierService = {

@@ -409,7 +409,7 @@ export const addMember = (
         db
           .select({
             total: count(),
-            dup: sql<number>`sum(${chatMembers.profileId} = ${profileId})`,
+            dup: sql<number>`sum(${chatMembers.profileId} = ${profileId})`.mapWith(Number),
           })
           .from(chatMembers)
           .where(eq(chatMembers.chatId, chatId)) as Promise<
