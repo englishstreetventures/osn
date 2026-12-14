@@ -337,10 +337,9 @@ const emptyCapture = (input: ApiWorkerInput) => ({
 function captureSecretNames(worker: WorkerKey, tier: Tier): string[] {
   const entry = SECRET_INVENTORY.find((candidate) => candidate.worker === worker);
   const forbidden = new Set(tierSecrets(worker, tier).forbidden);
-  const names = Object.values(entry?.tiers ?? {}).flatMap((row) => [
-    ...row.secrets,
-    ...row.optional,
-  ]);
+  const names = Object.values(entry?.tiers ?? {}).flatMap((row) =>
+    row.secrets.concat(row.optional),
+  );
   return [...new Set(names)].filter((name) => !forbidden.has(name)).toSorted();
 }
 

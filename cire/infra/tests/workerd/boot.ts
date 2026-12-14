@@ -40,7 +40,7 @@ export function secretNamesOf(stage: Stage, everyTier = false): string[] {
     ...new Set(
       (["dev", "production"] as const).flatMap((tier) => {
         const row = tierSecrets("cire-api", tier);
-        return [...row.secrets, ...row.optional];
+        return row.secrets.concat(row.optional);
       }),
     ),
   ].filter((name) => !forbidden.has(name));

@@ -405,7 +405,7 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
       bearer: access,
     });
     expect(res.status).toBe(200);
-    expect(Object.keys(res.json).sort()).toEqual([
+    expect(Object.keys(res.json).toSorted()).toEqual([
       "could_not_check",
       "open_actions",
       "pending_invites",
