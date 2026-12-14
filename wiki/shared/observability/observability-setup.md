@@ -8,7 +8,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[shared/observability/logging]]"
   - "[[shared/observability/tracing]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # Observability Setup Runbook
@@ -22,7 +22,7 @@ The deployed Workers use **Cloudflare's own observability**, Workers traces and 
 | Runtime | Services | Logging | Traces | Metrics |
 |---|---|---|---|---|
 | **Bun** (`src/local.ts`) | local `@osn/api`, `@pulse/api`, `@zap/api` | redacting logger, through `initObservability()` | Effect spans over OTLP to Grafana Cloud when `OTEL_EXPORTER_OTLP_ENDPOINT` is set | none exported |
-| **Bun** (`src/local.ts`) | local `@cire/api` | redacting logger (`cireLoggerLayer`) | none exported; use `bunx wrangler dev` | none exported |
+| **Bun** (`src/local.ts`) | local `@cire/api` | redacting logger (`cireLoggerLayer`) | none exported; read the dev Worker's traces in the Cloudflare dashboard | none exported |
 | **Workers** (`src/index.ts`) | deployed API Workers and the Cire invites Worker | redacting logger, a structured object per line in Workers Logs where enabled | Workers traces where enabled (local, dev, and the production Cire invites Worker); osn-api and cire-api add their Effect spans | none exported |
 
 No metric reaches an exporter on any runtime: the factory instruments use the global `@opentelemetry/api` meter, which no service registers (englishstreetventures/osn#501).
@@ -106,7 +106,7 @@ curl https://api.cireweddings.com/api/auth/session
 
 ### 5. Verify Data in Grafana
 
-Applies to Bun services with `OTEL_EXPORTER_OTLP_ENDPOINT` configured. For a Worker's logs and traces, use **Workers & Pages → osn-api / cire-api → Observability** in the Cloudflare dashboard; under `bunx wrangler dev`, the dev server's local explorer holds the same spans and logs.
+Applies to Bun services with `OTEL_EXPORTER_OTLP_ENDPOINT` configured. For a Worker's logs and traces, use **Workers & Pages → osn-api / cire-api → Observability** in the Cloudflare dashboard.
 
 1. Open Grafana Cloud explore view
 2. Check **Traces** -- look for spans matching your service name

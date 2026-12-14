@@ -21,7 +21,7 @@ related:
   - "[[billing-api]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # @shared/billing
@@ -62,7 +62,7 @@ Cire's own Connect calls), and the webhook refuses any event naming an account.
 | `@shared/billing/storage/sqlite-schema` | `createBillingSqliteSchema({ prefix })` — drizzle only, so drizzle-kit can load it | yes |
 | `@shared/billing/storage/sqlite` | `createSqliteBillingStorage({ db, schema })` | yes |
 | `@shared/billing/webhook-body` | `readBoundedText`, `MAX_EVENT_BYTES` (64 KB) | yes |
-| `@shared/billing/elysia` | `billingWebhookRoute(billing, { path, run })` | yes |
+| `@shared/billing/webhook` | `billingWebhookHandler(billing, { run })`, a plain `Request → Promise<Response>` | yes |
 | `@shared/billing/sync` | `syncPlans` — script only, never at request time | yes (unused there) |
 
 The Stripe request helper, the verifier and `readBoundedText` are copies of
@@ -183,9 +183,9 @@ plan's price back by lookup key, with each currency's amount and the price's
    `undefined` keeps its default.
 
 3. **The webhook** on its own endpoint with its own signing secret, mounted only
-   when the secret is set: `billingWebhookRoute(billing, { path, run })`. The
-   route sets `parse: () => ({})` so Elysia leaves the body unread: Stripe signs
-   the exact bytes. Exempt
+   when the secret is set: route `POST <path>` to
+   `billingWebhookHandler(billing, { run })`. The handler passes the request to
+   verification unread: Stripe signs the exact bytes. Exempt
    the path from any CSRF origin guard (Stripe sends no `Origin`). Subscribe the
    Stripe endpoint ("Your account", not connected accounts) to:
    `checkout.session.completed`, `checkout.session.expired`,

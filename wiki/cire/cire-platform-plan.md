@@ -6,7 +6,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[monorepo-structure]]"
   - "[[cire-guest-event-editor]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-14
 ---
 # Platform Plan — from digital invite to wedding management platform
 
@@ -259,7 +259,7 @@ the phase's epic in GitHub Issues + the phase's section above; skim the rest.
 
 | Area | Where | Notes |
 |---|---|---|
-| Route factories | `cire/api/src/routes/` | One factory per domain, composed by `createApp` in `src/app.ts` (`aot: false` — Workers forbids `new Function`). New modules = new factory + `.use()` in `createApp`. POST routes pass the sentinel `parse` hook (`{ parse: () => ({}) }`) and read `request.json()` by hand. |
+| Route factories | `cire/api/src/routes/` | One factory per domain, composed by `createApp` in `src/app.ts` (compiled at build time — Workers forbids `new Function`, [[backend-patterns#Elysia AOT build on Workers]]). New modules = new factory + `.use()` in `createApp`. POST routes pass the sentinel `parse` hook (`{ parse: () => ({}) }`) and read `request.json()` by hand. |
 | Auth gates | `cire/api/src/middleware/` | `osnAuth()` (organiser JWT), `weddingOwner()` / `weddingEditor()` / `weddingMember()` / `weddingRunSheet()` (per-`:weddingId` authz, each reading the caller's `wedding_hosts` seat — owners are seats too, see [[cire-auth#Equal owners]]), `sessionAuth()` (guest cookie), `rate-limit.ts`, `turnstile.ts`. |
 | Services | `cire/api/src/services/` | Return `Effect.Effect<A, E>` with `Data.TaggedError` errors; routes unwrap via `runCire`. No logic in handlers; Drizzle only, no raw SQL. |
 | Validation | `cire/api/src/schemas/` | Effect Schema per domain. |

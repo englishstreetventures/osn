@@ -57,7 +57,7 @@ export interface AppDeps {
    */
   includeObservabilityPlugin: boolean;
   /**
-   * Whether to mount the `@elysiajs/openapi` plugin — the Scalar UI at
+   * Whether to mount the `@elysia/openapi` plugin — the Scalar UI at
    * `/openapi` and the document at `/openapi/json`. True on `local` and on the
    * `dev` tier; false on `staging` and `production`.
    *

@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # Backend Code Patterns
@@ -218,9 +218,29 @@ has only as a `nodejs_compat` polyfill). See [[logging]] and [[tracing]].
 - **JWK schemas allow extra members.** The JWKS schemas in `routes/auth/well-known.ts` and `routes/arc-jwks.ts` set `additionalProperties`, because a JWK member the schema forgot would be deleted and leave a relying party or app unable to import the key.
 - **A stream declares no 200 schema.** `GET /account/export` (`routes/account-export.ts`) lists its 200 in `detail.responses` only: a schema on 200 would make Elysia try to check, and so consume, the NDJSON stream.
 - **A schema refusal answers before the handler.** `POST /token` checks `profile_id` in the handler, not the schema, so a bad value can still retract the session marker.
-- **`aot: false` on Workers.** Elysia's ahead-of-time compiler uses `new Function`, which workerd forbids; the flag set on the root app reaches every plugin composed with `.use()`.
+- **`normalize: "typebox"`.** Elysia's default normaliser builds an exact-mirror function with `new Function` the first time some schemas run, even in a precompiled bundle; `"typebox"` strips unknown keys with `Value.Clean` instead. pulse-api sets it too. See [[#Elysia AOT build on Workers]].
+- **Optional request bodies.** Elysia 2 answers 400 to `content-type: application/json` with an empty body. The routes whose body may be absent (`POST /totp/enroll/begin`, `DELETE /totp`, `DELETE /passkeys/:id`, the account restore route) take `parse: [parseOptionalJson, "application/json"]` (`osn/api/src/lib/optional-json-body.ts`): the function reads an empty body as `{}`, and the second entry keeps the OpenAPI document's request body.
 - **CORS `exposeHeaders`.** The plugin's default exposes only request header names, so `createApp` lists each response header an app reads across origins: `Content-Disposition` (the export's file name, read by `@osn/client`'s `exportAccount`) and `Retry-After` (the client's pause after a refused grant). A new one goes on that list.
 - **OpenAPI plugin.** Its static-asset rule drops any path with a dot in it, which would hide `/.well-known/openid-configuration` and `/.well-known/jwks.json`, so osn-api sets `staticFile: false`. Its `exclude.paths` matches with `includes` and ignores RegExp entries, so `osn/api/scripts/generate-openapi.ts` drops the internal prefixes (`/internal/`, `/graph/internal/`, `/organisations/internal/`) itself.
+
+## Elysia AOT build on Workers
+
+Elysia 2 compiles each route's handler and validators with `new Function` at runtime, and workerd refuses code generation from strings. So every API Worker that runs Elysia (osn-api, cire-api, zap-api, pulse-api) ships a bundle compiled at build time by Elysia's AOT plugin. Only a bare GET route with no validator survives without it; any other route answers 500 `EvalError: Code generation from strings disallowed`.
+
+| Part | Where | What it does |
+|---|---|---|
+| Pin | root `package.json` `overrides`, each workspace | `elysia`, `typebox` and `exact-mirror` exact; `bun.lock` names one `elysia` version. The AOT manifest's fingerprint is the Elysia version |
+| Capture module | `<api>/src/aot-capture.ts` | `export const app = __AOT_CAPTURE__ ? build(captureEnv()) : undefined`, built through the Worker's own builder (`worker-app.ts`) so the captured routes match the shipped ones. `index.ts` imports it for its side effect only: workerd treats every named export of the main module as an entrypoint |
+| Capture env | `__AOT_VARS__`, `__AOT_SECRETS__`, `__AOT_BINDINGS__` (`aot-globals.d.ts`) | the Worker's declared vars, a throwaway value for every secret name any tier of the Worker lists, and a stub per binding. A route behind a secret is therefore always compiled; a Worker without that secret answers 404 on it as before |
+| Plugin wiring | `apiBundleOptions()` and `elysiaAotPlugin()`, [`shared/infra/src/aot.ts`](../../shared/infra/src/aot.ts) | adds the plugin with `strip: true` (the build fails when a route still reaches the runtime compiler), fails the build on the plugin's unfrozen-slot warning, defines `__AOT_CAPTURE__` `"false"` for the shipped bundle so the capture branch is dropped, and turns off `strictExecutionOrder` (the bundle is one module, and strict order initialises Elysia's validator subclass before its base) |
+| Declaration | `ApiWorkerInput.aot` in each stack's `declaration.ts` | `{ entry }` for a Worker that runs Elysia, `null` otherwise. `apiWorkerProps` refuses `aot: null` when the Worker's source imports `elysia` (`AotEntryMissingError`), and refuses a var or secret named `ELYSIA_AOT_BUILD` |
+| Compatibility | each API Worker's `flags` | `enable_weak_ref`: Elysia 2 needs `WeakRef`, which workerd hides before compatibility date 2025-05-05 |
+| Rebuild rule | each API's `index.ts` | a Worker rebuilds its app on a new `env.DB` only while the app holds no AOT manifest (`Compiled.hasProgram`): a manifest is claimed once per app per isolate. A kept app logs one warning. osn-api and cire-api, whose builders await, build once per isolate behind one shared promise |
+| Settings | `new Elysia({ normalize: "typebox" })` on osn-api and pulse-api; `openapi({ embedSpec: true })` | the default normaliser and a non-embedded spec both compile at runtime on workerd |
+
+Wrangler's own build has no AOT plugin, so `wrangler dev` and `wrangler deploy` cannot serve these Workers. The Alchemy stacks build them; `bun run build` in `osn/api`, `cire/api` and `zap/api` runs [`shared/infra/scripts/bundle-worker.ts`](../../shared/infra/scripts/bundle-worker.ts), which bundles one Worker from its product's `tests/workerd/bundle-source.ts` in its own process and writes the bundle and `worker.json` (main, modules, compatibility, captured routes). The local devloop is each API's Bun server.
+
+**Tests.** Each product's `test:d1` boots the AOT bundle in Miniflare with the declaration's flags and bindings, for the dev and production captures: every captured route answers non-500, every validated route answers 422 to a bad input, and the log holds no runtime-compiler line (`zap/infra`, `musubi/infra`, `cire/infra` `tests/workerd/routes.test.ts`; `pulse/api/tests/d1/worker-routes.test.ts`). The same build without the plugin must answer 500 on a validated route (`runtime-compiler.test.ts`), and two builds in one process must match byte for byte with no absolute path inside (`determinism.test.ts`). A new route fails these tests until it has a row.
 
 ## Error Handling Pattern
 

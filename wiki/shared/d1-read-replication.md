@@ -21,7 +21,7 @@ related:
   - "[[observability-setup]]"
 packages:
   - "@cire/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # D1 Read Replication and the Sessions API
@@ -77,8 +77,8 @@ the two methods Drizzle's D1 driver ever calls, so a session can stand in for a
 database.
 
 The problem is where to put it. `@cire/api` builds its whole Elysia app graph
-**once per isolate** (`aot: false`, ~50 route factories closing over one Drizzle
-handle), so a per-request handle cannot be threaded explicitly through the
+**once per isolate** (~50 route factories closing over one Drizzle handle, compiled
+at build time: [[backend-patterns#Elysia AOT build on Workers]]), so a per-request handle cannot be threaded explicitly through the
 routes. The seam is `cire/api/src/db/d1-session.ts`:
 
 | Piece | Lifetime | Job |

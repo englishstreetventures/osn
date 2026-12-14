@@ -67,7 +67,7 @@ export interface AppOptions {
    */
   loginFallbackUrl?: string;
   /**
-   * Whether to mount the `@elysiajs/openapi` plugin — the Scalar UI at
+   * Whether to mount the `@elysia/openapi` plugin — the Scalar UI at
    * `/openapi` and the document at `/openapi/json`. Defaults to `true`, which
    * is right for tests, local dev and `scripts/generate-openapi.ts` (which
    * boots this app to fetch its own document).

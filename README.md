@@ -192,7 +192,7 @@ Dependencies flow one way: `shared/*` depends on nothing internal; `osn/*` depen
 
 ### Backend
 
-- **Elysia** on Bun locally, on Cloudflare Workers in production. Workers builds run with `aot: false` — Elysia's ahead-of-time compilation uses `new Function`, which workerd forbids
+- **Elysia** on Bun locally, on Cloudflare Workers in production. each Worker ships its Elysia app compiled at build time by Elysia's AOT plugin, because Elysia's runtime compiler uses `new Function`, which workerd forbids
 - **Effect.ts** for services. The layer graph is built once at boot as a shared `ManagedRuntime`, never per request
 - **Eden treaty** for type-safe internal calls; plain REST for third-party consumers
 - **ARC tokens** — self-issued ES256 JWTs with `kid`, scope and audience — for service-to-service auth
@@ -207,7 +207,7 @@ Four environments, two drivers, one Drizzle type:
 | Environment | Driver | Where |
 |---|---|---|
 | `local` | bun:sqlite | Dev machine — `bun run dev` and in-memory tests |
-| `dev` | Cloudflare D1 | deployed in the dev account by the Alchemy stacks; zap and pulse also run `wrangler dev --env dev` (miniflare) locally |
+| `dev` | Cloudflare D1 | deployed in the dev account by the Alchemy stacks |
 | `staging` | Cloudflare D1 | Deployed |
 | `production` | Cloudflare D1 | Deployed |
 

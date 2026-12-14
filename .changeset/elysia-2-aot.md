@@ -1,0 +1,15 @@
+---
+"@osn/api": minor
+"@cire/api": minor
+"@zap/api": minor
+"@pulse/api": minor
+"@pulse/web": minor
+"@shared/observability": minor
+"@shared/infra": minor
+"@musubi/infra": minor
+"@cire/infra": minor
+"@zap/infra": minor
+"@pulse/infra": minor
+---
+
+Move every Elysia app to Elysia 2 (`elysia` 2.0.0-rc.7, `@elysia/cors`, `@elysia/openapi`, `@elysia/eden`, pinned exactly) and ship each API Worker with its routes compiled at build time by Elysia's AOT plugin, since Elysia 2's runtime compiler uses `new Function`, which workerd refuses. `@shared/infra` adds the plugin to every API Worker that declares an `aot` entry, refuses a Worker whose source imports `elysia` without one, and gains the `bundle-worker.ts` helper the workerd tests and each API's `build` run. Each API Worker gains the `enable_weak_ref` compatibility flag. Unknown request properties are now dropped instead of answered with 422, and Elysia's own 404, 400 and 422 bodies are `problem+json`. osn-api and pulse-api normalise responses with TypeBox. cire-api's error log `code` is now Elysia's lowercase error code or `unknown`. The `dev:wrangler` and pulse-api `deploy:*` scripts are removed: Wrangler's own build cannot serve these Workers.
