@@ -712,6 +712,23 @@ describe("the reply key", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(key));
   });
 
+  it("grows from its top right corner, under the key's right edge", async () => {
+    await page.viewport(1280, 800);
+    renderPage(THREE);
+    await ready(rowsOf(THREE));
+    const key = within(viewBar()).getByRole("button", { name: "What the reply icons mean" });
+    await userEvent.click(key);
+    const dialog = await screen.findByRole("dialog", { name: "What the reply icons mean" });
+
+    expect(getComputedStyle(dialog).animationName).toBe("menu-pop-in");
+    expect(getComputedStyle(dialog).transformOrigin).toBe(`${dialog.offsetWidth}px 0px`);
+    await Promise.all(dialog.getAnimations().map((a) => a.finished));
+    const at = dialog.getBoundingClientRect();
+    const from = key.getBoundingClientRect();
+    expect(at.right).toBeCloseTo(from.right, 0);
+    expect(at.top - from.bottom).toBeCloseTo(4, 0);
+  });
+
   it("sits in the phone's search row at the search box's height", async () => {
     await page.viewport(390, 844);
     renderPage(THREE);

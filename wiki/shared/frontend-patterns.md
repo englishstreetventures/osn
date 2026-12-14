@@ -606,6 +606,28 @@ panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
 (`cire/host`'s `ChecklistView.popovers.browser.test.tsx`).
 
+### UI SDK's focus hand-back on close, and the tooltip it does not open
+
+Three things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
+around:
+
+- **A close gives the focus back from `<body>` too.** A popover counts focus
+  on `<body>` as focus it held (`hadFocus` in `foundation/popups/popup.js`),
+  so a panel that took no focus (`initialFocus="none"`) still puts the focus
+  on its trigger as it closes. The rail's pointer preview passes
+  `finalFocus="none"` for the close its pointer's leaving makes.
+- **No tooltip opens on focus a closing popup gives back.** UI SDK's tooltip
+  opens on keyboard focus only, and skips focus a popup restores
+  (`restoreFocus` in `foundation/kernel/modality.js`). The collapsed rail's
+  locked row shows its label again after Escape by listening on the row for
+  `:focus-visible` focus itself (`RailTip`'s `trigger`).
+- **A tooltip's content stays in the page while closed.** A query by text
+  finds a closed tooltip's words beside the card's; `RailTip` renders its
+  words only while it shows.
+
+`ModuleSidebar.keyboard.browser.test.tsx` and
+`ModuleSidebar.collapse.browser.test.tsx` hold all three.
+
 ### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
 
 When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` as the close starts, before the exit motion, so a dialog that links to a second one opens it from there only once the first has left the page: `AuthDialogs`' `openAfterClose` watches for that with a `MutationObserver`, or both sheets would show at once. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.

@@ -86,8 +86,13 @@ cire/invites   worker  232900   # measured 232864
 # key still share with UI SDK's (shared Kobalte code splits into a chunk of its own, and lib/popover-open's
 # chunk folds into the popover chunks), plus the droplet's placement helper and the panels' contrast-theme
 # focus outline (63 B). Nothing could be trimmed.
+# cire/host is then raised by 3080 B for the rail's tooltips, its locked-module card and the RSVP key on UI SDK
+# (englishstreetventures/osn#2802, 2026-12-14), which takes @kobalte/core out of cire/host's package.json.
+# Kobalte's Popover and Tooltip stay in the build through @shared/ui. UI SDK's tooltip is new to the build;
+# the portal's first chunk, which holds the sidebar and the RSVP view, grows by their code (the card's foot
+# alignment, the tip's return on Escape), and the bundler regroups the UI SDK code the palette's chunk shared.
 # No headroom: the threshold is the measured total.
-cire/host      static  603250   # measured 603250
+cire/host      static  606330   # measured 606330
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

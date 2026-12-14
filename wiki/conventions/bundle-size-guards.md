@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # Guards with a threshold
@@ -464,6 +464,35 @@ each `.js` and `.css` file in `dist/_astro` by Node's `gzipSync`, default
 level; first load summed over `OrganiserApp`'s chunk, the renderer chunk and
 every chunk they import statically, followed through the bare `import "./x"`
 and `import … from "./x"` forms.*
+
+### `cire/host` raised for the rail and the RSVP key on UI SDK
+
+The collapsed rail's tooltips, its locked-module card and the RSVP table's
+reply key move from Kobalte's `Tooltip` and `Popover` to UI SDK's
+(englishstreetventures/osn#2802), and `cire/host/package.json` no longer lists
+`@kobalte/core`. Kobalte's `Popover`, `Tooltip` and menus stay in the build,
+because `@shared/ui`'s overlays still use them until a later phase, so its
+bytes do not leave. The total grows by 3080 B: UI SDK's tooltip is new to the
+build, and the popup chunk grows by 519 B; the portal's
+first chunk, which holds `ModuleSidebar` and `RsvpView`, grows by +2189 B, the
+two components' code on UI SDK's parts with the card's foot alignment and the
+tip's return on Escape; and the bundler regroups the UI SDK helpers the palette
+shared (the palette's chunk −1250 B, the chunk beside the module list
++1538 B). The threshold is the measured total, by the owner's rule for the
+move.
+
+| Build | Total (guard) | First load |
+|---|---:|---:|
+| `4364fb495`, Kobalte | 603250 B, 111 files | 328808 B, 77 chunks |
+| the branch, UI SDK | **606330 B**, 111 files (+3080) | 333394 B, 78 chunks (+4586) |
+
+*Measured 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `4364fb495` and
+on `refactor/cire-host-ui-sdk-sidebar-rsvp`. Chunks and first load: each `.js`
+and `.css` file in `dist/_astro` by Node's `gzipSync`, default level; first
+load summed over `OrganiserApp`'s chunk, the renderer chunk and every chunk
+they import statically, followed through the bare `import "./x"` and
+`import … from "./x"` forms.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 
