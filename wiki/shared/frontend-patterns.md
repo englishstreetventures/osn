@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 
 # Frontend Patterns

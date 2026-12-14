@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-14
 ---
 # Host Portal Layout System
 

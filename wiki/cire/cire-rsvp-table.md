@@ -7,7 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-14
 ---
 # The RSVP table
 
