@@ -1,3 +1,4 @@
+import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { Layer } from "effect";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
@@ -7,7 +8,7 @@ import {
   type RecoveryLockoutStore,
 } from "../../src/lib/recovery-lockout-store";
 import * as metrics from "../../src/metrics";
-import { createAuthRoutes } from "../../src/routes/auth";
+import { createAuthRoutes, createDefaultAuthRateLimiters } from "../../src/routes/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createCapturingTestLayer, createTestLayer } from "../helpers/db";
 
@@ -400,6 +401,40 @@ describe("Turnstile gate — CONFIGURED enforces siteverify (fail-closed)", () =
       expect(verifier.calls[0]).toEqual({ token: "good", remoteip: "198.51.100.4" });
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBe("invalid_request");
+    },
+  );
+
+  it.each([
+    ["/login/recovery/complete", { identifier: "victim", code: "0000-0000-0000-0000" }],
+    ["/login/recovery/totp/complete", { identifier: "victim", code: "000000" }],
+  ])(
+    "%s returns 429 from rate limiter before calling Turnstile siteverify",
+    async (path, baseBody) => {
+      const layer = createTestLayer();
+      const deny: RateLimiterBackend = { check: () => false };
+      const app = createAuthRoutes(
+        config,
+        layer,
+        Layer.empty,
+        {
+          ...createDefaultAuthRateLimiters(),
+          recoveryComplete: deny,
+          recoveryTotpComplete: deny,
+        },
+        { secure: false },
+        { trustedProxyCount: 1 },
+        undefined,
+        verifier,
+      );
+      const res = await app.handle(
+        new Request(`http://localhost${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...baseBody, turnstileToken: "good" }),
+        }),
+      );
+      expect(res.status).toBe(429);
+      expect(verifier.calls).toEqual([]);
     },
   );
 });

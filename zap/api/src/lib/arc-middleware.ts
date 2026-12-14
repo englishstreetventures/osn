@@ -5,22 +5,40 @@ import {
   metricArcTokenVerification,
 } from "@shared/crypto/arc-metrics";
 import { importPublicKeyFromJwk } from "@shared/crypto/jwk";
+import { commitBatchResults } from "@shared/db-utils";
 import {
   OSN_ARC_ISSUER,
-  peekArcIssuer,
   verifyOsnArcToken,
   type OsnArcVerification,
 } from "@shared/osn-auth-client/arc";
 import { serviceAccountKeys, serviceAccounts } from "@zap/db/schema";
 import { Db, type Db as DbType } from "@zap/db/service";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 /** Bounded per-isolate public-key cache TTL (seconds), mirroring osn-api's 5-minute default. */
 export const PUBLIC_KEY_CACHE_TTL_SECONDS = 300;
+const NEGATIVE_KEY_CACHE_TTL_SECONDS = 60;
 const MAX_PUBLIC_KEY_CACHE_SIZE = 1_000;
+const MAX_NEGATIVE_KEY_CACHE_SIZE = 1_000;
 const MAX_KID_LENGTH = 128;
 const ISSUER_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
+const KID_PATTERN = /^[\x21-\x7e]{1,128}$/;
+
+/** Every scope Zap lets osn-api use: the account export and the account deletion. */
+export const PERMITTED_OSN_SCOPES: ReadonlySet<string> = new Set([
+  "account:export",
+  "account:erase",
+  "account:deletion-preview",
+]);
+
+/**
+ * Scopes a registered key may hold: `chat:c2b` lets a trusted service
+ * (cire-api) provision consumer-to-business chats and CRUD their
+ * server-visible messages via `/internal/chats*`. osn-api's scopes are
+ * {@link PERMITTED_OSN_SCOPES}, through its published keys.
+ */
+export const PERMITTED_INBOUND_SCOPES: ReadonlySet<string> = new Set(["chat:c2b"]);
 
 interface CachedKeyEntry {
   readonly issuer: string;
@@ -30,22 +48,62 @@ interface CachedKeyEntry {
   readonly cacheExpiresAt: number;
 }
 
+interface NegativeCacheEntry {
+  readonly issuer: string;
+  readonly reason: "unknown_issuer" | "revoked_key";
+  readonly expiresAt: number;
+}
+
+type LoadedKeyOutcome =
+  | { readonly kind: "ok"; readonly entry: CachedKeyEntry }
+  | {
+      readonly kind: "negative";
+      readonly issuer: string;
+      readonly reason: "unknown_issuer" | "revoked_key";
+      readonly ttlSeconds: number;
+    }
+  | { readonly kind: "db_error" };
+
 const publicKeyCache = new Map<string, CachedKeyEntry>();
-const publicKeyAccessOrder = new Map<string, number>();
-let publicKeyAccessClock = 0;
+const negativeKeyCache = new Map<string, NegativeCacheEntry>();
+const inFlightKeyLoads = new Map<string, Promise<LoadedKeyOutcome>>();
+let publicKeyCacheGeneration = 0;
 
 const cacheKeyFor = (issuer: string, kid: string): string => `${issuer}\n${kid}`;
 
-function touchCacheKey(key: string): void {
-  publicKeyAccessOrder.set(key, ++publicKeyAccessClock);
+function touchCacheKey(key: string, entry: CachedKeyEntry): void {
+  publicKeyCache.delete(key);
+  publicKeyCache.set(key, entry);
 }
 
-function deleteCacheKey(key: string): void {
+function storeCacheEntry(key: string, entry: CachedKeyEntry): void {
+  if (!publicKeyCache.has(key) && publicKeyCache.size >= MAX_PUBLIC_KEY_CACHE_SIZE) {
+    const oldest = publicKeyCache.keys().next().value;
+    if (oldest !== undefined) publicKeyCache.delete(oldest);
+  }
   publicKeyCache.delete(key);
-  publicKeyAccessOrder.delete(key);
+  publicKeyCache.set(key, entry);
+  negativeKeyCache.delete(key);
+}
+
+function storeNegativeEntry(key: string, entry: NegativeCacheEntry): void {
+  if (!negativeKeyCache.has(key) && negativeKeyCache.size >= MAX_NEGATIVE_KEY_CACHE_SIZE) {
+    const oldest = negativeKeyCache.keys().next().value;
+    if (oldest !== undefined) negativeKeyCache.delete(oldest);
+  }
+  negativeKeyCache.delete(key);
+  negativeKeyCache.set(key, entry);
+}
+
+function evictSingleKey(serviceId: string, keyId: string): void {
+  publicKeyCacheGeneration += 1;
+  const key = cacheKeyFor(serviceId, keyId);
+  publicKeyCache.delete(key);
+  negativeKeyCache.delete(key);
 }
 
 function evictServiceKeyCacheEntries(target: { keyId?: string; serviceId?: string }): void {
+  publicKeyCacheGeneration += 1;
   const servicePrefix = target.serviceId !== undefined ? `${target.serviceId}\n` : null;
   const kidSuffix = target.keyId !== undefined ? `\n${target.keyId}` : null;
   for (const key of publicKeyCache.keys()) {
@@ -53,32 +111,25 @@ function evictServiceKeyCacheEntries(target: { keyId?: string; serviceId?: strin
       (servicePrefix !== null && key.startsWith(servicePrefix)) ||
       (kidSuffix !== null && key.endsWith(kidSuffix))
     ) {
-      deleteCacheKey(key);
+      publicKeyCache.delete(key);
+    }
+  }
+  for (const key of negativeKeyCache.keys()) {
+    if (
+      (servicePrefix !== null && key.startsWith(servicePrefix)) ||
+      (kidSuffix !== null && key.endsWith(kidSuffix))
+    ) {
+      negativeKeyCache.delete(key);
     }
   }
 }
 
-function storeCacheEntry(key: string, entry: CachedKeyEntry): void {
-  if (!publicKeyCache.has(key) && publicKeyCache.size >= MAX_PUBLIC_KEY_CACHE_SIZE) {
-    let lruKey: string | undefined;
-    let lruRank = Infinity;
-    for (const [candidate, rank] of publicKeyAccessOrder) {
-      if (rank < lruRank) {
-        lruRank = rank;
-        lruKey = candidate;
-      }
-    }
-    if (lruKey !== undefined) deleteCacheKey(lruKey);
-  }
-  publicKeyCache.set(key, entry);
-  touchCacheKey(key);
-}
-
-/** Clears the isolate-local ARC public-key cache (tests only). */
+/** Clears the isolate-local ARC public-key and negative caches (tests only). */
 export function _resetServiceKeyCacheForTests(): void {
+  publicKeyCacheGeneration += 1;
   publicKeyCache.clear();
-  publicKeyAccessOrder.clear();
-  publicKeyAccessClock = 0;
+  negativeKeyCache.clear();
+  inFlightKeyLoads.clear();
 }
 
 export interface RegisterServiceKeyInput {
@@ -99,6 +150,11 @@ export class ReservedServiceIdError extends Data.TaggedError("ReservedServiceIdE
   readonly message: string;
 }> {}
 
+/** Raised when a registration supplies an invalid service ID or key ID shape. */
+export class InvalidServiceKeyInputError extends Data.TaggedError("InvalidServiceKeyInputError")<{
+  readonly message: string;
+}> {}
+
 /** Raised when a registration attempts to reuse an already-revoked key ID. */
 export class RevokedKeyError extends Data.TaggedError("RevokedKeyError")<{
   readonly message: string;
@@ -109,7 +165,7 @@ export class InvalidPublicKeyError extends Data.TaggedError("InvalidPublicKeyErr
   readonly message: string;
 }> {}
 
-/** Raised when a registration supplies no valid scopes after normalisation. */
+/** Raised when a registration supplies empty or unpermitted scopes after normalisation. */
 export class InvalidScopesError extends Data.TaggedError("InvalidScopesError")<{
   readonly message: string;
 }> {}
@@ -132,15 +188,44 @@ function normaliseScopesList(raw: string): string[] {
   return out;
 }
 
+function canonicalisePublicJwk(raw: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  if (!("kty" in parsed) || !("crv" in parsed) || !("x" in parsed) || !("y" in parsed)) {
+    return null;
+  }
+  if (
+    typeof parsed.kty !== "string" ||
+    typeof parsed.crv !== "string" ||
+    typeof parsed.x !== "string" ||
+    typeof parsed.y !== "string"
+  ) {
+    return null;
+  }
+  return JSON.stringify({
+    kty: parsed.kty,
+    crv: parsed.crv,
+    x: parsed.x,
+    y: parsed.y,
+  });
+}
+
 /**
- * Persists an inbound ARC service account and public key in D1 and evicts any
- * stale entries for the service or key ID from this isolate's cache.
+ * Persists an inbound ARC service account and public key in D1 inside a single
+ * atomic batch and evicts any stale positive or negative entries for the
+ * service or key ID from this isolate's caches.
  */
 export const registerServiceKey = (
   input: RegisterServiceKeyInput,
 ): Effect.Effect<
   void,
   | ReservedServiceIdError
+  | InvalidServiceKeyInputError
   | InvalidScopesError
   | InvalidPublicKeyError
   | ServiceKeyMismatchError
@@ -157,10 +242,29 @@ export const registerServiceKey = (
       );
     }
 
+    if (
+      !ISSUER_PATTERN.test(input.serviceId) ||
+      input.keyId.length === 0 ||
+      input.keyId.length > MAX_KID_LENGTH ||
+      !KID_PATTERN.test(input.keyId)
+    ) {
+      return yield* Effect.fail(
+        new InvalidServiceKeyInputError({
+          message: "Invalid serviceId or keyId format",
+        }),
+      );
+    }
+
     const scopes = normaliseScopesList(input.allowedScopes);
     if (scopes.length === 0) {
       return yield* Effect.fail(
         new InvalidScopesError({ message: "At least one scope is required" }),
+      );
+    }
+    const invalidScopes = scopes.filter((scope) => !PERMITTED_INBOUND_SCOPES.has(scope));
+    if (invalidScopes.length > 0) {
+      return yield* Effect.fail(
+        new InvalidScopesError({ message: `Unknown scopes: ${invalidScopes.join(", ")}` }),
       );
     }
 
@@ -171,6 +275,11 @@ export const registerServiceKey = (
           message: err instanceof Error ? err.message : "Invalid public key JWK",
         }),
     });
+
+    const canonicalJwk = canonicalisePublicJwk(input.publicKeyJwk);
+    if (!canonicalJwk) {
+      return yield* Effect.fail(new InvalidPublicKeyError({ message: "Invalid public key JWK" }));
+    }
 
     const { db } = yield* Db;
 
@@ -205,49 +314,76 @@ export const registerServiceKey = (
     const now = new Date();
     const normalisedScopes = scopes.join(",");
 
-    yield* Effect.tryPromise({
-      try: () =>
-        db
-          .insert(serviceAccounts)
-          .values({
-            serviceId: input.serviceId,
-            allowedScopes: normalisedScopes,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: serviceAccounts.serviceId,
-            set: { allowedScopes: normalisedScopes, updatedAt: now },
-          }),
+    const keyNotConflicting = notExists(
+      db
+        .select({ one: sql`1` })
+        .from(serviceAccountKeys)
+        .where(
+          and(
+            eq(serviceAccountKeys.keyId, input.keyId),
+            or(
+              ne(serviceAccountKeys.serviceId, input.serviceId),
+              isNotNull(serviceAccountKeys.revokedAt),
+            ),
+          ),
+        ),
+    );
+
+    const upsertAccount = db
+      .insert(serviceAccounts)
+      .values({
+        serviceId: input.serviceId,
+        allowedScopes: normalisedScopes,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: serviceAccounts.serviceId,
+        set: { allowedScopes: normalisedScopes, updatedAt: now },
+        setWhere: keyNotConflicting,
+      });
+
+    const upsertKey = db
+      .insert(serviceAccountKeys)
+      .values({
+        keyId: input.keyId,
+        serviceId: input.serviceId,
+        publicKeyJwk: canonicalJwk,
+        registeredAt: now,
+        expiresAt: input.expiresAt ?? null,
+        revokedAt: null,
+      })
+      .onConflictDoUpdate({
+        target: serviceAccountKeys.keyId,
+        set: {
+          publicKeyJwk: canonicalJwk,
+          expiresAt: input.expiresAt ?? null,
+        },
+        setWhere: and(
+          eq(serviceAccountKeys.serviceId, input.serviceId),
+          isNull(serviceAccountKeys.revokedAt),
+        ),
+      })
+      .returning({ keyId: serviceAccountKeys.keyId });
+
+    const cleanupOrphanAccount = db.delete(serviceAccounts).where(
+      and(
+        eq(serviceAccounts.serviceId, input.serviceId),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(serviceAccountKeys)
+            .where(eq(serviceAccountKeys.serviceId, input.serviceId)),
+        ),
+      ),
+    );
+
+    const results = yield* Effect.tryPromise({
+      try: () => commitBatchResults(db, [upsertAccount, upsertKey, cleanupOrphanAccount]),
       catch: (cause) => new ServiceKeyDbError({ cause }),
     });
 
-    const written = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .insert(serviceAccountKeys)
-          .values({
-            keyId: input.keyId,
-            serviceId: input.serviceId,
-            publicKeyJwk: input.publicKeyJwk,
-            registeredAt: now,
-            expiresAt: input.expiresAt ?? null,
-            revokedAt: null,
-          })
-          .onConflictDoUpdate({
-            target: serviceAccountKeys.keyId,
-            set: {
-              publicKeyJwk: input.publicKeyJwk,
-              expiresAt: input.expiresAt ?? null,
-            },
-            setWhere: and(
-              eq(serviceAccountKeys.serviceId, input.serviceId),
-              isNull(serviceAccountKeys.revokedAt),
-            ),
-          })
-          .returning({ keyId: serviceAccountKeys.keyId }),
-      catch: (cause) => new ServiceKeyDbError({ cause }),
-    });
+    const written = Array.isArray(results[1]) ? (results[1] as readonly { keyId: string }[]) : [];
 
     if (written.length === 0) {
       const raced = yield* readExisting();
@@ -271,7 +407,7 @@ export type RevokeServiceKeyOutcome = "revoked" | "already_revoked" | "unknown";
 /**
  * Revokes a registered ARC key in D1 and immediately evicts it from this
  * isolate's public-key cache. Preserves the original `revoked_at` timestamp if
- * already revoked.
+ * already revoked, and never reports revocation unless `revoked_at` is non-null.
  */
 export const revokeServiceKey = (
   keyId: string,
@@ -279,30 +415,66 @@ export const revokeServiceKey = (
   Effect.gen(function* () {
     const { db } = yield* Db;
     const nowSec = Math.floor(Date.now() / 1_000);
-    const updated = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .update(serviceAccountKeys)
-          .set({ revokedAt: nowSec })
-          .where(and(eq(serviceAccountKeys.keyId, keyId), isNull(serviceAccountKeys.revokedAt)))
-          .returning({ keyId: serviceAccountKeys.keyId }),
-      catch: (cause) => new ServiceKeyDbError({ cause }),
-    });
+
+    const attemptRevoke = () =>
+      Effect.tryPromise({
+        try: () =>
+          db
+            .update(serviceAccountKeys)
+            .set({ revokedAt: nowSec })
+            .where(and(eq(serviceAccountKeys.keyId, keyId), isNull(serviceAccountKeys.revokedAt)))
+            .returning({
+              keyId: serviceAccountKeys.keyId,
+              serviceId: serviceAccountKeys.serviceId,
+            }),
+        catch: (cause) => new ServiceKeyDbError({ cause }),
+      });
+
+    const updated = yield* attemptRevoke();
     if (updated.length > 0) {
-      evictServiceKeyCacheEntries({ keyId });
+      evictSingleKey(updated[0]!.serviceId, keyId);
       return "revoked" as const;
     }
+
     const existing = yield* Effect.tryPromise({
       try: () =>
         db
-          .select({ keyId: serviceAccountKeys.keyId })
+          .select({
+            keyId: serviceAccountKeys.keyId,
+            serviceId: serviceAccountKeys.serviceId,
+            revokedAt: serviceAccountKeys.revokedAt,
+          })
           .from(serviceAccountKeys)
           .where(eq(serviceAccountKeys.keyId, keyId))
           .limit(1),
       catch: (cause) => new ServiceKeyDbError({ cause }),
     });
-    if (existing.length > 0) {
-      evictServiceKeyCacheEntries({ keyId });
+
+    const row = existing[0];
+    if (!row) return "unknown" as const;
+    if (row.revokedAt !== null) {
+      evictSingleKey(row.serviceId, keyId);
+      return "already_revoked" as const;
+    }
+
+    const retried = yield* attemptRevoke();
+    if (retried.length > 0) {
+      evictSingleKey(retried[0]!.serviceId, keyId);
+      return "revoked" as const;
+    }
+
+    const confirmedRevoked = yield* Effect.tryPromise({
+      try: () =>
+        db
+          .select({ serviceId: serviceAccountKeys.serviceId })
+          .from(serviceAccountKeys)
+          .where(and(eq(serviceAccountKeys.keyId, keyId), isNotNull(serviceAccountKeys.revokedAt)))
+          .limit(1),
+      catch: (cause) => new ServiceKeyDbError({ cause }),
+    });
+
+    if (confirmedRevoked.length > 0) {
+      evictSingleKey(confirmedRevoked[0]!.serviceId, keyId);
       return "already_revoked" as const;
     }
     return "unknown" as const;
@@ -349,7 +521,7 @@ interface ArcCaller {
 
 function extractToken(authorization: string | undefined): string | null {
   if (!authorization) return null;
-  const m = authorization.match(/^ARC\s+(.+)$/i);
+  const m = authorization.match(/^ARC\s+(\S+)$/i);
   return m ? m[1] : null;
 }
 
@@ -359,34 +531,137 @@ function decodeJwtSegment(segment: string): string {
   return atob(padded);
 }
 
-function peekHeaderAndIssuer(token: string): { kid: string; iss: string } | null {
+function peekJwtPayloadIssuer(parts: readonly string[]): string | null {
   try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const header: unknown = JSON.parse(decodeJwtSegment(parts[0]!));
-    if (typeof header !== "object" || header === null || !("kid" in header)) return null;
-    if (typeof header.kid !== "string") return null;
     const payload: unknown = JSON.parse(decodeJwtSegment(parts[1]!));
     if (typeof payload !== "object" || payload === null || !("iss" in payload)) return null;
-    if (typeof payload.iss !== "string") return null;
-    return { kid: header.kid, iss: payload.iss };
+    return typeof payload.iss === "string" ? payload.iss : null;
   } catch {
     return null;
   }
 }
 
-/** Every scope Zap lets osn-api use: the account export and the account deletion. */
-export const PERMITTED_OSN_SCOPES: ReadonlySet<string> = new Set([
-  "account:export",
-  "account:erase",
-  "account:deletion-preview",
-]);
+function peekJwtHeaderKid(parts: readonly string[]): string | null {
+  try {
+    const header: unknown = JSON.parse(decodeJwtSegment(parts[0]!));
+    if (typeof header !== "object" || header === null || !("kid" in header)) return null;
+    return typeof header.kid === "string" ? header.kid : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchServiceKeyFromDb(
+  kid: string,
+  issuer: string,
+  run: <A, E>(eff: Effect.Effect<A, E, DbType>) => Promise<A>,
+  nowSec: number,
+): Promise<LoadedKeyOutcome> {
+  let row: ResolvedKeyRow | null;
+  try {
+    row = await run(
+      queryServiceKeyRow(kid, issuer).pipe(
+        Effect.tapError((e) =>
+          Effect.logError("zap.arc service key lookup failed").pipe(
+            Effect.annotateLogs({ tag: e._tag }),
+          ),
+        ),
+      ),
+    );
+  } catch {
+    return { kind: "db_error" };
+  }
+
+  if (!row) {
+    metricArcPublicKeyCacheMiss("unknown");
+    return {
+      kind: "negative",
+      issuer: "unknown",
+      reason: "unknown_issuer",
+      ttlSeconds: NEGATIVE_KEY_CACHE_TTL_SECONDS,
+    };
+  }
+
+  metricArcPublicKeyCacheMiss(row.serviceId);
+
+  if (row.revokedAt !== null) {
+    return {
+      kind: "negative",
+      issuer: row.serviceId,
+      reason: "revoked_key",
+      ttlSeconds: PUBLIC_KEY_CACHE_TTL_SECONDS,
+    };
+  }
+
+  if (row.expiresAt !== null && row.expiresAt <= nowSec) {
+    return {
+      kind: "negative",
+      issuer: row.serviceId,
+      reason: "revoked_key",
+      ttlSeconds: NEGATIVE_KEY_CACHE_TTL_SECONDS,
+    };
+  }
+
+  let publicKey: CryptoKey;
+  try {
+    publicKey = await importPublicKeyFromJwk(row.publicKeyJwk);
+  } catch {
+    return {
+      kind: "negative",
+      issuer: row.serviceId,
+      reason: "unknown_issuer",
+      ttlSeconds: NEGATIVE_KEY_CACHE_TTL_SECONDS,
+    };
+  }
+
+  const allowedScopes = new Set(
+    normaliseScopesList(row.allowedScopes).filter((scope) => PERMITTED_INBOUND_SCOPES.has(scope)),
+  );
+  const cacheExpiresAt =
+    row.expiresAt === null
+      ? nowSec + PUBLIC_KEY_CACHE_TTL_SECONDS
+      : Math.min(nowSec + PUBLIC_KEY_CACHE_TTL_SECONDS, row.expiresAt);
+  return {
+    kind: "ok",
+    entry: {
+      issuer: row.serviceId,
+      publicKey,
+      allowedScopes,
+      keyExpiresAt: row.expiresAt,
+      cacheExpiresAt,
+    },
+  };
+}
+
+function loadServiceKeyCoalesced(
+  key: string,
+  kid: string,
+  issuer: string,
+  run: <A, E>(eff: Effect.Effect<A, E, DbType>) => Promise<A>,
+  nowSec: number,
+  generation: number,
+): Promise<LoadedKeyOutcome> {
+  const flightKey = `${generation}\n${key}`;
+  const existing = inFlightKeyLoads.get(flightKey);
+  if (existing) return existing;
+  const load = fetchServiceKeyFromDb(kid, issuer, run, nowSec).finally(() => {
+    inFlightKeyLoads.delete(flightKey);
+  });
+  inFlightKeyLoads.set(flightKey, load);
+  return load;
+}
+
+/** Optional hooks for `requireArc`. */
+export interface RequireArcOptions {
+  /** Checked only on a cold cache miss before querying D1. Returns `false` to refuse with 429. */
+  readonly checkMissRateLimit?: () => boolean | Promise<boolean>;
+}
 
 /**
  * ARC token verification guard for Zap Elysia routes. Routes `iss: "osn-api"`
  * to osn-api's published JWKS and verifies every other registered service
  * against Zap's D1 `service_accounts` / `service_account_keys` tables with a
- * bounded per-isolate LRU cache.
+ * bounded per-isolate O(1) LRU cache, negative cache, and in-flight coalescing.
  */
 export async function requireArc(
   authorization: string | undefined,
@@ -395,8 +670,24 @@ export async function requireArc(
   expectedAudience: string,
   requiredScope: string,
   osnArc: OsnArcVerification,
+  options?: RequireArcOptions,
 ): Promise<ArcCaller | null> {
-  if (peekArcIssuer(authorization) === OSN_ARC_ISSUER) {
+  const raw = extractToken(authorization);
+  if (!raw) {
+    metricArcTokenVerification("unknown", "malformed");
+    set.status = 401;
+    return null;
+  }
+
+  const parts = raw.split(".");
+  if (parts.length !== 3) {
+    metricArcTokenVerification("unknown", "malformed");
+    set.status = 401;
+    return null;
+  }
+
+  const iss = peekJwtPayloadIssuer(parts);
+  if (iss === OSN_ARC_ISSUER) {
     const verdict = await verifyOsnArcToken(authorization, osnArc, {
       audience: expectedAudience,
       scope: requiredScope,
@@ -409,19 +700,21 @@ export async function requireArc(
     return { iss: OSN_ARC_ISSUER, aud: expectedAudience, scope: requiredScope };
   }
 
-  const raw = extractToken(authorization);
-  if (!raw) {
-    metricArcTokenVerification("unknown", "malformed");
+  const normalisedRequiredScope = requiredScope.toLowerCase();
+  if (!PERMITTED_INBOUND_SCOPES.has(normalisedRequiredScope)) {
+    metricArcTokenVerification(iss && ISSUER_PATTERN.test(iss) ? iss : "unknown", "scope_denied");
     set.status = 401;
     return null;
   }
 
-  const peeked = peekHeaderAndIssuer(raw);
+  const kid = peekJwtHeaderKid(parts);
   if (
-    !peeked ||
-    peeked.kid.length === 0 ||
-    peeked.kid.length > MAX_KID_LENGTH ||
-    !ISSUER_PATTERN.test(peeked.iss)
+    !iss ||
+    !kid ||
+    kid.length === 0 ||
+    kid.length > MAX_KID_LENGTH ||
+    !KID_PATTERN.test(kid) ||
+    !ISSUER_PATTERN.test(iss)
   ) {
     metricArcTokenVerification("unknown", "malformed");
     set.status = 401;
@@ -429,80 +722,81 @@ export async function requireArc(
   }
 
   const nowSec = Math.floor(Date.now() / 1_000);
-  const key = cacheKeyFor(peeked.iss, peeked.kid);
+  const key = cacheKeyFor(iss, kid);
   let entry = publicKeyCache.get(key);
 
   if (entry && entry.cacheExpiresAt > nowSec) {
     if (entry.keyExpiresAt !== null && entry.keyExpiresAt <= nowSec) {
-      deleteCacheKey(key);
+      publicKeyCache.delete(key);
       metricArcTokenVerification(entry.issuer, "revoked_key");
       set.status = 401;
       return null;
     }
-    if (!entry.allowedScopes.has(requiredScope.toLowerCase())) {
+    if (!entry.allowedScopes.has(normalisedRequiredScope)) {
       metricArcTokenVerification(entry.issuer, "scope_denied");
       set.status = 401;
       return null;
     }
-    touchCacheKey(key);
+    touchCacheKey(key, entry);
     metricArcPublicKeyCacheHit(entry.issuer);
   } else {
-    if (entry) deleteCacheKey(key);
-    let row: ResolvedKeyRow | null;
-    try {
-      row = await run(
-        queryServiceKeyRow(peeked.kid, peeked.iss).pipe(
-          Effect.tapError((e) =>
-            Effect.logError("zap.arc service key lookup failed").pipe(
-              Effect.annotateLogs({ tag: e._tag }),
-            ),
-          ),
-        ),
-      );
-    } catch {
+    if (entry) publicKeyCache.delete(key);
+
+    const neg = negativeKeyCache.get(key);
+    if (neg && neg.expiresAt > nowSec) {
+      negativeKeyCache.delete(key);
+      negativeKeyCache.set(key, neg);
+      metricArcTokenVerification(neg.issuer, neg.reason);
+      set.status = 401;
+      return null;
+    }
+    if (neg) negativeKeyCache.delete(key);
+
+    if (options?.checkMissRateLimit) {
+      let allowed: boolean;
+      try {
+        allowed = await options.checkMissRateLimit();
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) {
+        set.status = 429;
+        return null;
+      }
+    }
+
+    let generation = publicKeyCacheGeneration;
+    let outcome = await loadServiceKeyCoalesced(key, kid, iss, run, nowSec, generation);
+
+    if (publicKeyCacheGeneration !== generation) {
+      generation = publicKeyCacheGeneration;
+      outcome = await fetchServiceKeyFromDb(kid, iss, run, Math.floor(Date.now() / 1_000));
+    }
+
+    if (outcome.kind === "db_error") {
       set.status = 401;
       return null;
     }
 
-    if (!row) {
-      metricArcPublicKeyCacheMiss("unknown");
-      metricArcTokenVerification("unknown", "unknown_issuer");
+    if (outcome.kind === "negative") {
+      if (publicKeyCacheGeneration === generation) {
+        storeNegativeEntry(key, {
+          issuer: outcome.issuer,
+          reason: outcome.reason,
+          expiresAt: nowSec + outcome.ttlSeconds,
+        });
+      }
+      metricArcTokenVerification(outcome.issuer, outcome.reason);
       set.status = 401;
       return null;
     }
 
-    metricArcPublicKeyCacheMiss(row.serviceId);
-
-    if (row.revokedAt !== null || (row.expiresAt !== null && row.expiresAt <= nowSec)) {
-      metricArcTokenVerification(row.serviceId, "revoked_key");
-      set.status = 401;
-      return null;
+    entry = outcome.entry;
+    if (publicKeyCacheGeneration === generation) {
+      storeCacheEntry(key, entry);
     }
 
-    let publicKey: CryptoKey;
-    try {
-      publicKey = await importPublicKeyFromJwk(row.publicKeyJwk);
-    } catch {
-      metricArcTokenVerification(row.serviceId, "unknown_issuer");
-      set.status = 401;
-      return null;
-    }
-
-    const allowedScopes = new Set(normaliseScopesList(row.allowedScopes));
-    const cacheExpiresAt =
-      row.expiresAt === null
-        ? nowSec + PUBLIC_KEY_CACHE_TTL_SECONDS
-        : Math.min(nowSec + PUBLIC_KEY_CACHE_TTL_SECONDS, row.expiresAt);
-    entry = {
-      issuer: row.serviceId,
-      publicKey,
-      allowedScopes,
-      keyExpiresAt: row.expiresAt,
-      cacheExpiresAt,
-    };
-    storeCacheEntry(key, entry);
-
-    if (!entry.allowedScopes.has(requiredScope.toLowerCase())) {
+    if (!entry.allowedScopes.has(normalisedRequiredScope)) {
       metricArcTokenVerification(entry.issuer, "scope_denied");
       set.status = 401;
       return null;
@@ -527,11 +821,3 @@ export async function requireArc(
     return null;
   }
 }
-
-/**
- * Scopes a registered key may hold: `chat:c2b` lets a trusted service
- * (cire-api) provision consumer-to-business chats and CRUD their
- * server-visible messages via `/internal/chats*`. osn-api's scopes are
- * {@link PERMITTED_OSN_SCOPES}, through its published keys.
- */
-export const PERMITTED_INBOUND_SCOPES = new Set(["chat:c2b"]);

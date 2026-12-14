@@ -194,8 +194,11 @@ export const metricDeletionReplayRecord = (
   dryRun: boolean,
 ): void => deletionReplayRecords.inc({ kind: "account_erased", outcome, dry_run: dryRun });
 
-/** Bounded endpoint names for internal service-key admin rate limiting. */
-export type ZapInternalRateLimitedEndpoint = "register_service" | "revoke_service_key";
+/** Bounded endpoint names for internal service-key rate limiting. */
+export type ZapInternalRateLimitedEndpoint =
+  | "register_service"
+  | "revoke_service_key"
+  | "arc_key_miss";
 
 const internalRateLimited = createCounter<{ endpoint: ZapInternalRateLimitedEndpoint }>({
   name: ZAP_METRICS.internalRateLimited,

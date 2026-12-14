@@ -358,6 +358,7 @@ describe("zap-api's Worker entry and its deletion records", () => {
       OSN_ISSUER_URL: OSN_ISSUER,
       OSN_JWKS_URL: `${OSN_ISSUER}/.well-known/jwks.json`,
     };
+    const prevSecret = process.env.INTERNAL_SERVICE_SECRET;
     process.env.INTERNAL_SERVICE_SECRET = secret;
     try {
       const reg = await worker.fetch(
@@ -431,7 +432,8 @@ describe("zap-api's Worker entry and its deletion records", () => {
       );
       expect(afterRevoke.status).toBe(401);
     } finally {
-      delete process.env.INTERNAL_SERVICE_SECRET;
+      if (prevSecret === undefined) delete process.env.INTERNAL_SERVICE_SECRET;
+      else process.env.INTERNAL_SERVICE_SECRET = prevSecret;
     }
   });
 });

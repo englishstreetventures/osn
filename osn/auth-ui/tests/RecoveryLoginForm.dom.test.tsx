@@ -392,12 +392,12 @@ describe("RecoveryLoginForm — error lines", () => {
     });
 
     it.each([
-      ["Email me a link", /Send the link/i],
-      ["Use a recovery code", /Sign in with recovery code/i],
-      ["Use your authenticator app", /^Continue$/i],
+      ["Email me a link", /Send the link/i, "email"] as const,
+      ["Use a recovery code", /Sign in with recovery code/i, "code"] as const,
+      ["Use your authenticator app", /^Continue$/i, "totp"] as const,
     ])(
-      "shows the load-failed alert without bypass copy on %s and keeps submit disabled",
-      async (choice, submitName) => {
+      "shows the load-failed alert without bypass copy on %s and keeps submit disabled even with valid inputs",
+      async (choice, submitName, kind) => {
         (globalThis as unknown as { turnstile?: unknown }).turnstile = {
           render: vi.fn((_el: HTMLElement, opts: { "error-callback"?: () => void }) => {
             opts["error-callback"]?.();
@@ -408,6 +408,15 @@ describe("RecoveryLoginForm — error lines", () => {
         };
         mountFull({ turnstileSiteKey: "0x4AAAAAADnA2piUnbgG_kVw" });
         fireEvent.click(screen.getByRole("button", { name: choice }));
+        if (kind === "email") {
+          fill(/Email address on the account/i, "alice@example.com");
+        } else if (kind === "code") {
+          fill(/Email or @handle/i, "alice");
+          fill(/Recovery code/i, "abcd-1234-5678-ef00");
+        } else {
+          fill(/Email or @handle/i, "alice");
+          await enterCode("Code from your authenticator app", "654321");
+        }
         const alert = await screen.findByRole("alert");
         expect(alert.textContent).toContain("Couldn't load the verification challenge.");
         expect(alert.textContent).not.toContain("doesn't need this challenge");
@@ -499,9 +508,10 @@ describe("RecoveryLoginForm — error lines", () => {
           turnstileToken: "tok-code-2",
         }),
       );
+      expect(reset).toHaveBeenCalledTimes(2);
     });
 
-    it("gates TOTP recovery submit on Turnstile, forwards token, resets on refusal, preserves code on turnstile_failed, and clears stale tokens across views", async () => {
+    it("gates TOTP recovery submit on Turnstile, forwards token, resets on refusal, preserves code on turnstile_failed, holds focus, and clears stale tokens across views", async () => {
       let deliver: ((token: string) => void) | undefined;
       const clearDeliver = () => {
         deliver = undefined;
@@ -538,6 +548,7 @@ describe("RecoveryLoginForm — error lines", () => {
       await waitFor(() => expect(deliver).toBeDefined());
       sendToken("tok-totp-1");
       await waitFor(() => expect(submit().disabled).toBe(false));
+      submit().focus();
       fireEvent.click(submit());
 
       const alert = await screen.findByRole("alert");
@@ -550,9 +561,13 @@ describe("RecoveryLoginForm — error lines", () => {
       expect(reset).toHaveBeenCalledTimes(1);
       expect(submit().disabled).toBe(true);
       expect(boxes.map((b) => b.value)).toEqual(["6", "5", "4", "3", "2", "1"]);
+      expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Human verification challenge" }),
+      );
 
       sendToken("tok-totp-2");
       await waitFor(() => expect(submit().disabled).toBe(false));
+      expect(document.activeElement).toBe(submit());
       fireEvent.click(submit());
       await screen.findByRole("heading", { name: /Add a passkey to get back in/i });
       expect(stub.totpRecoveryComplete).toHaveBeenLastCalledWith({
@@ -561,6 +576,43 @@ describe("RecoveryLoginForm — error lines", () => {
         turnstileToken: "tok-totp-2",
       });
       expect(reset).toHaveBeenCalledTimes(1);
+    });
+
+    it("focuses box 1 without bouncing through the challenge group when TOTP code is invalid", async () => {
+      let deliver: ((token: string) => void) | undefined;
+      const sendToken = (token: string) => {
+        deliver?.(token);
+      };
+      (globalThis as unknown as { turnstile?: unknown }).turnstile = {
+        render: vi.fn((_el: HTMLElement, opts: { callback?: (t: string) => void }) => {
+          deliver = opts.callback;
+          return "widget-totp-invalid";
+        }),
+        reset: vi.fn(),
+        remove: vi.fn(),
+      };
+      stub.totpRecoveryComplete.mockRejectedValueOnce(
+        apiError("PLANTED-totp-bad", 400, "invalid_request"),
+      );
+      mountFull({ turnstileSiteKey: "0x4AAAAAADnA2piUnbgG_kVw" });
+      fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+      fill(/Email or @handle/i, "alice");
+      const boxes = await enterCode("Code from your authenticator app", "654321");
+      const challenge = screen.getByRole("group", { name: "Human verification challenge" });
+      const challengeFocused = vi.fn();
+      challenge.addEventListener("focus", challengeFocused);
+
+      await waitFor(() => expect(deliver).toBeDefined());
+      sendToken("tok-totp-bad");
+      const submit = () => screen.getByRole("button", { name: /^Continue$/i }) as HTMLButtonElement;
+      await waitFor(() => expect(submit().disabled).toBe(false));
+      submit().focus();
+      fireEvent.click(submit());
+
+      await screen.findByRole("alert");
+      expect(boxes.map((b) => b.value)).toEqual(["", "", "", "", "", ""]);
+      expect(document.activeElement).toBe(boxes[0]);
+      expect(challengeFocused).not.toHaveBeenCalled();
     });
   });
 });

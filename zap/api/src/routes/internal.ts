@@ -5,6 +5,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { OsnArcVerification } from "@shared/osn-auth-client/arc";
 import {
+  clientNetwork,
   getClientIp,
   isUnresolvedIp,
   type ClientIpOptions,
@@ -122,7 +123,7 @@ export const createInternalRoutes = (
   deletionRecords: DeletionRecordStore = missingDeletionRecordStore(),
   rateLimiters: Pick<
     ZapRateLimiters,
-    "registerService" | "revokeServiceKey"
+    "registerService" | "revokeServiceKey" | "arcKeyMiss"
   > = createDefaultZapRateLimiters(),
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = { trustCloudflare: true },
 ) => {
@@ -151,7 +152,7 @@ export const createInternalRoutes = (
     }
     let allowed: boolean;
     try {
-      allowed = await limiter.check(ip);
+      allowed = await limiter.check(clientNetwork(ip));
     } catch {
       allowed = false;
     }
@@ -160,6 +161,31 @@ export const createInternalRoutes = (
       return false;
     }
     return true;
+  };
+
+  const checkArcMissRateLimit = (
+    headers: Record<string, string | undefined>,
+    server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+    request: Request,
+  ) => {
+    return async (): Promise<boolean> => {
+      const ip = getClientIp(headers, {
+        ...clientIpConfig,
+        socketIp: server?.requestIP?.(request)?.address ?? null,
+      });
+      const bucket = isUnresolvedIp(ip) ? "unresolved" : clientNetwork(ip);
+      let allowed: boolean;
+      try {
+        allowed = await rateLimiters.arcKeyMiss.check(bucket);
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) {
+        metricInternalRateLimited("arc_key_miss");
+        return false;
+      }
+      return true;
+    };
   };
 
   const serviceSecretMinLength = (): number =>
@@ -232,6 +258,11 @@ export const createInternalRoutes = (
                   set.status = 400;
                   return { error: "service_id_reserved" } as const;
                 }),
+              InvalidServiceKeyInputError: () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Invalid serviceId or keyId format" } as const;
+                }),
               InvalidScopesError: () =>
                 Effect.sync(() => {
                   set.status = 400;
@@ -256,10 +287,14 @@ export const createInternalRoutes = (
       },
       {
         body: t.Object({
-          serviceId: t.String({ minLength: 1 }),
-          keyId: t.String({ minLength: 1 }),
-          publicKeyJwk: t.String({ minLength: 1 }),
-          allowedScopes: t.String({ minLength: 1 }),
+          serviceId: t.String({
+            minLength: 2,
+            maxLength: 31,
+            pattern: "^[a-z][a-z0-9-]{1,30}$",
+          }),
+          keyId: t.String({ minLength: 1, maxLength: 128 }),
+          publicKeyJwk: t.String({ minLength: 2, maxLength: 2048 }),
+          allowedScopes: t.String({ minLength: 1, maxLength: 256 }),
           expiresAt: t.Optional(t.Integer({ minimum: 0 })),
         }),
       },
@@ -312,7 +347,7 @@ export const createInternalRoutes = (
           ),
         );
       },
-      { params: t.Object({ keyId: t.String({ minLength: 1 }) }) },
+      { params: t.Object({ keyId: t.String({ minLength: 1, maxLength: 128 }) }) },
     )
     .post(
       "/account-export",
@@ -435,7 +470,7 @@ export const createInternalRoutes = (
     )
     .post(
       "/chats",
-      async ({ body, headers, set }) => {
+      async ({ body, headers, set, server, request }) => {
         const caller = await requireArc(
           headers.authorization,
           set,
@@ -443,8 +478,11 @@ export const createInternalRoutes = (
           AUDIENCE,
           "chat:c2b",
           osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
         );
-        if (!caller) return { error: "Unauthorized" };
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const result = await runtime.runPromise(
           provisionC2bChat({
@@ -480,7 +518,7 @@ export const createInternalRoutes = (
     )
     .post(
       "/chats/:chatId/messages",
-      async ({ body, headers, params, set }) => {
+      async ({ body, headers, params, set, server, request }) => {
         const caller = await requireArc(
           headers.authorization,
           set,
@@ -488,8 +526,11 @@ export const createInternalRoutes = (
           AUDIENCE,
           "chat:c2b",
           osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
         );
-        if (!caller) return { error: "Unauthorized" };
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const result = await runtime.runPromise(
           sendC2bMessage(params.chatId, body.senderProfileId, { body: body.body }).pipe(
@@ -542,7 +583,7 @@ export const createInternalRoutes = (
     )
     .get(
       "/chats/:chatId/messages",
-      async ({ headers, params, query, set }) => {
+      async ({ headers, params, query, set, server, request }) => {
         const caller = await requireArc(
           headers.authorization,
           set,
@@ -550,8 +591,11 @@ export const createInternalRoutes = (
           AUDIENCE,
           "chat:c2b",
           osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
         );
-        if (!caller) return { error: "Unauthorized" };
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const limit = query.limit;
         const before = query.before ?? undefined;

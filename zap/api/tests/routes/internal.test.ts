@@ -6,13 +6,20 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
-import { chatMembers, serviceAccountKeys } from "@zap/db/schema";
+import { chatMembers, serviceAccountKeys, serviceAccounts } from "@zap/db/schema";
+import { Db } from "@zap/db/service";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 
-import { _resetServiceKeyCacheForTests } from "../../src/lib/arc-middleware";
+import {
+  _resetServiceKeyCacheForTests,
+  registerServiceKey,
+  requireArc,
+  revokeServiceKey,
+} from "../../src/lib/arc-middleware";
 import { MAX_EXPORT_PROFILE_IDS } from "../../src/lib/limits";
+import * as zapMetrics from "../../src/metrics";
 import { createDefaultZapRateLimiters } from "../../src/routes/chats";
 import { createInternalRoutes } from "../../src/routes/internal";
 import {
@@ -177,7 +184,7 @@ describe("zap internal routes — register-service gates", () => {
     ["OSN_ENV", "production"],
     ["ZAP_ENV", "staging"],
   ] as const)(
-    "returns 501 when INTERNAL_SERVICE_SECRET is shorter than 32 chars in non-local tier (%s=%s)",
+    "enforces 32-char INTERNAL_SERVICE_SECRET floor (31 -> 501, 32 -> 200) in non-local tier (%s=%s)",
     async (envKey, envVal) => {
       process.env[envKey] = envVal;
       process.env.INTERNAL_SERVICE_SECRET = "s".repeat(31);
@@ -191,8 +198,42 @@ describe("zap internal routes — register-service gates", () => {
       expect(reg.status).toBe(501);
       const rev = await del(app, `/internal/service-keys/${KID}`, `Bearer ${"s".repeat(31)}`);
       expect(rev.status).toBe(501);
+
+      const exact32 = "s".repeat(32);
+      process.env.INTERNAL_SERVICE_SECRET = exact32;
+      const regOk = await post(
+        app,
+        "/internal/register-service",
+        registerBody(),
+        `Bearer ${exact32}`,
+      );
+      expect(regOk.status).toBe(200);
+      const revOk = await del(app, `/internal/service-keys/${KID}`, `Bearer ${exact32}`);
+      expect(revOk.status).toBe(200);
     },
   );
+
+  it("refuses DELETE /internal/service-keys/:keyId without valid bearer secret and leaves D1 row unrevoked", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    expect(
+      (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
+    ).toBe(200);
+
+    expect((await del(app, `/internal/service-keys/${KID}`)).status).toBe(401);
+    expect(
+      (await del(app, `/internal/service-keys/${KID}`, "Bearer wrong-secret-oops")).status,
+    ).toBe(401);
+
+    delete process.env.INTERNAL_SERVICE_SECRET;
+    expect((await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(501);
+
+    const [row] = await db
+      .select({ revokedAt: serviceAccountKeys.revokedAt })
+      .from(serviceAccountKeys)
+      .where(eq(serviceAccountKeys.keyId, KID));
+    expect(row!.revokedAt).toBeNull();
+  });
 
   it("allows a short INTERNAL_SERVICE_SECRET in local dev and sets Cache-Control: no-store", async () => {
     process.env.INTERNAL_SERVICE_SECRET = "local-dev-secret";
@@ -207,12 +248,14 @@ describe("zap internal routes — register-service gates", () => {
     expect(reg.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("returns 429 on missing cf-connecting-ip, rate-limit exhaustion, or throwing limiter", async () => {
+  it("returns 429 on missing cf-connecting-ip, rate-limit exhaustion, throwing limiter, or untrusted cf header and records metric", async () => {
+    const rateLimitedSpy = vi.spyOn(zapMetrics, "metricInternalRateLimited");
     const layer = createTestLayer();
     const tightLimiters = {
       ...createDefaultZapRateLimiters(),
       registerService: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
       revokeServiceKey: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      arcKeyMiss: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
     };
     const app = createInternalRoutes(layer, osn.verification, undefined, tightLimiters);
 
@@ -224,6 +267,7 @@ describe("zap internal routes — register-service gates", () => {
       }),
     );
     expect(noIp.status).toBe(429);
+    expect(rateLimitedSpy).toHaveBeenCalledWith("register_service");
 
     const noIpDel = await app.handle(
       new Request(`http://localhost/internal/service-keys/${KID}`, {
@@ -232,6 +276,7 @@ describe("zap internal routes — register-service gates", () => {
       }),
     );
     expect(noIpDel.status).toBe(429);
+    expect(rateLimitedSpy).toHaveBeenCalledWith("revoke_service_key");
 
     expect(
       (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
@@ -242,6 +287,52 @@ describe("zap internal routes — register-service gates", () => {
 
     expect((await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(200);
     expect((await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`)).status).toBe(429);
+
+    const missTok1 = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "unknown-miss-1",
+    });
+    const missTok2 = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "unknown-miss-2",
+    });
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${missTok1}`,
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${missTok2}`,
+        )
+      ).status,
+    ).toBe(429);
+    expect(rateLimitedSpy).toHaveBeenCalledWith("arc_key_miss");
+
+    const directModeApp = createInternalRoutes(
+      layer,
+      osn.verification,
+      undefined,
+      createDefaultZapRateLimiters(),
+      {},
+    );
+    expect(
+      (await post(directModeApp, "/internal/register-service", registerBody(), `Bearer ${SECRET}`))
+        .status,
+    ).toBe(429);
 
     const throwingLimiter: RateLimiterBackend = {
       check: () => Promise.reject(new Error("limiter down")),
@@ -333,6 +424,10 @@ describe("zap internal routes — register-service gates", () => {
     );
     expect(rejectedFreshIsolate.status).toBe(401);
 
+    await db
+      .update(serviceAccountKeys)
+      .set({ revokedAt: 1_000 })
+      .where(eq(serviceAccountKeys.keyId, KID));
     const repeatRevoke = await del(isolateA, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`);
     expect(repeatRevoke.status).toBe(200);
     expect(await repeatRevoke.json()).toEqual({ ok: true, alreadyRevoked: true });
@@ -340,7 +435,7 @@ describe("zap internal routes — register-service gates", () => {
       .select({ revokedAt: serviceAccountKeys.revokedAt })
       .from(serviceAccountKeys)
       .where(eq(serviceAccountKeys.keyId, KID));
-    expect(rowAfterRepeat!.revokedAt).toBe(rowAfterFirst!.revokedAt);
+    expect(rowAfterRepeat!.revokedAt).toBe(1_000);
 
     const reregisterRevoked = await post(
       isolateA,
@@ -404,6 +499,396 @@ describe("zap internal routes — register-service gates", () => {
       expect(res.status).toBe(401);
     }
     expect(captured).toEqual([]);
+  });
+
+  it("evicts cached keys on rotation and rejects cached keys once expiresAt passes", async () => {
+    const { layer } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const secondPair = await generateArcKeyPair();
+    const secondPublicJwk = await exportKeyToJwk(secondPair.publicKey);
+
+    expect(
+      (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
+    ).toBe(200);
+    const firstToken = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: KID,
+    });
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${firstToken}`,
+        )
+      ).status,
+    ).toBe(201);
+
+    expect(
+      (
+        await post(
+          app,
+          "/internal/register-service",
+          { ...registerBody(), publicKeyJwk: secondPublicJwk },
+          `Bearer ${SECRET}`,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${firstToken}`,
+        )
+      ).status,
+    ).toBe(401);
+    const secondToken = await signArcToken(secondPair.privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: KID,
+    });
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${secondToken}`,
+        )
+      ).status,
+    ).toBe(201);
+
+    const baseMs = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseMs);
+    try {
+      const expKid = "short-lived-kid";
+      expect(
+        (
+          await post(
+            app,
+            "/internal/register-service",
+            {
+              ...registerBody(),
+              keyId: expKid,
+              expiresAt: Math.floor(baseMs / 1_000) + 30,
+            },
+            `Bearer ${SECRET}`,
+          )
+        ).status,
+      ).toBe(200);
+      const expToken = await signArcToken(privateKey, {
+        iss: "cire-api",
+        aud: "zap-api",
+        scope: "chat:c2b",
+        kid: expKid,
+      });
+      expect(
+        (
+          await post(
+            app,
+            "/internal/chats",
+            { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+            `ARC ${expToken}`,
+          )
+        ).status,
+      ).toBe(201);
+
+      nowSpy.mockReturnValue(baseMs + 31_000);
+      expect(
+        (
+          await post(
+            app,
+            "/internal/chats",
+            { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+            `ARC ${expToken}`,
+          )
+        ).status,
+      ).toBe(401);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("rejects private or malformed JWK on POST /internal/register-service with 400 and writes zero rows", async () => {
+    const { layer, db } = createTestDb();
+    const app = createInternalRoutes(layer, osn.verification);
+    const privateJwk = await exportKeyToJwk(privateKey);
+
+    for (const badJwk of [privateJwk, "{not-valid-json"]) {
+      const res = await post(
+        app,
+        "/internal/register-service",
+        { ...registerBody(), publicKeyJwk: badJwk },
+        `Bearer ${SECRET}`,
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "Invalid public key JWK" });
+    }
+
+    expect(await db.select().from(serviceAccounts)).toEqual([]);
+    expect(await db.select().from(serviceAccountKeys)).toEqual([]);
+  });
+
+  it("rejects cross-service issuer spoofing, enforces PERMITTED_INBOUND_SCOPES in requireArc/registerServiceKey, and negative-caches unknown keys", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const app = createInternalRoutes(layer, osn.verification);
+
+    expect(
+      (await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`)).status,
+    ).toBe(200);
+
+    const forgedIssuerToken = await signArcToken(privateKey, {
+      iss: "other-service",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: KID,
+    });
+    captured.length = 0;
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${forgedIssuerToken}`,
+        )
+      ).status,
+    ).toBe(401);
+    const firstMissQueries = captured.length;
+    expect(firstMissQueries).toBeGreaterThan(0);
+
+    captured.length = 0;
+    expect(
+      (
+        await post(
+          app,
+          "/internal/chats",
+          { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+          `ARC ${forgedIssuerToken}`,
+        )
+      ).status,
+    ).toBe(401);
+    expect(captured).toEqual([]);
+
+    const now = new Date();
+    await Effect.runPromise(
+      Effect.flatMap(Db, ({ db }) =>
+        Effect.promise(async () => {
+          await db.insert(serviceAccounts).values({
+            serviceId: "rogue-svc",
+            allowedScopes: "account:erase",
+            createdAt: now,
+            updatedAt: now,
+          });
+          await db.insert(serviceAccountKeys).values({
+            keyId: "rogue-kid",
+            serviceId: "rogue-svc",
+            publicKeyJwk,
+            registeredAt: now,
+            revokedAt: null,
+            expiresAt: null,
+          });
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+    const rogueEraseToken = await signArcToken(privateKey, {
+      iss: "rogue-svc",
+      aud: "zap-api",
+      scope: "account:erase",
+      kid: "rogue-kid",
+    });
+    captured.length = 0;
+    expect(
+      (
+        await post(
+          app,
+          "/internal/account-deleted",
+          { accountId: "acc_x", profileIds: ["usr_x"] },
+          `ARC ${rogueEraseToken}`,
+        )
+      ).status,
+    ).toBe(401);
+    expect(captured).toEqual([]);
+
+    const badScopeExit = await Effect.runPromiseExit(
+      registerServiceKey({
+        serviceId: "rogue-svc",
+        keyId: "rogue-kid-2",
+        publicKeyJwk,
+        allowedScopes: "account:erase",
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(badScopeExit._tag).toBe("Failure");
+  });
+
+  it("fails closed with 401/500 on D1 errors without leaking driver details", async () => {
+    const brokenDb = new Proxy(
+      {},
+      {
+        get() {
+          return () => {
+            throw new Error("D1_SECRET_INTERNAL_DRIVER_ERR");
+          };
+        },
+      },
+    );
+    const failingLayer = Layer.succeed(Db, { db: brokenDb as never });
+    const app = createInternalRoutes(failingLayer, osn.verification);
+
+    const reg = await post(app, "/internal/register-service", registerBody(), `Bearer ${SECRET}`);
+    expect(reg.status).toBe(500);
+    expect(await reg.json()).toEqual({ error: "Internal server error" });
+
+    const rev = await del(app, `/internal/service-keys/${KID}`, `Bearer ${SECRET}`);
+    expect(rev.status).toBe(500);
+    expect(await rev.json()).toEqual({ error: "Internal server error" });
+
+    const tok = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: KID,
+    });
+    const verify = await post(
+      app,
+      "/internal/chats",
+      { memberProfileIds: ["usr_a", "usr_b"], createdByProfileId: "usr_a" },
+      `ARC ${tok}`,
+    );
+    expect(verify.status).toBe(401);
+  });
+
+  it("keeps service_accounts atomic under concurrent registerServiceKey races and never confirms revocation on a live key", async () => {
+    const { layer, db } = createTestDb();
+    const sharedKid = "raced-kid";
+
+    const [exitA, exitB] = await Effect.runPromise(
+      Effect.all(
+        [
+          Effect.exit(
+            registerServiceKey({
+              serviceId: "svc-alpha",
+              keyId: sharedKid,
+              publicKeyJwk,
+              allowedScopes: "chat:c2b",
+            }),
+          ),
+          Effect.exit(
+            registerServiceKey({
+              serviceId: "svc-beta",
+              keyId: sharedKid,
+              publicKeyJwk,
+              allowedScopes: "chat:c2b",
+            }),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(layer)),
+    );
+
+    const successes = [exitA, exitB].filter((e) => e._tag === "Success");
+    const failures = [exitA, exitB].filter((e) => e._tag === "Failure");
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+
+    const accounts = await db.select().from(serviceAccounts);
+    const keys = await db.select().from(serviceAccountKeys);
+    expect(keys).toHaveLength(1);
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]!.serviceId).toBe(keys[0]!.serviceId);
+
+    const raceKid2 = "raced-revoke-kid";
+    const [, revOutcome] = await Effect.runPromise(
+      Effect.all(
+        [
+          Effect.exit(
+            registerServiceKey({
+              serviceId: "svc-gamma",
+              keyId: raceKid2,
+              publicKeyJwk,
+              allowedScopes: "chat:c2b",
+            }),
+          ),
+          revokeServiceKey(raceKid2),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(layer)),
+    );
+    const [row2] = await db
+      .select({ revokedAt: serviceAccountKeys.revokedAt })
+      .from(serviceAccountKeys)
+      .where(eq(serviceAccountKeys.keyId, raceKid2));
+    expect(revOutcome === "unknown" || row2?.revokedAt !== null).toBe(true);
+  });
+
+  it("does not re-cache a key revoked mid-flight during a cold requireArc miss", async () => {
+    const { layer } = createTestDb();
+    await Effect.runPromise(
+      registerServiceKey({
+        serviceId: "cire-api",
+        keyId: "inflight-kid",
+        publicKeyJwk,
+        allowedScopes: "chat:c2b",
+      }).pipe(Effect.provide(layer)),
+    );
+    const tok = await signArcToken(privateKey, {
+      iss: "cire-api",
+      aud: "zap-api",
+      scope: "chat:c2b",
+      kid: "inflight-kid",
+    });
+
+    let releaseQuery!: () => void;
+    const queryStarted = new Promise<void>((resolve) => {
+      releaseQuery = resolve;
+    });
+    let unblockQuery!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      unblockQuery = resolve;
+    });
+
+    let intercepted = false;
+    const runWithPause = async <A, E>(eff: Effect.Effect<A, E, Db>): Promise<A> => {
+      const result = await Effect.runPromise(eff.pipe(Effect.provide(layer)));
+      if (!intercepted) {
+        intercepted = true;
+        releaseQuery();
+        await gate;
+      }
+      return result;
+    };
+
+    const set1: { status?: number | string } = {};
+    const firstCall = requireArc(`ARC ${tok}`, set1, runWithPause, "zap-api", "chat:c2b", {
+      osnIssuer: osn.verification.issuer,
+      kidSecret: undefined,
+    });
+    await queryStarted;
+    const revOutcome = await Effect.runPromise(
+      revokeServiceKey("inflight-kid").pipe(Effect.provide(layer)),
+    );
+    expect(revOutcome).toBe("revoked");
+    unblockQuery();
+    expect(await firstCall).toBeNull();
+    expect(set1.status).toBe(401);
+
+    const set2: { status?: number | string } = {};
+    const secondCall = await requireArc(
+      `ARC ${tok}`,
+      set2,
+      (eff) => Effect.runPromise(eff.pipe(Effect.provide(layer))),
+      "zap-api",
+      "chat:c2b",
+      { osnIssuer: osn.verification.issuer, kidSecret: undefined },
+    );
+    expect(secondCall).toBeNull();
+    expect(set2.status).toBe(401);
   });
 });
 

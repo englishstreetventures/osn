@@ -78,10 +78,11 @@ function state(title: string, intro: JSX.Element, view: () => JSX.Element): Stor
 export const FailedToLoad = state(
   "failed to load",
   <>
-    Register's line, with no other way on: the causes a person can act on, a content blocker, an
-    extension or a network that blocks <Mono>challenges.cloudflare.com</Mono>, then Try again, the
-    underlined action that ends the line. It is an alert, read once. Press Try again: focus moves to
-    the challenge, the line goes, and the stand-in passes.
+    The line SignIn, Register, and RecoveryLoginForm show when the challenge cannot load, with no
+    other way on: the causes a person can act on, a content blocker, an extension or a network that
+    blocks <Mono>challenges.cloudflare.com</Mono>, then Try again, the underlined action that ends
+    the line. It is an alert, read once. Press Try again: focus moves to the challenge, the line
+    goes, and the stand-in passes.
   </>,
   () => (
     <WithStandIn api={standIn(1)}>

@@ -317,7 +317,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   );
 
   createRenderEffect(
-    () => !busy() && turnstileOn() && !turnstileToken(),
+    () => !busy() && turnstileOn() && !turnstileToken() && challengeReadyForSubmit(),
     (lost) => {
       if (lost && submitButton && document.activeElement === submitButton) holdForSubmit();
     },
@@ -515,7 +515,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     e.preventDefault();
     if (busy() || !identifier().trim() || !code().trim()) return;
     if (turnstileOn() && !turnstileToken()) {
-      setError(plainError("Please complete the verification challenge below."));
+      setError(plainError("Please complete the verification challenge above."));
       return;
     }
     setBusy(true);
@@ -553,7 +553,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     e.preventDefault();
     if (busy() || !email().trim()) return;
     if (turnstileOn() && !turnstileToken()) {
-      setError(plainError("Please complete the verification challenge below."));
+      setError(plainError("Please complete the verification challenge above."));
       return;
     }
     setBusy(true);
@@ -588,7 +588,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   async function verifyTotpCode() {
     if (busy() || !identifier().trim() || code().length !== 6) return;
     if (turnstileOn() && !turnstileToken()) {
-      setError(plainError("Please complete the verification challenge below."));
+      setError(plainError("Please complete the verification challenge above."));
       return;
     }
     setBusy(true);

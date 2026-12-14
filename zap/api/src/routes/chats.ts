@@ -56,6 +56,8 @@ export interface ZapRateLimiters {
   readonly registerService: RateLimiterBackend;
   /** DELETE /internal/service-keys/:keyId — 20 req/IP/min */
   readonly revokeServiceKey: RateLimiterBackend;
+  /** Cold ARC key-cache misses on /internal/chats* — 60 req/IP/min */
+  readonly arcKeyMiss: RateLimiterBackend;
 }
 
 export function createDefaultZapRateLimiters(): ZapRateLimiters {
@@ -65,6 +67,7 @@ export function createDefaultZapRateLimiters(): ZapRateLimiters {
     addMember: createRateLimiter({ maxRequests: 30, windowMs: 60_000 }),
     registerService: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
     revokeServiceKey: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
+    arcKeyMiss: createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
   };
 }
 
