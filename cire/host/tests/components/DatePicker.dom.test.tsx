@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import DatePicker from "../../src/components/DatePicker";
 
@@ -40,6 +40,28 @@ describe("DatePicker", () => {
     const selected = (name: RegExp) =>
       screen.getByRole("gridcell", { name }).getAttribute("aria-selected");
     expect([selected(/\b20 March 2027/), selected(/\b21 March 2027/)]).toEqual(["true", "false"]);
+  });
+
+  it("tells assistive tech that no day is set while the date is unset", async () => {
+    render(() => <DatePicker label="Wedding date" value={null} onChange={() => {}} />);
+    fireEvent.click(screen.getByLabelText(/Wedding date, no date set/));
+    await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
+
+    const set = screen
+      .getAllByRole("gridcell")
+      .filter((day) => day.getAttribute("aria-selected") !== "false");
+    expect(set).toEqual([]);
+  });
+
+  it("puts one day in the tab order, the focused one, and leaves the grid itself out", async () => {
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    const day = await screen.findByRole("gridcell", { name: /\b20 March 2027/ });
+    await waitFor(() => expect(document.activeElement).toBe(day));
+
+    const tabbable = screen.getAllByRole("gridcell").filter((cell) => cell.tabIndex >= 0);
+    expect(tabbable).toEqual([day]);
+    expect(screen.getByRole("grid").tabIndex).toBeLessThan(0);
   });
 
   it("opens on the set day, with focus on it, after the value changed while closed", async () => {
@@ -141,7 +163,7 @@ describe("DatePicker", () => {
     ).toEqual(["Tuesday 20 April 2027"]);
   });
 
-  it("emits null when 'Clear date' is clicked", async () => {
+  it("emits null and closes when 'Clear date' is clicked", async () => {
     const onChange = vi.fn();
     render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={onChange} />);
 
@@ -149,6 +171,21 @@ describe("DatePicker", () => {
     const clear = await waitFor(() => screen.getByText("Clear date"));
     fireEvent.click(clear);
     expect(onChange).toHaveBeenCalledWith(null);
+    await waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+  });
+
+  it("emits today's date when 'Today' is clicked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2027, 2, 9, 12));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const onChange = vi.fn();
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={onChange} />);
+
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Today" })));
+    expect(onChange).toHaveBeenCalledWith("2027-03-09");
   });
 
   it("has no 'Clear date' control when unset", async () => {

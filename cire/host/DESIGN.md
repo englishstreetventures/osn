@@ -311,7 +311,7 @@ role is. Two sets of names carry it:
 | `control` | `rounded-ui-control`              | 999px, a pill      | every action `Button` (§7); a file input's button (`@cire/ui`'s `FileInput`); the invite preview's mock Respond and Event details                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `field`   | `rounded-ui-field`                | 14px               | `Input`, `Select` and `Textarea`; `Button`'s `tile` and `field` variants and its `swatch` size; a trigger shaped like a field (the date and colour pickers); a read-only value box and the copyable invite message; a framed picture or crop box; a block pressed to choose (the code-style and remint radio cards, an enquiry inbox row)                                                                                                                                                                                                                         |
 | `lg`      | `rounded-ui-lg`                   | 16px               | `Card` and `cardClass`; the centred `Modal`; any bordered, padded block set on the page rather than inside another box — a form, a filter bar, a summary band, a panel, a list card with `py-3` or more, the guest editor's household card, the import's diff preview, the danger zone, the getting-started guide, a disclosure on the page (`Disclosure`'s card tone — change history, the import guide, "Arrange tables"), a message bubble, the login card, the command palette; and the invite preview's hero title panel, gala code card and mock event card |
-| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every Kobalte popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`                                                                                                                                                                                                                                                                                                         |
+| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every Kobalte or UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`                                                                                                                                                                                                                                                                                               |
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -644,8 +644,8 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (on Kobalte, the date picker, the module card,
-the droplet popovers and the reply key's panel; on UI SDK, the colour picker), every portal menu (the shared menu's accent
+popover the portal draws itself (on Kobalte, the module card, the droplet
+popovers and the reply key's panel; on UI SDK, the date and colour pickers), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -986,7 +986,7 @@ at this file's `--dur-fast` and `--ease-out`; the date and colour pickers,
 the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the side
 of the trigger they opened on (`--kb-popper-content-transform-origin`, which
 Kobalte sets for popovers and menus alike, or `--transform-origin`, which UI
-SDK sets on the colour picker's panel), with no overshoot. Neither has an
+SDK sets on the date and colour pickers' panels), with no overshoot. Neither has an
 exit: both close at once. UI SDK keeps a closing panel mounted while any
 animation inside it runs, so `menu-pop` runs on `[data-open]`, which closing
 removes, and stops every transition inside the panel on `[data-ending-style]`.
@@ -996,12 +996,13 @@ UI SDK popover takes `menu-pop` unless it belongs to a checklist row.
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
 scales up from 0.96 (`tip-pop`, on the menus' `menu-pop-in` keyframes) from the
-side of the control it opened on (`--kb-popper-content-transform-origin`), as
-`@shared/ui`'s `Tooltip` beside it does. Keyboard focus, and the next tip in a
+middle of its edge nearest the control it opened on (from the `data-side` UI
+SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does. Keyboard focus, and the next tip in a
 run (one already showing, or one closed less than 300ms before), show the panel
 at once: a tooltip the keyboard opens is never animated, and icons read one
-after another show each name in place. No exit: the layer unmounts the panel as
-it closes. It runs on `--dur-base` with `--ease-out`, 150ms at a desk; a touch
+after another show each name in place. No exit: the panel leaves as it closes.
+UI SDK keeps a closing panel mounted while any animation inside it runs, so
+`tip-pop` stops every transition inside on `[data-ending-style]`. It runs on `--dur-base` with `--ease-out`, 150ms at a desk; a touch
 never opens one. That is one rung above the menus' `--dur-fast`. The owner
 asked that "several of these should run a little slower than the compare
 page's defaults so people can feel them" and that the rung be chosen "per
@@ -1010,9 +1011,10 @@ child, by eye" (2026-11-10, englishstreetventures/osn#2164); it was picked on
 30ms in, so no fade is seen. So it arrives a little slower than the shared
 `Tooltip` (120ms) and the collapsed rail's tooltip (`rail-tip`, `--dur-fast`).
 Under reduced motion the global switch cuts it to nothing. `ActionTip.browser.test.tsx`
-holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge, a
-keyboard open and the next tip in a run run nothing, and under reduced motion
-no frame is partway.
+holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge (its
+top edge when it flips below the control), a keyboard open and the next tip in a run run nothing, under reduced motion
+no frame is partway, and a panel closed with a transition running inside it
+leaves in one frame.
 
 **The command palette fades up.** ⌘K's centred dialog (UI SDK's `Dialog`) rises through the page:
 from transparent, 10px below its place and at 98.5% of its size, scaled from
@@ -2634,8 +2636,9 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). A touch, a press, Escape, activating the control
-or its leaving the page closes it. A list of 300 households, four icons each,
+keyboard reaches (at once). It stays open while the pointer moves onto the
+panel and rests there. A touch, a press, Escape, activating the control or
+its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 
 ### A table that scrolls with the page

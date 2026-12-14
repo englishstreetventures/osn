@@ -76,8 +76,13 @@ cire/invites   worker  232900   # measured 232864
 # rules. 28 B is this branch's own: the colour picker's dialog container, the palette's Escape moving into
 # onQueryChange, and wrap-anywhere on the palette's empty line. Nothing in cire/host's own code could be
 # trimmed; the owner approved the raise on 2026-12-11.
+# cire/host is then raised by 824 B for ActionTip and DatePicker on UI SDK's popover (englishstreetventures/osn#2802,
+# 2026-12-11): the page's one tooltip panel and the date picker leave Kobalte's Popper and Popover, which the
+# rail and the RSVP key keep until the next pull request. UI SDK's popup engine now loads with the shell, since
+# the tooltip layer mounts there: the first load grows from 281445 B to 330510 B gzip, as it would when the
+# rail moves; the total grows by the split chunk and the tooltip's own code.
 # No headroom: the threshold is the measured total.
-cire/host      static  601938   # measured 601938
+cire/host      static  602762   # measured 602762
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
