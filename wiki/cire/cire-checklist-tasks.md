@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-14
 ---
 # Checklist / Tasks
 
@@ -364,7 +364,7 @@ opens a popover. Until the seats answer, the stack shows an empty avatar per
 holder and says "Held by 2 people". A seat the loaded list no longer has has
 gone — the server took it off its tasks — and is left off the stack.
 
-The button opens a Kobalte popover: a listbox of everyone on the wedding,
+The button opens a popover (UI SDK's `popover`): a listbox of everyone on the wedding,
 `aria-multiselectable`, the reader first ("You · Owner"), then the order
 `GET /hosts` lists them. Each row is a toggle circle — an outline when the person
 does not hold the task, filled with a tick when they do — their face, their

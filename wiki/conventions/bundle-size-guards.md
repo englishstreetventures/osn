@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 602762 B | 602762 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, then the tooltip layer and date picker on UI SDK — see below)* |
+| cire/host | static | 603250 B | 603250 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, then the checklist row's popovers on UI SDK — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -434,6 +434,36 @@ cire/host build`, which ends with `guard-bundle-size.sh .`, on
 Chunks: each file in `dist/_astro` by Node's `gzipSync`, default level. First
 load: the same gzip, summed over `OrganiserApp`'s chunk, Solid's renderer
 chunk and every chunk they import statically.*
+
+### `cire/host` raised for the checklist row's popovers on UI SDK
+
+A checklist row's time and people popovers move from Kobalte's `Popover` to UI
+SDK's (englishstreetventures/osn#2802), while the rail and the RSVP key keep
+Kobalte's until the next pull request of the stack. The total grows by 488 B.
+The bundler regroups the popover code the two libraries now share across
+chunks: Kobalte code the rail, the RSVP key and the menus share (its button
+among it) splits into a chunk of its own, named after Kobalte's scroll lock
+(3012 B), the chunk that carried it shrinks (−2387 B), `lib/popover-open`'s chunk (2117 B)
+folds into the popover chunks (+3459 B between Kobalte's and UI SDK's), the
+panels' focus outline for a contrast theme adds 63 B, and the rest is the
+droplet's placement helper and its rules. Nothing in the two
+components could be trimmed; the threshold is the measured total, by the
+owner's rule for the move.
+
+| Build | Total (guard) | First load |
+|---|---:|---:|
+| `735585f1f`, Kobalte | 602762 B, 110 files | 328412 B, 76 chunks |
+| the branch, UI SDK | **603250 B**, 111 files (+488) | 328808 B, 77 chunks (+396) |
+
+*Measured 2026-12-11 and 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/cire-host-ui-sdk-task-popovers`, and the same build with
+`RunTimeEditor.tsx`, `TaskHolders.tsx`, `popover-open.ts` and `global.css`
+taken from `735585f1f` and `lib/droplet.ts` removed. Chunks and first load:
+each `.js` and `.css` file in `dist/_astro` by Node's `gzipSync`, default
+level; first load summed over `OrganiserApp`'s chunk, the renderer chunk and
+every chunk they import statically, followed through the bare `import "./x"`
+and `import … from "./x"` forms.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

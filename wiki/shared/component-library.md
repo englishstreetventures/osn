@@ -1347,8 +1347,9 @@ frames more, until Kobalte has handed focus back, so focus never falls to
 motion, except a sheet's fade) it lets go a microtask after the close, and
 under happy-dom, which has no `CSSAnimation`, in the same flush. A component
 outside `@shared/ui` that animates its own Kobalte exit calls
-`createExitHold` itself, as `cire/host`'s `RunTimeEditor` and
-`TaskHolders` do.
+`createExitHold` itself. A UI SDK popover needs no hold: UI SDK keeps a
+closing popup drawn while the transitions its exit starts run, as
+`cire/host`'s droplet popovers rely on.
 
 **`DialogTitle`'s weight is the contract's title weight.** It reads
 `--ui-weight-title` through `font-ui-title`, which falls back to 600, so an app
