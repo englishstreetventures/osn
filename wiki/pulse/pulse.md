@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-14
 ---
 
 # Pulse
@@ -222,15 +222,15 @@ Where Pulse records or shows a profile's handle and display name, it asks osn-ap
 
 ### Web sign-in
 
-The web app signs in through the OSN issuer as an OIDC relying party ([`routes/auth.ts`](../../pulse/api/src/routes/auth.ts), [`lib/oidc.ts`](../../pulse/api/src/lib/oidc.ts)), and pulse-api keeps the session in the `pulse_web_session` cookie ([`lib/cookie.ts`](../../pulse/api/src/lib/cookie.ts)).
+The web app signs in through the OSN issuer as an OIDC relying party ([`routes/auth.ts`](../../pulse/api/src/routes/auth.ts), [`lib/oidc.ts`](../../pulse/api/src/lib/oidc.ts)), and pulse-api keeps the session in `__Host-pulse_web_session` on HTTPS tiers (`pulse_web_session` on plain HTTP) ([`lib/cookie.ts`](../../pulse/api/src/lib/cookie.ts)).
 
 - **Token checks.** On a deployed tier pulse-api refuses to start without an `https` `OSN_JWKS_URL` and an `OSN_ISSUER_URL`. The issuer must equal osn-api's own `OSN_ISSUER_URL` byte for byte, so change both in one deploy. `index.ts` reads it with `||`, so an empty var counts as unset and never reaches the verifier.
 - **The caller's id** ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)) is the token's `osn_profile_id`, not its pairwise `sub`: the graph is keyed on the profile, and the two values differ by design ([[oidc-provider]]).
-- **The cookie** is host-only and `SameSite=Lax`, so the Pulse API host and the web origin must share a registrable domain; a web origin on another domain never receives it. Never add `Domain=`.
+- **The cookie** is host-only, `SameSite=Lax`, and `__Host-`-prefixed + `Secure` on HTTPS tiers, so the Pulse API host and the web origin must share a registrable domain; a web origin on another domain never receives it. Never add `Domain=`. HTTPS readers accept only `__Host-pulse_web_session` and `__Host-pulse_oidc_tx`; setting or clearing on HTTPS also clears any unprefixed cookie. Completing `/api/auth/oidc/callback` revokes any pre-existing web session cookie (best-effort) after the new session is created.
 - **A session lasts seven days**, as cire's does. While the person's 30-day OSN session lives, the OIDC round trip renews it with no prompt. The cached profile columns refresh after an access token's life, so a bearer caller and a cookie caller see a rename in the same window.
-- **The transaction cookie** (`pulse_oidc_tx`) is HMAC-signed with a key derived under a Pulse-only HKDF `info`, `pulse-oidc-tx-hmac-v1`. Two relying parties that ever shared an OSN client secret therefore cannot verify each other's transaction cookies and plant a sign-in across products. Changing the value breaks only sign-ins in flight, which last ten minutes.
+- **The transaction cookie** (`__Host-pulse_oidc_tx` on HTTPS, `pulse_oidc_tx` on plain HTTP) is HMAC-signed with a key derived under a Pulse-only HKDF `info`, `pulse-oidc-tx-hmac-v1`. Two relying parties that ever shared an OSN client secret therefore cannot verify each other's transaction cookies and plant a sign-in across products. Changing the value breaks only sign-ins in flight, which last ten minutes.
 - **`/api/auth/oidc/start`** forwards `prompt=create` and drops any other `prompt`, so a link cannot turn a sign-in into `prompt=none`. The issuer's error text is never echoed, and a failed sign-in goes back to an allowlisted page. Sign-out answers 200 whether or not the session was live, so it tells no caller which tokens are live.
-- **The CSRF origin guard** ([`lib/origin-guard.ts`](../../pulse/api/src/lib/origin-guard.ts)) refuses a state-changing request with a missing or unlisted `Origin` only when it carries `pulse_web_session`. cire-api and osn-api guard every write; Pulse cannot, since the iOS app sends no `Origin` and the share and exposure pings come with no session. A request with an `Authorization` header is not a simple request, so CORS preflight already stops a cross-site page sending one.
+- **The CSRF origin guard** ([`lib/origin-guard.ts`](../../pulse/api/src/lib/origin-guard.ts)) refuses a state-changing request with a missing or unlisted `Origin` only when it carries the tier's Pulse session cookie (`__Host-pulse_web_session` on HTTPS, `pulse_web_session` on HTTP). cire-api and osn-api guard every write; Pulse cannot, since the iOS app sends no `Origin` and the share and exposure pings come with no session. A request with an `Authorization` header is not a simple request, so CORS preflight already stops a cross-site page sending one.
 
 ### Account deletion
 

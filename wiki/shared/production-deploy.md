@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -273,10 +273,11 @@ Dev steps:
 
 `OSN_SESSION_IP_PEPPER` is the HMAC key that hashes a request's IP into
 `security_events.ip_hash`, and it also keys the digests in
-`osn/api/src/services/auth/server-mac.ts` and the handle-hold digest
-([[account-deletion#Handle holds]]). No session stores an IP hash. In a non-local
-env it must be set and **≥32 bytes**, or the app throws
-(`osn/api/src/build-deps.ts:411-416`).
+`osn/api/src/services/auth/server-mac.ts`, the handle-hold digest
+([[account-deletion#Handle holds]]), and the domain-separated HMAC of stored
+`recovery_codes.code_hash` rows ([[recovery-codes]]). No session stores an IP
+hash. In a non-local env it must be set and **≥32 bytes**, or the app throws
+(`osn/api/src/build-deps.ts`).
 
 ```bash
 openssl rand -base64 48   # ≥32 bytes after decode; store as OSN_SESSION_IP_PEPPER
@@ -301,8 +302,12 @@ that no one can take a deleted account's handles for 30 days. So:
 
 A rotation also voids the passkey challenges, emailed sign-in links and Email
 Verification API nonces in flight, which live ten minutes at most
-(`server-mac.ts`), so a person part-way through signing in starts again; and a
-security event recorded after it carries an IP hash no earlier event's can match.
+(`server-mac.ts`), so a person part-way through signing in starts again; a
+security event recorded after it carries an IP hash no earlier event's can match;
+and **every peppered recovery code stops verifying unless the retiring secret is
+staged in `OSN_SESSION_IP_PEPPER_PREVIOUS`** (≥32 bytes) alongside the new
+`OSN_SESSION_IP_PEPPER`. Keep `OSN_SESSION_IP_PEPPER_PREVIOUS` set across a
+planned rotation so existing users' recovery codes keep working.
 
 ### 1.4 Workers Paid on the production account
 

@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-14
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -448,14 +448,12 @@ The platform owner mints it; any **owner** of a wedding redeems it from Settings
 
 ### The code
 
-A code is a recovery code in form: 16 hex characters in four groups
-(`3f9a-0c1e-b7d2-48aa`), 64 bits from `generateRecoveryCode` in
+A code is a recovery code in form: 32 hex characters in eight groups
+(`3f9a-0c1e-b7d2-48aa-…`), 128 bits from `generateRecoveryCode` in
 `@shared/crypto/recovery`. The owner can type it in any case, with or without
 the dashes or with spaces; `hashRecoveryCode` folds all of those before hashing.
-Only the SHA-256 is stored, so the table holds no code as written. The hash is
-unsalted over 64 bits, so whoever holds a copy of the table, or the mint SQL,
-can still search for codes offline. Treat a D1 export, and the shell history
-the mint SQL was applied from, as you would the codes.
+Only the SHA-256 is stored, so the table holds no code as written. Treat a D1
+export, and the shell history the mint SQL was applied from, as sensitive.
 
 ### Minting
 
