@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -18,7 +19,7 @@ const SEATS = [seat("ana", "owner"), seat("ben", "editor"), seat("cat", "viewer"
 const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
 
 function holders(left?: number) {
-  const place =
+  const place: JSX.CSSProperties =
     left === undefined
       ? { padding: "16px", display: "flex", "justify-content": "flex-end" }
       : { position: "fixed", top: "100px", left: `${left}px`, display: "flex" };
