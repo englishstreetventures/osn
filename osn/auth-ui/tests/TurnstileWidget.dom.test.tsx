@@ -272,14 +272,12 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
       <TurnstileWidget
         siteKey="0x4AAAtest"
         onToken={() => {}}
-        alternative="Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”."
+        alternative="Another way on that needs no challenge."
       />
     ));
     scripts[0]!.dispatchEvent(new Event("error"));
     flush();
     const alert = await screen.findByRole("alert");
-    expect(lineText(alert)).toBe(
-      `${CAUSES} Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”. Try again`,
-    );
+    expect(lineText(alert)).toBe(`${CAUSES} Another way on that needs no challenge. Try again`);
   });
 });

@@ -21,6 +21,7 @@ import { deriveUaLabel } from "../../lib/ua-label";
 import {
   metricAuthRateLimited,
   metricAuthTurnstileRejected,
+  type AuthTurnstileEndpoint,
   type CireSessionRevokeTrigger,
 } from "../../metrics";
 import { createAuthService, type AuthConfig } from "../../services/auth";
@@ -160,7 +161,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
   }
 
   async function turnstileGate(
-    endpoint: "register_begin" | "passkey_login_begin" | "recovery_email_begin",
+    endpoint: AuthTurnstileEndpoint,
     token: string | undefined,
     headers: Record<string, string | undefined>,
   ): Promise<{ error: string } | null> {

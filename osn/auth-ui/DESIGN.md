@@ -949,11 +949,10 @@ until its next draw. When it cannot load — the script refused, a load still un
 after 15 seconds, or the challenge's own error — `LoadFailed`'s line: "Couldn't
 load the verification challenge. A content blocker, a browser extension or a
 network that blocks challenges.cloudflare.com can stop it. Turn the blocker
-off for this site, or use another network.", then the host's `alternative`
-(`SignIn`: "Signing in with a recovery code doesn't need this challenge:
-choose “Lost your passkey?”."; `RecoveryLoginForm`: "A recovery code doesn't
-need this challenge: go back and choose “Use a recovery code”."; `Register`
-passes none, having no way round it), then "Try again". Try again loads the script afresh where it failed and
+off for this site, or use another network.", then an optional host `alternative`
+when a flow offers an unchallenged fallback (`SignIn`, `Register`, and all three
+`RecoveryLoginForm` factor steps require the challenge and pass none), then
+"Try again". Try again loads the script afresh where it failed and
 renders the challenge again, with no wait of its own to show: the line goes,
 and comes back, read out again, if the next attempt fails too. The host's
 submit stays disabled until a token arrives.
@@ -1109,13 +1108,16 @@ replaces the wait for the emailed link raises none. `CreateProfileForm`'s
 carries the host's `successAction` when it gives one.
 
 **The verification challenge.** Every call that spends a Turnstile token —
-`SignIn`'s Continue, `Register`'s send, `RecoveryLoginForm`'s
-emailed-code send — asks the widget for a fresh token when it fails: the
-server checks the token before it answers, so a refusal has spent it too.
-Once the call is over the submit stays disabled until the widget hands over a
-fresh one; while the call runs it stays busy, not disabled, though the widget
-has already dropped the spent token. `SignIn` and `RecoveryLoginForm` reset
-after a success as well. `Register` drops the spent
+`SignIn`'s Continue, `Register`'s send, and `RecoveryLoginForm`'s emailed-link
+send, recovery-code submit, and authenticator-code check — asks the widget for a
+fresh token when it fails: the server checks the token before it answers, so a
+refusal has spent it too. Once the call is over the submit stays disabled until
+the widget hands over a fresh one, holding focus on the challenge group while
+it waits so focus never drops to `<body>`; while the call runs it stays busy,
+not disabled, though the widget has already dropped the spent token. `SignIn`
+and `RecoveryLoginForm`'s emailed-link and recovery-code steps reset after a
+success as well (`RecoveryLoginForm`'s authenticator step transitions straight
+to passkey enrolment, unmounting the widget). `Register` drops the spent
 token after a success instead, since its widget goes with the details step.
 The waiting view's Resend spends no token, so a sign-up runs one challenge
 unless it comes back to the details, which mount a new widget.

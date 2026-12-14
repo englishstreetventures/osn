@@ -13,7 +13,7 @@ packages:
   - "@osn/api"
   - "@osn/client"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-14
 ---
 # Recovery Codes
 
@@ -209,9 +209,10 @@ Both `/recovery/generate` and `/recovery/status` set `Cache-Control: no-store` a
 
 ```
 POST /login/recovery/complete
-  Body: { identifier: "<handle-or-email>", code: "xxxx-..." }
+  Body: { identifier: "<handle-or-email>", code: "xxxx-...", turnstileToken?: "<token>" }
   → 200 { session: TokenResponse, profile: PublicProfile }
-  Rate limited: 5/hour/IP (recoveryComplete)
+  → 400 { error: "turnstile_failed" }  when Turnstile is configured and verification fails
+  Rate limited: 5/hour/IP (recoveryComplete); Turnstile-gated ahead of handle resolution and lockout recording
 ```
 
 On success the server:

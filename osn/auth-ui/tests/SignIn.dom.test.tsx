@@ -463,7 +463,7 @@ describe("SignIn component", () => {
       delete (globalThis as unknown as { turnstile?: unknown }).turnstile;
     });
 
-    it("names the recovery code as the way round a challenge that cannot load", async () => {
+    it("shows the load-failed alert without claiming recovery codes skip the challenge, and keeps Continue disabled", async () => {
       (globalThis as unknown as { turnstile?: unknown }).turnstile = {
         render: vi.fn((_el: HTMLElement, opts: { "error-callback"?: () => void }) => {
           opts["error-callback"]?.();
@@ -481,10 +481,13 @@ describe("SignIn component", () => {
           productName="Musubi"
         />
       ));
+      fillIdentifier("alice");
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain(
-        "Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”.",
-      );
+      expect(alert.textContent).toContain("Couldn't load the verification challenge.");
+      expect(alert.textContent).not.toContain("doesn't need this challenge");
+      expect(
+        (screen.getByRole("button", { name: /^Continue$/ }) as HTMLButtonElement).disabled,
+      ).toBe(true);
     });
 
     it("retries with a FRESH token after a failed ceremony — never replays the redeemed one", async () => {

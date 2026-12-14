@@ -105,9 +105,10 @@ export interface TurnstileWidgetProps {
    */
   onReady?: (controls: { reset: () => void }) => void;
   /**
-   * One sentence naming a way on that needs no challenge, added to the line a
-   * failed load shows: `SignIn`'s recovery code. Absent where there is none,
-   * as on `Register`.
+   * Optional sentence naming a way on that needs no challenge, added to the
+   * line a failed load shows when a host offers an unchallenged fallback.
+   * Absent where every path requires the challenge (SignIn, Register,
+   * RecoveryLoginForm).
    */
   alternative?: string;
   /**

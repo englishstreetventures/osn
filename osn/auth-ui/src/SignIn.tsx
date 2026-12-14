@@ -47,11 +47,12 @@ interface SignInBaseProps {
   onSuccess?: () => void;
   /**
    * Cloudflare Turnstile sitekey (public, build-time). When provided, the
-   * identifier-bound passkey form renders the Turnstile challenge and gates
-   * "Continue" on it (the token rides on `/login/passkey/begin`). The silent
-   * conditional-UI (autofill) ceremony does NOT carry a token — it runs in the
-   * background before the user touches the widget, and osn-api only enforces the
-   * gate on the explicit begin call. Omitted/blank ⇒ no widget, no gate.
+   * identifier-bound passkey form and all three recovery factor views inside
+   * `RecoveryLoginForm` render the Turnstile challenge and gate submission on
+   * it. The silent conditional-UI (autofill) ceremony does NOT carry a token —
+   * it runs in the background before the user touches the widget, and osn-api
+   * only enforces the gate on the explicit begin call. Omitted/blank ⇒ no
+   * widget, no gate.
    */
   turnstileSiteKey?: string;
   /** Colour scheme of the Turnstile challenge: the host's theme, else the device's (`"auto"`). */
@@ -352,7 +353,6 @@ export function SignIn(props: SignInProps) {
               theme={props.turnstileTheme}
               onToken={setTurnstileToken}
               onReady={(c) => (resetTurnstile = c.reset)}
-              alternative="Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”."
             />
           </ViewStep>
         </form>

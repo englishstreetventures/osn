@@ -93,13 +93,13 @@ export const FailedToLoad = state(
 export const FailedWithAlternative = state(
   "failed, with a way on",
   <>
-    Sign-in's line adds the way on that needs no challenge, which the host passes as{" "}
-    <Mono>alternative</Mono>. This stand-in fails twice, so a second failure brings the line back
-    and it is read out again.
+    When a host passes an optional <Mono>alternative</Mono> sentence for a flow with an unchallenged
+    fallback, it is appended before Try again. This stand-in fails twice, so a second failure brings
+    the line back and it is read out again.
   </>,
   () => (
     <WithStandIn api={standIn(2)}>
-      <Form alternative="Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”." />
+      <Form alternative="You can also continue with an alternate option that doesn't need this challenge." />
     </WithStandIn>
   ),
 );
