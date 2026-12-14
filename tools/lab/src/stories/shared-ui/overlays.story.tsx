@@ -27,7 +27,13 @@ import { InfoPopover } from "@shared/ui/ui/info-popover";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { Modal } from "@shared/ui/ui/modal";
-import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@shared/ui/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
@@ -436,6 +442,46 @@ export const PopoverStory = () => (
     </PopoverContent>
   </Popover>
 );
+
+function AccentPanel(props: { theme: CireTheme }) {
+  const style = () => cireStyle(props.theme);
+  return (
+    <div
+      class="bg-ui-ground text-ui-ink rounded-ui-lg flex min-h-72 items-start p-5"
+      style={style()}
+    >
+      <Popover defaultOpen>
+        <PopoverTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
+          Who sees the guest list?
+        </PopoverTrigger>
+        <PopoverContent
+          variant="accent"
+          padding="loose"
+          align="start"
+          style={style()}
+          class="flex flex-col gap-2"
+        >
+          <PopoverTitle>Guest list</PopoverTitle>
+          <PopoverDescription>
+            Only you and the hosts you invite see who is coming.
+          </PopoverDescription>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * The `accent` panel under cire's mapping, dark: the raised panel with the
+ * floating shadow, the text of where it is written, the loose padding step,
+ * and a `PopoverTitle` and `PopoverDescription` that name and describe it.
+ * `cire/host`'s pickers, checklist popovers, locked-module card and RSVP reply
+ * key draw this panel.
+ */
+export const PopoverAccentCireDark = () => <AccentPanel theme="dark" />;
+
+/** The same, on cire's light ramp. */
+export const PopoverAccentCireLight = () => <AccentPanel theme="light" />;
 
 /**
  * The same Popover packaged as a form-field affordance: a circled glyph
