@@ -6655,6 +6655,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6672,6 +6675,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6688,6 +6694,9 @@
                     "type": "string"
                   },
                   "identifier": {
+                    "type": "string"
+                  },
+                  "turnstileToken": {
                     "type": "string"
                   }
                 },
@@ -7438,6 +7447,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -7455,6 +7467,9 @@
                   },
                   "identifier": {
                     "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -7471,6 +7486,9 @@
                     "type": "string"
                   },
                   "identifier": {
+                    "type": "string"
+                  },
+                  "turnstileToken": {
                     "type": "string"
                   }
                 },

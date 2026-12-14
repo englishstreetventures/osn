@@ -17,7 +17,7 @@ packages:
   - "@cire/api"
   - "@cire/invites"
   - "@cire/host"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-14
 ---
 # Turnstile bot protection
 
@@ -33,7 +33,10 @@ widget.
 | Surface | Endpoint(s) | Backend |
 |---|---|---|
 | OSN registration | `POST /register/begin` | `@osn/api` (`turnstileGate("register_begin", …)`) |
-| OSN passkey login | `POST /login/passkey/begin` | `@osn/api` |
+| OSN passkey login | `POST /login/passkey/begin` | `@osn/api` (`turnstileGate("passkey_login_begin", …)`) |
+| OSN email recovery | `POST /login/recovery/email/begin` | `@osn/api` (`turnstileGate("recovery_email_begin", …)`) |
+| OSN recovery code login | `POST /login/recovery/complete` | `@osn/api` (`turnstileGate("recovery_complete", …)`) |
+| OSN TOTP recovery login | `POST /login/recovery/totp/complete` | `@osn/api` (`turnstileGate("recovery_totp_complete", …)`) |
 | cire guest claim | `POST /api/claim` | `@cire/api` (`turnstileGate(verifier, "claim", …)`) |
 
 **`/api/rsvp` is intentionally NOT gated.** A guest only reaches RSVP after a
@@ -154,9 +157,10 @@ osn-api does not gate it (#163 Bug C).
 A content blocker, an extension or a network that filters
 `challenges.cloudflare.com` stops the script or the challenge, and with no
 token the gated form cannot be sent. `TurnstileWidget` then shows a danger line
-(`LoadFailed`) that names those causes and what to do about them, adds the
-host's way on that needs no challenge where there is one (`SignIn`'s recovery
-code; none on `Register`), and ends with Try again. Try again removes the
+(`LoadFailed`) that names those causes and what to do about them, optionally adds
+the host's `alternative` when a flow offers an unchallenged fallback (`SignIn`,
+`Register`, and all three `RecoveryLoginForm` factor steps require the challenge
+and pass none), and ends with Try again. Try again removes the
 widget, loads `api.js` afresh if the script failed — a failed load's `<script>`
 is removed, so the next attempt appends a new one — and renders the challenge
 again. A load that has not produced `window.turnstile` 15 seconds after it

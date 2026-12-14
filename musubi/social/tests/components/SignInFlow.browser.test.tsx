@@ -546,6 +546,123 @@ describe("coming back to sign-in with the identifier filled in", () => {
   });
 });
 
+describe("Turnstile on recovery-code and authenticator steps", () => {
+  it("gates recovery-code and TOTP recovery on Turnstile in Chromium, holds and returns focus, and fits without sideways scroll", async () => {
+    let widget: { callback?: (token: string) => void } = {};
+    (window as { turnstile?: unknown }).turnstile = {
+      render: (el: HTMLElement, opts: typeof widget) => {
+        widget = opts;
+        const box = document.createElement("div");
+        box.style.width = "300px";
+        box.style.height = "65px";
+        el.replaceChildren(box);
+        return "widget";
+      },
+      reset: () => {},
+      remove: () => {},
+    };
+    hoisted.recovery.loginWithRecoveryCode.mockRejectedValueOnce(
+      Object.assign(new Error("ts"), { status: 400, code: "turnstile_failed" }),
+    );
+    hoisted.recovery.totpRecoveryComplete
+      .mockRejectedValueOnce(
+        Object.assign(new Error("ts"), { status: 400, code: "turnstile_failed" }),
+      )
+      .mockResolvedValueOnce({
+        session: { accessToken: "acc", idToken: null, expiresAt: Date.now() + 300_000, scopes: [] },
+        profile: {
+          id: "usr_1",
+          handle: "ada",
+          email: "ada@example.com",
+          displayName: "Ada",
+          avatarUrl: null,
+        },
+      });
+    try {
+      render(() => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+        <AuthContext value={signedOut() as any}>
+          <Dialog open onOpenChange={() => {}}>
+            <ResponsiveDialogContent>
+              <SignIn
+                host="dialog"
+                client={hoisted.login as never}
+                recoveryClient={hoisted.recovery as never}
+                registrationClient={hoisted.registration as never}
+                runPasskeyRegistration={async () => ({ id: "cred" }) as never}
+                turnstileSiteKey="0x4AAAAAADnA2piUnbgG_kVw"
+                productName="Musubi"
+                onCancel={() => {}}
+              />
+            </ResponsiveDialogContent>
+          </Dialog>
+        </AuthContext>
+      ));
+
+      const signIn = await sheet(SIGN_IN);
+      await userEvent.click(button(signIn, "Lost your passkey?"));
+      const dialog = await sheet(RECOVER);
+
+      await userEvent.click(button(dialog, "Use a recovery code"));
+      await userEvent.fill(field(dialog, "Email or @handle"), "@ada");
+      await userEvent.fill(field(dialog, "Recovery code"), "abcd-1234-5678-ef00");
+      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+      const codeSubmit = button(dialog, "Sign in with recovery code") as HTMLButtonElement;
+      expect(codeSubmit.disabled).toBe(true);
+
+      widget.callback?.("tok-rc-1");
+      await waitFor(() => expect(codeSubmit.disabled).toBe(false));
+      await userEvent.click(codeSubmit);
+      await within(dialog).findByRole("alert");
+      expect(hoisted.recovery.loginWithRecoveryCode).toHaveBeenCalledWith({
+        identifier: "@ada",
+        code: "abcd-1234-5678-ef00",
+        turnstileToken: "tok-rc-1",
+      });
+      expect(codeSubmit.disabled).toBe(true);
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("group", { name: "Human verification challenge" }),
+      );
+      widget.callback?.("tok-rc-2");
+      await waitFor(() => expect(codeSubmit.disabled).toBe(false));
+      expect(document.activeElement).toBe(codeSubmit);
+
+      await userEvent.click(button(dialog, "Back"));
+      await userEvent.click(button(dialog, "Use your authenticator app"));
+      await userEvent.fill(field(dialog, "Email or @handle"), "@ada");
+      const digits = within(dialog).getAllByLabelText(/^Digit \d$/);
+      for (const [i, ch] of [..."654321"].entries()) {
+        await userEvent.fill(digits[i]!, ch);
+      }
+      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+      const totpSubmit = button(dialog, "Continue") as HTMLButtonElement;
+      expect(totpSubmit.disabled).toBe(true);
+
+      widget.callback?.("tok-totp-1");
+      await waitFor(() => expect(totpSubmit.disabled).toBe(false));
+      await userEvent.click(totpSubmit);
+      await within(dialog).findByRole("alert");
+      expect(totpSubmit.disabled).toBe(true);
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("group", { name: "Human verification challenge" }),
+      );
+
+      widget.callback?.("tok-totp-2");
+      await waitFor(() => expect(totpSubmit.disabled).toBe(false));
+      expect(document.activeElement).toBe(totpSubmit);
+      await userEvent.click(totpSubmit);
+      await within(dialog).findByRole("heading", { name: /Add a passkey to get back in/i });
+      expect(hoisted.recovery.totpRecoveryComplete).toHaveBeenLastCalledWith({
+        identifier: "@ada",
+        code: "654321",
+        turnstileToken: "tok-totp-2",
+      });
+    } finally {
+      delete (window as { turnstile?: unknown }).turnstile;
+    }
+  });
+});
+
 describe("the recovery chooser", () => {
   it("makes the recovery code a code field", async () => {
     mount();

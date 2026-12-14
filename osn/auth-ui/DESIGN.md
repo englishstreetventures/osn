@@ -672,10 +672,10 @@ own.
 | State           | What shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Choose          | "Pick how you'd like to prove this account is yours."; where the browser can add a passkey and the host passed both enrolment props, "Use your authenticator app" and "Use a recovery code" (`outline`) over "Email me a link", the step's action; otherwise "Use a recovery code" is the action, with, in a browser that cannot use passkeys, `NoPasskeyHelp` (§5) leading "Getting back in by email or authenticator app ends with adding a passkey, and this browser can't add one."; "Back to sign in"                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Recovery code   | "Email or @handle", "Recovery code" (the `code` face, `autocapitalize="none"`, `spellcheck="false"`); "Sign in with recovery code" ("Signing in…"); Back. A refused code (§7) empties the code field and puts focus there; the identifier stays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Recovery code   | "Email or @handle", "Recovery code" (the `code` face, `autocapitalize="none"`, `spellcheck="false"`), the Turnstile challenge; "Sign in with recovery code" ("Signing in…"); Back. A refused code (§7) empties the code field and puts focus there; the identifier stays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Email, identify | "We'll send a link to the address on the account. Open it on any device to get back in here."; "Email address on the account", the Turnstile challenge; "Send the link" ("Sending…"); Back                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Email, waiting  | `CheckEmailView` for recovery: "If {address} has an account, a link is on its way.", the request's number, the junk-mail line naming the `productName` `SignIn` passes, once Resend unlocks, Resend after 120 seconds, "Start again" (back to the address, kept, from the first moment; after a decline or a wrong number the view keeps waiting, as for an address with no account); Back. Its error line says "We've sent all the links we can for this request. Use the newest one, or go back and start again." or "We couldn't send a new link just now. Try again in a moment."; and from the first moment the standing line "We can send up to 3 links for this request." (`linkLimit`, `LINK_SENDS_PER_REQUEST` in `src/link-lockout.ts`, osn-api's `EMAIL_LINK_MAX_SENDS`, the same for every address); once the link expires, "Send a new link" goes back to the address. A reload of the tab returns here, and `SignIn` opens on its recovery view |
-| Authenticator   | "Email or @handle", "Code from your authenticator app" and the code boxes; Continue ("Checking…"); Back. A refused code, or one that got no answer, empties the boxes and puts focus in box 1; the identifier stays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Authenticator   | "Email or @handle", "Code from your authenticator app" and the code boxes, the Turnstile challenge; Continue ("Checking…"); Back. A refused code, or one that got no answer, empties the boxes and puts focus in box 1; the identifier stays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Enrol           | "Add a passkey to get back in", what a recovery session is; "Add a passkey" ("Waiting for your passkey…", "Try again" after an error), "Start again" after an error; Cancel asks first (above)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Leave?          | "Leave without a passkey?", "To get back in, you'll need to prove it's you again."; Cancel (back to Enrol, its line kept), "Leave"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Enrolled        | "Passkey added", "You're not signed in yet. Sign in with your new passkey to finish." (`Register`'s words for the same moment); "Sign in with your new passkey", which opens sign-in with the identifier the session was granted for filled in (the address on the emailed link, or the "Email or @handle" sent with the authenticator code, as sent)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -949,11 +949,10 @@ until its next draw. When it cannot load — the script refused, a load still un
 after 15 seconds, or the challenge's own error — `LoadFailed`'s line: "Couldn't
 load the verification challenge. A content blocker, a browser extension or a
 network that blocks challenges.cloudflare.com can stop it. Turn the blocker
-off for this site, or use another network.", then the host's `alternative`
-(`SignIn`: "Signing in with a recovery code doesn't need this challenge:
-choose “Lost your passkey?”."; `RecoveryLoginForm`: "A recovery code doesn't
-need this challenge: go back and choose “Use a recovery code”."; `Register`
-passes none, having no way round it), then "Try again". Try again loads the script afresh where it failed and
+off for this site, or use another network.", then an optional host `alternative`
+when a flow offers an unchallenged fallback (`SignIn`, `Register`, and all three
+`RecoveryLoginForm` factor steps require the challenge and pass none), then
+"Try again". Try again loads the script afresh where it failed and
 renders the challenge again, with no wait of its own to show: the line goes,
 and comes back, read out again, if the next attempt fails too. The host's
 submit stays disabled until a token arrives.
@@ -986,7 +985,9 @@ text (which in Chrome carries a URL).
   `RecoveryLoginForm` (whose last step adds a passkey) pass `registration`.
 
 The views add only sentences about their own checks: "Please complete the
-verification challenge below.", "Please enter a valid email address",
+verification challenge below." (in `SignIn` and `Register`, where the line sits
+above the challenge) and "Please complete the verification challenge above."
+(in `RecoveryLoginForm`, where the challenge sits above the line), "Please enter a valid email address",
 "{productName} is for users 13 and older", `Register`'s "That date is in the
 future. Enter your date of birth.", "Check the year. That date is more than
 120 years ago." and "Use 30 characters or fewer.", "Enter the 6-digit code." in
@@ -1037,7 +1038,8 @@ typed.
   handle; `TotpView`'s device name (the line goes as the name changes, and
   Confirm puts focus there); and every row of code boxes (below).
 - **Above the action it follows** when no field owns it: `Register`'s send and
-  enrolment, `RecoveryLoginForm`'s recovery-code, send and enrolment steps,
+  enrolment, `RecoveryLoginForm`'s recovery-code, send, authenticator (below
+  the challenge) and enrolment steps,
   `RecoveryCodesView`'s generate and, under the codes, its copy (a line of
   its own, cleared by each Copy, by Done and by a new set, so it never shows
   above Generate), `TotpView`'s copy, between the key and Copy (cleared by
@@ -1048,8 +1050,9 @@ typed.
   the page's ground. Never on the warn wash: danger ink there measures 4.16:1
   in light, under the 4.5:1 text floor (`musubi/social/DESIGN.md` §Status
   colours).
-- **Under the code boxes** for a refused code in `RecoveryLoginForm` (both code steps), `TotpView` and `StepUpDialog` (its
-  authenticator step), tied to the row the same way: the line's id
+- **Under the code boxes** for a refused code in `TotpView` and `StepUpDialog` (its
+  authenticator step), and below the Turnstile challenge in `RecoveryLoginForm`'s
+  authenticator step, tied to the row the same way: the line's id
   goes to `OtpInput`'s `aria-describedby`, which sets it on every box. The
   boxes' `aria-invalid` comes from `OtpInput`'s `status`: each view passes
   `error` only when the line's `FieldError` is `invalid`, so a wait or an
@@ -1109,13 +1112,18 @@ replaces the wait for the emailed link raises none. `CreateProfileForm`'s
 carries the host's `successAction` when it gives one.
 
 **The verification challenge.** Every call that spends a Turnstile token —
-`SignIn`'s Continue, `Register`'s send, `RecoveryLoginForm`'s
-emailed-code send — asks the widget for a fresh token when it fails: the
-server checks the token before it answers, so a refusal has spent it too.
-Once the call is over the submit stays disabled until the widget hands over a
-fresh one; while the call runs it stays busy, not disabled, though the widget
-has already dropped the spent token. `SignIn` and `RecoveryLoginForm` reset
-after a success as well. `Register` drops the spent
+`SignIn`'s Continue, `Register`'s send, and `RecoveryLoginForm`'s emailed-link
+send, recovery-code submit, and authenticator-code check — asks the widget for a
+fresh token when it fails: the server checks the token before it answers, so a
+refusal has spent it too. Once the call is over the submit stays disabled until
+the widget hands over a fresh one; in `SignIn` and `RecoveryLoginForm`, focus
+is held on the challenge group while it waits so focus never drops to `<body>`
+(whereas `Register` moves focus to its error line on a 429 rate limit). While
+the call runs the submit stays busy,
+not disabled, though the widget has already dropped the spent token. `SignIn`
+and `RecoveryLoginForm`'s emailed-link and recovery-code steps reset after a
+success as well (`RecoveryLoginForm`'s authenticator step transitions straight
+to passkey enrolment, unmounting the widget). `Register` drops the spent
 token after a success instead, since its widget goes with the details step.
 The waiting view's Resend spends no token, so a sign-up runs one challenge
 unless it comes back to the details, which mount a new widget.
@@ -1320,10 +1328,12 @@ no focus, so the challenge, what it waits on, holds focus (`TurnstileWidget`'s
 group, read as "Human verification challenge"), and Continue takes it once the
 token arrives, unless focus has left the challenge meanwhile (to the field, or
 to the challenge's own Try again, which ends on the challenge as on a first
-view). A token that expires, or one a reset drops, while Continue has focus
-hands focus to the challenge before Continue is disabled, and the next token
+view). A token that expires, or one a reset drops, while Continue (in `SignIn`) or a
+factor submit (in `RecoveryLoginForm`, while its fields remain ready) has focus
+hands focus to the challenge before the button is disabled, and the next token
 hands it back, so it never falls to the page. The passkey form's token goes
-with the form: back from recovery, the new challenge hands over its own. The emailed link's
+with the form: back from recovery, the new challenge hands over its own, and
+each recovery factor view drops any prior token when switching views. The emailed link's
 wait leaves it to `CheckEmailView`'s heading. The question before leaving a held session puts
 focus on its Cancel, the safe choice, where the step's Cancel was, as "Generate
 a new set?" opens on Cancel; that Cancel is described by the question and its
@@ -1333,10 +1343,11 @@ step's heading. A dialog's opening is no view change: the host decides where
 focus goes then (Musubi: the dialog itself), and a wait resumed after a
 reload is drawn as the view mounts, with focus left to `CheckEmailView`. Focus
 is moved from handlers and after an `await` only, never from an effect, where
-the step is not drawn yet; the exceptions are Continue taking focus from the
-challenge, from an effect on the token once Continue is drawn enabled, and the
-challenge taking it from Continue as the token goes, from a computation that
-runs before Continue is redrawn disabled.
+the step is not drawn yet; the exceptions are `SignIn`'s Continue and
+`RecoveryLoginForm`'s factor submit taking focus from the
+challenge, from an effect on the token once the button is drawn enabled, and the
+challenge taking it from the button as the token goes, from a computation that
+runs before the button is redrawn disabled.
 
 `AuthHeader` and `ViewStep` draw no control by hand: Cancel, the actions and
 the links are `@shared/ui` Buttons, with Button's ring. In a dialog the
@@ -1386,7 +1397,7 @@ authenticator step does not, since its handle or email field comes first,
 and takes focus there; after a refused code, or one with no answer, it empties
 the boxes and puts focus in box 1 once they are enabled again. A
 refused code (`status` `error`) puts focus back in box 1 in every row. A refusal that says nothing about the code leaves focus where it
-was: on the busy button that sent it, which kept focus through the wait.
+was: on the busy button that sent it, which kept focus through the wait (or, on `RecoveryLoginForm`'s Turnstile-gated authenticator step where a reset disables Continue while the inputs stay valid, on the challenge group until the fresh token hands focus back to Continue).
 `ChangeEmailForm` has no code boxes. Once its step-up sheet closes, the
 wait's heading that opened it is gone, so the line that follows takes focus
 as it appears (`tabindex="-1"`, no mark): "Changing your email…", then the
@@ -1823,7 +1834,10 @@ As built:
   held on it while Continue waits on its token and handed to Continue as it
   arrives, left where the person moved it, kept in an empty field, moved to
   the challenge as the token expires under Continue and back with the next,
-  and left on the challenge after Try again; the address for an emailed link clearing its
+  and left on the challenge after Try again; on `RecoveryLoginForm`'s recovery-code
+  and authenticator steps, Turnstile gating, token forwarding, refusal focus-hold
+  on the challenge group and focus return on fresh token, and no sideways scroll;
+  the address for an emailed link clearing its
   line as it is typed in; Escape or a press on the scrim during the emailed
   link's wait closing the dialog and leaving no wait in the tab's storage; the recovery code in the code face with
   `autocapitalize="none"` and `spellcheck="false"`; a browser that cannot use

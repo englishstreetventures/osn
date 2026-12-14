@@ -153,6 +153,8 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     .post(
       "/login/recovery/complete",
       async ({ body, set, headers, server, request }) => {
+        set.headers["cache-control"] = "no-store";
+
         const rlErr = await rateLimit(
           headers,
           socketIpOf({ server, request }),
@@ -162,6 +164,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         if (rlErr) {
           set.status = 429;
           return rlErr;
+        }
+        const tsErr = await turnstileGate("recovery_complete", body.turnstileToken, headers);
+        if (tsErr) {
+          set.status = 400;
+          return tsErr;
         }
         try {
           const result = await run(
@@ -186,7 +193,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         }
       },
       {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
+        body: t.Object({
+          identifier: t.String(),
+          code: t.String(),
+          turnstileToken: t.Optional(t.String()),
+        }),
         response: {
           200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,
@@ -372,6 +383,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
           set.status = 429;
           return rlErr;
         }
+        const tsErr = await turnstileGate("recovery_totp_complete", body.turnstileToken, headers);
+        if (tsErr) {
+          set.status = 400;
+          return tsErr;
+        }
         try {
           const result = await run(
             auth.completeTotpRecovery(
@@ -395,7 +411,11 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
         }
       },
       {
-        body: t.Object({ identifier: t.String(), code: t.String() }),
+        body: t.Object({
+          identifier: t.String(),
+          code: t.String(),
+          turnstileToken: t.Optional(t.String()),
+        }),
         response: {
           200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,

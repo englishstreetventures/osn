@@ -163,7 +163,12 @@ type EmailLinkSendAttrs = { flow: EmailLinkFlow; result: EmailLinkSendResult };
 type EmailVerificationTokenAttrs = { outcome: EmailVerificationTokenOutcome };
 type AuthRateLimitAttrs = { endpoint: AuthRateLimitedEndpoint };
 /** Turnstile-gated endpoints. Bounded literal union — never a raw path. */
-type AuthTurnstileEndpoint = "register_begin" | "passkey_login_begin" | "recovery_email_begin";
+export type AuthTurnstileEndpoint =
+  | "register_begin"
+  | "passkey_login_begin"
+  | "recovery_email_begin"
+  | "recovery_complete"
+  | "recovery_totp_complete";
 type AuthTurnstileRejectedAttrs = { endpoint: AuthTurnstileEndpoint };
 type GraphConnectionAttrs = { action: GraphConnectionAction; result: Result };
 type GraphBlockAttrs = { action: GraphBlockAction; result: Result };

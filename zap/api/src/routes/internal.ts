@@ -4,6 +4,13 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import type { OsnArcVerification } from "@shared/osn-auth-client/arc";
+import {
+  clientNetwork,
+  getClientIp,
+  isUnresolvedIp,
+  type ClientIpOptions,
+  type RateLimiterBackend,
+} from "@shared/rate-limit";
 import { chatMembers, chats, messages } from "@zap/db/schema";
 import { DbLive, Db, type Db as DbType } from "@zap/db/service";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
@@ -12,31 +19,27 @@ import { Elysia, t } from "elysia";
 
 import {
   PERMITTED_INBOUND_SCOPES,
-  ReservedServiceIdError,
-  ServiceKeyMismatchError,
   registerServiceKey,
   requireArc,
   revokeServiceKey,
 } from "../lib/arc-middleware";
+import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { isNonLocalEnv } from "../lib/cors-config";
 import { instrumentDeletionRecords } from "../lib/deletion-records";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { MAX_CHAT_MEMBERS, MAX_EXPORT_PROFILE_IDS } from "../lib/limits";
+import { metricInternalRateLimited, type ZapInternalRateLimitedEndpoint } from "../metrics";
 import { purgeAccount } from "../services/accountErasure";
 import { provisionC2bChat } from "../services/chats";
 import { sendC2bMessage, listC2bMessages } from "../services/messages";
+import { createDefaultZapRateLimiters, type ZapRateLimiters } from "./chats";
 
 const AUDIENCE = "zap-api";
 const SCOPE_ACCOUNT_EXPORT = "account:export";
 const SCOPE_ACCOUNT_ERASE = "account:erase";
 const SCOPE_DELETION_PREVIEW = "account:deletion-preview";
 const MAX_EXPORT_C2B_MESSAGES = 5_000;
-
-function isTimingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return mismatch === 0;
-}
+const INTERNAL_SERVICE_SECRET_MIN_LENGTH = 32;
 
 interface ExportChatMemberRecord {
   readonly chatId: string;
@@ -118,85 +121,233 @@ export const createInternalRoutes = (
   dbLayer: Layer.Layer<DbType> = DbLive,
   verification: OsnTokenVerification = DEFAULT_VERIFICATION,
   deletionRecords: DeletionRecordStore = missingDeletionRecordStore(),
+  rateLimiters: Pick<
+    ZapRateLimiters,
+    "registerService" | "revokeServiceKey" | "arcKeyMiss"
+  > = createDefaultZapRateLimiters(),
+  clientIpConfig: Omit<ClientIpOptions, "socketIp"> = { trustCloudflare: true },
 ) => {
   const runtime = ManagedRuntime.make(dbLayer);
+  const runDb = <A, E>(eff: Effect.Effect<A, E, DbType>): Promise<A> => runtime.runPromise(eff);
   const records = instrumentDeletionRecords(deletionRecords);
   const osnArc = (): OsnArcVerification => ({
     osnIssuer: verification.issuer,
     kidSecret: process.env.OSN_ARC_KID_SECRET,
   });
+
+  const checkRateLimit = async (
+    headers: Record<string, string | undefined>,
+    server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+    request: Request,
+    endpoint: ZapInternalRateLimitedEndpoint,
+    limiter: RateLimiterBackend,
+  ): Promise<boolean> => {
+    const ip = getClientIp(headers, {
+      ...clientIpConfig,
+      socketIp: server?.requestIP?.(request)?.address ?? null,
+    });
+    if (isUnresolvedIp(ip)) {
+      metricInternalRateLimited(endpoint);
+      return false;
+    }
+    let allowed: boolean;
+    try {
+      allowed = await limiter.check(clientNetwork(ip));
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      metricInternalRateLimited(endpoint);
+      return false;
+    }
+    return true;
+  };
+
+  const checkArcMissRateLimit = (
+    headers: Record<string, string | undefined>,
+    server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+    request: Request,
+  ) => {
+    return async (): Promise<boolean> => {
+      const ip = getClientIp(headers, {
+        ...clientIpConfig,
+        socketIp: server?.requestIP?.(request)?.address ?? null,
+      });
+      const bucket = isUnresolvedIp(ip) ? "unresolved" : clientNetwork(ip);
+      let allowed: boolean;
+      try {
+        allowed = await rateLimiters.arcKeyMiss.check(bucket);
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) {
+        metricInternalRateLimited("arc_key_miss");
+        return false;
+      }
+      return true;
+    };
+  };
+
+  const serviceSecretMinLength = (): number =>
+    isNonLocalEnv(process.env) || process.env.NODE_ENV === "production"
+      ? INTERNAL_SERVICE_SECRET_MIN_LENGTH
+      : 1;
+
   return new Elysia({ prefix: "/internal" })
     .post(
       "/register-service",
-      async ({ body, headers, set }) => {
-        const secret = process.env.INTERNAL_SERVICE_SECRET;
-        if (!secret) {
-          set.status = 501;
-          return { error: "Service registration is disabled on this instance" };
+      async ({ body, headers, set, server, request }) => {
+        set.headers["cache-control"] = "no-store";
+        if (
+          !(await checkRateLimit(
+            headers,
+            server,
+            request,
+            "register_service",
+            rateLimiters.registerService,
+          ))
+        ) {
+          set.status = 429;
+          return { error: "Too many requests" };
         }
-        if (!isTimingSafeEqual(headers["authorization"] ?? "", `Bearer ${secret}`)) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
+        const refused = refuseWithoutBearerSecret(
+          process.env.INTERNAL_SERVICE_SECRET,
+          headers["authorization"],
+          set,
+          "Service registration is disabled on this instance",
+          serviceSecretMinLength(),
+        );
+        if (refused) return refused;
 
         const requestedScopes = body.allowedScopes
           .split(",")
           .map((s) => s.trim().toLowerCase())
           .filter(Boolean);
+        if (requestedScopes.length === 0) {
+          set.status = 400;
+          return { error: "At least one scope is required" };
+        }
         const invalid = requestedScopes.filter((s) => !PERMITTED_INBOUND_SCOPES.has(s));
         if (invalid.length > 0) {
           set.status = 400;
           return { error: `Unknown scopes: ${invalid.join(", ")}` };
         }
 
-        try {
-          await registerServiceKey({
+        return runtime.runPromise(
+          registerServiceKey({
             serviceId: body.serviceId,
             keyId: body.keyId,
             publicKeyJwk: body.publicKeyJwk,
             allowedScopes: requestedScopes.join(","),
             expiresAt: body.expiresAt,
-          });
-          return { ok: true };
-        } catch (e) {
-          if (e instanceof ServiceKeyMismatchError) {
-            set.status = 409;
-            return { error: "kid_serviceid_mismatch" };
-          }
-          if (e instanceof ReservedServiceIdError) {
-            set.status = 400;
-            return { error: "service_id_reserved" };
-          }
-          set.status = 400;
-          return { error: "Invalid public key JWK" };
-        }
+          }).pipe(
+            Effect.as({ ok: true as const }),
+            Effect.catchTags({
+              ServiceKeyMismatchError: () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "kid_serviceid_mismatch" } as const;
+                }),
+              RevokedKeyError: () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "kid_revoked" } as const;
+                }),
+              ReservedServiceIdError: () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "service_id_reserved" } as const;
+                }),
+              InvalidServiceKeyInputError: () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Invalid serviceId or keyId format" } as const;
+                }),
+              InvalidScopesError: () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "At least one scope is required" } as const;
+                }),
+              InvalidPublicKeyError: () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Invalid public key JWK" } as const;
+                }),
+              ServiceKeyDbError: (e) =>
+                Effect.logError("zap.internal register-service DB failure").pipe(
+                  Effect.annotateLogs({ tag: e._tag }),
+                  Effect.map(() => {
+                    set.status = 500;
+                    return { error: "Internal server error" } as const;
+                  }),
+                ),
+            }),
+          ),
+        );
       },
       {
         body: t.Object({
-          serviceId: t.String({ minLength: 1 }),
-          keyId: t.String({ minLength: 1 }),
-          publicKeyJwk: t.String({ minLength: 1 }),
-          allowedScopes: t.String({ minLength: 1 }),
-          expiresAt: t.Optional(t.Number()),
+          serviceId: t.String({
+            minLength: 2,
+            maxLength: 31,
+            pattern: "^[a-z][a-z0-9-]{1,30}$",
+          }),
+          keyId: t.String({ minLength: 1, maxLength: 128 }),
+          publicKeyJwk: t.String({ minLength: 2, maxLength: 2048 }),
+          allowedScopes: t.String({ minLength: 1, maxLength: 256 }),
+          expiresAt: t.Optional(t.Integer({ minimum: 0 })),
         }),
       },
     )
     .delete(
       "/service-keys/:keyId",
-      ({ params, headers, set }) => {
-        const secret = process.env.INTERNAL_SERVICE_SECRET;
-        if (!secret) {
-          set.status = 501;
-          return { error: "Service registration is disabled on this instance" };
+      async ({ params, headers, set, server, request }) => {
+        set.headers["cache-control"] = "no-store";
+        if (
+          !(await checkRateLimit(
+            headers,
+            server,
+            request,
+            "revoke_service_key",
+            rateLimiters.revokeServiceKey,
+          ))
+        ) {
+          set.status = 429;
+          return { error: "Too many requests" };
         }
-        if (!isTimingSafeEqual(headers["authorization"] ?? "", `Bearer ${secret}`)) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
-        revokeServiceKey(params.keyId);
-        return { ok: true };
+        const refused = refuseWithoutBearerSecret(
+          process.env.INTERNAL_SERVICE_SECRET,
+          headers["authorization"],
+          set,
+          "Service registration is disabled on this instance",
+          serviceSecretMinLength(),
+        );
+        if (refused) return refused;
+
+        return runtime.runPromise(
+          revokeServiceKey(params.keyId).pipe(
+            Effect.map((outcome) => {
+              if (outcome === "unknown") {
+                set.status = 404;
+                return { error: "Key not found" } as const;
+              }
+              return outcome === "already_revoked"
+                ? { ok: true as const, alreadyRevoked: true as const }
+                : { ok: true as const };
+            }),
+            Effect.catchTag("ServiceKeyDbError", (e) =>
+              Effect.logError("zap.internal revoke-service-key DB failure").pipe(
+                Effect.annotateLogs({ tag: e._tag }),
+                Effect.map(() => {
+                  set.status = 500;
+                  return { error: "Internal server error" } as const;
+                }),
+              ),
+            ),
+          ),
+        );
       },
-      { params: t.Object({ keyId: t.String({ minLength: 1 }) }) },
+      { params: t.Object({ keyId: t.String({ minLength: 1, maxLength: 128 }) }) },
     )
     .post(
       "/account-export",
@@ -204,6 +355,7 @@ export const createInternalRoutes = (
         const caller = await requireArc(
           headers.authorization,
           set,
+          runDb,
           AUDIENCE,
           SCOPE_ACCOUNT_EXPORT,
           osnArc(),
@@ -246,6 +398,7 @@ export const createInternalRoutes = (
         const caller = await requireArc(
           headers.authorization,
           set,
+          runDb,
           AUDIENCE,
           SCOPE_DELETION_PREVIEW,
           osnArc(),
@@ -266,6 +419,7 @@ export const createInternalRoutes = (
         const caller = await requireArc(
           headers.authorization,
           set,
+          runDb,
           AUDIENCE,
           SCOPE_ACCOUNT_ERASE,
           osnArc(),
@@ -316,9 +470,19 @@ export const createInternalRoutes = (
     )
     .post(
       "/chats",
-      async ({ body, headers, set }) => {
-        const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
-        if (!caller) return { error: "Unauthorized" };
+      async ({ body, headers, set, server, request }) => {
+        const caller = await requireArc(
+          headers.authorization,
+          set,
+          runDb,
+          AUDIENCE,
+          "chat:c2b",
+          osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
+        );
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const result = await runtime.runPromise(
           provisionC2bChat({
@@ -354,9 +518,19 @@ export const createInternalRoutes = (
     )
     .post(
       "/chats/:chatId/messages",
-      async ({ body, headers, params, set }) => {
-        const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
-        if (!caller) return { error: "Unauthorized" };
+      async ({ body, headers, params, set, server, request }) => {
+        const caller = await requireArc(
+          headers.authorization,
+          set,
+          runDb,
+          AUDIENCE,
+          "chat:c2b",
+          osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
+        );
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const result = await runtime.runPromise(
           sendC2bMessage(params.chatId, body.senderProfileId, { body: body.body }).pipe(
@@ -409,9 +583,19 @@ export const createInternalRoutes = (
     )
     .get(
       "/chats/:chatId/messages",
-      async ({ headers, params, query, set }) => {
-        const caller = await requireArc(headers.authorization, set, AUDIENCE, "chat:c2b", osnArc());
-        if (!caller) return { error: "Unauthorized" };
+      async ({ headers, params, query, set, server, request }) => {
+        const caller = await requireArc(
+          headers.authorization,
+          set,
+          runDb,
+          AUDIENCE,
+          "chat:c2b",
+          osnArc(),
+          { checkMissRateLimit: checkArcMissRateLimit(headers, server, request) },
+        );
+        if (!caller) {
+          return set.status === 429 ? { error: "Too many requests" } : { error: "Unauthorized" };
+        }
 
         const limit = query.limit;
         const before = query.before ?? undefined;

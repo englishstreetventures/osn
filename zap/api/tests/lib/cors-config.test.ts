@@ -1,4 +1,5 @@
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto";
+import { Effect } from "effect";
 import { describe, it, expect } from "vitest";
 
 import { buildApp } from "../../src/index";
@@ -9,6 +10,7 @@ import {
   LOCAL_DEV_CORS_ORIGINS,
   resolveCorsOrigins,
 } from "../../src/lib/cors-config";
+import { createTestDb } from "../helpers/db";
 
 describe("cors-config", () => {
   it("uses the explicit ZAP_CORS_ORIGIN list when set", () => {
@@ -56,15 +58,22 @@ describe("cors-config", () => {
     ).toThrow(/ZAP_CORS_ORIGIN must be set/);
   });
 
-  it("registerServiceKey rejects a private JWK", async () => {
+  it("registerServiceKey rejects a private JWK and writes nothing to DB", async () => {
     const { privateKey } = await generateArcKeyPair();
-    await expect(
-      registerServiceKey({
-        serviceId: "cire-api",
-        keyId: "kid_zap_priv",
-        publicKeyJwk: await exportKeyToJwk(privateKey),
-        allowedScopes: "chat:c2b",
-      }),
-    ).rejects.toThrow("expected a public key");
+    const { layer, db } = createTestDb();
+    const { serviceAccountKeys } = await import("@zap/db/schema");
+    const err = await Effect.runPromise(
+      Effect.flip(
+        registerServiceKey({
+          serviceId: "cire-api",
+          keyId: "kid_zap_priv",
+          publicKeyJwk: await exportKeyToJwk(privateKey),
+          allowedScopes: "chat:c2b",
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(err._tag).toBe("InvalidPublicKeyError");
+    expect(err.message).toContain("expected a public key");
+    expect(await db.select().from(serviceAccountKeys)).toEqual([]);
   });
 });

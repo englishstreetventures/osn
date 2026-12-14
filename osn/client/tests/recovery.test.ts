@@ -124,6 +124,22 @@ describe("createRecoveryClient", () => {
       });
     });
 
+    it("forwards turnstileToken when provided", async () => {
+      const { calls } = stubFetch(() =>
+        jsonResponse({ session: sampleSessionPayload, profile: sampleProfile }),
+      );
+      await client.loginWithRecoveryCode({
+        identifier: "alice@example.com",
+        code: "abcd-1234-5678-ef00",
+        turnstileToken: "ts-tok",
+      });
+      expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
+        identifier: "alice@example.com",
+        code: "abcd-1234-5678-ef00",
+        turnstileToken: "ts-tok",
+      });
+    });
+
     it("throws RecoveryError when the response body is missing session or profile", async () => {
       stubFetch(() => jsonResponse({ session: sampleSessionPayload }, { status: 200 }));
       await expect(
@@ -255,6 +271,22 @@ describe("createRecoveryClient", () => {
 
   describe("totpRecoveryComplete", () => {
     completerCases("/login/recovery/totp/complete", (input) => client.totpRecoveryComplete(input));
+
+    it("forwards turnstileToken when provided", async () => {
+      const { calls } = stubFetch(() =>
+        jsonResponse({ session: sampleSessionPayload, profile: sampleProfile }),
+      );
+      await client.totpRecoveryComplete({
+        identifier: "alice@example.com",
+        code: "123456",
+        turnstileToken: "ts-totp",
+      });
+      expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
+        identifier: "alice@example.com",
+        code: "123456",
+        turnstileToken: "ts-totp",
+      });
+    });
   });
 
   describe("endRecoverySession", () => {
