@@ -96,7 +96,12 @@ cire/invites   worker  232900   # measured 232864
 # 2026-12-14): the guest editor's cut-short event names leave Kobalte's popover, whose chunk shrinks 1086 B,
 # and lib/popover-open goes (the editor's chunk −159 B); the stylesheet grows 314 B for the panel's corner,
 # exit, focus-ring and word-wrap rules. The threshold is the measured total.
-cire/host      static  605435   # measured 605435
+# cire/host is then raised by 116 B for six of its popovers on @shared/ui's Popover (englishstreetventures/osn#2803,
+# 2026-12-15): the date and colour pickers, the checklist row's two popovers, the rail's card and the RSVP key
+# leave UI SDK's raw popover for the wrapper. The bundler moves the wrapper's chunk under a new name (+108 B),
+# the two pickers' chunks grow 104 B for the wrapper's props, and the portal's first chunk and the tooltip's
+# shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
+cire/host      static  605551   # measured 605551
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
