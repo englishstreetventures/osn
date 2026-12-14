@@ -289,11 +289,13 @@ export async function scrollMid(sub = "rsvps") {
 }
 
 export async function screenshotWindow(name: string) {
+  const file = expect.getState().testPath?.split("/").pop();
+  if (!file) throw new Error("screenshotWindow runs inside a test");
   const frame = document.createElement("div");
   frame.style.cssText = "position:fixed;inset:0;pointer-events:none";
   document.body.append(frame);
   await page.screenshot({
-    path: `__screenshots__/GuestsStack.browser.test.tsx/${name}.png`,
+    path: `__screenshots__/${file}/${name}.png`,
     element: frame,
   });
   frame.remove();
