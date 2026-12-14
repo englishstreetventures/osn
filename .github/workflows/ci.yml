@@ -727,8 +727,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # `@cire/invites` runs vitest on Node, and `@pulse/web`'s dependency
-      # `@pulse/api` builds with wrangler; both need Node 22 or later.
+      # `@cire/invites` runs vitest on Node 22 or later.
       - uses: actions/setup-node@v4
         with:
           node-version: 24

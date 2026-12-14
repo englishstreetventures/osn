@@ -79,12 +79,12 @@ public final class ExploreViewModel {
         state = .loading
         do {
             let query = Operations.DiscoverEvents.Input.Query(
-                lat: region.map { .init(value2: $0.center.latitude) },
-                lng: region.map { .init(value2: $0.center.longitude) },
-                radiusKm: region.map { .init(value2: $0.radiusKm) },
+                lat: region.map { .init(value1: $0.center.latitude) },
+                lng: region.map { .init(value1: $0.center.longitude) },
+                radiusKm: region.map { .init(value1: $0.radiusKm) },
                 cursorStartTime: cursor?.startTime,
                 cursorId: cursor?.id,
-                limit: .init(value2: Double(pageSize))
+                limit: .init(value1: Double(pageSize))
             )
             let output = try await api.discoverEvents(.init(query: query))
             let body = try output.ok.body.json

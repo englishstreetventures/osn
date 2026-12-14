@@ -120,7 +120,7 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
       "/passkeys/:id",
       {
         params: t.Object({ id: t.String({ pattern: "^pk_[a-f0-9]{12}$" }) }),
-        parse: parseOptionalJson,
+        parse: [parseOptionalJson, "application/json"],
         body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
           200: t.Object({ success: t.Boolean(), remaining: t.Number() }),

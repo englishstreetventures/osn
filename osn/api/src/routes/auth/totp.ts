@@ -12,7 +12,7 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
     .post(
       "/totp/enroll/begin",
       {
-        parse: parseOptionalJson,
+        parse: [parseOptionalJson, "application/json"],
         body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
           200: t.Object({ otpauthUri: t.String(), totpSecret: t.String() }),
@@ -140,7 +140,7 @@ export function createTotpRoutes(ctx: AuthRouteContext) {
     .delete(
       "/totp",
       {
-        parse: parseOptionalJson,
+        parse: [parseOptionalJson, "application/json"],
         body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
           200: t.Object({ disabled: t.Boolean() }),

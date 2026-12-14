@@ -614,7 +614,7 @@ export function createAccountErasureRoutes(
     .post(
       "/restore",
       {
-        parse: parseOptionalJson,
+        parse: [parseOptionalJson, "application/json"],
         body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
           200: accountRestoreResponse,
