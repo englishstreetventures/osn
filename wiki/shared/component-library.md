@@ -2059,7 +2059,10 @@ request — busy saving — keeps the dialog open, with nothing stale left behin
 | The component unmounts while open | Nothing |
 
 A second Escape during the exit is swallowed, so holding the key does not cut
-the exit short or call `onClose` twice. A caller whose own button calls the
+the exit short or call `onClose` twice. The dialog is `inert` from the start of
+its exit to `close()`, so a key, a click or a focused button inside the fading
+panel does nothing, whichever way the close began; a reopen mid-exit clears it,
+and `close()` still returns the focus to the opener. A caller whose own button calls the
 same function `onClose` does gets the post-exit call as well; guard that
 function on `open` (`cire/host`'s `EnquireDialog`, `UpgradeDialog` and
 `DirectoryBrowseView` do).
@@ -2097,7 +2100,7 @@ walks the imports).
 
 | Part | What it draws |
 | --- | --- |
-| `ModalHeader` | The title row. It sticks to the panel's top while the body scrolls, fills with the panel's own background (`raised`, `surface`, `ground` or a caller's `bg-*`), and fades the content scrolling under it with the scroll-edge band. While mounted it sets the panel's scroll timeline and a `scroll-padding-top` that keeps a field reached by Tab clear of it. A header taller than a third of the panel stops sticking |
+| `ModalHeader` | The title row. Put it first in a `frame` `Modal`: as the frame's own child above a sibling that scrolls, or as the first child of the box that scrolls. It sticks to the top of that box, fills with the panel's own background (`raised`, `surface`, `ground` or a caller's `bg-*`), and fades the content scrolling under it with the scroll-edge band. While mounted it sets its parent's scroll timeline and a `scroll-padding-top` that keeps a field reached by Tab clear of it, and gives that parent the panel's fill by `inherit` when it has none of its own. A header taller than a third of the panel stops sticking |
 | `ModalTitle` | `DialogTitle`'s look on a plain `h2`; give it an `id` and pass that as `labelledBy` |
 | `ModalClose` | `DialogClose`'s glyph on a plain `button`. A press asks `Modal` to close, as Escape does; an `onClick` that calls `preventDefault()` keeps it open |
 | `ModalFooter` | `DialogFooter`'s row |
@@ -2105,10 +2108,12 @@ walks the imports).
 `useModalClose()` from `@shared/ui/ui/modal` returns the same request for
 any other control inside the panel, such as Apply in pulse's More filters.
 `Dialog`'s `DialogHeader` uses the same sticking code. The band's fill and
-mask are the `scroll-edge-fade` utility in [[design-tokens]]. A `frame`
-panel does not scroll, so its header gets no band. cire's guest site and
-landing exclude `modal-parts.tsx` from their CSS scan, as they exclude
-`dialog.tsx`.
+mask are the `scroll-edge-fade` utility in [[design-tokens]]. A header that
+is the `frame` panel's own child gets no band, since the frame does not
+scroll; pulse's More filters puts its header inside the scrolling child, and
+the lab's `ModalWithHeader` story shows the same shape. cire's guest site,
+landing and vendor portal exclude `modal-parts.tsx` from their CSS scan, as
+they exclude `dialog.tsx`.
 
 #### Overriding a `Modal` default: plain utilities, never `base:` ones
 
