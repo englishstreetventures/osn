@@ -19,7 +19,8 @@
     "openapi:generate": "bun run scripts/generate-openapi.ts",
     "test": "bunx --bun vitest",
     "test:run": "bunx --bun vitest run",
-    "test:d1": "bun test tests/d1/"
+    "test:d1": "bun test tests/d1/",
+    "test:tear": "bunx --bun tear test tests/tear/refresh-rotation.tear.ts --runs 200 --schedule random"
   },
   "dependencies": {
     "@elysia/cors": "2.0.0-rc.1",

@@ -190,15 +190,15 @@ describe("mailboxKey", () => {
 
 describe("signJwt and verifyJwt take the algorithm from the configured key", () => {
   const ISSUER = "https://id.example";
-  const claims = { sub: "usr_signing" };
+  const claims = { sub: "usr_signing", aud: "osn-access", scope: "openid" };
 
   const ecdsa = () =>
     crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const ed25519 = () =>
-    crypto.subtle.generateKey({ name: "Ed25519" }, true, [
-      "sign",
-      "verify",
-    ]) as Promise<CryptoKeyPair>;
+  const ed25519 = async (): Promise<CryptoKeyPair> => {
+    const keys = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    if (!("privateKey" in keys)) throw new Error("Ed25519 generateKey returned one key");
+    return keys;
+  };
 
   it("signs and verifies with an Ed25519 key pair", async () => {
     const { signJwt, verifyJwt } = await import("../../../src/services/auth/helpers");
