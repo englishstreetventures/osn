@@ -66,7 +66,7 @@ import {
 } from "./guest-event-validation";
 import type { HeldEventField } from "./guest-event-validation";
 import { resolvePinUrl } from "./pinterest-resolve";
-import { answersLoss, answersLossWarning, sweepHouseholdAnswers } from "./rsvp-answers";
+import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
 import {
@@ -1616,9 +1616,7 @@ export function applyImport(
           .onConflictDoNothing(),
       );
     }
-    if (plan.eventLinkRemoves.length > 0 || plan.guestRemoves.length > 0) {
-      statements.push(sweepHouseholdAnswers(db, weddingId));
-    }
+    addGroup(settleUninvited(db, weddingId));
 
     if (finalize.length > 0) addGroup(finalize);
 

@@ -20,6 +20,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import type { HubNamespace } from "@shared/realtime/server";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -2165,7 +2166,9 @@ describe("POST /changes/preview + /apply — editor (DesiredState JSON) front do
 
 describe("a change's warnings are read for its preview only", () => {
   const isWarningRead = (sql: string) =>
-    sql.includes("char(31)") || /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql);
+    sql.includes("char(31)") ||
+    /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql) ||
+    /^select .*count\(.*"rsvp_household_answers"/.test(sql);
 
   it("warns of the RSVP, the seat and the answers a removal loses, and reads none of them to apply or revert it", async () => {
     const { app, db } = buildApp();
@@ -2400,6 +2403,91 @@ describe("a change's warnings are read for its preview only", () => {
     ]);
     await apply(withoutMehndi.changeId);
     expect(new Set(answers())).toEqual(new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`]));
+  });
+
+  it("finishes what an earlier un-invite left, whatever the change: the household's answer and the consent it stood on", async () => {
+    const { app, db } = buildApp();
+    const change = async (guestsCsv: string, eventsCsv = EVENTS_CSV) => {
+      const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv, guestsCsv });
+      const { changeId } = (await preview.json()) as { changeId: string };
+      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+    };
+    const invitedToMehndi = GUESTS_CSV.replace("Sampleton,no,yes", "Sampleton,yes,yes");
+    await change(invitedToMehndi);
+
+    const guest = (name: string) =>
+      db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+    const eventId = (name: string) =>
+      db.select().from(events).where(eq(events.name, name)).get()!.id;
+    const [ada, bo] = [guest("Ada"), guest("Bo")];
+    const [mehndi, reception] = [eventId("Mehndi"), eventId("Reception")];
+    const now = new Date();
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      kind: "yes_no",
+      scope: "household",
+      prompt: "?",
+      createdAt: now,
+      updatedAt: now,
+    } as const;
+    db.insert(rsvpQuestions)
+      .values([
+        { ...question, id: "rq_bus", eventId: reception },
+        { ...question, id: "rq_dance", eventId: mehndi },
+      ])
+      .run();
+    const answered = [
+      { who: ada, at: reception, questionId: "rq_bus", dietary: "" },
+      { who: bo, at: reception, questionId: "rq_bus", dietary: "Halal" },
+      { who: bo, at: mehndi, questionId: "rq_dance", dietary: "" },
+    ];
+    for (const { who, at, questionId, dietary } of answered) {
+      db.insert(rsvps)
+        .values({
+          id: `rsvp_${who.id}_${at}`,
+          guestId: who.id,
+          eventId: at,
+          status: "attending",
+          dietary,
+          dietaryConsentAt: now,
+          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          consentSource: "guest",
+          createdAt: now,
+        })
+        .run();
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          questionId,
+          eventId: at,
+          familyId: who.familyId,
+          boolValue: true,
+          answeredBy: "household",
+          updatedAt: now,
+        })
+        .run();
+    }
+    db.delete(guestEvents).where(eq(guestEvents.eventId, reception)).run();
+
+    await change(
+      invitedToMehndi.replaceAll(",yes,yes", ",yes,no"),
+      EVENTS_CSV.replace("Garden", "Lawn"),
+    );
+
+    expect(
+      db
+        .select()
+        .from(rsvpHouseholdAnswers)
+        .all()
+        .map((a) => a.questionId),
+    ).toEqual(["rq_dance"]);
+    const records = db.select().from(rsvps).all();
+    expect(
+      Object.fromEntries(records.map((r) => [r.id, [r.dietaryConsentVersion, r.status]])),
+    ).toEqual({
+      [`rsvp_${ada.id}_${reception}`]: [null, "attending"],
+      [`rsvp_${bo.id}_${reception}`]: [GUEST_RSVP_CONSENT.version, "attending"],
+      [`rsvp_${bo.id}_${mehndi}`]: [GUEST_RSVP_CONSENT.version, "attending"],
+    });
   });
 
   it("reads no warning to revert a change, by any of the revert's paths", async () => {

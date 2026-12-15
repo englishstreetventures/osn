@@ -18,11 +18,11 @@ import {
   and,
   count,
   eq,
+  exists,
   getTableName,
   inArray,
   isNotNull,
   not,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -383,9 +383,15 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
       db
         .delete(rsvpAnswers)
         .where(
-          inArray(
-            sql`${rsvpAnswers.questionId} || char(31) || ${rsvpAnswers.guestId}`,
-            jsonEachIn(writes.personClears.map((c) => `${c.questionId}\u001f${c.guestId}`)),
+          and(
+            inArray(
+              rsvpAnswers.guestId,
+              jsonEachIn([...new Set(writes.personClears.map((c) => c.guestId))]),
+            ),
+            inArray(
+              sql`${rsvpAnswers.questionId} || char(31) || ${rsvpAnswers.guestId}`,
+              jsonEachIn(writes.personClears.map((c) => `${c.questionId}\u001f${c.guestId}`)),
+            ),
           ),
         ),
     );
@@ -886,26 +892,44 @@ export function planAnswers(
 }
 
 /**
- * Remove the household answers no one is left to give: those of a wedding's
- * households with no guest invited to the question's event any more. A
- * person answer goes with its guest's invitation by the schema's cascade; a
- * household answer has no such key, so whoever removes invitations runs this
- * after them, in the same commit.
+ * What un-inviting guests leaves behind, as two statements for one batch after
+ * the invitations are written: the household answers of a wedding's households
+ * with no guest invited to the question's event, deleted, then the consent
+ * record of every reply by a guest not invited to its event with nothing left
+ * under it ({@link dropSpentConsent}). A person answer goes with its guest's
+ * invitation by the schema's cascade; these two have no such key.
+ *
+ * Each finds its rows by what is stored, not by what the change removed, so
+ * every change runs both, and one that failed part-way is finished by the next.
+ * A wedding that asks no question reads none of its replies here.
  */
-export function sweepHouseholdAnswers(db: Db, weddingId: string): BatchItem<"sqlite"> {
+export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[] {
   const member = alias(guests, "sweep_member");
   const invite = alias(guestEvents, "sweep_invite");
-  return db
-    .delete(rsvpHouseholdAnswers)
-    .where(
+  const asked = eq(rsvpQuestions.weddingId, weddingId);
+  return [
+    db
+      .delete(rsvpHouseholdAnswers)
+      .where(
+        and(
+          inArray(
+            rsvpHouseholdAnswers.questionId,
+            db.select({ id: rsvpQuestions.id }).from(rsvpQuestions).where(asked),
+          ),
+          sql`NOT EXISTS (SELECT 1 FROM ${aliased(guests, member)} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} WHERE ${member.familyId} = ${outerColumn(rsvpHouseholdAnswers.familyId)} AND ${invite.eventId} = ${outerColumn(rsvpHouseholdAnswers.eventId)})`,
+        ),
+      ),
+    dropSpentConsent(
+      db,
       and(
         inArray(
-          rsvpHouseholdAnswers.familyId,
-          db.select({ id: families.id }).from(families).where(eq(families.weddingId, weddingId)),
+          rsvps.eventId,
+          db.select({ id: rsvpQuestions.eventId }).from(rsvpQuestions).where(asked),
         ),
-        sql`NOT EXISTS (SELECT 1 FROM ${aliased(guests, member)} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} WHERE ${member.familyId} = ${outerColumn(rsvpHouseholdAnswers.familyId)} AND ${invite.eventId} = ${outerColumn(rsvpHouseholdAnswers.eventId)})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${outerColumn(rsvps.guestId)} AND ${invite.eventId} = ${outerColumn(rsvps.eventId)})`,
       ),
-    );
+    ),
+  ];
 }
 
 /**
@@ -913,10 +937,11 @@ export function sweepHouseholdAnswers(db: Db, weddingId: string): BatchItem<"sql
  * delete: the person answers of removed guests, removed (guest, event)
  * invitations and removed events, and the household answers of removed
  * events and of households left with no guest invited to the event. One batch
- * of two counts, only when the change removes one of the three. `stillInvited` is
- * every (family, event) with a guest invited after the change, or `null` for a
- * change that leaves the guest list as it is. Every list rides as one bound
- * `json_each` parameter.
+ * of two counts, only when the change removes one of the three. The household
+ * one comes back per household and event and is matched here, so the list of
+ * invitations, which has no bound, is never sent. `stillInvited` is every
+ * (family, event) with a guest invited after the change, or `null` for a
+ * change that leaves the guest list as it is.
  */
 export function answersLoss(
   weddingId: string,
@@ -937,45 +962,65 @@ export function answersLoss(
     }
     const db = yield* DbService;
     const pairs = removed.links.map((link) => `${link.guestId}\u001f${link.eventId}`);
-    const kept = removed.stillInvited?.map((k) => `${k.familyId}\u001f${k.eventId}`) ?? null;
-    const lostHousehold =
-      kept === null
-        ? inArray(rsvpHouseholdAnswers.eventId, jsonEachIn(removed.eventIds))
-        : or(
-            inArray(rsvpHouseholdAnswers.eventId, jsonEachIn(removed.eventIds)),
-            notInArray(
-              sql`${rsvpHouseholdAnswers.familyId} || char(31) || ${rsvpHouseholdAnswers.eventId}`,
-              jsonEachIn(kept),
-            ),
-          );
     const [personRows, householdRows] = (yield* dbQuery(() =>
       commitBatchResults(db, [
         db
           .select({ n: count() })
           .from(rsvpAnswers)
-          .innerJoin(guests, eq(guests.id, rsvpAnswers.guestId))
-          .innerJoin(families, eq(families.id, guests.familyId))
           .where(
             and(
-              eq(families.weddingId, weddingId),
               or(
                 inArray(rsvpAnswers.guestId, jsonEachIn(removed.guestIds)),
                 inArray(rsvpAnswers.eventId, jsonEachIn(removed.eventIds)),
-                inArray(
-                  sql`${rsvpAnswers.guestId} || char(31) || ${rsvpAnswers.eventId}`,
-                  jsonEachIn(pairs),
+                and(
+                  inArray(
+                    rsvpAnswers.guestId,
+                    jsonEachIn([...new Set(removed.links.map((link) => link.guestId))]),
+                  ),
+                  inArray(
+                    sql`${rsvpAnswers.guestId} || char(31) || ${rsvpAnswers.eventId}`,
+                    jsonEachIn(pairs),
+                  ),
                 ),
+              ),
+              exists(
+                db
+                  .select({ one: sql`1` })
+                  .from(guests)
+                  .innerJoin(families, eq(families.id, guests.familyId))
+                  .where(
+                    and(
+                      eq(guests.id, outerColumn(rsvpAnswers.guestId)),
+                      eq(families.weddingId, weddingId),
+                    ),
+                  ),
               ),
             ),
           ),
         db
-          .select({ n: count() })
-          .from(rsvpHouseholdAnswers)
-          .innerJoin(families, eq(families.id, rsvpHouseholdAnswers.familyId))
-          .where(and(eq(families.weddingId, weddingId), lostHousehold)),
+          .select({
+            familyId: rsvpHouseholdAnswers.familyId,
+            eventId: rsvpHouseholdAnswers.eventId,
+            n: count(),
+          })
+          .from(rsvpQuestions)
+          .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
+          .where(eq(rsvpQuestions.weddingId, weddingId))
+          .groupBy(rsvpHouseholdAnswers.familyId, rsvpHouseholdAnswers.eventId),
       ]),
-    )) as [{ n: number }[], { n: number }[]];
-    return Number(personRows[0]?.n ?? 0) + Number(householdRows[0]?.n ?? 0);
+    )) as [{ n: number }[], { familyId: string; eventId: string; n: number }[]];
+    const removedEvents = new Set(removed.eventIds);
+    const invited =
+      removed.stillInvited === null
+        ? null
+        : new Set(removed.stillInvited.map((k) => pairKey(k.familyId, k.eventId)));
+    return householdRows.reduce(
+      (lost, row) =>
+        removedEvents.has(row.eventId) || invited?.has(pairKey(row.familyId, row.eventId)) === false
+          ? lost + Number(row.n)
+          : lost,
+      Number(personRows[0]?.n ?? 0),
+    );
   }).pipe(Effect.withSpan("cire.rsvp.answers.loss"));
 }
 
