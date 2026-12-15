@@ -15,6 +15,8 @@ import {
   GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
@@ -472,17 +474,19 @@ describe("the consent record of a reply that holds answers", () => {
     seedDb(db);
     const bo = guestNamed(db, "Bo");
     const now = new Date();
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      kind: "text",
+      scope,
+      prompt: "A song?",
+      createdAt: now,
+      updatedAt: now,
+    } as const;
     db.insert(rsvpQuestions)
-      .values({
-        id: "rq_consent",
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        eventId: RECEPTION_ID,
-        kind: "text",
-        scope,
-        prompt: "A song?",
-        createdAt: now,
-        updatedAt: now,
-      })
+      .values([
+        { ...question, id: "rq_consent", eventId: RECEPTION_ID },
+        { ...question, id: "rq_elsewhere", eventId: HINDU_ID },
+      ])
       .run();
     const reply = (guestId: string, extra: Partial<RsvpInput>): RsvpInput => ({
       guestId,
@@ -501,19 +505,20 @@ describe("the consent record of a reply that holds answers", () => {
       textValue: "ABBA",
       updatedAt: now,
     };
-    const hold = () =>
+    const hold = (at: { questionId?: string; eventId?: string } = {}) =>
       scope === "person"
         ? db
             .insert(rsvpAnswers)
-            .values({ ...answer, guestId: bo.id, answeredBy: "guest" })
+            .values({ ...answer, ...at, guestId: bo.id, answeredBy: "guest" })
             .run()
         : db
             .insert(rsvpHouseholdAnswers)
-            .values({ ...answer, familyId: bo.familyId, answeredBy: "household" })
+            .values({ ...answer, ...at, familyId: bo.familyId, answeredBy: "household" })
             .run();
+    const holdElsewhere = () => hold({ questionId: "rq_elsewhere", eventId: HINDU_ID });
     const release = () => {
-      db.delete(rsvpAnswers).run();
-      db.delete(rsvpHouseholdAnswers).run();
+      db.delete(rsvpAnswers).where(eq(rsvpAnswers.eventId, RECEPTION_ID)).run();
+      db.delete(rsvpHouseholdAnswers).where(eq(rsvpHouseholdAnswers.eventId, RECEPTION_ID)).run();
     };
     const recordOf = (guestId: string) =>
       db
@@ -525,7 +530,7 @@ describe("the consent record of a reply that holds answers", () => {
         .from(rsvpsTable)
         .where(and(eq(rsvpsTable.guestId, guestId), eq(rsvpsTable.eventId, RECEPTION_ID)))
         .get();
-    return { db, bo, reply, submit, hold, release, recordOf };
+    return { db, bo, reply, submit, hold, holdElsewhere, release, recordOf };
   };
 
   const rsvpTick = { dietaryConsent: true, consentVersion: GUEST_RSVP_CONSENT.version };
@@ -536,11 +541,12 @@ describe("the consent record of a reply that holds answers", () => {
     );
 
   for (const scope of ["person", "household"] as const) {
-    it(`keeps the record behind a ${scope} answer when the box arrives unticked, and clears it once the answer is gone`, async () => {
-      const { bo, reply, submit, hold, release, recordOf } = setUp(scope);
+    it(`keeps the record behind a ${scope} answer when the box arrives unticked, and clears it once that event's answer is gone`, async () => {
+      const { bo, reply, submit, hold, holdElsewhere, release, recordOf } = setUp(scope);
       await submit(reply(bo.id, rsvpTick));
       const given = recordOf(bo.id);
       hold();
+      holdElsewhere();
       await submit(reply(bo.id, { status: "maybe" }));
       expect(recordOf(bo.id)).toEqual(given);
       release();
@@ -650,7 +656,7 @@ describe("an answer whose checks fail inside the write", () => {
       })
       .run();
     const rev = db.select({ rev: rsvpQuestions.rev }).from(rsvpQuestions).get()!.rev;
-    const writes = (scope: "person" | "household"): AnswerWrites => ({
+    const writes = (scope: "person" | "household", plusOne: boolean): AnswerWrites => ({
       familyId: bo.familyId,
       person:
         scope === "household"
@@ -664,7 +670,7 @@ describe("an answer whose checks fail inside the write", () => {
                 kind: "meal",
                 value: { optionId: "rqo_beef" },
                 answeredBy: "guest",
-                plusOne: false,
+                plusOne,
               },
             ],
       household:
@@ -684,7 +690,7 @@ describe("an answer whose checks fail inside the write", () => {
       householdClears: [],
       pairs: new Set([pairKey(bo.id, RECEPTION_ID)]),
     });
-    const save = (scope: "person" | "household", extra: Partial<RsvpInput> = {}) =>
+    const save = (scope: "person" | "household", extra: Partial<RsvpInput> = {}, plusOne = false) =>
       Effect.runPromise(
         rsvpService
           .submitRsvpsAndList(
@@ -702,7 +708,7 @@ describe("an answer whose checks fail inside the write", () => {
             ],
             bo.familyId,
             undefined,
-            writes(scope),
+            writes(scope, plusOne),
           )
           .pipe(
             Effect.as("saved"),
@@ -729,6 +735,30 @@ describe("an answer whose checks fail inside the write", () => {
     {
       when: "the consent is another writer's",
       reply: { consentSource: "organiser_attested" },
+    },
+    {
+      when: "the organiser's consent names a plus-one",
+      reply: {
+        consentSource: "organiser_attested",
+        consentVersion: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+      },
+    },
+    {
+      when: "the only consent is on the reply to another event",
+      reply: { dietaryConsent: false },
+      before: (db, boId) =>
+        db
+          .insert(rsvpsTable)
+          .values({
+            id: "rsvp_elsewhere",
+            guestId: boId,
+            eventId: HINDU_ID,
+            status: "attending",
+            dietaryConsentAt: new Date(),
+            dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+            createdAt: new Date(),
+          })
+          .run(),
     },
     {
       when: "the invitation is gone",
@@ -768,6 +798,18 @@ describe("an answer whose checks fail inside the write", () => {
       });
     }
   }
+
+  it("takes a plus-one's answer on the organiser's consent for a plus-one, and refuses it on the one for a guest", async () => {
+    for (const [consentVersion, outcome] of [
+      [ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version, "saved"],
+      [ORGANISER_RSVP_ATTESTATION.version, "QuestionChanged"],
+    ] as const) {
+      const { save, answers } = setUp();
+      const reply = { consentSource: "organiser_attested", consentVersion } as const;
+      expect(await save("person", reply, true)).toBe(outcome);
+      expect(answers()).toHaveLength(outcome === "saved" ? 1 : 0);
+    }
+  });
 });
 
 describe("rsvpService.submitRsvpsAndList with an attested name", () => {

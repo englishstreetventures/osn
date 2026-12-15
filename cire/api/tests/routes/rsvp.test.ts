@@ -2098,6 +2098,41 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     nothingWritten(stored());
   });
 
+  it("takes a text answer and a list of answers each as long as the form allows", async () => {
+    const { bo, send, stored } = await setUp();
+    const song = (textValue: string) => ({ questionId: SONG, guestId: bo.id, rev: 1, textValue });
+    const longest = "x".repeat(MAX_TEXT_ANSWER_CHARS);
+    for (const answers of [
+      [song(longest)],
+      Array.from({ length: MAX_ANSWERS_PER_SUBMIT }, () => song("hi")),
+    ]) {
+      const res = await send({
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers,
+      });
+      expect(res.status).toBe(200);
+      expect(stored().person.map((a) => a.textValue)).toEqual([answers[0]!.textValue]);
+    }
+  });
+
+  it("keeps the last of two entries for one answer, a clear or a choice", async () => {
+    const { bo, send, stored } = await setUp();
+    const clear = { questionId: MEAL, guestId: bo.id, clear: true };
+    const save = async (answers: object[]) => {
+      const res = await send({
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers,
+      });
+      expect(res.status).toBe(200);
+      return stored().person.map((a) => a.optionId);
+    };
+    expect(await save([meal(bo.id), clear])).toEqual([]);
+    expect(await save([clear, meal(bo.id)])).toEqual([BEEF]);
+    expect(await save([meal(bo.id, FISH), clear])).toEqual([]);
+  });
+
   it("400s too_many_answers when a save's answers cannot commit in one D1 batch, writing nothing", async () => {
     const { qDb, bo, send, stored } = await setUp();
     const now = new Date();
