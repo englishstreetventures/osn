@@ -32,6 +32,7 @@ import {
 } from "../../src/services/account-erasure";
 import { joinApp, leaveApp } from "../../src/services/app-enrollments";
 import { createAuthService } from "../../src/services/auth";
+import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { createGraphService } from "../../src/services/graph";
 import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -53,6 +54,7 @@ let hold: ReturnType<typeof holdQueries>["hold"];
 let layer: Layer.Layer<Db | EmailService>;
 let mail: ReturnType<typeof makeLogEmailLive>;
 let auth: ReturnType<typeof createAuthService>;
+const ceremonyStores = createDefaultCeremonyStores();
 const graph = createGraphService();
 const org = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
 
@@ -80,7 +82,7 @@ beforeAll(async () => {
   hold = held.hold;
   mail = makeLogEmailLive();
   layer = Layer.merge(Layer.succeed(Db, { db: held.db }), mail.layer);
-  auth = createAuthService(await makeTestAuthConfig());
+  auth = createAuthService({ ...(await makeTestAuthConfig()), ceremonyStores });
 });
 
 afterAll(async () => {
@@ -251,6 +253,41 @@ describe("email change on D1", () => {
       .recorded()
       .filter((e) => e.template === "email-changed" && e.to.startsWith("ec-d1-stale"));
     expect(notices.map((e) => e.to)).toEqual(["ec-d1-stale@example.com"]);
+  });
+
+  it("a batch that meets its own change already on record is answered as that change", async () => {
+    const [OLD, NEW] = ["ec-d1-late@example.com", "ec-d1-late-new@example.com"] as const;
+    const profile = await run(auth.registerProfile(OLD, "ecd1late"));
+    const token = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
+    const request = await confirmed(profile.accountId, NEW);
+    const commit = hold(/^update "accounts" set "email"/);
+    const completing = outcomeOf(
+      settle(
+        auth.completeEmailChange(
+          profile.accountId,
+          profile.id,
+          request.requestId,
+          request.claimSecret,
+          token,
+          NO_LIVE_SESSION,
+        ),
+      ),
+    );
+    await commit.reached;
+    const entry = await ceremonyStores.emailLinks.get(request.requestId);
+    await db.insert(emailChanges).values({
+      id: entry!.claim!.eventId!,
+      accountId: profile.accountId,
+      previousEmail: OLD,
+      newEmail: NEW,
+      completedAt: Math.floor(Date.now() / 1000),
+    });
+    await db.update(accounts).set({ email: NEW }).where(eq(accounts.id, profile.accountId));
+    commit.release();
+
+    expect(await completing).toMatchObject({ _tag: "Success", success: { email: NEW } });
+    const notices = mail.recorded().filter((e) => e.template === "email-changed" && e.to === OLD);
+    expect(notices).toHaveLength(1);
   });
 
   it("rolls the change back with its security event, and mails no notice", async () => {

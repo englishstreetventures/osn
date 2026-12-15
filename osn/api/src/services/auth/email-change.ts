@@ -53,6 +53,7 @@ const EXPIRED = { status: "expired" } as const;
 const eventIdOf = (changeId: string): string => `sev_${changeId.slice("ech_".length)}`;
 
 const LINK_REFUSED = "Invalid or expired link";
+const CHANGE_LIMIT_REACHED = "Email change limit reached (2 per 7 days)";
 
 type OnChanged = (accountId: string) => Effect.Effect<void, never, Db>;
 
@@ -192,9 +193,7 @@ export function createEmailChangeModule(
 
       const windowStart = Math.floor(Date.now() / 1000) - EMAIL_CHANGE_WINDOW_SECONDS;
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
-        );
+        return yield* Effect.fail(new AuthError({ message: CHANGE_LIMIT_REACHED }));
       }
 
       const taken = yield* addressTaken(normalised);
@@ -260,6 +259,21 @@ export function createEmailChangeModule(
       }
       return { status: "sent" } as const;
     }).pipe(withEmailChange("resend"));
+
+  const announceChange = (
+    accountId: string,
+    previousEmail: string,
+    newEmail: string,
+    onChanged: OnChanged,
+  ) =>
+    forkBackground(
+      securityEventsModule
+        .notifySecurityEventTo(previousEmail, "email_changed", "email-changed", { newEmail })
+        .pipe(
+          Effect.timeout("10 seconds"),
+          Effect.catch(() => Effect.void),
+        ),
+    ).pipe(Effect.andThen(onChanged(accountId)));
 
   const commitEmailChange = (
     accountId: string,
@@ -335,15 +349,7 @@ export function createEmailChangeModule(
           .from(emailChanges)
           .where(eq(emailChanges.id, changeId)),
       );
-      const notifyPrevious = forkBackground(
-        securityEventsModule
-          .notifySecurityEventTo(previousEmail, "email_changed", "email-changed", { newEmail })
-          .pipe(
-            Effect.timeout("10 seconds"),
-            Effect.catch(() => Effect.void),
-          ),
-      );
-      const announce = notifyPrevious.pipe(Effect.andThen(onChanged(accountId)));
+      const announce = announceChange(accountId, previousEmail, newEmail, onChanged);
       const announceIfChanged = Effect.tryPromise(() =>
         db
           .select({
@@ -380,14 +386,16 @@ export function createEmailChangeModule(
         catch: (cause) => new DatabaseError({ cause }),
       }).pipe(Effect.tapError(() => announceIfChanged));
 
-      if (!changed.ok && changed.reason === "capped") {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
-        );
-      }
       if (!changed.ok) {
-        return yield* Effect.fail(
-          new AuthError({ message: LINK_REFUSED, metricResult: "conflict" }),
+        return yield* answerRecordedOr(
+          changed.reason === "capped"
+            ? new AuthError({ message: CHANGE_LIMIT_REACHED })
+            : new AuthError({ message: LINK_REFUSED, metricResult: "conflict" }),
+          accountId,
+          newEmail,
+          changeId,
+          eventMeta,
+          onChanged,
         );
       }
 
@@ -436,22 +444,37 @@ export function createEmailChangeModule(
       return { email: newEmail };
     });
 
-  const changeRecorded = (
+  const recordOfChange = (
     accountId: string,
     changeId: string,
-  ): Effect.Effect<boolean, DatabaseError, Db> =>
+  ): Effect.Effect<{ previousEmail: string } | undefined, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
-            .select({ id: emailChanges.id })
+            .select({ previousEmail: emailChanges.previousEmail })
             .from(emailChanges)
             .where(and(eq(emailChanges.id, changeId), eq(emailChanges.accountId, accountId)))
             .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      return rows.length > 0;
+      return rows[0];
+    });
+
+  const answerRecordedOr = (
+    refusal: AuthError,
+    accountId: string,
+    newEmail: string,
+    changeId: string,
+    eventMeta: SessionMeta | undefined,
+    onChanged: OnChanged,
+  ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
+    Effect.gen(function* () {
+      const recorded = yield* recordOfChange(accountId, changeId);
+      if (!recorded) return yield* Effect.fail(refusal);
+      yield* announceChange(accountId, recorded.previousEmail, newEmail, onChanged);
+      return yield* recordedChange(accountId, newEmail, changeId, eventMeta);
     });
 
   const completeEmailChange = (
@@ -508,7 +531,7 @@ export function createEmailChangeModule(
         if (claimed.claim.accountId !== accountId || changeId === undefined) {
           return yield* Effect.fail(new AuthError({ message: LINK_REFUSED }));
         }
-        const result = (yield* changeRecorded(accountId, changeId))
+        const result = (yield* recordOfChange(accountId, changeId))
           ? yield* onChanged(accountId).pipe(
               Effect.andThen(recordedChange(accountId, pending.newEmail, changeId, eventMeta)),
             )
@@ -562,8 +585,13 @@ export function createEmailChangeModule(
         return yield* Effect.fail(new AuthError({ message: "Account not found" }));
       }
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
+        return yield* answerRecordedOr(
+          new AuthError({ message: CHANGE_LIMIT_REACHED }),
+          accountId,
+          newEmail,
+          changeId,
+          eventMeta,
+          onChanged,
         );
       }
       return yield* commitEmailChange(

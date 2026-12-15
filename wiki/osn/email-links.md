@@ -494,8 +494,13 @@ before it mails, reads, replaces or spends anything
   its guest links ([[sessions#Sign out everywhere else reaches cire]], trigger
   `email_changed`). The session that made the change stays signed in to OSN,
   and is signed out of cire like the rest. A commit that failed after the
-  change was stored asks too, and so does each retry that finds it stored: the
-  ask is safe to repeat. A refused change asks nothing.
+  change was stored asks too, and so does each retry that finds it stored,
+  each time as a new request to cire. A refused change asks nothing.
+- **A retry answers for the change already on record.** Complete looks for the
+  request's own `email_changes` row before it starts, when the week's limit is
+  reached, and when its commit stores nothing. Finding it, it answers with the
+  new address as the first try would have, rather than refusing; in the last
+  two cases it also mails the notice to the old address that row holds.
 - **One live change per account**: a new begin replaces the pending change,
   and the older request can no longer complete.
 - **Lockout.** A wrong pick counts against the new address on the same
