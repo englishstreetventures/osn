@@ -173,6 +173,26 @@ describe("guest privacy notice", () => {
     expect(body).toMatch(phrase("or to your email address being used"));
   });
 
+  it("says a no removes a meal choice and answers, a maybe hides them from the hosts, and how to withdraw", () => {
+    expect(body).toMatch(
+      phrase("we delete your meal choice and your own answers for that event, whoever records it"),
+    );
+    expect(body).toMatch(
+      phrase(
+        "go once everyone in it who is invited to that event has said no, and no guest you bring is coming",
+      ),
+    );
+    expect(body).toMatch(
+      phrase("stop showing to your hosts, and your invitation still shows them to your household"),
+    );
+    expect(body).toMatch(
+      phrase(
+        "clearing the answer on your invitation, or by replying that you are not coming, while RSVPs are open, or by asking your hosts or us at any time",
+      ),
+    );
+    expect(body).not.toMatch(phrase("We keep them with your reply"));
+  });
+
   it("says which site it means by the site", () => {
     expect(body).toMatch(
       /Each wedding invitation sent with Cire is a private website\s+\(“the site”/,
