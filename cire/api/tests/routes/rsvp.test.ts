@@ -1688,8 +1688,30 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     );
   });
 
+  it("clears an answer with no box ticked, and drops the consent behind the last one", async () => {
+    const { bo, send, stored, recordOf } = await setUp();
+    const consentVersion = GUEST_RSVP_CONSENT.version;
+    const bus = { questionId: BUS, rev: 1, boolValue: true };
+    const saved = await send({
+      rsvps: [reply(bo.id)],
+      consentVersion,
+      answers: [meal(bo.id), bus],
+    });
+    expect(saved.status).toBe(200);
+    const unticked = [reply(bo.id, "attending", {})];
+    const clears = [
+      { answer: { questionId: MEAL, guestId: bo.id, clear: true }, version: consentVersion },
+      { answer: { questionId: BUS, clear: true }, version: null },
+    ];
+    for (const { answer, version } of clears) {
+      expect((await send({ rsvps: unticked, answers: [answer] })).status).toBe(200);
+      expect(recordOf(bo.id).version).toBe(version);
+    }
+    expect([...stored().person, ...stored().household]).toEqual([]);
+  });
+
   it("counts each answer it saves by kind and writer, and no unchanged answer or clear", async () => {
-    const { bo, cleo, send } = await setUp();
+    const { bo, cleo, send, stored } = await setUp();
     const counts = () =>
       Promise.all(
         [
@@ -1708,6 +1730,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const atStart = await counts();
     expect((await send({ ...body, answers })).status).toBe(200);
     expect(await since(atStart)).toEqual([1, 1, 1, 0]);
+    const writers = new Map(stored().person.map((a) => [a.guestId, a.answeredBy]));
+    expect([writers.get(bo.id), writers.get(cleo.id)]).toEqual(["guest", "household"]);
 
     const afterSave = await counts();
     expect((await send({ ...body, answers })).status).toBe(200);
@@ -1750,6 +1774,11 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         ],
         consentVersion: GUEST_RSVP_CONSENT.version,
         answers: [meal(samId)],
+      },
+      {
+        rsvps: [reply(bo.id, "attending", {}), { ...reply(bo.id), eventId: HINDU_ID }],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
       },
       {
         rsvps: [reply(bo.id, "attending", {}), reply(samId, "attending", attested)],
