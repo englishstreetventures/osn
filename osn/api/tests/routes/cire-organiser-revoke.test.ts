@@ -433,6 +433,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   });
 
   it.each([
+    ["answers 500", async () => Response.json({ error: "revoke_failed" }, { status: 500 })],
     ["answers 503", async () => Response.json({ error: "down" }, { status: 503 })],
     [
       "cannot be reached",
@@ -450,6 +451,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
     const answers: (() => Promise<Response>)[] = [fail, async () => Response.json({ ok: true })];
     const calls = fakeCire(async () => answers.shift()!());
 
@@ -461,6 +463,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
       { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
     ]);
     expect(errorLogs(h.logs)).toEqual([]);
+    expect(counted.mock.calls).toEqual([["sign_out_everywhere", "ok"]]);
   });
 
   it("does not ask again when cire answers 401", async () => {
@@ -973,9 +976,10 @@ describe("POST /account/email/:requestId/complete ends cire organiser sessions",
     expect(calls.map((c) => c.body)).toEqual([asked]);
   });
 
-  it("changes the email before cire answers, and logs the failure when cire never does", async () => {
+  it("changes the email before cire answers, asks twice more after half a second and then two, and logs and counts one failure when cire never does", async () => {
     const { h, ada, stepUp, complete, emailNow } = await ready();
     const token = await stepUp();
+    const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
     const { promise: cireFails, resolve: failCire } = Promise.withResolvers<void>();
     const calls = fakeCire(async () => {
       await cireFails;
@@ -990,8 +994,16 @@ describe("POST /account/email/:requestId/complete ends cire organiser sessions",
     expect(res.status).toBe(200);
     expect(emailNow()).toBe(NEW_EMAIL);
     failCire();
-    await settled(handed);
-    expect(calls).toHaveLength(3);
+    const callsAfter = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      return calls.length;
+    };
+    expect(await callsAfter(499)).toBe(1);
+    expect(await callsAfter(1)).toBe(2);
+    expect(await callsAfter(1_999)).toBe(2);
+    expect(await callsAfter(1)).toBe(3);
+    await Promise.all(handed);
+    expect(counted.mock.calls).toEqual([["email_changed", "error"]]);
     expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
       expect.objectContaining({ trigger: "email_changed", reason: "TypeError" }),
     ]);

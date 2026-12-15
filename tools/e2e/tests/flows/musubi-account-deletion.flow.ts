@@ -2,6 +2,7 @@ import { organisationInviteExpiresAt } from "@osn/db/organisation-invites";
 
 import {
   ACCOUNT_DELETION_ADDRESS,
+  CIRE_OIDC,
   DB_FILES,
   DELETION_PERSON as P,
   MUSUBI_ORG,
@@ -26,6 +27,8 @@ test.use({ turnstile: true });
 const WINDOW_HEADING = "Your account is set to be deleted";
 
 const LEAVER_HOUSEHOLD = "fam_e2e_leaver";
+
+const CIRE_SESSIONS = { kept: "oss_e2e_leaver_kept", side: "oss_e2e_leaver_side" };
 
 test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   test.slow();
@@ -115,6 +118,10 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(sheet).toHaveCount(0);
   });
   flow.check("the account holds both profiles", `${P.handle} ${sideHandle}`, accountProfiles());
+  await flow.step("cire holds a session for each profile", async () => {
+    signBothProfilesInToCireInDb(profileIdOf(sideHandle));
+  });
+  flow.check("cire's sessions: the person's profile, the second", "1 1", sessionsHeldByCire());
   const deleteSide = page.getByRole("button", { name: `Delete @${sideHandle}` });
   await flow.step("delete it from Settings → Profile, after the sheet asks", async () => {
     await page
@@ -129,6 +136,11 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(deleteSide).toHaveCount(0);
   });
   flow.check("the deleted profile is gone from the account", P.handle, accountProfiles());
+  await flow.step("cire ends the deleted profile's session", () =>
+    expect.poll(sessionsHeldByCire, { timeout: 15_000 }).toBe("1 0"),
+  );
+  flow.check("cire keeps the session of the profile that stays", "1 0", sessionsHeldByCire());
+  writeRow(DB_FILES.cire, "DELETE FROM organiser_sessions WHERE id = ?", CIRE_SESSIONS.kept);
   await flow.step("back to Settings → Account", async () => {
     await page
       .getByRole("navigation", { name: "Settings sections" })
@@ -789,6 +801,57 @@ function consents(): number {
       P.accountId,
     )?.n ?? 0
   );
+}
+
+function profileIdOf(handle: string): string {
+  const row = queryOne<{ id: string }>(
+    DB_FILES.osn,
+    "SELECT id FROM users WHERE handle = ?",
+    handle,
+  );
+  if (!row) throw new Error(`no profile @${handle}`);
+  return row.id;
+}
+
+function signBothProfilesInToCireInDb(sideProfileId: string): void {
+  const now = Math.floor(suiteNow() / 1000);
+  writeRow(
+    DB_FILES.osn,
+    `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at, revoked_at)
+     VALUES ('ocs_e2e_leaver_cire', ?, ?, ?, 'openid profile email', ?, ?)`,
+    P.accountId,
+    CIRE_OIDC.clientId,
+    P.profileId,
+    now,
+    now,
+  );
+  for (const [id, profileId] of [
+    [CIRE_SESSIONS.kept, P.profileId],
+    [CIRE_SESSIONS.side, sideProfileId],
+  ] as const) {
+    writeRow(
+      DB_FILES.cire,
+      `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, email, expires_at, created_at)
+       VALUES (?, ?, ?, 'pw_e2e_leaver', ?, ?, ?)`,
+      id,
+      `${id}-hash`,
+      profileId,
+      P.email,
+      now + 24 * 60 * 60,
+      now,
+    );
+  }
+}
+
+function sessionsHeldByCire(): string {
+  const row = queryOne<{ kept: number; side: number }>(
+    DB_FILES.cire,
+    `SELECT (SELECT count(*) FROM organiser_sessions WHERE id = ?) AS kept,
+       (SELECT count(*) FROM organiser_sessions WHERE id = ?) AS side`,
+    CIRE_SESSIONS.kept,
+    CIRE_SESSIONS.side,
+  );
+  return `${row?.kept ?? "missing"} ${row?.side ?? "missing"}`;
 }
 
 function leaverOrganiserSessions(): number {

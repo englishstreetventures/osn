@@ -351,7 +351,11 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   await flow.step("cire holds the old address: a session, and a linked guest seat", async () => {
     signInToCireInDb();
   });
-  flow.check("cire holds the session and the address", `1 ${DEV.email}`, heldByCire());
+  flow.check(
+    "cire holds the session, the guest link and its address",
+    `1 1 ${DEV.email}`,
+    heldByCire(),
+  );
 
   const done = form.getByText(`Your email is now ${NEW_EMAIL}.`);
   const read = (path: string) =>
@@ -402,9 +406,9 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   await changeEmailShots(flow, page, "done", done, form);
 
   await flow.step("the change reaches cire", async () => {
-    await expect.poll(heldByCire, { timeout: 15_000 }).toBe("0 none");
+    await expect.poll(heldByCire, { timeout: 15_000 }).toBe("0 1 none");
   });
-  flow.check("cire holds neither the session nor the address", "0 none", heldByCire());
+  flow.check("cire holds no session, and the guest link with no address", "0 1 none", heldByCire());
 
   await flow.step("Settings → Account shows the new address", async () => {
     await page
@@ -491,12 +495,14 @@ function signInToCireInDb(): void {
 }
 
 function heldByCire(): string {
-  const row = queryOne<{ sessions: number; address: string | null }>(
+  const row = queryOne<{ sessions: number; links: number; address: string | null }>(
     DB_FILES.cire,
     `SELECT (SELECT count(*) FROM organiser_sessions WHERE id = ?) AS sessions,
+       (SELECT count(*) FROM guest_account_links WHERE id = ?) AS links,
        (SELECT account_email FROM guest_account_links WHERE id = ?) AS address`,
     CIRE_SESSION,
     CIRE_LINK,
+    CIRE_LINK,
   );
-  return `${row?.sessions ?? "missing"} ${row?.address ?? "none"}`;
+  return `${row?.sessions ?? "missing"} ${row?.links ?? "missing"} ${row?.address ?? "none"}`;
 }
