@@ -203,6 +203,15 @@ type VerifiedJwtClaims = {
   readonly osn_fam?: unknown;
 };
 
+type JwtAlgorithm = "ES256" | "EdDSA";
+
+function jwtAlgorithmOf(key: CryptoKey): JwtAlgorithm {
+  const algorithm = key.algorithm as { readonly name: string; readonly namedCurve?: string };
+  if (algorithm.name === "ECDSA" && algorithm.namedCurve === "P-256") return "ES256";
+  if (algorithm.name === "Ed25519") return "EdDSA";
+  throw new TypeError(`No JWT algorithm for a ${algorithm.name} key`);
+}
+
 export async function signJwt(
   payload: SignedJwtClaims,
   privateKey: CryptoKey,
@@ -211,10 +220,11 @@ export async function signJwt(
   issuer: string,
   typ?: string,
 ): Promise<string> {
+  const alg = jwtAlgorithmOf(privateKey);
   const issuedAt = Math.floor(Date.now() / 1000);
 
   return new SignJWT(payload)
-    .setProtectedHeader(typ ? { alg: "ES256", kid, typ } : { alg: "ES256", kid })
+    .setProtectedHeader(typ ? { alg, kid, typ } : { alg, kid })
     .setIssuedAt(issuedAt)
     .setIssuer(issuer)
     .setExpirationTime(issuedAt + ttl)
@@ -247,7 +257,7 @@ export async function verifyJwt(
   issuer: string,
 ): Promise<VerifiedJwtClaims> {
   const { payload } = await jwtVerify(token, publicKey, {
-    algorithms: ["ES256"],
+    algorithms: [jwtAlgorithmOf(publicKey)],
     issuer,
     clockTolerance: JWT_CLOCK_TOLERANCE_S,
     requiredClaims: ["exp"],
