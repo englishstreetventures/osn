@@ -1,5 +1,4 @@
 import { ConfigRefused, readConfig } from "./config";
-import { startLocalBilling } from "./runner";
 
 const say = (line: string) => {
   process.stderr.write(`local-billing: ${line}\n`);
@@ -17,6 +16,7 @@ const config = (() => {
   }
 })();
 
+const { startLocalBilling } = await import("./runner");
 const billing = await startLocalBilling(config);
 say(`the local billing Worker on ${billing.url}`);
 say(
