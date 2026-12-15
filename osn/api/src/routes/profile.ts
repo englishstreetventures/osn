@@ -101,6 +101,20 @@ export function createProfileRoutes(
   return new Elysia({ prefix: "" })
     .post(
       "/profiles/create",
+      {
+        body: t.Object({
+          handle: t.String(),
+          display_name: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
+        }),
+        response: {
+          201: t.Object({ profile: publicProfile }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "createProfile", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -129,23 +143,23 @@ export function createProfileRoutes(
           return errBody;
         }
       },
+    )
+    .post(
+      "/profiles/delete",
       {
         body: t.Object({
-          handle: t.String(),
-          display_name: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
+          profile_id: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
         }),
         response: {
-          201: t.Object({ profile: publicProfile }),
+          200: t.Object({ deleted: t.Boolean(), default_profile_id: t.String() }),
           400: errorResponse,
           401: errorResponse,
           429: errorResponse,
           500: errorResponse,
+          503: errorResponse,
         },
-        detail: { operationId: "createProfile", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "deleteProfile", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/profiles/delete",
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -185,23 +199,22 @@ export function createProfileRoutes(
           return errBody;
         }
       },
+    )
+    .post(
+      "/profiles/:profileId/default",
       {
-        body: t.Object({
-          profile_id: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
+        params: t.Object({
+          profileId: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
         }),
         response: {
-          200: t.Object({ deleted: t.Boolean(), default_profile_id: t.String() }),
+          200: t.Object({ profile: publicProfile }),
           400: errorResponse,
           401: errorResponse,
           429: errorResponse,
           500: errorResponse,
-          503: errorResponse,
         },
-        detail: { operationId: "deleteProfile", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "setDefaultProfile", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/profiles/:profileId/default",
       async ({ params, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -229,9 +242,15 @@ export function createProfileRoutes(
           return errBody;
         }
       },
+    )
+    .patch(
+      "/profiles/:profileId",
       {
         params: t.Object({
           profileId: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
+        }),
+        body: t.Object({
+          display_name: t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH }),
         }),
         response: {
           200: t.Object({ profile: publicProfile }),
@@ -240,11 +259,8 @@ export function createProfileRoutes(
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "setDefaultProfile", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "updateProfile", security: [{ bearerAuth: [] }] },
       },
-    )
-    .patch(
-      "/profiles/:profileId",
       async ({ params, body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -271,22 +287,6 @@ export function createProfileRoutes(
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({
-          profileId: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
-        }),
-        body: t.Object({
-          display_name: t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH }),
-        }),
-        response: {
-          200: t.Object({ profile: publicProfile }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "updateProfile", security: [{ bearerAuth: [] }] },
       },
     );
 }

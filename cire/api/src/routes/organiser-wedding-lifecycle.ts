@@ -99,6 +99,7 @@ export const createOrganiserWeddingDeleteRoute = (
     .use(rateLimitMiddlewareByUser(limiter))
     .delete(
       "/weddings/:weddingId",
+      manualParse,
       async ({ weddingId, osnProfileId, request, set }) => {
         if (!weddingId || !osnProfileId) {
           set.status = 500;
@@ -169,7 +170,6 @@ export const createOrganiserWeddingDeleteRoute = (
           ),
         );
       },
-      manualParse,
     );
 
 /**

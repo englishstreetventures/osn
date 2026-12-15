@@ -12,7 +12,7 @@ const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  */
 export function originGuard(allowedOrigins: readonly string[]) {
   const allow = new Set(allowedOrigins);
-  return new Elysia().onBeforeHandle({ as: "global" }, ({ request, set }) => {
+  return new Elysia().onBeforeHandle("global", ({ request, status }) => {
     if (!STATE_CHANGING.has(request.method)) return;
     if (allow.size === 0) return;
     if (!hasWebSessionCookie(request.headers.get("cookie"))) return;
@@ -20,13 +20,11 @@ export function originGuard(allowedOrigins: readonly string[]) {
     const origin = request.headers.get("origin");
     if (!origin) {
       metricOriginGuardRejection("missing");
-      set.status = 403;
-      return { error: "forbidden", message: "Missing Origin header" };
+      return status(403, { error: "forbidden", message: "Missing Origin header" });
     }
     if (!allow.has(origin)) {
       metricOriginGuardRejection("mismatch");
-      set.status = 403;
-      return { error: "forbidden", message: "Origin not allowed" };
+      return status(403, { error: "forbidden", message: "Origin not allowed" });
     }
   });
 }

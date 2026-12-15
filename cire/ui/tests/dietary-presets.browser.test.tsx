@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import DietaryPresets from "../src/dietary-presets";
@@ -219,6 +219,27 @@ describe("the quiet words", () => {
         painted(token(word, "--ui-ink-secondary")),
       );
     }
+  });
+
+  it("opens its panel under the trigger's start, 6px below it", async () => {
+    await page.viewport(1024, 800);
+    render(() => (
+      <Ground>
+        <DietaryPresetsPopover value={["vegan"]} onChange={() => {}} />
+      </Ground>
+    ));
+    const trigger = await screen.findByRole("button");
+    await userEvent.click(trigger);
+    const panel = await vi.waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      if (!el) throw new Error("no panel");
+      return el;
+    });
+    await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    const at = trigger.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(box.left).toBeCloseTo(at.left, 0);
+    expect(box.top - at.bottom).toBeCloseTo(6, 0);
   });
 
   it("draws a chosen summary in the field's ink, its caret still secondary", async () => {

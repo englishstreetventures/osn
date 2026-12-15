@@ -44,6 +44,24 @@ export function createPasskeyEnrollRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/passkey/register/begin",
+      {
+        body: t.Object({
+          profileId: t.String(),
+          step_up_token: t.Optional(t.String()),
+        }),
+        response: {
+          200: publicKeyCredentialCreationOptions,
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: {
+          operationId: "beginPasskeyRegistration",
+          security: [{ bearerAuth: [] }],
+        },
+      },
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -99,13 +117,16 @@ export function createPasskeyEnrollRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/passkey/register/complete",
       {
         body: t.Object({
           profileId: t.String(),
-          step_up_token: t.Optional(t.String()),
+          attestation: t.Any(),
         }),
         response: {
-          200: publicKeyCredentialCreationOptions,
+          200: t.Object({ passkeyId: t.String() }),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
@@ -113,13 +134,10 @@ export function createPasskeyEnrollRoutes(ctx: AuthRouteContext) {
           500: errorResponse,
         },
         detail: {
-          operationId: "beginPasskeyRegistration",
+          operationId: "completePasskeyRegistration",
           security: [{ bearerAuth: [] }],
         },
       },
-    )
-    .post(
-      "/passkey/register/complete",
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -160,24 +178,6 @@ export function createPasskeyEnrollRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({
-          profileId: t.String(),
-          attestation: t.Any(),
-        }),
-        response: {
-          200: t.Object({ passkeyId: t.String() }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: {
-          operationId: "completePasskeyRegistration",
-          security: [{ bearerAuth: [] }],
-        },
       },
     );
 }

@@ -24,6 +24,11 @@ import { metricWeddingArchiveDownload, metricWeddingArchiveFile } from "../metri
 import type { WeddingArchiveFileStatus } from "../metrics";
 import { runCire } from "../observability";
 import { INVITE_IMAGE_SLOTS } from "../schemas/invite";
+import {
+  cateringExportService,
+  cateringRowCount,
+  MAX_CATERING_EXPORT_ROWS,
+} from "./catering-export";
 import { giftCountSql, giftExportService, MAX_GIFT_EXPORT_ROWS } from "./gift-export";
 import { SLOT_COLUMNS } from "./invite";
 import { detectImageType } from "./invite-assets";
@@ -31,6 +36,11 @@ import { MAX_PLANNING_EXPORT_ROWS, planningExportService } from "./planning-expo
 import { MAX_REGISTRY_EXPORT_ROWS, registryExportService } from "./registry-export";
 import type { GiftPicture } from "./registry-export";
 import { MAX_HOUSEHOLD_EXPORT_ROWS, rosterExportService } from "./roster-export";
+import {
+  MAX_RSVP_ANSWER_ROWS,
+  rsvpAnswersViewService,
+  shownAnswerCount,
+} from "./rsvp-answers-view";
 import { rsvpExportService, toCsv } from "./rsvp-export";
 import { allPlansRowCount, MAX_SEATING_EXPORT_ROWS, seatingExportService } from "./seating-export";
 import {
@@ -203,6 +213,26 @@ function readCounts(weddingId: string) {
   });
 }
 
+function readCutCounts(weddingId: string, cut: { rsvpAnswers: boolean; catering: boolean }) {
+  return Effect.gen(function* () {
+    const uncounted = { rsvpAnswers: 0, catering: 0 };
+    if (!cut.rsvpAnswers && !cut.catering) return uncounted;
+    const db = yield* DbService;
+    const none = sql<number>`0`.mapWith(Number);
+    const [row] = yield* dbQuery(() =>
+      db
+        .select({
+          rsvpAnswers: cut.rsvpAnswers ? shownAnswerCount(weddingId) : none,
+          catering: cut.catering ? cateringRowCount(db, weddingId) : none,
+        })
+        .from(weddings)
+        .where(eq(weddings.id, weddingId))
+        .all(),
+    );
+    return row ?? uncounted;
+  });
+}
+
 function readFileRows(weddingId: string) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -317,23 +347,26 @@ const README = (name: string, createdAt: Date): string =>
     "",
     "The .csv files open in Excel, Numbers or Google Sheets.",
     "",
-    "wedding.csv        the wedding's settings",
-    "guests.csv         every guest, with their household's code and invitations",
-    "households.csv     every household, with its code",
-    "events.csv         the schedule",
-    "rsvps.csv          every guest's reply to each event",
-    "seating.csv        the seating plans in use, for the venue",
-    "seating-plans.csv  every seating plan, in use or not",
-    "registry.csv       the gift list",
-    "gifts.csv          what guests gave",
-    "budget.csv         the budget and its payments",
-    "tasks.csv          the checklist",
-    "vendors.csv        the vendor list",
-    "invite.csv         the invitation's words and look",
-    "questions.csv      the invitation's questions and answers",
-    "for-import/        the schedule and guest list as Cire imports them, to set the wedding up again",
-    "files/             the pictures on the invitation, the schedule and the gift list,",
-    "                   and the spreadsheets you uploaded",
+    "wedding.csv                the wedding's settings",
+    "guests.csv                 every guest, with their household's code and invitations",
+    "households.csv             every household, with its code",
+    "events.csv                 the schedule",
+    "rsvps.csv                  every guest's reply to each event",
+    "rsvp-question-answers.csv  what guests answered to your RSVP questions",
+    "catering.csv               every guest coming to each event, with their table, meal and dietary needs",
+    "catering-totals.csv        how many of each meal each event needs",
+    "seating.csv                the seating plans in use, for the venue",
+    "seating-plans.csv          every seating plan, in use or not",
+    "registry.csv               the gift list",
+    "gifts.csv                  what guests gave",
+    "budget.csv                 the budget and its payments",
+    "tasks.csv                  the checklist",
+    "vendors.csv                the vendor list",
+    "invite.csv                 the invitation's words and look",
+    "questions.csv              the invitation's questions and answers",
+    "for-import/                the schedule and guest list as Cire imports them, to set the wedding up again",
+    "files/                     the pictures on the invitation, the schedule and the gift list,",
+    "                           and the spreadsheets you uploaded",
     "",
     "manifest.json lists every file. Where a file is not complete, or a picture or",
     "spreadsheet was left out, it says why.",
@@ -343,7 +376,9 @@ const README = (name: string, createdAt: Date): string =>
 export const weddingArchiveService = {
   /**
    * Every database read the archive needs: each file's CSV, the counts that
-   * say whether a ceiling cut one, and the R2 objects to fetch. A failed read
+   * say whether a ceiling cut one, and the R2 objects to fetch. The answers and
+   * catering files say themselves whether they were cut, and only a cut one is
+   * counted, since that count reads every row the file did. A failed read
    * dies, and the route answers 500 before any byte of the archive.
    */
   read(
@@ -359,6 +394,9 @@ export const weddingArchiveService = {
         householdsCsv,
         eventsCsv,
         rsvps,
+        rsvpAnswers,
+        catering,
+        cateringTotalsCsv,
         seatingCsv,
         seatingPlansCsv,
         giftsCsv,
@@ -377,6 +415,9 @@ export const weddingArchiveService = {
           rosterExportService.householdsCsv(weddingId),
           tableExportService.eventsCsv(weddingId),
           rsvpExportService.build(weddingId),
+          rsvpAnswersViewService.answersCsv(weddingId),
+          cateringExportService.cateringCsv(weddingId),
+          cateringExportService.totalsCsv(weddingId),
           seatingExportService.seatingCsv(weddingId),
           seatingExportService.allPlansCsv(weddingId),
           giftExportService.giftsCsv(weddingId),
@@ -389,6 +430,10 @@ export const weddingArchiveService = {
         ],
         { concurrency: 4 },
       );
+      const cutCounts = yield* readCutCounts(weddingId, {
+        rsvpAnswers: rsvpAnswers.cut,
+        catering: catering.cut,
+      });
       const data = [
         dataFile("wedding.csv", weddingCsvOf(counts.settings)),
         dataFile("guests.csv", guestsCsv),
@@ -398,6 +443,15 @@ export const weddingArchiveService = {
         }),
         dataFile("events.csv", eventsCsv),
         dataFile("rsvps.csv", toCsv(rsvps)),
+        dataFile("rsvp-question-answers.csv", rsvpAnswers.csv, {
+          count: cutCounts.rsvpAnswers,
+          ceiling: MAX_RSVP_ANSWER_ROWS,
+        }),
+        dataFile("catering.csv", catering.csv, {
+          count: cutCounts.catering,
+          ceiling: MAX_CATERING_EXPORT_ROWS,
+        }),
+        dataFile("catering-totals.csv", cateringTotalsCsv),
         dataFile("seating.csv", seatingCsv, {
           count: counts.seats,
           ceiling: MAX_SEATING_EXPORT_ROWS,

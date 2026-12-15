@@ -121,11 +121,11 @@ describe("osn-api on dev against Wrangler's production config", () => {
     }
   });
 
-  test("K3: compatibility date and flags equal Wrangler's plus legacy_module_registry; crons equal production's", () => {
+  test("K3: compatibility date and flags equal Wrangler's plus legacy_module_registry and enable_weak_ref, which Elysia 2 needs; crons equal production's", () => {
     const props = resourcesOf(dev).OsnApi?.Props;
     expect(props?.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(props?.crons).toEqual(wrangler.env.production.triggers.crons);
   });
@@ -190,14 +190,14 @@ describe("PA: osn-api on production against Wrangler's production config", () =>
     );
   });
 
-  test("PA3: osn-api's domain, crons, compatibility and observability are [env.production]'s, plus legacy_module_registry", () => {
+  test("PA3: osn-api's domain, crons, compatibility and observability are [env.production]'s, plus legacy_module_registry and enable_weak_ref", () => {
     const props = resourcesOf(production).OsnApi?.Props;
     const production_ = wrangler.env.production;
     expect(production_.routes).toEqual([{ pattern: props?.domain, custom_domain: true }]);
     expect(props?.crons).toEqual(production_.triggers.crons);
     expect(props?.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(props?.observability).toEqual({
       enabled: production_.observability.enabled,

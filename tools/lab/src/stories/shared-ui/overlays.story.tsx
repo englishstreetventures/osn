@@ -1,5 +1,6 @@
 import { Button } from "@shared/ui/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   Dialog,
   DialogClose,
@@ -27,7 +28,13 @@ import { InfoPopover } from "@shared/ui/ui/info-popover";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { Modal } from "@shared/ui/ui/modal";
-import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@shared/ui/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
@@ -427,7 +434,7 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
 
 export const PopoverStory = () => (
   <Popover>
-    <PopoverTrigger as={Button} variant="ghost">
+    <PopoverTrigger render={(attrs) => <Button {...attrs} variant="ghost" />}>
       What is a handle?
     </PopoverTrigger>
     <PopoverContent>
@@ -437,9 +444,49 @@ export const PopoverStory = () => (
   </Popover>
 );
 
+function AccentPanel(props: { theme: CireTheme }) {
+  const style = () => cireStyle(props.theme);
+  return (
+    <div
+      class="bg-ui-ground text-ui-ink rounded-ui-lg flex min-h-72 items-start p-5"
+      style={style()}
+    >
+      <Popover defaultOpen>
+        <PopoverTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
+          Who sees the guest list?
+        </PopoverTrigger>
+        <PopoverContent
+          variant="accent"
+          padding="loose"
+          align="start"
+          style={style()}
+          class="flex flex-col gap-2"
+        >
+          <PopoverTitle>Guest list</PopoverTitle>
+          <PopoverDescription>
+            Only you and the hosts you invite see who is coming.
+          </PopoverDescription>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * The `accent` panel under cire's mapping, dark: the raised panel with the
+ * floating shadow, the text of where it is written, the loose padding step,
+ * and a `PopoverTitle` and `PopoverDescription` that name and describe it.
+ * `cire/host`'s pickers, checklist popovers, locked-module card and RSVP reply
+ * key draw this panel.
+ */
+export const PopoverAccentCireDark = () => <AccentPanel theme="dark" />;
+
+/** The same, on cire's light ramp. */
+export const PopoverAccentCireLight = () => <AccentPanel theme="light" />;
+
 /**
  * The same Popover packaged as a form-field affordance: a circled glyph
- * beside a label. `placement` matters here — the default opens the panel over
+ * beside a label. `side` matters here — the default opens the panel over
  * whatever sits below the trigger, which is usually the field itself.
  */
 export const InfoPopoverStory = () => (
@@ -450,7 +497,7 @@ export const InfoPopoverStory = () => (
         <InfoPopover
           label="What this address is used for"
           glyph="i"
-          placement="top"
+          side="top"
           body="We send a six-digit code here to confirm the address — your account is not created until you enter it. It is also how you get back in if you lose every device with a passkey on it. Security notices come here too."
         />
       </div>
@@ -469,24 +516,25 @@ export const InfoPopoverStory = () => (
 );
 
 /**
- * A short label that explains itself on hover. The panel is for the eye only:
- * a screen reader gets the same words once, as hidden text inside the trigger,
- * and the panel is `aria-hidden`. Hover only — the badge adds no tab stop, so
- * keyboard and touch users see the label alone. The second badge wraps, which
- * is why the trigger is `inline-block`: the panel sits above both lines.
+ * A short label that explains itself on hover and on keyboard focus. The panel
+ * is for the eye only: each badge is a tab stop, a screen reader hears the same
+ * words once as its description, and the panel is `aria-hidden`. Tab onto a
+ * badge to see its ring, drawn inside the badge's own edge. Touch users see the
+ * label alone. The second badge wraps, which is why the trigger is
+ * `inline-block`: the panel sits above both lines.
  */
 export const TooltipStory = () => (
   <div class="text-body flex max-w-xs flex-wrap items-center gap-3">
     Ada Lovelace
     <Tooltip text="Recorded by a host (phone/paper RSVP)">
-      <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral">
         Host-entered
-      </span>
+      </Chip>
     </Tooltip>
     <Tooltip text="Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.">
-      <span class="border-border text-meta inline-block w-24 rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral" treatment="tag" class="w-24">
         Household-entered
-      </span>
+      </Chip>
     </Tooltip>
   </div>
 );

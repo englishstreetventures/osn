@@ -249,6 +249,23 @@ describe("passkey management routes", () => {
       expect(json.error).toBe("step_up_required");
     });
 
+    it("returns 400 for a body that is not JSON, before it asks for a step-up token", async () => {
+      const { tokens, profile } = await seedAccount();
+      const pk = await seedPasskey(profile.accountId);
+      await seedPasskey(profile.accountId);
+      const res = await app.handle(
+        new Request(`http://localhost/passkeys/${pk}`, {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${tokens.accessToken}`,
+            "content-type": "application/json",
+          },
+          body: "{not json",
+        }),
+      );
+      expect(res.status).toBe(400);
+    });
+
     it("succeeds with a valid step-up token and returns { remaining }", async () => {
       const { app: verifiedApp, accessToken, profile, mintOtpStepUp } = await setupStepUp();
       const pk = await seedPasskey(profile.accountId);

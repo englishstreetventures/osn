@@ -1,6 +1,6 @@
 {
   "name": "@musubi/social",
-  "version": "0.37.2",
+  "version": "0.37.4",
   "private": true,
   "description": "Musubi — identity and social graph app, built on OSN",
   "type": "module",
@@ -35,6 +35,7 @@
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.3",
+    "@ui-sdk/core": "0.1.0-beta.25",
     "solid-js": "^2.0.5",
     "tailwindcss": "^4.3.3"
   },

@@ -1,5 +1,5 @@
 import type { DesignMeta } from "@cire/invite-designs";
-import { cors } from "@elysiajs/cors";
+import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { EmailService, makeLogEmailLive } from "@shared/email";
@@ -12,7 +12,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, HTTPError, NotFound } from "elysia";
 import type { AnyElysia } from "elysia";
 
 import type { Db } from "./db";
@@ -103,6 +103,7 @@ import {
 } from "./routes/registry-stripe-oauth";
 import { createRsvpRoutes } from "./routes/rsvp";
 import { createRsvpDigestStopRoutes } from "./routes/rsvp-digest-stop";
+import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
 import { createStripePlatformWebhookRoutes } from "./routes/stripe-platform-webhook";
@@ -162,6 +163,8 @@ const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowM
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultRsvpQuestionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpQuestionReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -277,6 +280,10 @@ export interface AppOptions {
   runSheetReadLimiter?: RateLimiterBackend;
   /** Override the seating plan create + delete rate limiter (useful for testing). */
   seatingPlanLimiter?: RateLimiterBackend;
+  /** Override the RSVP question write rate limiter (useful for testing). */
+  rsvpQuestionLimiter?: RateLimiterBackend;
+  /** Override the RSVP questions and answers read rate limiter (useful for testing). */
+  rsvpQuestionReadLimiter?: RateLimiterBackend;
   /** Override the co-host handle-search rate limiter (useful for testing). */
   handleSearchLimiter?: RateLimiterBackend;
   /** Override the public CSP-report collector rate limiter (useful for testing). */
@@ -378,7 +385,7 @@ export interface AppOptions {
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
   /**
-   * `CIRE_GUEST_LINK_SECRET`, read in `index.ts` (and `local.ts`): the guest
+   * `CIRE_GUEST_LINK_SECRET`, read in `worker-app.ts` (and `local.ts`): the guest
    * email unsubscribe and confirm links are sealed under keys derived from it
    * (`lib/guest-comms-links.ts`). Absent or under 32 characters ⇒ the link
    * routes answer 503 and the guest comms pipeline's delivery is off.
@@ -695,6 +702,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
+    rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
+    rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
@@ -869,7 +878,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
 
   const weddingSignals = createWeddingSignals(realtimeHub);
 
-  const app = new Elysia({ aot: false })
+  const app = new Elysia()
     .headers({ "x-content-type-options": "nosniff" })
     .decorate("flags", flags)
     .use(
@@ -880,8 +889,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         credentials: true,
       }),
     )
-    .onError(({ code, error, set }) => {
-      if (code === "NOT_FOUND") {
+    .onError(({ error, set }) => {
+      if (error instanceof NotFound) {
         set.status = 404;
         return { error: "Not found" };
       }
@@ -890,7 +899,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         typeof error === "object" && error !== null && "_tag" in error
           ? String((error as { _tag: unknown })._tag)
           : undefined;
-      const errorFields = { code, name: errorName };
+      const errorFields = {
+        code: error instanceof HTTPError ? (error.code ?? "unknown") : "unknown",
+        name: errorName,
+      };
       runCireSync(
         Effect.logError(
           "unhandled request error",
@@ -1169,6 +1181,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
+    .use(
+      createRsvpQuestionRoutes(
+        db,
+        osnAuthOptions,
+        { read: rsvpQuestionReadLimiter, write: rsvpQuestionLimiter },
+        options.effectDb,
+      ),
+    )
     .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
     .use(
       createOrganiserWeddingDeleteRoute(

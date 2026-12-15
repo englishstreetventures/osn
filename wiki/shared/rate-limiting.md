@@ -22,7 +22,7 @@ packages:
   - "@cire/api"
   - "@shared/rate-limit"
   - "@shared/coordination"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-14
 ---
 # Rate Limiting
 
@@ -51,7 +51,6 @@ shared/observability/src/metrics/attrs.ts  # AuthRateLimitedEndpoint bounded uni
 | Runtime | Bundle | One-minute limiters | Behaviour |
 |---|---|---|---|
 | Deployed Worker (dev, staging, production) | `createDurableCoordination(env.COORDINATION)` | Native bindings | Shared by every isolate; survives restarts and deploys |
-| `wrangler dev` (local tier) | The same, on Miniflare | Miniflare's local bindings | As deployed, on one machine |
 | Bun dev server, tests | `createInMemoryCoordination()` | Stay in memory | Process-local, reset on restart |
 
 Every check is **fail-closed**: a binding that throws or a coordination-store call that fails denies the request. A deployed Worker missing `COORDINATION`, or a non-local one missing either `RL_USER_*` binding, answers 503 on every route rather than fall back to per-isolate counters.

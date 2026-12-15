@@ -2,7 +2,6 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto";
 import { Effect } from "effect";
 import { describe, it, expect } from "vitest";
 
-import { buildApp } from "../../src/index";
 import { registerServiceKey } from "../../src/lib/arc-middleware";
 import {
   assertCorsOriginsConfigured,
@@ -10,6 +9,7 @@ import {
   LOCAL_DEV_CORS_ORIGINS,
   resolveCorsOrigins,
 } from "../../src/lib/cors-config";
+import { buildApp } from "../../src/worker-app";
 import { createTestDb } from "../helpers/db";
 
 describe("cors-config", () => {

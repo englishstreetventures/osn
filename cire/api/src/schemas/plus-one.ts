@@ -1,3 +1,4 @@
+import { hasHiddenCharacter } from "@cire/dietary";
 import { Effect, Schema } from "effect";
 
 /**
@@ -6,15 +7,6 @@ import { Effect, Schema } from "effect";
  * then shown to the couple, stored in change warnings and written into CSVs.
  */
 export const PLUS_ONE_NAME_MAX = 100;
-
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-const JOINERS = /[\u200c\u200d]/gu;
-
-const BLANK_LETTERS = /[\u115f\u1160\u3164\uffa0\u2800]/u;
-
-function hasHiddenCharacter(value: string): boolean {
-  return HIDDEN.test(value.replace(JOINERS, "")) || BLANK_LETTERS.test(value);
-}
 
 const isVisible = (value: string): boolean => /[\p{L}\p{N}]/u.test(value);
 

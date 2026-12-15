@@ -269,7 +269,12 @@ describe("RunSheetView", () => {
     authFetchMock.mockResolvedValue(json(DAY));
     view();
     await waitFor(() => expect(rowOf("cake")).toBeTruthy());
-    expect(within(rowOf("cake")!).getByText("Event removed")).toBeTruthy();
+    expect(
+      within(rowOf("cake")!).getByRole("button", {
+        name: "Event removed",
+        description: "Its event was taken off the schedule. The task kept its last time.",
+      }),
+    ).toBeTruthy();
   });
 
   it("says how far a linked task is from its event", async () => {

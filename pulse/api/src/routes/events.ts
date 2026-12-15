@@ -312,18 +312,6 @@ export const createEventsRoutes = (
     .model({ Event: eventResponseSchema, Rsvp: rsvpResponseSchema })
     .get(
       "/",
-      async ({ query, headers, set }) => {
-        const validation = validateBbox(query);
-        if (!validation.ok) {
-          set.status = 400;
-          return { error: validation.error };
-        }
-        const claims = await resolveCaller(headers);
-        const result = await runtime.runPromise(
-          listEvents({ ...query, ...validation.bbox, viewerId: claims?.profileId ?? null }),
-        );
-        return { events: result.map(serializeEvent) };
-      },
       {
         query: t.Object({
           status: statusEnum,
@@ -340,21 +328,42 @@ export const createEventsRoutes = (
         },
         detail: { operationId: "listEvents" },
       },
+      async ({ query, headers, set }) => {
+        const validation = validateBbox(query);
+        if (!validation.ok) {
+          set.status = 400;
+          return { error: validation.error };
+        }
+        const claims = await resolveCaller(headers);
+        const result = await runtime.runPromise(
+          listEvents({ ...query, ...validation.bbox, viewerId: claims?.profileId ?? null }),
+        );
+        return { events: result.map(serializeEvent) };
+      },
     )
     .get(
       "/today",
+      {
+        response: { 200: t.Object({ events: t.Array(t.Ref("Event")) }) },
+        detail: { operationId: "listTodayEvents" },
+      },
       async ({ headers }) => {
         const claims = await resolveCaller(headers);
         const result = await runtime.runPromise(listTodayEvents(claims?.profileId ?? null));
         return { events: result.map(serializeEvent) };
       },
-      {
-        response: { 200: t.Object({ events: t.Array(t.Ref("Event")) }) },
-        detail: { operationId: "listTodayEvents" },
-      },
     )
     .get(
       "/calendar",
+      {
+        query: t.Object({ limit: t.Optional(t.String()) }),
+        response: {
+          200: t.Object({ entries: t.Array(calendarEntryResponseSchema) }),
+          401: messageResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listMyCalendarEvents", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -378,18 +387,41 @@ export const createEventsRoutes = (
           entries: result.map((entry) => ({ ...entry, event: serializeEvent(entry.event) })),
         };
       },
-      {
-        query: t.Object({ limit: t.Optional(t.String()) }),
-        response: {
-          200: t.Object({ entries: t.Array(calendarEntryResponseSchema) }),
-          401: messageResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listMyCalendarEvents", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/discover",
+      {
+        query: t.Object({
+          category: t.Optional(t.String({ maxLength: 100 })),
+          from: t.Optional(t.String({ format: "date-time" })),
+          to: t.Optional(t.String({ format: "date-time" })),
+          lat: t.Optional(t.Numeric({ minimum: -90, maximum: 90 })),
+          lng: t.Optional(t.Numeric({ minimum: -180, maximum: 180 })),
+          radiusKm: t.Optional(t.Numeric({ minimum: 0.1, maximum: 500 })),
+          friendsOnly: t.Optional(t.BooleanString()),
+          currency: discoveryCurrencyEnum,
+          priceMin: t.Optional(t.Numeric({ minimum: 0, maximum: MAX_PRICE_MAJOR })),
+          priceMax: t.Optional(t.Numeric({ minimum: 0, maximum: MAX_PRICE_MAJOR })),
+          cursorStartTime: t.Optional(t.String({ format: "date-time" })),
+          cursorId: t.Optional(t.String()),
+          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+        }),
+        response: {
+          200: t.Object({
+            events: t.Array(t.Ref("Event")),
+            nextCursor: t.Nullable(
+              t.Object({ startTime: t.String({ format: "date-time" }), id: t.String() }),
+            ),
+            series: t.Record(t.String(), t.Object({ id: t.String(), title: t.String() })),
+          }),
+          401: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+          502: errorResponse,
+        },
+        detail: { operationId: "discoverEvents" },
+      },
       async ({ query, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, discoveryRateLimiter))) {
@@ -437,41 +469,19 @@ export const createEventsRoutes = (
           series: result.series,
         };
       },
-      {
-        query: t.Object({
-          category: t.Optional(t.String({ maxLength: 100 })),
-          from: t.Optional(t.String({ format: "date-time" })),
-          to: t.Optional(t.String({ format: "date-time" })),
-          lat: t.Optional(t.Numeric({ minimum: -90, maximum: 90 })),
-          lng: t.Optional(t.Numeric({ minimum: -180, maximum: 180 })),
-          radiusKm: t.Optional(t.Numeric({ minimum: 0.1, maximum: 500 })),
-          friendsOnly: t.Optional(t.BooleanString()),
-          currency: discoveryCurrencyEnum,
-          priceMin: t.Optional(t.Numeric({ minimum: 0, maximum: MAX_PRICE_MAJOR })),
-          priceMax: t.Optional(t.Numeric({ minimum: 0, maximum: MAX_PRICE_MAJOR })),
-          cursorStartTime: t.Optional(t.String({ format: "date-time" })),
-          cursorId: t.Optional(t.String()),
-          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
-        }),
-        response: {
-          200: t.Object({
-            events: t.Array(t.Ref("Event")),
-            nextCursor: t.Nullable(
-              t.Object({ startTime: t.String({ format: "date-time" }), id: t.String() }),
-            ),
-            series: t.Record(t.String(), t.Object({ id: t.String(), title: t.String() })),
-          }),
-          401: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-          502: errorResponse,
-        },
-        detail: { operationId: "discoverEvents" },
-      },
     )
     .get(
       "/:id",
+      {
+        params: t.Object({
+          id: t.String(),
+        }),
+        response: {
+          200: t.Object({ event: t.Ref("Event") }),
+          404: messageResponse,
+        },
+        detail: { operationId: "getEventById" },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         const result = await runtime.runPromise(
@@ -487,44 +497,9 @@ export const createEventsRoutes = (
         }
         return { event: serializeEvent(result) };
       },
-      {
-        params: t.Object({
-          id: t.String(),
-        }),
-        response: {
-          200: t.Object({ event: t.Ref("Event") }),
-          404: messageResponse,
-        },
-        detail: { operationId: "getEventById" },
-      },
     )
     .post(
       "/",
-      async ({ body, headers, set }) => {
-        const claims = await resolveCaller(headers);
-        if (!claims) {
-          set.status = 401;
-          return { message: "Unauthorized" } as const;
-        }
-        if (!(await checkWriteRateLimit(eventCreateLimiter, "event_create", claims.profileId))) {
-          set.status = 429;
-          return { error: "Too many requests" } as const;
-        }
-        const result = await runtime.runPromise(
-          creatorFor(claims).pipe(
-            Effect.flatMap((creator) => createEvent(body, creator)),
-            Effect.catchTag("ValidationError", (e) =>
-              Effect.sync(() => {
-                set.status = 422;
-                return { error: String(e.cause) } as const;
-              }),
-            ),
-          ),
-        );
-        if ("error" in result) return result;
-        set.status = 201;
-        return { event: serializeEvent(result) };
-      },
       {
         parse: "application/json",
         body: t.Object({
@@ -555,9 +530,67 @@ export const createEventsRoutes = (
         },
         detail: { operationId: "createEvent", security: [{ bearerAuth: [] }] },
       },
+      async ({ body, headers, set }) => {
+        const claims = await resolveCaller(headers);
+        if (!claims) {
+          set.status = 401;
+          return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkWriteRateLimit(eventCreateLimiter, "event_create", claims.profileId))) {
+          set.status = 429;
+          return { error: "Too many requests" } as const;
+        }
+        const result = await runtime.runPromise(
+          creatorFor(claims).pipe(
+            Effect.flatMap((creator) => createEvent(body, creator)),
+            Effect.catchTag("ValidationError", (e) =>
+              Effect.sync(() => {
+                set.status = 422;
+                return { error: String(e.cause) } as const;
+              }),
+            ),
+          ),
+        );
+        if ("error" in result) return result;
+        set.status = 201;
+        return { event: serializeEvent(result) };
+      },
     )
     .patch(
       "/:id",
+      {
+        parse: "application/json",
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          title: t.Optional(t.String()),
+          description: t.Optional(t.String()),
+          location: t.Optional(t.String()),
+          venue: t.Optional(t.String()),
+          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
+          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
+          category: t.Optional(t.String()),
+          startTime: t.Optional(t.String({ format: "date-time" })),
+          endTime: t.Optional(t.String({ format: "date-time" })),
+          status: statusEnum,
+          imageUrl: t.Optional(t.String()),
+          visibility: visibilityEnum,
+          guestListVisibility: guestListVisibilityEnum,
+          joinPolicy: joinPolicyEnum,
+          allowInterested: t.Optional(t.Boolean()),
+          commsChannels: commsChannelsSchema,
+          priceAmount: priceAmountSchema,
+          priceCurrency: priceCurrencySchema,
+        }),
+        response: {
+          200: t.Object({ event: t.Ref("Event") }),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "updateEvent", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -594,42 +627,19 @@ export const createEventsRoutes = (
         if ("message" in result) return result;
         return { event: serializeEvent(result) };
       },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          title: t.Optional(t.String()),
-          description: t.Optional(t.String()),
-          location: t.Optional(t.String()),
-          venue: t.Optional(t.String()),
-          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
-          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
-          category: t.Optional(t.String()),
-          startTime: t.Optional(t.String({ format: "date-time" })),
-          endTime: t.Optional(t.String({ format: "date-time" })),
-          status: statusEnum,
-          imageUrl: t.Optional(t.String()),
-          visibility: visibilityEnum,
-          guestListVisibility: guestListVisibilityEnum,
-          joinPolicy: joinPolicyEnum,
-          allowInterested: t.Optional(t.Boolean()),
-          commsChannels: commsChannelsSchema,
-          priceAmount: priceAmountSchema,
-          priceCurrency: priceCurrencySchema,
-        }),
-        response: {
-          200: t.Object({ event: t.Ref("Event") }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "updateEvent", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/:id",
+      {
+        params: t.Object({ id: t.String() }),
+        response: {
+          204: t.Void(),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+        },
+        detail: { operationId: "deleteEvent", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -656,19 +666,25 @@ export const createEventsRoutes = (
         set.status = 204;
         return;
       },
-      {
-        params: t.Object({ id: t.String() }),
-        response: {
-          204: t.Void(),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-        },
-        detail: { operationId: "deleteEvent", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:id/rsvps",
+      {
+        params: t.Object({ id: t.String() }),
+        query: t.Object({
+          status: t.Optional(rsvpFilterStatusEnum),
+          limit: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({
+            rsvps: t.Array(t.Ref("Rsvp")),
+            canViewAttendees: t.Boolean(),
+          }),
+          404: messageResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listEventRsvps" },
+      },
       async ({ params, query, headers, set }) => {
         const claims = await resolveCaller(headers);
         const viewerId = claims?.profileId ?? null;
@@ -714,25 +730,17 @@ export const createEventsRoutes = (
           canViewAttendees: canViewAttendees(event, viewerId),
         };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        query: t.Object({
-          status: t.Optional(rsvpFilterStatusEnum),
-          limit: t.Optional(t.String()),
-        }),
-        response: {
-          200: t.Object({
-            rsvps: t.Array(t.Ref("Rsvp")),
-            canViewAttendees: t.Boolean(),
-          }),
-          404: messageResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listEventRsvps" },
-      },
     )
     .get(
       "/:id/rsvps/counts",
+      {
+        params: t.Object({ id: t.String() }),
+        response: {
+          200: t.Object({ counts: rsvpCountsResponseSchema }),
+          404: messageResponse,
+        },
+        detail: { operationId: "getEventRsvpCounts" },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         const event = await runtime.runPromise(
@@ -757,17 +765,22 @@ export const createEventsRoutes = (
         }
         return { counts: result };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        response: {
-          200: t.Object({ counts: rsvpCountsResponseSchema }),
-          404: messageResponse,
-        },
-        detail: { operationId: "getEventRsvpCounts" },
-      },
     )
     .get(
       "/:id/rsvps/latest",
+      {
+        params: t.Object({ id: t.String() }),
+        query: t.Object({ limit: t.Optional(t.String()) }),
+        response: {
+          200: t.Object({
+            rsvps: t.Array(t.Ref("Rsvp")),
+            canViewAttendees: t.Boolean(),
+          }),
+          404: messageResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listLatestEventRsvps" },
+      },
       async ({ params, query, headers, set }) => {
         const claims = await resolveCaller(headers);
         const viewerId = claims?.profileId ?? null;
@@ -806,22 +819,26 @@ export const createEventsRoutes = (
           canViewAttendees: canViewAttendees(event, viewerId),
         };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        query: t.Object({ limit: t.Optional(t.String()) }),
-        response: {
-          200: t.Object({
-            rsvps: t.Array(t.Ref("Rsvp")),
-            canViewAttendees: t.Boolean(),
-          }),
-          404: messageResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listLatestEventRsvps" },
-      },
     )
     .post(
       "/:id/rsvps",
+      {
+        parse: "application/json",
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          status: rsvpStatusEnum,
+          shareSource: t.Optional(shareSourceTypeBox),
+        }),
+        response: {
+          200: t.Object({ rsvp: rawRsvpResponseSchema }),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "rsvpToEvent", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -856,26 +873,20 @@ export const createEventsRoutes = (
         if ("message" in result || "error" in result) return result;
         return { rsvp: serializeRawRsvp(result) };
       },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          status: rsvpStatusEnum,
-          shareSource: t.Optional(shareSourceTypeBox),
-        }),
-        response: {
-          200: t.Object({ rsvp: rawRsvpResponseSchema }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "rsvpToEvent", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/:id/share",
+      {
+        parse: "application/json",
+        params: t.Object({ id: t.String() }),
+        body: t.Object({ source: shareSourceTypeBox }),
+        response: {
+          204: t.Void(),
+          404: messageResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "recordEventShare" },
+      },
       async ({ params, body, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, shareRateLimiter))) {
@@ -894,6 +905,9 @@ export const createEventsRoutes = (
         set.status = 204;
         return;
       },
+    )
+    .post(
+      "/:id/exposure",
       {
         parse: "application/json",
         params: t.Object({ id: t.String() }),
@@ -903,11 +917,8 @@ export const createEventsRoutes = (
           404: messageResponse,
           429: errorResponse,
         },
-        detail: { operationId: "recordEventShare" },
+        detail: { operationId: "recordEventExposure" },
       },
-    )
-    .post(
-      "/:id/exposure",
       async ({ params, body, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, exposureRateLimiter))) {
@@ -930,20 +941,25 @@ export const createEventsRoutes = (
         set.status = 204;
         return;
       },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({ source: shareSourceTypeBox }),
-        response: {
-          204: t.Void(),
-          404: messageResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "recordEventExposure" },
-      },
     )
     .post(
       "/:id/invite",
+      {
+        parse: "application/json",
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          profileIds: t.Array(t.String(), { minItems: 1, maxItems: MAX_EVENT_GUESTS }),
+        }),
+        response: {
+          200: t.Object({ invited: t.Number() }),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "inviteEventGuests", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -977,25 +993,40 @@ export const createEventsRoutes = (
         }
         return result;
       },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          profileIds: t.Array(t.String(), { minItems: 1, maxItems: MAX_EVENT_GUESTS }),
-        }),
-        response: {
-          200: t.Object({ invited: t.Number() }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "inviteEventGuests", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:id/ics",
+      {
+        params: t.Object({ id: t.String() }),
+        detail: {
+          operationId: "getEventIcs",
+          responses: {
+            "200": {
+              description: "iCalendar event file",
+              content: {
+                "text/calendar": {
+                  schema: { type: "string" },
+                },
+              },
+            },
+            "304": {
+              description: "Not modified — client's cached copy is current",
+            },
+            "404": {
+              description: "Event not found",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { message: { type: "string" } },
+                    required: ["message"],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         const event = await runtime.runPromise(
@@ -1034,40 +1065,29 @@ export const createEventsRoutes = (
         set.headers["content-disposition"] = `attachment; filename="${event.id}.ics"`;
         return ics;
       },
-      {
-        params: t.Object({ id: t.String() }),
-        detail: {
-          operationId: "getEventIcs",
-          responses: {
-            "200": {
-              description: "iCalendar event file",
-              content: {
-                "text/calendar": {
-                  schema: { type: "string" },
-                },
-              },
-            },
-            "304": {
-              description: "Not modified — client's cached copy is current",
-            },
-            "404": {
-              description: "Event not found",
-              content: {
-                "application/json": {
-                  schema: {
-                    type: "object",
-                    properties: { message: { type: "string" } },
-                    required: ["message"],
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
     )
     .get(
       "/:id/comms",
+      {
+        params: t.Object({ id: t.String() }),
+        response: {
+          200: t.Object({
+            channels: t.Array(t.Union([t.Literal("sms"), t.Literal("email")])),
+            blasts: t.Array(
+              t.Object({
+                id: t.String(),
+                channel: t.Union([t.Literal("sms"), t.Literal("email")]),
+                body: t.String(),
+                sentByProfileId: t.String(),
+                sentAt: t.Nullable(t.String({ format: "date-time" })),
+                createdAt: t.String({ format: "date-time" }),
+              }),
+            ),
+          }),
+          404: messageResponse,
+        },
+        detail: { operationId: "getEventComms" },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         const event = await runtime.runPromise(
@@ -1098,29 +1118,38 @@ export const createEventsRoutes = (
           })),
         };
       },
+    )
+    .post(
+      "/:id/comms/blasts",
       {
+        parse: "application/json",
         params: t.Object({ id: t.String() }),
+        body: t.Object({
+          channels: t.Array(t.Union([t.Literal("sms"), t.Literal("email")]), {
+            minItems: 1,
+            maxItems: 2,
+          }),
+          body: t.String({ minLength: 1, maxLength: 1600 }),
+        }),
         response: {
-          200: t.Object({
-            channels: t.Array(t.Union([t.Literal("sms"), t.Literal("email")])),
+          201: t.Object({
             blasts: t.Array(
               t.Object({
                 id: t.String(),
                 channel: t.Union([t.Literal("sms"), t.Literal("email")]),
                 body: t.String(),
-                sentByProfileId: t.String(),
                 sentAt: t.Nullable(t.String({ format: "date-time" })),
-                createdAt: t.String({ format: "date-time" }),
               }),
             ),
           }),
+          401: messageResponse,
+          403: messageResponse,
           404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
         },
-        detail: { operationId: "getEventComms" },
+        detail: { operationId: "sendEventCommsBlast", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:id/comms/blasts",
       async ({ params, body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -1162,35 +1191,6 @@ export const createEventsRoutes = (
             sentAt: b.sentAt instanceof Date ? b.sentAt.toISOString() : b.sentAt,
           })),
         };
-      },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          channels: t.Array(t.Union([t.Literal("sms"), t.Literal("email")]), {
-            minItems: 1,
-            maxItems: 2,
-          }),
-          body: t.String({ minLength: 1, maxLength: 1600 }),
-        }),
-        response: {
-          201: t.Object({
-            blasts: t.Array(
-              t.Object({
-                id: t.String(),
-                channel: t.Union([t.Literal("sms"), t.Literal("email")]),
-                body: t.String(),
-                sentAt: t.Nullable(t.String({ format: "date-time" })),
-              }),
-            ),
-          }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "sendEventCommsBlast", security: [{ bearerAuth: [] }] },
       },
     );
 };

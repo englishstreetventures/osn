@@ -612,7 +612,9 @@ type DialogContentProps = PartProps<ComponentProps<"div">> &
  *
  * As a sheet below `md` it can be dragged down to close (`sheetDrag`); while a
  * drag holds it, no text in it is selected. `dismissible={false}` refuses the
- * drag, Escape and a press outside. A host closes or refuses in
+ * drag, Escape and a press outside. A press on a node marked
+ * `data-kb-top-layer`, such as a `PopoverContent` opened from inside it, is
+ * not outside, and never reaches `onInteractOutside`. A host closes or refuses in
  * `onOpenChange` at once: one that closes later is read as a refusal, and
  * its sheet springs back before it leaves.
  */
@@ -637,6 +639,11 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
     if (!dismissible()) event.preventDefault();
   };
   const onInteractOutside: DialogContentOptions["onInteractOutside"] = (event) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest("[data-kb-top-layer]") !== null) {
+      event.preventDefault();
+      return;
+    }
     props.onInteractOutside?.(event);
     if (!dismissible()) event.preventDefault();
   };

@@ -35,9 +35,7 @@ describe("InfoPopover", () => {
     fireEvent.click(trigger);
 
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    const panel = screen.getByText("Toggle me");
-    expect(panel.hasAttribute("data-expanded")).toBe(false);
-    expect(panel.hasAttribute("data-closed")).toBe(true);
+    await waitFor(() => expect(screen.queryByText("Toggle me")).toBeNull());
   });
 
   it("dismisses on Escape key", async () => {
@@ -51,9 +49,7 @@ describe("InfoPopover", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
-    const panel = screen.getByText("Press Escape");
-    expect(panel.hasAttribute("data-expanded")).toBe(false);
-    expect(panel.hasAttribute("data-closed")).toBe(true);
+    await waitFor(() => expect(screen.queryByText("Press Escape")).toBeNull());
   });
 
   it("is reachable by keyboard: enabled and left in the natural tab order", () => {

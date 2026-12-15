@@ -93,6 +93,24 @@ export function createInternalAccountRoutes(
   return new Elysia({ prefix: "/internal" })
     .post(
       "/step-up/verify",
+      {
+        body: t.Object({
+          token: t.Optional(t.String({ minLength: 1 })),
+          request: t.Optional(
+            t.Object({
+              id: t.String({ minLength: 1, maxLength: 64, pattern: BASE64URL }),
+              binding: t.String({ pattern: HEX_SHA256 }),
+              code: t.String({ minLength: 1, maxLength: 64, pattern: BASE64URL }),
+            }),
+          ),
+          purpose: t.Union([
+            t.Literal("pulse_app_delete"),
+            t.Literal("zap_app_delete"),
+            t.Literal("cire_app_delete"),
+          ]),
+          profile_id: t.String({ minLength: 1, maxLength: 64 }),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -162,27 +180,17 @@ export function createInternalAccountRoutes(
           return { ok: false as const, reason };
         }
       },
-      {
-        body: t.Object({
-          token: t.Optional(t.String({ minLength: 1 })),
-          request: t.Optional(
-            t.Object({
-              id: t.String({ minLength: 1, maxLength: 64, pattern: BASE64URL }),
-              binding: t.String({ pattern: HEX_SHA256 }),
-              code: t.String({ minLength: 1, maxLength: 64, pattern: BASE64URL }),
-            }),
-          ),
-          purpose: t.Union([
-            t.Literal("pulse_app_delete"),
-            t.Literal("zap_app_delete"),
-            t.Literal("cire_app_delete"),
-          ]),
-          profile_id: t.String({ minLength: 1, maxLength: 64 }),
-        }),
-      },
     )
     .post(
       "/step-up/requests",
+      {
+        body: t.Object({
+          purpose: t.Literal("cire_app_delete"),
+          profile_id: t.String({ minLength: 1, maxLength: 64 }),
+          binding: t.String({ pattern: HEX_SHA256 }),
+          return_to: t.String({ minLength: 1, maxLength: 2048 }),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -219,17 +227,15 @@ export function createInternalAccountRoutes(
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          purpose: t.Literal("cire_app_delete"),
-          profile_id: t.String({ minLength: 1, maxLength: 64 }),
-          binding: t.String({ pattern: HEX_SHA256 }),
-          return_to: t.String({ minLength: 1, maxLength: 2048 }),
-        }),
-      },
     )
     .post(
       "/app-enrollment/leave",
+      {
+        body: t.Object({
+          account_id: t.String({ minLength: 1 }),
+          app: t.Union([t.Literal("pulse"), t.Literal("zap")]),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -254,15 +260,15 @@ export function createInternalAccountRoutes(
           return { error: "internal_error" };
         }
       },
+    )
+    .post(
+      "/app-enrollment/join",
       {
         body: t.Object({
           account_id: t.String({ minLength: 1 }),
           app: t.Union([t.Literal("pulse"), t.Literal("zap")]),
         }),
       },
-    )
-    .post(
-      "/app-enrollment/join",
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -285,15 +291,17 @@ export function createInternalAccountRoutes(
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          account_id: t.String({ minLength: 1 }),
-          app: t.Union([t.Literal("pulse"), t.Literal("zap")]),
-        }),
-      },
     )
     .post(
       "/accounts/emails",
+      {
+        body: t.Object({
+          profile_ids: t.Array(t.String({ minLength: 1, maxLength: 64 }), {
+            minItems: 1,
+            maxItems: MAX_EMAIL_LOOKUP_IDS,
+          }),
+        }),
+      },
       async ({ body, headers, set }) => {
         const caller = await requireArc(
           headers.authorization,
@@ -315,14 +323,6 @@ export function createInternalAccountRoutes(
           set.status = 500;
           return { error: "internal_error" };
         }
-      },
-      {
-        body: t.Object({
-          profile_ids: t.Array(t.String({ minLength: 1, maxLength: 64 }), {
-            minItems: 1,
-            maxItems: MAX_EMAIL_LOOKUP_IDS,
-          }),
-        }),
       },
     );
 }

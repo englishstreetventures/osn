@@ -187,32 +187,28 @@ export const createGuestCommsLinkRoutes = (
         if (!target) return linkPageResponse(PAGES[link].invalid, 400);
         return linkPageResponse(PAGES[link].ask, 200);
       })
-      .post(
-        path,
-        async ({ query }) => {
-          if (!keys) {
-            metricGuestCommsLink(link, "unavailable");
-            return linkPageResponse(PAGES[link].unavailable, 503);
-          }
-          const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
-          if (!target) {
-            metricGuestCommsLink(link, "invalid");
-            await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
-            return linkPageResponse(PAGES[link].invalid, 400);
-          }
-          const result = await act(db, link, target);
-          if (result === "failed") {
-            metricGuestCommsLink(link, "failed");
-            await runCire(Effect.logError("guest comms link write failed", { link }));
-            return linkPageResponse(PAGES[link].failed, 500);
-          }
-          const outcome = result === "nothing" ? "nothing" : "done";
-          metricGuestCommsLink(link, outcome);
-          await runCire(Effect.logInfo("guest comms link", { link, outcome }));
-          return linkPageResponse(answerPage(link, target, result), 200);
-        },
-        { parse: () => ({}) },
-      );
+      .post(path, { parse: () => ({}) }, async ({ query }) => {
+        if (!keys) {
+          metricGuestCommsLink(link, "unavailable");
+          return linkPageResponse(PAGES[link].unavailable, 503);
+        }
+        const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
+        if (!target) {
+          metricGuestCommsLink(link, "invalid");
+          await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
+          return linkPageResponse(PAGES[link].invalid, 400);
+        }
+        const result = await act(db, link, target);
+        if (result === "failed") {
+          metricGuestCommsLink(link, "failed");
+          await runCire(Effect.logError("guest comms link write failed", { link }));
+          return linkPageResponse(PAGES[link].failed, 500);
+        }
+        const outcome = result === "nothing" ? "nothing" : "done";
+        metricGuestCommsLink(link, outcome);
+        await runCire(Effect.logInfo("guest comms link", { link, outcome }));
+        return linkPageResponse(answerPage(link, target, result), 200);
+      });
   }
   return routes;
 };

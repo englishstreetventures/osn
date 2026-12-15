@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_GUEST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { consentLink, demoPair, guestSheet, replyKey } from "../support/cire-buttons";
+import { badgeTip, consentLink, demoPair, guestSheet, replyKey } from "../support/cire-buttons";
 import { eyebrowOver } from "../support/cire-eyebrows";
 import { builderFeedback, landingFeedback } from "../support/cire-feedback";
 import { builderForms, claimForms, demoForms, hostForms, sheetForms } from "../support/cire-forms";
@@ -111,6 +111,35 @@ async function shootAll(
 const hostTheme = (page: Page) => async (scheme: Scheme) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
 };
+
+async function eventNamePopover(flow: Flow, page: Page): Promise<void> {
+  const head = page
+    .locator("[data-edit-card] [data-head-strip] button[aria-label^='Event: ']")
+    .first();
+  const panel = page.locator('[data-slot="popover-content"]');
+  await page.setViewportSize(WIDTHS[1]);
+  await flow.step("guest editor: open a cut-short event name", async () => {
+    await head.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toBeVisible();
+    await expect(panel).toBeFocused();
+  });
+  flow.check(
+    "guest editor: the event name's panel holds the whole name",
+    (await head.getAttribute("aria-label")) ?? "no head",
+    `Event: ${(await panel.textContent()) ?? ""}`,
+  );
+  flow.check(
+    "guest editor: the cut-short head says it is open",
+    "true",
+    (await head.getAttribute("aria-expanded")) ?? "missing",
+  );
+  await flow.step("guest editor: close the event name with Escape", async () => {
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(head).toBeFocused();
+  });
+}
 
 async function atEachWidth(page: Page, measure: (width: number) => Promise<void>): Promise<void> {
   for (const size of WIDTHS) {
@@ -357,6 +386,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   await flow.step("shoot the guest editor", () =>
     shootAll(page, "host-guest-editor", hostTheme(page)),
   );
+  await eventNamePopover(flow, page);
 
   const rsvpSearch = page.getByRole("searchbox", { name: /^Search .+ guests$/ });
   await flow.step("open the RSVP table", async () => {
@@ -374,6 +404,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   });
   await flow.step("shoot the RSVP table", () => shootAll(page, "host-rsvps", hostTheme(page)));
   await replyKey(flow, page);
+  await badgeTip(flow, page);
 
   await hostSurfaces(flow, page);
   await hostForms(flow, page, HOST);

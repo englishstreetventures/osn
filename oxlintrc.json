@@ -271,7 +271,7 @@
         "allow": ["layout"],
         "contracts": [
           {
-            "pattern": "^(Card|CardContent|CardFooter|CardHeader|Modal|DialogFooter|DialogHeader|PopoverTrigger|DropdownMenuTrigger)$",
+            "pattern": "^(Card|CardContent|CardFooter|CardHeader|Modal|DialogFooter|DialogHeader|PopoverContent|PopoverTrigger|DropdownMenuTrigger)$",
             // The two `max-w-*` families have to be named: the rule classifies
             // a class with `cn`'s own grammar, and that grammar models `max-w-*`
             // only on Tailwind's built-in steps. A `max-w-*` built from any
@@ -401,7 +401,6 @@
           "shared/ui/tests/modal.browser.test.tsx": 2,
           "shared/ui/tests/orb.browser.test.tsx": 2,
           "shared/ui/tests/overlay-motion.look.browser.test.tsx": 1,
-          "shared/ui/tests/tooltip.browser.test.tsx": 1,
           "tools/e2e/tests/processes.test.ts": 3
         }
       }

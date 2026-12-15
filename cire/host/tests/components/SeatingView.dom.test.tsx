@@ -630,10 +630,15 @@ describe("SeatingView — what a host sees", () => {
     const download = screen.getByRole("button", { name: "Download seating CSV" });
     expect(download.textContent).toBe("Download seating CSV");
     expect(download.querySelector("svg")).not.toBeNull();
+    const holds = "The file includes meals and dietary needs.";
+    expect(document.getElementById(download.getAttribute("aria-describedby") ?? "")).toBe(
+      screen.getByText(holds),
+    );
     cleanup();
     fakeApi();
     await renderView({ canManage: false });
     expect(screen.queryByRole("button", { name: "Download seating CSV" })).toBeNull();
+    expect(screen.queryByText(holds)).toBeNull();
   });
 
   it("loads the other event's chart when the event changes", async () => {

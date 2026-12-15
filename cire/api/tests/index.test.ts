@@ -5,6 +5,7 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { Compiled, Elysia } from "elysia";
 import { Miniflare } from "miniflare";
 
 import { probeRequests, type ProbeRequest } from "../scripts/d1-latency-probe";
@@ -2371,5 +2372,97 @@ describe("vendor billing on the Worker's fetch entry", () => {
       expect((await getBilling(env)).status).toBe(404);
     }
     expect(calls).toEqual([]);
+  });
+});
+
+describe("one app per isolate, however requests arrive", () => {
+  const KEPT_APP = "cire-api kept its app across a changed binding";
+  const bindingOn = (): D1Database =>
+    ({
+      prepare: (query: string) => DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+      withSession: (constraint: string) => DB.withSession(constraint),
+    }) as unknown as D1Database;
+  const envOn = (db: D1Database, extra: Record<string, unknown> = {}) =>
+    ({ ...BASE_ENV, OSN_ENV: "prodution", ...extra, DB: db }) as unknown as Parameters<
+      NonNullable<typeof handler.fetch>
+    >[1];
+  const request = () =>
+    new Request("https://api.example.com/api/organiser/weddings") as Parameters<
+      NonNullable<typeof handler.fetch>
+    >[0];
+
+  it("builds once for twenty first requests at once", async () => {
+    const env = envOn(bindingOn());
+    let statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 20 }, () => handler.fetch!(request(), env, ctx)),
+      );
+      statuses = responses.map((response) => response.status);
+    });
+    expect(statuses).toEqual(Array.from({ length: 20 }, () => 401));
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+  });
+
+  it("serves a request on a new binding from the build already running, and says so once", async () => {
+    let statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      const responses = await Promise.all(
+        [bindingOn(), bindingOn(), bindingOn()].map((db) =>
+          handler.fetch!(request(), envOn(db), ctx),
+        ),
+      );
+      statuses = responses.map((response) => response.status);
+    });
+    expect(statuses).toEqual([401, 401, 401]);
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+    expect(logs.split(KEPT_APP).length - 1).toBe(1);
+    expect(logs).toContain('{"binding":"DB"}');
+  });
+
+  it("builds again on the next request after a build fails", async () => {
+    let reads = 0;
+    const env = envOn(bindingOn());
+    Object.defineProperty(env, "GROWTHBOOK_CLIENT_KEY", {
+      get: () => {
+        reads += 1;
+        if (reads === 1) throw new Error("the first build fails");
+        return undefined;
+      },
+    });
+    let first: unknown;
+    let second = 0;
+    const logs = await captureLogs(async () => {
+      first = await Promise.resolve(handler.fetch!(request(), env, ctx)).catch(
+        (error: unknown) => error,
+      );
+      second = (await handler.fetch!(request(), env, ctx)).status;
+    });
+    expect(first).toBeInstanceOf(Error);
+    expect(second).toBe(401);
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(2);
+  });
+
+  it("keeps an app that holds a precompiled program across a changed binding, building once and saying so once", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("kept-app");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const moved = envOn(bindingOn());
+    let statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      const first = await fresh.fetch!(request(), envOn(bindingOn()), ctx);
+      hasProgram.mockImplementation((id) => id instanceof Elysia);
+      statuses = [
+        first.status,
+        (await fresh.fetch!(request(), moved, ctx)).status,
+        (await fresh.fetch!(request(), moved, ctx)).status,
+      ];
+    }).finally(() => hasProgram.mockRestore());
+    expect(statuses).toEqual([401, 401, 401]);
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+    expect(logs.split(KEPT_APP).length - 1).toBe(1);
+    expect(logs).toContain('{"binding":"DB"}');
   });
 });

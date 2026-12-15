@@ -40,7 +40,7 @@ export class RateLimiterUnbound extends Error {
  * with a page; it keeps the same `Retry-After`. Without it the answer is JSON.
  */
 export function rateLimitMiddleware(limiter: RateLimiterBackend, refused?: () => Response) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async ({ request, set }) => {
+  return new Elysia().onBeforeHandle("plugin", async ({ request, set }) => {
     const ip = getClientIp(request.headers);
     if (!isUnresolvedIp(ip) && (await limiter.check(ip))) return;
     set.status = 429;
@@ -63,7 +63,7 @@ export function rateLimitMiddleware(limiter: RateLimiterBackend, refused?: () =>
  * {@link RateLimiterUnbound} gets 503 `rate_limiter_unavailable`.
  */
 export function rateLimitMiddlewareByUser(limiter: RateLimiterBackend) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async (ctx) => {
+  return new Elysia().onBeforeHandle("plugin", async (ctx) => {
     const { set } = ctx;
     const osnProfileId = readOsnProfileId(ctx);
 

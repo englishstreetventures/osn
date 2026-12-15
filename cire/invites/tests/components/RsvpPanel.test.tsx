@@ -2089,12 +2089,6 @@ describe("RsvpPanel", () => {
       expect((consentBox() as HTMLInputElement).disabled).toBe(true);
     });
 
-    it("never wears the in-flight fade while confirming", async () => {
-      await confirmOnce();
-      const submit = document.querySelector("button[type='submit']") as HTMLElement;
-      expect(submit.className).not.toContain("opacity-40");
-    });
-
     it("still rescues focus if the deadline passes DURING the confirmation", async () => {
       const [closed, setClosed] = createSignal(false);
       const rsvps: RsvpSummary[] = [
@@ -2546,6 +2540,28 @@ describe("RsvpPanel", () => {
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(/guest's dietary requirements/),
+      );
+    });
+
+    it("asks for a reload when the guest's own dietary needs need newer wording", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: "dietary_consent_outdated" }), {
+            status: 422,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+      render(() => (
+        <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
+      ));
+      fireEvent.click(within(fieldsetFor("Bo")).getByText("Attending"));
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /Your dietary requirements couldn't be saved. Please reload/,
+        ),
       );
     });
 

@@ -19,6 +19,18 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/token",
+      {
+        body: t.Object({
+          grant_type: t.String(),
+          profile_id: t.Optional(t.String()),
+        }),
+        response: {
+          200: tokenResponse,
+          400: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "refreshSession" },
+      },
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -64,21 +76,16 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
           return { error: "invalid_grant", message: publicGrantErrorMessage(e) };
         }
       },
-      {
-        body: t.Object({
-          grant_type: t.String(),
-          profile_id: t.Optional(t.String()),
-        }),
-        response: {
-          200: tokenResponse,
-          400: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "refreshSession" },
-      },
     )
     .post(
       "/logout",
+      {
+        response: {
+          200: t.Object({ success: t.Boolean() }),
+          429: errorResponse,
+        },
+        detail: { operationId: "logout" },
+      },
       async ({ set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -98,13 +105,6 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
         }
         set.headers["set-cookie"] = buildClearSessionCookies(cookieConfig);
         return { success: true };
-      },
-      {
-        response: {
-          200: t.Object({ success: t.Boolean() }),
-          429: errorResponse,
-        },
-        detail: { operationId: "logout" },
       },
     );
 }

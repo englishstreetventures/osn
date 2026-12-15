@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { verifyArcToken } from "@shared/crypto";
@@ -13,12 +12,12 @@ import {
 } from "miniflare";
 
 import { BLOCK_BUDGET_MS } from "../../src/lib/worker-arc-keys";
+import { modulesOf, sharedPulseApi, type BuiltWorker } from "./build";
 
 const HOOK_TIMEOUT_MS = 120_000;
 setDefaultTimeout(60_000);
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
-const PACKAGE_ROOT = join(import.meta.dirname, "../..");
 const ARTIFACT_DIR = join(REPO_ROOT, "e2e-artifacts", "pulse-api-workerd");
 
 const OSN = "https://osn.example";
@@ -28,15 +27,6 @@ const SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:w
 const GRAPH_KEY_HOURS = 12;
 const LEAVE_APP_KEY_HOURS = 48;
 const HOUR_S = 3_600;
-
-interface WranglerToml {
-  readonly compatibility_date: string;
-  readonly compatibility_flags: string[];
-}
-
-const wrangler = Bun.TOML.parse(
-  await Bun.file(join(PACKAGE_ROOT, "wrangler.toml")).text(),
-) as WranglerToml;
 
 type KeyName = "graph" | "leave-app";
 
@@ -174,6 +164,7 @@ function kidOf(token: string): string | null {
 }
 
 let outdir: string;
+let built: BuiltWorker;
 let signer: AccessTokenSigner;
 let mf: Miniflare | undefined;
 let osn: OsnStandIn;
@@ -182,13 +173,7 @@ let logs: { readonly level: string; readonly message: string }[];
 const results: Record<string, unknown> = {};
 
 beforeAll(async () => {
-  outdir = await mkdtemp(join(tmpdir(), "pulse-api-workerd-build-"));
-  const { NODE_ENV: _unset, ...childEnv } = process.env;
-  const build = Bun.spawnSync(
-    ["bunx", "wrangler", "deploy", "--dry-run", "--env=", "--outdir", outdir],
-    { cwd: PACKAGE_ROOT, env: childEnv, stdout: "pipe", stderr: "pipe" },
-  );
-  if (build.exitCode !== 0) throw new Error(`wrangler build failed: ${build.stderr.toString()}`);
+  ({ outdir, built } = sharedPulseApi("dev"));
   signer = await makeAccessTokenSigner();
 }, HOOK_TIMEOUT_MS);
 
@@ -200,7 +185,6 @@ afterEach(async () => {
 afterAll(async () => {
   await mkdir(ARTIFACT_DIR, { recursive: true });
   await writeFile(join(ARTIFACT_DIR, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
-  if (outdir) await rm(outdir, { recursive: true, force: true });
 }, HOOK_TIMEOUT_MS);
 
 async function boot(): Promise<void> {
@@ -209,9 +193,9 @@ async function boot(): Promise<void> {
   logs = [];
   mf = new Miniflare({
     modulesRoot: outdir,
-    modules: [{ type: "ESModule", path: join(outdir, "index.js") }],
-    compatibilityDate: wrangler.compatibility_date,
-    compatibilityFlags: wrangler.compatibility_flags,
+    modules: modulesOf(outdir, built),
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
     bindings: {
       OSN_ENV: "dev",
       OSN_API_URL: OSN,

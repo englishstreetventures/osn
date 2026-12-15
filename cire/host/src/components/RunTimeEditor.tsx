@@ -4,16 +4,17 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { Select } from "@shared/ui/ui/select";
 import {
   Popover,
   PopoverContent,
   PopoverDescription,
   PopoverTitle,
   PopoverTrigger,
-} from "@ui-sdk/solid/popover";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+} from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
+import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
+import { Select } from "@shared/ui/ui/select";
+import { createEffect, createMemo, createSignal, createUniqueId, For, omit, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import { createDroplet } from "../lib/droplet";
@@ -91,6 +92,26 @@ const PILL_INK = "border-border-strong text-text";
 const PILL_INK_REMOVED = "border-warn/60 text-warn";
 const PILL_CONTROL =
   "hover:border-gold data-[open]:border-gold transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
+
+function TimeHeading(props: SafeProps<"h2">) {
+  return (
+    <h2 {...props} class={eyebrowClass({ tone: "muted" })}>
+      {props.children}
+    </h2>
+  );
+}
+
+function TimeTrigger(props: SafeProps<"button"> & { pill: boolean; removed: boolean }) {
+  return (
+    <button
+      type="button"
+      {...omit(props, "pill", "removed")}
+      class={
+        props.pill ? `${PILL} ${PILL_CONTROL} ${props.removed ? PILL_INK_REMOVED : PILL_INK}` : SLOT
+      }
+    />
+  );
+}
 
 function TimeFace(props: { task: TaskRow; time: ZonedTime }) {
   const away = () => {
@@ -290,11 +311,13 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
       <PopoverTrigger
         ref={trigger}
         disabled={props.disabled}
-        class={
-          shown()
-            ? `${PILL} ${PILL_CONTROL} ${props.task.eventRemoved ? PILL_INK_REMOVED : PILL_INK}`
-            : SLOT
-        }
+        render={(attrs) => (
+          <TimeTrigger
+            {...attrs}
+            pill={Boolean(shown())}
+            removed={Boolean(props.task.eventRemoved)}
+          />
+        )}
       >
         <Show
           when={shown()}
@@ -310,12 +333,16 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
-        align={droplet.align(trigger)}
+        align="end"
         sideOffset={6}
         initialFocus="content"
+        motion="droplet-popover"
+        padding="none"
+        variant="accent"
+        container={null}
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
+        class="flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
       >
         <form
           class="droplet-popover-body flex flex-col gap-4 p-4"
@@ -323,7 +350,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
           novalidate
           aria-busy={saving() ? "true" : undefined}
         >
-          <PopoverTitle class={eyebrowClass({ tone: "muted" })}>Set task time</PopoverTitle>
+          <PopoverTitle render={(attrs) => <TimeHeading {...attrs} />}>Set task time</PopoverTitle>
           <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
 
           <Field

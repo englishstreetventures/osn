@@ -1,12 +1,15 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
+import { tooltipLabelClass } from "@shared/ui/ui/tooltip-classes";
 import type { JSX } from "@solidjs/web";
 import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
-import { createSignal, onSettled, Show, omit } from "solid-js";
+import { createSignal, createUniqueId, onSettled, Show, omit } from "solid-js";
 
 const PANEL =
   "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
 
 type Tip = { el: HTMLElement; text: string; delayed: boolean };
+
+const LAYER = 'dialog, [role="dialog"], [role="alertdialog"], [data-slot="popover-content"]';
 
 const OPEN_DELAY_MS = 300;
 const SKIP_DELAY_MS = 300;
@@ -29,18 +32,30 @@ export function IconButton(
 }
 
 /**
- * A passive badge that explains itself on hover: a screen reader gets the
- * explanation once, as hidden text after the children; a mouse user sees it in
- * the panel. No tab stop. The hidden copy is `normal-case`, so a badge inside
- * an `uppercase` run does not hand it to a screen reader in capitals. An
- * explanation a host needs in order to act belongs in visible text instead.
+ * A badge that explains itself in the page's one panel, on hover and on
+ * keyboard focus, as `@shared/ui`'s `Tooltip` does. The badge is a button, a
+ * tab stop named by its own words, and a screen reader hears the explanation
+ * once, as its description. Keyboard focus draws the house ring inside the
+ * badge's own edge, so a line that clips its overflow cannot cut it off.
+ * Pressing it does nothing but close the panel. `children` is one element,
+ * never a control and never inside one. An explanation a host needs in order
+ * to act belongs in visible text instead.
  */
 export function TipNote(props: { text: string; children: JSX.Element }) {
+  const id = createUniqueId();
   return (
-    <span data-tip={props.text} class="inline-block">
+    <button
+      type="button"
+      data-tip={props.text}
+      data-tip-note
+      aria-describedby={id}
+      class={tooltipLabelClass}
+    >
       {props.children}
-      <span class="sr-only normal-case">{props.text}</span>
-    </span>
+      <span id={id} hidden>
+        {props.text}
+      </span>
+    </button>
   );
 }
 
@@ -65,7 +80,8 @@ function onPanel(target: EventTarget | null): boolean {
  *   Enter and Space, which click) close it — activation usually changes what
  *   the control is, or takes it away. Escape closes it as the key goes down
  *   the page, before any popup hears it, and the key goes on to whatever else
- *   listens.
+ *   listens; a `TipNote`'s tip keeps the key when the keyboard opened it, or
+ *   when it sits in a dialog or a popover, so the layer around it stays open.
  * - It closes when its control leaves the page, rather than drifting to a
  *   corner with nothing to point at.
  *
@@ -159,7 +175,13 @@ export function TipLayer() {
       if (via === "focus" && shown()?.el === e.target) hide();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") hide();
+      if (e.key !== "Escape") return;
+      const note = shown()?.el;
+      const keyboard = via === "focus";
+      hide();
+      if (note?.hasAttribute("data-tip-note") && (keyboard || note.closest(LAYER))) {
+        e.preventDefault();
+      }
     };
     const click = (e: MouseEvent) => {
       const current = shown()?.el;

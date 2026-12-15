@@ -91,6 +91,7 @@ export const createInternalRevokeRoutes = (
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/revoke-organiser-sessions",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       if (!revokeSecret || revokeSecret.length < MIN_REVOKE_SECRET_LENGTH) {
         metricOrganiserSessionRevoked("disabled");
@@ -136,5 +137,4 @@ export const createInternalRevokeRoutes = (
       metricOrganiserSessionRevoked("ok");
       return { ok: true };
     },
-    { parse: () => ({}) },
   );

@@ -1,5 +1,51 @@
 # @cire/host
 
+## 0.66.12
+
+### Patch Changes
+
+- cf828a6: The API lets a couple on Gold ask guests their own questions with the RSVP, per event: a meal choice, a pick from a list, a yes or no, or free text. Guests answer through the claim and RSVP routes, for themselves, the household and a plus-one, and an organiser can record answers for them. An answer is stored only under a consent wording that names it, and shows only while its reply attends under that consent. A household sees its own answers whether or not a question is still asked, and can clear them at any tier. Co-hosts read the answers with meal counts; owners download `rsvp-answers.csv`, `catering.csv` and `catering-totals.csv`, and find them in the wedding download. `seating.csv` gains Meal, Dietary and Dietary Notes columns, and lists a plus-one straight after the guest who brought them; a line under its button on the seating chart says the file includes meals and dietary needs. Renaming a plus-one clears their answers with their dietary needs, the yearly guest-data sweep deletes answers, and `grant-tier.ts --lower` refuses a wedding that holds answers unless told `--allow-answers`. The RSVP routes read at most 256 KB of a body and the question routes 32 KB, and answer 413 past that. The database holds a reply's status and consent source to their known values. The logger redacts free-text answers. No screen asks a question yet. The invite's dietary consent wording is unchanged and comes from `@cire/dietary`; the RSVP sheet's Save draws with the shared button, so it presses as Cancel beside it does.
+- Updated dependencies [cf828a6]
+  - @cire/dietary@0.2.0
+  - @cire/ui@0.7.4
+  - @shared/realtime@0.3.4
+
+## 0.66.11
+
+### Patch Changes
+
+- @shared/realtime@0.3.3
+
+## 0.66.10
+
+### Patch Changes
+
+- 841861e: The guest editor's cut-short event name and an RSVP's dietary picker draw `PopoverContent` on its accent look, so every popover the host portal draws casts `--elev-2` with the inner lip, not `shadow-md`. Both set `text-ui-sm wrap-break-word` themselves, so their text size and wrapping do not change. `@shared/ui`'s default look is unchanged, and so are Pulse and Musubi.
+- 841861e: `@shared/ui`'s `Popover` takes `modal`, and `PopoverContent` takes `variant="accent"` (cire's portal look, on the app's `--elev-2`), `padding="loose"`, `motion` (a caller's own entry, exit and corner in place of the house's), `flipAlign={false}` (keep the alignment asked for), `focusRing={false}` (no focus ring or contrast-theme outline) and `container={null}` (render where it is written, as UI SDK does). `PopoverTitle` and `PopoverDescription` join it. The panel's start/end flip is worked out each time UI SDK places it, so a prop change on an open panel can flip it. `cire/host`'s date and colour pickers, the checklist row's assign and time popovers, the rail's module card and the RSVP table's reply key move onto it from UI SDK's popover, with the same look, motion, placement and focus; `lib/droplet.ts` drops its own flip. `shadcn/no-restyle` lets a call site set `gap-*` on `PopoverContent`, whose children are the caller's. The lab shows the accent panel with a title and description under cire's mapping, in both themes.
+- e45c9b2: `@shared/ui`'s `Tooltip` runs on UI SDK's popover instead of Kobalte's tooltip, and its label becomes a keyboard stop: a `<button>` described by the explanation, which shows its panel at once on keyboard focus and draws the house focus ring inside the label's own edge. The panel mounts only while it is open, renders into an open modal dialog, and lets Escape go on when the pointer opened it, except inside a dialog or a popover, which keep open. cire's RSVP badges, run-sheet flag and top-bar role chip gain the tab stop, and so do cire's `TipNote` badges (a household's Opened, Sent or Deactivated mark, a co-host's role), which stay on the page's one tooltip panel and take the label's classes, now exported as `tooltipLabelClass` from `@shared/ui/ui/tooltip-classes`; the end-to-end suite Tabs onto an RSVP badge; the lab's Tooltip story says so.
+- Updated dependencies [841861e]
+- Updated dependencies [841861e]
+- Updated dependencies [e45c9b2]
+  - @cire/ui@0.7.3
+  - @shared/ui@0.27.0
+
+## 0.66.9
+
+### Patch Changes
+
+- 3caca19: `@shared/ui`'s `Popover` and `InfoPopover` run on UI SDK's popover in place of Kobalte's, with the same look. `PopoverTrigger` takes `render` in place of `as`, `PopoverContent` takes `side`, `align`, `sideOffset`, `anchor`, `initialFocus`, `finalFocus` and `container` in place of Kobalte's placement and focus props, `InfoPopover` takes `side` in place of `placement`, and `PopoverAnchor` and `PopoverClose` are gone. A popover inside a `frame` `Modal` draws in full over the frame's edge, a press on a popover opened from a Kobalte `Dialog` stays out of the dialog's `onInteractOutside`, Tab from an open popover's trigger moves into its panel, which draws the focus ring when it holds no control, and a long word with no break in it wraps inside the panel. `musubi/social` and `pulse/web` load UI SDK's layer stylesheet and keep `@ui-sdk/core` out of Vite's dependency pre-bundling, as `cire/host` and now `tools/lab` do. The guest editor's cut-short event names, the dietary picker, the share button and the sign-up form's email note move to the new props; `cire/host` drops its `createPanelFocus` helper. `Toaster`'s TSDoc names the popover beside the modal dialog in the top layer.
+- Updated dependencies [3caca19]
+  - @shared/ui@0.26.0
+  - @shared/design-tokens@0.12.5
+  - @cire/ui@0.7.2
+  - @shared/toast@0.4.1
+
+## 0.66.8
+
+### Patch Changes
+
+- e30d416: Tab from a locked module's card in the phone menu now reaches the next module instead of jumping back to the menu's close button.
+
 ## 0.66.7
 
 ### Patch Changes

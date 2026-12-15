@@ -82,176 +82,171 @@ function contributionIdOf(session: CheckoutSessionObject | undefined): string | 
 }
 
 export const createStripeWebhookRoutes = (db: Db, deps: StripeWebhookDeps) =>
-  new Elysia().post(
-    "/api/stripe/webhook",
-    async ({ request, set }) => {
-      const signatureHeader = request.headers.get("stripe-signature");
-      if (!signatureHeader) {
-        set.status = 400;
-        return { error: "invalid_signature", reason: "malformed" };
-      }
-      const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
-      if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) {
-        set.status = 400;
-        return { error: "invalid_signature", reason: "malformed" };
-      }
-      const payload = await readBoundedText(request, MAX_EVENT_BYTES);
-      if (payload === null) {
-        set.status = 400;
-        return { error: "invalid_signature", reason: "malformed" };
-      }
-      const now = Math.floor(Date.now() / 1000);
+  new Elysia().post("/api/stripe/webhook", { parse: () => ({}) }, async ({ request, set }) => {
+    const signatureHeader = request.headers.get("stripe-signature");
+    if (!signatureHeader) {
+      set.status = 400;
+      return { error: "invalid_signature", reason: "malformed" };
+    }
+    const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
+    if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) {
+      set.status = 400;
+      return { error: "invalid_signature", reason: "malformed" };
+    }
+    const payload = await readBoundedText(request, MAX_EVENT_BYTES);
+    if (payload === null) {
+      set.status = 400;
+      return { error: "invalid_signature", reason: "malformed" };
+    }
+    const now = Math.floor(Date.now() / 1000);
 
-      return runCire(
-        Effect.gen(function* () {
-          const event = yield* verifyStripeWebhook({
-            payload,
-            signatureHeader,
-            secret: deps.webhookSecret,
-            now,
+    return runCire(
+      Effect.gen(function* () {
+        const event = yield* verifyStripeWebhook({
+          payload,
+          signatureHeader,
+          secret: deps.webhookSecret,
+          now,
+        });
+        const envelope = event as StripeEventEnvelope;
+        const type = typeof envelope.type === "string" ? envelope.type : "";
+
+        if (type === ACCOUNT_UPDATED) {
+          const account = envelope.data?.object as {
+            id?: unknown;
+            charges_enabled?: unknown;
+            payouts_enabled?: unknown;
+            default_currency?: unknown;
+          };
+          if (typeof account?.id !== "string") {
+            return { received: true };
+          }
+          const matched = yield* registryService.applyStripeAccountState({
+            id: account.id,
+            chargesEnabled: account.charges_enabled === true,
+            payoutsEnabled: account.payouts_enabled === true,
+            defaultCurrency:
+              typeof account.default_currency === "string" && account.default_currency.length > 0
+                ? account.default_currency.toUpperCase()
+                : undefined,
+            observedAt: typeof envelope.created === "number" ? envelope.created : undefined,
           });
-          const envelope = event as StripeEventEnvelope;
-          const type = typeof envelope.type === "string" ? envelope.type : "";
+          return { received: true, matched };
+        }
 
-          if (type === ACCOUNT_UPDATED) {
-            const account = envelope.data?.object as {
-              id?: unknown;
-              charges_enabled?: unknown;
-              payouts_enabled?: unknown;
-              default_currency?: unknown;
-            };
-            if (typeof account?.id !== "string") {
-              return { received: true };
-            }
-            const matched = yield* registryService.applyStripeAccountState({
-              id: account.id,
-              chargesEnabled: account.charges_enabled === true,
-              payoutsEnabled: account.payouts_enabled === true,
-              defaultCurrency:
-                typeof account.default_currency === "string" && account.default_currency.length > 0
-                  ? account.default_currency.toUpperCase()
-                  : undefined,
-              observedAt: typeof envelope.created === "number" ? envelope.created : undefined,
-            });
-            return { received: true, matched };
+        if (type === CHECKOUT_COMPLETED || type === CHECKOUT_ASYNC_SUCCEEDED) {
+          const session = envelope.data?.object as CheckoutSessionObject;
+          const stripeAccountId = metaString(envelope.account);
+          const sessionId = metaString(session?.id);
+          const contributionId = contributionIdOf(session);
+          if (
+            !stripeAccountId ||
+            !sessionId ||
+            !contributionId ||
+            !contributionId.startsWith(GIFT_ID_PREFIX)
+          ) {
+            return { received: true, outcome: "unknown" };
           }
 
-          if (type === CHECKOUT_COMPLETED || type === CHECKOUT_ASYNC_SUCCEEDED) {
-            const session = envelope.data?.object as CheckoutSessionObject;
-            const stripeAccountId = metaString(envelope.account);
-            const sessionId = metaString(session?.id);
-            const contributionId = contributionIdOf(session);
-            if (
-              !stripeAccountId ||
-              !sessionId ||
-              !contributionId ||
-              !contributionId.startsWith(GIFT_ID_PREFIX)
-            ) {
-              return { received: true, outcome: "unknown" };
-            }
+          const outcome = yield* registryService.settleContribution({
+            contributionId,
+            checkoutSessionId: sessionId,
+            stripeAccountId,
+            paymentIntentId: metaString(session?.payment_intent),
+            paid: type === CHECKOUT_ASYNC_SUCCEEDED || session?.payment_status === "paid",
+            paidAmountMinor:
+              typeof session?.amount_total === "number" ? session.amount_total : null,
+            paidCurrency: metaString(session?.currency),
+          });
+          return { received: true, outcome };
+        }
 
-            const outcome = yield* registryService.settleContribution({
-              contributionId,
-              checkoutSessionId: sessionId,
-              stripeAccountId,
-              paymentIntentId: metaString(session?.payment_intent),
-              paid: type === CHECKOUT_ASYNC_SUCCEEDED || session?.payment_status === "paid",
-              paidAmountMinor:
-                typeof session?.amount_total === "number" ? session.amount_total : null,
-              paidCurrency: metaString(session?.currency),
-            });
-            return { received: true, outcome };
+        if (type === CHECKOUT_ASYNC_FAILED || type === CHECKOUT_EXPIRED) {
+          const session = envelope.data?.object as CheckoutSessionObject;
+          const stripeAccountId = metaString(envelope.account);
+          const sessionId = metaString(session?.id);
+          const contributionId = contributionIdOf(session);
+          if (
+            !stripeAccountId ||
+            !sessionId ||
+            !contributionId ||
+            !contributionId.startsWith(GIFT_ID_PREFIX)
+          ) {
+            return { received: true, outcome: "unknown" };
           }
 
-          if (type === CHECKOUT_ASYNC_FAILED || type === CHECKOUT_EXPIRED) {
-            const session = envelope.data?.object as CheckoutSessionObject;
-            const stripeAccountId = metaString(envelope.account);
-            const sessionId = metaString(session?.id);
-            const contributionId = contributionIdOf(session);
-            if (
-              !stripeAccountId ||
-              !sessionId ||
-              !contributionId ||
-              !contributionId.startsWith(GIFT_ID_PREFIX)
-            ) {
-              return { received: true, outcome: "unknown" };
-            }
+          const outcome = yield* registryService.failContribution({
+            contributionId,
+            checkoutSessionId: sessionId,
+            stripeAccountId,
+          });
+          return { received: true, outcome };
+        }
 
-            const outcome = yield* registryService.failContribution({
-              contributionId,
-              checkoutSessionId: sessionId,
-              stripeAccountId,
-            });
-            return { received: true, outcome };
+        if (type === CHARGE_REFUNDED) {
+          const charge = envelope.data?.object as ChargeObject;
+          const stripeAccountId = metaString(envelope.account);
+          const paymentIntentId = metaString(charge?.payment_intent);
+          if (!stripeAccountId || !paymentIntentId) {
+            return { received: true, outcome: "unknown" };
           }
+          const outcome = yield* registryService.refundContribution({
+            paymentIntentId,
+            stripeAccountId,
+            refundedAmountMinor:
+              typeof charge?.amount_refunded === "number" ? charge.amount_refunded : null,
+            fullyRefunded: charge?.refunded === true,
+          });
+          if (outcome === "unknown") yield* reportUnmatched("refund", stripeAccountId);
+          return { received: true, outcome };
+        }
 
-          if (type === CHARGE_REFUNDED) {
-            const charge = envelope.data?.object as ChargeObject;
-            const stripeAccountId = metaString(envelope.account);
-            const paymentIntentId = metaString(charge?.payment_intent);
-            if (!stripeAccountId || !paymentIntentId) {
-              return { received: true, outcome: "unknown" };
-            }
-            const outcome = yield* registryService.refundContribution({
-              paymentIntentId,
-              stripeAccountId,
-              refundedAmountMinor:
-                typeof charge?.amount_refunded === "number" ? charge.amount_refunded : null,
-              fullyRefunded: charge?.refunded === true,
-            });
-            if (outcome === "unknown") yield* reportUnmatched("refund", stripeAccountId);
-            return { received: true, outcome };
+        if (type === ACCOUNT_DEAUTHORIZED) {
+          const stripeAccountId = metaString(envelope.account);
+          if (!stripeAccountId) return { received: true };
+          const matched = yield* registryService.detachStripeAccount({
+            accountId: stripeAccountId,
+            observedAt: typeof envelope.created === "number" ? envelope.created : undefined,
+          });
+          return { received: true, matched };
+        }
+
+        if (type === DISPUTE_CREATED || type === DISPUTE_CLOSED) {
+          const dispute = envelope.data?.object as DisputeObject;
+          const stripeAccountId = metaString(envelope.account);
+          const paymentIntentId = metaString(dispute?.payment_intent);
+          if (!stripeAccountId || !paymentIntentId) {
+            return { received: true, outcome: "unknown" };
           }
-
-          if (type === ACCOUNT_DEAUTHORIZED) {
-            const stripeAccountId = metaString(envelope.account);
-            if (!stripeAccountId) return { received: true };
-            const matched = yield* registryService.detachStripeAccount({
-              accountId: stripeAccountId,
-              observedAt: typeof envelope.created === "number" ? envelope.created : undefined,
-            });
-            return { received: true, matched };
+          const resolution = type === DISPUTE_CREATED ? "opened" : disputeVerdict(dispute?.status);
+          if (!resolution) {
+            return { received: true, outcome: "ignored" };
           }
+          const outcome = yield* registryService.disputeContribution({
+            paymentIntentId,
+            stripeAccountId,
+            resolution,
+          });
+          if (outcome === "unknown") yield* reportUnmatched("dispute", stripeAccountId);
+          return { received: true, outcome };
+        }
 
-          if (type === DISPUTE_CREATED || type === DISPUTE_CLOSED) {
-            const dispute = envelope.data?.object as DisputeObject;
-            const stripeAccountId = metaString(envelope.account);
-            const paymentIntentId = metaString(dispute?.payment_intent);
-            if (!stripeAccountId || !paymentIntentId) {
-              return { received: true, outcome: "unknown" };
-            }
-            const resolution =
-              type === DISPUTE_CREATED ? "opened" : disputeVerdict(dispute?.status);
-            if (!resolution) {
-              return { received: true, outcome: "ignored" };
-            }
-            const outcome = yield* registryService.disputeContribution({
-              paymentIntentId,
-              stripeAccountId,
-              resolution,
-            });
-            if (outcome === "unknown") yield* reportUnmatched("dispute", stripeAccountId);
-            return { received: true, outcome };
-          }
-
-          return { received: true };
-        }).pipe(
-          Effect.provideService(DbService, db),
-          Effect.catchTag("StripeSignatureError", (error) =>
-            Effect.sync(() => {
-              set.status = 400;
-              return { error: "invalid_signature", reason: error.reason };
-            }),
-          ),
-          Effect.tapDefect((cause) => Effect.logError("stripe webhook defect", cause)),
-          Effect.catchDefect(() =>
-            Effect.sync(() => {
-              set.status = 500;
-              return { error: "Internal error" };
-            }),
-          ),
+        return { received: true };
+      }).pipe(
+        Effect.provideService(DbService, db),
+        Effect.catchTag("StripeSignatureError", (error) =>
+          Effect.sync(() => {
+            set.status = 400;
+            return { error: "invalid_signature", reason: error.reason };
+          }),
         ),
-      );
-    },
-    { parse: () => ({}) },
-  );
+        Effect.tapDefect((cause) => Effect.logError("stripe webhook defect", cause)),
+        Effect.catchDefect(() =>
+          Effect.sync(() => {
+            set.status = 500;
+            return { error: "Internal error" };
+          }),
+        ),
+      ),
+    );
+  });

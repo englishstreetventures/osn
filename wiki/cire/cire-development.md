@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Cire development guide
@@ -47,9 +47,12 @@ contract every route sits behind.
 
 The platform shape is in [[backend-patterns]]. Cire's departures:
 
-- **`createApp` uses `aot: false`.** Elysia's ahead-of-time compilation builds
-  handlers with `new Function`, which Cloudflare Workers forbids. This is not a
-  tuning knob — the Worker fails to boot without it.
+- **The Worker ships a precompiled Elysia app.** Elysia 2 compiles routes with
+  `new Function` at runtime, which Cloudflare Workers forbids, so the cire stack
+  builds cire-api through Elysia's AOT plugin from `src/aot-capture.ts`, and
+  `bun run --cwd cire/api build` does the same through the shared bundle helper.
+  Wrangler's own build cannot serve this Worker. The rules and tests:
+  [[backend-patterns#Elysia AOT build on Workers]].
 - **POST routes pass a sentinel `parse` hook** (`{ parse: () => ({}) }`) and read
   `request.json()` by hand, so malformed JSON degrades to the schema's own 400
   rather than a framework parse error.
@@ -84,10 +87,13 @@ The platform shape is in [[backend-patterns]]. Cire's departures:
   `cire/host` or `cire/vendor`.
 - **Cloudflare bindings are typed from `wrangler types`** output
   (`worker-configuration.d.ts`); regenerate after any schema or binding change.
-- **Elysia 1.4 hooks are local by default.** An auth or gate plugin declares its
-  `resolve` and `onBeforeHandle` with `{ as: "scoped" }`. Without it they never
-  run in the parent app, and every request passes unauthenticated
-  (`cire/api/src/middleware/osn-auth.ts`).
+- **Elysia hooks are local by default.** An auth or gate plugin declares its
+  `derive` and `onBeforeHandle` with the `"plugin"` scope
+  (`.derive("plugin", …)`). Without it they never run in the parent app, and
+  every request passes unauthenticated (`cire/api/src/middleware/osn-auth.ts`).
+- **The error handler maps `NotFound` to `{ error: "Not found" }` 404** and
+  everything else to a 500. The log's `code` is the Elysia `HTTPError`'s own
+  lowercase code (`parse`, …) or `unknown`.
 - **The error handler in `createApp` answers with a generic body** and logs only
   the error's code, name and `_tag`, never `error.message`: `redact()` scrubs by
   object key, not inside a string, so a message could carry guest data past it.
@@ -181,9 +187,11 @@ Two type limits apply to the chain:
   `LSP` tool run `tsc` ([[agent-tooling#Code search]]), so they show the error
   while `typecheck` passes.
 
-`createApp` makes **69** chained calls, counting `.headers`.
-
 *Measured 2026-10-27 on TypeScript 7.1.0-beta and Bun 1.4.4 — the chain's own mounts repeated or cut in a scratch copy of `createApp`, checked with `node_modules/.bin/tsc -p cire/api --noEmit` and `bun run --cwd cire/api typecheck`*
+
+`createApp` makes **78** chained calls, counting `.headers`.
+
+*Measured 2026-12-16 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
 
 ### Soft-deleted weddings
 
@@ -217,7 +225,7 @@ heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
 one: a gift download it refuses spends nothing from the shared allowance, and
 one it admits spends one of each, so an owner's exports stay at 10 a minute in
-all. Both count in memory, per Worker isolate. A new export joins the shared
+all. `GET …/rsvps` and `GET …/module-rows` spend the shared allowance too. Both count in memory, per Worker isolate. A new export joins the shared
 limiter; one that reads far more than the others adds a tighter limiter in
 front of it, the same way. A new one
 also needs a **row ceiling enforced in the read**, not after it: order in SQL
@@ -227,14 +235,15 @@ already read, sorted and built bounds the file but not the Worker. A display
 order that is not the stored key's text order goes into the `ORDER BY` with
 `displayRank` (`cire/api/src/lib/display-rank.ts`). `giftsCsv`
 (`services/gift-export.ts`), `budgetCsv`/`tasksCsv`
-(`services/planning-export.ts`) and `seatingCsv` (`services/seating-export.ts`)
-are the patterns, and their tests read the statements back to pin the row
+(`services/planning-export.ts`), `seatingCsv` (`services/seating-export.ts`),
+`answersCsv` (`services/rsvp-answers-view.ts`) and `cateringCsv`
+(`services/catering-export.ts`) are the patterns, and their tests read the statements back to pin the row
 count each read returns. A file a locked module's card offers also needs its
 count in `GET …/module-rows` and an entry in the portal's `LOCKED_EXPORTS`.
 
 **The whole-wedding archive** (`POST /api/organiser/weddings/:weddingId/archive`,
 `routes/wedding-archive.ts`, `services/wedding-archive.ts`) puts every export
-in one ZIP, with households, vendors, the gift list, every seating plan, the
+in one ZIP, the RSVP answers and catering files among them ([[cire-rsvp-questions#The files]]), with households, vendors, the gift list, every seating plan, the
 wedding's settings, the invitation and the R2 files the wedding holds, and a
 `manifest.json` written last. The host portal's page for it is
 `#/w/<weddingId>/settings/export`; osn-api's account export links there. Owner
@@ -243,13 +252,14 @@ start one. Its own limiter answers first (`archiveLimiter`, 10 a day per
 owner, in memory), then the shared one, which it spends too. What it keeps to:
 
 - **Every D1 read before the first byte.** `read()` runs each exporter and the
-  file list (29 statements for a wedding with every module filled, the gates
-  included, under D1's 50 a request on Workers Free); a failure is the route's
-  500. R2 objects are read while the archive streams, one per pull
+  file list (32 statements for a wedding with every module filled, the gates
+  included, under D1's 50 a request on Workers Free, and one more when the RSVP
+  answers or the catering file reached its ceiling, to count what it holds
+  uncut); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 
-  *Measured 2026-11-16 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
+  *Measured 2026-12-15 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
 
 - **R2 limits.** At most 900 objects (each read is one of the 1,000 calls to
   Cloudflare services an invocation may make) and 256 MiB of them (the portal
@@ -294,8 +304,8 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   `STRIPE_WEBHOOK_SECRET` and `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same
   value; deployed tiers have two dashboard endpoints and two different secrets.
   The full command is in `wiki/cire/cire-upgrades.md`.
-- **Integration tests run against a local D1 via `wrangler dev` — do not mock the
-  database.**
+- **Integration tests run against a local D1 in Miniflare (`bun run test:d1`) —
+  do not mock the database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way
   the guest site's Worker does before hydration (`@cire/invites` only, its `ssr`
   Vitest project: Node environment,
@@ -394,8 +404,8 @@ What this does and does not catch:
 
 - A `Bun.*` call or a `bun:*` import in `cire/api` Worker source fails `check`.
   `process` and the Node globals do not: `@cloudflare/workers-types` declares
-  `process` as `any`, and `@elysiajs/cors` pulls in `@types/node` through
-  `undici-types`. So a `process.env` read at module load — empty on workerd at
+  `process` as `any`, and the tsconfig lists `node` in `types` for the
+  `node:` modules `nodejs_compat` provides. So a `process.env` read at module load — empty on workerd at
   deploy-time evaluation, see [[backend-patterns]] — is still a review rule, not a
   compiler one.
 - `node:crypto` imports type-check and run (`nodejs_compat`), but `Buffer` is
@@ -429,7 +439,7 @@ answer on portless hostnames rather than ports ([[devloop-urls]]).
 bun run dev:cire
 bun run --cwd cire/invites dev       # guest site only    → https://invite.cire.localhost
 bun run --cwd cire/host dev          # organiser portal   → https://host.cire.localhost
-bun run --cwd cire/api dev           # API only (Bun.serve entry; wrangler via dev:wrangler)
+bun run --cwd cire/api dev           # API only (Bun.serve entry)
 
 # Test
 bun run --cwd cire/api test
@@ -458,8 +468,7 @@ Why, and how to squash the chain: `cire/db/README.md`.
 Organiser sign-in needs five values, read by `oidcConfigFromEnv`
 (`cire/api/src/lib/oidc.ts`) in the Worker and the Bun server alike:
 `OSN_ISSUER_URL`, `OSN_JWKS_URL`, `CIRE_API_ORIGIN`, `CIRE_OIDC_CLIENT_ID` and
-`CIRE_OIDC_CLIENT_SECRET`. `wrangler dev` reads the first four from
-`wrangler.toml` and the secret from `cire/api/.dev.vars`. `bun run dev:cire`
+`CIRE_OIDC_CLIENT_SECRET`. `bun run dev:cire`
 gets the issuer, the JWKS URL and `CIRE_API_ORIGIN` from `dev-env` (the
 worktree's own portless host), and the client id and secret from
 `cire/api/.env`; the Bun server (`src/local.ts`) takes the issuer's own JWKS
@@ -474,7 +483,7 @@ its stack sets every value, against its own osn-api
 
 Local mail goes to the in-memory recorder. To read it in an inbox instead, run
 the Resend emulator and set `RESEND_API_KEY` and `RESEND_API_URL` in
-`cire/api/.env` (Bun) or `cire/api/.dev.vars` (`wrangler dev`): [[email#Local emulation]].
+`cire/api/.env`: [[email#Local emulation]].
 
 ### Picturing the signed-in portal
 

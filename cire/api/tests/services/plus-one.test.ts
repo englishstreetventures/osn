@@ -5,7 +5,9 @@ import {
   families,
   guestEvents,
   guests,
+  rsvpAnswers,
   rsvpChanges,
+  rsvpQuestions,
   rsvps,
   weddings,
 } from "@cire/db";
@@ -20,7 +22,7 @@ import type { TestDb } from "../../src/db/setup";
 import { hostCodeService } from "../../src/services/host-code";
 import { buildCreatePlusOne, plusOneService } from "../../src/services/plus-one";
 import { BASE_GUEST_CAP } from "../../src/services/tiers";
-import { recordStatements, setTier } from "../test-helpers";
+import { beforeStatement, recordStatements, setTier } from "../test-helpers";
 import {
   allowPlusOne,
   eventIdsOf,
@@ -284,6 +286,65 @@ describe("plusOneService.save — a household rename", () => {
     });
   });
 
+  it("clears only the plus-one's answers when their household renames them, and none when an organiser does", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_song",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: eventsData.hindu.id,
+        kind: "text",
+        scope: "person",
+        prompt: "A song?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(rsvpAnswers)
+      .values(
+        [bo.id, samId].map((guestId) => ({
+          questionId: "rq_song",
+          eventId: eventsData.hindu.id,
+          guestId,
+          textValue: "ABBA",
+          answeredBy: "household" as const,
+          updatedAt: now,
+        })),
+      )
+      .run();
+    const answered = () =>
+      db
+        .select({ guestId: rsvpAnswers.guestId })
+        .from(rsvpAnswers)
+        .all()
+        .map((a) => a.guestId)
+        .toSorted();
+    const save = (firstName: string) =>
+      run(plusOneService.save(bo.familyId, bo.id, { firstName, lastName: "" }));
+
+    const renamed = () =>
+      run(
+        plusOneService.renameAsOrganiser({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          inviterGuestId: bo.id,
+          name: { firstName: "Samuel", lastName: "" },
+        }),
+      );
+    const plusOne = expect.objectContaining({ guestId: samId, firstName: "Samuel" });
+    const kept = { dietaryCleared: false, answersCleared: false };
+    expect(await renamed()).toEqual({ plusOne, changed: true, ...kept });
+    expect(await renamed()).toEqual({ plusOne, changed: false, ...kept });
+    expect(answered()).toEqual([bo.id, samId].toSorted());
+    expect((await save("Samuel")).answersCleared).toBe(false);
+    expect(answered()).toEqual([bo.id, samId].toSorted());
+
+    expect(await save("Alex")).toMatchObject({ answersCleared: true, dietaryCleared: false });
+    expect(answered()).toEqual([bo.id]);
+    expect((await save("Robin")).answersCleared).toBe(false);
+  });
+
   it("clears an organiser's attester with the consent record it named", async () => {
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
@@ -419,6 +480,54 @@ describe("plusOneService.save — a household rename", () => {
 
     expect(raced).toBe(true);
     expect(replyOf(samId)).toMatchObject({ dietary: "", dietaryConsentVersion: null });
+  });
+
+  it("clears nothing, and says so, when the same rename landed first", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    giveDietary(samId);
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_song",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: eventsData.hindu.id,
+        kind: "text",
+        scope: "person",
+        prompt: "A song?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const song = {
+      questionId: "rq_song",
+      eventId: eventsData.hindu.id,
+      guestId: samId,
+      answeredBy: "household" as const,
+      updatedAt: now,
+    };
+    db.insert(rsvpAnswers)
+      .values({ ...song, textValue: "Sam's song" })
+      .run();
+    beforeStatement(db, /^update "rsvps" set "dietary"/, () => {
+      db.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
+      db.update(rsvpAnswers).set({ textValue: "Alex's song" }).run();
+    });
+
+    const result = await run(
+      plusOneService.save(bo.familyId, bo.id, { firstName: "Alex", lastName: "" }),
+    );
+
+    expect(result).toMatchObject({
+      plusOne: { guestId: samId, firstName: "Alex" },
+      dietaryCleared: false,
+      answersCleared: false,
+    });
+    expect(replyOf(samId)?.dietary).toBe("No sesame");
+    expect(db.select().from(rsvpAnswers).all()).toEqual([
+      expect.objectContaining({ textValue: "Alex's song" }),
+    ]);
+    expect(changeLog()).toEqual([]);
   });
 
   it("keeps the answers when an organiser corrects the name", async () => {
@@ -1227,7 +1336,7 @@ describe("plusOneService — the host-preview household", () => {
 });
 
 describe("plusOneService — statements per write", () => {
-  it("names in five statements, renames in four, removes in three, and a repeat remove in one", async () => {
+  it("names in five statements, renames in five, removes in three, and a repeat remove in one", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
     const recorded = recordStatements(db);
@@ -1241,7 +1350,7 @@ describe("plusOneService — statements per write", () => {
     ).toBe(5);
     expect(
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Samira", lastName: "" })),
-    ).toBe(4);
+    ).toBe(5);
     expect(
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Samira", lastName: "" })),
     ).toBe(1);

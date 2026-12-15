@@ -32,9 +32,11 @@ compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
 workers_dev = false
 
 # osn-api now runs on Cloudflare Workers via `export default { fetch, scheduled }`
-# in `src/index.ts` (Phase 6). The Bun dev server (`src/local.ts`) is unchanged
-# and remains the default fast devloop (`bun run dev`); `wrangler dev` is the
-# workerd parity loop (`bun run dev:wrangler`).
+# in `src/index.ts` (Phase 6). The Bun dev server (`src/local.ts`) is the
+# devloop (`bun run dev`). Wrangler's own build cannot serve this Worker: Elysia
+# 2 compiles its routes at build time through the Elysia AOT plugin, which only
+# the musubi stack's build runs (`bun run build`). The workerd checks are
+# `tests/d1/worker-e2e.test.ts` and musubi/infra's `test:d1`.
 #
 # Migrate the local D1 (miniflare):
 #   bun run --cwd osn/db db:migrate:local

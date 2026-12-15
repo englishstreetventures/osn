@@ -14,6 +14,7 @@ import { weddingMember } from "../middleware/wedding-member";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
 import { CreateWeddingBody, RemintBody } from "../schemas/wedding";
+import { cateringExportService } from "../services/catering-export";
 import { claimService } from "../services/claim";
 import { familyDeactivateService } from "../services/family-deactivate";
 import { giftExportService } from "../services/gift-export";
@@ -23,6 +24,7 @@ import { planningExportService } from "../services/planning-export";
 import { regenerateCodeService } from "../services/regenerate-code";
 import { remintCodesService } from "../services/remint-codes";
 import { retentionService } from "../services/retention";
+import { rsvpAnswersViewService } from "../services/rsvp-answers-view";
 import { rsvpExportService, toCsv } from "../services/rsvp-export";
 import { seatingExportService } from "../services/seating-export";
 import { downloadFidelity, stateExportService } from "../services/state-export";
@@ -405,6 +407,48 @@ export const createOrganiserExportRoutes = (
             }).pipe(Effect.catchDefect(() => exportDefect(set, "seating.csv", weddingId))),
           );
         })
+        .get("/rsvp-answers.csv", ({ weddingId, weddingSlug, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          return runCire(
+            Effect.gen(function* () {
+              const { csv } = yield* onEffectDb(
+                effectDb,
+                rsvpAnswersViewService.answersCsv(weddingId),
+              );
+              return csvAttachment(csv, `cire-rsvp-answers-${weddingSlug ?? weddingId}.csv`);
+            }).pipe(Effect.catchDefect(() => exportDefect(set, "rsvp-answers.csv", weddingId))),
+          );
+        })
+        .get("/catering.csv", ({ weddingId, weddingSlug, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          return runCire(
+            Effect.gen(function* () {
+              const { csv } = yield* onEffectDb(
+                effectDb,
+                cateringExportService.cateringCsv(weddingId),
+              );
+              return csvAttachment(csv, `cire-catering-${weddingSlug ?? weddingId}.csv`);
+            }).pipe(Effect.catchDefect(() => exportDefect(set, "catering.csv", weddingId))),
+          );
+        })
+        .get("/catering-totals.csv", ({ weddingId, weddingSlug, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          return runCire(
+            Effect.gen(function* () {
+              const csv = yield* onEffectDb(effectDb, cateringExportService.totalsCsv(weddingId));
+              return csvAttachment(csv, `cire-catering-totals-${weddingSlug ?? weddingId}.csv`);
+            }).pipe(Effect.catchDefect(() => exportDefect(set, "catering-totals.csv", weddingId))),
+          );
+        })
         .get("/module-rows", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -534,51 +578,47 @@ export const createOrganiserWeddingCreateRoute = (
   new Elysia({ prefix: "/api/organiser" })
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
-    .post(
-      "/weddings",
-      async ({ osnProfileId, request, set }) => {
-        if (!osnProfileId) {
-          set.status = 401;
-          return { error: "unauthorised" };
-        }
+    .post("/weddings", manualParse, async ({ osnProfileId, request, set }) => {
+      if (!osnProfileId) {
+        set.status = 401;
+        return { error: "unauthorised" };
+      }
 
-        const raw: unknown = await request.json().catch(() => null);
+      const raw: unknown = await request.json().catch(() => null);
 
-        return runCire(
-          Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(CreateWeddingBody)(raw);
-            const wedding = yield* weddingsService.createForOwner(
-              osnProfileId,
-              body.displayName,
-              body.codeStyle,
-            );
-            set.status = 201;
-            return { wedding };
-          }).pipe(
-            Effect.provideService(DbService, db),
-            Effect.catchTag("SchemaError", () =>
-              Effect.sync(() => {
-                set.status = 400;
-                return { error: "Missing or invalid fields" };
-              }),
-            ),
-            Effect.catchTag("WeddingCreateError", () =>
-              Effect.sync(() => {
-                set.status = 500;
-                return { error: "Could not create wedding" };
-              }),
-            ),
-            Effect.catchDefect(() =>
-              Effect.sync(() => {
-                set.status = 500;
-                return { error: "Internal error" };
-              }),
-            ),
+      return runCire(
+        Effect.gen(function* () {
+          const body = yield* Schema.decodeUnknownEffect(CreateWeddingBody)(raw);
+          const wedding = yield* weddingsService.createForOwner(
+            osnProfileId,
+            body.displayName,
+            body.codeStyle,
+          );
+          set.status = 201;
+          return { wedding };
+        }).pipe(
+          Effect.provideService(DbService, db),
+          Effect.catchTag("SchemaError", () =>
+            Effect.sync(() => {
+              set.status = 400;
+              return { error: "Missing or invalid fields" };
+            }),
           ),
-        );
-      },
-      manualParse,
-    );
+          Effect.catchTag("WeddingCreateError", () =>
+            Effect.sync(() => {
+              set.status = 500;
+              return { error: "Could not create wedding" };
+            }),
+          ),
+          Effect.catchDefect(() =>
+            Effect.sync(() => {
+              set.status = 500;
+              return { error: "Internal error" };
+            }),
+          ),
+        ),
+      );
+    });
 
 /**
  * Host preview-code provisioning, split into its own instance so the per-IP
@@ -652,9 +692,9 @@ export const createOrganiserRemintRoutes = (
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingOwner(db)).post(
-        "/remint",
-        async ({ weddingId, request, set }) => {
+      group
+        .use(weddingOwner(db))
+        .post("/remint", manualParse, async ({ weddingId, request, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -693,9 +733,7 @@ export const createOrganiserRemintRoutes = (
               ),
             ),
           );
-        },
-        manualParse,
-      ),
+        }),
     )
     .group("/weddings/:weddingId", (group) =>
       group

@@ -174,40 +174,36 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
         ),
       );
     })
-    .post(
-      "/checkout",
-      async ({ params, request, set, osnProfileId: profileId }) => {
-        if (!profileId) return unauthorised(set);
-        const role = await orgMembership(params.orgId, profileId);
-        if (!role) return notMember(set);
-        if (role !== "admin") return forbidden(set);
+    .post("/checkout", manualParse, async ({ params, request, set, osnProfileId: profileId }) => {
+      if (!profileId) return unauthorised(set);
+      const role = await orgMembership(params.orgId, profileId);
+      if (!role) return notMember(set);
+      if (role !== "admin") return forbidden(set);
 
-        const raw: unknown = await request.json().catch(() => null);
+      const raw: unknown = await request.json().catch(() => null);
 
-        return runCire(
-          Effect.gen(function* () {
-            const { currency } = yield* Schema.decodeUnknownEffect(CheckoutCurrencyBody)(raw).pipe(
-              Effect.mapError(() => "currency_refused" as const),
-            );
-            const { plan } = yield* Schema.decodeUnknownEffect(CheckoutPlanBody)(raw).pipe(
-              Effect.mapError(() => "unknown_plan" as const),
-            );
-            return yield* billing.checkout(params.orgId, {
-              plan,
-              currency,
-              successUrl: back("done"),
-              cancelUrl: back("cancelled"),
-            });
-          }).pipe(
-            Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
-            Effect.catch((field) => Effect.sync(() => badRequest(set, field))),
-            Effect.catchDefect(() => internal(set)),
-            Effect.withSpan("cire.billing_routes.checkout"),
-          ),
-        );
-      },
-      manualParse,
-    )
+      return runCire(
+        Effect.gen(function* () {
+          const { currency } = yield* Schema.decodeUnknownEffect(CheckoutCurrencyBody)(raw).pipe(
+            Effect.mapError(() => "currency_refused" as const),
+          );
+          const { plan } = yield* Schema.decodeUnknownEffect(CheckoutPlanBody)(raw).pipe(
+            Effect.mapError(() => "unknown_plan" as const),
+          );
+          return yield* billing.checkout(params.orgId, {
+            plan,
+            currency,
+            successUrl: back("done"),
+            cancelUrl: back("cancelled"),
+          });
+        }).pipe(
+          Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
+          Effect.catch((field) => Effect.sync(() => badRequest(set, field))),
+          Effect.catchDefect(() => internal(set)),
+          Effect.withSpan("cire.billing_routes.checkout"),
+        ),
+      );
+    })
     .post("/portal", async ({ params, set, osnProfileId: profileId }) => {
       if (!profileId) return unauthorised(set);
       const role = await orgMembership(params.orgId, profileId);

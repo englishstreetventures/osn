@@ -379,8 +379,7 @@ bunx wrangler r2 bucket create cire-assets
 
 The matching `cire-sheets-preview` / `cire-assets-preview` buckets and the
 `preview_bucket_name` fields that named them went with the preview tier on
-2026-07-27. `wrangler dev --remote` now has no remote bucket to bind; use the
-local dev server, which fakes R2 on disk.
+2026-07-27. Use the local dev server, which fakes R2 on disk.
 
 ### 2.3 osn-api D1 databases — ALREADY CREATED ✅
 
@@ -391,12 +390,13 @@ the production account:
 
 | Env | `database_name` | `database_id` |
 |---|---|---|
-| top-level (local `wrangler dev` only) | `osn-db` | `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5` |
+| top-level (no tier uses it) | `osn-db` | `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5` |
 | staging (declared, unused) | `osn-db-staging` | `eb71428e-8540-4a30-815f-fb9cd4ae97ea` |
 | production | `osn-db-prod` | `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
 
 The dev tier's `osn-db-dev` is in the dev account, created and migrated by the
-musubi stack ([[dev-environment]]); `osn-db` is what plain `wrangler dev` uses.
+musubi stack ([[dev-environment]]). Wrangler's own build cannot serve osn-api,
+which needs the stack's AOT build ([[backend-patterns#Elysia AOT build on Workers]]).
 
 All are in **`oc` (Sydney)** (co-located with cire-db).
 The musubi stack migrates `osn-db-prod` (§4.1); staging is migrated by hand (§4.3).
@@ -531,7 +531,7 @@ bunx wrangler secret put TURNSTILE_SECRET_KEY        --env <staging|production>
 
 | Name | How to set | Required? | Notes |
 |---|---|---|---|
-| `OSN_ENV` | `[env.<env>.vars]` (`dev`/`staging`/`production`) | **Yes (master switch)** | Per-env in `wrangler.toml`. Local `wrangler dev` (no `--env`) is `"local"`: ephemeral JWT keys, no `Secure`/`__Host-` cookies, JWT/pepper/email throws skipped, OTPs go to the log recorder. Non-local flips all of that on. |
+| `OSN_ENV` | `[env.<env>.vars]` (`dev`/`staging`/`production`) | **Yes (master switch)** | Per-env in `wrangler.toml`. The top-level `[vars]` and the Bun dev server are `"local"`: ephemeral JWT keys, no `Secure`/`__Host-` cookies, JWT/pepper/email throws skipped, OTPs go to the log recorder. Non-local flips all of that on. |
 | `OSN_JWT_PRIVATE_KEY` | `wrangler secret put` | **Yes** | base64 ES256 JWK. Throws if missing in non-local. §1.2 |
 | `OSN_JWT_PUBLIC_KEY` | `wrangler secret put` | **Yes** | base64 ES256 JWK; published at `/.well-known/jwks.json`. §1.2 |
 | `OSN_SESSION_IP_PEPPER` | `wrangler secret put` | **Yes** | ≥32 bytes or throws. §1.3 |
@@ -832,9 +832,8 @@ cd osn/api && bunx wrangler d1 execute osn-db-prod --remote --env production --c
 
 **Local development** needs its own row in the **local** OSN database whose redirect URI
 is exactly `<CIRE_API_ORIGIN>/api/auth/oidc/callback` for the devloop in use
-(`http://localhost:8787` under `wrangler dev`, the worktree's portless host under
-`bun run dev:cire`), and the secret where that devloop reads it — `cire/api/.dev.vars`
-or `cire/api/.env`; [[cire-development]] has the details. Without them
+(the worktree's portless host under `bun run dev:cire`), and the secret in
+`cire/api/.env`; [[cire-development]] has the details. Without them
 `/api/auth/oidc/*` sends the browser back to `/login?auth_error=sign_in_unavailable` and
 the portal shows "sign-in unavailable" — which is the correct inert state, not a bug.
 
@@ -1991,7 +1990,11 @@ To add or change one:
 
 1. In the pull request whose code first reads it, add the name to the Worker's
    production row in the inventory: `secrets` when the Worker cannot serve without it,
-   `optional` otherwise. Never set a name the row lists as `forbidden`.
+   `optional` otherwise. Never set a name the row lists as `forbidden`. The name must
+   ship in a release before its routes can serve: the build compiles the Elysia app
+   with every secret name any tier of the Worker lists
+   ([[backend-patterns#Elysia AOT build on Workers]]), so a route that only a
+   secret outside the inventory mounts was never compiled and fails on workerd.
 2. Before approving the release that ships that pull request, set the value on the
    Worker from its package directory, keeping your own copy (Cloudflare never returns
    a value):
@@ -2623,7 +2626,7 @@ How it decides:
 | Coordination store: class, binding, `v1` migration, bundle | `shared/coordination/src/store.ts`; `osn/api/wrangler.toml`; `osn/api/src/lib/coordination/durable.ts` |
 | Client-IP extraction (proxy) | `shared/rate-limit/src/index.ts:82-89` |
 | `INTERNAL_SERVICE_SECRET` register-service, key revoke, scope renewal | `refuseWithoutServiceSecret` in `osn/api/src/routes/graph-internal.ts` |
-| osn-api Worker entry (fetch + scheduled) | module `osn/api/src/entry.ts` (handler + `CoordinationStore`), handler `osn/api/src/index.ts`; local Worker `osn/api/package.json` (`dev:wrangler`); production deploy `musubiProductionApis()` in `musubi/infra/src/declaration.ts` |
+| osn-api Worker entry (fetch + scheduled) | module `osn/api/src/entry.ts` (handler + `CoordinationStore`), handler `osn/api/src/index.ts`, app built in `osn/api/src/worker-app.ts`, AOT capture `osn/api/src/aot-capture.ts`; bundle `bun run --cwd osn/api build`; production deploy `musubiProductionApis()` in `musubi/infra/src/declaration.ts` |
 | osn-api missing-binding 503 (`COORDINATION`; `RL_USER_*` outside local) | `osn/api/src/index.ts` (`fetch`) |
 | osn D1 bindings + per-env vars | `osn/api/wrangler.toml` (`[[env.<env>.d1_databases]]`, `[env.<env>.vars]`) |
 | osn migrations | `osn/db/drizzle/`; local and staging scripts `osn/db/package.json` (`db:migrate:local|staging`); prod applied by Alchemy in the musubi stack job's `migrate` step (`stack-musubi-production` in `production-release.yml`, `migrate:production` in `musubi/infra/package.json`) |

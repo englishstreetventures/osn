@@ -1,4 +1,4 @@
-import { families, guestEvents, guests, rsvps, weddings } from "@cire/db";
+import { families, guestEvents, guests, rsvpAnswers, rsvps, weddings } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
 import { and, eq, exists, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -41,6 +41,15 @@ export interface PlusOneRecord {
   plusOneOf: string;
   /** The events they are invited to — their inviter's. */
   eventIds: string[];
+}
+
+/** What a rename did: whether the name moved, and what of the plus-one's went
+ *  with it. */
+export interface PlusOneRename {
+  plusOne: PlusOneRecord;
+  changed: boolean;
+  dietaryCleared: boolean;
+  answersCleared: boolean;
 }
 
 interface PlusOneName {
@@ -293,18 +302,18 @@ function writeName(
   scope: SQL | undefined,
   clean: PlusOneName,
   clear:
-    | { dietary: true; sawDietary: boolean; record: (when: SQL) => BatchItem<"sqlite"> }
+    | {
+        dietary: true;
+        sawDietary: boolean;
+        record: (when: SQL) => BatchItem<"sqlite">;
+      }
     | {
         dietary: false;
       },
-): Effect.Effect<
-  { plusOne: PlusOneRecord; changed: boolean; dietaryCleared: boolean },
-  PlusOneNotFound,
-  DbService
-> {
+): Effect.Effect<PlusOneRename, PlusOneNotFound, DbService> {
   return Effect.gen(function* () {
     if (plusOne.firstName === clean.firstName && plusOne.lastName === clean.lastName) {
-      return { plusOne, changed: false, dietaryCleared: false };
+      return { plusOne, changed: false, dietaryCleared: false, answersCleared: false };
     }
     const db = yield* DbService;
     const rename = db
@@ -315,10 +324,23 @@ function writeName(
     if (!clear.dietary) {
       const result = yield* dbQuery(() => rename.run());
       if (rowsChanged(result) === 0) return yield* Effect.fail(new PlusOneNotFound());
-      return { plusOne: { ...plusOne, ...clean }, changed: true, dietaryCleared: false };
+      return {
+        plusOne: { ...plusOne, ...clean },
+        changed: true,
+        dietaryCleared: false,
+        answersCleared: false,
+      };
     }
 
-    const clearAnswers = db
+    const nameDiffers = guestExists(
+      db,
+      and(
+        eq(guests.id, plusOne.guestId),
+        scope,
+        or(ne(guests.firstName, clean.firstName), ne(guests.lastName, clean.lastName)),
+      ),
+    );
+    const clearDietary = db
       .update(rsvps)
       .set({
         dietary: "",
@@ -336,27 +358,22 @@ function writeName(
             isNotNull(rsvps.dietaryConsentVersion),
             isNotNull(rsvps.dietaryConsentAt),
           ),
+          nameDiffers,
         ),
       );
-    const record = clear.record(
-      guestExists(
-        db,
-        and(
-          eq(guests.id, plusOne.guestId),
-          scope,
-          or(ne(guests.firstName, clean.firstName), ne(guests.lastName, clean.lastName)),
-        ),
-      ),
+    const clearAnswers = db
+      .delete(rsvpAnswers)
+      .where(and(eq(rsvpAnswers.guestId, plusOne.guestId), nameDiffers));
+    const [clearedDietary, clearedAnswers, recorded, renamed] = yield* dbQuery(() =>
+      commitBatchResults(db, [clearDietary, clearAnswers, clear.record(nameDiffers), rename]),
     );
-    const rows = yield* dbQuery(() =>
-      commitGroupedBatchesReturning<{ id: string }>(
-        db,
-        [[clearAnswers, record]],
-        rename.returning({ id: guests.id }) as ReturningTail<{ id: string }>,
-      ),
-    );
-    if (rows.length === 0) return yield* Effect.fail(new PlusOneNotFound());
-    return { plusOne: { ...plusOne, ...clean }, changed: true, dietaryCleared: clear.sawDietary };
+    if (rowsChanged(renamed) === 0) return yield* Effect.fail(new PlusOneNotFound());
+    return {
+      plusOne: { ...plusOne, ...clean },
+      changed: rowsChanged(recorded) > 0,
+      dietaryCleared: clear.sawDietary && rowsChanged(clearedDietary) > 0,
+      answersCleared: rowsChanged(clearedAnswers) > 0,
+    };
   });
 }
 
@@ -464,12 +481,14 @@ export const plusOneService = {
    * `created` says which. A new plus-one takes a place under the wedding's
    * guest cap, and is invited to the inviter's events.
    *
-   * A rename that changes the name clears the plus-one's dietary answers and
-   * their consent record: the household may be naming someone else (or a
-   * second device, showing no plus-one yet, "adds" one over whoever is there),
-   * and the answers and the household's attestation were about the person
-   * before. `dietaryCleared` says whether anything was cleared, so the invite
-   * can drop its own copy.
+   * A rename that changes the name clears the plus-one's dietary answers,
+   * their consent record and their answers to the couple's questions: the
+   * household may be naming someone else (or a second device, showing no
+   * plus-one yet, "adds" one over whoever is there), and the answers and the
+   * household's attestation were about the person before. `dietaryCleared` and
+   * `answersCleared` say whether anything was cleared, so the invite can drop
+   * its own copy. The clears test the name inside the write, so the same rename
+   * sent twice keeps what was given after the first.
    *
    * `actorFor` names the household member the change log records, given the
    * household's wedding (the member step can be off for one); none by default.
@@ -480,7 +499,12 @@ export const plusOneService = {
     name: PlusOneName,
     actorFor: (weddingId: string) => string | null = () => null,
   ): Effect.Effect<
-    { plusOne: PlusOneRecord; created: boolean; dietaryCleared: boolean },
+    {
+      plusOne: PlusOneRecord;
+      created: boolean;
+      dietaryCleared: boolean;
+      answersCleared: boolean;
+    },
     | PlusOneHouseholdGone
     | PlusOnePreview
     | PlusOneRsvpClosed
@@ -508,7 +532,12 @@ export const plusOneService = {
           record: (when) => recordPlusOneChange(db, change, "plus_one_renamed", when),
         }).pipe(Effect.catchTag("PlusOneNotFound", () => Effect.fail(new PlusOneGuestNotFound())));
         if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "guest"));
-        return { plusOne: renamed.plusOne, created: false, dietaryCleared: renamed.dietaryCleared };
+        return {
+          plusOne: renamed.plusOne,
+          created: false,
+          dietaryCleared: renamed.dietaryCleared,
+          answersCleared: renamed.answersCleared,
+        };
       }
 
       const newId = crypto.randomUUID();
@@ -534,7 +563,7 @@ export const plusOneService = {
       if (!plusOne) return yield* refusedInsideTheWrite(familyId, inviterGuestId);
       const created = plusOne.guestId === newId;
       if (created) yield* Effect.sync(() => metricPlusOneChanged("added", "guest"));
-      return { plusOne, created, dietaryCleared: false };
+      return { plusOne, created, dietaryCleared: false, answersCleared: false };
     }).pipe(Effect.withSpan("cire.plus_one.save"));
   },
 
@@ -592,13 +621,14 @@ export const plusOneService = {
    * Correct the name of the plus-one `inviterGuestId` brought, as an editor.
    * Not gated by the RSVP deadline or the permission: after the deadline the
    * household can no longer rename them, and a controller must still be able
-   * to correct a name (Art. 16).
+   * to correct a name (Art. 16). A correction keeps the plus-one's dietary
+   * answer and their answers to the couple's questions, and the result says so.
    */
   renameAsOrganiser(input: {
     weddingId: string;
     inviterGuestId: string;
     name: PlusOneName;
-  }): Effect.Effect<{ plusOne: PlusOneRecord }, PlusOneNotFound, DbService> {
+  }): Effect.Effect<PlusOneRename, PlusOneNotFound, DbService> {
     const { weddingId, inviterGuestId } = input;
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -628,7 +658,7 @@ export const plusOneService = {
       if (!current) return yield* Effect.fail(new PlusOneNotFound());
       const renamed = yield* writeName(current, undefined, clean, { dietary: false });
       if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "organiser"));
-      return { plusOne: renamed.plusOne };
+      return renamed;
     }).pipe(Effect.withSpan("cire.plus_one.renameAsOrganiser"));
   },
 

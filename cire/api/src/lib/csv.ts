@@ -101,11 +101,18 @@ export function unguardCsvCell(value: string): string {
  * tool will ever open may turn it off.
  */
 export function csvField(value: string, guard = true): string {
+  if (value === "") return "";
   const safe = guard ? sanitiseCsvCell(value) : value;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
+}
+
+/** A file with a row ceiling, and whether the ceiling cut it. */
+export interface CappedCsv {
+  readonly csv: string;
+  readonly cut: boolean;
 }
 
 interface SerialiseCsvOptions {

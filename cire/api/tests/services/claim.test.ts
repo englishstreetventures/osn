@@ -7,13 +7,22 @@ import {
   guestAccountLinks,
   guestEvents,
   guests,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
   rsvps,
   runOfShowItems,
   weddingFaqs,
   weddings,
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { ORGANISER_DIETARY_ATTESTATION, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  ORGANISER_DIETARY_ATTESTATION,
+  PLUS_ONE_DIETARY_ATTESTATION,
+} from "@cire/dietary";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -22,7 +31,6 @@ import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
 import type { TestDb } from "../../src/db/setup";
 import { createDb, seedDb } from "../../src/db/setup";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import {
   type AccountLinkGate,
   claimService,
@@ -33,7 +41,13 @@ import {
 import { hostCodeService } from "../../src/services/host-code";
 import { type RsvpInput, rsvpService } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
-import { boundParameterCount, effWith, failStatements, recordStatements } from "../test-helpers";
+import {
+  boundParameterCount,
+  effWith,
+  failStatements,
+  recordStatements,
+  setTier,
+} from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -175,7 +189,7 @@ describe("claimService.lookup", () => {
             ),
           );
 
-        yield* insertRsvp(HINDU_ID, DIETARY_CONSENT_VERSION);
+        yield* insertRsvp(HINDU_ID, GUEST_DIETARY_CONSENT.version);
         yield* insertRsvp(RECEPTION_ID, "2000-01-01");
 
         const result = yield* claimService.lookup("TESTONE-IVY-AA11");
@@ -944,10 +958,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
           createdAt: new Date(),
         })
         .run();
-    reply(bo.id, first, "guest", DIETARY_CONSENT_VERSION);
+    reply(bo.id, first, "guest", GUEST_DIETARY_CONSENT.version);
     reply(bo.id, second, "organiser_attested", ORGANISER_DIETARY_ATTESTATION.version);
     reply(samId, first, "inviter_attested", PLUS_ONE_DIETARY_ATTESTATION.version);
-    reply(samId, second, "inviter_attested", DIETARY_CONSENT_VERSION);
+    reply(samId, second, "inviter_attested", GUEST_DIETARY_CONSENT.version);
 
     const claim = await run(claimService.lookup("TESTTWO-OAK-BB22"));
     const current = (guestId: string, eventId: string) =>
@@ -986,7 +1000,7 @@ describe("householdReplied in the claim payload", () => {
     const lookup = () => run(claimService.lookup("TESTTWO-OAK-BB22"));
     const reply = (guestId: string, eventId: string, extra: Partial<RsvpInput> = {}) =>
       run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId,
           eventId,
           status: "attending",
@@ -1088,6 +1102,225 @@ describe("householdReplied in the claim payload", () => {
     await reply(bo.id, first);
     const restored = await run(claimService.restore(bo.familyId));
     expect(restored.householdReplied).toBe(true);
+  });
+});
+
+describe("what the claim payload hides of the couple's questions and the answers", () => {
+  const setUp = (tier: "ivory" | "gold" | "crimson" = "gold") => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    setTier(db, BOOTSTRAP_WEDDING_ID, tier);
+    const bo = guestNamed(db, "Bo");
+    const ada = guestNamed(db, "Ada");
+    const now = new Date();
+    const question = { weddingId: BOOTSTRAP_WEDDING_ID, createdAt: now, updatedAt: now };
+    const meal = { ...question, kind: "meal", scope: "person", prompt: "Dinner?" } as const;
+    db.insert(rsvpQuestions)
+      .values([
+        { ...meal, id: "rq_meal", eventId: RECEPTION_ID, sortOrder: 1, rev: 7 },
+        {
+          ...question,
+          id: "rq_bus",
+          eventId: RECEPTION_ID,
+          kind: "yes_no",
+          scope: "household",
+          prompt: "Bus?",
+          sortOrder: 0,
+          rev: 3,
+        },
+        { ...meal, id: "rq_other_event", eventId: KITCHEN_TEA_ID },
+      ])
+      .run();
+    const option = { questionId: "rq_meal", createdAt: now };
+    db.insert(rsvpQuestionOptions)
+      .values([
+        { ...option, id: "rqo_fish", label: "Fish", sortOrder: 1 },
+        { ...option, id: "rqo_beef", label: "Beef", sortOrder: 0 },
+        { ...option, id: "rqo_lamb", label: "Lamb", sortOrder: 2, retiredAt: now },
+      ])
+      .run();
+    const reply = {
+      eventId: RECEPTION_ID,
+      status: "attending",
+      dietary: "",
+      dietaryPresets: "",
+      dietaryConsentAt: now,
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+      createdAt: now,
+    } as const;
+    const answer = { eventId: RECEPTION_ID, updatedAt: now } as const;
+    for (const guest of [bo, ada]) {
+      db.insert(rsvps)
+        .values({ ...reply, id: `rsvp_${guest.id}`, guestId: guest.id })
+        .run();
+      db.insert(rsvpAnswers)
+        .values({
+          ...answer,
+          questionId: "rq_meal",
+          guestId: guest.id,
+          optionId: "rqo_beef",
+          answeredBy: "guest",
+        })
+        .run();
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          ...answer,
+          questionId: "rq_bus",
+          familyId: guest.familyId,
+          boolValue: true,
+          answeredBy: "household",
+        })
+        .run();
+    }
+    const claim = () =>
+      Effect.runPromise(
+        claimService.lookup("TESTTWO-OAK-BB22").pipe(Effect.provideService(DbService, db)),
+      );
+    const seen = async () => (await claim()).answers?.map((a) => [a.questionId, a.guestId]);
+    const boReply = (set: Partial<typeof rsvps.$inferInsert>) =>
+      db.update(rsvps).set(set).where(eq(rsvps.guestId, bo.id)).run();
+    return { db, bo, claim, seen, boReply };
+  };
+
+  it("shows live questions of the household's events only, in order, and its own answers only", async () => {
+    const { bo, claim, seen } = setUp();
+    const payload = await claim();
+    expect(payload.events.map((e) => [e.id, e.questions])).toEqual([
+      [HINDU_ID, []],
+      [
+        RECEPTION_ID,
+        [
+          {
+            id: "rq_bus",
+            kind: "yes_no",
+            scope: "household",
+            prompt: "Bus?",
+            rev: 3,
+            options: [],
+          },
+          {
+            id: "rq_meal",
+            kind: "meal",
+            scope: "person",
+            prompt: "Dinner?",
+            rev: 7,
+            options: [
+              { id: "rqo_beef", label: "Beef" },
+              { id: "rqo_fish", label: "Fish" },
+            ],
+          },
+        ],
+      ],
+    ]);
+    expect(await seen()).toEqual([
+      ["rq_meal", bo.id],
+      ["rq_bus", null],
+    ]);
+  });
+
+  it("shows no question below gold, and the answers already given with what they answered", async () => {
+    const { db, bo, claim } = setUp("ivory");
+    const payload = await claim();
+    for (const event of payload.events) expect(event).not.toHaveProperty("questions");
+    expect(payload.answers).toEqual([
+      {
+        questionId: "rq_meal",
+        eventId: RECEPTION_ID,
+        guestId: bo.id,
+        optionId: "rqo_beef",
+        textValue: null,
+        boolValue: null,
+        optionRetired: false,
+        retiredLabel: "Beef",
+        asked: false,
+        prompt: "Dinner?",
+      },
+      {
+        questionId: "rq_bus",
+        eventId: RECEPTION_ID,
+        guestId: null,
+        optionId: null,
+        textValue: null,
+        boolValue: true,
+        optionRetired: false,
+        asked: false,
+        prompt: "Bus?",
+      },
+    ]);
+
+    db.delete(rsvpAnswers).where(eq(rsvpAnswers.guestId, bo.id)).run();
+    db.delete(rsvpHouseholdAnswers).where(eq(rsvpHouseholdAnswers.familyId, bo.familyId)).run();
+    expect(await claim()).not.toHaveProperty("answers");
+
+    setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
+    const again = await claim();
+    expect(again.answers).toEqual([]);
+    expect(again.events.flatMap((e) => e.questions ?? [])).toHaveLength(2);
+  });
+
+  it("hides every answer once no one attends, keeping the rows", async () => {
+    const { db, seen, boReply } = setUp();
+    boReply({ status: "declined" });
+    expect(await seen()).toEqual([]);
+    boReply({ status: "maybe" });
+    expect(await seen()).toEqual([]);
+    expect(db.select().from(rsvpAnswers).all()).toHaveLength(2);
+  });
+
+  it("hides every answer while no reply holds consent to the copy that names answers", async () => {
+    const { seen, boReply } = setUp();
+    boReply({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version });
+    expect(await seen()).toEqual([]);
+    boReply({ dietaryConsentVersion: null, dietaryConsentAt: null });
+    expect(await seen()).toEqual([]);
+  });
+
+  it("does not show the household's answer on a plus-one's consent alone", async () => {
+    const { db, bo, seen, boReply } = setUp();
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    db.insert(rsvps)
+      .values({
+        id: "rsvp_sam",
+        guestId: samId,
+        eventId: RECEPTION_ID,
+        status: "attending",
+        dietaryConsentAt: new Date(),
+        dietaryConsentVersion: "inviter-2026-12-15",
+        consentSource: "inviter_attested",
+        createdAt: new Date(),
+      })
+      .run();
+    boReply({ dietaryConsentVersion: null, dietaryConsentAt: null });
+    expect(await seen()).toEqual([]);
+  });
+
+  it("marks a retired choice with its own label, and names no other retired option", async () => {
+    const { db, claim } = setUp();
+    db.update(rsvpQuestionOptions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestionOptions.id, "rqo_beef"))
+      .run();
+    const payload = await claim();
+    expect(payload.answers?.[0]).toMatchObject({ optionRetired: true, retiredLabel: "Beef" });
+    expect(payload.answers?.[1]).not.toHaveProperty("retiredLabel");
+    expect(JSON.stringify(payload)).not.toContain("Lamb");
+  });
+
+  it("asks no retired question, and shows the answers to it with what they answered", async () => {
+    const { db, claim } = setUp();
+    db.update(rsvpQuestions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestions.id, "rq_bus"))
+      .run();
+    const payload = await claim();
+    const reception = payload.events.find((e) => e.id === RECEPTION_ID);
+    expect(reception?.questions?.map((q) => q.id)).toEqual(["rq_meal"]);
+    expect(payload.answers).toEqual([
+      expect.objectContaining({ questionId: "rq_meal", asked: true }),
+      expect.objectContaining({ questionId: "rq_bus", asked: false, prompt: "Bus?" }),
+    ]);
+    expect(payload.answers?.[0]).not.toHaveProperty("prompt");
+    expect(payload.answers?.[0]).not.toHaveProperty("retiredLabel");
   });
 });
 

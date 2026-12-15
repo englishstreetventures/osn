@@ -10,7 +10,7 @@ related:
   - "[[bundle-size-guards]]"
   - "[[frontend-patterns]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-09-17
+last-reviewed: 2026-12-14
 ---
 
 # Modal on the platform `<dialog>`, not Kobalte's
@@ -70,7 +70,7 @@ being avoided by convention — and the element needs no `z-index` and no portal
 | Reach for | When |
 |---|---|
 | `Modal` (`@shared/ui/ui/modal`) | The default. Any overlay in `@cire/*`, and anything that only needs to be a modal dialog |
-| Kobalte `Dialog` (`@shared/ui/ui/dialog`) | In `@musubi/social` and `@pulse/web`, which already pay for Kobalte, when a dialog has to compose with other Kobalte parts — most concretely a `Popover` opened from inside it, which depends on Kobalte's `modal: true` `aria-hidden` walk and the `data-kb-top-layer` exemption on `PopoverContent` |
+| Kobalte `Dialog` (`@shared/ui/ui/dialog`) | In `@musubi/social` and `@pulse/web`, which already pay for Kobalte, when a dialog has to compose with other parts that rely on Kobalte's `modal: true` `aria-hidden` walk — a `DropdownMenu`, or a `Popover` opened from inside it, whose UI SDK panel carries the `data-kb-top-layer` exemption so the walk skips it and `DialogContent` reads a press on it as inside |
 
 ## What would make this worth revisiting
 

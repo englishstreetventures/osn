@@ -223,6 +223,49 @@ describe("DatePicker, the calendar", () => {
     expect(at.top - from.bottom).toBeCloseTo(8, 0);
   });
 
+  it("keeps lining up with the trigger's start beside the window's right edge, slid inside it", async () => {
+    await page.viewport(1280, 800);
+    render(() => (
+      <div style={{ position: "absolute", top: "40px", right: "16px", width: "160px" }}>
+        <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />
+      </div>
+    ));
+    const trigger = screen.getByText(/20 March 2027/).closest("button")!;
+    await userEvent.click(trigger);
+    const grid = await waitFor(() => screen.getByRole("grid"));
+    const popover = grid.closest<HTMLElement>("[role='dialog']")!;
+    await Promise.all(popover.getAnimations().map((run) => run.finished));
+
+    expect(popover.dataset.align).toBe("start");
+    expect(getComputedStyle(popover).transformOrigin).toBe("0px 0px");
+    const at = popover.getBoundingClientRect();
+    expect(at.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(at.left).toBeLessThan(trigger.getBoundingClientRect().left - 1);
+    expect(at.right).toBeGreaterThan(trigger.getBoundingClientRect().right + 1);
+  });
+
+  it("draws no ring on its panel after a press on a blank part of it and a key", async () => {
+    const popover = await openOnTheTwentieth();
+    const rest = getComputedStyle(popover).boxShadow;
+    await userEvent.click(screen.getByText("March 2027"));
+    expect(document.activeElement).toBe(popover);
+    await userEvent.keyboard("{Shift>}{/Shift}x");
+    expect(popover.matches(":focus-visible")).toBe(true);
+    const style = getComputedStyle(popover);
+    expect(style.boxShadow).toBe(rest);
+    expect(style.outlineStyle).toBe("none");
+  });
+
+  it("draws no outline on its panel under a contrast theme after a press on a blank part of it and a key", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    const popover = await openOnTheTwentieth();
+    await userEvent.click(screen.getByText("March 2027"));
+    expect(document.activeElement).toBe(popover);
+    await userEvent.keyboard("x");
+    expect(popover.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(popover).outlineStyle).toBe("none");
+  });
+
   it("leaves in one frame with a transition running inside it", async () => {
     const popover = await openOnTheTwentieth();
 

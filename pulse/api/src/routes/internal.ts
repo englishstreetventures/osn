@@ -38,6 +38,12 @@ export const createInternalRoutes = (
   return new Elysia({ prefix: "/internal" })
     .post(
       "/account-deletion-preview",
+      {
+        body: t.Object({
+          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          deletesAt: t.Integer({ minimum: 0 }),
+        }),
+      },
       async ({ body, headers, set }) => {
         if (!(await requireOsnArc(headers.authorization, set, osnArc(), SCOPE_DELETION_PREVIEW))) {
           return { error: "Unauthorized" };
@@ -52,15 +58,14 @@ export const createInternalRoutes = (
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
-          deletesAt: t.Integer({ minimum: 0 }),
-        }),
-      },
     )
     .post(
       "/account-sessions/revoke",
+      {
+        body: t.Object({
+          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+        }),
+      },
       async ({ body, headers, set }) => {
         if (!(await requireOsnArc(headers.authorization, set, osnArc(), SCOPE_SESSIONS_REVOKE))) {
           return { error: "Unauthorized" };
@@ -75,14 +80,23 @@ export const createInternalRoutes = (
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
-        }),
-      },
     )
     .post(
       "/account-deleted",
+      {
+        body: t.Object({
+          accountId: t.String({ minLength: 1 }),
+          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+          choices: t.Optional(
+            t.Record(
+              t.String({ maxLength: 128 }),
+              t.Object({ choice: t.String({ maxLength: 32 }) }),
+              { maxProperties: 500 },
+            ),
+          ),
+          deleteEverything: t.Optional(t.Boolean()),
+        }),
+      },
       async ({ body, headers, set }) => {
         if (!(await requireOsnArc(headers.authorization, set, osnArc(), SCOPE_ACCOUNT_ERASE))) {
           return { error: "Unauthorized" };
@@ -100,23 +114,15 @@ export const createInternalRoutes = (
           return { error: "internal_error" };
         }
       },
-      {
-        body: t.Object({
-          accountId: t.String({ minLength: 1 }),
-          profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
-          choices: t.Optional(
-            t.Record(
-              t.String({ maxLength: 128 }),
-              t.Object({ choice: t.String({ maxLength: 32 }) }),
-              { maxProperties: 500 },
-            ),
-          ),
-          deleteEverything: t.Optional(t.Boolean()),
-        }),
-      },
     )
     .post(
       "/account-export",
+      {
+        body: t.Object({
+          account_id: t.String({ minLength: 1 }),
+          profile_ids: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+        }),
+      },
       async ({ body, headers, set }) => {
         if (!(await requireOsnArc(headers.authorization, set, osnArc(), SCOPE_ACCOUNT_EXPORT))) {
           return { error: "Unauthorized" };
@@ -138,12 +144,6 @@ export const createInternalRoutes = (
           set.status = 500;
           return { error: "internal_error" };
         }
-      },
-      {
-        body: t.Object({
-          account_id: t.String({ minLength: 1 }),
-          profile_ids: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
-        }),
       },
     );
 };

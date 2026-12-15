@@ -311,7 +311,7 @@ role is. Two sets of names carry it:
 | `control` | `rounded-ui-control`              | 999px, a pill      | every action `Button` (§7); a file input's button (`@cire/ui`'s `FileInput`); the invite preview's mock Respond and Event details                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `field`   | `rounded-ui-field`                | 14px               | `Input`, `Select` and `Textarea`; `Button`'s `tile` and `field` variants and its `swatch` size; a trigger shaped like a field (the date and colour pickers); a read-only value box and the copyable invite message; a framed picture or crop box; a block pressed to choose (the code-style and remint radio cards, an enquiry inbox row)                                                                                                                                                                                                                         |
 | `lg`      | `rounded-ui-lg`                   | 16px               | `Card` and `cardClass`; the centred `Modal`; any bordered, padded block set on the page rather than inside another box — a form, a filter bar, a summary band, a panel, a list card with `py-3` or more, the guest editor's household card, the import's diff preview, the danger zone, the getting-started guide, a disclosure on the page (`Disclosure`'s card tone — change history, the import guide, "Arrange tables"), a message bubble, the login card, the command palette; and the invite preview's hero title panel, gala code card and mock event card |
-| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every Kobalte or UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`                                                                                                                                                                                                                                                                                               |
+| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every Kobalte or UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                                                                                                               |
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -591,7 +591,10 @@ one row:
   "Exporting <what>…" and it is `aria-disabled`, so a second press spends
   nothing from the owner's export limit and the focus a keyboard press left
   on it stays; a toast says how it went, where the seating chart says only a
-  failure, in its own live region. Settings' per-module downloads
+  failure, in its own live region. On the seating chart one line in muted ink
+  at the `sm` step sits 8px under the bar and describes the button: "The file
+  includes meals and dietary needs." It ends under the button on a wide panel
+  and starts under Print on a phone. Settings' per-module downloads
   (`LockedExport`) and the import panel's template and round-trip downloads
   keep their own look (§The whole wedding as one download).
   Two places are the builder's choice, which the owner has not ruled on
@@ -644,8 +647,10 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (all on UI SDK: the module card, the reply
-key's panel, the date and colour pickers and the droplet popovers), every portal menu (the shared menu's accent
+popover the portal draws itself (all `@shared/ui`'s `Popover`, on UI SDK: the
+module card, the reply key's panel, the date and colour pickers, the droplet
+popovers, the guest editor's cut-short event name and an RSVP's dietary
+picker), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -933,7 +938,7 @@ opened on, from the `data-side` and `data-align` UI SDK sets as it places the
 panel. It hangs from the trigger's end, or from its start where the end would
 push it past the window's start edge further than the start would push it past
 the other (the leftmost column's time editor at a desk), and grows from that
-corner (`lib/droplet.ts`). The exit shrinks
+corner (`@shared/ui`'s `Popover` flips it). The exit shrinks
 to 60% and fades, its corners going on to 10px, on `--dur-fast` and
 `--ease-out`. Opened from the keyboard (Enter or Space on the trigger, which
 sets `data-instant`), the popover neither grows nor fades: it is there at
@@ -966,9 +971,9 @@ drawn while those transitions run, so opened from the keyboard or under reduced
 motion, with no transition, it goes in the frame it closes. The transitions are
 declared only under `prefers-reduced-motion: no-preference`: the global switch
 shortens a transition rather than removing it, and a starting style would still
-paint the drop for a frame. The starting style's selector outranks the call
-site's `rounded-md`, so its round corners show. The contents' fade is timed by
-keyframe percentage, never by `animation-delay`: the switch zeroes durations
+paint the drop for a frame. The starting style's selector outranks the
+panel's `rounded-ui-md`, so its round corners show. The contents' fade is timed
+by keyframe percentage, never by `animation-delay`: the switch zeroes durations
 and leaves delays alone, so a delay would hold the list back from a reader who
 asked for no motion. A true "goo" — an SVG filter melting the panel out of the
 trigger — is not done: the panel draws in the top layer, apart from the
@@ -1005,14 +1010,16 @@ Neither has an exit: both close at once. UI SDK keeps a closing panel mounted
 while any animation inside it runs, so `menu-pop` runs on `[data-open]`, which
 closing removes, and stops every transition inside the panel on
 `[data-ending-style]`. A new menu is the shared `DropdownMenu` on its accent
-look; a new UI SDK popover takes `menu-pop` unless it belongs to a checklist
-row.
+look; a new popover is `@shared/ui`'s `Popover` on its accent look,
+`variant="accent"`, with `motion="menu-pop"`, or `motion="droplet-popover"` on
+a checklist row.
 
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
 scales up from 0.96 (`tip-pop`, on the menus' `menu-pop-in` keyframes) from the
 middle of its edge nearest the control it opened on (from the `data-side` UI
-SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does. Keyboard focus, and the next tip in a
+SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does
+from its badge. Keyboard focus, and the next tip in a
 run (one already showing, or one closed less than 300ms before), show the panel
 at once: a tooltip the keyboard opens is never animated, and icons read one
 after another show each name in place. No exit: the panel leaves as it closes.
@@ -1262,7 +1269,12 @@ has, and setting one would square off pill-shaped controls for as long as they
 hold focus. A region that takes focus from a script and spans the window —
 the invite builder's narrow preview, once it has taken over — draws the same
 ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
-does, since the window would clip it outside. A colour hover on anything that takes focus takes
+does, since the window would clip it outside. A badge inside `@shared/ui`'s
+`Tooltip` draws the ring inside its own edge too, on the badge itself, since
+the RSVP meta line that holds most of them clips what passes its box: on a
+14px icon or a word with no padding the ring covers the badge's outer 2px,
+which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
+`TipNote` draws its ring the same way. A colour hover on anything that takes focus takes
 `transition-ui-colors`, which names `color`, `background-color`, `border-color`
 and `text-decoration-color` and is defined in each cire app's stylesheet, never
 `transition-colors`: that one also fades `outline-color`, so the ring would
@@ -1377,8 +1389,12 @@ Each choice, and what it was weighed against:
   `aria-hidden`, and nothing points at it. A collapsed row's name is still its
   label and its description still its hint — a hidden copy it points at, where
   the expanded row uses `title` — so a screen reader hears the same in both
-  states. `@shared/ui`'s `Tooltip` does not fit: its trigger is a span that
-  takes no focus.
+  states. `@shared/ui`'s `Tooltip` does not fit: it draws its own button
+  around the label and describes it with one string, where a rail row is
+  already a button with its name and hint (inside it, the row would be a
+  second tab stop and be heard twice), and its panel goes above the label with
+  one line of text, not right of the rail with a label and a hint, on its own
+  300ms timing and `rail-tip` motion.
 - **On the collapsed rail a locked card opens on a press and closes on the
   next** — the owner's choice. On the expanded rail, a pointer resting three
   seconds on a locked row also opens its card. Collapsed, the tooltip names the
@@ -1570,6 +1586,7 @@ specificity, so a caller's plain utility — `w-full`, `self-start`, a `rounded-
 | `Stat`                                                          | A figure, then what it is, then an optional hint. Its figure is the working face, light, tabular (a figure is never Cormorant, §3), at `md` (`text-ui-xl`) or `lg` (`text-ui-2xl`). The overview's briefing draws its two figures with it at `lg`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `Table`, `Th`, `Td`                                             | Every table in the portal as one set of parts, in a hairline frame at the 6px step. By default the wrapper scrolls so the page never does, and it is a named, focusable `<section>` so the columns past the right edge are reachable without a mouse; `label` is required. `scroll="page"` clips instead and lets the page scroll, for a table whose head row sticks under the stuck stack (§A table that scrolls with the page). `frame="none"` drops the border for a table inside something that draws its edge. `Th` and `Td` take `pin` for a head row or first column held in view; `Th srOnly` keeps a head for assistive technology under a visible copy.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `DropdownMenu` (`variant="accent"`)                             | Every portal menu: the account menu, the wedding switcher, a guest's seat menu, the narrow household list's one menu (`DropdownMenuHandle`) and the invite builder's phone menu. The panel on `--surface-raised` at the 10px corner, `p-1.5`, `--elev-2`, popping open from the trigger's side at `--dur-fast` with no exit; rows `px-3 py-2 text-ui-sm` at the 6px corner in full ink, the highlighted one a 10% gold wash with readable gold; a 2px inset keyboard ring (inset because a scrolling panel clips one drawn outside); a group's label an eyebrow in the secondary ink (gold marks state only); a chosen radio or a checked row a trailing check in readable gold; the haptics row the shared `Switch`'s track and thumb (`indicator="switch"`); a link row a real `<a>` (`as="a"`) that adds `noopener noreferrer` to a new tab; the account menu ends on the build's version ("Version 0123456", or "Version local"), a line, not a row, in the secondary ink at the `xs` step, under a rule. A trigger with a look of its own — the avatar, the wedding's name, a seat's "Seat" or "Move", the phone's place pill — is a plain button the trigger renders as (`as`), since the trigger takes layout classes only. The guest site's `LinkMenu` draws no Kobalte menu and takes its panel and 44px rows from `MENU_TOUCH`. |
+| `Popover` (`variant="accent"`)                                  | Every portal popover: the date and colour pickers, a checklist row's time and assign popovers, the rail's locked-module card, the RSVP table's reply key, the guest editor's cut-short event name and an RSVP's dietary picker. The panel on `--surface-raised` at the 10px corner inside a hairline, on `--elev-2`, in the text of where it is written (the two panels that read at the `sm` step, the event name and the dietary picker, set `text-ui-sm wrap-break-word` themselves); `p-3` (`padding="loose"`), or flush (`padding="none"`) for the checklist popovers, which pad their own sections. Each brings its own motion: `motion="menu-pop"`, or `motion="droplet-popover"` on a checklist row. A trigger or a title with a look of its own is a small local component the part draws through `render`, since the part takes layout classes only. |
 
 **Labels.** A button's or a link's label is written in sentence case in the
 source — "Preview invite", "Save reply", "Open the guest list" — and shows as
@@ -1594,10 +1611,11 @@ pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
-The date picker, `ActionTip`'s panel, a checklist row's two droplet
-popovers, the rail's module card and tooltips and the RSVP table's reply key
-are on its popover and tooltip too, so `cire/host` imports no Kobalte of its
-own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
+The date picker, a checklist row's two droplet popovers, the rail's module
+card and the RSVP table's reply key are `@shared/ui`'s `Popover`, and the
+RSVP badges, the run sheet's "Event removed" flag and the top bar's role chip
+`@shared/ui`'s `Tooltip`, both of which run on UI SDK's popover; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
+popover and tooltip directly, so `cire/host` imports no Kobalte of its own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
 to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
@@ -2302,30 +2320,40 @@ turns every move of the design into a test edit.
 
 ### A badge that explains itself
 
-A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. A
-screen reader hears the explanation once, as hidden text; a mouse user sees it
-on hover, in a panel on `--surface-raised` at `text-ui-xs`. The badge stays out
-of the tab order. An explanation a host needs in order to act goes in visible
-text instead. Never a `title`: Chrome would hand a screen reader the words a
+A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. The
+badge becomes a button, a tab stop, and a screen reader hears the explanation
+once, as its description; a mouse user sees it on hover and a keyboard user on
+focus, in a panel on `--surface-raised` at `text-ui-xs`, the focused badge
+ringed inside its own edge (§4, Focus). Pressing it does nothing but close the
+panel. The owner chose the tab stop for every `Tooltip` badge (2026-12-14,
+englishstreetventures/osn#2803). An explanation a host needs in order to act
+goes in visible text instead. Never a `title`: Chrome would hand a screen reader the words a
 second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 
 Where a badge repeats once per household or row inside the module shell — a
-household's Opened, Sent or Deactivated — it is a `TipNote` (`ActionTip.tsx`)
-instead: the same hidden text, and the shell's one panel on hover, so a list of
-300 builds no tooltip of its own per row.
+household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
+(`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
+panel of its own. It takes `Tooltip`'s label classes (`tooltipLabelClass`, from
+`@shared/ui/ui/tooltip-classes`) and
+behaves as `Tooltip` does: a button and a tab stop,
+described once by its explanation, the panel at once on keyboard focus, the
+ring inside the badge's own edge, a press that only closes the panel, and an
+Escape that closes the panel alone when the keyboard opened it or a dialog or
+popover holds it (the owner, 2026-12-15, englishstreetventures/osn#2803).
 
-A badge stays out of the tab order, so a host on a phone or at the keyboard
-cannot hover it. Where the badges are icons with nothing written beside them —
+A host on a phone cannot hover a badge, and a host at the keyboard has to
+reach each one. Where the badges are icons with nothing written beside them —
 the RSVP meta line's provenance — one button in the view bar opens a key that
 names every one, with what it says: "What the reply icons mean", a 28px
 `info` glyph on the bar's icon button (`bar` at `icon`), the last control in
 the bar's second row (on a phone, in the search row, the owner's download
 after it), on the raised surface while the key is open, its panel the marks' own words on the floating depth (§4,
-Depth). One stop for the page, not one per row.
+Depth). One stop for the page that names them all.
 
 On a guest's meta line (§Names and meta lines) a provenance badge is an icon
 with nothing written beside it, at `--text-muted`, 14px, stroke 1.75: its name
-is hidden text inside it, its explanation the tooltip. Host-entered is
+is hidden text inside it, its explanation the tooltip, which a Tab onto it
+shows. Host-entered is
 `user-round-pen`, Host-updated `pencil-line`, Household-entered `users-round`,
 a linked musubi `link-2`. "New" stays a word — gold-ink, tiny caps, no box —
 because it says what to look at, and a dot would leave colour alone to say it.

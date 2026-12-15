@@ -30,6 +30,8 @@ export function DownloadButton(props: {
   busy?: boolean;
   compact?: boolean;
   class?: string;
+  /** The id of a line beside the button that says more about the file. */
+  describedBy?: string;
   onClick: () => void;
 }) {
   const text = () => (props.busy && props.busyLabel ? props.busyLabel : props.label);
@@ -40,6 +42,7 @@ export function DownloadButton(props: {
       class={props.class}
       data-tip={props.compact ? text() : undefined}
       aria-disabled={props.busy ? "true" : undefined}
+      aria-describedby={props.describedBy}
       onClick={() => props.onClick()}
     >
       <Download

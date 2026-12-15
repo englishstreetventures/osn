@@ -442,26 +442,19 @@ read, instead of the in-memory recorder: the Resend service in
    | API, run as | File |
    |---|---|
    | osn-api, `bun run dev` or `dev:app` | `osn/api/.env` |
-   | osn-api, `wrangler dev` | `osn/api/.dev.vars` (`KEY = "value"`) |
    | cire-api, `bun run dev` or `dev:app` | `cire/api/.env` |
-   | cire-api, `wrangler dev` | `cire/api/.dev.vars` (`KEY = "value"`) |
 
    Shell variables do not reach the API under `bun run dev`: turbo hands each
    task only the variables `turbo.json` passes through
    ([[devloop-urls#Running without the proxy]]). Bun reads the package's own
-   `.env`, and wrangler its `.dev.vars`; all four files are gitignored.
+   `.env`; both files are gitignored.
 3. Send something, and read it at `http://localhost:4008/inbox`. In osn-api, a
    registration (`POST /register/begin`) sends its link. Every cire mail needs a
    signed-in organiser or osn-api's account lookups, so cire needs the whole
    local stack running.
 
-Under `wrangler dev`, osn-api's per-IP limiters see no client address and
-refuse the auth routes: add `TRUSTED_PROXY_COUNT = "1"` to `.dev.vars` and send
-an `X-Forwarded-For` header.
-
 Without `RESEND_API_URL`, local osn-api and cire's Bun dev server keep the
-in-memory recorder even when a key is set. cire under `wrangler dev` sends
-through Resend itself whenever the key is set.
+in-memory recorder even when a key is set.
 
 ## Security notes
 

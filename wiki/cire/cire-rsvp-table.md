@@ -7,7 +7,8 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-14
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # The RSVP table
 
@@ -18,6 +19,9 @@ uses, and an owner or editor records a phone or paper reply from a row. This
 page covers what the host sees and what each control does; how the page sizes
 and scrolls is in [[cire-host-portal-layout]], and the "New" badges and the
 change log behind them in [[cire-rsvp-changes]].
+
+The page shows no meal and no answer to the couple's own questions yet; the
+API serves both ([[cire-rsvp-questions]]).
 
 An owner downloads the RSVP sheet here, and only here: the Households tab
 offers the guest list alone. The button is the portal's download button
@@ -125,10 +129,11 @@ The panel, top to bottom:
    view bar. A guest's name holds one line and ends in an ellipsis; a muted
    meta line under it says whose plus-one they are ("+1 · Kai"), what changed
    ("New"), who answered, and how the reply was given, each provenance an icon
-   with its name and explanation in a tooltip. The icons take no focus, so one
-   button at the end of the view bar's controls, "What the reply icons mean",
-   opens a key naming every mark with what it says — the path a host on a phone
-   or at the keyboard has to the same words. The Status column is a status
+   with its name and explanation in a tooltip, and each a tab stop that shows
+   its tooltip on keyboard focus ([[component-library]] §`Tooltip`). One button
+   at the end of the view bar's controls, "What the reply icons mean", opens a
+   key naming every mark with what it says — the path a host on a phone has to
+   the same words, and a keyboard user's one stop for all of them. The Status column is a status
    mark: a filled circle with a glyph and the reply in tiny caps
    (`cire/host/DESIGN.md` §Status marks). On a narrow panel each guest is a
    row of three instead — the mark over its word in a fixed column, the name,

@@ -47,6 +47,11 @@ export function createInternalOrganisationRoutes(
   return new Elysia({ prefix: "/organisations/internal" })
     .get(
       "/profile-orgs",
+      {
+        query: t.Object({
+          profileId: t.String({ minLength: 1, maxLength: 50 }),
+        }),
+      },
       async ({ query, headers, set }) => {
         const caller = await requireArc(headers.authorization, set, run, AUDIENCE, SCOPE_ORG_READ);
         if (!caller) return { error: "Unauthorized" };
@@ -59,14 +64,15 @@ export function createInternalOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: t.Object({
-          profileId: t.String({ minLength: 1, maxLength: 50 }),
-        }),
-      },
     )
     .get(
       "/membership",
+      {
+        query: t.Object({
+          orgId: t.String({ minLength: 1, maxLength: 50 }),
+          profileId: t.String({ minLength: 1, maxLength: 50 }),
+        }),
+      },
       async ({ query, headers, set }) => {
         const caller = await requireArc(headers.authorization, set, run, AUDIENCE, SCOPE_ORG_READ);
         if (!caller) return { error: "Unauthorized" };
@@ -78,12 +84,6 @@ export function createInternalOrganisationRoutes(
           set.status = 500;
           return { error: safeError(e) };
         }
-      },
-      {
-        query: t.Object({
-          orgId: t.String({ minLength: 1, maxLength: 50 }),
-          profileId: t.String({ minLength: 1, maxLength: 50 }),
-        }),
       },
     );
 }

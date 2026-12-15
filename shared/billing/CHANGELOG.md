@@ -1,5 +1,23 @@
 # @shared/billing
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+
+## 0.4.0
+
+### Minor Changes
+
+- 8890164: The billing webhook runs without Elysia: `@shared/billing/webhook` exports `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>`, and the `@shared/billing/elysia` export is removed. billing-api routes `POST /webhook` to it and answers 404 to anything else.
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+  - @shared/observability@0.30.0
+
 ## 0.3.3
 
 ### Patch Changes

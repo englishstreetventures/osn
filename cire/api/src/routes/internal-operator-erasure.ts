@@ -6,7 +6,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Option, Schema } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, type HTTPHeaders } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
@@ -82,7 +82,7 @@ export interface OperatorErasureRouteOptions {
   readonly signals?: WeddingSignals;
 }
 
-type SetStatus = { status?: number | string; headers: Record<string, string | number> };
+type SetStatus = { status?: number | string; headers: HTTPHeaders };
 
 const BEARER = "Bearer ";
 
@@ -146,6 +146,7 @@ export const createInternalOperatorErasureRoutes = (
 
   return new Elysia({ prefix: PREFIX }).post(
     "/erase-cire-data",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       if (!secret || secret.length < MIN_OPERATOR_ERASURE_SECRET_LENGTH) {
         return answer(set, 503, "disabled", { error: "unavailable" });
@@ -285,6 +286,5 @@ export const createInternalOperatorErasureRoutes = (
         ),
       );
     },
-    { parse: () => ({}) },
   );
 };

@@ -272,6 +272,20 @@ export function createOrganisationRoutes(
   return new Elysia({ prefix: "/organisations" })
     .post(
       "/",
+      {
+        body: t.Object({
+          handle: t.String({ minLength: 1, maxLength: 30, pattern: "^[a-z0-9_]+$" }),
+          name: t.String({ minLength: 1, maxLength: 100 }),
+          description: t.Optional(t.String({ maxLength: 500 })),
+        }),
+        response: {
+          201: t.Object({ ok: t.Boolean(), organisation: organisationSummary }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "createOrganisation", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -288,23 +302,24 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        body: t.Object({
-          handle: t.String({ minLength: 1, maxLength: 30, pattern: "^[a-z0-9_]+$" }),
-          name: t.String({ minLength: 1, maxLength: 100 }),
-          description: t.Optional(t.String({ maxLength: 500 })),
-        }),
-        response: {
-          201: t.Object({ ok: t.Boolean(), organisation: organisationSummary }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "createOrganisation", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/",
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({
+            organisations: t.Array(organisationSummary),
+            invites: t.Array(organisationPendingInvite, {
+              description:
+                "The caller's live invites and ownership offers, newest first, at most 50; on the first page only, empty on later ones.",
+            }),
+          }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listMyOrganisations", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -324,24 +339,23 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: PaginationQuery,
-        response: {
-          200: t.Object({
-            organisations: t.Array(organisationSummary),
-            invites: t.Array(organisationPendingInvite, {
-              description:
-                "The caller's live invites and ownership offers, newest first, at most 50; on the first page only, empty on later ones.",
-            }),
-          }),
-          401: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listMyOrganisations", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:handle",
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({
+            organisation: organisationSummary,
+            caller: t.Union([organisationCaller, t.Null()]),
+            offer: t.Optional(organisationInviteListing),
+          }),
+          401: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getOrganisation", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -371,23 +385,25 @@ export function createOrganisationRoutes(
         if (!offer) return read;
         return { ...read, offer: inviteListingProjection(offer) };
       },
-      {
-        params: HandleParam,
-        response: {
-          200: t.Object({
-            organisation: organisationSummary,
-            caller: t.Union([organisationCaller, t.Null()]),
-            offer: t.Optional(organisationInviteListing),
-          }),
-          401: errorResponse,
-          404: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getOrganisation", security: [{ bearerAuth: [] }] },
-      },
     )
     .patch(
       "/:handle",
+      {
+        params: HandleParam,
+        body: t.Object({
+          name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+          description: t.Optional(t.String({ maxLength: 500 })),
+        }),
+        response: {
+          200: t.Object({ ok: t.Boolean(), organisation: organisationSummary }),
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "updateOrganisation", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -406,25 +422,21 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .delete(
+      "/:handle",
       {
         params: HandleParam,
-        body: t.Object({
-          name: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
-          description: t.Optional(t.String({ maxLength: 500 })),
-        }),
         response: {
-          200: t.Object({ ok: t.Boolean(), organisation: organisationSummary }),
+          200: okResponse,
           400: errorResponse,
           401: errorResponse,
           404: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "updateOrganisation", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "deleteOrganisation", security: [{ bearerAuth: [] }] },
       },
-    )
-    .delete(
-      "/:handle",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -449,21 +461,24 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        response: {
-          200: okResponse,
-          400: errorResponse,
-          401: errorResponse,
-          404: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "deleteOrganisation", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:handle/decline-ownership",
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({ declineUntil: t.String({ format: "date-time" }) }),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+          500: errorResponse,
+        },
+        detail: {
+          operationId: "getOrganisationDeclineOwnership",
+          security: [{ bearerAuth: [] }],
+        },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -488,24 +503,22 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .post(
+      "/:handle/decline-ownership",
       {
         params: HandleParam,
         response: {
-          200: t.Object({ declineUntil: t.String({ format: "date-time" }) }),
+          200: t.Object({ outcome: t.Union([t.Literal("passed"), t.Literal("deleted")]) }),
           401: errorResponse,
           403: errorResponse,
           404: errorResponse,
           409: errorResponse,
+          429: errorResponse,
           500: errorResponse,
         },
-        detail: {
-          operationId: "getOrganisationDeclineOwnership",
-          security: [{ bearerAuth: [] }],
-        },
+        detail: { operationId: "declineOrganisationOwnership", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:handle/decline-ownership",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -561,22 +574,24 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        response: {
-          200: t.Object({ outcome: t.Union([t.Literal("passed"), t.Literal("deleted")]) }),
-          401: errorResponse,
-          403: errorResponse,
-          404: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "declineOrganisationOwnership", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/:handle/invites/:profileHandle",
+      {
+        params: MemberHandleParams,
+        body: t.Object({
+          role: t.Union([t.Literal("admin"), t.Literal("member")]),
+        }),
+        response: {
+          201: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "inviteOrganisationMember", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -619,24 +634,21 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: MemberHandleParams,
-        body: t.Object({
-          role: t.Union([t.Literal("admin"), t.Literal("member")]),
-        }),
-        response: {
-          201: okResponse,
-          400: errorResponse,
-          401: errorResponse,
-          404: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "inviteOrganisationMember", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:handle/invites",
+      {
+        params: HandleParam,
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ invites: t.Array(organisationInviteListing) }),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listOrganisationInvites", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, query, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -658,21 +670,21 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ invites: t.Array(organisationInviteListing) }),
-          401: errorResponse,
-          403: errorResponse,
-          404: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listOrganisationInvites", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/:handle/invites/:profileHandle",
+      {
+        params: MemberHandleParams,
+        response: {
+          200: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "withdrawOrganisationInvite", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -693,21 +705,23 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .post(
+      "/:handle/invite-accept",
       {
-        params: MemberHandleParams,
+        params: HandleParam,
         response: {
-          200: okResponse,
-          400: errorResponse,
+          200: t.Object({
+            ok: t.Boolean(),
+            kind: t.Union([t.Literal("member"), t.Literal("ownership")]),
+          }),
           401: errorResponse,
           404: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "withdrawOrganisationInvite", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "acceptOrganisationInvite", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:handle/invite-accept",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -724,23 +738,20 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .post(
+      "/:handle/invite-decline",
       {
         params: HandleParam,
         response: {
-          200: t.Object({
-            ok: t.Boolean(),
-            kind: t.Union([t.Literal("member"), t.Literal("ownership")]),
-          }),
+          200: okResponse,
           401: errorResponse,
           404: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "acceptOrganisationInvite", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "declineOrganisationInvite", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:handle/invite-decline",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -757,20 +768,21 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .post(
+      "/:handle/leave",
       {
         params: HandleParam,
         response: {
           200: okResponse,
           401: errorResponse,
           404: errorResponse,
+          409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "declineOrganisationInvite", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "leaveOrganisation", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:handle/leave",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -793,21 +805,22 @@ export function createOrganisationRoutes(
           return { error: message };
         }
       },
+    )
+    .post(
+      "/:handle/ownership-offer/:profileHandle",
       {
-        params: HandleParam,
+        params: MemberHandleParams,
         response: {
-          200: okResponse,
+          201: t.Object({ ok: t.Boolean(), offer: organisationInviteListing }),
           401: errorResponse,
+          403: errorResponse,
           404: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "leaveOrganisation", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "offerOrganisationOwnership", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/:handle/ownership-offer/:profileHandle",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -862,22 +875,21 @@ export function createOrganisationRoutes(
           return { error: message };
         }
       },
-      {
-        params: MemberHandleParams,
-        response: {
-          201: t.Object({ ok: t.Boolean(), offer: organisationInviteListing }),
-          401: errorResponse,
-          403: errorResponse,
-          404: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "offerOrganisationOwnership", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/:handle/members/:profileHandle",
+      {
+        params: MemberHandleParams,
+        response: {
+          200: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "removeOrganisationMember", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -898,8 +910,14 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .patch(
+      "/:handle/members/:profileHandle",
       {
         params: MemberHandleParams,
+        body: t.Object({
+          role: t.Union([t.Literal("admin"), t.Literal("member")]),
+        }),
         response: {
           200: okResponse,
           400: errorResponse,
@@ -908,11 +926,8 @@ export function createOrganisationRoutes(
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "removeOrganisationMember", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "updateOrganisationMemberRole", security: [{ bearerAuth: [] }] },
       },
-    )
-    .patch(
-      "/:handle/members/:profileHandle",
       async ({ params, body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -933,24 +948,21 @@ export function createOrganisationRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: MemberHandleParams,
-        body: t.Object({
-          role: t.Union([t.Literal("admin"), t.Literal("member")]),
-        }),
-        response: {
-          200: okResponse,
-          400: errorResponse,
-          401: errorResponse,
-          404: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "updateOrganisationMemberRole", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:handle/members",
+      {
+        params: HandleParam,
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ members: t.Array(organisationMemberSummary) }),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listOrganisationMembers", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, query, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -978,18 +990,6 @@ export function createOrganisationRoutes(
           set.status = 500;
           return { error: safeError(e) };
         }
-      },
-      {
-        params: HandleParam,
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ members: t.Array(organisationMemberSummary) }),
-          401: errorResponse,
-          403: errorResponse,
-          404: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listOrganisationMembers", security: [{ bearerAuth: [] }] },
       },
     );
 }

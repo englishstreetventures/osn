@@ -91,6 +91,12 @@ export const createChatsRoutes = (
   return new Elysia({ prefix: "/chats" })
     .get(
       "/",
+      {
+        query: t.Object({
+          limit: t.Optional(t.String()),
+          cursor: t.Optional(t.String()),
+        }),
+      },
       async ({ query, headers, set }) => {
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
@@ -113,50 +119,48 @@ export const createChatsRoutes = (
         if ("error" in result) return result;
         return { chats: result.chats, nextCursor: result.nextCursor, hasMore: result.hasMore };
       },
-      {
-        query: t.Object({
-          limit: t.Optional(t.String()),
-          cursor: t.Optional(t.String()),
-        }),
-      },
     )
-    .get(
-      "/:id",
-      async ({ params, headers, set }) => {
-        const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
-        if (!claims) {
-          set.status = 401;
-          return { message: "Unauthorized" } as const;
-        }
-        const result = await runtime.runPromise(
-          Effect.gen(function* () {
-            const chat = yield* getChat(params.id);
-            yield* assertC2cMember(params.id, claims.profileId);
-            return chat;
-          }).pipe(
-            Effect.catchTag("ChatNotFound", () => Effect.succeed(null)),
-            Effect.catchTag("NotChatMember", () => Effect.succeed(null)),
-            Effect.catchTag("NotC2cChat", () =>
-              Effect.sync(() => {
-                metricAccessDenied("chat", "wrong_class");
-                set.status = 409;
-                return { message: "Not a c2c chat" } as const;
-              }),
-            ),
+    .get("/:id", { params: t.Object({ id: t.String() }) }, async ({ params, headers, set }) => {
+      const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
+      if (!claims) {
+        set.status = 401;
+        return { message: "Unauthorized" } as const;
+      }
+      const result = await runtime.runPromise(
+        Effect.gen(function* () {
+          const chat = yield* getChat(params.id);
+          yield* assertC2cMember(params.id, claims.profileId);
+          return chat;
+        }).pipe(
+          Effect.catchTag("ChatNotFound", () => Effect.succeed(null)),
+          Effect.catchTag("NotChatMember", () => Effect.succeed(null)),
+          Effect.catchTag("NotC2cChat", () =>
+            Effect.sync(() => {
+              metricAccessDenied("chat", "wrong_class");
+              set.status = 409;
+              return { message: "Not a c2c chat" } as const;
+            }),
           ),
-        );
-        if (result === null) {
-          metricAccessDenied("chat", "not_found");
-          set.status = 404;
-          return { message: "Chat not found" };
-        }
-        if ("message" in result) return result;
-        return { chat: result };
-      },
-      { params: t.Object({ id: t.String() }) },
-    )
+        ),
+      );
+      if (result === null) {
+        metricAccessDenied("chat", "not_found");
+        set.status = 404;
+        return { message: "Chat not found" };
+      }
+      if ("message" in result) return result;
+      return { chat: result };
+    })
     .post(
       "/",
+      {
+        body: t.Object({
+          type: chatTypeEnum,
+          title: t.Optional(t.String()),
+          eventId: t.Optional(t.String()),
+          memberProfileIds: t.Optional(t.Array(t.String(), { maxItems: MAX_CHAT_MEMBERS })),
+        }),
+      },
       async ({ body, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.createChat.check(ip))) {
@@ -200,17 +204,13 @@ export const createChatsRoutes = (
         set.status = 201;
         return { chat: result };
       },
-      {
-        body: t.Object({
-          type: chatTypeEnum,
-          title: t.Optional(t.String()),
-          eventId: t.Optional(t.String()),
-          memberProfileIds: t.Optional(t.Array(t.String(), { maxItems: MAX_CHAT_MEMBERS })),
-        }),
-      },
     )
     .patch(
       "/:id",
+      {
+        params: t.Object({ id: t.String() }),
+        body: t.Object({ title: t.Optional(t.String()) }),
+      },
       async ({ params, body, headers, set }) => {
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
@@ -252,13 +252,16 @@ export const createChatsRoutes = (
         if ("error" in result || "message" in result) return result;
         return { chat: result };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        body: t.Object({ title: t.Optional(t.String()) }),
-      },
     )
     .get(
       "/:id/members",
+      {
+        params: t.Object({ id: t.String() }),
+        query: t.Object({
+          limit: t.Optional(t.String()),
+          offset: t.Optional(t.String()),
+        }),
+      },
       async ({ params, query, headers, set }) => {
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
@@ -292,16 +295,13 @@ export const createChatsRoutes = (
         if ("message" in result) return result;
         return { members: result.members, hasMore: result.hasMore };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        query: t.Object({
-          limit: t.Optional(t.String()),
-          offset: t.Optional(t.String()),
-        }),
-      },
     )
     .post(
       "/:id/members",
+      {
+        params: t.Object({ id: t.String() }),
+        body: t.Object({ profileId: t.String() }),
+      },
       async ({ params, body, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.addMember.check(ip))) {
@@ -363,13 +363,10 @@ export const createChatsRoutes = (
         set.status = 201;
         return { member: result };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        body: t.Object({ profileId: t.String() }),
-      },
     )
     .delete(
       "/:id/members/:profileId",
+      { params: t.Object({ id: t.String(), profileId: t.String() }) },
       async ({ params, headers, set }) => {
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
@@ -421,10 +418,16 @@ export const createChatsRoutes = (
         set.status = 204;
         return null;
       },
-      { params: t.Object({ id: t.String(), profileId: t.String() }) },
     )
     .post(
       "/:id/messages",
+      {
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          ciphertext: t.String({ maxLength: MAX_CIPHERTEXT_LENGTH }),
+          nonce: t.String({ maxLength: MAX_NONCE_LENGTH }),
+        }),
+      },
       async ({ params, body, headers, set, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (isUnresolvedIp(ip) || !(await rateLimiters.sendMessage.check(ip))) {
@@ -469,16 +472,16 @@ export const createChatsRoutes = (
         set.status = 201;
         return { message: result };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          ciphertext: t.String({ maxLength: MAX_CIPHERTEXT_LENGTH }),
-          nonce: t.String({ maxLength: MAX_NONCE_LENGTH }),
-        }),
-      },
     )
     .get(
       "/:id/messages",
+      {
+        params: t.Object({ id: t.String() }),
+        query: t.Object({
+          limit: t.Optional(t.String()),
+          cursor: t.Optional(t.String()),
+        }),
+      },
       async ({ params, query, headers, set }) => {
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
@@ -519,13 +522,6 @@ export const createChatsRoutes = (
         }
         if (!Array.isArray(result) && ("message" in result || "error" in result)) return result;
         return { messages: result };
-      },
-      {
-        params: t.Object({ id: t.String() }),
-        query: t.Object({
-          limit: t.Optional(t.String()),
-          cursor: t.Optional(t.String()),
-        }),
       },
     );
 };

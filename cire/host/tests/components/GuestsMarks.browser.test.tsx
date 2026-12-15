@@ -129,7 +129,7 @@ function visibleText(el: Element): string {
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!parent) continue;
-    if (parent.closest('[class~="sr-only"], [class~="base:sr-only"]')) continue;
+    if (parent.closest('[class~="sr-only"], [class~="base:sr-only"], [hidden]')) continue;
     out.push(node.textContent ?? "");
   }
   return out.join(" ").replace(/\s+/g, " ").trim();

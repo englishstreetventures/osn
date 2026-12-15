@@ -10,6 +10,7 @@ import {
   rsvps,
 } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
@@ -20,7 +21,6 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
 import { seedPlusOne } from "../test-helpers/plus-one";
@@ -525,7 +525,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "Coeliac",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: DIETARY_CONSENT_VERSION,
+        dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
         consentSource: "guest",
         createdAt: consentAt,
       })
@@ -551,7 +551,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         dietary: "Coeliac",
         presets: "",
         at: consentAt,
-        version: DIETARY_CONSENT_VERSION,
+        version: GUEST_DIETARY_CONSENT.version,
         source: "guest",
       },
     ]);
@@ -745,7 +745,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
   it("a status-only save over a guest's dietary answer names the organiser, not as attester", async () => {
     const hindu = eventBySlug("hindu");
     await run(
-      rsvpService.submitRsvp({
+      rsvpService.recordReply({
         guestId: adaId,
         eventId: hindu,
         status: "attending",
@@ -799,7 +799,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
     const hindu = eventBySlug("hindu");
     await recordFor(ORGANISER, hindu, { text: "", presets: ["vegan"] });
     await run(
-      rsvpService.submitRsvp({
+      rsvpService.recordReply({
         guestId: adaId,
         eventId: hindu,
         status: "attending",
@@ -931,7 +931,7 @@ describe("organiserRsvpService.record — the change log", () => {
     const hindu = eventBySlug("hindu");
     const reception = eventBySlug("reception");
     await run(
-      rsvpService.submitRsvp({
+      rsvpService.recordReply({
         guestId: adaId,
         eventId: hindu,
         status: "attending",
@@ -1017,7 +1017,7 @@ describe("organiserRsvpService.record — the change log", () => {
   });
 });
 
-describe("rsvpService.submitRsvpIfNamed", () => {
+describe("rsvpService.recordReply with an attested name", () => {
   const reply = (guestId: string, eventId: string) => ({
     guestId,
     eventId,
@@ -1035,9 +1035,11 @@ describe("rsvpService.submitRsvpIfNamed", () => {
     const hindu = eventBySlug("hindu");
     db.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
 
-    const written = await run(rsvpService.submitRsvpIfNamed(reply(samId, hindu), "Sam"));
+    const refused = await run(
+      Effect.flip(rsvpService.recordReply({ ...reply(samId, hindu), attestedName: "Sam" })),
+    );
 
-    expect(written).toBe(false);
+    expect(refused._tag).toBe("PlusOneChanged");
     expect(db.select({ id: rsvps.id }).from(rsvps).where(eq(rsvps.guestId, samId)).all()).toEqual(
       [],
     );
@@ -1047,14 +1049,15 @@ describe("rsvpService.submitRsvpIfNamed", () => {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam" });
     const hindu = eventBySlug("hindu");
 
-    const written = await run(
-      rsvpService.submitRsvpIfNamed(
-        { ...reply(samId, hindu), dietaryPresets: [], dietaryConsent: false },
-        "Sam",
-      ),
+    await run(
+      rsvpService.recordReply({
+        ...reply(samId, hindu),
+        dietaryPresets: [],
+        dietaryConsent: false,
+        attestedName: "Sam",
+      }),
     );
 
-    expect(written).toBe(true);
     const raw = db.$client
       .query(
         "SELECT dietary_consent_at, dietary_consent_version, recorded_by_osn_profile_id, dietary_attested_by_osn_profile_id FROM rsvps WHERE guest_id = ?",
@@ -1071,11 +1074,10 @@ describe("rsvpService.submitRsvpIfNamed", () => {
   it("updates an existing reply while the name still matches", async () => {
     const samId = seedPlusOne(db, adaId, { firstName: "Sam", lastName: "Guest" });
     const hindu = eventBySlug("hindu");
-    await run(rsvpService.submitRsvp({ ...reply(samId, hindu), status: "declined" }));
+    await run(rsvpService.recordReply({ ...reply(samId, hindu), status: "declined" }));
 
-    const written = await run(rsvpService.submitRsvpIfNamed(reply(samId, hindu), " Sam Guest "));
+    await run(rsvpService.recordReply({ ...reply(samId, hindu), attestedName: " Sam Guest " }));
 
-    expect(written).toBe(true);
     const rows = db
       .select({ status: rsvps.status })
       .from(rsvps)

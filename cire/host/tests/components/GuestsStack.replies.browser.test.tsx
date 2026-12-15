@@ -400,10 +400,11 @@ describe("the replies draw near the screen", () => {
       await userEvent.keyboard("{Tab}");
       await frames();
       const next = reply(i + 1);
+      const first = next?.querySelector<HTMLElement>("button, a[href], input, select, textarea");
       expectPass(
-        `rsvps editor tab ${which}: Tab from Cancel goes to the next guest's reply`,
-        next !== null && document.activeElement === replyButton(next),
-        `${document.activeElement?.getAttribute("aria-label")}`,
+        `rsvps editor tab ${which}: Tab from Cancel goes to the next guest's first control, a badge or its reply`,
+        first != null && document.activeElement === first,
+        `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
       );
       screen.getByRole("button", { name: "Cancel" }).click();
       await repliesStill();

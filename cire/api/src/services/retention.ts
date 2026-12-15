@@ -11,6 +11,8 @@ import {
   registryClaims,
   registryContributions,
   registrySettings,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
   rsvps,
   seatingAssignments,
   weddingHosts,
@@ -577,6 +579,22 @@ export const retentionService = {
                         .where(inArray(events.weddingId, jsonEachIn(ids))),
                     ),
                   ),
+                );
+                stmts.push(
+                  db.delete(rsvpAnswers).where(
+                    inArray(
+                      rsvpAnswers.guestId,
+                      db
+                        .select({ id: guests.id })
+                        .from(guests)
+                        .where(inArray(guests.familyId, jsonEachIn(familyIds))),
+                    ),
+                  ),
+                );
+                stmts.push(
+                  db
+                    .delete(rsvpHouseholdAnswers)
+                    .where(inArray(rsvpHouseholdAnswers.familyId, jsonEachIn(familyIds))),
                 );
                 stmts.push(
                   db.delete(rsvps).where(

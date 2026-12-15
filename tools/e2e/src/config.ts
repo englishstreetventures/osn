@@ -112,6 +112,16 @@ export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 export const CIRE_GUEST_REMOVAL_ADDRESS = "192.0.2.14";
 
 /**
+ * The client address `cire-helper-scope`'s declined sign-in, and the sign-in
+ * after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
+ * routed). The other six organiser sign-ins spend twelve of cire-api's
+ * fifteen redirect legs a minute from the suite's own address, so the
+ * decline's two legs, its `/authorize` and `/authorize/decline`, and the
+ * sign-in after it spend their own windows.
+ */
+export const CIRE_DECLINE_ADDRESS = "192.0.2.15";
+
+/**
  * The fixed ports `PORTLESS=0` uses. Written out rather than imported because
  * Playwright loads this file under Node, which cannot run a workspace package's
  * TypeScript; `tests/config.test.ts` holds them equal to `DEV_APPS` in
@@ -483,6 +493,23 @@ export const CIRE_ORGANISER = {
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
     bo: { guestId: "gst_e2e_seating_bo", name: "Bo Alpha" },
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
+    /**
+     * What the flow asks about the Reception, and the plus-one Ada's household
+     * names to answer. The versions are the ones `@cire/dietary` stamps on a
+     * reply with answers; cire-api refuses any other with 422, so a reworded
+     * box fails the flow here.
+     */
+    questions: {
+      householdCode: "TESTSEAT-ALP-0001",
+      meal: {
+        prompt: "What would you like to eat?",
+        options: ["Slow-roast lamb", "Barramundi", "Pumpkin pie"],
+      },
+      bus: { prompt: "Will your household take the bus home?" },
+      plusOne: { firstName: "Pat", lastName: "Okafor" },
+      guestConsent: "2026-12-15",
+      plusOneConsent: "inviter-2026-12-15",
+    },
   },
   /**
    * One household: Gus with no address, and Hana with one she gave herself

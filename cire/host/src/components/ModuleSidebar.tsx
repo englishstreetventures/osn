@@ -1,14 +1,15 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
-import { Portal, type JSX } from "@solidjs/web";
 import {
   Popover,
   PopoverContent,
   PopoverDescription,
   PopoverTitle,
   PopoverTrigger,
-} from "@ui-sdk/solid/popover";
+} from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
+import { Portal, type JSX } from "@solidjs/web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
   createEffect,
@@ -79,8 +80,6 @@ const CARD_CONTROLS = "button:not(:disabled), a[href]";
 
 const TIP_DELAY_MS = 300;
 
-const EDGE = 8;
-
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
   omit(attrs, "aria-describedby");
 
@@ -129,6 +128,14 @@ function RailTip(props: {
   );
 }
 
+function LockTitle(props: SafeProps<"p">) {
+  return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
+}
+
+function LockBlurb(props: SafeProps<"p">) {
+  return <p {...props} class="text-text-muted text-ui-sm leading-ui-snug" />;
+}
+
 function LockedRow(props: {
   mod: ModuleDef;
   rowClass: string;
@@ -146,7 +153,6 @@ function LockedRow(props: {
   const [preview, setPreview] = createSignal(false);
   const [leaving, setLeaving] = createSignal(false);
   let row: HTMLButtonElement | undefined;
-  let card: HTMLElement | undefined;
   const lock = () => props.mod.lock!;
 
   const dwell = createPointerDwell({
@@ -170,16 +176,6 @@ function LockedRow(props: {
     props.onCardChange?.(isOpen);
   });
 
-  const align = (): "start" | "center" | "end" => {
-    if (props.placement === "top") return "center";
-    if (!row) return "start";
-    const height = card?.offsetHeight ?? 0;
-    const { top, bottom } = row.getBoundingClientRect();
-    const pastFoot = top + height - (window.innerHeight - EDGE);
-    const pastHead = EDGE - (bottom - height);
-    return pastFoot > 0 && pastHead < pastFoot ? "end" : "start";
-  };
-
   return (
     <Popover
       open={open()}
@@ -189,7 +185,6 @@ function LockedRow(props: {
         if (next) setLeaving(false);
         setOpen(next);
       }}
-      container={row?.closest('[role="dialog"]')}
     >
       <RailTip
         enabled={props.tip ?? false}
@@ -215,13 +210,15 @@ function LockedRow(props: {
 
       <PopoverContent
         side={props.placement === "top" ? "top" : "right"}
-        align={align()}
+        align={props.placement === "top" ? "center" : "start"}
         sideOffset={8}
         initialFocus={preview() ? "none" : CARD_CONTROLS}
         finalFocus={leaving() ? "none" : "trigger"}
-        ref={(el: HTMLElement) => {
-          card = el;
-        }}
+        focusRing={false}
+        motion="menu-pop"
+        variant="accent"
+        padding="loose"
+        container={row?.closest('[role="dialog"]') ? row.parentElement : null}
         onFocusIn={() => setPreview(false)}
         onPointerEnter={(event: PointerEvent) => {
           if (props.dwell) dwell.enterCard(event);
@@ -229,16 +226,11 @@ function LockedRow(props: {
         onPointerLeave={(event: PointerEvent) => {
           if (props.dwell) dwell.leave(event);
         }}
-        class="border-border bg-surface-raised menu-pop z-50 flex w-64 flex-col gap-2 rounded-md border p-3 shadow-(--elev-2) outline-none"
+        class="flex w-64 flex-col gap-2"
       >
         <Eyebrow>Included with {TIER_LABEL[lock().tier]}</Eyebrow>
-        <PopoverTitle
-          render={(attrs) => <p {...attrs} />}
-          class="font-display text-text text-ui-md leading-ui-tight font-light"
-        >
-          {lock().title}
-        </PopoverTitle>
-        <PopoverDescription class="text-text-muted text-ui-sm leading-ui-snug">
+        <PopoverTitle render={(attrs) => <LockTitle {...attrs} />}>{lock().title}</PopoverTitle>
+        <PopoverDescription render={(attrs) => <LockBlurb {...attrs} />}>
           {lock().blurb}
         </PopoverDescription>
         <Button

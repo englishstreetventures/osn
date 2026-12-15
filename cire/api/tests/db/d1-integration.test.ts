@@ -23,7 +23,11 @@ import {
   registryItems,
   registryRetiredAccounts,
   registrySettings,
+  rsvpAnswers,
   rsvpChanges,
+  rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
   rsvps,
   runOfShowItems,
   seatingAssignments,
@@ -49,6 +53,7 @@ import {
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
@@ -120,8 +125,9 @@ import {
   packGiftSummaries,
   retentionService,
 } from "../../src/services/retention";
-import { rsvpService } from "../../src/services/rsvp";
-import { rsvpChangeService } from "../../src/services/rsvp-changes";
+import { rsvpService, type RsvpInput } from "../../src/services/rsvp";
+import type { AnswerWrites } from "../../src/services/rsvp-answers";
+import { pairKey, rsvpChangeService } from "../../src/services/rsvp-changes";
 import { rsvpDigestService } from "../../src/services/rsvp-digest";
 import { rsvpExportService } from "../../src/services/rsvp-export";
 import { runSheetService } from "../../src/services/run-sheet";
@@ -634,10 +640,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvp upserts over async D1 (insert then in-place update)",
+    "recordReply upserts over async D1 (insert then in-place update)",
     async () => {
       await run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId: GUEST_1,
           eventId: EVENT_A,
           status: "attending",
@@ -651,7 +657,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(rows[0]).toMatchObject({ guestId: GUEST_1, eventId: EVENT_A, status: "attending" });
 
       await run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId: GUEST_1,
           eventId: EVENT_A,
           status: "declined",
@@ -668,7 +674,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvpIfNamed inserts, updates and refuses over async D1",
+    "recordReply inserts, updates and refuses by the attested name over async D1",
     async () => {
       const reply = {
         guestId: GUEST_1,
@@ -679,6 +685,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: true,
         consentSource: "organiser_attested" as const,
         recordedByOsnProfileId: "usr_d1_organiser",
+        attestedName: "Alice Test",
       };
       const stored = () =>
         db
@@ -692,22 +699,25 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(rsvps.guestId, GUEST_1));
 
       const before = Date.now() - 1000;
-      expect(await run(rsvpService.submitRsvpIfNamed(reply, "Alice Test"))).toBe(true);
+      expect(await run(rsvpService.recordReply(reply))).toEqual({
+        consentSource: "organiser_attested",
+      });
       let rows = await stored();
       expect(rows).toHaveLength(1);
       expect(rows[0]?.attestedBy).toBe("usr_d1_organiser");
       expect(rows[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(before);
       expect(rows[0]?.at?.getTime()).toBe(rows[0]?.createdAt.getTime());
 
-      expect(
-        await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "maybe" }, "Alice Test")),
-      ).toBe(true);
+      await run(rsvpService.recordReply({ ...reply, status: "maybe" }));
       rows = await stored();
       expect(rows.map((r) => r.status)).toEqual(["maybe"]);
 
-      expect(
-        await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "declined" }, "Alex Test")),
-      ).toBe(false);
+      const refused = await run(
+        Effect.flip(
+          rsvpService.recordReply({ ...reply, status: "declined", attestedName: "Alex Test" }),
+        ),
+      );
+      expect(refused._tag).toBe("PlusOneChanged");
       rows = await stored();
       expect(rows.map((r) => r.status)).toEqual(["maybe"]);
     },
@@ -1539,7 +1549,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvps commits a 51-pair batch over D1's per-batch ceiling",
+    "submitRsvpsAndList commits a 51-pair save over D1's per-batch ceiling",
     async () => {
       const eventIds = Array.from({ length: 51 }, (_, i) => `evt_bulk_${i}`);
       for (const [i, id] of eventIds.entries()) {
@@ -1565,7 +1575,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: false,
       }));
 
-      await run(rsvpService.submitRsvps(inputs));
+      await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
 
       const rows = await db.select().from(rsvps).where(eq(rsvps.guestId, GUEST_1));
       expect(rows).toHaveLength(51);
@@ -1600,7 +1610,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: false,
       }));
 
-      const rows = await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
+      const { rsvps: rows } = await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
 
       expect(rows).toHaveLength(50);
       expect(new Set(rows.map((r) => r.eventId))).toEqual(new Set(eventIds));
@@ -3457,16 +3467,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "an organiser's status-only save and its change-log row commit together over D1",
     async () => {
       await run(
-        rsvpService.submitRsvps([
-          {
-            guestId: GUEST_1,
-            eventId: EVENT_A,
-            status: "attending",
-            dietary: "No nuts",
-            dietaryPresets: [],
-            dietaryConsent: true,
-          },
-        ]),
+        rsvpService.recordReply({
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "attending",
+          dietary: "No nuts",
+          dietaryPresets: [],
+          dietaryConsent: true,
+        }),
       );
       const status = async () =>
         (await db.select({ status: rsvps.status }).from(rsvps).where(eq(rsvps.guestId, GUEST_1)))[0]
@@ -3919,7 +3927,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const samId = named.plusOne.guestId;
       const dietary = { dietary: "", dietaryPresets: ["nuts"] as const, dietaryConsent: true };
 
-      const rows = await run(
+      const { rsvps: rows } = await run(
         rsvpService.submitRsvpsAndList(
           [
             {
@@ -5255,7 +5263,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         eventId: EVENT_A,
         kind: "reply_new" as const,
       }));
-      const rows = await run(
+      const { rsvps: rows } = await run(
         rsvpService.submitRsvpsAndList(
           [
             {
@@ -5487,6 +5495,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
           "sessions",
           "payments",
           "seating_assignments",
+          "rsvp_question_options",
+          "rsvp_answers",
+          "rsvp_household_answers",
         ].includes(table);
         if (direct) continue;
         const [row] = await db.all<{ n: number }>(
@@ -7378,5 +7389,287 @@ describe("guest comms over real D1 (Miniflare)", () => {
     for (const weddingId of weddingIds) {
       await db.delete(weddings).where(eq(weddings.id, weddingId));
     }
+  });
+});
+
+describe("RSVP answers over real D1 (Miniflare)", () => {
+  const MEAL = "rq_d1_meal";
+  const BUS = "rq_d1_bus";
+
+  async function seedQuestions(): Promise<void> {
+    const now = new Date();
+    await db.update(weddings).set({ tier: "gold" });
+    await db.insert(rsvpQuestions).values([
+      {
+        id: MEAL,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: EVENT_A,
+        kind: "meal",
+        scope: "person",
+        prompt: "Dinner",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: BUS,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: EVENT_A,
+        kind: "yes_no",
+        scope: "household",
+        prompt: "Bus?",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    await db.insert(rsvpQuestionOptions).values([
+      { id: "rqo_d1_beef", questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now },
+      { id: "rqo_d1_fish", questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: now },
+    ]);
+  }
+
+  const reply = (guestId: string): RsvpInput => ({
+    guestId,
+    eventId: EVENT_A,
+    status: "attending",
+    dietary: "",
+    dietaryPresets: [],
+    dietaryConsent: true,
+    consentVersion: GUEST_RSVP_CONSENT.version,
+  });
+
+  const writes = (optionId: string, rev = 1): AnswerWrites => ({
+    familyId: FAMILY_ID,
+    person: [
+      {
+        questionId: MEAL,
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        rev,
+        kind: "meal",
+        value: { optionId },
+        answeredBy: "guest",
+        plusOne: false,
+      },
+    ],
+    household: [
+      {
+        questionId: BUS,
+        eventId: EVENT_A,
+        rev: 1,
+        kind: "yes_no",
+        value: { boolValue: true },
+        answeredBy: "household",
+      },
+    ],
+    personClears: [],
+    householdClears: [],
+    pairs: new Set([pairKey(GUEST_1, EVENT_A)]),
+  });
+
+  const save = (optionId: string, rev = 1) =>
+    rsvpService.submitRsvpsAndList(
+      [reply(GUEST_1)],
+      FAMILY_ID,
+      {
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        changes: [{ guestId: GUEST_1, eventId: EVENT_A, kind: "reply_edited" }],
+      },
+      writes(optionId, rev),
+    );
+
+  it("writes answers through one json_each upsert each, and a re-save updates them in place", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const saved = await run(save("rqo_d1_fish"));
+
+    const person = await db.select().from(rsvpAnswers);
+    expect(person).toHaveLength(1);
+    expect(person[0]).toMatchObject({
+      questionId: MEAL,
+      guestId: GUEST_1,
+      optionId: "rqo_d1_fish",
+      answeredBy: "guest",
+    });
+    const household = await db.select().from(rsvpHouseholdAnswers);
+    expect(household).toHaveLength(1);
+    expect(household[0]).toMatchObject({ familyId: FAMILY_ID, boolValue: true });
+    expect(saved.rsvps).toHaveLength(1);
+  });
+
+  it("a question changed between the read and the write refuses the whole first batch", async () => {
+    await seedQuestions();
+    const refused = await run(Effect.flip(save("rqo_d1_beef", 0)));
+    expect(refused._tag).toBe("QuestionChanged");
+    expect(await db.select().from(rsvps)).toEqual([]);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpChanges)).toEqual([]);
+
+    await db
+      .update(rsvpQuestionOptions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestionOptions.id, "rqo_d1_beef"));
+    const retired = await run(Effect.flip(save("rqo_d1_beef")));
+    expect(retired._tag).toBe("QuestionChanged");
+    expect(await db.select().from(rsvps)).toEqual([]);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+  });
+
+  for (const path of ["recordStatus", "recordReply"] as const) {
+    it(`an answer or a name refused inside the organiser's ${path} leaves nothing of the save`, async () => {
+      await seedQuestions();
+      const record = (
+        rev: number,
+        attestedName?: string,
+      ): Effect.Effect<unknown, { _tag: string }, DbService> =>
+        path === "recordStatus"
+          ? rsvpService.recordStatus({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              familyId: FAMILY_ID,
+              guestId: GUEST_1,
+              eventId: EVENT_A,
+              status: "attending",
+              recordedByOsnProfileId: "usr_host",
+              attestedName,
+              answers: {
+                writes: writes("rqo_d1_beef", rev),
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+                plusOne: false,
+              },
+            })
+          : rsvpService.recordReply(
+              {
+                ...reply(GUEST_1),
+                consentSource: "organiser_attested",
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+                recordedByOsnProfileId: "usr_host",
+                attestedName,
+              },
+              writes("rqo_d1_beef", rev),
+            );
+      const tagOf = (eff: ReturnType<typeof record>) =>
+        run(Effect.flip(eff)).then((refused) => refused._tag);
+
+      expect(await tagOf(record(0))).toBe("QuestionChanged");
+      expect(await tagOf(record(1, "Somebody Else"))).toBe("PlusOneChanged");
+      expect(await db.select().from(rsvps)).toEqual([]);
+      expect(await db.select().from(rsvpAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpChanges)).toEqual([]);
+
+      await run(record(1));
+      expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+    });
+  }
+
+  it("a clear or a tick refused inside the write leaves the answer and its record stored, by every path", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps),
+    });
+    const before = await stored();
+    const clears: AnswerWrites = {
+      ...writes("rqo_d1_beef"),
+      person: [],
+      household: [],
+      personClears: [{ questionId: MEAL, guestId: GUEST_1 }],
+      householdClears: [BUS],
+    };
+    const unticked = { ...reply(GUEST_1), dietaryConsent: false, consentVersion: undefined };
+    const renamed = { ...unticked, attestedName: "Somebody Else" };
+    const organisers = {
+      consentSource: "organiser_attested",
+      recordedByOsnProfileId: "usr_host",
+    } as const;
+    const dietaryOnly = { ...unticked, dietary: "Halal", dietaryConsent: true, ...organisers };
+    const refusals: [string, Effect.Effect<unknown, { _tag: string }, DbService>][] = [
+      ["PlusOneChanged", rsvpService.submitRsvpsAndList([renamed], FAMILY_ID, undefined, clears)],
+      ["PlusOneChanged", rsvpService.recordReply({ ...renamed, ...organisers }, clears)],
+      [
+        "PlusOneChanged",
+        rsvpService.recordStatus({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          familyId: FAMILY_ID,
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "attending",
+          recordedByOsnProfileId: "usr_host",
+          attestedName: renamed.attestedName,
+          answers: { writes: clears, consentVersion: null, plusOne: false },
+        }),
+      ],
+      ["ConsentOutdated", rsvpService.recordReply(dietaryOnly)],
+      ["ConsentOutdated", rsvpService.submitRsvpsAndList([reply(GUEST_2), dietaryOnly], FAMILY_ID)],
+    ];
+    for (const [tag, refusal] of refusals) {
+      expect((await run(Effect.flip(refusal)))._tag).toBe(tag);
+      expect(await stored()).toEqual(before);
+    }
+
+    await run(rsvpService.recordReply({ ...unticked, ...organisers }, clears));
+    const after = await stored();
+    expect([after.person, after.household]).toEqual([[], []]);
+    expect(after.replies.map((r) => r.dietaryConsentVersion)).toEqual([null]);
+  });
+
+  it("un-inviting a guest drops their answers there through the composite key, and keeps the household's", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    await db
+      .delete(guestEvents)
+      .where(and(eq(guestEvents.guestId, GUEST_1), eq(guestEvents.eventId, EVENT_A)));
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+  });
+
+  it("an editor save that keeps an invitation keeps its answers, and the household's go with its last invitation", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const desired = (aliceEvents: string[], bobEvents: string[]) => [
+      {
+        id: FAMILY_ID,
+        publicId: PUBLIC_ID,
+        familyName: "Test",
+        guests: [
+          {
+            id: GUEST_1,
+            firstName: "Alice",
+            lastName: "Test",
+            nickname: null,
+            eventNames: aliceEvents,
+          },
+          {
+            id: GUEST_2,
+            firstName: "Robert",
+            lastName: "Test",
+            nickname: null,
+            eventNames: bobEvents,
+          },
+        ],
+      },
+    ];
+    const reconcile = async (importId: string, aliceEvents: string[], bobEvents: string[]) => {
+      const plan = await run(
+        diffAgainstDb([], desired(aliceEvents, bobEvents), BOOTSTRAP_WEDDING_ID, {
+          scope: "guests",
+          matchByName: false,
+        }),
+      );
+      await run(applyImport(importId, plan, BOOTSTRAP_WEDDING_ID));
+    };
+
+    await reconcile("imp_keep", ["Ceremony", "Reception"], []);
+    expect(await db.select({ q: rsvpAnswers.questionId }).from(rsvpAnswers)).toEqual([{ q: MEAL }]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+
+    await reconcile("imp_drop", ["Reception"], []);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
   });
 });

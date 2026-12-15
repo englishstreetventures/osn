@@ -46,6 +46,7 @@ const purchaseIdOf = (session: SessionObject | undefined): string | null =>
 export const createStripePlatformWebhookRoutes = (db: Db, deps: StripePlatformWebhookDeps) =>
   new Elysia().post(
     "/api/stripe/platform-webhook",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       const signatureHeader = request.headers.get("stripe-signature");
       if (!signatureHeader) {
@@ -145,5 +146,4 @@ export const createStripePlatformWebhookRoutes = (db: Db, deps: StripePlatformWe
         ),
       );
     },
-    { parse: () => ({}) },
   );

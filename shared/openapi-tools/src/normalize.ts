@@ -218,10 +218,34 @@ export interface NormalizedDocument {
   unhandledNullUnions: string[];
 }
 
+const NAME_MAPS = new Set(["properties", "patternProperties"]);
+
+/**
+ * Removes the `~`-prefixed keys Elysia 2 leaves on TypeBox schemas (`~elyTyp`).
+ * They are not OpenAPI (an extension must start `x-`), so a generator either
+ * warns on them or reads them as schema. The keys of a `properties` or
+ * `patternProperties` map are names, not keywords, and stay.
+ */
+export function stripElysiaKeys(node: unknown, names = false): void {
+  if (Array.isArray(node)) {
+    for (const item of node) stripElysiaKeys(item);
+    return;
+  }
+  if (!isSchema(node)) return;
+  for (const key of Object.keys(node)) {
+    if (!names && key.startsWith("~")) {
+      delete node[key];
+      continue;
+    }
+    stripElysiaKeys(node[key], !names && NAME_MAPS.has(key));
+  }
+}
+
 /**
  * Runs every fix in the order they depend on, then serialises. Mutates `doc`.
  */
 export function normalizeOpenApiDocument(doc: Doc): NormalizedDocument {
+  stripElysiaKeys(doc);
   resolveBareRefs(doc);
   stripComponentIds(doc);
 

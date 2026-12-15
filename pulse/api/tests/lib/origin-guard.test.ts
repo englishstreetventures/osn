@@ -6,7 +6,7 @@ import { originGuard } from "../../src/lib/origin-guard";
 const ALLOWED = ["https://pulse.example"];
 
 const makeApp = (allowed: readonly string[] = ALLOWED) =>
-  new Elysia({ aot: false })
+  new Elysia()
     .use(originGuard(allowed))
     .get("/read", () => ({ ok: true }))
     .post("/write", () => ({ ok: true }))

@@ -167,7 +167,13 @@ export function createInternalGraphRoutes(
     new Elysia({ prefix: "/graph/internal" })
       .get(
         "/either-blocked",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            profileA: t.String({ minLength: 1 }),
+            profileB: t.String({ minLength: 1 }),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -181,19 +187,19 @@ export function createInternalGraphRoutes(
             const blocked = await run(graph.eitherBlocked(query.profileA, query.profileB));
             return { blocked };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            profileA: t.String({ minLength: 1 }),
-            profileB: t.String({ minLength: 1 }),
-          }),
         },
       )
       .get(
         "/connection-status",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            viewerId: t.String({ minLength: 1 }),
+            targetId: t.String({ minLength: 1 }),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -207,19 +213,19 @@ export function createInternalGraphRoutes(
             const status = await run(graph.getConnectionStatus(query.viewerId, query.targetId));
             return { status };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            viewerId: t.String({ minLength: 1 }),
-            targetId: t.String({ minLength: 1 }),
-          }),
         },
       )
       .get(
         "/connections",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            profileId: t.String({ minLength: 1 }),
+            limit: t.Optional(t.String()),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -239,19 +245,22 @@ export function createInternalGraphRoutes(
             );
             return { connectionIds: list.map((c) => c.profile.id) };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            profileId: t.String({ minLength: 1 }),
-            limit: t.Optional(t.String()),
-          }),
         },
       )
       .post(
         "/register-service",
-        async ({ body, headers, set, route }) => {
+        {
+          body: t.Object({
+            serviceId: t.String({ minLength: 1 }),
+            keyId: t.String({ minLength: 1 }),
+            publicKeyJwk: t.String({ minLength: 1 }),
+            allowedScopes: t.String({ minLength: 1 }),
+            expiresAt: t.Optional(t.Number()),
+          }),
+        },
+        async ({ body, headers, set, route, path }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -359,22 +368,16 @@ export function createInternalGraphRoutes(
             }
             return { ok: true };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          body: t.Object({
-            serviceId: t.String({ minLength: 1 }),
-            keyId: t.String({ minLength: 1 }),
-            publicKeyJwk: t.String({ minLength: 1 }),
-            allowedScopes: t.String({ minLength: 1 }),
-            expiresAt: t.Optional(t.Number()),
-          }),
         },
       )
       .delete(
         "/service-keys/:keyId",
-        async ({ params, headers, set, route }) => {
+        {
+          params: t.Object({ keyId: t.String({ minLength: 1 }) }),
+        },
+        async ({ params, headers, set, route, path }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -422,16 +425,23 @@ export function createInternalGraphRoutes(
               ? { ok: true, alreadyRevoked: true }
               : { ok: true };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          params: t.Object({ keyId: t.String({ minLength: 1 }) }),
         },
       )
       .put(
         "/service-scopes/:serviceId",
-        async ({ params, body, headers, set, route }) => {
+        {
+          params: t.Object({ serviceId: t.String({ minLength: 1 }) }),
+          body: t.Object({
+            scopes: t.Array(t.String({ minLength: 1 }), {
+              minItems: 1,
+              maxItems: PERMITTED_SCOPES.size,
+              uniqueItems: true,
+            }),
+          }),
+        },
+        async ({ params, body, headers, set, route, path }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -459,23 +469,18 @@ export function createInternalGraphRoutes(
               staleForUpToSeconds: PUBLIC_KEY_CACHE_TTL_SECONDS,
             };
           } catch (e) {
-            return failed(e, set, route, { service_id: params.serviceId });
+            return failed(e, set, route ?? path, { service_id: params.serviceId });
           }
-        },
-        {
-          params: t.Object({ serviceId: t.String({ minLength: 1 }) }),
-          body: t.Object({
-            scopes: t.Array(t.String({ minLength: 1 }), {
-              minItems: 1,
-              maxItems: PERMITTED_SCOPES.size,
-              uniqueItems: true,
-            }),
-          }),
         },
       )
       .get(
         "/profile-account",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            profileId: t.String({ minLength: 1 }),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -508,18 +513,18 @@ export function createInternalGraphRoutes(
             }
             return { accountId: row.accountId };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            profileId: t.String({ minLength: 1 }),
-          }),
         },
       )
       .get(
         "/profile-by-handle",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            handle: t.String({ minLength: 1, maxLength: 64 }),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -562,19 +567,21 @@ export function createInternalGraphRoutes(
             }
             return { profileId: row.id, handle: row.handle, displayName: row.displayName };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            handle: t.String({ minLength: 1, maxLength: 64 }),
-          }),
         },
       )
       // WARNING: ARC proves the calling service, not its user; a caller must send its own user's token sub as requesterId, never a client's value.
       .get(
         "/profile-search",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            prefix: t.String({ minLength: 1, maxLength: 64 }),
+            limit: t.Optional(t.String()),
+            requesterId: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -653,21 +660,21 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            prefix: t.String({ minLength: 1, maxLength: 64 }),
-            limit: t.Optional(t.String()),
-            requesterId: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
-          }),
         },
       )
       // WARNING: ARC proves the calling service, not its user; a caller must send its own user's token sub as profileId, never a client's value.
       .get(
         "/connection-search",
-        async ({ query, headers, set, route }) => {
+        {
+          query: t.Object({
+            profileId: t.String({ minLength: 1 }),
+            q: t.Optional(t.String({ maxLength: 256 })),
+            limit: t.Optional(t.String()),
+          }),
+        },
+        async ({ query, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -745,20 +752,18 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          query: t.Object({
-            profileId: t.String({ minLength: 1 }),
-            q: t.Optional(t.String({ maxLength: 256 })),
-            limit: t.Optional(t.String()),
-          }),
         },
       )
       .post(
         "/profile-displays",
-        async ({ body, headers, set, route }) => {
+        {
+          body: t.Object({
+            profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_BATCH_PROFILE_IDS }),
+          }),
+        },
+        async ({ body, headers, set, route, path }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -792,13 +797,8 @@ export function createInternalGraphRoutes(
 
             return { profiles: rows };
           } catch (e) {
-            return failed(e, set, route);
+            return failed(e, set, route ?? path);
           }
-        },
-        {
-          body: t.Object({
-            profileIds: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_BATCH_PROFILE_IDS }),
-          }),
         },
       )
   );
