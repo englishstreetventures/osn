@@ -285,7 +285,7 @@ index 075182ce9116cef909966f252d0c4c406e0dbc34..1e06984724b4d5f72a5089c81e221219
          })), Effect.flatMap(sha256), Effect.map((hash) => hash.slice(0, 32)));
          count++;
 diff --git a/lib/Workers/WorkerProvider.js b/lib/Workers/WorkerProvider.js
-index dfb1556eb8940a581533238bb7518ebd11cc3abc..ac93e85fe5ddb7dfe21a410a6cb0a7a6d9ad4e99 100644
+index dfb1556eb8940a581533238bb7518ebd11cc3abc..7b90cc95f922323cddf96d987522a7e574be67ed 100644
 --- a/lib/Workers/WorkerProvider.js
 +++ b/lib/Workers/WorkerProvider.js
 @@ -906,6 +906,15 @@ const resolveWorkerMetadataHash = ({ props, bindings, accountId, stack, selfUrl,
@@ -313,6 +313,20 @@ index dfb1556eb8940a581533238bb7518ebd11cc3abc..ac93e85fe5ddb7dfe21a410a6cb0a7a6
              limits: news.limits,
              logpush: news.logpush,
              mainModule: bundle.main,
+@@ -3570,7 +3579,12 @@ export const LiveWorkerProvider = () => Provider.effect(Worker, Effect.gen(funct
+             // force the raw-props fallback — which compares the Effect's JSON
+             // form against the stripped stored props and re-plans an update
+             // forever (#874).
+-            const news = stripEffects(desired);
++            // Bundler options carry Rolldown plugins, whose hooks are functions that
++            // stripEffects drops; the hash this diff builds is cached for the deploy,
++            // so the Worker's own `build` must reach it whole.
++            const news = desired.build === undefined
++                ? stripEffects(desired)
++                : { ...stripEffects(desired), build: desired.build };
+             if (!isResolved(news))
+                 return undefined;
+             if ((output?.accountId ?? accountId) !== accountId) {
 diff --git a/src/D1/ImportDatabase.ts b/src/D1/ImportDatabase.ts
 index 70dc62fe415a69e4d5eab54d74263f33247e6b35..4a8f7be5ccfb270dad730db35f8cb78643be1866 100644
 --- a/src/D1/ImportDatabase.ts
@@ -670,7 +684,7 @@ index 1cd1de32a9e6fa9eb4ecf76256e54682c53f5d72..5a894b8626a9c9f6b010ba5708587ace
            }),
          ),
 diff --git a/src/Workers/WorkerProvider.ts b/src/Workers/WorkerProvider.ts
-index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..af009fd9c9c6472e77e8f27f5fd70320ad8ba1b2 100644
+index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..8ae3564803894e4e8a7825198fa4f61dd63a6da1 100644
 --- a/src/Workers/WorkerProvider.ts
 +++ b/src/Workers/WorkerProvider.ts
 @@ -1227,6 +1227,19 @@ const resolveWorkerMetadataHash = ({
@@ -702,3 +716,17 @@ index 90aabe32b61600c3a9f5c8855f2f1b7dc9607009..af009fd9c9c6472e77e8f27f5fd70320
            limits: news.limits,
            logpush: news.logpush,
            mainModule: bundle.main,
+@@ -4593,7 +4606,12 @@ export const LiveWorkerProvider = () =>
+           // force the raw-props fallback — which compares the Effect's JSON
+           // form against the stripped stored props and re-plans an update
+           // forever (#874).
+-          const news = stripEffects(desired);
++          // Bundler options carry Rolldown plugins, whose hooks are functions that
++          // stripEffects drops; the hash this diff builds is cached for the deploy,
++          // so the Worker's own `build` must reach it whole.
++          const news = desired.build === undefined
++              ? stripEffects(desired)
++              : { ...stripEffects(desired), build: desired.build };
+           if (!isResolved(news)) return undefined;
+           if ((output?.accountId ?? accountId) !== accountId) {
+             return { action: "replace" };
