@@ -212,7 +212,11 @@ function bucketMeals(dishes: readonly DishRow[], coming: readonly ChoiceRow[]): 
   return {
     questionId,
     attending: coming.length,
-    confirmed: confirmed.map((dish) => ({ ...dish, count: counts.get(dish.optionId) ?? 0 })),
+    confirmed: confirmed.map(({ optionId, label }) => ({
+      optionId,
+      label,
+      count: counts.get(optionId) ?? 0,
+    })),
     needsReview,
     noChoice,
   };

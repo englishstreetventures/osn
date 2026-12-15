@@ -200,19 +200,20 @@ export const seatingExportService = {
       }
       return serialiseCsv(
         HEADER,
-        rows.slice(0, MAX_SEATING_EXPORT_ROWS).map((row) => [
-          row.eventName,
-          row.tableName,
-          String(row.capacity),
-          `${row.firstName} ${row.lastName}`.trim(),
-          row.familyName,
-          replyLabel(row),
-          mealCell({
-            ...row,
-            attending: row.status === "attending" && row.deactivatedAt === null,
-          }),
-          ...dietaryCells(row),
-        ]),
+        rows.slice(0, MAX_SEATING_EXPORT_ROWS).map((row) =>
+          [
+            row.eventName,
+            row.tableName,
+            String(row.capacity),
+            `${row.firstName} ${row.lastName}`.trim(),
+            row.familyName,
+            replyLabel(row),
+            mealCell({
+              ...row,
+              attending: row.status === "attending" && row.deactivatedAt === null,
+            }),
+          ].concat(dietaryCells(row)),
+        ),
       );
     }).pipe(Effect.withSpan("cire.seating.exportCsv"));
   },

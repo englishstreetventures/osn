@@ -143,14 +143,15 @@ export const cateringExportService = {
       const dietaryCells = dietaryCellsFor();
       return serialiseCsv(
         CATERING_HEADER,
-        kept.map((row) => [
-          row.eventName,
-          row.tableName ?? "",
-          row.familyName,
-          `${row.firstName} ${row.lastName}`.trim(),
-          mealCell({ ...row, attending: true }),
-          ...dietaryCells(row),
-        ]),
+        kept.map((row) =>
+          [
+            row.eventName,
+            row.tableName ?? "",
+            row.familyName,
+            `${row.firstName} ${row.lastName}`.trim(),
+            mealCell({ ...row, attending: true }),
+          ].concat(dietaryCells(row)),
+        ),
       );
     }).pipe(Effect.withSpan("cire.catering.csv"));
   },

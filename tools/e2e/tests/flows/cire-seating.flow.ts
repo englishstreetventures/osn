@@ -550,9 +550,9 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   });
   const [lamb, barramundi] = asked.meal.options;
 
-  const household = await context.browser()!.newContext();
-  await claimFromOrganiserAddress(household);
-  const guestPage = await flow.newPage(household);
+  const guestContext = await context.browser()!.newContext();
+  await claimFromOrganiserAddress(guestContext);
+  const guestPage = await flow.newPage(guestContext);
   const reply = (body: object) =>
     callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
       memberGuestId: ada.guestId,
@@ -701,7 +701,7 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         allowed: false,
       }),
     ];
-    await household.close();
+    await guestContext.close();
     return calls.map((call) => call.status).join(" ");
   };
   return { before, after, putBack };
