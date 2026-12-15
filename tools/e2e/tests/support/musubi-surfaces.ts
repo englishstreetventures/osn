@@ -1635,7 +1635,7 @@ export async function registerFieldSurfaces(flow: Flow, page: Page): Promise<voi
     ),
   );
 
-  const panel = '[data-popper-positioner] [role="dialog"]';
+  const panel = '[data-slot="popover-content"]';
   const uses = page.locator(panel);
   const opened = await holdOverlay(page, panel, "ui-enter", 0);
   await flow.step("register: open what the address is used for", async () => {

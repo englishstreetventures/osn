@@ -98,7 +98,7 @@ const OVERLAYS: Record<"dialog" | "popover" | "menu" | "accent" | "tooltip", Ove
     )),
     open: () => userEvent.click(button("Open popover")()),
     trigger: button("Open popover"),
-    panel: () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    panel: () => document.querySelector<HTMLElement>('[data-slot="popover-content"]'),
     close: () => escape(OVERLAYS.popover.panel),
   },
   menu: {
@@ -359,7 +359,31 @@ describe("a fade with no scale", () => {
 });
 
 describe("an anchored panel's origin", () => {
-  for (const overlay of [OVERLAYS.popover, OVERLAYS.tooltip, OVERLAYS.menu]) {
+  for (const [where, padding, side, y] of [
+    ["above its trigger", "160px 40px", "top", 1],
+    ["flipped below its trigger, for want of room above", "4px 40px", "bottom", 0],
+  ] as const) {
+    it(`Tooltip: grows from the middle of its edge facing the trigger, ${where}`, async () => {
+      render(() => (
+        <div style={{ padding }}>
+          <Tooltip text="What the badge means">
+            <span>Badge</span>
+          </Tooltip>
+          <button type="button" style={{ "margin-left": "240px" }}>
+            Away
+          </button>
+        </div>
+      ));
+      const panel = await openPanel(OVERLAYS.tooltip);
+      expect(panel.dataset.side).toBe(side);
+      const [ox, oy] = getComputedStyle(panel).transformOrigin.split(" ").map(Number.parseFloat);
+      expect(ox).toBeCloseTo(panel.offsetWidth / 2, 0);
+      expect(oy).toBeCloseTo(panel.offsetHeight * y, 0);
+      await OVERLAYS.tooltip.close();
+    });
+  }
+
+  for (const overlay of [OVERLAYS.menu]) {
     it(`${overlay.name}: grows from its trigger, through Kobalte's origin variable`, async () => {
       render(overlay.view);
       const panel = await openPanel(overlay);

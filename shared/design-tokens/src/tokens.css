@@ -319,14 +319,14 @@
     --ui-dur-base: 200ms;
     /* Something crossing the screen: a `Dialog` sheet rising. Retimes the sheet's entry. */
     --ui-dur-slow: 320ms;
-    /* A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on
+    /* An overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on
        `--ui-modal-exit`; a `Dialog` sheet below `md` leaves on `--ui-dur-base`. */
     --ui-dur-exit: 80ms;
     /* Something arriving. */
     --ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     /* Something moving between two places. */
     --ui-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-    /* A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs
+    /* An overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs
        `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet`. */
     --ui-ease-exit: cubic-bezier(0.22, 1, 0.36, 1);
     /* A `Dialog` sheet rising and leaving: quick off the mark, long to settle, as iOS sheets move. */
@@ -346,7 +346,7 @@
 }
 
 /*
- * Enter/exit utilities for the Kobalte-backed overlays.
+ * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
  * the way shadcn/ui does — `data-[expanded]:animate-in`, `fade-out-0` — with
@@ -373,8 +373,9 @@
  * arrivals onto its own curve leaves its exits where they were.
  *
  * Kobalte unmounts a closed panel at once. `@shared/ui`'s exit hold
- * (`exit-hold.ts`) keeps it drawn while the panel's own animations and
- * transitions run, and lets it go when they end.
+ * (`exit-hold.ts`) keeps a Kobalte panel drawn while its own animations and
+ * transitions run, and lets it go when they end. `Popover` is UI SDK's, which
+ * holds the panel in `data-ending-style` while the exit it starts runs.
  *
  * Reduced motion has one home: the block after the utilities switches
  * `--ui-enter-animation` and `--ui-exit-animation` to `none`, which the two

@@ -140,15 +140,22 @@ describe("HostsPanel", () => {
     expect(chipLook(owner)).toEqual({ tone: "accent", variant: "filled", treatment: "caps" });
     expect(chipLook(editor)).toEqual({ tone: "accent", variant: "outline", treatment: "caps" });
 
-    const explanation = (badge: HTMLElement) => {
+    const explanation = (badge: HTMLElement, name: string, description: string) => {
       const tip = badge.closest<HTMLElement>("[data-tip]");
-      return { tip: tip?.dataset.tip, read: tip?.querySelector(".sr-only")?.textContent };
+      const described = within(badge.closest("li")!).getByRole("button", { name, description });
+      return { tip: tip?.dataset.tip, described: described === tip };
     };
     const ownerSummary =
       "Runs the wedding, as an equal of any other owner: who helps, claim codes, settings, billing, downloads, and deleting it.";
-    expect(explanation(owner)).toEqual({ tip: ownerSummary, read: ownerSummary });
+    expect(explanation(owner, "Owner", ownerSummary)).toEqual({
+      tip: ownerSummary,
+      described: true,
+    });
     const editorSummary = "Can change guests, events and the invite.";
-    expect(explanation(editor)).toEqual({ tip: editorSummary, read: editorSummary });
+    expect(explanation(editor, "Editor", editorSummary)).toEqual({
+      tip: editorSummary,
+      described: true,
+    });
   });
 
   it("falls back to an owner's profile id when the handle can't be resolved", async () => {

@@ -53,8 +53,11 @@ export async function assignOpeningMs(authFetch: Mock, seats: HostSeat[], viewer
   ));
   fireEvent.click(screen.getByRole("button", { name: "Assign people to Book venue" }));
   const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-  const opening = dialog.getAnimations();
-  expect(opening.length, "the panel ran nothing as it opened").toBeGreaterThan(0);
+  const opening = await waitFor(() => {
+    const running = dialog.getAnimations();
+    expect(running.length, "the panel ran nothing as it opened").toBeGreaterThan(0);
+    return running;
+  });
   const ms = Math.max(...opening.map((a) => Number(a.effect!.getComputedTiming().duration)));
   await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
   await userEvent.keyboard("{Escape}");

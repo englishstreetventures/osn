@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { screen, within } from "@tools/solid-testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -367,6 +367,45 @@ describe("one popup for the page, not one per control", () => {
       "mark 1280: the panel is painted above the mark",
       rect(tipPanel()!).bottom <= rect(opened).top + 1,
     );
+  });
+
+  it("at 1280: reaches a household's mark from the keyboard, ringed inside its edge, its explanation at once", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const opens = (g: Element) =>
+      [...g.querySelectorAll<HTMLElement>("[data-household-bar] [data-tip]")].find((el) =>
+        el.textContent?.includes("Opened"),
+      );
+    const mark = opens(await revealWhere((g) => opens(g) !== undefined, "[role=group]"))!;
+    const stops = [
+      ...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea"),
+    ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    stops[stops.indexOf(mark) - 1]!.focus();
+    await userEvent.tab();
+    expectPass("mark keyboard: Tab reaches the mark", document.activeElement === mark);
+    await vi.waitFor(() =>
+      expect(tipPanel()?.textContent?.startsWith("A guest opened this invite")).toBe(true),
+    );
+    expectPass(
+      "mark keyboard: the panel shows at once, not after the pointer's delay",
+      !tipPanel()!.hasAttribute("data-delayed"),
+    );
+    const ring = getComputedStyle(mark.firstElementChild!);
+    expectPass(
+      "mark keyboard: the ring is drawn inside the mark's own edge",
+      ring.outlineStyle === "solid" && ring.outlineWidth === "2px" && ring.outlineOffset === "-2px",
+      `${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset}`,
+    );
+    onTestFinished(() => {
+      delete document.documentElement.dataset.theme;
+    });
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      await frames();
+      await screenshotWindow(`mark-keyboard-1280-${theme}`);
+    }
+    mark.blur();
   });
 });
 
@@ -739,11 +778,14 @@ describe("moving within the stack", () => {
     )!;
     button.focus();
     await userEvent.keyboard("{Enter}");
-    const panel = await screen.findByRole("dialog");
+    const panel = await screen.findByRole("dialog", {
+      name: "Event: Sangeet night and welcome dinner",
+    });
     expectPass(
       "event name: the whole name opens",
       panel.textContent?.includes("Sangeet night and welcome dinner") === true,
     );
+    await vi.waitFor(() => expect(document.activeElement).toBe(panel));
     expectPass(
       "event name: the head says it is open",
       button.getAttribute("aria-expanded") === "true",
@@ -754,9 +796,10 @@ describe("moving within the stack", () => {
     );
     expectPass(
       "event name: no head mounts a popover of its own",
-      document.querySelector(
-        "[data-head-strip] [data-closed], [data-head-strip] [data-expanded]",
-      ) === null,
+      document.querySelectorAll('[data-slot="popover-content"]').length === 1 &&
+        panel.matches('[data-slot="popover-content"]') &&
+        panel.closest("[data-edit-card]") === null &&
+        card.querySelector("[data-head-strip] [data-slot]") === null,
     );
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -768,6 +811,37 @@ describe("moving within the stack", () => {
       "event name: the head says it is closed",
       button.getAttribute("aria-expanded") === "false",
     );
+    await userEvent.click(button);
+    const reopened = await screen.findByRole("dialog");
+    await vi.waitFor(() => expect(document.activeElement).toBe(reopened));
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expectPass(
+      "event name: a press on the open head closes it, and it stays closed",
+      screen.queryByRole("dialog") === null && button.getAttribute("aria-expanded") === "false",
+    );
+    await userEvent.click(button);
+    await screen.findByRole("dialog");
+    await userEvent.click(card.querySelector("input")!);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expectPass(
+      "event name: a press elsewhere closes it",
+      button.getAttribute("aria-expanded") === "false",
+    );
+    expectPass(
+      "event name: a press on a field keeps the focus there",
+      document.activeElement === card.querySelector("input"),
+    );
+    const brunch = [
+      ...card.querySelectorAll<HTMLElement>("[data-head-strip] [data-event-head]"),
+    ].find((head) => head.textContent === "Farewell brunch")!;
+    const wide = document.createElement("style");
+    wide.textContent = `[data-event-head="${brunch.dataset.eventHead}"] { letter-spacing: 1em !important; }`;
+    document.head.append(wide);
+    onTestFinished(() => wide.remove());
+    await page.viewport(1279, 800);
+    const brunchHead = "[data-head-strip] button[aria-label='Event: Farewell brunch']";
+    await vi.waitFor(() => expect(card.querySelector(brunchHead)).not.toBeNull());
     const other = document
       .querySelectorAll("[data-edit-card]")[1]!
       .querySelector<HTMLButtonElement>(
@@ -780,7 +854,20 @@ describe("moving within the stack", () => {
       "event name: one popover at a time",
       document.querySelectorAll("[role=dialog]").length === 1,
     );
-    other.remove();
+    wide.textContent = `[data-event-head="${brunch.dataset.eventHead}"] { font-size: 2px !important; }`;
+    await page.viewport(1280, 800);
+    await vi.waitFor(() => expect(card.querySelector(brunchHead)).toBeNull());
+    await new Promise((settle) => requestAnimationFrame(settle));
+    expectPass(
+      "event name: a head that leaves closes only its own popover",
+      other.isConnected && other.getAttribute("aria-expanded") === "true",
+    );
+    const fits = document.createElement("style");
+    fits.textContent = "[data-event-head] { font-size: 2px !important; }";
+    document.head.append(fits);
+    onTestFinished(() => fits.remove());
+    await page.viewport(1279, 800);
+    await vi.waitFor(() => expect(other.isConnected).toBe(false));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass("event name: no popover outlives its head", screen.queryByRole("dialog") === null);
   });

@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Frontend Patterns
@@ -145,9 +145,9 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 
 ### Kobalte 2.1
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 - **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
-- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** A non-modal popover that should take focus as it opens and give it back as it closes uses `cire/host`'s `createPanelFocus` (`src/lib/popover-open.ts`).
+- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** `@shared/ui`'s `Popover` is UI SDK's, which moves focus in with `initialFocus` and back with `finalFocus` ([[component-library#`Popover` — a house wrapper over UI SDK's]]).
 - **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
 
 ### The toolchain
@@ -518,16 +518,20 @@ Three facts decide how a short badge explains itself:
   repeats text inside the element hands a screen reader the same words twice,
   once as text and once as the description. So put the explanation in `sr-only`
   text beside the badge's word and drop the `title`.
-- `aria-describedby` does the same. Kobalte's tooltip trigger points it at the
-  open panel, and Chrome exposes a node referenced that way as a description
-  even when the node is `aria-hidden`. So a panel that repeats the hidden text
-  must be `aria-hidden` *and* unreferenced. `@shared/ui`'s `Tooltip` is both,
-  and builds the hidden text and the panel from one string
-  ([[component-library]] §`Tooltip`). It shows the panel on mouse hover only:
-  sighted keyboard and touch users still see only the badge's word, so an
+- `aria-describedby` does the same, and Chrome exposes a node referenced that
+  way as a description even when the node is `hidden` or `aria-hidden`. So the
+  explanation is read once when exactly one copy reaches the tree: either
+  `sr-only` text beside the word, or a `hidden` copy the badge's
+  `aria-describedby` names, with any visible panel that repeats it
+  `aria-hidden` and unreferenced. `@shared/ui`'s `Tooltip` takes the second
+  way: its badge is a button, so it has a name to describe and is a tab stop,
+  and it builds the hidden copy and the panel from one string
+  ([[component-library]] §`Tooltip`). It shows the panel on hover and on
+  keyboard focus; touch users still see only the badge's word, so an
   explanation they need has to be visible text.
 - Chrome carries `text-transform` into the text it exposes, so `sr-only` text
-  inside an `uppercase` badge reaches a screen reader in capitals. Some screen
+  inside an `uppercase` badge, and a name a button takes from such text, reach a
+  screen reader in capitals. A `hidden` copy has no layout and stays as written. Some screen
   readers can be set to announce capitals, or read a word in capitals letter by
   letter, and a sentence is meant to be read as written. A one-word label can
   stay `uppercase`, as the badges' own words do; give a hidden sentence
@@ -540,11 +544,12 @@ Three facts decide how a short badge explains itself:
   *Unverified — no screen reader was run; what was measured is the text in
   Chrome's accessibility tree.*
 
-The hidden text is not focusable, so the focus scroll in the section above
-cannot fire, and the badge needs no `relative`.
+`sr-only` text is not focusable, so the focus scroll in the section above
+cannot fire, and the badge needs no `relative`. `Tooltip`'s badge is focusable,
+but its hidden copy is `display: none` and its button is the badge's own box.
 
 The fast tier sees the `title` half: a unit test can assert no `[title]` and
-find the explanation in the cell's accessible name
+find the badge by its name and description
 (`cire/host/tests/components/RsvpView.dom.test.tsx`). Only the browser tier sees the
 description Chrome builds and the case it exposes.
 
@@ -596,14 +601,48 @@ the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
 opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
 `Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
-(`focusPanelOnOpen` in `cire/host`'s `lib/popover-open.ts`, `musubi/social`'s
-`AuthDialogs`). Kobalte moves no focus into a non-modal popover and fires no
-`onOpenAutoFocus` for one; `createPanelFocus` in the same file focuses its
-panel a frame after it opens. Then
+(`musubi/social`'s `AuthDialogs`). Kobalte moves no focus into a non-modal
+popover and fires no `onOpenAutoFocus` for one. UI SDK's popover, and
+`@shared/ui`'s `Popover` over it, focuses the panel with
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
 (`cire/host`'s `ChecklistView.popovers.browser.test.tsx`).
+
+### UI SDK's focus hand-back on close, and the tooltip it does not open
+
+Four things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
+around:
+
+- **A close gives the focus back from `<body>` too.** A popover counts focus
+  on `<body>` as focus it held (`hadFocus` in `foundation/popups/popup.js`),
+  so a panel that took no focus (`initialFocus="none"`) still puts the focus
+  on its trigger as it closes. The rail's pointer preview passes
+  `finalFocus="none"` for the close its pointer's leaving makes.
+- **No tooltip opens on focus a closing popup gives back.** UI SDK's tooltip
+  opens on keyboard focus only, and skips focus a popup restores
+  (`restoreFocus` in `foundation/kernel/modality.js`). The collapsed rail's
+  locked row shows its label again after Escape by listening on the row for
+  `:focus-visible` focus itself (`RailTip`'s `trigger`); UI SDK's own
+  `focusout` on the trigger still closes it.
+- **A tooltip's content stays in the page while closed.** A query by text
+  finds a closed tooltip's words beside the card's; `RailTip` renders its
+  words only while it shows.
+- **A popup given a Kobalte dialog as its `container` lands at the dialog's
+  end.** Kobalte's trap (`createFocusTrap` from `@solid-primitives/focus`)
+  rescans the dialog two frames after any change and puts its Tab-wraps-to-first
+  handler on the last control it finds. Once the popup mounts, that is the
+  popup's own last button, so Tab from it goes to the dialog's first control
+  instead of the row after the trigger. The sheet's locked tile passes its own
+  `<li>` as `container`, which keeps the card's controls right after their row.
+
+`ModuleSidebar.keyboard.browser.test.tsx` holds the first and the fourth (it
+waits three frames before the sheet card's Tab, so the trap has rescanned),
+`ModuleSidebar.collapse.browser.test.tsx` the second, and
+`ModuleSidebar.dom.test.tsx` the third: it finds each card's "Included with"
+line by text.
 
 ### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
 
@@ -969,7 +1008,7 @@ exactly, and end the curve where a fast release would pass its target.
 `settleCurve` in [`spring.ts`](../../shared/ui/src/lib/spring.ts) does this, with `rubberBand`
 and `bandSlope` beside it; the cire guest site's event sheet settles its swipe
 on it ([[cire-invite-designs#The event sheet]]), and `@shared/ui`'s `Dialog`
-sheet its drag down ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+sheet its drag down ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 Because it is a transition, the
 stylesheet's reduced-motion clamp reaches it with no `matchMedia` check, and a
 catch reads the moving thing's place off its computed `transform`. `linear()`

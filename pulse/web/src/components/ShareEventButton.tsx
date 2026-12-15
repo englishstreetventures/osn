@@ -172,7 +172,10 @@ export function ShareEventButton(props: ShareEventButtonProps) {
         when={isMobile()}
         fallback={
           <Popover open={open()} onOpenChange={setOpen}>
-            <PopoverTrigger as={Button} variant="secondary" size="sm" aria-label="Share event">
+            <PopoverTrigger
+              aria-label="Share event"
+              render={(attrs) => <Button {...attrs} variant="secondary" size="sm" />}
+            >
               Share
             </PopoverTrigger>
             <PopoverContent padding="none" class="w-72">

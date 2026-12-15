@@ -1,6 +1,6 @@
 {
   "name": "@shared/ui",
-  "version": "0.25.1",
+  "version": "0.27.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -50,6 +50,7 @@
     "./ui/tabs": "./src/ui/tabs.tsx",
     "./ui/textarea": "./src/ui/textarea.tsx",
     "./ui/tooltip": "./src/ui/tooltip.tsx",
+    "./ui/tooltip-classes": "./src/ui/tooltip-classes.ts",
     "./ui/username-input": "./src/ui/username-input.tsx"
   },
   "scripts": {
@@ -60,6 +61,8 @@
   },
   "dependencies": {
     "@kobalte/core": "^2.1.0",
+    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/solid": "0.1.0-beta.25",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1"
   },

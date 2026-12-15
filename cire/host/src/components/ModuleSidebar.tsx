@@ -1,9 +1,16 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
-import { Popover } from "@kobalte/core/popover";
-import { Tooltip } from "@kobalte/core/tooltip";
-import { Portal, type ComponentProps, type JSX } from "@solidjs/web";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
+import { Portal, type JSX } from "@solidjs/web";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
   createEffect,
   createSignal,
@@ -16,14 +23,12 @@ import {
   onCleanup,
   onSettled,
   Show,
-  untrack,
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import { isModuleLocked, MODULE_NAV, type ModuleDef, moduleDef } from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
-import { createPanelFocus } from "../lib/popover-open";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { type Tier, TIER_LABEL } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
@@ -75,47 +80,60 @@ const CARD_CONTROLS = "button:not(:disabled), a[href]";
 
 const TIP_DELAY_MS = 300;
 
+const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
+  omit(attrs, "aria-describedby");
+
 function RailTip(props: {
   enabled: boolean;
   label: string;
   detail?: JSX.Element;
+  trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
   const [open, setOpen] = createSignal(false);
+  const shown = () => props.enabled && open();
+  onSettled(() => {
+    const el = props.trigger?.();
+    if (!el) return;
+    const enter = () => {
+      if (el.matches(":focus-visible")) setOpen(true);
+    };
+    el.addEventListener("focusin", enter);
+    return () => el.removeEventListener("focusin", enter);
+  });
   return (
     <Tooltip
-      open={props.enabled && open()}
+      open={shown()}
       onOpenChange={(next) => setOpen(next && props.enabled)}
       disabled={!props.enabled}
-      placement="right"
-      gutter={8}
-      openDelay={TIP_DELAY_MS}
+      delay={TIP_DELAY_MS}
+      closeDelay={TIP_DELAY_MS}
     >
       {props.children}
-      <Tooltip.Portal>
-        <Tooltip.Content
-          aria-hidden="true"
-          data-rail-tip=""
-          class="rail-tip border-border bg-surface-raised z-50 flex max-w-64 flex-col gap-0.5 rounded-md border px-3 py-2 shadow-md"
-        >
+      <TooltipContent
+        side="right"
+        sideOffset={8}
+        aria-hidden="true"
+        data-rail-tip={shown() ? "" : undefined}
+        class="rail-tip border-border bg-surface-raised z-50 flex max-w-64 flex-col gap-0.5 rounded-md border px-3 py-2 shadow-md"
+      >
+        <Show when={shown()}>
           <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
             {props.label}
           </span>
           {props.detail}
-        </Tooltip.Content>
-      </Tooltip.Portal>
+        </Show>
+      </TooltipContent>
     </Tooltip>
   );
 }
 
-function ToggleButton(props: ComponentProps<"button">) {
-  const rest = omit(props, "aria-describedby");
-  return <button {...rest} />;
+function LockTitle(props: SafeProps<"p">) {
+  return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
 }
 
-function LockedTrigger(props: ComponentProps<typeof Popover.Trigger>) {
-  const rest = omit(props, "aria-describedby");
-  return <Popover.Trigger {...rest} />;
+function LockBlurb(props: SafeProps<"p">) {
+  return <p {...props} class="text-text-muted text-ui-sm leading-ui-snug" />;
 }
 
 function LockedRow(props: {
@@ -133,9 +151,8 @@ function LockedRow(props: {
 }) {
   const [open, setOpen] = createSignal(false);
   const [preview, setPreview] = createSignal(false);
-  let closingOnLeave = false;
+  const [leaving, setLeaving] = createSignal(false);
   let row: HTMLButtonElement | undefined;
-  let card: HTMLDivElement | undefined;
   const lock = () => props.mod.lock!;
 
   const dwell = createPointerDwell({
@@ -143,12 +160,13 @@ function LockedRow(props: {
     closeDelay: LEAVE_MS,
     onDwell: () => {
       if (open()) return;
+      setLeaving(false);
       setPreview(true);
       setOpen(true);
     },
     onLeave: () => {
       if (!open() || !preview()) return;
-      closingOnLeave = true;
+      setLeaving(true);
       setOpen(false);
     },
     armLeave: () => open() && preview(),
@@ -158,57 +176,25 @@ function LockedRow(props: {
     props.onCardChange?.(isOpen);
   });
 
-  const controls = () => (card ? [...card.querySelectorAll<HTMLElement>(CARD_CONTROLS)] : []);
-
-  const focus = createPanelFocus(open, {
-    trigger: () => row,
-    target: (panel) =>
-      untrack(preview) ? null : (panel.querySelector<HTMLElement>(CARD_CONTROLS) ?? panel),
-    giveBack: () => {
-      const leaving = closingOnLeave;
-      closingOnLeave = false;
-      return !leaving;
-    },
-  });
-
-  const onRowKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Tab" || event.shiftKey || !open()) return;
-    const first = controls()[0];
-    if (!first) return;
-    event.preventDefault();
-    first.focus();
-  };
-
-  const onCardKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") return;
-    const list = controls();
-    const edge = event.shiftKey ? list[0] : list.at(-1);
-    if (!edge || document.activeElement !== edge) return;
-    row?.focus();
-    if (event.shiftKey) event.preventDefault();
-  };
-
   return (
     <Popover
       open={open()}
       onOpenChange={(next) => {
         dwell.cancel();
         setPreview(false);
+        if (next) setLeaving(false);
         setOpen(next);
       }}
-      placement={props.placement}
-      gutter={8}
     >
       <RailTip
         enabled={props.tip ?? false}
+        trigger={() => row}
         label={props.mod.label}
         detail={<Eyebrow as="span">Included with {TIER_LABEL[lock().tier]}</Eyebrow>}
       >
-        <Tooltip.Trigger
-          as={LockedTrigger}
+        <TooltipTrigger
           ref={row}
           aria-label={`${props.mod.label} — locked. Included with ${TIER_LABEL[lock().tier]}.`}
-          onKeyDown={onRowKeyDown}
           onPointerEnter={(event: PointerEvent) => {
             if (props.dwell) dwell.enterTrigger(event);
           }}
@@ -216,62 +202,59 @@ function LockedRow(props: {
             if (props.dwell) dwell.leave(event);
           }}
           class={props.rowClass}
+          render={(attrs) => <PopoverTrigger {...unreferenced(attrs)} />}
         >
           {props.children}
-        </Tooltip.Trigger>
+        </TooltipTrigger>
       </RailTip>
 
-      <Popover.Portal>
-        <Popover.Content
-          ref={(el: HTMLDivElement) => {
-            card = el;
-            focus.panel(el);
+      <PopoverContent
+        side={props.placement === "top" ? "top" : "right"}
+        align={props.placement === "top" ? "center" : "start"}
+        sideOffset={8}
+        initialFocus={preview() ? "none" : CARD_CONTROLS}
+        finalFocus={leaving() ? "none" : "trigger"}
+        focusRing={false}
+        motion="menu-pop"
+        variant="accent"
+        padding="loose"
+        container={row?.closest('[role="dialog"]') ? row.parentElement : null}
+        onFocusIn={() => setPreview(false)}
+        onPointerEnter={(event: PointerEvent) => {
+          if (props.dwell) dwell.enterCard(event);
+        }}
+        onPointerLeave={(event: PointerEvent) => {
+          if (props.dwell) dwell.leave(event);
+        }}
+        class="flex w-64 flex-col gap-2"
+      >
+        <Eyebrow>Included with {TIER_LABEL[lock().tier]}</Eyebrow>
+        <PopoverTitle render={(attrs) => <LockTitle {...attrs} />}>{lock().title}</PopoverTitle>
+        <PopoverDescription render={(attrs) => <LockBlurb {...attrs} />}>
+          {lock().blurb}
+        </PopoverDescription>
+        <Button
+          variant="quiet"
+          size="sm"
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            if (row) props.onUpgrade(row);
           }}
-          data-kb-top-layer=""
-          onInteractOutside={focus.onInteractOutside}
-          onFocusIn={() => setPreview(false)}
-          onPointerEnter={(event: PointerEvent) => {
-            if (props.dwell) dwell.enterCard(event);
-          }}
-          onPointerLeave={(event: PointerEvent) => {
-            if (props.dwell) dwell.leave(event);
-          }}
-          onKeyDown={onCardKeyDown}
-          class="border-border bg-surface-raised menu-pop z-50 flex w-64 flex-col gap-2 rounded-md border p-3 shadow-(--elev-2) outline-none"
+          class="mt-1"
         >
-          <Eyebrow>Included with {TIER_LABEL[lock().tier]}</Eyebrow>
-          <Popover.Title
-            as="p"
-            class="font-display text-text text-ui-md leading-ui-tight font-light"
-          >
-            {lock().title}
-          </Popover.Title>
-          <Popover.Description as="p" class="text-text-muted text-ui-sm leading-ui-snug">
-            {lock().blurb}
-          </Popover.Description>
-          <Button
-            variant="quiet"
-            size="sm"
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              if (row) props.onUpgrade(row);
-            }}
-            class="mt-1"
-          >
-            Upgrade to {TIER_LABEL[lock().tier]}
-          </Button>
-          <Show when={props.lockedExport}>
-            {(spec) => (
-              <LockedExport
-                weddingId={props.weddingId}
-                weddingSlug={props.weddingSlug}
-                spec={spec()}
-              />
-            )}
-          </Show>
-        </Popover.Content>
-      </Popover.Portal>
+          Upgrade to {TIER_LABEL[lock().tier]}
+        </Button>
+        <Show when={props.lockedExport}>
+          {(spec) => (
+            <LockedExport
+              weddingId={props.weddingId}
+              weddingSlug={props.weddingSlug}
+              spec={spec()}
+            />
+          )}
+        </Show>
+      </PopoverContent>
     </Popover>
   );
 }
@@ -415,16 +398,16 @@ export default function ModuleSidebar(props: {
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <Tooltip.Trigger
-              as={ToggleButton}
+            <TooltipTrigger
               aria-label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!collapsed() ? "true" : "false"}
               aria-controls={navId}
               onClick={toggleRail}
               class={`${rowIdle} transition-ui-colors flex w-fit items-center rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)`}
+              render={(attrs) => <button {...unreferenced(attrs)} />}
             >
               <ModuleIcon icon={collapsed() ? PanelLeftOpen : PanelLeftClose} class="opacity-80" />
-            </Tooltip.Trigger>
+            </TooltipTrigger>
           </RailTip>
         </div>
         <nav
@@ -477,13 +460,18 @@ export default function ModuleSidebar(props: {
                         </span>
                       }
                     >
-                      <Tooltip.Trigger
+                      <TooltipTrigger
                         ref={pill.item(mod.id)}
                         aria-current={isActive() ? "page" : undefined}
-                        aria-describedby={collapsed() ? hintId : undefined}
                         title={collapsed() ? undefined : mod.hint}
                         onClick={() => props.onSelect(mod.id)}
                         class={`${railRow()} ${isActive() ? railActive : rowIdle}`}
+                        render={(attrs) => (
+                          <button
+                            {...unreferenced(attrs)}
+                            aria-describedby={collapsed() ? hintId : undefined}
+                          />
+                        )}
                       >
                         <Body />
                         <Show when={collapsed()}>
@@ -491,7 +479,7 @@ export default function ModuleSidebar(props: {
                             {mod.hint}
                           </span>
                         </Show>
-                      </Tooltip.Trigger>
+                      </TooltipTrigger>
                     </RailTip>
                   }
                 >

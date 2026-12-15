@@ -835,7 +835,7 @@ export function Register(props: RegisterProps) {
                   <InfoPopover
                     label="What this address is used for"
                     glyph="i"
-                    placement="top"
+                    side="top"
                     body={emailUses()}
                   />
                 </div>

@@ -247,8 +247,26 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   delete document.documentElement.dataset.theme;
-  await commands.emulateMedia({ reducedMotion: "no-preference" });
+  await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
 });
+
+function paint(property: "border-top-color" | "color", value: string) {
+  const probe = document.createElement("span");
+  probe.style.setProperty("border-top-style", "solid");
+  probe.style.setProperty(property, value);
+  document.body.append(probe);
+  const painted = getComputedStyle(probe).getPropertyValue(property);
+  probe.remove();
+  return painted;
+}
+
+async function pointerAway() {
+  const away = document.createElement("div");
+  away.style.cssText = "position: fixed; left: 0; bottom: 0; width: 4px; height: 4px";
+  document.body.append(away);
+  await userEvent.hover(away);
+  away.remove();
+}
 
 describe("a task's time on its row, painted", () => {
   for (const viewport of VIEWPORTS) {
@@ -394,24 +412,71 @@ describe("the event picker", () => {
 });
 
 describe("the popover, from the keyboard", () => {
-  it("keeps Tab inside while open, and Escape hands the focus back", async () => {
+  for (const [name, key] of [
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ] as const) {
+    it(`opens on ${name}, keeps Tab inside while open, and Escape hands the focus back`, async () => {
+      await page.viewport(390, 1100);
+      checklist();
+      await screen.findByTestId("tasks-day_of");
+      triggerFor("Bring the rings").focus();
+      await userEvent.keyboard(key);
+      const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+      expect(dialog.hasAttribute("data-instant")).toBe(true);
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      const stops = dialog.querySelectorAll("input, select, button").length;
+      for (let i = 0; i < stops * 3; i++) {
+        await userEvent.keyboard("{Tab}");
+        expect(dialog.contains(document.activeElement), `Tab ${i + 1} stays in the popover`).toBe(
+          true,
+        );
+      }
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull(),
+      );
+      await waitFor(() => expect(document.activeElement).toBe(triggerFor("Bring the rings")));
+    });
+  }
+
+  it("turns an untimed task's slot gold while its popover is open, and back once it closes", async () => {
     await page.viewport(390, 1100);
+    checklist();
+    await screen.findByTestId("tasks-day_of");
+    await pointerAway();
+    const slot = triggerFor("Bring the rings");
+    const look = () => [getComputedStyle(slot).borderTopColor, getComputedStyle(slot).color];
+    const rest = [
+      paint("border-top-color", "var(--border-strong)"),
+      paint("color", "var(--text-muted)"),
+    ];
+    const open = [paint("border-top-color", "var(--gold)"), paint("color", "var(--gold-ink)")];
+    expect(open).not.toEqual(rest);
+    expect(look()).toEqual(rest);
+
+    slot.focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Set task time" });
+    await waitFor(() => expect(look()).toEqual(open));
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
+    await waitFor(() => expect(look()).toEqual(rest));
+  });
+
+  it("draws a focus outline on its panel in a contrast theme", async () => {
+    await page.viewport(390, 1100);
+    await commands.emulateMedia({ forcedColors: "active" });
     checklist();
     await screen.findByTestId("tasks-day_of");
     triggerFor("Bring the rings").focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "Set task time" });
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-    const stops = dialog.querySelectorAll("input, select, button").length;
-    for (let i = 0; i < stops + 2; i++) {
-      await userEvent.keyboard("{Tab}");
-      expect(dialog.contains(document.activeElement), `Tab ${i + 1} stays in the popover`).toBe(
-        true,
-      );
-    }
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set task time" })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(triggerFor("Bring the rings")));
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    const style = getComputedStyle(dialog);
+    expect(style.outlineStyle).toBe("solid");
+    expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThanOrEqual(2);
   });
 
   it("saves from the keyboard and leaves the focus on the trigger, now showing the time", async () => {
@@ -437,6 +502,34 @@ describe("the popover, from the keyboard", () => {
     expect(JSON.parse(String((patch[1] as RequestInit).body))).toEqual({
       runTime: { kind: "fixed", at: "2099-06-20T12:00", timezone: SYDNEY },
     });
+  });
+});
+
+describe("where the popover sits", () => {
+  it("hangs from the trigger's end where there is room, in the task list right after its trigger", async () => {
+    await page.viewport(1280, 800);
+    setCachedTasks("wed_1", readTaskList("wed_1", { tasks: TASKS, viewerHostId: "whost_ana" }));
+    render(() => (
+      <div style={{ width: "700px", "margin-left": "200px", padding: "16px" }}>
+        <ChecklistView weddingId="wed_1" canEdit={true} />
+      </div>
+    ));
+    const list = await screen.findByTestId("tasks-day_of");
+    const trigger = triggerFor("Bring the rings");
+    const { left, right } = trigger.getBoundingClientRect();
+    expect(right - 320).toBeGreaterThan(8);
+    expect(left + 320).toBeLessThan(1280 - 8);
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+
+    expect(dialog.getAttribute("data-align")).toBe("end");
+    expect(dialog.getBoundingClientRect().right).toBeCloseTo(
+      trigger.getBoundingClientRect().right,
+      0,
+    );
+    expect(list.contains(dialog)).toBe(true);
+    expect(trigger.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

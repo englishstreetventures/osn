@@ -941,8 +941,11 @@
  * stops them:
  *
  * - `rail-tip` — a row's label arriving beside its icon, a short fade and a
- *   4px slide out of the rail. No exit: Kobalte unmounts a tooltip at once,
- *   which is what a label should do.
+ *   4px slide out of the rail, on `[data-open]`. No exit: a label goes at
+ *   once. UI SDK keeps a closing tooltip drawn while any transition inside it
+ *   runs, so `[data-ending-style]` stops every transition inside, as
+ *   `menu-pop` does (`ModuleSidebar.collapse.browser.test.tsx`). The slide
+ *   moves and scales nothing about a point, so no `transform-origin`.
  * - `rail-label` — the row labels fading back in as the rail widens. The fade
  *   is held for the first part of the run by keyframe percentage, never by
  *   `animation-delay`, which the reduced-motion block leaves alone; until then
@@ -970,8 +973,13 @@
 }
 
 @utility rail-tip {
-  &[data-expanded] {
+  &[data-open] {
     animation: rail-tip-in var(--dur-fast) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 
@@ -1117,9 +1125,13 @@
  * while the corners square to 10px, all on one ease-out curve over the slow
  * rung, so the growth and the squaring are one movement, with no overshoot.
  * The panel is opaque by 30% of the run, and what is inside fades in from 20%,
- * while the panel is still growing. `transform-origin` is the point Kobalte
- * works out for the side the panel opened on, so the drop leaves from the
- * trigger whether the panel opened below it or flipped above.
+ * while the panel is still growing. `transform-origin` is the panel's corner
+ * at the trigger, from the `data-side` and `data-align` UI SDK sets as it
+ * places the panel, so the drop leaves from the trigger whether the panel
+ * opened below it or flipped above, and whether it hangs from the trigger's
+ * end or, near the window's start edge, its start (`@shared/ui`'s `Popover`
+ * flips it). UI SDK's own `--transform-origin` is a point on the trigger, the
+ * 6px gap away.
  *
  * The owner's choice ("Bigger drop", from a pressable prototype): from 40% on
  * `--ease-out` the panel grows about 58px in its first frame at a desk and
@@ -1133,25 +1145,29 @@
  * the last eighth of the run.
  *
  * A true "goo" — an SVG filter melting the panel out of the trigger — is not
- * done: the panel portals to `<body>`, away from the trigger, and the filter
- * would blur the panel's own border and shadow.
+ * done: the panel draws in the top layer, apart from the trigger, and the
+ * filter would blur the panel's own border and shadow.
  *
  * The panel moves by transitions, not keyframes, so it can be caught: closed
  * while it is still growing, it shrinks from the size it has reached; opened
  * again while it is closing, it grows from there. Keyframes would jump to
- * their own first frame. It arrives from `@starting-style`, set on the open
- * state so the round corners outrank the call site's `rounded-md`, a single
- * class the cascade would otherwise let win the starting style too. Leaving,
- * it shrinks to 60% and fades, ease-out on the fast rung, its corners
- * going on to 10px from wherever they were.
+ * their own first frame. It arrives from `[data-starting-style]`, which UI SDK
+ * holds on the panel for its first frame: UI SDK finishes at once any
+ * transition the panel starts as it mounts, so a growth from `@starting-style`
+ * would never show. The starting style's selector also outranks the panel's
+ * `rounded-ui-md`, so the round corners show. UI SDK sets `data-starting-style` again when the popover
+ * opens while it is still closing, so a panel caught that way (`data-caught`)
+ * takes no starting style and grows from the size it reached. Leaving, on
+ * `[data-ending-style]`, it shrinks to 60% and fades, ease-out on the fast
+ * rung, its corners going on to 10px from wherever they were.
  *
  * Opened from the keyboard (`data-instant`), it neither grows nor fades: it is
  * there at once, and goes at once.
  *
- * Kobalte removes a closing popover at once; the call site's
- * `createExitHold` (`@shared/ui` `exit-hold.ts`) keeps it drawn while the
- * transitions on it run, and lets it go when they end. Where none runs, from
- * the keyboard or under reduced motion, it goes in the frame it closes.
+ * UI SDK keeps a closing popover drawn while the transitions its exit starts
+ * run, and lets it go when they end; so `droplet-popover`, unlike `menu-pop`,
+ * stops no transition on `[data-ending-style]`. Where none runs, from the
+ * keyboard or under reduced motion, it goes in the frame it closes.
  *
  * The transitions are declared only under `no-preference`: the reduced-motion
  * clamp shortens a transition rather than removing it, and a starting style
@@ -1171,9 +1187,21 @@
 }
 
 @utility droplet-popover {
-  transform-origin: var(--kb-popover-content-transform-origin);
+  transform-origin: top right;
 
-  &[data-closed] {
+  &[data-side="top"] {
+    transform-origin: bottom right;
+  }
+
+  &[data-align="start"] {
+    transform-origin: top left;
+  }
+
+  &[data-side="top"][data-align="start"] {
+    transform-origin: bottom left;
+  }
+
+  &[data-ending-style] {
     opacity: 0;
     transform: scale(0.6);
   }
@@ -1184,15 +1212,13 @@
       opacity calc(var(--dur-slow) * 0.3) var(--ease-out),
       border-radius var(--dur-slow) var(--ease-out);
 
-    @starting-style {
-      &[data-expanded] {
-        opacity: 0;
-        transform: scale(0.4);
-        border-radius: 50%;
-      }
+    &[data-starting-style]:not([data-instant], [data-caught]) {
+      opacity: 0;
+      transform: scale(0.4);
+      border-radius: 50%;
     }
 
-    &[data-closed] {
+    &[data-ending-style] {
       transition:
         transform var(--dur-fast) var(--ease-out),
         opacity var(--dur-fast) var(--ease-out),
@@ -1208,7 +1234,7 @@
 @utility droplet-popover-body {
   animation: droplet-content var(--dur-slow) var(--ease-out);
 
-  [data-instant] > & {
+  [data-instant] & {
     animation: none;
   }
 }
@@ -1230,24 +1256,25 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain popovers — the date picker, the rail's locked-module card and the
- * RSVP key on Kobalte, the colour picker on UI SDK — scale up a little from
- * the side of the trigger they opened on and fade in, as the shared menu's
- * accent look does for every portal menu (`@shared/ui` `menu-classes.ts`, on
- * this file's `--dur-fast` and `--ease-out`). Short and with no
- * overshoot: a menu is reached for many times a session, and the droplet's
- * longer growth is kept for the checklist row it belongs to.
+ * The plain popovers — the date and colour pickers, the rail's locked-module
+ * card and the RSVP key, `@shared/ui`'s `Popover` with `motion="menu-pop"` —
+ * scale up a little from the corner at the trigger they opened on and fade
+ * in, as the shared menu's accent look does for every portal menu
+ * (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast` and
+ * `--ease-out`). Short and with no overshoot: a menu is
+ * reached for many times a session, and the droplet's longer growth is kept
+ * for the checklist row it belongs to.
  *
- * Entry only: a menu closes at once. Kobalte keeps its keyframes on
- * `[data-expanded]` and unmounts a closing popover in that frame. UI SDK keeps
- * a closing panel mounted while any animation runs on it, so its keyframes sit
- * on `[data-open]`, which closing removes, and `[data-ending-style]` stops
- * every transition inside, leaving nothing for UI SDK to wait on
- * (`ColorPicker.browser.test.tsx`).
+ * Entry only: a menu closes at once. UI SDK keeps a closing panel mounted
+ * while any animation runs on it, so the keyframes sit on `[data-open]`,
+ * which closing removes, and `[data-ending-style]` stops every transition
+ * inside, leaving nothing for UI SDK to wait on (`ColorPicker`, `DatePicker`,
+ * `ModuleSidebar.keyboard` and `RsvpView.badges` browser tests).
  *
- * `--kb-popper-content-transform-origin` rather than the popover- or
- * menu-specific property: Kobalte sets it on the floating element of both
- * kinds. UI SDK sets `--transform-origin` on its popover content.
+ * The corner comes from the `data-side` and `data-align` UI SDK sets as it
+ * places the panel: the edge facing the trigger, at the end the panel lines up
+ * with, or its middle when centred. UI SDK's own `--transform-origin` is a
+ * point on the trigger, the panel's gap away.
  */
 @keyframes menu-pop-in {
   from {
@@ -1257,9 +1284,42 @@
 }
 
 @utility menu-pop {
-  transform-origin: var(--kb-popper-content-transform-origin, var(--transform-origin));
+  --pop-x: center;
+  --pop-y: top;
+  transform-origin: var(--pop-x) var(--pop-y);
 
-  &[data-expanded],
+  &[data-side="top"] {
+    --pop-y: bottom;
+  }
+
+  &:is([data-side="left"], [data-side="right"]) {
+    --pop-y: center;
+  }
+
+  &[data-side="left"] {
+    --pop-x: right;
+  }
+
+  &[data-side="right"] {
+    --pop-x: left;
+  }
+
+  &:is([data-side="top"], [data-side="bottom"])[data-align="start"] {
+    --pop-x: left;
+  }
+
+  &:is([data-side="top"], [data-side="bottom"])[data-align="end"] {
+    --pop-x: right;
+  }
+
+  &:is([data-side="left"], [data-side="right"])[data-align="start"] {
+    --pop-y: top;
+  }
+
+  &:is([data-side="left"], [data-side="right"])[data-align="end"] {
+    --pop-y: bottom;
+  }
+
   &[data-open] {
     animation: menu-pop-in var(--dur-fast) var(--ease-out);
   }
@@ -1289,18 +1349,51 @@
 }
 
 /* ── A tooltip arriving after its delay: tip-pop ────────────────────────────
- * `ActionTip`'s panel takes `menu-pop-in` from the side of the control it
- * opened on, as `@shared/ui`'s `Tooltip` beside it scales and fades in, but
- * only on an open a resting mouse waited for (`data-delayed`). A keyboard open
- * and the next tip in a run show at once. `--dur-base`, a rung slower than the
- * menus' pop, so the arrival can be felt (the owner's rung, DESIGN.md §4). No
- * exit: the layer unmounts the panel the moment it closes.
+ * `ActionTip`'s panel takes `menu-pop-in` from the middle of its edge nearest
+ * the control it opened on, as `@shared/ui`'s `Tooltip` beside it scales and
+ * fades in, but only on an open a resting mouse waited for (`data-delayed`). A
+ * keyboard open and the next tip in a run show at once. `--dur-base`, a rung
+ * slower than the menus' pop, so the arrival can be felt (the owner's rung,
+ * DESIGN.md §4). The edge comes from `data-side`, which UI SDK sets as it
+ * places the panel: its `--transform-origin` is a point on the control, the
+ * panel's 4px gap away.
+ *
+ * No exit: the panel leaves the moment it closes. UI SDK keeps a closing
+ * panel mounted while any animation inside it runs, so `[data-ending-style]`
+ * stops every transition inside, as `menu-pop` does
+ * (`ActionTip.browser.test.tsx`).
+ *
+ * The panel stays open while the pointer is on it, so an invisible strip
+ * spans the 4px gap to the control: a pointer crossing the gap is on the
+ * panel the whole way.
  */
 @utility tip-pop {
-  transform-origin: var(--kb-popper-content-transform-origin);
+  transform-origin: bottom;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 4px;
+  }
+
+  &[data-side="bottom"] {
+    transform-origin: top;
+  }
+
+  &[data-side="bottom"]::after {
+    top: auto;
+    bottom: 100%;
+  }
 
   &[data-delayed] {
     animation: menu-pop-in var(--dur-base) var(--ease-out);
+  }
+
+  &[data-ending-style],
+  &[data-ending-style] * {
+    transition: none;
   }
 }
 

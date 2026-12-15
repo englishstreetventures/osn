@@ -407,9 +407,92 @@ describe("the droplet, caught mid-flight", () => {
     const before = painted(dialog).scale;
     await userEvent.click(assignTrigger());
     const reopening = await scales(dialog, 300);
-    expect(dialog.getAttribute("data-expanded")).toBe("");
+    expect(dialog.getAttribute("data-open")).toBe("");
     expect(Math.min(...reopening)).toBeGreaterThanOrEqual(before - 0.05);
     expect(reopening.at(-1)!).toBeGreaterThan(before);
+  });
+
+  it("hangs from the trigger's start where its end would push it off the window, and grows from that corner", async () => {
+    await page.viewport(1280, 800);
+    checklist();
+    const trigger = await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) });
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    await settled(dialog);
+    const box = dialog.getBoundingClientRect();
+    const at = trigger.getBoundingClientRect();
+    expect(at.right - box.width).toBeLessThan(8);
+    expect(Math.abs(box.left - at.left)).toBeLessThan(1);
+    const [x, y] = getComputedStyle(dialog).transformOrigin.split(" ").map(Number.parseFloat);
+    expect(x).toBe(0);
+    expect(y).toBeCloseTo(box.top >= at.bottom ? 0 : box.height, 0);
+  });
+
+  it("lets a press outside the time popover through to what it lands on, once, and closes it, the focus staying where the press put it", async () => {
+    await page.viewport(1280, 800);
+    const answer = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/tasks/date") && init?.method === "PATCH"
+        ? json({ task: { ...TASKS[0], status: "done", completedAt: 3 } })
+        : answer(url, init),
+    );
+    checklist();
+    await userEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    await settled(dialog);
+    const box = screen.getByRole("checkbox", { name: TITLE });
+    await userEvent.click(box);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    const patches = () =>
+      authFetch.mock.calls.filter(
+        ([url, init]) =>
+          String(url).endsWith("/tasks/date") &&
+          (init as RequestInit | undefined)?.method === "PATCH",
+      ).length;
+    await waitFor(() =>
+      expect((screen.getByRole("checkbox", { name: TITLE }) as HTMLInputElement).checked).toBe(
+        true,
+      ),
+    );
+    expect(patches()).toBe(1);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`time for ${TITLE}`) }),
+    );
+    const again = await screen.findByRole("dialog", { name: "Set task time" });
+    await settled(again);
+    const field = screen.getByLabelText("Task");
+    await userEvent.click(field);
+    await waitFor(() => expect(again.isConnected).toBe(false));
+    expect(document.activeElement).toBe(field);
+    expect(patches()).toBe(1);
+  });
+
+  it("leaves by shrinking towards 60% and fading, drawn until its exit has run", async () => {
+    await page.viewport(1280, 800);
+    document.documentElement.style.setProperty("--motion-scale", "5");
+    checklist();
+    await userEvent.click(assignTrigger());
+    const dialog = await screen.findByRole("dialog", { name: "Assign people" });
+    await waitFor(() => expect(within(dialog).queryAllByRole("option")).toHaveLength(4));
+    await settled(dialog);
+    expect(painted(dialog)).toEqual({ scale: 1, opacity: 1 });
+
+    await userEvent.keyboard("{Escape}");
+    const leaving: { scale: number; opacity: number }[] = [];
+    while (dialog.isConnected && leaving.length < 120) {
+      await frame();
+      if (dialog.isConnected) leaving.push(painted(dialog));
+    }
+    expect(dialog.isConnected).toBe(false);
+    expect(leaving.length).toBeGreaterThan(3);
+    const shrinking = leaving.map((f, i) => (i === 0 ? 0 : f.scale - leaving[i - 1]!.scale));
+    expect(shrinking.every((step) => step <= 0.0005)).toBe(true);
+    expect(leaving.at(-1)!.scale).toBeGreaterThanOrEqual(0.6);
+    expect(leaving.at(-1)!.scale).toBeLessThan(0.7);
+    expect(leaving.at(-1)!.opacity).toBeLessThan(0.2);
   });
 
   it("grows at full speed with no jump and no wobble, its corners squaring as it grows", async () => {

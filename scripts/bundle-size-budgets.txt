@@ -76,8 +76,46 @@ cire/invites   worker  232900   # measured 232864
 # rules. 28 B is this branch's own: the colour picker's dialog container, the palette's Escape moving into
 # onQueryChange, and wrap-anywhere on the palette's empty line. Nothing in cire/host's own code could be
 # trimmed; the owner approved the raise on 2026-12-11.
+# cire/host is then raised by 824 B for ActionTip and DatePicker on UI SDK's popover (englishstreetventures/osn#2802,
+# 2026-12-11): the page's one tooltip panel and the date picker leave Kobalte's Popper and Popover, which the
+# rail and the RSVP key keep until the next pull request. UI SDK's popup engine now loads with the shell, since
+# the tooltip layer mounts there: the first load grows from 281445 B to 330510 B gzip, as it would when the
+# rail moves; the total grows by the split chunk and the tooltip's own code.
+# cire/host is then raised by 488 B for the checklist row's time and people popovers on UI SDK's popover
+# (englishstreetventures/osn#2802, 2026-12-14): the bundler regroups the popover code Kobalte's rail and RSVP
+# key still share with UI SDK's (shared Kobalte code splits into a chunk of its own, and lib/popover-open's
+# chunk folds into the popover chunks), plus the droplet's placement helper and the panels' contrast-theme
+# focus outline (63 B). Nothing could be trimmed.
+# cire/host is then raised by 3106 B for the rail's tooltips, its locked-module card and the RSVP key on UI SDK
+# (englishstreetventures/osn#2802, 2026-12-14), which takes @kobalte/core out of cire/host's package.json.
+# Kobalte's Popover and Tooltip stay in the build through @shared/ui. UI SDK's tooltip is new to the build;
+# the portal's first chunk, which holds the sidebar and the RSVP view, grows by their code (the card's foot
+# alignment, the tip's return on Escape), and the bundler regroups the UI SDK code the palette's chunk shared.
 # No headroom: the threshold is the measured total.
-cire/host      static  601938   # measured 601938
+# cire/host is then lowered by 921 B for @shared/ui's Popover on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-14): the guest editor's cut-short event names leave Kobalte's popover, whose chunk shrinks 1086 B,
+# and lib/popover-open goes (the editor's chunk −159 B); the stylesheet grows 314 B for the panel's corner,
+# exit, focus-ring and word-wrap rules. The threshold is the measured total.
+# cire/host is then raised by 116 B for six of its popovers on @shared/ui's Popover (englishstreetventures/osn#2803,
+# 2026-12-15): the date and colour pickers, the checklist row's two popovers, the rail's card and the RSVP key
+# leave UI SDK's raw popover for the wrapper. The bundler moves the wrapper's chunk under a new name (+108 B),
+# the two pickers' chunks grow 104 B for the wrapper's props, and the portal's first chunk and the tooltip's
+# shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
+# cire/host is then lowered by 1953 B for @shared/ui's Tooltip on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-15): the RSVP badges, the run sheet's flag and the top bar's chip leave Kobalte's tooltip. Two chunks go
+# (-18888 B) and two grow (+17672 B) as the bundler regroups the Kobalte code the other overlays still share; the
+# tooltip chunk shrinks 851 B and the stylesheet grows 200 B for the focus ring and panel rules; 86 B less is
+# spread over the other files. ActionTip's TipNote then becomes a keyboard stop the same way, on the label's
+# classes from @shared/ui's tooltip-classes.ts (+314 B: that module's chunk 232 B, TipNote's chunk +167 B, the
+# tooltip chunk -106 B, 21 B more elsewhere), so the branch lowers cire/host by 1639 B in all. The base measured
+# 605609 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 26 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
+# accent look (englishstreetventures/osn#2839, 2026-12-15), 24 B on the branch below this one. The threshold is the measured total.
+# cire/host is then raised by 7 B once main's fix for the sheet card's Tab (englishstreetventures/osn#2849) is
+# merged in: the rail's card renders in place and the sheet's into its row's <li> (2026-12-15). The fix reaches this
+# branch through the branch below and raises both by 7 B; here the total is 604003 B across 110 files. The threshold
+# is the measured total.
+cire/host      static  604003   # measured 604003
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

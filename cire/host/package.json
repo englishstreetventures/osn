@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.66.6",
+  "version": "0.66.10",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -29,7 +29,6 @@
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cire/waves": "workspace:*",
-    "@kobalte/core": "^2.1.0",
     "@shared/db-utils": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
