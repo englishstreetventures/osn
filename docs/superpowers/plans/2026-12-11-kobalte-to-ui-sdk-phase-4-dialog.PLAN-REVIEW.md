@@ -47,3 +47,27 @@ Verdict: 15 findings — 14 fixed in the plan, 0 rejected, 1 escalated and answe
 | 17 | low | Five caller tests unlisted. | Fixed: listed. |
 
 Verdict: 17 findings — 15 fixed in the plan, 0 rejected, 2 escalated and answered (posted on #2804, comment 7723298393).
+
+# Run 3 (2026-12-15), on run 2's additions (a9044db02..6755caad2)
+
+13 findings. Every one is closed: 13 fixed in the plan, 0 rejected, 0 escalated.
+
+| # | Sev | Finding | Outcome |
+|---|---|---|---|
+| 1 | high | PR A's E2E gate goes red: `tools/e2e/tests/support/pulse-menus.ts:83,88` holds `[role="dialog"]` and the `ui-enter` 96% zoom. | Fixed: file in PR A, rewritten to `Modal`'s `dialog` and rise; `@tools/e2e` changeset and `tools/e2e` test gate in PR A. |
+| 2 | medium | `cire/invites` tests expect Escape to close at once (`AnimatedModal`, `ConsentPreferences`, `EventSheet` browser tests). | Fixed: listed; they wait for the close; `@cire/invites` changeset. |
+| 3 | medium | Chromium's close-watcher activation rule makes `cancel` uncancellable after an Escape without a click; double `onClose`. | Fixed by design: `Modal` handles the Escape `keydown`, `preventDefault`s it, asks the caller with a synthetic cancellable `cancel`, then calls `onClose`; the controlled `open` drives the existing exit; `onClose` once per close; tests open both by click and without one. The owner's "Animate Escape" then holds without a browser limit. |
+| 4 | medium | Composition with a caller's `onCancel` unspecified; `ConsentBanner`'s refusal could be undone. | Fixed: synthetic `cancel` and `closedby="none"` honoured; `Modal` never replaces a caller's `onCancel`; refusal test. |
+| 5 | medium | Drag-dismiss: starting the slide before the store closes is not held (`presence.js:153-154`). | Fixed: release in the same synchronous turn, UI SDK starts the slide, hold restored on refusal; parent `open` intercepted; new guard test. |
+| 6 | low-medium | `DiscoveryFilters` also uses `dialog.tsx` parts. | Fixed: both callers drop every `dialog.tsx` part. |
+| 7 | low | Bounded wait unstated; existing floors (600 ms test, cire `--motion-scale`). | Fixed: bound = kept animations' `endTime` + margin; timeline filter only. |
+| 8 | low | Header module plumbing: `exports` entry, scroll padding, surface-following band and fill, drag handle attributes. | Fixed: each named; only the measuring `onSettled` moves. |
+| 9 | low | How the wrapper finds the toaster. | Fixed: `persistentElements={[".ui-toaster"]}`. |
+| 10 | low | PR A changesets short. | Fixed. |
+| 11 | low | Draft reset races geolocation. | Fixed: per-open token; `geoBusy`/`geoError` reset. |
+| 12 | low | `RsvpModal` exit only on Escape (mounted under `<Show>`). | Fixed: local `open` signal, every path animates out. |
+| 13 | low | Escape closed a busy caller's `Modal` anyway (`UnlockCodeDialog`, `LeaveWedding`). | Fixed by the run-3 Escape design: `onClose` is a request; the controlled `open` decides. |
+
+Run 3 changed the Escape step's design, not the plan's shape (same PRs, same files plus the ones listed). No run 4: the PR A builder runs `new-feat`, whose own stress-plan (complexity 5, attacker always) reads this design cold before code.
+
+Verdict across runs: 45 findings — 42 fixed, 0 rejected, 3 escalated and answered.
