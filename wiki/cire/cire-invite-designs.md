@@ -150,7 +150,7 @@ section.
 
 `noteClaimed` sets the restore hint before it dispatches `CLAIM_SESSION_EVENT`, so a listener that checks the hint still re-reads after a fresh claim. The claim-code input's `pattern` escapes its hyphen: Chrome compiles `pattern` with the `v` flag, where a trailing unescaped `-` is a syntax error that voids the whole pattern.
 
-**The claim carries questions the invite does not show.** On a Gold wedding each event may hold `questions`, and the payload the household's `answers` ([[cire-rsvp-questions]]); the guest site reads neither yet.
+**The claim carries the couple's questions, and the invite asks them on its RSVP form.** On a Gold wedding each event may hold `questions`, and the payload the household's `answers` ([[cire-rsvp-questions#The form on the invite]]).
 
 **New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. The couple's questions and the answers on file are not checked there at all: `rsvp-answers.ts` reads them and leaves out any it cannot use, so a broken question costs the guest that question and not the invite ([[cire-rsvp-questions#Answers on file]]). Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
 

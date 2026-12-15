@@ -104,7 +104,7 @@ final sign-off now turns only on the residual retention gaps below.
   A dietary-only tick by another kind of writer is refused over it (422), so
   the record always names what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household gets its own answers whatever
-  the reply says and whether or not the question is still asked, and clears
+  the reply's status and whether or not the question is still asked, and clears
   them at any plan tier until the RSVP deadline. **A no withdraws them too**:
   it deletes the guest's answers at that event, whoever records it, and the
   household's once every member invited has said no and no guest they bring is
@@ -112,7 +112,9 @@ final sign-off now turns only on the residual retention gaps below.
   kept about a meal nobody will eat (Art. 5(1)(c)). A maybe, which an
   organiser records and the invite does not offer, hides the guest's answers from the hosts and keeps
   them where the household can clear them. The consent record goes with the last answer or dietary need
-  it stood for. An owner may
+  it stood for, and an answer given for the household goes once no member's
+  reply holds consent that covers it, as when the guest who gave it is taken
+  off the list. An owner may
   download the answers, and catering lists with meals and dietary needs, for
   the caterer. Answers go with the guest's invitation and with the 1-year
   guest-data sweep ([[retention]]). The guest
@@ -408,12 +410,16 @@ final sign-off now turns only on the residual retention gaps below.
     (`isConsentCurrent`, `cire/api/src/services/rsvp.ts`). The evidence is unchanged: the server still stamps
     `dietary_consent_at` / `dietary_consent_version` on each affected row
     individually, so the stored record is still per-guest.
-  - **Re-consent by prefill.** Because the box opens pre-ticked for a household
-    already covered, a guest who reopens a saved reply and changes only their
-    status re-submits with it ticked and the server re-stamps the current
-    version. That is defensible — the current wording is on screen, ticked,
-    beside the data it authorises — and it is recorded here rather than left for
-    a reader to deduce.
+  - **A prefilled tick stands only for what is on file.** The box may open
+    ticked for a household already covered. It unticks at the first value given
+    or changed for a person it names, dietary requirements, meal choices and
+    answers alike, and for a household answer, the member whose agreement it
+    needs. So nothing new is stored on a tick given before it existed. A guest
+    who ticks the box in this visit has agreed for the people it names, and it
+    stays ticked for what they go on to enter. A save that only changes a status
+    re-stamps the current version on the replies it sends: the current wording
+    is on screen, ticked, beside the data it authorises. A reply the guest did
+    not touch is not sent, so its record keeps its own date.
   - **Not the cookie-consent framework.** Moving this into the site-wide
     consent framework (`cire/invites/src/lib/consent/`, see
     [[cire-consent]]) was considered and rejected. That framework is an
@@ -523,8 +529,10 @@ final sign-off now turns only on the residual retention gaps below.
     refuses (409 `plus_one_changed`) a name the row no longer carries, so a page
     opened before a rename cannot attest for the person named since. The name
     is tested inside the write itself, so a rename that commits while the save
-    is in flight is refused too. A no for a plus-one is held to the same test,
-    since it deletes what they hold. **A
+    is in flight is refused too. Every reply that names a plus-one is held to
+    the same test, a no included, and one with no name is refused while they
+    hold dietary requirements or answers there, since a reply replaces or
+    deletes them. **A
     household rename of a plus-one to another name clears their dietary
     answers, their answers to the couple's questions and the consent record**
     in the same write, since a new name may be a different person
