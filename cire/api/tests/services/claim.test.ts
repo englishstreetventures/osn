@@ -1208,13 +1208,44 @@ describe("what the claim payload hides of the couple's questions and the answers
     ]);
   });
 
-  it("shows neither questions nor answers below gold, and both again from gold up", async () => {
-    const { db, claim, seen } = setUp("ivory");
+  it("shows no question below gold, and the answers already given with what they answered", async () => {
+    const { db, bo, claim } = setUp("ivory");
     const payload = await claim();
-    expect(payload).not.toHaveProperty("answers");
     for (const event of payload.events) expect(event).not.toHaveProperty("questions");
+    expect(payload.answers).toEqual([
+      {
+        questionId: "rq_meal",
+        eventId: RECEPTION_ID,
+        guestId: bo.id,
+        optionId: "rqo_beef",
+        textValue: null,
+        boolValue: null,
+        optionRetired: false,
+        retiredLabel: "Beef",
+        asked: false,
+        prompt: "Dinner?",
+      },
+      {
+        questionId: "rq_bus",
+        eventId: RECEPTION_ID,
+        guestId: null,
+        optionId: null,
+        textValue: null,
+        boolValue: true,
+        optionRetired: false,
+        asked: false,
+        prompt: "Bus?",
+      },
+    ]);
+
+    db.delete(rsvpAnswers).where(eq(rsvpAnswers.guestId, bo.id)).run();
+    db.delete(rsvpHouseholdAnswers).where(eq(rsvpHouseholdAnswers.familyId, bo.familyId)).run();
+    expect(await claim()).not.toHaveProperty("answers");
+
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
-    expect(await seen()).toHaveLength(2);
+    const again = await claim();
+    expect(again.answers).toEqual([]);
+    expect(again.events.flatMap((e) => e.questions ?? [])).toHaveLength(2);
   });
 
   it("hides every answer once no one attends, keeping the rows", async () => {
@@ -1265,15 +1296,21 @@ describe("what the claim payload hides of the couple's questions and the answers
     expect(JSON.stringify(payload)).not.toContain("Lamb");
   });
 
-  it("hides a retired question and the answers to it", async () => {
-    const { db, bo, claim, seen } = setUp();
+  it("asks no retired question, and shows the answers to it with what they answered", async () => {
+    const { db, claim } = setUp();
     db.update(rsvpQuestions)
       .set({ retiredAt: new Date() })
       .where(eq(rsvpQuestions.id, "rq_bus"))
       .run();
-    const reception = (await claim()).events.find((e) => e.id === RECEPTION_ID);
+    const payload = await claim();
+    const reception = payload.events.find((e) => e.id === RECEPTION_ID);
     expect(reception?.questions?.map((q) => q.id)).toEqual(["rq_meal"]);
-    expect(await seen()).toEqual([["rq_meal", bo.id]]);
+    expect(payload.answers).toEqual([
+      expect.objectContaining({ questionId: "rq_meal", asked: true }),
+      expect.objectContaining({ questionId: "rq_bus", asked: false, prompt: "Bus?" }),
+    ]);
+    expect(payload.answers?.[0]).not.toHaveProperty("prompt");
+    expect(payload.answers?.[0]).not.toHaveProperty("retiredLabel");
   });
 });
 

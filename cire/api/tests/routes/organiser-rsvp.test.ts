@@ -630,6 +630,31 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     nothingWritten(stored());
   });
 
+  it("clears answers on a wedding below gold, and refuses a value beside them with 402, by either write path", async () => {
+    for (const dietaryEdit of [{}, { dietary: "" }]) {
+      const { db, app, path, stored } = setUp();
+      const bus = { questionId: BUS, rev: 1, boolValue: true };
+      const save = (body: object) =>
+        put(app, path, EDITOR, { status: "attending", ...dietaryEdit, ...body });
+      expect((await save({ ...ATTESTED_RSVP, answers: [mealAnswer, bus] })).status).toBe(200);
+      setTier(db, BOOTSTRAP_WEDDING_ID, "ivory");
+      const before = stored();
+      const clearMeal = { questionId: MEAL, clear: true };
+      await expectRefused(
+        await save({ ...ATTESTED_RSVP, answers: [clearMeal, { ...bus, boolValue: false }] }),
+        402,
+        "payment_required",
+      );
+      expect(stored()).toEqual(before);
+      expect((await save({ answers: [clearMeal, { questionId: BUS, clear: true }] })).status).toBe(
+        200,
+      );
+      const { person, household, replies } = stored();
+      expect([person, household]).toEqual([[], []]);
+      expect(replies[0]?.dietaryConsentVersion).toBeNull();
+    }
+  });
+
   it("refuses with 422 answer_invalid, writing nothing, an answer the guest may not give", async () => {
     const { app, path, stored } = setUp();
     const bodies: unknown[] = [

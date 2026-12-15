@@ -27,10 +27,12 @@ import {
   aliased,
   answerContextColumns,
   decodeAnswerContext,
+  givesAnswer,
+  NO_ANSWER_CONTEXT,
   planAnswers,
 } from "./rsvp-answers";
 import { pairKey } from "./rsvp-changes";
-import { tierAtLeast } from "./tiers";
+import { type Tier, tierAtLeast } from "./tiers";
 
 class GuestNotInWedding extends Data.TaggedError("GuestNotInWedding") {}
 
@@ -98,18 +100,28 @@ export interface OrganiserRsvpResult {
   consentSource: ConsentSource;
 }
 
-function answerFacts(guestId: string, eventId: string) {
+const NO_ANSWER_FACTS = {
+  ...NO_ANSWER_CONTEXT,
+  tier: sql<Tier>`'ivory'`.as("answer_tier"),
+  eventGuests: sql<string>`'[]'`.as("event_guests"),
+};
+
+function answerFacts(eventId: string, questionIds: readonly string[]) {
   const member = alias(guests, "event_member");
   const invite = alias(guestEvents, "event_invite");
   const reply = alias(rsvps, "event_reply");
   return {
-    ...answerContextColumns(outerColumn(guests.familyId)),
-    tier: weddings.tier,
-    invited:
+    ...answerContextColumns(
+      { familyId: outerColumn(guests.familyId), weddingId: outerColumn(families.weddingId) },
+      questionIds,
+    ),
+    tier: sql<Tier>`(SELECT ${weddings.tier} FROM ${weddings} WHERE ${weddings.id} = ${families.weddingId})`.as(
+      "answer_tier",
+    ),
+    eventGuests:
       sql<string>`(SELECT json_group_array(json_object('guestId', ${member.id}, 'plusOne', ${member.plusOneOfGuestId} IS NOT NULL, 'status', ${reply.status})) FROM ${aliased(guests, member)} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} AND ${invite.eventId} = ${eventId} LEFT JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} AND ${reply.eventId} = ${eventId} WHERE ${member.familyId} = ${outerColumn(guests.familyId)})`.as(
-        "event_invited",
+        "event_guests",
       ),
-    guestId: sql<string>`${guestId}`.as("answer_guest"),
   };
 }
 
@@ -141,50 +153,38 @@ export const organiserRsvpService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const factsRead =
-        requests.length === 0
-          ? Effect.succeed([])
-          : dbQuery(() =>
-              db
-                .select(answerFacts(guestId, eventId))
-                .from(guests)
-                .innerJoin(families, eq(guests.familyId, families.id))
-                .innerJoin(weddings, eq(weddings.id, families.weddingId))
-                .where(and(eq(guests.id, guestId), eq(families.weddingId, weddingId)))
-                .all(),
-            );
-      const [[guestRow], [facts]] = yield* Effect.all(
-        [
-          dbQuery(() =>
-            db
-              .select({
-                familyId: guests.familyId,
-                plusOneOf: guests.plusOneOfGuestId,
-                firstName: guests.firstName,
-                lastName: guests.lastName,
-                eventInWedding:
-                  sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
-                    Number,
-                  ),
-                invited:
-                  sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
-                    Number,
-                  ),
-              })
-              .from(guests)
-              .innerJoin(families, eq(guests.familyId, families.id))
-              .where(
-                and(
-                  eq(guests.id, guestId),
-                  eq(families.weddingId, weddingId),
-                  eq(families.kind, "guest"),
-                ),
-              )
-              .all(),
-          ),
-          factsRead,
-        ],
-        { concurrency: "unbounded" },
+      const [guestRow] = yield* dbQuery(() =>
+        db
+          .select({
+            familyId: guests.familyId,
+            plusOneOf: guests.plusOneOfGuestId,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+            eventInWedding:
+              sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
+                Number,
+              ),
+            invited:
+              sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
+                Number,
+              ),
+            ...(requests.length === 0
+              ? NO_ANSWER_FACTS
+              : answerFacts(
+                  eventId,
+                  requests.map((request) => request.questionId),
+                )),
+          })
+          .from(guests)
+          .innerJoin(families, eq(guests.familyId, families.id))
+          .where(
+            and(
+              eq(guests.id, guestId),
+              eq(families.weddingId, weddingId),
+              eq(families.kind, "guest"),
+            ),
+          )
+          .all(),
       );
       if (!guestRow) return yield* Effect.fail(new GuestNotInWedding());
       if (!guestRow.eventInWedding) return yield* Effect.fail(new EventNotInWedding());
@@ -207,10 +207,10 @@ export const organiserRsvpService = {
         consentCoversAnswers(input.dietaryAttestation, consentSource, isPlusOne);
       let plan: AnswerPlan | null = null;
       if (requests.length > 0) {
-        if (!facts || !tierAtLeast(facts.tier, "gold")) {
+        if (givesAnswer(requests) && !tierAtLeast(guestRow.tier, "gold")) {
           return yield* Effect.fail(new AnswersNeedGold());
         }
-        const invited = JSON.parse(facts.invited) as Array<{
+        const invited = JSON.parse(guestRow.eventGuests) as Array<{
           guestId: string;
           plusOne: number;
           status: string | null;
@@ -226,7 +226,7 @@ export const organiserRsvpService = {
                 g.status === null ? [] : [[pairKey(g.guestId, eventId), g.status] as const],
               ),
             ),
-            context: decodeAnswerContext(facts),
+            context: decodeAnswerContext(guestRow),
             answeredBy: () => "organiser",
             defaultGuestId: guestId,
           }),

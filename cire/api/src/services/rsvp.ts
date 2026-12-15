@@ -1,4 +1,4 @@
-import { families, rsvps, guests } from "@cire/db";
+import { families, rsvps, guests, weddings } from "@cire/db";
 import {
   GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
@@ -414,15 +414,19 @@ function buildFamilyRepliesAndAnswers(db: Db, familyId: string) {
       plusOneOf: noColumn(guests.plusOneOfGuestId),
       submittedByGuestId: noColumn(rsvps.submittedByGuestId),
       submittedByFirstName: noColumn(guests.firstName),
-      answers: guestAnswersJson(outerColumn(families.id)).as("answers"),
+      answers: guestAnswersJson({
+        familyId: outerColumn(families.id),
+        tier: outerColumn(weddings.tier),
+      }).as("answers"),
     })
     .from(families)
+    .innerJoin(weddings, eq(weddings.id, families.weddingId))
     .where(eq(families.id, familyId));
   return unionAll(replies, answers) as ReturningTail<TailRow>;
 }
 
 /** A household's replies after a save, and its answers as it may see them
- *  (absent while its wedding is below gold). */
+ *  (absent for a household with none whose wedding is below gold). */
 export interface RsvpList {
   rsvps: RsvpRecord[];
   answers?: GuestAnswer[];

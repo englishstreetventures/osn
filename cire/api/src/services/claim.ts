@@ -284,13 +284,17 @@ function buildInvite(family: FamilyRow): Effect.Effect<
     const db = yield* DbService;
 
     const submitter = alias(guests, "submitter");
+    const household = {
+      familyId: sql`${family.id}`,
+      weddingId: outerColumn(weddings.id),
+      tier: outerColumn(weddings.tier),
+    };
     const {
       wedding: [wedding],
       closingRow: [closing],
       guestRows,
       rsvpRows,
       faqEntries,
-      askedRow: [asked],
     } = yield* Effect.all(
       {
         wedding: dbQuery(() =>
@@ -299,6 +303,8 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               slug: weddings.slug,
               rsvpDeadline: weddings.rsvpDeadline,
               rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+              questions: guestQuestionsJson(household).as("asked_questions"),
+              answers: guestAnswersJson(household).as("asked_answers"),
             })
             .from(weddings)
             .where(eq(weddings.id, family.weddingId))
@@ -359,22 +365,12 @@ function buildInvite(family: FamilyRow): Effect.Effect<
             .all(),
         ),
         faqEntries: inviteFaqService.listForGuests(family.weddingId),
-        askedRow: dbQuery(() =>
-          db
-            .select({
-              questions: guestQuestionsJson(outerColumn(families.id)).as("asked_questions"),
-              answers: guestAnswersJson(outerColumn(families.id)).as("asked_answers"),
-            })
-            .from(families)
-            .where(eq(families.id, family.id))
-            .all(),
-        ),
       },
       { concurrency: "unbounded" },
     );
     const slug = wedding?.slug ?? family.weddingId;
-    const questions = decodeGuestQuestions(asked?.questions ?? null);
-    const answers = decodeGuestAnswers(asked?.answers ?? null);
+    const questions = decodeGuestQuestions(wedding?.questions ?? null);
+    const answers = decodeGuestAnswers(wedding?.answers ?? null);
     const questionsByEvent = new Map<string, EventQuestion[]>();
     for (const { eventId, ...question } of questions ?? []) {
       const ofEvent = questionsByEvent.get(eventId) ?? [];

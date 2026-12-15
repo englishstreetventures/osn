@@ -63,11 +63,12 @@ const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
  *
  * `answers` records the guest's answers to the couple's questions of this
  * event and their household's, written with the reply in one D1 batch; absent
- * keeps every stored answer. Answers need a gold wedding (402), the
- * organiser's RSVP attestation ticked (422 `consent_required`), answers the
- * guest may give (422 `answer_invalid`) and the wording the portal showed
- * (409 `question_changed`). A plus-one's answers, cleared ones included, need
- * the name the row carries now (409 `plus_one_changed`).
+ * keeps every stored answer, and clearing one needs no tick and no tier. An
+ * answer given needs a gold wedding (402), the organiser's RSVP attestation
+ * ticked (422 `consent_required`), to be one the guest may give (422
+ * `answer_invalid`) and the wording the portal showed (409
+ * `question_changed`). A plus-one's answers, cleared ones included, need the
+ * name the row carries now (409 `plus_one_changed`).
  *
  * Dietary data attested under a dietary-only copy is refused (422
  * `dietary_attestation_outdated`) while the reply holds answers on a record

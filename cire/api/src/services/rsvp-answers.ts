@@ -177,30 +177,43 @@ export function checkAnswer(
 export const aliased = (table: Table, named: Table): SQL =>
   sql`${table} AS ${sql.identifier(getTableName(named))}`;
 
-function goldFor(familyId: SQL): SQL {
+const onGold = (tier: SQL): SQL => sql`${tierRankSql(tier)} >= ${TIERS.indexOf("gold")}`;
+
+function goldFor(familyId: string): SQL {
   const family = alias(families, "answer_tier_family");
   const wedding = alias(weddings, "answer_tier_wedding");
-  return sql`(SELECT ${tierRankSql(wedding.tier)} FROM ${aliased(families, family)} INNER JOIN ${aliased(weddings, wedding)} ON ${wedding.id} = ${family.weddingId} WHERE ${family.id} = ${familyId}) >= ${TIERS.indexOf("gold")}`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(families, family)} INNER JOIN ${aliased(weddings, wedding)} ON ${wedding.id} = ${family.weddingId} WHERE ${family.id} = ${familyId} AND ${onGold(sql`${wedding.tier}`)})`;
+}
+
+/** The household a read is for: its id, its wedding's id and its wedding's
+ *  tier, each a column of the row the read hangs off or a bound value. */
+export interface HouseholdRef {
+  familyId: SQL;
+  weddingId: SQL;
+  tier: SQL;
 }
 
 /**
- * The SQL read behind {@link AnswerContext}: three JSON arrays for the
- * household `familyId` names (a column of the outer select). Questions are
- * those of its guests' events in its own wedding; options and answers come
- * whole, since a household holds at most a few dozen.
+ * The SQL read behind {@link AnswerContext}: three JSON arrays for one
+ * household, to spread into a select of its row. The questions are those of
+ * `questionIds` asked at an event of its guests, in its own wedding, each with
+ * every option; a question left out is one the household is not asked. The
+ * answers come whole, since a household holds at most a few dozen.
  */
-export function answerContextColumns(familyId: SQL) {
+export function answerContextColumns(
+  { familyId, weddingId }: Pick<HouseholdRef, "familyId" | "weddingId">,
+  questionIds: readonly string[],
+) {
   const question = alias(rsvpQuestions, "ctx_question");
   const option = alias(rsvpQuestionOptions, "ctx_option");
   const invite = alias(guestEvents, "ctx_invite");
   const member = alias(guests, "ctx_member");
-  const owner = alias(families, "ctx_family");
   const person = alias(rsvpAnswers, "ctx_person");
   const household = alias(rsvpHouseholdAnswers, "ctx_household");
   const options = sql`json((SELECT json_group_array(json_object('id', ${option.id}, 'retired', ${option.retiredAt} IS NOT NULL)) FROM ${aliased(rsvpQuestionOptions, option)} WHERE ${option.questionId} = ${question.id}))`;
   return {
     questions:
-      sql<string>`(SELECT json_group_array(json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'rev', ${question.rev}, 'retired', ${question.retiredAt} IS NOT NULL, 'options', ${options})) FROM ${aliased(rsvpQuestions, question)} WHERE ${question.weddingId} = (SELECT ${owner.weddingId} FROM ${aliased(families, owner)} WHERE ${owner.id} = ${familyId}) AND ${question.eventId} IN (SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId}))`.as(
+      sql<string>`(SELECT json_group_array(json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'rev', ${question.rev}, 'retired', ${question.retiredAt} IS NOT NULL, 'options', ${options})) FROM ${aliased(rsvpQuestions, question)} WHERE ${inArray(question.id, jsonEachIn([...new Set(questionIds)]))} AND ${question.weddingId} = ${weddingId} AND ${question.eventId} IN (SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId}))`.as(
         "answer_questions",
       ),
     person:
@@ -213,6 +226,13 @@ export function answerContextColumns(familyId: SQL) {
       ),
   };
 }
+
+/** {@link answerContextColumns} for a save that sends no answer. */
+export const NO_ANSWER_CONTEXT = {
+  questions: sql<string>`'[]'`.as("answer_questions"),
+  person: sql<string>`'[]'`.as("answer_person"),
+  household: sql<string>`'[]'`.as("answer_household"),
+};
 
 interface RawStored {
   questionId: string;
@@ -357,7 +377,7 @@ export interface AnswerStatements {
 export function answerStatements(db: Db, writes: AnswerWrites, now: Date): AnswerStatements {
   const before: BatchItem<"sqlite">[] = [];
   const after: BatchItem<"sqlite">[] = [];
-  const onGold = goldFor(sql`${writes.familyId}`);
+  const stillGold = goldFor(writes.familyId);
   if (writes.personClears.length > 0) {
     before.push(
       db
@@ -396,7 +416,7 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
         p: w.plusOne ? 1 : 0,
       })),
     );
-    const guard = sql`${onGold} AND ${liveAt()} AND EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${field("g")} AND ${invite.eventId} = ${field("e")}) AND EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${field("g")} AND ${reply.eventId} = ${field("e")} AND ${reply.status} = 'attending' AND ${consentCovers(reply, field("p"))})`;
+    const guard = sql`${stillGold} AND ${liveAt()} AND EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${field("g")} AND ${invite.eventId} = ${field("e")}) AND EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${field("g")} AND ${reply.eventId} = ${field("e")} AND ${reply.status} = 'attending' AND ${consentCovers(reply, field("p"))})`;
     after.push(
       db
         .insert(rsvpAnswers)
@@ -438,7 +458,7 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
         by: w.answeredBy,
       })),
     );
-    const guard = sql`${onGold} AND ${liveAt()} AND ${householdAttends(writes.familyId, field("e"))} AND ${memberConsentCovers(writes.familyId, field("e"))}`;
+    const guard = sql`${stillGold} AND ${liveAt()} AND ${householdAttends(writes.familyId, field("e"))} AND ${memberConsentCovers(writes.familyId, field("e"))}`;
     after.push(
       db
         .insert(rsvpHouseholdAnswers)
@@ -587,24 +607,28 @@ export function householdAnswerShows(answer: {
 }
 
 /**
- * The household's answers as it may see them, as one JSON array, or NULL
- * while its wedding is below gold. An answer shows only while its question is
- * live and the replies behind it let it ({@link personAnswerShows},
- * {@link householdAnswerShows}). `familyId` is a column of the outer select.
+ * The household's answers as it may see them, as one JSON array, or NULL for a
+ * household with none whose wedding is below gold. An answer shows while the
+ * replies behind it let it ({@link personAnswerShows},
+ * {@link householdAnswerShows}), whether or not its question is still asked: a
+ * household can see, and clear, whatever is held for it. One whose question is
+ * retired, or whose wedding is below gold, comes with `asked` false and the
+ * question's wording, since the page is sent no such question.
  */
-export function guestAnswersJson(familyId: SQL): SQL<string | null> {
+export function guestAnswersJson({ familyId, tier }: Omit<HouseholdRef, "weddingId">) {
   const person = alias(rsvpAnswers, "seen_person");
   const household = alias(rsvpHouseholdAnswers, "seen_household");
   const question = alias(rsvpQuestions, "seen_question");
   const option = alias(rsvpQuestionOptions, "seen_option");
   const member = alias(guests, "seen_member");
+  const asked = sql`(${question.retiredAt} IS NULL AND ${onGold(tier)})`;
   const answerJson = (row: AnswerColumns, guestId: SQL) =>
-    sql`json_object('questionId', ${row.questionId}, 'eventId', ${row.eventId}, 'guestId', ${guestId}, 'optionId', ${row.optionId}, 'textValue', ${row.textValue}, 'boolValue', ${row.boolValue}, 'optionRetired', ${option.retiredAt} IS NOT NULL, 'retiredLabel', CASE WHEN ${option.retiredAt} IS NOT NULL THEN ${option.label} END)`;
-  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${personAnswerShows(person, member)}`;
-  const householdRows = sql`SELECT ${answerJson(household, sql`NULL`)} AS answer FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${household.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${household.optionId} WHERE ${household.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${householdAnswerShows(household)}`;
+    sql`json_object('questionId', ${row.questionId}, 'eventId', ${row.eventId}, 'guestId', ${guestId}, 'optionId', ${row.optionId}, 'textValue', ${row.textValue}, 'boolValue', ${row.boolValue}, 'optionRetired', ${option.retiredAt} IS NOT NULL, 'retiredLabel', CASE WHEN ${option.retiredAt} IS NOT NULL OR NOT ${asked} THEN ${option.label} END, 'asked', ${asked}, 'prompt', CASE WHEN NOT ${asked} THEN ${question.prompt} END)`;
+  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${personAnswerShows(person, member)}`;
+  const householdRows = sql`SELECT ${answerJson(household, sql`NULL`)} AS answer FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${household.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${household.optionId} WHERE ${household.familyId} = ${familyId} AND ${householdAnswerShows(household)}`;
   return sql<
     string | null
-  >`CASE WHEN ${goldFor(familyId)} THEN (SELECT json_group_array(json(answer)) FROM (${personRows} UNION ALL ${householdRows})) END`;
+  >`(SELECT CASE WHEN ${onGold(tier)} OR count(*) > 0 THEN json_group_array(json(answer)) END FROM (${personRows} UNION ALL ${householdRows}))`;
 }
 
 interface AnswerColumns {
@@ -624,9 +648,11 @@ interface RawGuestAnswer {
   boolValue: number | null;
   optionRetired: number;
   retiredLabel: string | null;
+  asked: number;
+  prompt: string | null;
 }
 
-/** Decode {@link guestAnswersJson}: undefined while the wedding is below gold. */
+/** Decode {@link guestAnswersJson}: undefined for its NULL. */
 export function decodeGuestAnswers(json: string | null): GuestAnswer[] | undefined {
   if (json === null) return undefined;
   return (JSON.parse(json) as RawGuestAnswer[]).map((row) => {
@@ -638,8 +664,10 @@ export function decodeGuestAnswers(json: string | null): GuestAnswer[] | undefin
       textValue: row.textValue,
       boolValue: row.boolValue === null ? null : row.boolValue === 1,
       optionRetired: row.optionRetired === 1,
+      asked: row.asked === 1,
     };
     if (row.retiredLabel !== null) answer.retiredLabel = row.retiredLabel;
+    if (row.prompt !== null) answer.prompt = row.prompt;
     return answer;
   });
 }
@@ -658,20 +686,22 @@ export interface GuestQuestion {
 /**
  * The live questions of every event the household's guests are invited to,
  * in each event's order, with their live options in theirs, as one JSON
- * array; NULL while the wedding is below gold. `familyId` is a column of the
- * outer select.
+ * array; NULL while the wedding is below gold.
  */
-export function guestQuestionsJson(familyId: SQL): SQL<string | null> {
+export function guestQuestionsJson({
+  familyId,
+  weddingId,
+  tier,
+}: HouseholdRef): SQL<string | null> {
   const question = alias(rsvpQuestions, "asked_question");
   const option = alias(rsvpQuestionOptions, "asked_option");
   const invite = alias(guestEvents, "asked_invite");
   const member = alias(guests, "asked_member");
-  const owner = alias(families, "asked_family");
   const options = sql`json((SELECT json_group_array(json_object('id', id, 'label', label)) FROM (SELECT ${option.id} AS id, ${option.label} AS label FROM ${aliased(rsvpQuestionOptions, option)} WHERE ${option.questionId} = ${question.id} AND ${option.retiredAt} IS NULL ORDER BY ${option.sortOrder}, ${option.createdAt}, ${option.id})))`;
-  const rows = sql`SELECT json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'prompt', ${question.prompt}, 'rev', ${question.rev}, 'options', ${options}) AS asked FROM ${aliased(rsvpQuestions, question)} WHERE ${question.retiredAt} IS NULL AND ${question.weddingId} = (SELECT ${owner.weddingId} FROM ${aliased(families, owner)} WHERE ${owner.id} = ${familyId}) AND ${question.eventId} IN (SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId}) ORDER BY ${question.sortOrder}, ${question.createdAt}, ${question.id}`;
+  const rows = sql`SELECT json_object('id', ${question.id}, 'eventId', ${question.eventId}, 'kind', ${question.kind}, 'scope', ${question.scope}, 'prompt', ${question.prompt}, 'rev', ${question.rev}, 'options', ${options}) AS asked FROM ${aliased(rsvpQuestions, question)} WHERE ${question.retiredAt} IS NULL AND ${question.weddingId} = ${weddingId} AND ${question.eventId} IN (SELECT ${invite.eventId} FROM ${aliased(guestEvents, invite)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${invite.guestId} WHERE ${member.familyId} = ${familyId}) ORDER BY ${question.sortOrder}, ${question.createdAt}, ${question.id}`;
   return sql<
     string | null
-  >`CASE WHEN ${goldFor(familyId)} THEN (SELECT json_group_array(json(asked)) FROM (${rows})) END`;
+  >`CASE WHEN ${onGold(tier)} THEN (SELECT json_group_array(json(asked)) FROM (${rows})) END`;
 }
 
 /** Decode {@link guestQuestionsJson}: undefined while the wedding is below gold. */
@@ -720,6 +750,12 @@ export interface AnswerPlanInput {
    *  their reply of that event is in the save. */
   actorGuestId?: string | null;
 }
+
+/** Whether a save gives an answer, and not only clears them. Giving one takes a
+ *  gold wedding; clearing is open at every tier, so whoever gave an answer can
+ *  always take it back. */
+export const givesAnswer = (requests: readonly AnswerRequest[]): boolean =>
+  requests.some((request) => answerValueOf(request) !== null);
 
 /** A save's answers, checked: what to write, the replies that carry an
  *  answer (whose ticked box stamps consent), the replies whose own stored

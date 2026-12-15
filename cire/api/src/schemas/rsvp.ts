@@ -140,9 +140,11 @@ export type RsvpRecord = Schema.Schema.Type<typeof RsvpRecord>;
 /**
  * A stored answer as the household reads it back: on the claim, and after a
  * save. `guestId` is null for a household question. `optionRetired` marks a
- * choice of an option the couple has since taken off the list, and only then
- * does `retiredLabel` carry that option's wording, so the page can say what
- * the guest chose before asking again.
+ * choice of an option the couple has since taken off the list. `asked` is
+ * false once the question is retired or the wedding is below gold: the answer
+ * can then be cleared and not changed. `prompt` carries the question's wording
+ * only then, and `retiredLabel` the chosen option's wording only then or with
+ * `optionRetired`, since the event's `questions` hold neither.
  */
 export const GuestAnswer = Schema.Struct({
   questionId: Schema.String,
@@ -153,5 +155,7 @@ export const GuestAnswer = Schema.Struct({
   boolValue: Schema.NullOr(Schema.Boolean),
   optionRetired: Schema.Boolean,
   retiredLabel: Schema.optional(Schema.String),
+  asked: Schema.Boolean,
+  prompt: Schema.optional(Schema.String),
 });
 export type GuestAnswer = Schema.Schema.Type<typeof GuestAnswer>;

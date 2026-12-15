@@ -1452,6 +1452,51 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     ).toBe(1);
   });
 
+  it("clears answers on a wedding below gold, and refuses a value beside them with 409 question_changed", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const bus = { questionId: BUS, rev: 1, boolValue: true };
+    const song = { questionId: SONG, guestId: bo.id, rev: 1, textValue: "Dancing Queen" };
+    const saved = await send({
+      rsvps: [reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(bo.id), bus, song],
+    });
+    expect(saved.status).toBe(200);
+    setTier(qDb, BOOTSTRAP_WEDDING_ID, "ivory");
+    qDb
+      .update(rsvpQuestions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestions.id, SONG))
+      .run();
+    const before = stored();
+    const unticked = [reply(bo.id, "attending", {})];
+    const clearMeal = { questionId: MEAL, guestId: bo.id, clear: true };
+    await expectRefused(
+      await send({
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [clearMeal, { ...bus, boolValue: false }],
+      }),
+      409,
+      "question_changed",
+    );
+    expect(stored()).toEqual(before);
+
+    const cleared = await send({
+      rsvps: unticked,
+      answers: [clearMeal, { questionId: SONG, guestId: bo.id, clear: true }],
+    });
+    expect(cleared.status).toBe(200);
+    expect(stored().person).toEqual([]);
+    expect(((await cleared.json()) as { answers?: unknown[] }).answers).toEqual([
+      expect.objectContaining({ questionId: BUS, boolValue: true, asked: false, prompt: BUS }),
+    ]);
+    const last = await send({ rsvps: unticked, answers: [{ questionId: BUS, clear: true }] });
+    expect(last.status).toBe(200);
+    expect(stored().household).toEqual([]);
+    expect(await last.json()).not.toHaveProperty("answers");
+  });
+
   it("refuses with 409 question_changed, and counts, an answer whose question changes during the write", async () => {
     const { qDb, bo, send, stored } = await setUp();
     qDb.run(

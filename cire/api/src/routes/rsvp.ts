@@ -36,6 +36,8 @@ import {
   answerContextColumns,
   answersOnConsent,
   decodeAnswerContext,
+  givesAnswer,
+  NO_ANSWER_CONTEXT,
   planAnswers,
   type AnswerPlan,
 } from "../services/rsvp-answers";
@@ -137,66 +139,63 @@ export const createRsvpRoutes = (
                     )
                     .pipe(Effect.map((m) => m.result === "match"));
             const answerRequests = body.answers ?? [];
-            const contextRead =
-              answerRequests.length === 0
-                ? Effect.succeed(null)
-                : dbQuery(() =>
-                    dbService
-                      .select(answerContextColumns(outerColumn(families.id)))
-                      .from(families)
-                      .where(eq(families.id, familyId))
-                      .all(),
-                  ).pipe(Effect.map(([row]) => (row ? decodeAnswerContext(row) : null)));
-            const [[family], familyGuestEvents, submittedViaLink, answerContext] =
-              yield* Effect.all(
-                [
-                  dbQuery(() =>
-                    dbService
-                      .select({
-                        kind: families.kind,
-                        weddingId: families.weddingId,
-                        tier: weddings.tier,
-                        rsvpDeadline: weddings.rsvpDeadline,
-                        rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
-                      })
-                      .from(families)
-                      .innerJoin(weddings, eq(weddings.id, families.weddingId))
-                      .where(eq(families.id, familyId))
-                      .all(),
-                  ),
-                  dbQuery(() =>
-                    dbService
-                      .select({
-                        guestId: guests.id,
-                        eventId: guestEvents.eventId,
-                        priorStatus: rsvps.status,
-                        priorDietary: rsvps.dietary,
-                        priorDietaryPresets: rsvps.dietaryPresets,
-                        answersConsent:
-                          sql<ConsentSource | null>`CASE WHEN ${guests.plusOneOfGuestId} IS NULL THEN CASE WHEN ${answersOnConsent.guest} THEN ${rsvps.consentSource} END WHEN ${answersOnConsent.plusOne} THEN ${rsvps.consentSource} END`.as(
-                            "answers_consent",
-                          ),
-                        plusOneOf: guests.plusOneOfGuestId,
-                        firstName: guests.firstName,
-                        lastName: guests.lastName,
-                      })
-                      .from(guests)
-                      .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
-                      .leftJoin(
-                        rsvps,
-                        and(
-                          eq(rsvps.guestId, guestEvents.guestId),
-                          eq(rsvps.eventId, guestEvents.eventId),
+            const [[family], familyGuestEvents, submittedViaLink] = yield* Effect.all(
+              [
+                dbQuery(() =>
+                  dbService
+                    .select({
+                      kind: families.kind,
+                      weddingId: families.weddingId,
+                      tier: weddings.tier,
+                      rsvpDeadline: weddings.rsvpDeadline,
+                      rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+                      ...(answerRequests.length === 0
+                        ? NO_ANSWER_CONTEXT
+                        : answerContextColumns(
+                            {
+                              familyId: outerColumn(families.id),
+                              weddingId: outerColumn(families.weddingId),
+                            },
+                            answerRequests.map((answer) => answer.questionId),
+                          )),
+                    })
+                    .from(families)
+                    .innerJoin(weddings, eq(weddings.id, families.weddingId))
+                    .where(eq(families.id, familyId))
+                    .all(),
+                ),
+                dbQuery(() =>
+                  dbService
+                    .select({
+                      guestId: guests.id,
+                      eventId: guestEvents.eventId,
+                      priorStatus: rsvps.status,
+                      priorDietary: rsvps.dietary,
+                      priorDietaryPresets: rsvps.dietaryPresets,
+                      answersConsent:
+                        sql<ConsentSource | null>`CASE WHEN ${guests.plusOneOfGuestId} IS NULL THEN CASE WHEN ${answersOnConsent.guest} THEN ${rsvps.consentSource} END WHEN ${answersOnConsent.plusOne} THEN ${rsvps.consentSource} END`.as(
+                          "answers_consent",
                         ),
-                      )
-                      .where(eq(guests.familyId, familyId))
-                      .all(),
-                  ),
-                  matchRead,
-                  contextRead,
-                ],
-                { concurrency: "unbounded" },
-              );
+                      plusOneOf: guests.plusOneOfGuestId,
+                      firstName: guests.firstName,
+                      lastName: guests.lastName,
+                    })
+                    .from(guests)
+                    .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
+                    .leftJoin(
+                      rsvps,
+                      and(
+                        eq(rsvps.guestId, guestEvents.guestId),
+                        eq(rsvps.eventId, guestEvents.eventId),
+                      ),
+                    )
+                    .where(eq(guests.familyId, familyId))
+                    .all(),
+                ),
+                matchRead,
+              ],
+              { concurrency: "unbounded" },
+            );
 
             // WARNING: refuse a missing family here; optional chaining on it would let a zero-row join pass the preview ban and the deadline.
             if (!family) {
@@ -300,7 +299,7 @@ export const createRsvpRoutes = (
 
             let plan: AnswerPlan | null = null;
             if (answerRequests.length > 0) {
-              if (!tierAtLeast(family.tier, "gold") || answerContext === null) {
+              if (givesAnswer(answerRequests) && !tierAtLeast(family.tier, "gold")) {
                 set.status = 409;
                 yield* Effect.sync(() => metricRsvpBlocked("question_changed"));
                 return { error: "question_changed" };
@@ -328,7 +327,7 @@ export const createRsvpRoutes = (
                         : [[pairKey(row.guestId, row.eventId), row.priorStatus] as const],
                     ),
                   ),
-                  context: answerContext,
+                  context: decodeAnswerContext(family),
                   answeredBy: (guestId) =>
                     guestId !== null && guestId === submittedByGuestId ? "guest" : "household",
                   actorGuestId: submittedByGuestId,
