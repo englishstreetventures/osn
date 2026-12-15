@@ -24,7 +24,13 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { hostCodeService } from "../../src/services/host-code";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver } from "../../src/services/osn-bridge";
-import { beforeStatement, failLikeD1, jsonBody, recordStatements } from "../test-helpers";
+import {
+  beforeStatement,
+  failLikeD1,
+  failStatements,
+  jsonBody,
+  recordStatements,
+} from "../test-helpers";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
@@ -606,6 +612,16 @@ describe("POST /api/account/link — whose seat", () => {
     expect(await link(bo)).toEqual({ status: 409, body: { error: "already_linked" } });
   });
 
+  it("answers 409 for an account already linked in the household before any question about names", async () => {
+    const { db, bo, cleo, link } = await signedInAs("Alice");
+    insertGuestAccountLink(db, {
+      guestId: cleo,
+      osnAccountId: "acc_default",
+      osnProfileId: "usr_alice_other",
+    });
+    expect(await link(bo)).toEqual({ status: 409, body: { error: "already_linked" } });
+  });
+
   it("asks a sign-in with no name to confirm", async () => {
     const { db, app } = buildApp();
     const res = await postLink(app, {
@@ -682,6 +698,25 @@ describe("DELETE /api/account/link/:guestId", () => {
       }),
     );
 
+  const unlinks = (result: "ok" | "error") =>
+    counterValue(CIRE_METRICS.accountLinkUnlinks, { result, by: "guest" });
+
+  it("answers 500, keeps the link and counts an error when the removal fails", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const guestId = guestIdByName(db, "Bo");
+    const linked = await postLink(app, { cookie, bearer: await auth.sign("usr_alice"), guestId });
+    const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
+    const before = await unlinks("error");
+    const failing = failStatements(db, (q) => /^delete from "guest_account_links"/i.test(q));
+    const res = await del(app, both, guestId);
+    failing.restore();
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "Could not unlink account" });
+    expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
+    expect((await unlinks("error")) - before).toBe(1);
+  });
+
   it("lets the linked account release its own seat, idempotently", async () => {
     const { db, app } = buildApp();
     const cookie = await claimCookie(app, SAMPLETON);
@@ -690,8 +725,10 @@ describe("DELETE /api/account/link/:guestId", () => {
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
     const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
 
+    const before = await unlinks("ok");
     const res1 = await del(app, both, guestId);
     expect(res1.status).toBe(200);
+    expect((await unlinks("ok")) - before).toBe(1);
     expect(await jsonBody(res1)).toEqual({ linked: false, guestId });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(0);
     expect((await del(app, both, guestId)).status).toBe(200);
@@ -711,11 +748,13 @@ describe("DELETE /api/account/link/:guestId", () => {
     });
     const session = rotatedCookie(linked, cookie);
 
+    const before = await unlinks("error");
     const signedOut = await del(app, session, bo);
     expect(signedOut.status).toBe(403);
     const eve = await del(app, `${session}; ${await orgCookie(db, "usr_eve")}`, bo);
     expect(eve.status).toBe(403);
     expect(await jsonBody(eve)).toEqual({ error: "not_linked_account" });
+    expect((await unlinks("error")) - before).toBe(2);
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
   });
 
@@ -731,7 +770,9 @@ describe("DELETE /api/account/link/:guestId", () => {
     const org = await orgCookie(db, "usr_alice");
 
     const testfamilyCookie = await claimCookie(app, TESTFAMILY);
+    const before = await unlinks("error");
     const res = await del(app, `${testfamilyCookie}; ${org}`, bo);
+    expect((await unlinks("error")) - before).toBe(1);
     expect(res.status).toBe(403);
     expect(await jsonBody(res)).toEqual({ error: "not_your_seat" });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);

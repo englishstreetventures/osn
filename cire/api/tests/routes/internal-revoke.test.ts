@@ -232,6 +232,7 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     ["an id over 64 characters", { osnProfileId: `usr_${"a".repeat(61)}` }],
     ["an id that is not a string", { osnProfileId: 42 }],
     ["an account id of another kind", { osnProfileId: "usr_abc", osnAccountId: "usr_abc" }],
+    ["text before an account id", { osnProfileId: "usr_abc", osnAccountId: "x acc_abc" }],
     [
       "an account id over 64 characters",
       { osnProfileId: "usr_abc", osnAccountId: `acc_${"a".repeat(61)}` },

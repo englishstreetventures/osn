@@ -42,7 +42,7 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-async function build(options: { maxRequests?: number } = {}) {
+async function build(options: { maxRequests?: number | "default" } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
@@ -78,10 +78,10 @@ async function build(options: { maxRequests?: number } = {}) {
     .run();
   const app = createApp(db, {
     osnTestKey: auth.key,
-    guestLinkLimiter: createRateLimiter({
-      maxRequests: options.maxRequests ?? 1_000,
-      windowMs: 60_000,
-    }),
+    guestLinkLimiter:
+      options.maxRequests === "default"
+        ? undefined
+        : createRateLimiter({ maxRequests: options.maxRequests ?? 1_000, windowMs: 60_000 }),
   });
   const link = (mailStoppedAt: Date | null = null) =>
     insertGuestAccountLink(db, {
@@ -98,6 +98,9 @@ async function build(options: { maxRequests?: number } = {}) {
     });
   return { db, app, bo, emailHash, link, remove };
 }
+
+const unlinks = (result: "ok" | "error") =>
+  counterValue(CIRE_METRICS.accountLinkUnlinks, { result, by: "host" });
 
 const links = (db: TestDb) => db.select().from(guestAccountLinks).all();
 const suppressions = (db: TestDb) =>
@@ -123,23 +126,19 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
         createdAt: new Date(),
       })
       .run();
-    const before = await counterValue(CIRE_METRICS.accountLinkUnlinks, {
-      result: "ok",
-      by: "host",
-    });
+    const before = await unlinks("ok");
     const res = await remove(host);
     expect(res.status).toBe(200);
     expect(await jsonBody(res)).toEqual({ linked: false, guestId: bo });
     expect(links(db)).toEqual([]);
     expect(db.select({ v: rsvps.submittedViaLink }).from(rsvps).all()).toEqual([{ v: false }]);
-    expect(
-      (await counterValue(CIRE_METRICS.accountLinkUnlinks, { result: "ok", by: "host" })) - before,
-    ).toBe(1);
+    expect((await unlinks("ok")) - before).toBe(1);
   });
 
   it("refuses everyone else, and a seat or wedding it does not know, and removes nothing", async () => {
     const { db, bo, link, remove } = await build();
     link();
+    const before = await unlinks("error");
     const refusals = [
       [await remove(undefined), 401, "unauthorised"],
       [await remove(VIEWER), 403, "read_only_role"],
@@ -154,6 +153,7 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
         body: { error },
       });
     }
+    expect((await unlinks("error")) - before).toBe(2);
     expect(links(db)).toHaveLength(1);
     const { mailed } = await sendSaveTheDate(db, guestNamed(db, "Bo").familyId);
     expect(mailed).toEqual([{ to: ACCOUNT_ADDRESS, asks: false }]);
@@ -164,6 +164,18 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
     expect((await remove(OWNER)).status).toBe(200);
     expect((await remove(OWNER)).status).toBe(429);
     expect((await remove(EDITOR)).status).toBe(200);
+  });
+
+  it("limits each host to 20 a minute by default", async () => {
+    const { db, remove } = await build({ maxRequests: "default" });
+    const host = "usr_only_in_this_case";
+    db.update(weddingHosts)
+      .set({ osnProfileId: host })
+      .where(eq(weddingHosts.osnProfileId, EDITOR))
+      .run();
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i += 1) statuses.push((await remove(host)).status);
+    expect(statuses).toEqual([...Array.from({ length: 20 }, () => 200), 429]);
   });
 
   it("answers and logs the same for a link, a stopped link and no link, with nothing of the account", async () => {
@@ -257,8 +269,10 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
     const { db, link, remove } = await build();
     link();
     const failing = failStatements(db, (q) => /^delete from "guest_account_links"/i.test(q));
+    const before = await unlinks("error");
     const res = await remove(OWNER);
     failing.restore();
+    expect((await unlinks("error")) - before).toBe(1);
     expect(res.status).toBe(500);
     expect(await jsonBody(res)).toEqual({ error: "Could not unlink account" });
     expect(links(db)).toHaveLength(1);
