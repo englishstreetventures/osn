@@ -1,4 +1,5 @@
-import { Logger } from "effect";
+import { Db } from "@osn/db/service";
+import { Layer, Logger } from "effect";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
@@ -10,6 +11,7 @@ import {
 } from "../../src/services/cire-organiser-revoke";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
 import { recoveredResponse } from "../helpers/recovery-link";
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes, createProfileRoutes } from "../helpers/routes";
@@ -89,7 +91,9 @@ function fakeCire(respond: () => Promise<Response> = async () => Response.json({
 }
 
 function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
-  const { layer, sqlite, email } = createTestLayerWithSqlite();
+  const { db, sqlite, email } = createTestLayerWithSqlite();
+  const held = holdQueries(db);
+  const layer = Layer.merge(Layer.succeed(Db, { db: held.db }), email.layer);
   const logs: LogLine[] = [];
   const loggerLayer = Logger.layer([
     Logger.map(Logger.formatStructured, (line) => {
@@ -197,6 +201,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
   return {
     app,
     sqlite,
+    hold: held.hold,
     email,
     logs,
     send,
@@ -470,6 +475,41 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
       expect.objectContaining({ status: 401 }),
     ]);
+  });
+
+  it("gives up, logs and counts a timeout 25 seconds after it began, the profile lookup included", async () => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
+    const calls = fakeCire(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const lookup = h.hold(/from "users".*"oauth_consents"/);
+    const handed: Promise<unknown>[] = [];
+    const res = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
+      h.app.handle(signOutEverywhereElse(ada.cookie, ada.accessToken)),
+    );
+    expect(res.status).toBe(200);
+    await lookup.reached;
+
+    await vi.advanceTimersByTimeAsync(23_000);
+    lookup.release();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(calls).toHaveLength(2);
+    expect(errorLogs(h.logs)).toEqual([]);
+    expect(counted.mock.calls).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all(handed);
+    expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
+      expect.objectContaining({ trigger: "sign_out_everywhere", reason: "deadline" }),
+    ]);
+    expect(counted.mock.calls).toEqual([["sign_out_everywhere", "timeout"]]);
+    expectRedacted(h.logs, ada.accountId, ada.profileId);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toHaveLength(2);
   });
 
   it("answers before cire does", async () => {

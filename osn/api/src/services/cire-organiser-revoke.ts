@@ -28,8 +28,10 @@ import {
  * Best effort and never in the user's way: callers fork this with
  * `forkBackground`, and every failure is an error log and a counter. A request
  * cire did not answer, or answered with a 5xx, is sent twice more within a few
- * seconds, under the same random id, so cire acts on one of them alone; after that nothing retries, and signing out everywhere else sends
- * every request again.
+ * seconds, under the same random id, so cire acts on one of them alone; after
+ * that nothing retries, and signing out everywhere else sends every request
+ * again. The whole run, its profile lookup included, ends after 25 seconds,
+ * inside the 30 that `waitUntil` allows a request's background work.
  */
 
 export interface CireOrganiserRevokeConfig {
@@ -56,6 +58,7 @@ const MIN_REVOKE_SECRET_LENGTH = 32;
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
 const REQUEST_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 5;
+const RUN_LIMIT = "25 seconds";
 const RETRY = { times: 2, schedule: Schedule.exponential("500 millis", 4) };
 
 interface Ask {
@@ -126,6 +129,16 @@ const rejected = (trigger: CireSessionRevokeTrigger, status: number): Effect.Eff
     Effect.andThen(record(trigger, "rejected")),
   );
 
+const failed = (
+  trigger: CireSessionRevokeTrigger,
+  reason: string,
+  result: CireSessionRevokeResult,
+): Effect.Effect<void> =>
+  Effect.logError("cire organiser-session revoke failed").pipe(
+    Effect.annotateLogs({ trigger, reason }),
+    Effect.andThen(record(trigger, result)),
+  );
+
 const revokeOne = (
   url: string,
   secret: string,
@@ -156,10 +169,7 @@ const revokeOne = (
         if (cause instanceof CireServerError) return rejected(trigger, cause.status);
         const reason = errorName(cause);
         const timedOut = reason === "TimeoutError" || reason === "AbortError";
-        return Effect.logError("cire organiser-session revoke failed").pipe(
-          Effect.annotateLogs({ trigger, reason }),
-          Effect.andThen(record(trigger, timedOut ? "timeout" : "error")),
-        );
+        return failed(trigger, reason, timedOut ? "timeout" : "error");
       },
     }),
   );
@@ -210,6 +220,10 @@ const revokeEach = (
         Effect.andThen(record(trigger, "error")),
       ),
     ),
+    Effect.timeoutOrElse({
+      duration: RUN_LIMIT,
+      orElse: () => failed(trigger, "deadline", "timeout"),
+    }),
     Effect.withSpan("auth.cire_session.revoke", { attributes: { trigger } }),
   );
 };

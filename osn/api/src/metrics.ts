@@ -715,7 +715,8 @@ export type CireSessionRevokeTrigger =
   | "profile_deleted";
 /**
  * One profile's outcome, after any retry: `ok` (cire answered 2xx), `rejected`
- * (any other status, a redirect included), `timeout`, `error` (unreachable, or the
+ * (any other status, a redirect included), `timeout` (also counted once for a
+ * run its 25-second limit ended, whatever it still had to ask), `error` (unreachable, or the
  * profile lookup failed and nothing was sent), or `unconfigured` (a setting
  * unset or unusable, so nothing was sent).
  */
