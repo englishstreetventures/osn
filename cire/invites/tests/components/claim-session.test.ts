@@ -259,6 +259,44 @@ describe("createInviteSync", () => {
     expect(another.now()).toBe(other);
   });
 
+  const deferred = () => {
+    let resolve!: () => void;
+    let reject!: (reason: string) => void;
+    const promise = new Promise<void>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it("runs saves one at a time, in the order they were pressed, one that failed included", async () => {
+    const { takeTurn } = open(claimResult());
+    const begun: string[] = [];
+    const press = (name: string) => {
+      const started = deferred();
+      const work = deferred();
+      const ended = takeTurn(() => {
+        begun.push(name);
+        started.resolve();
+        return work.promise;
+      });
+      return { started: started.promise, work, ended };
+    };
+    const first = press("first");
+    const second = press("second");
+    expect(begun).toEqual(["first"]);
+    first.work.reject("lost");
+    await expect(first.ended).rejects.toBe("lost");
+    await second.started;
+    const third = press("third");
+    expect(begun).toEqual(["first", "second"]);
+    second.work.resolve();
+    await third.started;
+    expect(begun).toEqual(["first", "second", "third"]);
+    third.work.resolve();
+    await third.ended;
+  });
+
   it("reads the invite for an answer it has not read for yet, and never without a wedding", async () => {
     const fetched = vi.fn(async () => json(claimResult()));
     vi.stubGlobal("fetch", fetched);
