@@ -40,7 +40,7 @@ A seat with no address of its own, no account address kept and no stop on its li
 
 `email_confirmations` holds one row per wedding and address hash: the address is confirmed, and since when. A seat counts as confirmed only when that time is later than its own `guests.email_confirm_after`, if it has one ([[#A fresh confirmation]]).
 
-An address is asked to confirm on the hosts' first send to it. The limits count a **mailbox**, not a spelling: `guestMailbox` in `@cire/guest-email` takes a `+tag` off, and the dots too for gmail.com and googlemail.com. `email_confirmation_asks` is keyed by that spelling's hash; the email still goes to the address as typed.
+An address is asked to confirm on the hosts' first send to it. The limits count a **mailbox**, not a spelling: `guestMailbox` in `@cire/guest-email` takes a `+tag` off, and the dots too for gmail.com and googlemail.com, which count as one. `email_confirmation_asks` is keyed by that spelling's hash; the email still goes to the address as typed.
 
 | Limit | Value |
 |---|---|
