@@ -38,6 +38,7 @@ ALTER TABLE `guest_account_links` ADD `mail_stopped_at` integer;--> statement-br
 ALTER TABLE `guests` ADD `email_confirm_after` integer;--> statement-breakpoint
 CREATE INDEX `guest_comms_log_wedding_idx` ON `guest_comms_log` (`wedding_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `guest_comms_log_guest_idx` ON `guest_comms_log` (`guest_id`,`kind`,`created_at`);--> statement-breakpoint
+CREATE INDEX `owner_notice_budget_day_idx` ON `owner_notice_budget` (`day`);--> statement-breakpoint
 CREATE TRIGGER `email_suppressions_reason_known` BEFORE INSERT ON `email_suppressions`
 WHEN NEW.`reason` NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
 BEGIN

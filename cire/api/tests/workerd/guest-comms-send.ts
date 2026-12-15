@@ -61,8 +61,8 @@ async function bundle(): Promise<{ script: string; date: string; flags: string[]
  * `guestCommsService.send` on workerd, under cire-api's compatibility date and
  * flags, over Miniflare's D1 and the real Resend transport. Its requests to
  * Resend are answered here, each address accepted, and kept in `posted`. `seed`
- * makes a wedding of `seats` guests, two to a household, each with their own
- * address, and `send` mails all of it. With `inspect`, the Worker takes a
+ * makes a wedding of `seats` guests, two to a household, each with an address
+ * no other wedding has, and `send` mails all of it. With `inspect`, the Worker takes a
  * debugger.
  */
 export async function bootGuestCommsSend(options: { readonly inspect?: boolean } = {}) {
@@ -105,7 +105,7 @@ export async function bootGuestCommsSend(options: { readonly inspect?: boolean }
     );
     const rows = await Promise.all(
       Array.from({ length: seats }, async (_, i) => {
-        const email = `guest${i}@example.test`;
+        const email = `guest${i}.${weddingId}@example.test`;
         return {
           id: `${weddingId}-${crypto.randomUUID()}`,
           familyId: `fam_${weddingId}_${Math.floor(i / 2)}`,

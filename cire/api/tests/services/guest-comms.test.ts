@@ -21,12 +21,13 @@ import { Cause, Effect, Exit, type Layer, Option } from "effect";
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { guestLinkKeysFor, openGuestLink } from "../../src/lib/guest-comms-links";
+import { guestLinkKeysFor, mailboxTag, openGuestLink } from "../../src/lib/guest-comms-links";
 import { CIRE_METRICS } from "../../src/metrics";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { accountLinkService } from "../../src/services/account-link";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import { hashGuestEmail, sha256Hex } from "../../src/services/email-suppression";
 import {
+  type GuestCommsAddressOutcome,
   guestCommsService,
   type GuestCommsLinks,
   type GuestCommsOptions,
@@ -41,7 +42,12 @@ import {
   recordStatements,
 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { acceptAll, fakeKeyedEmail, unkeyedEmail } from "../test-helpers/fake-keyed-email";
+import {
+  acceptAll,
+  fakeKeyedEmail,
+  type KeyedAnswer,
+  unkeyedEmail,
+} from "../test-helpers/fake-keyed-email";
 import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
@@ -733,6 +739,7 @@ describe("guestCommsService.send — what every email carries", () => {
           (email) => hashGuestEmail(W, email),
         ),
       )),
+      await mailboxTag((await LINKS.keys()).mailbox, "bo@example.test"),
     ];
     const world = async () => {
       const db = freshDb();
@@ -1465,6 +1472,374 @@ describe("guestCommsService.send — what changes while it runs", () => {
       result: "linked_account",
       reason: null,
     });
+  });
+});
+
+describe("guestCommsService — asks to one mailbox over every wedding", () => {
+  const TODAY = "2026-12-15";
+  const tagOf = async (email: string) => mailboxTag((await LINKS.keys()).mailbox, email);
+  const toMailbox = async (email: string) => `asks-to:${await tagOf(email)}`;
+  const byHost = async (email: string, host = HOST) => `asks-by:${host}:${await tagOf(email)}`;
+  const spend = (db: TestDb, key: string, sent: number) =>
+    void db.insert(ownerNoticeBudget).values({ key, day: TODAY, sent }).run();
+  const full = async (db: TestDb, email: string) => spend(db, await toMailbox(email), 5);
+  const askOf = (guestId: string): GuestCommsAddressOutcome[] => [
+    { guestId, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+    { guestId, kind: "address_confirmation", result: "sent", reason: null },
+  ];
+  const inWedding = async (db: TestDb, n: number, email: string) => {
+    const weddingId = `wed_other_${n}`;
+    insertWedding(db, { id: weddingId, slug: `other-${n}`, displayName: `Wedding ${n}` });
+    const guestId = await seat(db, household(db, { weddingId }), email, { weddingId });
+    return async (host: string, now = NOW) => {
+      const { calls, layer } = fakeKeyedEmail();
+      const req = request({ weddingId, hostOsnProfileId: host });
+      const seen = await preview(db, layer, req, { now });
+      const { outcomes } = await send(db, layer, req, { now });
+      const asks = outcomes.filter((o) => o.kind === "address_confirmation").length;
+      expect(seen.confirmationsToSend).toBe(asks);
+      expect(outcomes).toEqual(asks === 1 ? askOf(guestId) : askOf(guestId).slice(0, 1));
+      return { mailed: sentTo(calls).length, shown: asks };
+    };
+  };
+
+  it("mails a mailbox 5 times a UTC day, whatever the wedding, the host or the spelling, then again the next day", async () => {
+    const db = freshDb();
+    const spellings = ["v.ic@gmail.com", "vic+2@googlemail.com", "vic@gmail.com"];
+    const mailed: number[] = [];
+    for (let n = 0; n < 7; n += 1) {
+      const ask = await inWedding(db, n, spellings[n % 3]!);
+      const got = await ask(`usr_host_${n}`);
+      expect(got.shown).toBe(1);
+      mailed.push(got.mailed);
+    }
+    expect(mailed).toEqual([1, 1, 1, 1, 1, 0, 0]);
+    const key = await toMailbox("vic@gmail.com");
+    expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 5 }]);
+
+    const tomorrow = await inWedding(db, 7, "vic@gmail.com");
+    expect(await tomorrow("usr_host_7", new Date("2026-12-16T00:00:00Z"))).toEqual({
+      mailed: 1,
+      shown: 1,
+    });
+    expect(spentOn(db, key)).toEqual([{ day: "2026-12-16", sent: 1 }]);
+  });
+
+  it("takes 2 asks a UTC day for one mailbox from one host, over all their weddings, and leaves the rest to others", async () => {
+    const db = freshDb();
+    const asks = [];
+    for (let n = 0; n < 5; n += 1) asks.push(await inWedding(db, n, "ada@example.test"));
+    const seen = [];
+    for (const ask of asks.slice(0, 4)) seen.push(await ask(HOST));
+    expect(seen).toEqual([
+      { mailed: 1, shown: 1 },
+      { mailed: 1, shown: 1 },
+      { mailed: 0, shown: 0 },
+      { mailed: 0, shown: 0 },
+    ]);
+    expect(spentOn(db, await byHost("ada@example.test"))).toEqual([{ day: TODAY, sent: 2 }]);
+    expect(await asks[4]!("usr_other_host")).toEqual({ mailed: 1, shown: 1 });
+    expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 3 }]);
+    expect(await asks[2]!(HOST, new Date("2026-12-16T00:00:00Z"))).toEqual({ mailed: 1, shown: 1 });
+  });
+
+  it("makes no ask when the host's other sends used up their 2 since the send read it", async () => {
+    const db = freshDb();
+    const ada = await seat(db, household(db), "ada@example.test");
+    const key = await byHost("ada@example.test");
+    beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => spend(db, key, 2));
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer);
+    expect(calls).toEqual([]);
+    expect(outcomes).toEqual(askOf(ada).slice(0, 1));
+    expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 2 }]);
+    expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
+  });
+
+  const shownFromLog = (db: TestDb, guestId: string) =>
+    logFor(db, guestId).map(({ kind, result, reason }) => {
+      const [held, shown, why = null] = (reason ?? "").split("/");
+      return held === "mailbox_full"
+        ? { kind, result: shown, reason: why }
+        : { kind, result, reason };
+    });
+
+  const accepted: KeyedAnswer = { accepted: 1, refused: 0, refusedIndexes: [] };
+  it.each<[string, KeyedAnswer, boolean, number]>([
+    ["alone in its batch", accepted, false, 0],
+    ["beside another address", accepted, true, 0],
+    ["with one ask left to the host", accepted, true, 999],
+    [
+      "in a batch Resend refuses",
+      new EmailError({ reason: "dispatch_failed", status: 422 }),
+      true,
+      0,
+    ],
+    [
+      "in a batch over Resend's limit",
+      new EmailError({ reason: "rate_limited", status: 429 }),
+      true,
+      0,
+    ],
+    ["in a batch Resend does not answer", "hang", true, 0],
+  ])(
+    "shows a host the same for a mailbox past its 5 as for a fresh one: %s",
+    async (_, answer, beside, hostSpent) => {
+      const seen = async (atCap: boolean) => {
+        const db = freshDb();
+        sequence = 0;
+        const ids = [await seat(db, household(db), "ada@example.test")];
+        if (beside) ids.push(await seat(db, household(db), "bo@example.test"));
+        if (atCap) await full(db, "ada@example.test");
+        if (hostSpent > 0) spend(db, `asks:${HOST}`, hostSpent);
+        const { calls, layer } = fakeKeyedEmail(() => answer);
+        const before = await preview(db, layer);
+        const sent = await send(db, layer);
+        expect(sentTo(calls).includes("ada@example.test")).toBe(!atCap);
+        return {
+          before,
+          sent,
+          log: ids.map((id) => shownFromLog(db, id)),
+          host: [
+            spentOn(db, `asks:${HOST}`),
+            spentOn(db, await byHost("ada@example.test")),
+            spentOn(db, await byHost("bo@example.test")),
+          ],
+        };
+      };
+      const atCap = await seen(true);
+      expect(atCap).toEqual(await seen(false));
+      expect(atCap.before.confirmationsToSend).toBe(beside && hostSpent === 0 ? 2 : 1);
+    },
+  );
+
+  it("shows a host with several weddings the same stop at 2, with the mailbox past its 5 or fresh", async () => {
+    const seen = async (atCap: boolean) => {
+      const db = freshDb();
+      if (atCap) await full(db, "ada@example.test");
+      const shown: number[] = [];
+      for (let n = 0; n < 3; n += 1) {
+        const ask = await inWedding(db, n, "ada@example.test");
+        shown.push((await ask(HOST)).shown);
+      }
+      return shown;
+    };
+    expect(await seen(true)).toEqual([1, 1, 0]);
+    expect(await seen(false)).toEqual([1, 1, 0]);
+  });
+
+  const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
+  const refusedBatch = new EmailError({ reason: "dispatch_failed", status: 422 });
+  it.each<[string, readonly KeyedAnswer[], number, readonly GuestCommsAddressOutcome["result"][]]>([
+    ["every batch is taken", [], 0, ["sent", "sent", "sent"]],
+    [
+      "the first send stops at a rate limit in its batch",
+      [accepted, rateLimited],
+      120,
+      ["not_sent", "sent", "sent", "sent"],
+    ],
+    [
+      "the first send stops at a rate limit in the batch before",
+      [rateLimited],
+      120,
+      ["not_sent", "sent", "sent", "sent"],
+    ],
+    [
+      "its batch is refused in the first send",
+      [accepted, refusedBatch],
+      120,
+      ["failed", "sent", "sent", "sent"],
+    ],
+    [
+      "its batch is not answered in the first send",
+      [accepted, "hang", "hang"],
+      120,
+      ["unknown", "sent", "sent"],
+    ],
+  ])(
+    "shows a host the same at every preview and send, over 4 weeks, for a mailbox past its 5 as for a fresh one when %s",
+    async (_, answers, before, asks) => {
+      const steps = [0, 0, 1, 7, 8, 14, 21, 28].map((d) => new Date(NOW.getTime() + d * DAY_MS));
+      const seen = async (atCap: boolean) => {
+        const db = freshDb();
+        sequence = 0;
+        const others = before === 0 ? [] : await many(db, before, false);
+        sequence = 9_998;
+        const ada = await seat(db, household(db), "ada@example.test");
+        const left = [...answers];
+        const { calls, layer } = fakeKeyedEmail(() => left.shift() ?? accepted);
+        const at = [];
+        for (const now of steps) {
+          const day = now.toISOString().slice(0, 10);
+          const key = await toMailbox("ada@example.test");
+          if (atCap && spentOn(db, key).every((row) => row.day !== day)) {
+            db.insert(ownerNoticeBudget).values({ key, day, sent: 5 }).run();
+          }
+          const counted = await preview(db, layer, request(), { now });
+          const sent = await send(db, layer, request(), { now });
+          const ask = await askRow(db, "ada@example.test");
+          at.push({
+            counted,
+            sent,
+            log: [ada, ...others].map((id) => shownFromLog(db, id)),
+            ask: [ask?.requests ?? 0, ask?.requestedAt ?? null],
+            host: [spentOn(db, `asks:${HOST}`), spentOn(db, await byHost("ada@example.test"))],
+          });
+        }
+        const shown = at.flatMap(({ sent }) =>
+          sent.outcomes
+            .filter((o) => o.guestId === ada && o.kind === "address_confirmation")
+            .map((o) => o.result),
+        );
+        const mailed = sentTo(calls).filter((to) => to === "ada@example.test");
+        return { at, shown, mailed: mailed.length };
+      };
+      const atCap = await seen(true);
+      const fresh = await seen(false);
+      for (const [i, step] of fresh.at.entries()) expect(atCap.at[i]).toEqual(step);
+      expect(atCap.shown).toEqual([...asks]);
+      expect(atCap.mailed).toBe(0);
+      expect(fresh.mailed).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it("logs a held-back ask as skipped with its own reason, and mails the mailbox after the 7 days", async () => {
+    const db = freshDb();
+    const ada = await seat(db, household(db), "ada@example.test");
+    await full(db, "ada@example.test");
+    const { calls, layer } = fakeKeyedEmail();
+    const metric = { kind: "address_confirmation", outcome: "skipped" } as const;
+    const counted = await counterValue(CIRE_METRICS.guestCommsAddresses, metric);
+    await send(db, layer);
+    expect(calls).toEqual([]);
+    expect(logFor(db, ada)).toEqual([
+      {
+        kind: "address_confirmation",
+        result: "skipped",
+        reason: "mailbox_full/sent",
+        via: false,
+      },
+      { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
+    ]);
+    expect(await counterValue(CIRE_METRICS.guestCommsAddresses, metric)).toBe(counted + 1);
+    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
+    expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
+
+    const next = fakeKeyedEmail();
+    const later = new Date(NOW.getTime() + 7 * DAY_MS);
+    await send(db, next.layer, request(), { now: later });
+    expect(sentTo(next.calls)).toEqual(["ada@example.test"]);
+    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 2, requestedAt: later });
+  });
+
+  it("keeps the mailbox's day as it was when a batch with a held-back ask does not go", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    await seat(db, household(db), "bo@example.test");
+    await full(db, "ada@example.test");
+    const { layer } = fakeKeyedEmail(() => new EmailError({ reason: "rate_limited", status: 429 }));
+    await send(db, layer);
+    expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
+    expect(spentOn(db, await toMailbox("bo@example.test"))).toEqual([{ day: TODAY, sent: 0 }]);
+  });
+
+  it("holds back an ask when other weddings used the last one since the send read it", async () => {
+    const db = freshDb();
+    const ada = await seat(db, household(db), "ada@example.test");
+    const key = await toMailbox("ada@example.test");
+    beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => spend(db, key, 5));
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer);
+    expect(calls).toEqual([]);
+    expect(outcomes).toEqual(askOf(ada));
+    expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 5 }]);
+  });
+
+  it.each<[string, KeyedAnswer, number, number]>([
+    ["refused", new EmailError({ reason: "dispatch_failed", status: 422 }), 0, 0],
+    ["rate limited", new EmailError({ reason: "rate_limited", status: 429 }), 0, 0],
+    ["taken but for one address", { accepted: 1, refused: 1, refusedIndexes: [0] }, 0, 1],
+    ["not answered", "hang", 1, 1],
+  ])("gives back only the asks that did not go from a batch %s", async (_, answer, ada, bo) => {
+    for (const before of [1, 0]) {
+      const db = freshDb();
+      const addresses = ["ada@example.test", "bo@example.test"];
+      const keys = [];
+      for (const email of addresses) {
+        await seat(db, household(db), email);
+        keys.push([await toMailbox(email), await byHost(email)]);
+      }
+      if (before > 0) for (const key of keys.flat()) spend(db, key, before);
+      const { calls, layer } = fakeKeyedEmail(() => answer);
+      await send(db, layer);
+      expect(calls[0]!.inputs).toHaveLength(2);
+      for (const [i, asks] of [ada, bo].entries()) {
+        for (const key of keys[i]!) {
+          expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: before + asks }]);
+        }
+      }
+    }
+  });
+
+  it("still mails a confirmed address past the cap, and counts nothing for it or for a send that cannot deliver", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    await confirmed(db, "ada@example.test");
+    await full(db, "ada@example.test");
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    expect(sentTo(calls)).toEqual(["ada@example.test"]);
+    expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
+
+    await seat(db, household(db), "bo@example.test");
+    await send(db, unkeyedEmail().layer);
+    await send(db, fakeKeyedEmail().layer, request(), { links: null });
+    for (const key of [await toMailbox("bo@example.test"), await byHost("bo@example.test")]) {
+      expect(spentOn(db, key)).toEqual([]);
+    }
+  });
+
+  it("keeps no more of the mailbox than a keyed tag and a count", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    const { layer } = fakeKeyedEmail();
+    await send(db, layer);
+    const rows = db.select().from(ownerNoticeBudget).all();
+    expect(rows.map((r) => r.key).toSorted()).toEqual(
+      [
+        `asks:${HOST}`,
+        await toMailbox("ada@example.test"),
+        await byHost("ada@example.test"),
+      ].toSorted(),
+    );
+    const plain = await Promise.all(
+      ["ada@example.test", `${W}:ada@example.test`].map((text) => sha256Hex(text)),
+    );
+    for (const value of ["ada@example.test", W, ...plain]) {
+      expect(JSON.stringify(rows)).not.toContain(value);
+    }
+  });
+});
+
+describe("guestCommsService — reads of the day's counts", () => {
+  it("finds every row it counts, sweeps or gives back by an index, however many the day has", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    const statements = recordStatements(db);
+    const { layer } = fakeKeyedEmail(
+      () => new EmailError({ reason: "dispatch_failed", status: 422 }),
+    );
+    await preview(db, layer);
+    await send(db, layer);
+    const counting = statements.filter((s) => s.sql.includes("owner_notice_budget"));
+    expect(counting.length).toBeGreaterThanOrEqual(6);
+    for (const { sql } of counting) {
+      const plan = db.$client.prepare<{ detail: string }, []>(`explain query plan ${sql}`).all();
+      const steps = plan.map((step) => step.detail).join("\n");
+      expect(steps).not.toContain("SCAN owner_notice_budget");
+      expect(steps).not.toContain("(day=?)");
+      expect(steps).not.toMatch(/SEARCH email_confirmation_asks .*\(wedding_id=\?\)/);
+    }
   });
 });
 

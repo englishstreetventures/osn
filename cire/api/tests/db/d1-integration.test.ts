@@ -52,7 +52,7 @@ import {
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -7273,6 +7273,20 @@ describe("guest comms over real D1 (Miniflare)", () => {
         .from(ownerNoticeBudget)
         .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
     ).toEqual([{ sent: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-to:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-by:usr_comms_1000:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
     await db.delete(weddings).where(eq(weddings.id, weddingId));
   });
 
@@ -7297,6 +7311,49 @@ describe("guest comms over real D1 (Miniflare)", () => {
       await db.delete(weddings).where(eq(weddings.id, weddingId));
     }
   });
+
+  it.each([
+    [
+      "eight hosts, each with their own wedding, mail it 5 times",
+      8,
+      (i: number) => `usr_many_${i}`,
+      5,
+    ],
+    ["one host with four weddings mails it twice", 4, () => "usr_many", 2],
+  ] as const)(
+    "sends at once ask one mailbox no more than its day allows: %s",
+    async (_, n, hostOf, most) => {
+      const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+      const email = `asked.by.${n}@example.test`;
+      const weddingIds = Array.from({ length: n }, (_unused, i) => `wed_comms_mailbox_${n}_${i}`);
+      for (const weddingId of weddingIds) {
+        const familyId = `fam_${weddingId}`;
+        await db
+          .insert(weddings)
+          .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+        await db
+          .insert(families)
+          .values({ id: familyId, weddingId, publicId: weddingId, familyName: "Many", ...stamps });
+        await db.insert(guests).values({
+          id: `gst_${weddingId}`,
+          familyId,
+          firstName: "Asked",
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest",
+          ...stamps,
+        });
+      }
+      const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+      await Promise.all(
+        senders.map(({ weddingId, layer }, i) => sendComms(db, weddingId, hostOf(i), layer)),
+      );
+      expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(most);
+      for (const weddingId of weddingIds) {
+        await db.delete(weddings).where(eq(weddings.id, weddingId));
+      }
+    },
+  );
 
   it("one host's sends at once, for two weddings, ask no more than 1,000 addresses in a day", async () => {
     const weddingIds = ["wed_comms_cap_a", "wed_comms_cap_b"];

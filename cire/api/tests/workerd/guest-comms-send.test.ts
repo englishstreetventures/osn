@@ -25,9 +25,9 @@ describe("a guest email send on workerd", () => {
     expect(booted.posted).toHaveLength(1);
     const emails = booted.posted[0]!;
     expect(emails.map((e) => e.to[0]).toSorted()).toEqual([
-      "guest0@example.test",
-      "guest1@example.test",
-      "guest2@example.test",
+      "guest0.wed_small@example.test",
+      "guest1.wed_small@example.test",
+      "guest2.wed_small@example.test",
     ]);
     const keys = await guestLinkKeysFor(LINK_SECRET)!();
     for (const email of emails) {

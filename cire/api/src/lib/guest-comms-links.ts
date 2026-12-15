@@ -1,5 +1,8 @@
+import { guestMailbox } from "@cire/guest-email";
+
 const UNSUBSCRIBE_INFO = "cire-guest-unsubscribe-v1";
 const CONFIRM_INFO = "cire-guest-confirm-v1";
+const MAILBOX_INFO = "cire-guest-mailbox-v1";
 const PAYLOAD_VERSION = "v1";
 const IV_BYTES = 12;
 const MAX_TOKEN_LENGTH = 512;
@@ -24,32 +27,58 @@ function b64urlToBytes(raw: string): Uint8Array | null {
   }
 }
 
-async function deriveKey(secret: string, info: string): Promise<CryptoKey> {
+type DeriveKey = Parameters<typeof crypto.subtle.deriveKey>;
+
+async function deriveKey(
+  secret: string,
+  info: string,
+  use: DeriveKey[2],
+  usages: DeriveKey[4],
+): Promise<CryptoKey> {
   const ikm = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, [
     "deriveKey",
   ]);
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: encoder.encode(info) },
     ikm,
-    { name: "AES-GCM", length: 256 },
+    use,
     false,
-    ["encrypt", "decrypt"],
+    usages,
   );
 }
 
-/** One key per kind of link, so a token made for one never opens as the other. */
+const linkKey = (secret: string, info: string): Promise<CryptoKey> =>
+  deriveKey(secret, info, { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]);
+
+/**
+ * One key per kind of link, so a token made for one never opens as the other,
+ * and one that seals nothing, for {@link mailboxTag}.
+ */
 export interface GuestLinkKeys {
   readonly unsubscribe: CryptoKey;
   readonly confirm: CryptoKey;
+  readonly mailbox: CryptoKey;
 }
 
-/** Both link keys from `CIRE_GUEST_LINK_SECRET`. Derive once per isolate or run. */
+/** Every guest mail key from `CIRE_GUEST_LINK_SECRET`. Derive once per isolate or run. */
 export async function deriveGuestLinkKeys(secret: string): Promise<GuestLinkKeys> {
-  const [unsubscribe, confirm] = await Promise.all([
-    deriveKey(secret, UNSUBSCRIBE_INFO),
-    deriveKey(secret, CONFIRM_INFO),
+  const [unsubscribe, confirm, mailbox] = await Promise.all([
+    linkKey(secret, UNSUBSCRIBE_INFO),
+    linkKey(secret, CONFIRM_INFO),
+    deriveKey(secret, MAILBOX_INFO, { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]),
   ]);
-  return { unsubscribe, confirm };
+  return { unsubscribe, confirm, mailbox };
+}
+
+/**
+ * What stands for the mailbox `email` reaches, whatever its spelling
+ * (`guestMailbox`), in a count no wedding keys: its HMAC-SHA-256 under the
+ * `mailbox` key, in lower-case hex. Without `CIRE_GUEST_LINK_SECRET` nobody can
+ * test it against a guessed address, which a plain hash would allow.
+ */
+export async function mailboxTag(key: CryptoKey, email: string): Promise<string> {
+  const tag = await crypto.subtle.sign("HMAC", key, encoder.encode(guestMailbox(email)));
+  return new Uint8Array(tag).toHex();
 }
 
 /**

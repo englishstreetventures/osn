@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS owner_notice_budget (
   sent INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (key, day)
 );
+CREATE INDEX IF NOT EXISTS owner_notice_budget_day_idx ON owner_notice_budget (day);
 
 CREATE TABLE IF NOT EXISTS realtime_subscribe_budget (
   osn_profile_id TEXT NOT NULL,

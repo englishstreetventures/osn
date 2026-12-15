@@ -1,9 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { createHmac, hkdfSync } from "node:crypto";
 
 import {
   deriveGuestLinkKeys,
   guestLinkKeysFor,
   guestLinkUrl,
+  mailboxTag,
   openGuestLink,
   sealGuestLink,
 } from "../../src/lib/guest-comms-links";
@@ -188,6 +190,22 @@ describe("guest comms links", () => {
       expect(decoded).not.toContain(part);
     }
     expect(a.length).toBeLessThanOrEqual(512);
+  });
+
+  it("tags a mailbox by the documented key, the same for every spelling of it and under no other secret", async () => {
+    const { mailbox } = await deriveGuestLinkKeys(SECRET);
+    const key = hkdfSync("sha256", SECRET, "", "cire-guest-mailbox-v1", 32);
+    const documentedTag = createHmac("sha256", Buffer.from(key))
+      .update("vic@gmail.com")
+      .digest("hex");
+    for (const email of ["vic@gmail.com", "v.i.c+wedding@googlemail.com"]) {
+      expect(await mailboxTag(mailbox, email)).toBe(documentedTag);
+    }
+    expect(await mailboxTag(mailbox, "vi@gmail.com")).not.toBe(documentedTag);
+    const other = await deriveGuestLinkKeys(`${SECRET}-other`);
+    expect(await mailboxTag(other.mailbox, "vic@gmail.com")).not.toBe(documentedTag);
+    expect(mailbox.extractable).toBe(false);
+    expect(mailbox.usages).toEqual(["sign"]);
   });
 
   it("builds each link on the API's own origin", () => {

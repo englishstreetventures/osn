@@ -232,7 +232,12 @@ export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "ski
  * `via_account` marks a seat mailed at its linked Musubi account's address or
  * stopped from it; a host-facing read reports such a row as "linked account"
  * and no more, so its result tells a host nothing about that address or the
- * stop.
+ * stop. A `skipped` row whose reason starts `mailbox_full/` is an ask held back
+ * because the mailbox had its day's asks from every wedding together; the rest
+ * of the reason is the result, and its reason, that any host-facing read must
+ * show in its place, as for an ask that was made (`heldReason` in
+ * `cire/api/src/services/guest-comms-log.ts`). No such read or count may tell
+ * the two apart.
  */
 export const guestCommsLog = sqliteTable(
   "guest_comms_log",
@@ -290,7 +295,8 @@ export const emailConfirmations = sqliteTable(
  * Gmail), so one mailbox is counted once however its address is spelled; it
  * equals `email_hash` when the two forms are the same. `claim_id` names the
  * batch that made the latest ask, so only that batch gives it back when the
- * email did not go.
+ * email did not go. An ask held back (`mailbox_full` in `guest_comms_log`) is
+ * counted and timed here like one that was made.
  */
 export const emailConfirmationAsks = sqliteTable(
   "email_confirmation_asks",
@@ -986,9 +992,14 @@ export const hostRsvpNotices = sqliteTable(
  * Emails counted against a key on one UTC day, shared by every Worker isolate,
  * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
  * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
- * address confirmations count on `asks:<osn profile id>`, the host who sends.
- * Rows older than the current day are deleted by the next notice or the next
- * send to guests.
+ * address confirmations count on `asks:<osn profile id>`, the host who sends,
+ * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
+ * `asks-by:<osn profile id>:<tag>`, that host's asks of that mailbox. The tag is
+ * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
+ * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
+ * address can be tested against it. Rows older than the current day are deleted
+ * by the next notice or the next send to guests, through the index on `day`, so
+ * that delete reads only the rows it removes.
  */
 export const ownerNoticeBudget = sqliteTable(
   "owner_notice_budget",
@@ -997,7 +1008,7 @@ export const ownerNoticeBudget = sqliteTable(
     day: text("day").notNull(),
     sent: integer("sent").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.key, t.day] })],
+  (t) => [primaryKey({ columns: [t.key, t.day] }), index("owner_notice_budget_day_idx").on(t.day)],
 );
 
 /**

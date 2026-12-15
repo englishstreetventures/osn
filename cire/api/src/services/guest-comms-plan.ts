@@ -18,7 +18,8 @@ import { Effect } from "effect";
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
-import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
+import { type GuestLinkKeys, mailboxTag } from "../lib/guest-comms-links";
+import { asksByHost, noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import { bindsSeat, hashGuestEmail } from "./email-suppression";
 
 /** A kind of guest email a caller sends; the confirmation is the pipeline's own. */
@@ -53,6 +54,15 @@ const ASK_SPACING_S = 7 * 24 * 60 * 60;
 
 /** Confirmation emails one host may cause in a UTC day, over all their weddings. */
 export const ASKS_PER_HOST_PER_DAY = 1000;
+
+/** Confirmation emails one mailbox gets in a UTC day, over every wedding. */
+export const ASKS_PER_MAILBOX_PER_DAY = 5;
+
+/**
+ * Asks one host may make of one mailbox in a UTC day, over all their weddings,
+ * so that no host uses up {@link ASKS_PER_MAILBOX_PER_DAY} alone.
+ */
+export const ASKS_PER_HOST_AND_MAILBOX_PER_DAY = 2;
 
 /** True for an `email_confirmation_asks` row whose mailbox may not be asked again yet. */
 export const askBlocked = (nowS: number): SQL =>
@@ -183,6 +193,7 @@ function planSeats(
   rows: readonly SeatRow[],
   mailboxes: ReadonlyMap<string, string>,
   blocked: ReadonlySet<string>,
+  usedUp: ReadonlySet<string>,
   asksLeft: number,
 ): Omit<Planned, "weddingName"> {
   const plans: Plan[] = [];
@@ -218,7 +229,12 @@ function planSeats(
       if (row.confirmed === 1) {
         if (row.recent === 1) skip("repeat");
         else plans.push({ kind: "mail", row, via, address });
-      } else if (asked.size < asksLeft && !asked.has(mailbox) && !blocked.has(mailbox)) {
+      } else if (
+        asked.size < asksLeft &&
+        !asked.has(mailbox) &&
+        !blocked.has(mailbox) &&
+        !usedUp.has(row.guestId)
+      ) {
         asked.add(mailbox);
         plans.push({ kind: "confirm", row, via, address, mailbox });
       } else skip("unconfirmed");
@@ -243,11 +259,36 @@ async function mailboxHashes(
   );
 }
 
+async function seatsUsedUp(
+  rows: readonly SeatRow[],
+  hostOsnProfileId: string,
+  budgetKeys: ReadonlySet<string>,
+  keys: (() => Promise<GuestLinkKeys>) | null,
+): Promise<ReadonlySet<string>> {
+  if (keys === null || budgetKeys.size === 0) return new Set();
+  const { mailbox } = await keys();
+  const seats = await Promise.all(
+    rows.map(async ({ guestId, email, confirmed }) =>
+      email !== null &&
+      confirmed !== 1 &&
+      budgetKeys.has(noticeBudgetKey.asksBy(hostOsnProfileId, await mailboxTag(mailbox, email)))
+        ? [guestId]
+        : [],
+    ),
+  );
+  return new Set(seats.flat());
+}
+
 /**
  * Read the seats of `request`'s households, the mailboxes the wedding may not
- * ask again yet and what is left of the host's asks for the day, in one D1
- * call, and decide what a send at `now` does with each seat. Writes nothing. A
- * linked account's address is read only for a send that can deliver.
+ * ask again yet, what is left of the host's asks for the day and the mailboxes
+ * they have asked as often as they may, in one D1 call, and decide what a send
+ * at `now` does with each seat. Writes nothing. A linked account's address is
+ * read only for a send that can deliver.
+ *
+ * A mailbox's day over every wedding ({@link ASKS_PER_MAILBOX_PER_DAY}) is left
+ * out: the plan is what a host's preview counts, and nothing a host sees may
+ * turn on another wedding's asks.
  */
 export function planGuestMail(
   request: {
@@ -257,12 +298,15 @@ export function planGuestMail(
     readonly hostOsnProfileId: string;
   },
   now: Date,
+  keys: (() => Promise<GuestLinkKeys>) | null,
   withAccountEmail: boolean,
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
     const nowS = epochSeconds(now);
-    const [seats, blocked, spent] = yield* Effect.promise(() =>
+    const day = noticeBudgetDay(now);
+    const { hostOsnProfileId } = request;
+    const [seats, blocked, spent, pairs] = yield* Effect.promise(() =>
       commitBatchResults(db, [
         seatsQuery(db, request, nowS, withAccountEmail),
         db
@@ -274,18 +318,38 @@ export function planGuestMail(
           .from(ownerNoticeBudget)
           .where(
             and(
-              eq(ownerNoticeBudget.key, noticeBudgetKey.asks(request.hostOsnProfileId)),
-              eq(ownerNoticeBudget.day, noticeBudgetDay(now)),
+              eq(ownerNoticeBudget.key, noticeBudgetKey.asks(hostOsnProfileId)),
+              eq(ownerNoticeBudget.day, day),
+            ),
+          ),
+        db
+          .select({ key: ownerNoticeBudget.key })
+          .from(ownerNoticeBudget)
+          .where(
+            and(
+              asksByHost(sql`${hostOsnProfileId}`),
+              // WARNING: the `+` keeps SQLite off the index on `day`, which reads every mailbox asked today.
+              sql`+${ownerNoticeBudget.day} = ${day}`,
+              gte(ownerNoticeBudget.sent, ASKS_PER_HOST_AND_MAILBOX_PER_DAY),
             ),
           ),
       ]),
     );
     const rows = seats as readonly SeatRow[];
     const mailboxes = yield* Effect.promise(() => mailboxHashes(request.weddingId, rows));
+    const usedUp = yield* Effect.promise(() =>
+      seatsUsedUp(
+        rows,
+        hostOsnProfileId,
+        new Set((pairs as readonly { key: string }[]).map((r) => r.key)),
+        keys,
+      ),
+    );
     const planned = planSeats(
       rows,
       mailboxes,
       new Set((blocked as readonly { mailbox: string }[]).map((r) => r.mailbox)),
+      usedUp,
       ASKS_PER_HOST_PER_DAY - ((spent as readonly { sent: number }[])[0]?.sent ?? 0),
     );
     return { ...planned, weddingName: rows[0]?.weddingName ?? "" };

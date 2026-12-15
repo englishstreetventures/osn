@@ -43,6 +43,7 @@ const P = "usr_erased";
 const P2 = "usr_erased_second";
 const OTHER = "usr_other";
 const EDITOR = "usr_editor";
+const TAG = "a".repeat(64);
 const DELETED = "deleted";
 
 function makeDb(): TestDb {
@@ -955,10 +956,14 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .values([
           { key: `actor:${profile}`, day: "2026-11-16" },
           { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
+          { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
         ])
         .run();
     }
-    db.insert(ownerNoticeBudget).values({ key: "wedding:wed_a", day: "2026-11-16" }).run();
+    const unnamed = ["wedding:wed_a", `asks-to:${TAG}`, `asks-by:${P}_too:${TAG}`];
+    db.insert(ownerNoticeBudget)
+      .values(unnamed.map((key) => ({ key, day: "2026-11-16" })))
+      .run();
 
     await erase(db).result;
 
@@ -977,7 +982,9 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .all()
         .map((r) => r.key)
         .toSorted(),
-    ).toEqual([`actor:${OTHER}`, `asks:${OTHER}`, "wedding:wed_a"]);
+    ).toEqual(
+      [`actor:${OTHER}`, `asks:${OTHER}`, `asks-by:${OTHER}:${TAG}`, ...unnamed].toSorted(),
+    );
   });
 
   it("a guest account link of the person's profile goes too, whatever account it names", async () => {
@@ -1736,6 +1743,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
       .values([
         { key: `actor:${profile}`, day: "2026-11-16" },
         { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
+        { key: `asks-by:${profile}:${TAG}`, day: "2026-11-16", sent: 2 },
       ])
       .run();
   }
@@ -1836,8 +1844,9 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         .select({ key: ownerNoticeBudget.key })
         .from(ownerNoticeBudget)
         .all()
-        .map((r) => r.key),
-    ).toEqual([`actor:${BYSTANDER}`, `asks:${BYSTANDER}`]);
+        .map((r) => r.key)
+        .toSorted(),
+    ).toEqual([`actor:${BYSTANDER}`, `asks-by:${BYSTANDER}:${TAG}`, `asks:${BYSTANDER}`]);
 
     for (const [table, column, where, after] of ATTRIBUTION) {
       const held = where.replace("wed_attr", "w_held");

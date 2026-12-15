@@ -17,6 +17,7 @@ import {
   type GuestLinkKeys,
   type GuestLinkTarget,
   guestLinkUrl,
+  mailboxTag,
   sealGuestLink,
 } from "../lib/guest-comms-links";
 import { metricGuestCommsAddresses } from "../metrics";
@@ -27,11 +28,15 @@ import {
   unsubscribeAddressStatements,
 } from "./email-suppression";
 import {
+  type AskedMailbox,
   claimAsksStatements,
+  countAsksStatements,
   type GuestCommsResult,
+  heldReason,
   insertLogStatement,
   type LogRow,
   logRow,
+  type Outcome,
   releaseAsksStatements,
   type SendContext,
   settleStatements,
@@ -93,7 +98,10 @@ export type GuestCommsDelivery =
  * What came of one email to one seat, as its comms log row says, except for
  * a seat mailed at its linked musubi account's address, or stopped from it
  * (kept or since cleared): that reads `linked_account` and no more, so nothing
- * a host sees turns on that address or shows the stop.
+ * a host sees turns on that address or shows the stop. And except for an ask
+ * held back because other weddings have asked the mailbox enough that day: that
+ * reads as the other emails of its batch ended, or as `sent` with none beside
+ * it, so nothing here turns on another wedding.
  */
 export interface GuestCommsAddressOutcome {
   readonly guestId: string;
@@ -181,8 +189,6 @@ function readAnswer(exit: Exit.Exit<Option.Option<KeyedBatchResult>, EmailError>
   return { kind: "unknown", reason: "dispatch_failed" };
 }
 
-type Outcome = Pick<LogRow, "result" | "reason">;
-
 const outcomeAt = (answer: Answer, index: number): Outcome => {
   switch (answer.kind) {
     case "accepted":
@@ -228,7 +234,7 @@ const unsentRows = (
 interface Message {
   readonly input: SendEmailInput;
   readonly row: LogRow;
-  readonly mailbox: string | null;
+  readonly asks: AskedMailbox | null;
 }
 
 interface Writer {
@@ -262,6 +268,7 @@ async function writeMessage(writer: Writer, plan: Deliverable): Promise<Message>
       guestId,
       to: { address: hash },
     });
+    const asks = { hash: plan.mailbox, tag: await mailboxTag(keys.mailbox, to) };
     return {
       input: {
         template: "guest-address-confirmation",
@@ -274,9 +281,9 @@ async function writeMessage(writer: Writer, plan: Deliverable): Promise<Message>
         result: "unknown",
         reason: null,
         via,
-        to: { emailHash: hash, mailbox: plan.mailbox },
+        to: { emailHash: hash, asks },
       }),
-      mailbox: plan.mailbox,
+      asks,
     };
   }
   const composed = request.compose({ guestId, familyId });
@@ -296,14 +303,25 @@ async function writeMessage(writer: Writer, plan: Deliverable): Promise<Message>
           }
         : { emailHash: plan.address.hash },
     }),
-    mailbox: null,
+    asks: null,
   };
 }
 
-const outcomeOf = (row: LogRow): GuestCommsAddressOutcome =>
-  row.via
-    ? { guestId: row.guestId, kind: row.kind, result: "linked_account", reason: null }
-    : { guestId: row.guestId, kind: row.kind, result: row.result, reason: row.reason };
+const outcomeOf = (row: LogRow): GuestCommsAddressOutcome => {
+  const { guestId, kind } = row;
+  if (row.via) return { guestId, kind, result: "linked_account", reason: null };
+  const { result, reason } = row.shownAs ?? row;
+  return { guestId, kind, result, reason };
+};
+
+const heldRow = ({ row }: Message, shown: Outcome): LogRow => ({
+  ...row,
+  result: "skipped",
+  reason: heldReason(shown),
+  shownAs: shown,
+});
+
+const didNotGo = ({ result }: Outcome): boolean => result === "failed" || result === "not_sent";
 
 const recordMetrics = (rows: readonly LogRow[]): void => {
   for (const group of Map.groupBy(rows, (r) => `${r.kind} ${r.result}`).values()) {
@@ -314,7 +332,10 @@ const recordMetrics = (rows: readonly LogRow[]): void => {
 
 const countsOf = (rows: readonly LogRow[]): Record<string, number> =>
   Object.fromEntries(
-    [...Map.groupBy(rows, (r) => outcomeOf(r).result)].map(([key, group]) => [key, group.length]),
+    [...Map.groupBy(rows, (r) => (r.via ? "linked_account" : r.result))].map(([key, group]) => [
+      key,
+      group.length,
+    ]),
   );
 
 const write = (
@@ -364,31 +385,38 @@ const deliver = (
       const messages = written.value;
       const claimId = `${sendId}/${n}`;
       const asking = messages.flatMap((m) =>
-        m.mailbox === null ? [] : [unconfirmedRow(m.row.guestId, kind)],
+        m.asks === null ? [] : [unconfirmedRow(m.row.guestId, kind)],
       );
       const rows = messages.map((m) => m.row);
+      const first = [...settling, ...claimAsksStatements(db, send, claimId, rows)];
       const answers = yield* write(
         db,
         [
-          ...settling,
-          ...claimAsksStatements(db, send, claimId, rows),
+          ...first,
           insertLogStatement(db, send, claimId, [...resting, ...asking, ...rows]),
+          ...countAsksStatements(db, send, claimId, rows),
         ],
         "log",
       );
       settling = [];
       resting = [];
       ended.push(...asking);
-      const kept = new Map((answers.at(-1) as WrittenRow[]).map((r) => [r.id, r]));
+      const kept = new Map((answers[first.length] as WrittenRow[]).map((r) => [r.id, r]));
       const going: Message[] = [];
+      const held: Message[] = [];
       for (const m of messages) {
         const row = kept.get(m.row.id);
         if (row?.result === "unknown") going.push(m);
-        else if (m.mailbox === null) {
+        else if (m.asks === null) {
           ended.push({ ...m.row, result: "skipped", reason: row?.reason ?? "changed" });
-        }
+        } else if (row !== undefined) held.push(m);
       }
-      if (going.length === 0) continue;
+      if (going.length === 0) {
+        const heldRows = held.map((m) => heldRow(m, { result: "sent", reason: null }));
+        ended.push(...heldRows);
+        settling = settleStatements(db, heldRows);
+        continue;
+      }
 
       const inputs = going.map((m) => m.input);
       const attempt = () =>
@@ -403,17 +431,20 @@ const deliver = (
         if (again.kind === "accepted") answer = again;
       }
 
-      const settled = going.map((m, i) => ({ ...m.row, ...outcomeAt(answer, i) }));
-      const released = going.flatMap((m, i) => {
-        const { result } = outcomeAt(answer, i);
-        return m.mailbox !== null && (result === "failed" || result === "not_sent")
-          ? [m.mailbox]
-          : [];
-      });
+      const ofBatch = outcomeAt(answer, -1);
+      const settled = [
+        ...going.map((m, i) => ({ ...m.row, ...outcomeAt(answer, i) })),
+        ...held.map((m) => heldRow(m, ofBatch)),
+      ];
+      const asksOf = (some: readonly Message[]) =>
+        some.flatMap((m) => (m.asks === null ? [] : [m.asks]));
       ended.push(...settled);
       settling = [
         ...settleStatements(db, settled),
-        ...releaseAsksStatements(db, send, claimId, released),
+        ...releaseAsksStatements(db, send, claimId, {
+          made: asksOf(going.filter((_, i) => didNotGo(outcomeAt(answer, i)))),
+          held: didNotGo(ofBatch) ? asksOf(held) : [],
+        }),
       ];
       if (answer.kind === "refused") {
         yield* Effect.logWarning("guest comms: batch refused").pipe(
@@ -448,7 +479,12 @@ export const guestCommsService = {
   ): Effect.Effect<GuestCommsPreview, never, DbService | EmailService> {
     return Effect.gen(function* () {
       const email = yield* EmailService;
-      const { plans, noAddress } = yield* planGuestMail(request, options.now ?? new Date(), false);
+      const { plans, noAddress } = yield* planGuestMail(
+        request,
+        options.now ?? new Date(),
+        options.links?.keys ?? null,
+        false,
+      );
       const skipped = {
         suppressed: 0,
         host_preview: 0,
@@ -505,6 +541,7 @@ export const guestCommsService = {
       const { plans, noAddress, weddingName } = yield* planGuestMail(
         request,
         now,
+        options.links?.keys ?? null,
         delivery.state === "on",
       );
       const send: SendContext = { weddingId, hostOsnProfileId, now };
