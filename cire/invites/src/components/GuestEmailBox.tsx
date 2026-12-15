@@ -26,6 +26,9 @@ import { readMail } from "./utils";
  * which the guest can put back: the API takes that save alone, since a removal
  * would otherwise be final for anyone holding the household code.
  *
+ * With no address stored the box is a form, and shows the address in its place
+ * as soon as one is.
+ *
  * The box says only what is so wherever the address is read. While emails to
  * it are stopped it says that and offers "Start emails again": the same save,
  * of the same address, with the consent box ticked afresh, before the deadline
@@ -127,9 +130,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const invalidId = createUniqueId();
   const reasonId = createUniqueId();
   const errorId = createUniqueId();
-  const [form, setForm] = createSignal<"none" | "address" | "restart">(
-    props.mail.email === null ? "address" : "none",
-  );
+  const [form, setForm] = createSignal<"address" | "restart" | null>(null);
   const [draft, setDraft] = createSignal("");
   const [consent, setConsent] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -187,7 +188,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   }
 
   function showStored(quiet = false) {
-    setForm("none");
+    setForm(null);
     focusAfterRender(() => heading, quiet);
   }
 
@@ -285,8 +286,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       setDraft(isClosed() && removed !== null ? removed : "");
       setConsent(false);
       setTouched(false);
-      setForm("address");
-      focusAfterRender(() => heading, quiet);
+      showStored(quiet);
     } catch {
       setError("Couldn’t remove your email. Please try again.");
     } finally {

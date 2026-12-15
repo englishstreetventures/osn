@@ -5,6 +5,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { LoginSection } from "../../src/components/LoginSection";
 import type { ClaimResult } from "../../src/components/types";
 
+const accountLink = {
+  enabled: true,
+  signedIn: true,
+  linkedGuestIds: [] as string[],
+  account: { displayName: "Chidi O", handle: "chidi", avatarUrl: null, matchesMember: false },
+};
 const household: ClaimResult = {
   publicId: "OKAFOR-LILY-AB12CD",
   familyName: "Okafor",
@@ -14,12 +20,7 @@ const household: ClaimResult = {
   ],
   events: [],
   rsvps: [],
-  accountLink: {
-    enabled: true,
-    signedIn: true,
-    linkedGuestIds: [],
-    account: { displayName: "Chidi O", handle: "chidi", avatarUrl: null, matchesMember: false },
-  },
+  accountLink,
   member: { guestId: "g-chidi" },
 };
 
@@ -100,7 +101,7 @@ it("switches the household to the guest it suggests, then links them", async () 
       if (path === "/api/claim/member") {
         return Response.json({
           member: { guestId: "g-ada" },
-          accountLink: household.accountLink,
+          accountLink,
         });
       }
       return requests.filter(([p]) => p === "/api/account/link").length === 1
@@ -138,6 +139,44 @@ it("switches the household to the guest it suggests, then links them", async () 
   expect(result().member).toEqual({ guestId: "g-ada", delivery: "account" });
   expect(result().accountLink).toMatchObject({ linkedGuestIds: ["g-ada"] });
   expect(await view.findByText(/any wedding emails go to its email address/)).toBeTruthy();
+});
+
+it("shows the link another page made, and where emails go once it is taken off", async () => {
+  const own = { address: "chidi@example.test", source: "guest" };
+  const answers: Record<string, () => Response> = {
+    "POST /api/account/link": () => Response.json({ error: "already_linked" }, { status: 409 }),
+    "POST /api/claim/member": () =>
+      Response.json({
+        member: { guestId: "g-chidi", email: own, delivery: "account" },
+        accountLink: { ...accountLink, linkedGuestIds: ["g-chidi"] },
+      }),
+    "DELETE /api/account/link/g-chidi": () =>
+      Response.json({ linked: false, guestId: "g-chidi", delivery: "stopped" }),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(typeof input === "string" ? input : input.toString());
+      return answers[`${init?.method} ${pathname}`]!();
+    }),
+  );
+  const [result, setResult] = createSignal<ClaimResult>(household);
+  const view = render(() => (
+    <LoginSection
+      apiUrl="https://api.test"
+      result={result()}
+      onClaimed={() => {}}
+      onMemberChange={(update) => setResult(update(result()))}
+    />
+  ));
+  fireEvent.click(await view.findByRole("button", { name: "Link" }, { timeout: 3000 }));
+  await view.findByText("✓ Linked");
+  expect(await view.findByText(/any wedding emails go to its email address/)).toBeTruthy();
+
+  fireEvent.click(view.getByRole("button", { name: "Unlink" }));
+  await view.findByText("Link Chidi to @chidi?");
+  expect(result().member).toEqual({ guestId: "g-chidi", email: own, delivery: "stopped" });
+  expect(await view.findByText(/Wedding emails to it are stopped\./)).toBeTruthy();
 });
 
 it("asks who they are, with focus there, when they are neither guest", async () => {

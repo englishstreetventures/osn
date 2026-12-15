@@ -271,7 +271,7 @@ describe("PulseAccountLink", () => {
       account: ACCOUNT,
     });
     await fireEvent.click(screen.getByRole("button", { name: "Link" }));
-    await waitFor(() => expect(onNotYou).toHaveBeenCalled());
+    await waitFor(() => expect(onNotYou).toHaveBeenCalledExactlyOnceWith(false));
     expect(onLinked).not.toHaveBeenCalled();
   });
 
@@ -363,6 +363,41 @@ describe("PulseAccountLink", () => {
       "This account is linked to your invitation.",
     );
     await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
+  it("asks for another try when that guest cannot be shown", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-bob" }));
+    renderBox(unlinked, { chooses: () => null });
+    await press("Link");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Couldn’t link your account. Please try again.",
+    );
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("says that linking is not available when the API says so", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }));
+    renderBox(unlinked);
+    await press("Link");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Account linking isn’t available right now.",
+    );
+  });
+
+  it("names the unlinking while it runs, and takes back what it said of the last press", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-ada" }));
+    renderBox(unlinked);
+    await press("Link");
+    await screen.findByText("✓ Linked");
+    expect(screen.getByRole("status").textContent).toBe("Ada is linked to @ada.");
+    let answer: (res: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    await press("Unlink");
+    await screen.findByRole("button", { name: "Unlinking…" });
+    expect(screen.getByRole("status").textContent).toBe("");
+    answer(jsonResponse(500, {}));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Unlink" })).toBeTruthy();
   });
 
   it("says nothing of mail for a link that is not mailed", () => {
@@ -506,8 +541,12 @@ describe("PulseAccountLink", () => {
 
     it("keeps the question when saying no fails", async () => {
       await asked();
-      authFetchMock.mockResolvedValueOnce(jsonResponse(502, {}));
+      let answer: (res: Response) => void = () => {};
+      authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
       await press("No, I’m Ada");
+      await screen.findByRole("button", { name: "Linking…" });
+      expect(screen.getByRole("button", { name: "Yes, I’m Bob" })).toBeTruthy();
+      answer(jsonResponse(502, {}));
       expect((await screen.findByRole("alert")).textContent).toContain(
         "Couldn’t link your account.",
       );
@@ -515,13 +554,19 @@ describe("PulseAccountLink", () => {
     });
 
     it("tells two guests of one first name apart", async () => {
-      await asked({}, { firstName: "Ada", lastName: "Mensah" });
+      await asked({}, { firstName: "Ada", lastName: "Mensah", nickname: "Junior" });
       expect(
         screen.getByText(
           "This account’s name matches Ada Mensah on your invitation, not Ada Okafor. Are you Ada Mensah?",
         ),
       ).toBeTruthy();
       expect(screen.getByRole("button", { name: "Yes, I’m Ada Mensah" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "No, I’m Ada Okafor" })).toBeTruthy();
+    });
+
+    it("tells them apart when one has no last name", async () => {
+      await asked({}, { firstName: "Ada", lastName: "" });
+      expect(screen.getByRole("button", { name: "Yes, I’m Ada" }).textContent).toBe("Yes, I’m Ada");
       expect(screen.getByRole("button", { name: "No, I’m Ada Okafor" })).toBeTruthy();
     });
 
@@ -569,6 +614,9 @@ describe("PulseAccountLink", () => {
         emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
         confirmedGuestId: "g-ada",
       });
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { linked: false, guestId: "g-ada" }));
+      await press("Unlink");
+      expect(await screen.findByText("Link Ada to @ada?")).toBeTruthy();
     });
 
     it("asks who they are again on a no, and links nobody", async () => {

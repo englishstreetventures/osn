@@ -230,7 +230,9 @@ describe("GuestEmailBox", () => {
       fetchMock.mockResolvedValueOnce(Response.json({ error: "rsvp_closed" }, { status: 403 }));
       fireEvent.click(screen.getByRole("button", { name: "Add email" }));
       await waitFor(() => expect(screen.queryByLabelText("Your email, Ada")).toBeNull());
-      expect(screen.getByRole("status").textContent).toMatch(/RSVPs have closed/);
+      expect(screen.getByRole("status").textContent).toBe(
+        "RSVPs have closed, so we can’t take a new email address.",
+      );
     });
   });
 
@@ -257,6 +259,26 @@ describe("GuestEmailBox", () => {
     expect(box.textContent).toMatch(/You added this\. It is for your hosts’ emails/);
     expect(box.textContent).not.toMatch(/stopped|musubi/);
     expect(screen.queryByRole("button", { name: "Start emails again" })).toBeNull();
+  });
+
+  it("says that the hosts gave the address, and what can be done with it", () => {
+    const { box } = renderBox({
+      email: { address: "ada@example.test", source: "organiser_attested" },
+      delivery: null,
+    });
+    expect(box.textContent).toMatch(
+      /Your hosts added this\. Change it if it’s wrong, or remove it to stop wedding emails to it\./,
+    );
+  });
+
+  it("says that an address the member gave is deleted once removed", async () => {
+    const { mail } = renderBox({ email: own, delivery: null });
+    fetchMock.mockResolvedValueOnce(Response.json({ email: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove email" }));
+    await waitFor(() => expect(mail()).toEqual({ email: null, delivery: null }));
+    expect(screen.getByRole("status").textContent).toBe(
+      "Removed. We’ve deleted that address from your invitation.",
+    );
   });
 
   describe("with emails to the address stopped", () => {
@@ -340,10 +362,11 @@ describe("GuestEmailBox", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start emails again" }));
       await waitFor(() =>
         expect(screen.getByRole("status").textContent).toMatch(
-          /still stopped\. Someone else on your invitation stopped them/,
+          closed
+            ? /^These emails are still stopped\. Someone else on your invitation stopped them\. They can start them again under their own name\./
+            : /^These emails are still stopped\. Someone else on your invitation stopped them\. They can start them again under their own name, or you can use a different address\.$/,
         ),
       );
-      expect(/use a different address/.test(screen.getByRole("status").textContent)).toBe(!closed);
       expect(screen.queryByLabelText("Your email, Ada")).toBeNull();
       expect(box.textContent).toMatch(/Wedding emails to it are stopped\./);
       expect(mail().delivery).toBe("stopped");
