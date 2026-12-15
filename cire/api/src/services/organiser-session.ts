@@ -2,21 +2,7 @@ import { organiserSessions } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  gte,
-  isNull,
-  lte,
-  ne,
-  not,
-  notExists,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, eq, exists, gt, gte, isNull, lte, ne, not, sql, type SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
@@ -326,8 +312,9 @@ export const organiserSessionService = {
    * profile's last eight requests. `requestId` is the caller's own, the same in
    * every try of one request: one the mark holds already changes nothing. A
    * request no later than the mark ends no session, since every session left
-   * began after the mark; it still forgets the addresses, as the later request
-   * may have named no account. A caller with no id gets a new one each time.
+   * began after the mark, and forgets only the addresses the later request could
+   * not find, which may have named no account. A caller with no id gets a new
+   * one each time.
    */
   revokeAllForProfile(
     osnProfileId: string,
@@ -338,12 +325,16 @@ export const organiserSessionService = {
       const db = yield* DbService;
       const now = new Date();
       const mark = revokeMarkId(osnProfileId);
-      const seen = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
-      const markWhere = (held: SQL | undefined) =>
-        db
-          .select({ id: organiserSessions.id })
-          .from(organiserSessions)
-          .where(and(eq(organiserSessions.id, mark), held));
+      const holdsId = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
+      const markWhere = (held: SQL) =>
+        exists(
+          db
+            .select({ id: organiserSessions.id })
+            .from(organiserSessions)
+            .where(and(eq(organiserSessions.id, mark), held)),
+        );
+      const seen = markWhere(holdsId);
+      const later = markWhere(gte(organiserSessions.createdAt, now));
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
@@ -353,15 +344,11 @@ export const organiserSessionService = {
                 and(
                   eq(organiserSessions.osnProfileId, osnProfileId),
                   ne(organiserSessions.id, mark),
-                  notExists(markWhere(or(seen, gte(organiserSessions.createdAt, now)))),
+                  not(seen),
+                  not(later),
                 ),
               ),
-            clearLinkedAccountEmailsStatement(
-              db,
-              osnProfileId,
-              osnAccountId,
-              notExists(markWhere(seen)),
-            ),
+            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId, { seen, later }),
             db
               .insert(organiserSessions)
               .values({
@@ -379,7 +366,7 @@ export const organiserSessionService = {
                   createdAt: sql`max(${organiserSessions.createdAt}, excluded.created_at)`,
                   expiresAt: sql`max(${organiserSessions.expiresAt}, excluded.expires_at)`,
                 },
-                setWhere: not(seen),
+                setWhere: not(holdsId),
               }),
           ]),
         catch: (e) =>

@@ -1204,7 +1204,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await signIn(11);
       await revoke(9, first);
       const marks = [[10, `osr_${profile} ${first} ${second}`]];
-      expect(await state()).toEqual({ sessions: 1, marks, address: null });
+      expect(await state()).toEqual({ sessions: 1, marks, address: "new@example.test" });
       await expect(signIn(10)).rejects.toMatchObject({ _tag: "OrganiserSessionRevoked" });
 
       await signIn(12);

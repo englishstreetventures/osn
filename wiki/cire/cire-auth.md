@@ -144,7 +144,7 @@ Four routes make up the surface, plus the middleware:
 |---|---|---|---|
 | Its `requestId` is in the mark | Stand | Stand | As it was |
 | Later than the mark, or no mark | All of the profile's end | Cleared | Takes its time, adds its id |
-| In the mark's second or earlier | Stand: each began after the mark | Cleared, since the later request may have named no account | Keeps its time, adds its id |
+| In the mark's second or earlier | Stand: each began after the mark | Cleared only where the later request could not reach: the named account's links, when this profile made none of them | Keeps its time, adds its id |
 
 The mark's time therefore only moves forward. A request with no `requestId`, from an osn-api that sends none or from `?all=1`, gets a new id from cire, so each one counts as a new request.
 

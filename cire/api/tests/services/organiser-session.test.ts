@@ -408,6 +408,19 @@ describe("revokes that commit out of order, or twice", () => {
       }),
     ));
 
+  it("leaves the address a sign-in has stored since the newer request when an older one commits last", () =>
+    withLink("usr_organiser", (address) =>
+      Effect.gen(function* () {
+        yield* revoke(10, B, "acc_organiser");
+        expect(address()).toBeNull();
+        yield* signIn(11);
+        yield* revoke(9, A, "acc_organiser");
+        expect(address()).toBe("at-11@example.test");
+        yield* revoke(12, C, "acc_organiser");
+        expect(address()).toBeNull();
+      }),
+    ));
+
   it("does nothing for a request it has seen: the sign-in and the address since then stand, and one under way goes through", () =>
     withLink("usr_organiser", (address) =>
       Effect.gen(function* () {

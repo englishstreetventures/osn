@@ -1,6 +1,6 @@
 import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
-import { and, eq, exists, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, not, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
@@ -17,17 +17,21 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
 /**
  * Forget the address kept for every guest seat `osnProfileId`'s account
  * linked, and every one `osnAccountId` did when it is known, whichever of its
- * profiles made the link, where `when` holds. Runs in the batch that ends the
- * profile's organiser sessions when osn-api revokes them (connection revoked,
- * sign out everywhere, recovery disowned, email changed, profile deleted,
- * account erasure); the next sign-in on cire fills it again. A link that holds
- * no address is not written.
+ * profiles made the link. Runs in the batch that ends the profile's organiser
+ * sessions when osn-api revokes them (connection revoked, sign out everywhere,
+ * recovery disowned, email changed, profile deleted, account erasure); the next
+ * sign-in on cire fills it again. A link that holds no address is not written.
+ *
+ * `done` says what the profile's revokes have done already: `seen`, this very
+ * request, so nothing is left to clear; `later`, one no earlier than it, which
+ * cleared every link found by the profile, so only those found by the account
+ * alone are left.
  */
 export function clearLinkedAccountEmailsStatement(
   db: Db,
   osnProfileId: string,
   osnAccountId: string | undefined,
-  when: SQL,
+  done: { readonly seen: SQL; readonly later: SQL },
 ): BatchItem<"sqlite"> {
   const ofProfile = linksOfAccountsOf(db, osnProfileId);
   return db
@@ -39,7 +43,8 @@ export function clearLinkedAccountEmailsStatement(
         osnAccountId === undefined
           ? ofProfile
           : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
-        when,
+        not(done.seen),
+        or(not(done.later), not(ofProfile)),
       ),
     );
 }
