@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -122,6 +122,7 @@ marked **TBD** blocks the deploy.
 | `INTERNAL_SERVICE_SECRET` (bearer for the coordination probe and register-service) | osn-api + its smoke-check step | **required** — the release refuses to deploy osn-api while its Worker lacks it (§5.9), and the post-deploy smoke check sends it to `GET /health/coordination`. It also guards `POST /graph/internal/register-service`, which registers cire's ARC key, and `PUT /graph/internal/service-scopes/:serviceId`, which renews its scopes (§6.2). The `production` Environment secret of that name holds the Worker's value, for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2): it is the one Worker secret value that Environment keeps |
 | `CIRE_INTERNAL_REVOKE_SECRET` (one value, ≥32 characters) | osn-api + cire-api | **optional; set on both production Workers on 2026-11-19, by the owner** — without it on both Workers, sign out everywhere else, revoking cire's connection and an account deletion's soft delete leave cire organiser sessions alone, to end within their 7 days ([[sessions#Sign out everywhere else reaches cire]]). To set or replace it: `openssl rand -base64 32`, keep your copy, then `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` in `osn/api` and again in `cire/api`; no Environment copy (§5.9). On dev: set the `dev` Environment secret, then deploy both the musubi and cire stacks (each Worker gets it only from its own stack's deploy). Rotate the same way, both Workers together: with one side changed every revoke is refused with 401. |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says: on dev before the pull request that requires it merges, on production before the release that ships it. |
+| `CIRE_GUEST_LINK_SECRET` (one value per tier, ≥32 characters) | cire-api | optional — seals the unsubscribe and confirm links in every guest email, and tags a mailbox in the day's count of confirmation emails. Without it the two link routes answer 503 and no guest email is sent. Create it as §5.13 says before cire-api sends guest email on that tier. |
 | `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **required** — keys the MAC on osn-api's outbound ARC key ids, held for that alone; each app refuses a key id whose MAC does not verify under its copy before it asks osn-api for the key. The release refuses to deploy any of the three while its Worker lacks it, and osn-api answers 503 while it is shorter than 32 characters or equals `INTERNAL_SERVICE_SECRET`. Set it as §5.11 says before a tier deploys without it: on dev before the next merge, on production before the next release. Rotate it as §5.11 says. |
 | `TRUSTED_PROXY_COUNT` (proxy hops in front of osn-api) | osn-api rate limits | optional — CF sets `cf-connecting-ip`, usually unneeded on Workers |
 | osn D1 `database_id` per env | osn-api wrangler.toml | **DONE** — dev `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5`, staging `eb71428e-8540-4a30-815f-fb9cd4ae97ea`, prod `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
@@ -610,6 +611,7 @@ quietly accepting tokens from anywhere.
 | `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` | `wrangler secret put CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS --env production` | **Optional** | Comma-separated wedding ids whose households get the household member step ("Who are you?", reply attribution, `member_required`, "Answered by") only while `cire.account-linking` is on for them (and the ARC bridge is configured); every other guest household always gets it. A secret because the repo is public and a wedding id is the couple's; never a `[vars]` entry, since a declared var's name cannot also be a secret. Unset or empty ⇒ no wedding excluded. The owner finds an id by hand, never an agent and never in a pull request, issue or changeset: `bunx wrangler d1 execute cire-db --env production --remote --command "SELECT id FROM weddings WHERE slug = '<slug>'"`. Set it **before** approving the release that first deploys the code reading it, or that wedding's households are asked "Who are you?" and their replies stamped until it lands; rows stamped by then keep their stamp. An isolate reads it once when it builds the app and logs `member step exclusion loaded` with the count (a warning when an entry is not a `wed_…` id), never the ids; a later change reaches a warm isolate only once cire-api deploys again, and a release deploys it only when its code or declaration changed (§5.9). [[cire-auth]] |
 | `CIRE_INTERNAL_REVOKE_SECRET` | `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` | **Optional; set on production 2026-11-19, by the owner** | What osn-api presents to `POST /internal/revoke-organiser-sessions`. Unset or shorter than 32 characters ⇒ the route answers 503, and osn-api's sign out everywhere else, cire connection revoke and account deletion's soft delete leave organiser sessions alone. The same value osn-api holds; how to set it is in the pre-deploy table at the top of this page. [[cire-auth]] |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production` from `cire/api` (§5.12) | **Yes** | Keys the HMAC-SHA-256 of `<wedding id>:<profile id>` that each owner-notice mark keeps per owner told (`src/lib/owner-notice-markers.ts`). At least 32 characters; absent or shorter ⇒ the payout-holder email goes to every owner and no mark is read or written. Held by cire-api alone. |
+| `CIRE_GUEST_LINK_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production` from `cire/api` (§5.13) | No | Derives (HKDF-SHA-256) the AES-GCM keys that seal the unsubscribe and confirm links in guest email, and the HMAC key that tags a mailbox in the day's count of confirmation emails (`src/lib/guest-comms-links.ts`). At least 32 characters; absent or shorter ⇒ `/api/guest-comms/*` answer 503 and no guest email goes. Held by cire-api alone. |
 | `OSN_ARC_KID_SECRET` | `printf '%s' "$VALUE" \| bunx wrangler secret put OSN_ARC_KID_SECRET --env production` from `cire/api` (§5.11) | **Yes** | The value osn-api keys the MAC on its ARC key ids with, the same on all three Workers. osn-api's account deletion and export calls are refused before any key fetch unless their key id carries a MAC under it. Unset or shorter than 32 characters ⇒ no key id is checked, and a short one is logged once per app build; the release refuses to deploy cire-api while its Worker lacks it. |
 | `CIRE_OPERATOR_ERASURE_SECRET` | Put for one run and deleted after, from the repository root: `bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml < ~/cire-erasure.secret`, then `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml` ([[dsar#Erasing a payout account's holder by email]]); no Environment copy | **Must be absent at a release; set only for a run** | The bearer an operator presents to `POST /internal/erase-cire-data`, a fresh `openssl rand -hex 32` each run. Unset or shorter than 32 characters ⇒ the route answers 503. cire-api's production row in `shared/infra/src/secrets/inventory.ts` lists it as forbidden, so a release that ships cire-api refuses while one is left behind, naming the `wrangler secret delete` to run; that holds back the whole release, and a release that leaves cire-api out does not look. |
 | `CIRE_R2_RECONCILE_DISABLED` | `wrangler.toml` `[env.production.vars]` (and every other tier's vars block) | **Yes — `"false"` or `"true"`** | Tier-wide switch for the cron's two R2 orphan reconcilers. `"true"` (any value but `"false"`) leaves both out of `scheduled`, logs `r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED` and emails `CIRE_OPS_EMAIL` each run; every other cron job still runs. It changes only with a deploy; to stop the reconcilers at once, around a `cire-db` restore, put `reconcile/stop` in each bucket instead ([[backup-dr]]). A dashboard edit is written back by the next deploy. Never a secret: it is a declared var. `tests/services/r2-reconcile.test.ts` fails unless every tier holds `"false"` or `"true"`. |
@@ -2219,6 +2221,44 @@ cd cire/api
 printf '%s' $mark_secret | bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
 bunx wrangler secret list --env production | grep CIRE_OWNER_NOTICE_MARK_SECRET
 set -e mark_secret
+cd ../..
+```
+
+### 5.13 The guest link key 🔑
+
+`CIRE_GUEST_LINK_SECRET` seals the unsubscribe and confirm links in every email
+a wedding sends its guests ([[cire-guest-comms#Links]]), and tags each mailbox
+in the day's count of confirmation emails. One value per tier,
+held by cire-api alone, at least 32 characters, generated on its own. The
+inventory lists it as optional on both tiers, and the dev stack refuses a value
+under 32 characters. Without it cire-api sends no guest email, and the two link
+routes answer 503. A new value breaks every link already sent: an old
+unsubscribe link then shows the page that names the privacy address. It also
+starts that day's counts for each mailbox again. So set it once and keep it. Never use the fixed local key in the source
+(`LOCAL_GUEST_LINK_SECRET`). Keep the production value in your password
+manager, since Cloudflare never returns it.
+
+**Dev.** In fish:
+
+```fish
+set -g link_secret (openssl rand -base64 32)
+printf '%s' $link_secret | gh secret set CIRE_GUEST_LINK_SECRET --env dev --repo englishstreetventures/osn
+set -e link_secret
+```
+
+The next Deploy run uploads it to `cire-api-dev`.
+
+**Production.** A value of its own, never dev's. In fish, from a checkout of
+`main`:
+
+```fish
+set -gx CLOUDFLARE_ACCOUNT_ID <the production account id>
+set -g link_secret (openssl rand -base64 32)
+# store $link_secret in the password manager now
+cd cire/api
+printf '%s' $link_secret | bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
+bunx wrangler secret list --env production | grep CIRE_GUEST_LINK_SECRET
+set -e link_secret
 cd ../..
 ```
 

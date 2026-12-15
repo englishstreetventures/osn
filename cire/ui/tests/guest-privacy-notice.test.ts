@@ -47,6 +47,72 @@ describe("guest privacy notice", () => {
     }
   });
 
+  it("says how wedding emails are sent, confirmed, stopped and logged, and where a linked account's go", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "<strong>Resend</strong>, in the United States",
+      "asks you to confirm the address",
+      "Every email has a link to stop",
+      "press “Start emails again” under “Wedding emails” on your invitation",
+      "a record of each email",
+      "The wedding’s emails go to its email address instead",
+      "remove the link and link again",
+      "remove the link, start the emails again on your invitation, and confirm the address",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
+  it("says how often an address is asked to confirm, and what starts that again", () => {
+    const flat = body.replace(/\s+/g, " ");
+    expect(flat).toMatch(phrase("three times at most, at least a week apart"));
+    expect(flat).toMatch(
+      phrase("Only someone saving the address on the invitation starts that count again"),
+    );
+  });
+
+  it("says who sees a linked account's address, on what basis it is mailed, and that a stop outlasts the link", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "Your hosts never see your Musubi account’s email address",
+      "The basis for using it is your hosts’ legitimate interest",
+      "still holds after you remove the link",
+      "If your hosts remove it, we ask you to confirm the address on your invitation again before we send it any other email",
+      "when you sign out everywhere or withdraw Cire’s access in Musubi",
+      "how often each was asked",
+      "We copy the address from your Musubi sign-in when you link, and when you sign in to Cire with the same Musubi profile",
+      "stops every email about this wedding to your account, and to the address on your invitation",
+      "If we hold no address for your account, we use the one on your invitation",
+      "Your invitation does not show the address either",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
+  it("keeps what a guest comes to find about the emails in a section of its own", () => {
+    const start = body.indexOf("<Sub>Emails about the wedding</Sub>");
+    const end = body.indexOf("<Section>If a guest is bringing you</Section>");
+    expect(start).toBeGreaterThan(body.indexOf("Why it is used, and on what basis"));
+    expect(end).toBeGreaterThan(start);
+    const section = body.slice(start, end);
+    for (const lead of [
+      "Confirming.",
+      "Stopping and starting again.",
+      "If you link a Musubi account.",
+    ]) {
+      expect(section).toContain(`<strong>${lead}</strong>`);
+    }
+    for (const paragraph of section.match(/<(p|li)>[\s\S]*?<\/\1>/g) ?? []) {
+      expect(paragraph.split(/\s+/).length).toBeLessThan(70);
+    }
+  });
+
+  it("says who on an invitation can see that emails to an address are stopped", () => {
+    expect(body).toMatch(
+      phrase("It also shows them if someone on your invitation stopped emails to that address"),
+    );
+  });
+
   it("claims no personal/household exemption from the Privacy Act", () => {
     expect(body).not.toMatch(/outside the strict reach/i);
     expect(body).not.toMatch(/not as a business/i);

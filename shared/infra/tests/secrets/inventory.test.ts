@@ -215,6 +215,35 @@ describe("secret inventory", () => {
     }
   });
 
+  test("cire-api keeps the guest link key on both tiers once set and needs it on neither, and no other Worker holds it", () => {
+    const name = "CIRE_GUEST_LINK_SECRET";
+    expect(reads("cire/api/src", name)).toBe(true);
+    const entry = read("cire/api/src/worker-app.ts")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(entry).toMatch(/guestLinkSecret:\s*env\.CIRE_GUEST_LINK_SECRET\s*\?\?\s*null/);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({
+        tier,
+        optional: row.optional.includes(name),
+        required: row.secrets.includes(name),
+      }).toEqual({ tier, optional: true, required: false });
+      for (const worker of ["osn-api", "zap-api", "cire-invites"] as const) {
+        const other = tierSecrets(worker, tier);
+        expect({
+          worker,
+          tier,
+          held: [...other.secrets, ...other.optional].includes(name),
+        }).toEqual({
+          worker,
+          tier,
+          held: false,
+        });
+      }
+    }
+  });
+
   test("zap-api production forbids the GrowthBook key no zap code reads, while cire-api production keeps its own", () => {
     expect(reads("zap/api/src", "GROWTHBOOK_CLIENT_KEY")).toBe(false);
     expect(tierSecrets("zap-api", "production").forbidden).toContain("GROWTHBOOK_CLIENT_KEY");

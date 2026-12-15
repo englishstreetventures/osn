@@ -40,7 +40,11 @@ export function fakeResend() {
         delivered.push({ to: input.to, key, subject: input.template, data: input.data });
       }
     });
-    const result = { accepted: inputs.length - skip.length, refused: skip.length };
+    const result = {
+      accepted: inputs.length - skip.length,
+      refused: skip.length,
+      refusedIndexes: [...skip].toSorted((a, b) => a - b),
+    };
     stored.set(key, { payload: JSON.stringify(inputs), result });
     return result;
   };

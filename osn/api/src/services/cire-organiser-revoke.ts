@@ -18,8 +18,9 @@ import {
  * revokes the cire connection, or asks for the account's deletion, osn-api
  * asks cire-api to end it through
  * `POST /internal/revoke-organiser-sessions` (`cire/api/src/routes/internal-revoke.ts`):
- * one request per live profile of the account, each naming one profile id,
- * authenticated by a shared bearer secret. An account that has never signed in
+ * one request per live profile of the account, each naming one profile id and
+ * the account id, by which cire finds the account's guest links whichever
+ * profile made them, authenticated by a shared bearer secret. An account that has never signed in
  * to cire holds no cire session, so nothing about it is sent.
  *
  * Best effort and never in the user's way: callers fork this with
@@ -107,6 +108,7 @@ const revokeOne = (
   url: string,
   secret: string,
   osnProfileId: string,
+  osnAccountId: string,
   trigger: CireSessionRevokeTrigger,
 ): Effect.Effect<void> =>
   Effect.tryPromise({
@@ -114,7 +116,7 @@ const revokeOne = (
       const res = await fetch(`${url}${REVOKE_PATH}`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
-        body: JSON.stringify({ osnProfileId }),
+        body: JSON.stringify({ osnProfileId, osnAccountId }),
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -184,10 +186,14 @@ export const revokeCireOrganiserSessions = (
           .where(and(eq(users.accountId, accountId), signedInToCire)),
       catch: (cause) => cause,
     });
-    yield* Effect.forEach(profiles, (profile) => revokeOne(url, secret, profile.id, trigger), {
-      concurrency: CONCURRENCY,
-      discard: true,
-    });
+    yield* Effect.forEach(
+      profiles,
+      (profile) => revokeOne(url, secret, profile.id, accountId, trigger),
+      {
+        concurrency: CONCURRENCY,
+        discard: true,
+      },
+    );
   }).pipe(
     Effect.catch((cause) =>
       Effect.logError("cire organiser sessions not revoked: profile lookup failed").pipe(

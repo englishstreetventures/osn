@@ -51,7 +51,7 @@ const esc = (s: string): string =>
 const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
 
 const wrap = (bodyHtml: string): string =>
-  `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 const article = (role: WeddingOwnerNewRole): string => (role === "editor" ? "an" : "a");
 

@@ -14,6 +14,7 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { insertWedding } from "../test-helpers/wedding";
 
 const now = new Date();
+const CONFIRMED = { signIn: null, confirmed: true, emailNoticeVersion: null } as const;
 
 function fixture(): TestDb {
   const db = createDb(":memory:");
@@ -66,7 +67,13 @@ async function linkedIds(db: Db, familyId: string): Promise<string[]> {
 function linkSeat(db: Db, familyId: string, guestId: string, osnAccountId: string) {
   return run(
     db,
-    accountLinkService.link({ familyId, guestId, osnAccountId, osnProfileId: `usr_${guestId}` }),
+    accountLinkService.link({
+      ...CONFIRMED,
+      familyId,
+      guestId,
+      osnAccountId,
+      osnProfileId: `usr_${guestId}`,
+    }),
   );
 }
 
@@ -77,6 +84,7 @@ describe("accountLinkService.link", () => {
       db,
       accountLinkService
         .link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId: "gst_b1",
           osnAccountId: "acc_1",
@@ -105,6 +113,7 @@ describe("accountLinkService.link", () => {
       db,
       accountLinkService
         .link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId: "gst_plus",
           osnAccountId: "acc_1",
@@ -122,6 +131,7 @@ describe("accountLinkService.link", () => {
       run(
         db,
         accountLinkService.link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId,
           osnAccountId,
@@ -134,6 +144,7 @@ describe("accountLinkService.link", () => {
       db,
       accountLinkService
         .link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId: "gst_a1",
           osnAccountId: "acc_2",
@@ -148,6 +159,7 @@ describe("accountLinkService.link", () => {
       db,
       accountLinkService
         .link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId: "gst_a2",
           osnAccountId: "acc_1",
@@ -157,24 +169,6 @@ describe("accountLinkService.link", () => {
     );
     expect(seated._tag).toBe("AccountLinkConflict");
     expect((seated as { reason: string }).reason).toBe("already_linked");
-  });
-
-  it("surfaces a non-conflict insert failure as AccountLinkWriteError (op: insert)", async () => {
-    const db = fixture();
-    db.run(sql`DROP TABLE guest_account_links`);
-    const err = await run(
-      db,
-      accountLinkService
-        .link({
-          familyId: "fam_a",
-          guestId: "gst_a1",
-          osnAccountId: "acc_1",
-          osnProfileId: "usr_1",
-        })
-        .pipe(Effect.flip),
-    );
-    expect(err._tag).toBe("AccountLinkWriteError");
-    expect((err as { op: string }).op).toBe("insert");
   });
 
   it("logs a failed insert by its statement, never the database's text", async () => {
@@ -187,6 +181,7 @@ describe("accountLinkService.link", () => {
       db,
       accountLinkService
         .link({
+          ...CONFIRMED,
           familyId: "fam_a",
           guestId: "gst_a1",
           osnAccountId: "acc_1",
@@ -196,7 +191,8 @@ describe("accountLinkService.link", () => {
     );
 
     expect(err._tag).toBe("AccountLinkWriteError");
-    const { reason } = err as { reason: string };
+    const { op, reason } = err as { op: string; reason: string };
+    expect(op).toBe("insert");
     expect(reason).toContain('Failed query: insert into "guest_account_links"');
     expect(reason).not.toContain("Annabelle");
   });
@@ -254,6 +250,7 @@ describe("accountLinkService.listByAccount", () => {
     await run(
       db,
       accountLinkService.link({
+        ...CONFIRMED,
         familyId: "fam_a",
         guestId: "gst_a1",
         osnAccountId: "acc_shared",
@@ -263,6 +260,7 @@ describe("accountLinkService.listByAccount", () => {
     await run(
       db,
       accountLinkService.link({
+        ...CONFIRMED,
         familyId: "fam_b",
         guestId: "gst_b1",
         osnAccountId: "acc_shared",
@@ -282,6 +280,7 @@ describe("accountLinkService.unlink", () => {
     await run(
       db,
       accountLinkService.link({
+        ...CONFIRMED,
         familyId: "fam_a",
         guestId: "gst_a1",
         osnAccountId: "acc_1",

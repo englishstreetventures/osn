@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Cire development guide
@@ -149,7 +149,7 @@ on one fluent Elysia chain. Where a new route goes:
 
 | Where | What goes there |
 |---|---|
-| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
+| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
 | After the chain | The Stripe mounts: the Connect webhook, the upgrade routes and the platform webhook. The upgrade routes and the platform webhook share one upgrade service and mount together, only with both a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret): the early return skips both otherwise, since only that webhook grants what the routes sell. No type limit keeps the two webhooks here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
@@ -189,9 +189,9 @@ Two type limits apply to the chain:
 
 *Measured 2026-10-27 on TypeScript 7.1.0-beta and Bun 1.4.4 — the chain's own mounts repeated or cut in a scratch copy of `createApp`, checked with `node_modules/.bin/tsc -p cire/api --noEmit` and `bun run --cwd cire/api typecheck`*
 
-`createApp` makes **76** chained calls, counting `.headers`.
+`createApp` makes **78** chained calls, counting `.headers`.
 
-*Measured 2026-12-15 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
+*Measured 2026-12-16 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
 
 ### Soft-deleted weddings
 
@@ -291,11 +291,12 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   `cire/api/tests/services/import.test.ts`, and test-only support code sits
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
   Cire's Miniflare-backed D1 tier is `cire/api/tests/db/d1-integration.test.ts`
-  and `migrate-wrapper.test.ts`, run on their own with
+  and `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests
+  under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
-  the first out with `--path-ignore-patterns`, as the vitest packages exclude
-  theirs by path, but workerd still boots there for the index, D1 session, query
-  error, R2 reconcile and Worker entry tests.
+  out the first and the `workerd` folder with `--path-ignore-patterns`, as the
+  vitest packages exclude theirs by path, but workerd still boots there for the
+  index, D1 session, query error and R2 reconcile tests.
 - **Exercising the upgrade checkout locally** needs TWO `stripe listen`
   forwarders, because there are two endpoints: `--forward-connect-to` for gift
   events (which happen on a couple's connected account) and `--forward-to` for

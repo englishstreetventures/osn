@@ -7,6 +7,7 @@ import {
   memberRequired,
   notYou,
   withChosenMember,
+  withMemberMail,
   withoutMember,
 } from "../../src/components/household-member";
 import type { ClaimResult, FamilyMember } from "../../src/components/types";
@@ -68,6 +69,25 @@ describe("the member step", () => {
       signedIn: false,
       linkedGuestIds: ["g-Ada"],
     });
+  });
+
+  it("keeps the member's mail with the choice, and replaces it whole", () => {
+    const email = { address: "ada@example.test", source: "guest" as const };
+    const r = withChosenMember(result([member("Ada")], { member: null }), "g-Ada", undefined, {
+      email,
+      delivery: "stopped",
+    });
+    expect(r.member).toEqual({ guestId: "g-Ada", email, delivery: "stopped" });
+    expect(withMemberMail(r, { email, delivery: null }).member).toEqual({
+      guestId: "g-Ada",
+      email,
+    });
+    expect(withMemberMail(r, { email: null, delivery: "account" }).member).toEqual({
+      guestId: "g-Ada",
+      delivery: "account",
+    });
+    const unchosen = result([member("Ada")], { member: null });
+    expect(withMemberMail(unchosen, { email, delivery: null })).toBe(unchosen);
   });
 
   it("answers null when the API refuses the choice or cannot be reached", async () => {

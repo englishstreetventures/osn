@@ -157,8 +157,9 @@ const { title, siteName, back } = Astro.props
         line-height: 1.65;
       }
 
-      /* The sites' resets take a paragraph's own margins. */
-      .legal p + p {
+      /* The sites' resets take a paragraph's own margins. The guest notice also
+         has a paragraph straight after a `div`. */
+      .legal :is(p, div) + p {
         margin-top: 0.75rem;
       }
 

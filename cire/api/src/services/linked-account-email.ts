@@ -1,0 +1,58 @@
+import { guestAccountLinks } from "@cire/db";
+import { parseGuestEmail } from "@cire/guest-email";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
+
+import type { Db } from "../db";
+
+const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
+  inArray(
+    guestAccountLinks.osnAccountId,
+    db
+      .select({ id: guestAccountLinks.osnAccountId })
+      .from(guestAccountLinks)
+      .where(eq(guestAccountLinks.osnProfileId, osnProfileId)),
+  );
+
+/**
+ * Forget the address kept for every guest seat `osnProfileId`'s account
+ * linked, and every one `osnAccountId` did when it is known, whichever of its
+ * profiles made the link. Runs in the batch that ends the profile's organiser
+ * sessions when osn-api revokes them (connection revoked, sign out everywhere,
+ * recovery disowned, account erasure); the next sign-in on cire fills it again.
+ */
+export function clearLinkedAccountEmailsStatement(
+  db: Db,
+  osnProfileId: string,
+  osnAccountId?: string,
+): BatchItem<"sqlite"> {
+  const ofProfile = linksOfAccountsOf(db, osnProfileId);
+  return db
+    .update(guestAccountLinks)
+    .set({ accountEmail: null })
+    .where(
+      osnAccountId === undefined
+        ? ofProfile
+        : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
+    );
+}
+
+/**
+ * Keep a sign-in's address, in stored form, on every link made with the
+ * account-email notice by an account `osnProfileId` linked a seat for, or none
+ * when the sign-in has no address cire stores. For the batch that makes the
+ * sign-in's session, so the address is there only with a session that vouches
+ * for it: a revoke commits before both or after both.
+ */
+export function keepLinkedAccountEmailsStatement(
+  db: Db,
+  osnProfileId: string,
+  email: string | null,
+): BatchItem<"sqlite"> {
+  return db
+    .update(guestAccountLinks)
+    .set({ accountEmail: email === null ? null : parseGuestEmail(email) })
+    .where(
+      and(isNotNull(guestAccountLinks.emailNoticeVersion), linksOfAccountsOf(db, osnProfileId)),
+    );
+}

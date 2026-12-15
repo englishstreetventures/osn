@@ -47,6 +47,8 @@ export interface Env {
   ASSETS?: R2Bucket;
   DELETION_RECORDS?: R2Bucket;
   CIRE_OWNER_NOTICE_MARK_SECRET?: string;
+  /** Seals the guest email unsubscribe and confirm links; optional on every tier. */
+  CIRE_GUEST_LINK_SECRET?: string;
   IMAGES?: ImagesBinding;
   WEB_ORIGIN: string;
   OSN_JWKS_URL: string;
@@ -261,6 +263,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     operatorErasureSecret: env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
+    guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,
     resolveOsnAccountId,
     memberStepExcludedWeddings: memberStepExclusion.weddings,
     resolveOsnProfileByHandle,

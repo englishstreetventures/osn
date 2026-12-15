@@ -1,6 +1,7 @@
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import type { FeatureFlags } from "@shared/feature-flags";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
@@ -22,6 +23,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { accountLinkService } from "../services/account-link";
+import { guestEmailService } from "../services/guest-email";
 import type { OsnAccountResolver } from "../services/osn-bridge";
 import { sessionService } from "../services/session";
 
@@ -62,7 +64,7 @@ export const createAccountLinkRoutes = (
       }
       const guestId = params.guestId;
       if (guestId !== memberGuestId) {
-        metricAccountLinkUnlink("error");
+        metricAccountLinkUnlink("error", "guest");
         set.status = 403;
         return { error: "not_your_seat" };
       }
@@ -75,25 +77,26 @@ export const createAccountLinkRoutes = (
             linkingOn ? linking.resolveAccountIdFresh : undefined,
           );
           if (!linkingOn && result !== "match") {
-            yield* Effect.sync(() => metricAccountLinkUnlink("error"));
+            yield* Effect.sync(() => metricAccountLinkUnlink("error", "guest"));
             set.status = 403;
             return { error: "not_your_seat" };
           }
           if (result !== "match" && result !== "unlinked") {
-            yield* Effect.sync(() => metricAccountLinkUnlink("error"));
+            yield* Effect.sync(() => metricAccountLinkUnlink("error", "guest"));
             set.status = 403;
             return { error: "not_linked_account" };
           }
           if (linkedAccountId !== null) {
             yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
           }
-          yield* Effect.sync(() => metricAccountLinkUnlink("ok"));
-          return { linked: false, guestId };
+          yield* Effect.sync(() => metricAccountLinkUnlink("ok", "guest"));
+          const { delivery } = yield* guestEmailService.memberMail(familyId, guestId);
+          return { linked: false, guestId, delivery };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.catchTag("AccountLinkWriteError", () =>
             Effect.sync(() => {
-              metricAccountLinkUnlink("error");
+              metricAccountLinkUnlink("error", "guest");
               set.status = 500;
               return { error: "Could not unlink account" };
             }),
@@ -102,11 +105,45 @@ export const createAccountLinkRoutes = (
       );
     });
 
+const LinkBody = Schema.Struct({
+  emailNoticeVersion: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  confirmedGuestId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+});
+
+async function readLinkBody(request: Request): Promise<typeof LinkBody.Type | null> {
+  const text = await request.text().catch(() => "");
+  if (text.trim() === "") return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return Option.getOrNull(Schema.decodeUnknownOption(LinkBody)(raw));
+}
+
 /**
  * POST /api/account/link — attach the session's household member to the
- * caller's OSN account. No body: the member is the one this session chose
+ * caller's OSN account. The member is the one this session chose
  * (`POST /api/claim/member`, or the server's choice for a one-member
- * household); with none chosen it answers 409 `member_required`.
+ * household); with none chosen it answers 409 `member_required`. The body is
+ * empty or `{ emailNoticeVersion?, confirmedGuestId? }`: 400 `invalid_request`
+ * for any other body.
+ *
+ * `emailNoticeVersion` is the version of `ACCOUNT_EMAIL_NOTICE` the link box
+ * showed: 400 `email_notice_outdated` for one that is not current. With it, the
+ * link keeps the version and the address of this browser's `cire_org_session`.
+ *
+ * The sign-in's display name has to be the member's. Otherwise the answer is
+ * 422, and nothing is linked:
+ *
+ *   { error: "other_guest_matches", guest: { guestId, firstName, lastName, nickname } }
+ *   { error: "confirmation_required" }
+ *
+ * The first names the one other guest of the household whose name it is, whom
+ * this session already sees and whom no account has taken; the second is for a
+ * name that is nobody's, or none. `confirmedGuestId`, the id of the session's
+ * member, links despite either; any other id confirms nothing.
  *
  * The one deliberate dual-credential route: the guest session cookie (gives
  * `familyId`) proves the household; the OSN sign-in (gives `osnProfileId`)
@@ -133,7 +170,7 @@ export const createAccountLinkPostRoute = (
     .post(
       "/",
       { parse: () => ({}) },
-      async ({ request, familyId, memberGuestId, osnProfileId, set }) => {
+      async ({ request, familyId, memberGuestId, osnProfileId, organiserSession, set }) => {
         if (!familyId || !osnProfileId) {
           set.status = 401;
           return { error: "Unauthorized" };
@@ -153,6 +190,18 @@ export const createAccountLinkPostRoute = (
           metricAccountLinkRequest("error");
           set.status = 409;
           return { error: "member_required" };
+        }
+        const body = await readLinkBody(request);
+        if (body === null) {
+          metricAccountLinkRequest("error");
+          set.status = 400;
+          return { error: "invalid_request" };
+        }
+        const noticeShown = body.emailNoticeVersion !== undefined;
+        if (noticeShown && body.emailNoticeVersion !== ACCOUNT_EMAIL_NOTICE.version) {
+          metricAccountLinkRequest("error");
+          set.status = 400;
+          return { error: "email_notice_outdated" };
         }
         const guestId = memberGuestId;
         const resolveAccount = resolveOsnAccountId;
@@ -175,6 +224,9 @@ export const createAccountLinkPostRoute = (
               guestId,
               osnAccountId: resolution.accountId,
               osnProfileId: profileId,
+              signIn: organiserSession,
+              confirmed: body.confirmedGuestId === guestId,
+              emailNoticeVersion: noticeShown ? ACCOUNT_EMAIL_NOTICE.version : null,
             });
 
             const oldToken = parseSessionToken(request.headers.get("cookie"));
@@ -213,6 +265,18 @@ export const createAccountLinkPostRoute = (
                   metricAccountLinkRequest("already_linked");
                   set.status = 409;
                   return { error: "already_linked" };
+                }),
+              OtherGuestMatches: ({ guest }) =>
+                Effect.sync(() => {
+                  metricAccountLinkRequest("other_guest_matches");
+                  set.status = 422;
+                  return { error: "other_guest_matches", guest };
+                }),
+              LinkConfirmationRequired: () =>
+                Effect.sync(() => {
+                  metricAccountLinkRequest("confirmation_required");
+                  set.status = 422;
+                  return { error: "confirmation_required" };
                 }),
               OsnAccountLookupError: (err) =>
                 Effect.logError("osn account lookup failed", { reason: err.reason }).pipe(

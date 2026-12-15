@@ -5,12 +5,16 @@ import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
 import { and, eq, isNull, lte } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { commitBatch, DbService, dbQuery } from "../db";
 import {
   metricOrganiserSessionCreated,
   metricOrganiserSessionProfileRefreshed,
   metricOrganiserSessionSwept,
 } from "../metrics";
+import {
+  clearLinkedAccountEmailsStatement,
+  keepLinkedAccountEmailsStatement,
+} from "./linked-account-email";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 
 export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionInvalid")<{
@@ -60,6 +64,13 @@ function writeProfile<T>(write: () => T | Promise<T>): Effect.Effect<void> {
 }
 
 export const organiserSessionService = {
+  /**
+   * The session of one sign-in, made in one batch with the keeping of its
+   * address for the guest seats its account linked
+   * ({@link keepLinkedAccountEmailsStatement}). When that batch fails, the
+   * session is made alone and the links stay as they were until the next
+   * sign-in, so nothing about a link can stop someone signing in.
+   */
   create(
     identity: OrganiserIdentity,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
@@ -70,28 +81,36 @@ export const organiserSessionService = {
       const tokenHash = yield* hashToken(token);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-      yield* Effect.tryPromise({
-        try: () =>
-          Promise.resolve(
-            db
-              .insert(organiserSessions)
-              .values({
-                id: `oss_${crypto.randomUUID()}`,
-                token: tokenHash,
-                osnProfileId: identity.osnProfileId,
-                osnSub: identity.osnSub,
-                email: identity.email,
-                handle: identity.handle,
-                displayName: identity.displayName,
-                avatarUrl: identity.avatarUrl,
-                profileCheckedAt: now,
-                expiresAt,
-                createdAt: now,
-              })
-              .run(),
+      const session = db
+        .insert(organiserSessions)
+        .values({
+          id: `oss_${crypto.randomUUID()}`,
+          token: tokenHash,
+          osnProfileId: identity.osnProfileId,
+          osnSub: identity.osnSub,
+          email: identity.email,
+          handle: identity.handle,
+          displayName: identity.displayName,
+          avatarUrl: identity.avatarUrl,
+          profileCheckedAt: now,
+          expiresAt,
+          createdAt: now,
+        })
+        .onConflictDoNothing({ target: organiserSessions.id });
+      const insert = (statements: Parameters<typeof commitBatch>[1]) =>
+        Effect.tryPromise({
+          try: () => commitBatch(db, statements),
+          catch: (e) => new OrganiserSessionWriteError({ op: "insert", reason: String(e) }),
+        });
+      yield* insert([
+        session,
+        keepLinkedAccountEmailsStatement(db, identity.osnProfileId, identity.email),
+      ]).pipe(
+        Effect.catchTag("OrganiserSessionWriteError", () =>
+          Effect.logWarning("linked account email not kept; the session is made alone").pipe(
+            Effect.andThen(insert([session])),
           ),
-        catch: (e) => new OrganiserSessionWriteError({ op: "insert", reason: String(e) }),
-      }).pipe(
+        ),
         Effect.tapError((err) =>
           Effect.logError("organiser session insert failed", { reason: err.reason }),
         ),
@@ -237,21 +256,22 @@ export const organiserSessionService = {
   /**
    * Sign out everywhere for one OSN profile. Called on `?all=1` sign-out, and
    * the hook an OSN-side account deletion should reach for: cire holds no other
-   * live credential for an organiser.
+   * live credential for an organiser. The same batch forgets the address kept
+   * for every guest seat the profile's account linked, found by `osnAccountId`
+   * too when the caller knows it; the next sign-in keeps it again.
    */
   revokeAllForProfile(
     osnProfileId: string,
+    osnAccountId?: string,
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       yield* Effect.tryPromise({
         try: () =>
-          Promise.resolve(
-            db
-              .delete(organiserSessions)
-              .where(eq(organiserSessions.osnProfileId, osnProfileId))
-              .run(),
-          ),
+          commitBatch(db, [
+            db.delete(organiserSessions).where(eq(organiserSessions.osnProfileId, osnProfileId)),
+            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId),
+          ]),
         catch: (e) =>
           new OrganiserSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),
       }).pipe(

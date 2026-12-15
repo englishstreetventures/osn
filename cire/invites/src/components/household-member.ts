@@ -1,6 +1,6 @@
 import { invitedMembers } from "./plus-one";
-import type { AccountLinkState, ClaimResult, FamilyMember, MemberEmail } from "./types";
-import { readAccountLink, readEmail, readMember } from "./utils";
+import type { AccountLinkState, ClaimResult, FamilyMember, MemberMail } from "./types";
+import { readAccountLink, readMail, readMember } from "./utils";
 
 /** Whether the member step is on for this household. */
 export function hasMemberStep(result: ClaimResult | null): boolean {
@@ -24,29 +24,36 @@ export function memberRequired(result: ClaimResult | null): boolean {
   );
 }
 
+const NO_MAIL: MemberMail = { email: null, delivery: null };
+
+const memberWith = (guestId: string, { email, delivery }: MemberMail) => ({
+  guestId,
+  email: email ?? undefined,
+  delivery: delivery ?? undefined,
+});
+
 /**
  * The page's result once `POST /api/claim/member` answered: the member, their
- * own address when they have one, and the account-link state the API computed
- * for them.
+ * own address and where their emails go, and the account-link state the API
+ * computed for them.
  */
 export function withChosenMember(
   result: ClaimResult,
   guestId: string,
   accountLink: unknown,
-  email: MemberEmail | null = null,
+  mail: MemberMail = NO_MAIL,
 ): ClaimResult {
   return {
     ...result,
-    member: email === null ? { guestId } : { guestId, email },
+    member: memberWith(guestId, mail),
     accountLink: accountLink ?? result.accountLink,
   };
 }
 
-/** The page's result once the chosen member saved or removed their address. */
-export function withMemberEmail(result: ClaimResult, email: MemberEmail | null): ClaimResult {
+/** The page's result once the chosen member's address, or where their emails go, changed. */
+export function withMemberMail(result: ClaimResult, mail: MemberMail): ClaimResult {
   const guestId = readMember(result)?.guestId ?? null;
-  if (guestId === null) return result;
-  return { ...result, member: email === null ? { guestId } : { guestId, email } };
+  return guestId === null ? result : { ...result, member: memberWith(guestId, mail) };
 }
 
 /**
@@ -69,7 +76,7 @@ export function withoutMember(result: ClaimResult): ClaimResult {
 export async function chooseMember(
   apiUrl: string,
   guestId: string,
-): Promise<{ accountLink: unknown; email: MemberEmail | null } | null> {
+): Promise<{ accountLink: unknown; mail: MemberMail } | null> {
   try {
     const res = await fetch(`${apiUrl}/api/claim/member`, {
       method: "POST",
@@ -79,17 +86,14 @@ export async function chooseMember(
     });
     if (!res.ok) return null;
     const body: unknown = await res.json().catch(() => null);
-    const member =
-      typeof body === "object" && body !== null && "member" in body ? body.member : undefined;
     return {
       accountLink:
         typeof body === "object" && body !== null && "accountLink" in body
           ? body.accountLink
           : undefined,
-      email:
-        typeof member === "object" && member !== null && "email" in member
-          ? readEmail(member.email)
-          : null,
+      mail: readMail(
+        typeof body === "object" && body !== null && "member" in body ? body.member : undefined,
+      ),
     };
   } catch {
     return null;

@@ -62,6 +62,7 @@ const LIMITER_OPTIONS = [
   "weddingCreateLimiter",
   "remintLimiter",
   "hostLimiter",
+  "guestLinkLimiter",
   "weddingLifecycleLimiter",
   "taskWriteLimiter",
   "handleSearchLimiter",
@@ -72,6 +73,7 @@ const LIMITER_OPTIONS = [
   "oidcSessionLimiter",
   "internalRevokeLimiter",
   "digestStopLimiter",
+  "guestCommsLinkLimiter",
   "enquiryLimiter",
   "registryPreviewLimiter",
   "registryImageLimiter",
@@ -430,6 +432,14 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "a signed, seat-scoped digest preference; harmless on a deleted wedding and kept for a restore",
   "POST /api/rsvp-digest/stop":
     "a signed, seat-scoped digest preference; harmless on a deleted wedding and kept for a restore",
+  "GET /api/guest-comms/unsubscribe":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "POST /api/guest-comms/unsubscribe":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "GET /api/guest-comms/confirm":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "POST /api/guest-comms/confirm":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
   "GET /api/auth/oidc/start": "organiser sign-in",
   "GET /api/auth/oidc/callback": "organiser sign-in",
   "GET /api/auth/session": "organiser sign-in",

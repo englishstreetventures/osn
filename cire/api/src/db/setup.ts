@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT
+  email_hash TEXT,
+  email_confirm_after INTEGER
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;
@@ -113,6 +114,38 @@ CREATE TABLE IF NOT EXISTS email_suppressions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS email_suppressions_seat_uniq ON email_suppressions(wedding_id, email_hash, guest_id);
 CREATE INDEX IF NOT EXISTS email_suppressions_guest_idx ON email_suppressions(guest_id) WHERE guest_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS guest_comms_log (
+  id TEXT PRIMARY KEY,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  result TEXT NOT NULL,
+  reason TEXT,
+  via_account INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+  CONSTRAINT guest_comms_log_result_ck CHECK (result in ('sent','failed','unknown','not_sent','skipped'))
+);
+CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
+CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS email_confirmations (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  email_hash TEXT NOT NULL,
+  confirmed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, email_hash)
+);
+
+CREATE TABLE IF NOT EXISTS email_confirmation_asks (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  mailbox_hash TEXT NOT NULL,
+  claim_id TEXT,
+  requested_at INTEGER,
+  requests INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (wedding_id, mailbox_hash),
+  CONSTRAINT email_confirmation_asks_requests_ck CHECK (requests >= 0)
+);
 
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
@@ -212,6 +245,7 @@ CREATE TABLE IF NOT EXISTS owner_notice_budget (
   sent INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (key, day)
 );
+CREATE INDEX IF NOT EXISTS owner_notice_budget_day_idx ON owner_notice_budget (day);
 
 CREATE TABLE IF NOT EXISTS realtime_subscribe_budget (
   osn_profile_id TEXT NOT NULL,
@@ -255,6 +289,9 @@ CREATE TABLE IF NOT EXISTS guest_account_links (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   osn_account_id TEXT NOT NULL,
   osn_profile_id TEXT NOT NULL,
+  account_email TEXT,
+  email_notice_version TEXT,
+  mail_stopped_at INTEGER,
   linked_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -904,6 +941,26 @@ CREATE TRIGGER IF NOT EXISTS vendors_status_stage_update BEFORE UPDATE OF status
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')
 BEGIN
   SELECT RAISE(ABORT, 'vendor status is not a pipeline stage');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known BEFORE INSERT ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known_update BEFORE UPDATE OF reason ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed BEFORE INSERT ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed_update BEFORE UPDATE OF account_email, email_notice_version ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
 END;
 CREATE TRIGGER IF NOT EXISTS registry_items_group_gift_shape BEFORE INSERT ON registry_items
 WHEN NEW.allow_partial NOT IN (0, 1)

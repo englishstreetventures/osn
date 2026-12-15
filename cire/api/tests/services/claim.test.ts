@@ -29,6 +29,7 @@ import { TestClock } from "effect/testing";
 
 import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
+import type { TestDb } from "../../src/db/setup";
 import { createDb, seedDb } from "../../src/db/setup";
 import {
   type AccountLinkGate,
@@ -40,7 +41,13 @@ import {
 import { hostCodeService } from "../../src/services/host-code";
 import { type RsvpInput, rsvpService } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
-import { boundParameterCount, effWith, recordStatements, setTier } from "../test-helpers";
+import {
+  boundParameterCount,
+  effWith,
+  failStatements,
+  recordStatements,
+  setTier,
+} from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { allowPlusOne, eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -855,8 +862,10 @@ describe("claim payload account-link state", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        db.run(sql`DROP TABLE guest_account_links`);
+        const failing = failStatements(db as TestDb, (q) => /from "guest_account_links"/i.test(q));
         const result = yield* claimService.lookup("TESTTWO-OAK-BB22", gate(true).gate);
+        expect(failing.failed()).toBeGreaterThan(0);
+        failing.restore();
         expect(result.accountLink).toEqual({ enabled: false });
         expect(result.members).toHaveLength(3);
       }),
