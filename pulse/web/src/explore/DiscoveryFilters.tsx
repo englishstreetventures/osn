@@ -1,4 +1,5 @@
 import { Button } from "@shared/ui/ui/button";
+import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { Modal, useModalClose } from "@shared/ui/ui/modal";
@@ -191,14 +192,12 @@ function FilterFields(props: {
         </div>
 
         <Show when={props.signedIn}>
-          <label class="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={draft().friendsOnly}
-              onChange={(e) => setField("friendsOnly", e.currentTarget.checked)}
-            />
-            Only events hosted by or RSVPed by friends
-          </label>
+          <Checkbox
+            size="sm"
+            checked={draft().friendsOnly}
+            onChange={(checked) => setField("friendsOnly", checked)}
+            label="Only events hosted by or RSVPed by friends"
+          />
         </Show>
       </div>
 
