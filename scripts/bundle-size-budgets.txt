@@ -60,10 +60,10 @@
 # input and focus, and gains afterClose and useModalClose; the guest site's animated modal and consent preferences
 # leave their parent from afterClose. Its base, main at 92f9b48c1, measured 235300 B on this machine, and the
 # branch adds 148 B. Rounded up to the next 100 B, as above.
-# cire/invites is then lowered for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-15): the
+# cire/invites is then set for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-16): the
 # shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -135 B, and Notice gains the
-# action it draws outside its live region, +124 B: -11 B on the branch below. Rounded up to the next 100 B, as above.
-cire/invites   worker  233100   # measured 233087
+# action it draws outside its live region, +138 B: +3 B on the branch below. Rounded up to the next 100 B, as above.
+cire/invites   worker  233200   # measured 233101
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -136,11 +136,11 @@ cire/invites   worker  233100   # measured 233087
 # dialog's input and focus, and gains afterClose and useModalClose; the event drawer and the image crop hold their
 # own open state and leave from afterClose, and the delete-wedding and unlock-code dialogs clear their field from
 # it. Its base, main at 92f9b48c1, measured 604202 B on this machine. The threshold is the measured total.
-# cire/host is then lowered by 1464 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
-# 2026-12-15): the phone module menu leaves Kobalte's dialog for UI SDK's, and the shared Popover and Tooltip drop
+# cire/host is then lowered by 1451 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
+# 2026-12-16): the phone module menu leaves Kobalte's dialog for UI SDK's, and the shared Popover and Tooltip drop
 # the wrapper and mark they kept for Kobalte's dialog, -1649 B; Notice gains the action it draws outside its live
-# region, +185 B. The branch below measured 604885 B. The threshold is the measured total.
-cire/host      static  603421   # measured 603421
+# region, +198 B. The branch below measured 604885 B. The threshold is the measured total.
+cire/host      static  603434   # measured 603434
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -153,10 +153,10 @@ cire/host      static  603421   # measured 603421
 # 155398 B on this machine, which @shared/ui's changes since the line above had grown past it. That branch adds
 # nothing to it: vendor leaves modal-parts.tsx out of its Tailwind scan and ships no Modal code. The threshold is
 # the measured total.
-# cire/vendor is then raised by 150 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-15):
+# cire/vendor is then raised by 151 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-16):
 # the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -9 B, and Notice gains
-# the action it draws outside its live region, +159 B. The threshold is the measured total.
-cire/vendor    static  155548   # measured 155548
+# the action it draws outside its live region, +160 B. The threshold is the measured total.
+cire/vendor    static  155549   # measured 155549
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -164,10 +164,10 @@ cire/vendor    static  155548   # measured 155548
 # itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing dialog's
 # input and focus, and gains afterClose and useModalClose. Its base, main at 92f9b48c1, measured 72158 B on this
 # machine, and the branch adds 777 B. The threshold is the measured total.
-# cire/landing is then raised by 127 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
-# 2026-12-15): the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -13 B, and
-# Notice gains the action it draws outside its live region, +140 B. The threshold is the measured total.
-cire/landing   static  73062    # measured 73062
+# cire/landing is then raised by 137 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
+# 2026-12-16): the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -13 B, and
+# Notice gains the action it draws outside its live region, +150 B. The threshold is the measured total.
+cire/landing   static  73072    # measured 73072
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
