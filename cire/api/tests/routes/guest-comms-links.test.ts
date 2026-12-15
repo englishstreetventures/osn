@@ -628,8 +628,14 @@ describe("guest comms links", () => {
       await call(app, "POST", "confirm", tokens[2][1]);
       failing.restore();
     });
-    expect(lines).toContain("guest comms link");
-    expect(lines).toContain("guest comms link write failed");
+    for (const line of [
+      'guest comms link\n{"link":"unsubscribe","outcome":"done"}',
+      'guest comms link\n{"link":"confirm","outcome":"done"}',
+      'guest comms link\n{"link":"confirm","outcome":"invalid"}',
+      'guest comms link write failed\n{"link":"confirm"}',
+    ]) {
+      expect(lines).toContain(line);
+    }
     for (const secret of [...tokens.map(([, t]) => t), ADDRESS, hash, "gst_x", "acc_x", W]) {
       expect(lines).not.toContain(secret);
     }
