@@ -332,6 +332,16 @@ describe("renderTemplate", () => {
     }
   });
 
+  it("says what language every email is in", () => {
+    const unnamed = (Object.keys(fixtures) as readonly EmailTemplate[]).filter(
+      (template) =>
+        !renderTemplate(template, fixtures[template]).html.startsWith(
+          '<!doctype html><html lang="en">',
+        ),
+    );
+    expect(unnamed).toEqual([]);
+  });
+
   it("draws every button as the email page's one button", () => {
     const button =
       "display:inline-block;padding:12px 24px;background:#0a0a0a;color:#fff;text-decoration:none;border-radius:6px";

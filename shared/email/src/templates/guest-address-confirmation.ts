@@ -1,5 +1,5 @@
 import { emailButtonWithUrl, emailEscape, emailFrame } from "./button";
-import { type GuestMailFrame, guestFooter, weddingPhrase } from "./guest-frame";
+import { type GuestMailFrame, guestFooter } from "./guest-frame";
 import type { RenderedEmail } from "./index";
 
 /** The email that asks a guest to confirm their address before any other guest email. */
@@ -34,6 +34,7 @@ function plainName(weddingName: string): string | null {
  * The one guest email that goes to an address nobody has confirmed, so the
  * hosts' words in it are no more than a plain name: any other wedding name
  * gives way to neutral words, in the subject, the body and the footer alike.
+ * It speaks of the address, not the reader, who may not be the guest.
  *
  * Emoji and characters nobody sees are taken out of the name first, and what is
  * left is both what is judged and what is shown. It is plain when it holds only
@@ -43,13 +44,21 @@ function plainName(weddingName: string): string | null {
  */
 export function renderGuestAddressConfirmation(data: GuestAddressConfirmationData): RenderedEmail {
   const name = plainName(data.weddingName);
-  const wedding = name === null ? "a wedding on Cire" : weddingPhrase(name);
-  const subject = `Confirm your email for ${wedding}`;
+  const subject = `Confirm your email for ${name ?? "a wedding on Cire"}`;
   const confirmUrl = data.confirmUrl.replaceAll(/[\r\n]+/g, "");
-  const lead = `${name === null ? "A wedding on Cire" : wedding} sends its news by email: save-the-dates, the invitation and reminders. Before we send any of it, please confirm this is your address.`;
+  const asks =
+    name === null
+      ? "Someone planning a wedding on Cire would like to email you about it"
+      : `Your hosts would like to email you wedding news for ${name}`;
+  const lead = `${asks}: save-the-dates, the invitation and reminders. Before we send any of it, please confirm this is your address.`;
   const ignore =
-    "If you were not expecting this, you need do nothing: we will not send this wedding's emails here unless you confirm. We ask three times at most, at least a week apart. Only someone saving this address on the invitation starts that count again.";
-  const footer = guestFooter(data, wedding);
+    "If you were not expecting this, ignore this email. We send nothing about this wedding here unless you confirm.";
+  const footer = guestFooter(
+    data,
+    name === null
+      ? "This address is on the guest list for a wedding on Cire."
+      : `This address is on the guest list for ${name}, which sends its news through Cire Weddings.`,
+  );
 
   const text = [
     "Hello,",
@@ -68,7 +77,7 @@ export function renderGuestAddressConfirmation(data: GuestAddressConfirmationDat
       `<p>Hello,</p>` +
       `<p>${emailEscape(lead)}</p>` +
       emailButtonWithUrl(confirmUrl, "Confirm my email") +
-      `<p>${emailEscape(ignore)}</p>` +
+      `<p style="color:#666">${emailEscape(ignore)}</p>` +
       footer.html,
   );
 

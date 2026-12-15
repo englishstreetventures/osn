@@ -34,9 +34,6 @@ export const GUEST_FRAME_FIELDS = [
 /** `text` with every line break turned into a space. */
 export const oneLine = (text: string): string => text.replaceAll(/[\r\n]+/g, " ");
 
-/** The wedding an email is about, in the words of its sentences. */
-export const weddingPhrase = (weddingName: string): string => `${oneLine(weddingName)}'s wedding`;
-
 const MUTED = "color:#666;font-size:14px";
 
 /** The footer every guest email ends with, and its unsubscribe headers. */
@@ -52,29 +49,31 @@ export interface GuestFooter {
 /**
  * The footer every guest email ends with, as text lines and HTML, and the
  * unsubscribe headers. URLs lose any line break first, so no value can start
- * a new header. `wedding` is the wedding in words, its couple's name by default.
+ * a new header. `why` says why this address gets the email; by default, that
+ * the reader is on the guest list, which holds for any email sent after the
+ * address was confirmed.
  */
 export function guestFooter(
   frame: GuestMailFrame,
-  wedding: string = weddingPhrase(frame.weddingName),
+  why = `You are getting this because you are on the guest list for ${oneLine(frame.weddingName)}, which sends its news through Cire Weddings.`,
 ): GuestFooter {
   const unsubscribeUrl = frame.unsubscribeUrl.replaceAll(/[\r\n]+/g, "");
   const privacyNoticeUrl = frame.privacyNoticeUrl.replaceAll(/[\r\n]+/g, "");
-  const why = `You are getting this because you are invited to ${wedding}, which sends its news through Cire Weddings.`;
-  const added = "The hosts added this address for you.";
+  const added = "The hosts added this address.";
   const text = [
     "--",
     why,
     ...(frame.hostAdded ? [added] : []),
-    `How Cire uses your address: ${privacyNoticeUrl}`,
     `Stop emails about this wedding: ${unsubscribeUrl}`,
+    `How Cire uses your address: ${privacyNoticeUrl}`,
     "",
     "Cire Weddings",
   ];
   const html =
     `<hr style="border:none;border-top:1px solid #ddd;margin:24px 0">` +
     `<p style="${MUTED}">${emailEscape(why)}${frame.hostAdded ? ` ${emailEscape(added)}` : ""}</p>` +
-    `<p style="${MUTED}"><a href="${emailEscape(privacyNoticeUrl)}">How Cire uses your address</a> · <a href="${emailEscape(unsubscribeUrl)}">Stop emails about this wedding</a></p>` +
+    `<p style="${MUTED}"><a href="${emailEscape(unsubscribeUrl)}">Stop emails about this wedding</a></p>` +
+    `<p style="${MUTED}"><a href="${emailEscape(privacyNoticeUrl)}">How Cire uses your address</a></p>` +
     `<p style="${MUTED}">Cire Weddings</p>`;
   return {
     text,

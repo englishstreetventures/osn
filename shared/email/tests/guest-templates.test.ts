@@ -45,7 +45,7 @@ describe("guest emails", () => {
   it.each(GUEST_TEMPLATES)("%s says the hosts gave the address only when they did", (t) => {
     const own = renderTemplate(t, fixtures[t]);
     const added = renderTemplate(t, { ...fixtures[t], hostAdded: true });
-    const line = "added this address for you";
+    const line = "The hosts added this address.";
     expect(own.text).not.toContain(line);
     expect(own.html).not.toContain(line);
     expect(added.text).toContain(line);
@@ -108,8 +108,10 @@ describe("guest emails", () => {
     const out = confirmation(weddingName);
     expect(out.subject).toBe("Confirm your email for a wedding on Cire");
     for (const body of [out.text, out.html]) {
-      expect(body).toContain("A wedding on Cire sends its news by email");
-      expect(body).toContain("you are invited to a wedding on Cire, which");
+      expect(body).toContain(
+        "Someone planning a wedding on Cire would like to email you about it:",
+      );
+      expect(body).toContain("This address is on the guest list for a wedding on Cire.");
       expect(body).not.toMatch(/evil|2027|💍/iu);
     }
   });
@@ -127,27 +129,56 @@ describe("guest emails", () => {
     ["a".repeat(60), "a".repeat(60)],
   ])("shows %s as %s in every place it names the wedding", (weddingName, shown) => {
     const out = confirmation(weddingName);
-    expect(out.subject).toBe(`Confirm your email for ${shown}'s wedding`);
-    expect(out.text).toContain(`you are invited to ${shown}'s wedding, which`);
-    expect(out.text).toContain(`\n${shown}'s wedding sends its news by email`);
-    expect(out.html).toContain(
-      `<p>${shown.replaceAll("&", "&amp;")}&#39;s wedding sends its news by email`,
-    );
+    expect(out.subject).toBe(`Confirm your email for ${shown}`);
+    for (const [body, name] of [
+      [out.text, shown],
+      [out.html, shown.replaceAll("&", "&amp;")],
+    ] as const) {
+      expect(body).toContain(`would like to email you wedding news for ${name}: save-the-dates`);
+      expect(body).toContain(`This address is on the guest list for ${name}, which`);
+    }
   });
 
   it("leaves every other guest email the name as the couple typed it", () => {
     const typed = "Ama & Jonah 💍 at ama.example";
     expect(guestFooter({ ...frame, weddingName: typed }).text.join("\n")).toContain(
-      `you are invited to ${typed}'s wedding, which`,
+      `you are on the guest list for ${typed}, which`,
     );
   });
 
-  it("says how often it asks, and what starts the count again", () => {
+  it("uses the couple's own label, so a name that says wedding says it once", () => {
+    const label = "The Haddad Wedding";
+    const out = confirmation(label);
+    const later = guestFooter({ ...frame, weddingName: label });
+    for (const part of [out.subject, out.text, out.html, later.text.join("\n"), later.html]) {
+      expect(part).toContain(label);
+      expect(part).not.toMatch(/wedding(?:'|’|&#39;)s wedding/iu);
+    }
+  });
+
+  it("tells whoever opens the confirmation nothing about them, only about the address", () => {
     const out = confirmation("Ama & Jonah");
-    const asks =
-      "We ask three times at most, at least a week apart. Only someone saving this address on the invitation starts that count again.";
-    expect(out.text).toContain(asks);
-    expect(out.html).toContain(asks);
+    for (const body of [out.text, out.html]) {
+      expect(body).not.toMatch(/you are (?:invited|on the guest list)/u);
+      expect(body).toContain("If you were not expecting this, ignore this email.");
+      expect(body).toContain("We send nothing about this wedding here unless you confirm.");
+    }
+  });
+
+  it.each(GUEST_TEMPLATES)("%s gives its stop link a line of its own, before the notice", (t) => {
+    const out = renderTemplate(t, fixtures[t]);
+    const paragraphs = out.html.split("<p").filter((p) => p.includes(frame.unsubscribeUrl));
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]).not.toContain(frame.privacyNoticeUrl);
+    for (const body of [out.text, out.html]) {
+      expect(body.indexOf(frame.unsubscribeUrl)).toBeLessThan(body.indexOf(frame.privacyNoticeUrl));
+    }
+  });
+
+  it.each(GUEST_TEMPLATES)("%s breaks a name too long for the screen", (t) => {
+    expect(renderTemplate(t, fixtures[t]).html).toMatch(
+      /<body style="[^"]*overflow-wrap:anywhere/u,
+    );
   });
 
   it("asks the guest to confirm with the confirm link as its one button", () => {
