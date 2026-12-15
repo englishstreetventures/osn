@@ -2298,16 +2298,17 @@ describe("a change's warnings are read for its preview only", () => {
     expect(warningReads()).toBe(4);
   });
 
-  it("warns of the answers an un-invite and a removed event lose, and deletes those and no others", async () => {
+  it("warns of the answers an un-invite, a removed event and a removed guest lose, and deletes those and no others", async () => {
     const { app, db } = buildApp();
-    const preview = async (eventsCsv: string, guestsCsv: string) => {
+    const withCy = `${GUESTS_CSV}\n2,Sampleton,Cy,Sampleton,no,no`;
+    const preview = async (eventsCsv: string, guestsCsv?: string) => {
       const res = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv, guestsCsv });
       expect(res.status).toBe(200);
       return (await res.json()) as { changeId: string; warnings: string[] };
     };
     const apply = async (changeId: string) =>
       expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
-    await apply((await preview(EVENTS_CSV, GUESTS_CSV)).changeId);
+    await apply((await preview(EVENTS_CSV, withCy)).changeId);
 
     const guest = (name: string) =>
       db.select().from(guests).where(eq(guests.firstName, name)).get()!;
@@ -2316,6 +2317,28 @@ describe("a change's warnings are read for its preview only", () => {
     const [ada, bo] = [guest("Ada"), guest("Bo")];
     const [mehndi, reception] = [eventId("Mehndi"), eventId("Reception")];
     const now = new Date();
+    insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
+    db.insert(events)
+      .values({
+        id: "evt_theirs",
+        weddingId: "wed_other",
+        slug: "reception",
+        name: "Their reception",
+        startAt: "2026-09-20T16:00",
+        endAt: "",
+        timezone: "Australia/Sydney",
+      })
+      .run();
+    db.insert(families)
+      .values({
+        id: "fam_theirs",
+        weddingId: "wed_other",
+        publicId: "THEIRS-1",
+        familyName: "Theirs",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
     const question = { weddingId: BOOTSTRAP_WEDDING_ID, createdAt: now, updatedAt: now };
     db.insert(rsvpQuestions)
       .values([
@@ -2343,6 +2366,15 @@ describe("a change's warnings are read for its preview only", () => {
           scope: "household",
           prompt: "?",
         },
+        {
+          ...question,
+          id: "rq_theirs",
+          weddingId: "wed_other",
+          eventId: "evt_theirs",
+          kind: "yes_no",
+          scope: "household",
+          prompt: "?",
+        },
       ])
       .run();
     const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: now };
@@ -2353,17 +2385,13 @@ describe("a change's warnings are read for its preview only", () => {
         { ...answer, questionId: "rq_song", eventId: reception, guestId: bo.id },
       ])
       .run();
+    const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: now };
     db.insert(rsvpHouseholdAnswers)
-      .values(
-        [ada.familyId, bo.familyId].map((familyId) => ({
-          questionId: "rq_bus",
-          eventId: reception,
-          familyId,
-          boolValue: true,
-          answeredBy: "household" as const,
-          updatedAt: now,
-        })),
-      )
+      .values([
+        { ...yes, questionId: "rq_bus", eventId: reception, familyId: ada.familyId },
+        { ...yes, questionId: "rq_bus", eventId: reception, familyId: bo.familyId },
+        { ...yes, questionId: "rq_theirs", eventId: "evt_theirs", familyId: "fam_theirs" },
+      ])
       .run();
     const answers = () => [
       ...db
@@ -2379,30 +2407,46 @@ describe("a change's warnings are read for its preview only", () => {
     ];
     const ofAnswers = (warnings: string[]) => warnings.filter((w) => w.includes("RSVP questions"));
 
-    const uninvited = GUESTS_CSV.replace("Ada,Testfamily,yes,yes", "Ada,Testfamily,yes,no");
+    const theirs = "rq_theirs fam_theirs";
+    const uninvited = withCy.replace("Ada,Testfamily,yes,yes", "Ada,Testfamily,yes,no");
     const uninvite = await preview(EVENTS_CSV, uninvited);
     expect(ofAnswers(uninvite.warnings)).toEqual([
       "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
     ]);
-    expect(answers()).toHaveLength(5);
+    expect(answers()).toHaveLength(6);
     await apply(uninvite.changeId);
     expect(new Set(answers())).toEqual(
-      new Set([`rq_dance ${ada.id}`, `rq_song ${bo.id}`, `rq_bus ${bo.familyId}`]),
+      new Set([`rq_dance ${ada.id}`, `rq_song ${bo.id}`, `rq_bus ${bo.familyId}`, theirs]),
     );
 
-    const withoutMehndi = await preview(
-      EVENTS_CSV.split("\n").toSpliced(1, 1).join("\n"),
-      [
-        "Family ID,Family Name,Guest First Name,Guest Last Name,Reception",
-        "1,Testfamily,Ada,Testfamily,no",
-        "2,Sampleton,Bo,Sampleton,yes",
-      ].join("\n"),
-    );
+    const scheduleAlone = await preview(EVENTS_CSV.split("\n").toSpliced(2, 1).join("\n"));
+    expect(ofAnswers(scheduleAlone.warnings)).toEqual([
+      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
+    ]);
+
+    const receptionAlone = EVENTS_CSV.split("\n").toSpliced(1, 1).join("\n");
+    const ofReception = [
+      "Family ID,Family Name,Guest First Name,Guest Last Name,Reception",
+      "1,Testfamily,Ada,Testfamily,no",
+      "2,Sampleton,Bo,Sampleton,yes",
+      "2,Sampleton,Cy,Sampleton,no",
+    ];
+    const withoutMehndi = await preview(receptionAlone, ofReception.join("\n"));
     expect(ofAnswers(withoutMehndi.warnings)).toEqual([
       "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
     ]);
     await apply(withoutMehndi.changeId);
-    expect(new Set(answers())).toEqual(new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`]));
+    expect(new Set(answers())).toEqual(
+      new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`, theirs]),
+    );
+
+    const withoutBo = await preview(receptionAlone, ofReception.toSpliced(2, 1).join("\n"));
+    expect(ofAnswers(withoutBo.warnings)).toEqual([
+      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
+    ]);
+    await apply(withoutBo.changeId);
+    expect(guest("Cy").familyId).toBe(bo.familyId);
+    expect(answers()).toEqual([theirs]);
   });
 
   it("finishes what an earlier un-invite left, whatever the change: the household's answer and the consent it stood on", async () => {
