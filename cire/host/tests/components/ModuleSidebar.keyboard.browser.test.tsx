@@ -471,6 +471,7 @@ describe("in the sheet", () => {
   it("moves on from the card's last button to the next row in the sheet", async () => {
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
 
     await userEvent.tab();
 
