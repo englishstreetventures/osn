@@ -667,7 +667,7 @@ describe("guest comms links", () => {
       const { result } = await sendOnce(db, new Date());
       expect(result.outcomes.filter((o) => o.guestId === "gst_x")).toEqual([
         { guestId: "gst_x", kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
-        { guestId: "gst_x", kind: "address_confirmation", result: "sent", reason: null },
+        { guestId: "gst_x", kind: "address_confirmation", result: "asked", reason: null },
       ]);
     },
   );

@@ -28,6 +28,7 @@ import { accountLinkService } from "../../src/services/account-link";
 import { hashGuestEmail, sha256Hex } from "../../src/services/email-suppression";
 import {
   type GuestCommsAddressOutcome,
+  type GuestCommsResult,
   guestCommsService,
   type GuestCommsLinks,
   type GuestCommsOptions,
@@ -847,6 +848,11 @@ describe("guestCommsService.send — delivery off", () => {
       { kind: "address_confirmation", result: "not_sent", reason: "delivery_off", via: false },
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
+    expect(result.outcomes).toEqual([
+      { guestId: a, kind: "save_the_date", result: "not_sent", reason: "delivery_off" },
+      { guestId: b, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+      { guestId: b, kind: "address_confirmation", result: "asked", reason: null },
+    ]);
     expect(await askRow(db, "bo@example.test")).toBeUndefined();
   });
 
@@ -950,7 +956,8 @@ describe("guestCommsService.send — what the provider answers", () => {
     const asks = db.select().from(emailConfirmationAsks).all();
     expect(asks).toHaveLength(100);
     expect(asks.every((r) => r.requests === 0)).toBe(true);
-    expect(result.outcomes.filter((o) => o.reason === "rate_limited")).toHaveLength(150);
+    expect(result.outcomes.filter((o) => o.result === "asked")).toHaveLength(150);
+    expect(result.outcomes.filter((o) => o.reason === "rate_limited")).toEqual([]);
   });
 
   it("F22b stops at a rate limit between batches: what went stays sent, and only it was asked", async () => {
@@ -1211,7 +1218,8 @@ describe("guestCommsService.send — what the provider answers", () => {
       "not_sent/send_stopped": 50,
     });
     expect(db.select().from(emailConfirmationAsks).all()).toHaveLength(100);
-    expect(result.outcomes.filter((o) => o.result === "failed")).toHaveLength(100);
+    expect(result.outcomes.filter((o) => o.result === "failed")).toHaveLength(1);
+    expect(result.outcomes.filter((o) => o.result === "asked")).toHaveLength(249);
   });
 
   it("F21 does not mail a guest deleted since the send read the list, and goes on", async () => {
@@ -1485,7 +1493,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
   const full = async (db: TestDb, email: string) => spend(db, await toMailbox(email), 5);
   const askOf = (guestId: string): GuestCommsAddressOutcome[] => [
     { guestId, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
-    { guestId, kind: "address_confirmation", result: "sent", reason: null },
+    { guestId, kind: "address_confirmation", result: "asked", reason: null },
   ];
   const inWedding = async (db: TestDb, n: number, email: string) => {
     const weddingId = `wed_other_${n}`;
@@ -1579,12 +1587,9 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
   });
 
   const shownFromLog = (db: TestDb, guestId: string) =>
-    logFor(db, guestId).map(({ kind, result, reason }) => {
-      const [held, shown, why = null] = (reason ?? "").split("/");
-      return held === "mailbox_full"
-        ? { kind, result: shown, reason: why }
-        : { kind, result, reason };
-    });
+    logFor(db, guestId).map(({ kind, result, reason }) =>
+      kind === "address_confirmation" ? { kind, result: "asked" } : { kind, result, reason },
+    );
 
   const accepted: KeyedAnswer = { accepted: 1, refused: 0, refusedIndexes: [] };
   it.each<[string, KeyedAnswer, boolean, number]>([
@@ -1652,32 +1657,12 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
 
   const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
   const refusedBatch = new EmailError({ reason: "dispatch_failed", status: 422 });
-  it.each<[string, readonly KeyedAnswer[], number, readonly GuestCommsAddressOutcome["result"][]]>([
-    ["every batch is taken", [], 0, ["sent", "sent", "sent"]],
-    [
-      "the first send stops at a rate limit in its batch",
-      [accepted, rateLimited],
-      120,
-      ["not_sent", "sent", "sent", "sent"],
-    ],
-    [
-      "the first send stops at a rate limit in the batch before",
-      [rateLimited],
-      120,
-      ["not_sent", "sent", "sent", "sent"],
-    ],
-    [
-      "its batch is refused in the first send",
-      [accepted, refusedBatch],
-      120,
-      ["failed", "sent", "sent", "sent"],
-    ],
-    [
-      "its batch is not answered in the first send",
-      [accepted, "hang", "hang"],
-      120,
-      ["unknown", "sent", "sent"],
-    ],
+  it.each<[string, readonly KeyedAnswer[], number, number]>([
+    ["every batch is taken", [], 0, 3],
+    ["the first send stops at a rate limit in its batch", [accepted, rateLimited], 120, 4],
+    ["the first send stops at a rate limit in the batch before", [rateLimited], 120, 4],
+    ["its batch is refused in the first send", [accepted, refusedBatch], 120, 4],
+    ["its batch is not answered in the first send", [accepted, "hang", "hang"], 120, 3],
   ])(
     "shows a host the same at every preview and send, over 4 weeks, for a mailbox past its 5 as for a fresh one when %s",
     async (_, answers, before, asks) => {
@@ -1719,7 +1704,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
       const atCap = await seen(true);
       const fresh = await seen(false);
       for (const [i, step] of fresh.at.entries()) expect(atCap.at[i]).toEqual(step);
-      expect(atCap.shown).toEqual([...asks]);
+      expect(atCap.shown).toEqual(Array.from({ length: asks }, () => "asked"));
       expect(atCap.mailed).toBe(0);
       expect(fresh.mailed).toBeGreaterThanOrEqual(3);
     },
@@ -1738,7 +1723,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
       {
         kind: "address_confirmation",
         result: "skipped",
-        reason: "mailbox_full/sent",
+        reason: "mailbox_full",
         via: false,
       },
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
@@ -1754,31 +1739,58 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 2, requestedAt: later });
   });
 
-  it("reads a held-back ask as its batch went, whichever address of it Resend refused", async () => {
+  it("keeps a held-back ask's own reason in the log from the first write, whatever its batch does", async () => {
     const db = freshDb();
     const ada = await seat(db, household(db), "ada@example.test");
-    await seat(db, household(db), "bo@example.test");
+    const bo = await seat(db, household(db), "bo@example.test");
     const cy = await seat(db, household(db), "cy@example.test");
     await full(db, "ada@example.test");
-    const whileSending: ReturnType<typeof logFor>[] = [];
+    const askIn = (guestId: string) =>
+      logFor(db, guestId).find((row) => row.kind === "address_confirmation");
+    const held = {
+      kind: "address_confirmation",
+      result: "skipped",
+      reason: "mailbox_full",
+      via: false,
+    } as const;
+    const whileSending: ReturnType<typeof askIn>[] = [];
     const { layer } = fakeKeyedEmail(() => {
-      whileSending.push(logFor(db, ada));
+      whileSending.push(askIn(ada));
       return { accepted: 1, refused: 1, refusedIndexes: [1] };
     });
     const { outcomes } = await send(db, layer);
-    expect(whileSending).toHaveLength(1);
-    expect(whileSending[0]).toContainEqual({
-      kind: "address_confirmation",
-      result: "skipped",
-      reason: "mailbox_full/unknown",
-      via: false,
-    });
-    expect(outcomes.filter((o) => o.guestId === ada)).toEqual(askOf(ada));
-    expect(outcomes.filter((o) => o.guestId === cy)[1]).toMatchObject({
-      result: "failed",
-      reason: "refused",
-    });
+    expect(whileSending).toEqual([held]);
+    expect(askIn(ada)).toEqual(held);
+    expect(askIn(bo)).toMatchObject({ result: "sent", reason: null });
+    expect(askIn(cy)).toMatchObject({ result: "failed", reason: "refused" });
+    expect(outcomes).toEqual([...askOf(ada), ...askOf(bo), ...askOf(cy)]);
   });
+
+  it.each<[string, KeyedAnswer | "held", GuestCommsResult, string | null]>([
+    ["sent", accepted, "sent", null],
+    ["held back", "held", "skipped", "mailbox_full"],
+    ["refused on its own", { accepted: 0, refused: 1, refusedIndexes: [0] }, "failed", "refused"],
+    ["refused with its batch", refusedBatch, "failed", "dispatch_failed"],
+    ["over Resend's limit", rateLimited, "not_sent", "rate_limited"],
+    ["not answered", "hang", "unknown", "timeout"],
+  ])(
+    "tells the host an ask alone in its batch was asked, and the log what came of it: %s",
+    async (_, answer, result, reason) => {
+      const db = freshDb();
+      const ada = await seat(db, household(db), "ada@example.test");
+      if (answer === "held") await full(db, "ada@example.test");
+      const { calls, layer } = fakeKeyedEmail(() => (answer === "held" ? accepted : answer));
+      const sent = await send(db, layer);
+      expect(calls.length > 0).toBe(answer !== "held");
+      expect(sent.outcomes).toEqual(askOf(ada));
+      expect(logFor(db, ada)[0]).toEqual({
+        kind: "address_confirmation",
+        result,
+        reason,
+        via: false,
+      });
+    },
+  );
 
   it("keeps the mailbox's day as it was when a batch with a held-back ask does not go", async () => {
     const db = freshDb();

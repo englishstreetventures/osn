@@ -32,7 +32,6 @@ import {
   claimAsksStatements,
   countAsksStatements,
   type GuestCommsResult,
-  heldReason,
   insertLogStatement,
   type LogRow,
   logRow,
@@ -95,18 +94,17 @@ export type GuestCommsDelivery =
   | { readonly state: "off"; readonly missing: "transport" | "links" };
 
 /**
- * What came of one email to one seat, as its comms log row says, except for
- * a seat mailed at its linked musubi account's address, or stopped from it
- * (kept or since cleared): that reads `linked_account` and no more, so nothing
- * a host sees turns on that address or shows the stop. And except for an ask
- * held back because other weddings have asked the mailbox enough that day: that
- * reads as the other emails of its batch ended, or as `sent` with none beside
- * it, so nothing here turns on another wedding.
+ * What a host is told came of one email to one seat: what its comms log row
+ * says, with two exceptions. A seat mailed at its linked musubi account's
+ * address, or stopped from it (kept or since cleared), reads `linked_account`
+ * and no more, so nothing a host sees turns on that address or shows the stop.
+ * A confirmation ask reads `asked` and no more, whether it was sent, held back,
+ * refused, not sent or never answered; the log keeps which.
  */
 export interface GuestCommsAddressOutcome {
   readonly guestId: string;
   readonly kind: GuestMailKind;
-  readonly result: GuestCommsResult | "linked_account";
+  readonly result: GuestCommsResult | "linked_account" | "asked";
   readonly reason: string | null;
 }
 
@@ -307,19 +305,11 @@ async function writeMessage(writer: Writer, plan: Deliverable): Promise<Message>
   };
 }
 
-const outcomeOf = (row: LogRow): GuestCommsAddressOutcome => {
-  const { guestId, kind } = row;
-  if (row.via) return { guestId, kind, result: "linked_account", reason: null };
-  const { result, reason } = row.shownAs ?? row;
+const outcomeOf = ({ guestId, kind, via, result, reason }: LogRow): GuestCommsAddressOutcome => {
+  if (via) return { guestId, kind, result: "linked_account", reason: null };
+  if (kind === "address_confirmation") return { guestId, kind, result: "asked", reason: null };
   return { guestId, kind, result, reason };
 };
-
-const heldRow = ({ row }: Message, shown: Outcome): LogRow => ({
-  ...row,
-  result: "skipped",
-  reason: heldReason(shown),
-  shownAs: shown,
-});
 
 const didNotGo = ({ result }: Outcome): boolean => result === "failed" || result === "not_sent";
 
@@ -403,20 +393,18 @@ const deliver = (
       ended.push(...asking);
       const kept = new Map((answers[first.length] as WrittenRow[]).map((r) => [r.id, r]));
       const going: Message[] = [];
-      const held: Message[] = [];
+      const held: AskedMailbox[] = [];
       for (const m of messages) {
         const row = kept.get(m.row.id);
         if (row?.result === "unknown") going.push(m);
         else if (m.asks === null) {
           ended.push({ ...m.row, result: "skipped", reason: row?.reason ?? "changed" });
-        } else if (row !== undefined) held.push(m);
+        } else if (row !== undefined) {
+          ended.push({ ...m.row, result: row.result, reason: row.reason });
+          held.push(m.asks);
+        }
       }
-      if (going.length === 0) {
-        const heldRows = held.map((m) => heldRow(m, { result: "sent", reason: null }));
-        ended.push(...heldRows);
-        settling = settleStatements(db, heldRows);
-        continue;
-      }
+      if (going.length === 0) continue;
 
       const inputs = going.map((m) => m.input);
       const attempt = () =>
@@ -431,19 +419,15 @@ const deliver = (
         if (again.kind === "accepted") answer = again;
       }
 
-      const ofBatch = outcomeAt(answer, -1);
-      const settled = [
-        ...going.map((m, i) => ({ ...m.row, ...outcomeAt(answer, i) })),
-        ...held.map((m) => heldRow(m, ofBatch)),
-      ];
-      const asksOf = (some: readonly Message[]) =>
-        some.flatMap((m) => (m.asks === null ? [] : [m.asks]));
+      const settled = going.map((m, i) => ({ ...m.row, ...outcomeAt(answer, i) }));
       ended.push(...settled);
       settling = [
         ...settleStatements(db, settled),
         ...releaseAsksStatements(db, send, claimId, {
-          made: asksOf(going.filter((_, i) => didNotGo(outcomeAt(answer, i)))),
-          held: didNotGo(ofBatch) ? asksOf(held) : [],
+          made: going.flatMap((m, i) =>
+            m.asks !== null && didNotGo(outcomeAt(answer, i)) ? [m.asks] : [],
+          ),
+          held: didNotGo(outcomeAt(answer, -1)) ? held : [],
         }),
       ];
       if (answer.kind === "refused") {

@@ -59,7 +59,7 @@ const median = (values: readonly number[]): number =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;
 const ms = (value: number): number => Math.round(value * 10) / 10;
 
-const { mf, seed, send } = await bootGuestCommsSend({ inspect: true });
+const { mf, posted, seed, send } = await bootGuestCommsSend({ inspect: true });
 const workerdPid = new TextDecoder()
   .decode(Bun.spawnSync(["pgrep", "-P", String(process.pid), "workerd"]).stdout)
   .trim()
@@ -74,9 +74,10 @@ const cdp = await inspector(targets[0]!.webSocketDebuggerUrl);
 await cdp.call("Profiler.enable");
 await cdp.call("Profiler.setSamplingInterval", { interval: SAMPLE_US });
 
-const sendTo = async (weddingId: string, seats: number, confirmed: boolean): Promise<SendCost> => {
+const sendTo = async (weddingId: string, seats: number): Promise<SendCost> => {
+  posted.length = 0;
   const report = await send(weddingId);
-  const sent = report.results[confirmed ? "save_the_date/sent" : "address_confirmation/sent"];
+  const sent = posted.flat().length;
   if (sent !== seats) throw new Error(`${weddingId} sent ${sent} of ${seats}`);
   return report.d1;
 };
@@ -91,12 +92,12 @@ for (const confirmed of [false, true]) {
     for (let i = 0; i < RUNS; i += 1) {
       await seed(weddingOf("profiled", i), seats, confirmed);
       await cdp.call("Profiler.start");
-      cost = await sendTo(weddingOf("profiled", i), seats, confirmed);
+      cost = await sendTo(weddingOf("profiled", i), seats);
       cpu.push(cpuMs((await cdp.call<{ profile: CpuProfile }>("Profiler.stop")).profile));
     }
     for (let i = 0; i < RUNS; i += 1) await seed(weddingOf("whole", i), seats, confirmed);
     const before = workerdCpuMs();
-    for (let i = 0; i < RUNS; i += 1) await sendTo(weddingOf("whole", i), seats, confirmed);
+    for (let i = 0; i < RUNS; i += 1) await sendTo(weddingOf("whole", i), seats);
     rows.push({
       what: confirmed ? "mails" : "asks",
       seats,

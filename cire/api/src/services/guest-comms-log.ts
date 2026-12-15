@@ -49,21 +49,13 @@ export type Destination =
       readonly accountEmailHash: string;
     };
 
-/** How one email ended: what its log row says, or what a host is shown of it. */
+/** How one email ended, as its log row says. */
 export interface Outcome {
   readonly result: GuestCommsResult;
   readonly reason: string | null;
 }
 
-/**
- * The log's reason for an ask held back because its mailbox has had
- * {@link ASKS_PER_MAILBOX_PER_DAY} asks that day: `mailbox_full`, then what a
- * host is shown in its place, as `mailbox_full/sent` or
- * `mailbox_full/failed/dispatch_failed`. `shown` is how the other emails of
- * its batch ended, so the ask reads like one that was made with them.
- */
-export const heldReason = (shown: Outcome): string =>
-  ["mailbox_full", shown.result, ...(shown.reason === null ? [] : [shown.reason])].join("/");
+const MAILBOX_FULL = "mailbox_full";
 
 /** One row of the guest comms log, before or after it is written. */
 export interface LogRow extends Outcome {
@@ -72,8 +64,6 @@ export interface LogRow extends Outcome {
   readonly kind: GuestMailKind;
   readonly via: boolean;
   readonly to?: Destination;
-  /** What a host is shown in place of the row's own result ({@link heldReason}). */
-  readonly shownAs?: Outcome;
 }
 
 /** A row under a new id. `to` is what an `unknown` row, one about to be mailed, is checked against. */
@@ -178,7 +168,7 @@ const asksOf = (rows: readonly LogRow[]): LogRow[] =>
  * the address since, and no other send took the same guest and kind
  * ({@link mailedRecently}). Otherwise it is written `skipped`, with why. An
  * ask's row is written only where {@link claimAsksStatements} claimed the ask
- * for `claimId`, and as `skipped` ({@link heldReason}) when the mailbox has had
+ * for `claimId`, and as `skipped` / `mailbox_full` when the mailbox has had
  * {@link ASKS_PER_MAILBOX_PER_DAY} that day: run this before
  * {@link countAsksStatements} adds this batch's to that count. A row whose guest
  * is gone is not written. Mail only the rows answered as `unknown`.
@@ -189,12 +179,11 @@ export function insertLogStatement(
   claimId: string,
   rows: readonly LogRow[],
 ): BatchItem<"sqlite"> {
-  const held = heldReason({ result: "unknown", reason: null });
   // WARNING: an insert builder, never db.run(sql), which bun:sqlite runs at once, outside the batch.
   return db
     .insert(guestCommsLog)
     .select(
-      sql`with judged as materialized (select value, case when ${FIELD.mailbox} is not null and ${mailboxFull(send)} then ${held} else ${refusal(send.weddingId, epochSeconds(send.now))} end as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${epochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
+      sql`with judged as materialized (select value, case when ${FIELD.mailbox} is not null and ${mailboxFull(send)} then ${MAILBOX_FULL} else ${refusal(send.weddingId, epochSeconds(send.now))} end as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${epochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
     )
     .returning({
       id: guestCommsLog.id,

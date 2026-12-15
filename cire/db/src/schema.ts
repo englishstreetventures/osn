@@ -232,12 +232,10 @@ export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "ski
  * `via_account` marks a seat mailed at its linked Musubi account's address or
  * stopped from it; a host-facing read reports such a row as "linked account"
  * and no more, so its result tells a host nothing about that address or the
- * stop. A `skipped` row whose reason starts `mailbox_full/` is an ask held back
- * because the mailbox had its day's asks from every wedding together; the rest
- * of the reason is the result, and its reason, that any host-facing read must
- * show in its place, as for an ask that was made (`heldReason` in
- * `cire/api/src/services/guest-comms-log.ts`). No such read or count may tell
- * the two apart.
+ * stop. An `address_confirmation` row keeps what came of the ask, `skipped` /
+ * `mailbox_full` when it was held back because the mailbox had its day's asks
+ * from every wedding together. A host-facing read or count shows every such row
+ * as "asked" and no more, whatever its result and reason.
  */
 export const guestCommsLog = sqliteTable(
   "guest_comms_log",

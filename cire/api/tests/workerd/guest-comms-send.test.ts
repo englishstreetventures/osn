@@ -20,7 +20,7 @@ describe("a guest email send on workerd", () => {
     const report = await booted.send("wed_small");
     expect(report.results).toEqual({
       "save_the_date/skipped": 3,
-      "address_confirmation/sent": 3,
+      "address_confirmation/asked": 3,
     });
     expect(booted.posted).toHaveLength(1);
     const emails = booted.posted[0]!;
