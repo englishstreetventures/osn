@@ -9,6 +9,7 @@ import {
   guests,
   weddings,
 } from "@cire/db";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -165,6 +166,9 @@ async function sendOnce(db: TestDb, now = NOW) {
   return { calls, result };
 }
 
+const titleOf = (body: string) => /<title>(.*?)<\/title>/.exec(body)?.[1];
+const PRIVACY_LINK = `<a href="mailto:${LEGAL_ENTITY.privacyEmail}">${LEGAL_ENTITY.privacyEmail}</a>`;
+
 describe("guest comms links", () => {
   it("R1 GET shows a page and writes nothing, for either link", async () => {
     const { db, app } = await build();
@@ -251,11 +255,16 @@ describe("guest comms links", () => {
   it("R4b GET shows each link's own question, and the not-recognised page for a bad or missing token", async () => {
     const { db, app } = await build();
     const unsubscribe = await call(app, "GET", "unsubscribe", await token("unsubscribe"));
-    expect(await unsubscribe.text()).toContain("Stop emails about this wedding?");
+    const stop = await unsubscribe.text();
+    expect(stop).toContain("<h1>Stop emails about this wedding?</h1>");
+    expect(titleOf(stop)).toBe("Stop emails about this wedding");
     const confirm = await call(app, "GET", "confirm", await token("confirm"));
-    expect(await confirm.text()).toContain("Confirm your email?");
+    const ask = await confirm.text();
+    expect(ask).toContain("<h1>Confirm your email?</h1>");
+    expect(titleOf(ask)).toBe("Confirm your email");
+    const wrongLink = await call(app, "GET", "unsubscribe", await token("confirm"));
     for (const res of [
-      await call(app, "GET", "unsubscribe", await token("confirm")),
+      wrongLink.clone(),
       await app.handle(
         new Request("http://localhost/api/guest-comms/confirm", {
           headers: { "cf-connecting-ip": TEST_CF_IP },
@@ -263,8 +272,11 @@ describe("guest comms links", () => {
       ),
     ]) {
       expect(res.status).toBe(400);
-      expect(await res.text()).toContain("This link is not recognised");
+      const body = await res.text();
+      expect(body).toContain("<h1>This link is not recognised</h1>");
+      expect(titleOf(body)).toBe("Link not recognised");
     }
+    expect(await wrongLink.text()).toContain(PRIVACY_LINK);
     expect(suppressions(db)).toEqual([]);
   });
 
@@ -303,6 +315,7 @@ describe("guest comms links", () => {
     const body = await res.text();
     expect(body).not.toContain("Emails stopped");
     expect(body).not.toContain("Nothing was changed");
+    expect(titleOf(body)).toBe("Something went wrong");
     expect(body).toContain("We could not stop these emails just now.");
     expect(body).toContain("remove your email address on your invitation");
     expect((await counted("unsubscribe", "failed")) - before).toBe(1);
@@ -317,6 +330,7 @@ describe("guest comms links", () => {
     failing.restore();
     expect(res.status).toBe(500);
     const body = await res.text();
+    expect(titleOf(body)).toBe("Something went wrong");
     expect(body).toContain("We could not confirm your email just now.");
     expect(body).not.toContain("remove your email address");
     expect(confirmations(db)).toEqual([]);
@@ -355,8 +369,11 @@ describe("guest comms links", () => {
     const { app } = await build({ secret: null });
     const text = async (kind: "unsubscribe" | "confirm") =>
       (await call(app, "GET", kind, "any")).text();
-    expect(await text("unsubscribe")).toContain("remove your email address on your invitation");
+    const unsubscribe = await text("unsubscribe");
+    expect(titleOf(unsubscribe)).toBe("Not available");
+    expect(unsubscribe).toContain("remove your email address on your invitation");
     const confirm = await text("confirm");
+    expect(titleOf(confirm)).toBe("Not available");
     expect(confirm).toContain("Until you confirm, we send no wedding emails to this address.");
     expect(confirm).not.toContain("remove your email address");
   });
@@ -380,6 +397,7 @@ describe("guest comms links", () => {
       }
       const body = await res.text();
       expect(body).toContain("<h1>Please wait a minute</h1>");
+      expect(titleOf(body)).toBe("Too many tries");
       expect(body).toContain("Nothing was changed.");
     }
     expect(suppressions(db)).toEqual([]);
@@ -457,6 +475,7 @@ describe("guest comms links", () => {
       expect(res.status).toBe(200);
       const body = await res.text();
       expect(body).toContain("<h1>This link no longer applies</h1>");
+      expect(titleOf(body)).toBe("Link no longer applies");
       expect(body).toContain(
         link === "confirm"
           ? "This wedding is no longer on Cire, so there is nothing to confirm."
