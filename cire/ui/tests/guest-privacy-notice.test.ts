@@ -54,7 +54,7 @@ describe("guest privacy notice", () => {
       "Every email has a link to stop",
       "press “Start emails again” under “Wedding emails” on your invitation",
       "a record of each email",
-      "your Musubi account’s email address instead",
+      "The wedding’s emails go to its email address instead",
       "remove the link and link again",
       "remove the link, start the emails again on your invitation, and confirm the address",
     ]) {
