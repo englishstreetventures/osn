@@ -52,6 +52,11 @@ function warnOfKeptApp(loggerLayer: Layer.Layer<never>): void {
   } catch {}
 }
 
+function build(env: Env, dbBinding: D1Database): NonNullable<typeof cached> {
+  const loggerLayer = loggerLayerFor(env);
+  return { dbBinding, loggerLayer, app: buildApp(env) };
+}
+
 const misconfigured = (detail: string): Response =>
   new Response(JSON.stringify({ error: `Worker misconfigured: ${detail}` }), {
     status: 503,
@@ -88,13 +93,13 @@ export default {
     if (!env.DB) return misconfigured("missing DB");
 
     if (!cached) {
-      cached = { dbBinding: env.DB, app: buildApp(env), loggerLayer: loggerLayerFor(env) };
+      cached = build(env, env.DB);
       warnOfUncheckedKids(env, cached.loggerLayer);
     } else if (cached.dbBinding !== env.DB) {
       if (Compiled.hasProgram(cached.app["~programId"])) {
         warnOfKeptApp(cached.loggerLayer);
       } else {
-        cached = { dbBinding: env.DB, app: buildApp(env), loggerLayer: loggerLayerFor(env) };
+        cached = build(env, env.DB);
         warnOfUncheckedKids(env, cached.loggerLayer);
       }
     }
