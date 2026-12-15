@@ -104,13 +104,16 @@ final sign-off now turns only on the residual retention gaps below.
   the record always names what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household sees its own answers whether or
   not the question is still asked, and clears them at any plan tier until the
-  RSVP deadline. The consent record goes with the last answer or dietary need
+  RSVP deadline. While a guest's reply is no or maybe, the invite shows them
+  none of their own answers, so they take them back by changing the reply or
+  by asking the hosts or us; the API accepts a clear on any reply. The consent record goes with the last answer or dietary need
   it stood for. An owner may
   download the answers, and catering lists with meals and dietary needs, for
   the caterer. Answers go with the guest's invitation and with the 1-year
-  guest-data sweep ([[retention]]). No screen asks a question yet, and
-  the guest privacy notice does not name this data yet: none may ask until it
-  does.
+  guest-data sweep ([[retention]]). The guest
+  privacy notice names this data, its basis, who may be given it and how to
+  withdraw it, and the hosts' notice lists it among guest information. No
+  screen asks a question yet.
 - **Relayed dietary consent.** A household member often answers for others,
   and the sheet asks for consent once per submission. The record now shows
   which member ticked the box for whom, which makes visible a gap that already
