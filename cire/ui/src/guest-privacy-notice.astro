@@ -190,24 +190,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       to your hosts when they add it. Remove the address on your invitation to withdraw it at
       any time, and we delete it. After that we will not email it to you about this wedding,
       even if it is added again, unless you add it back yourself; and if your hosts added it,
-      we will not email it to anyone else at the wedding either. Once RSVPs have closed you
-      can still remove your address, and put back one you removed, but you can no longer add
-      or change one on your invitation.
-      Before the first email about the wedding goes to an address, we send one that asks you
-      to confirm the address, and nothing else is sent to it until you do. We ask three times
-      at most, at least a week apart. Only someone saving the address on the invitation starts
-      that count again. Every email has a link to stop this wedding’s emails to that address; to
-      undo that, save the address again on your invitation.
-      If you link your invitation to your Musubi account, the wedding’s emails go to your
-      Musubi account’s email address instead, with nothing to confirm: we copy it from your
-      Musubi sign-in when you link and each time you sign in to Cire, and delete the copy when
-      you or your hosts remove the link, when you sign out everywhere or withdraw Cire’s access
-      in Musubi, or with the rest of your information. The link box says so before you link. The
-      basis for using it is your hosts’ legitimate interest in reaching you where you use the
-      account you linked. The stop link in an email sent there stops every email about this
-      wedding to your account, and to the address on your invitation, and still holds after the
-      link is removed. To undo it, remove the link and link again; or remove the link, save your
-      address on your invitation and confirm it.
+      we will not email it to anyone else at the wedding either. If you link a Musubi account,
+      its email address is used on another basis, given under “Emails about the wedding” below.
     </li>
     <li>
       <strong>The first-opened timestamp</strong> — so your hosts can tell a delivered
@@ -241,6 +225,43 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   <p>
     Your information is never sold, and never used for marketing or advertising.
   </p>
+
+  <Sub>Emails about the wedding</Sub>
+  <p>
+    <strong>Confirming.</strong> Before the first email about the wedding goes to an address,
+    we send one that asks you to confirm the address. Nothing else is sent to it until you do.
+    We ask three times at most, at least a week apart. Only someone saving the address on the
+    invitation starts that count again.
+  </p>
+  <p>
+    <strong>Stopping and starting again.</strong> Every email has a link to stop this wedding’s
+    emails to that address. To undo that, press “Start emails again” under “Wedding emails” on
+    your invitation.
+  </p>
+  <p>
+    <strong>If you link a Musubi account.</strong> The wedding’s emails go to your Musubi
+    account’s email address instead, with nothing to confirm. The link box says so before you
+    link. The basis for using it is your hosts’ legitimate interest in reaching you where you use
+    the account you linked.
+  </p>
+  <ul>
+    <li>
+      We copy the address from your Musubi sign-in when you link, and each time you sign in to
+      Cire. If we hold no address for your account, we use the one on your invitation.
+    </li>
+    <li>
+      We delete the copy when you or your hosts remove the link, when you sign out everywhere or
+      withdraw Cire’s access in Musubi, or with the rest of your information.
+    </li>
+    <li>
+      The stop link in an email sent to your account stops every email about this wedding to your
+      account, and to the address on your invitation. It still holds after the link is removed.
+    </li>
+    <li>
+      To undo that, remove the link and link again. Or remove the link, start the emails again on
+      your invitation, and confirm the address.
+    </li>
+  </ul>
 
   <Section>If a guest is bringing you</Section>
   <p>
@@ -279,9 +300,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     Your email address, if one is held, is seen by your hosts and everyone helping them with
     the guest list. Your invitation shows it to whoever opens it with your household’s code and
     says they are you, so that you can check it, and correct it until RSVPs close (after that,
-    ask your hosts), and never shows one member’s
-    address to someone who says they are another. Your hosts never see your Musubi account’s
-    email address: they see only that your invitation is linked to an account.
+    ask your hosts). It also shows them if someone on your invitation stopped emails to that
+    address. It never shows one member’s address to someone who says they are another.
+  </p>
+  <p>
+    Your hosts never see your Musubi account’s email address: they see only that your invitation
+    is linked to an account. Your invitation does not show the address either.
   </p>
   <p>
     On our side, the site and its data are hosted on <strong>Cloudflare</strong>, which

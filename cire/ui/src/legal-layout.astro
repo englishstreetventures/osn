@@ -157,6 +157,12 @@ const { title, siteName, back } = Astro.props
         line-height: 1.65;
       }
 
+      /* Two paragraphs in a row stand as far apart as a list stands from the
+         paragraph after it. */
+      .legal :is(p, div) + p {
+        margin-top: 1rem;
+      }
+
       .legal .meta {
         color: var(--ui-ink-secondary);
         /* No type token at 0.8125rem. */
