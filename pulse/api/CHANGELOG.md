@@ -1,5 +1,12 @@
 # @osn/api
 
+## 0.31.2
+
+### Patch Changes
+
+- Updated dependencies [29ffbe2]
+  - @shared/osn-auth-client@0.9.0
+
 ## 0.31.1
 
 ### Patch Changes
