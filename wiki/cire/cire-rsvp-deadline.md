@@ -7,7 +7,8 @@ related:
   - "[[cire-auth]]"
   - "[[cire-budget]]"
   - "[[cire-invite-designs]]"
-last-reviewed: 2026-12-09
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # RSVP deadline
 
@@ -73,8 +74,8 @@ Locking guests out of an invite because of a data problem is the worse failure. 
 
 | Path | Gated? | Why |
 |---|---|---|
-| `POST /api/rsvp` (guest invite) | **Yes** — 403 `{ "error": "rsvp_closed" }` | The point of the feature. |
-| `PUT …/guests/:guestId/rsvps/:eventId` (organiser-recorded) | **No** | A phone/paper reply arriving after the date is exactly the case the deadline creates. The organiser set the date; they can answer for it. |
+| `POST /api/rsvp` (guest invite) | **Yes** — 403 `{ "error": "rsvp_closed" }` | The point of the feature. Meals and answers to the couple's questions ride the same request, so they close with it ([[cire-rsvp-questions]]). |
+| `PUT …/guests/:guestId/rsvps/:eventId` (organiser-recorded) | **No** | A phone/paper reply arriving after the date is exactly the case the deadline creates. The organiser set the date; they can answer for it, the couple's questions included. |
 | Host-preview family | Already 403 | Preview sessions never write real RSVP data, deadline or not. |
 | `PUT` / `DELETE /api/plus-one/:guestId` (the household's plus-one) | **Yes** — 403 `rsvp_closed` | Same predicate and instant as the reply: the plus-one prompt locks when the replies do ([[cire-plus-ones]]). |
 | `PUT …/plus-one` permission routes (organiser) | **No** | Same reasoning as the organiser-recorded reply. |

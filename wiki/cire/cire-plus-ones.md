@@ -12,7 +12,8 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-changes]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-12-09
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # Cire plus-ones
 
@@ -55,7 +56,7 @@ Editor-gated (`weddingEditor()`; a viewer gets `403 read_only_role`), like every
 |---|---|---|
 | `PUT /api/organiser/weddings/:weddingId/guests/:guestId/plus-one` | `{ allowed, removePlusOnes? }` | `{ guestId, plusOneAllowed, plusOneRemoved }` |
 | `PUT /api/organiser/weddings/:weddingId/families/:familyId/plus-one` | `{ allowed, removePlusOnes? }` | `{ familyId, plusOneAllowed, guestsUpdated, plusOnesRemoved }` |
-| `PUT /api/organiser/weddings/:weddingId/guests/:guestId/plus-one/name` | `{ firstName, lastName? }` | `{ plusOne }` |
+| `PUT /api/organiser/weddings/:weddingId/guests/:guestId/plus-one/name` | `{ firstName, lastName? }` | `{ plusOne, changed, dietaryCleared, answersCleared }`; the last two are always `false`, since this rename keeps both |
 
 - The household route writes every member's flag and skips the household's plus-ones.
 - **Turning permission off deletes only plus-ones the organiser confirmed.** `removePlusOnes` lists the plus-ones the organiser was shown and agreed to remove, each as `{ guestId, firstName, lastName }` exactly as `GET …/guests` served them (default: none). The write goes through only if **every** plus-one in scope is on that list; they are then deleted, with their replies and invitations, in the same batch as the switch. Otherwise nothing is written and the answer is `409 { error: "plus_one_named", named }`, `named` being how many plus-ones are in scope now. So a plain `allowed: false` over a named plus-one is refused, and so is a confirmation that has gone stale — a plus-one named since, or renamed, since a household can replace its plus-one by renaming the row it has. A confirmed plus-one the household has already taken back does not block the write: everything deleted is still someone the organiser agreed to.
@@ -72,10 +73,10 @@ Behind the household session cookie, like `POST /api/rsvp`, with no Turnstile fo
 
 | Route | Body | Answer |
 |---|---|---|
-| `PUT /api/plus-one/:guestId` | `{ firstName, lastName? }` | `{ plusOne: { guestId, firstName, lastName, plusOneOf, eventIds }, created, dietaryCleared }` |
+| `PUT /api/plus-one/:guestId` | `{ firstName, lastName? }` | `{ plusOne: { guestId, firstName, lastName, plusOneOf, eventIds }, created, dietaryCleared, answersCleared }` |
 | `DELETE /api/plus-one/:guestId` | — | `{ removed }` (idempotent) |
 
-`PUT` names the plus-one, or renames the one already named. **A rename that changes the name clears the plus-one's dietary answers and consent record** (`dietary`, `dietary_presets`, `dietary_consent_at`, `dietary_consent_version`, and an organiser's attester `dietary_attested_by_osn_profile_id`) in the same D1 batch as the name — on every such rename, not only when the read before it saw answers, since a reply can land in between — and answers `dietaryCleared: true` when there were answers to clear; each reply's status stays. The household may be naming a different person — or a second device, still showing no plus-one, "adds" one over whoever is there — and the answers and the household's attestation were about the person before. The organiser's name correction is a spelling fix and clears nothing. Refusals, in the order they are checked:
+`PUT` names the plus-one, or renames the one already named. **A rename that changes the name clears the plus-one's dietary answers, their answers to the couple's questions ([[cire-rsvp-questions]]) and the consent record** (every `rsvp_answers` row of theirs, and `dietary`, `dietary_presets`, `dietary_consent_at`, `dietary_consent_version`, and an organiser's attester `dietary_attested_by_osn_profile_id`) in the same D1 batch as the name — on every such rename, not only when the read before it saw answers, since a reply can land in between — and answers `dietaryCleared: true` when there were dietary answers to clear and `answersCleared: true` when there were answers to questions; each reply's status stays. The household may be naming a different person — or a second device, still showing no plus-one, "adds" one over whoever is there — and the answers and the household's attestation were about the person before. The organiser's name correction is a spelling fix and clears nothing, meals and answers included. Refusals, in the order they are checked:
 
 | Status | `error` | When |
 |---|---|---|
@@ -90,7 +91,7 @@ Behind the household session cookie, like `POST /api/rsvp`, with no Turnstile fo
 
 Names are trimmed and at most 100 characters each. They may not contain control, format or separator characters (Unicode `Cc`, `Cf`, `Zl`, `Zp` — zero-width spaces, direction marks and overrides among them — save the zero-width joiner and non-joiner some scripts need) or the letters that render blank. A first name must contain a letter or digit, so it cannot look blank.
 
-**Each guest write reads its whole context in one statement** — the household, the deadline, the inviter, their plus-one with invitations, and the wedding's tier, which sets its guest cap — so naming costs that read and one batch (the guarded insert, the invitations, the change row and the read-back); renaming costs the read and one batch of three (clear any dietary answers, log the change, write the name and return it); removing costs the read and one batch of two (log the change, delete). Only a save's read carries the check for dietary answers on file.
+**Each guest write reads its whole context in one statement** — the household, the deadline, the inviter, their plus-one with invitations, and the wedding's tier, which sets its guest cap — so naming costs that read and one batch (the guarded insert, the invitations, the change row and the read-back); renaming costs the read and one batch of four (clear any dietary answers, clear any answers to questions, log the change, write the name and return it); removing costs the read and one batch of two (log the change, delete). Only a save's read carries the checks for dietary answers and answers to questions on file.
 
 **Each household write logs one change** for the organisers — `plus_one_added`, `plus_one_renamed` or `plus_one_removed` in the RSVP change log ([[cire-rsvp-changes]]), keyed on the guest who brought the plus-one, with no event. The row rides the batch that makes the change and is written only when that change happens: a double submit whose insert is skipped, a rename to the same name, and a plus-one already gone log nothing. The organiser's writes (the name correction, a permission switch that removes plus-ones) log nothing.
 
@@ -101,15 +102,15 @@ Names are trimmed and at most 100 characters each. They may not contain control,
 `POST /api/rsvp` stamps a plus-one's rows `consent_source = 'inviter_attested'`: the household typed them, and a plus-one never holds the household's code or sees the invite. So the household's tick for a plus-one's dietary requirements is not the plus-one's consent but the household's **attestation** that they agreed, in its own words and under its own version:
 
 - The wording and version live together in `@cire/dietary` as `PLUS_ONE_DIETARY_ATTESTATION` (`cire/dietary/src/attestation.ts`), which both the invite and the API read. `cire/dietary/tests/attestation.test.ts` pins the two together.
-- Each reply may carry `dietaryAttestation`: the version of the words the sheet showed. A plus-one's dietary data is stored only when it equals the constant the API stamps; anything else — no attestation, or words from another build of the invite — answers `422 plus_one_dietary_unavailable`. The guest site and the API deploy separately, so this is what keeps a copy change from being stamped with a version whose words were not on screen. The general consent gate (`dietaryConsent`) runs first.
+- Each reply may carry `dietaryAttestation`: the version of the words the sheet showed. A plus-one's dietary data is stored only when it equals that constant or `PLUS_ONE_RSVP_ATTESTATION`, whose wording also covers meals and answers and which alone lets an answer be stored; anything else — no attestation, or words from another build of the invite — answers `422 plus_one_dietary_unavailable`. The guest site and the API deploy separately, so this is what keeps a copy change from being stamped with a version whose words were not on screen. The general consent gate (`dietaryConsent`) runs first.
 - The reply also carries `dietaryAttestedName`: the full name the sheet showed the attestation for. A name the plus-one's row no longer carries answers `409 plus_one_changed`, and the sheet asks for a reload. A page opened before the household renamed its plus-one still holds the old person's answers, and without this a save from it would stamp a fresh attestation on the new person's row.
 - The route checks the name against its own read, then tests it again inside the write: the reply's upsert stores the status only while the row carries the name, and otherwise fails, and with it the D1 batch it rides in (`RsvpInput.attestedName` in `cire/api/src/services/rsvp.ts`). So a rename from a second device that commits between the read and the save refuses the whole save with the same `409 plus_one_changed`, change-log row included. Attested replies go first, led by one per plus-one, so the save's first batch tests every attested name and a rename made before the save began stores nothing of it. Only a rename that lands between two batches of one long save (more than 49 statements) can leave the earlier batches committed.
-- The row is stamped with the attestation's version (`dietaryConsentVersionFor` in `cire/api/src/services/rsvp.ts`), never the guest's own-consent `DIETARY_CONSENT_VERSION`.
+- The row is stamped with the version of the attestation the reply named, never the guest's own consent version.
 - A status-only reply needs no attestation.
 
 **The organiser's recording route takes a plus-one's dietary data only under the organiser's plus-one attestation** (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION` in `@cire/dietary`), which speaks of the plus-one, and keeps the household's answer on a status-only save ([[#The RSVP table]]). The guest wording on a plus-one's reply gets `422 plus_one_dietary_unavailable`; a name the row no longer carries gets `409 plus_one_changed`, as on the invite. See the organiser-attested variant in [[dpia/cire-guest-data]].
 
-**"Current" consent** — the boolean the invite seeds its boxes from (`dietaryConsentCurrent`) — means the record was made by the writer the box speaks for, against the words it shows now (`isDietaryConsentCurrent`): a member's row counts only as `guest` with `DIETARY_CONSENT_VERSION`, a plus-one's only as `inviter_attested` with the attestation's version. An organiser's recording never opens either box ticked. The claim payload and the RSVP read-back both answer through it.
+**"Current" consent** — the boolean the invite seeds its boxes from (`dietaryConsentCurrent`) — means the record was made by the writer the box speaks for, against the words it shows now (`isDietaryConsentCurrent`): a member's row counts only as `guest` with the version of `GUEST_DIETARY_CONSENT`, a plus-one's only as `inviter_attested` with that of `PLUS_ONE_DIETARY_ATTESTATION`, the two wordings the invite shows. An organiser's recording never opens either box ticked. The claim payload and the RSVP read-back both answer through it.
 
 The couple sees a plus-one's change the way they see any edited reply: in the RSVP table and the guest list. There is no separate notice.
 
@@ -147,7 +148,7 @@ The organiser portal's **RSVPs** tab (`RsvpView`) lists a plus-one like any gues
 
 Recording a reply for a plus-one offers the same dietary picker and free text as for any guest, prefilled with the stored answer. Left as they are, the form says the stored requirements stay. Once the organiser edits them, an unticked box appears with the organiser's plus-one wording ("I confirm the plus-one consented…"), and the save carries that wording's version and the plus-one's full name. Under the box, and only on a plus-one's reply, a line asks the organiser to pass on the notice the plus-one may never see: "Share our privacy notice with them: cireweddings.com/privacy", linked to that page in a new tab; the page leads to the guests' notice ([[cire-landing#Privacy pages]]). The line is not part of the attested wording, so it carries no version.
 
-The portal sends a save that leaves the dietary fields alone as `{ status }`. **A body with neither `dietary` nor `dietaryPresets` is status-only** for every guest, and the route then writes the status and nothing else (`rsvpService.recordStatus`, one upsert). For a plus-one:
+The portal sends a save that leaves the dietary fields alone as `{ status }`. **A body with neither `dietary` nor `dietaryPresets` is status-only** for every guest, and the route then writes the status and nothing else (`rsvpService.recordStatus`, one upsert), or the status and the `answers` the body carries ([[cire-rsvp-questions#The guest's answers]]). For a plus-one:
 
 | Stored reply | After an organiser's status-only save |
 |---|---|

@@ -13,7 +13,8 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-10
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # Cire invite design selector
 
@@ -147,6 +148,8 @@ section.
 - The RSVP sheet renders outside the themed section, so the pack sets the section's theme variables again on the modal panel.
 
 `noteClaimed` sets the restore hint before it dispatches `CLAIM_SESSION_EVENT`, so a listener that checks the hint still re-reads after a fresh claim. The claim-code input's `pattern` escapes its hyphen: Chrome compiles `pattern` with the `v` flag, where a trailing unescaped `-` is a syntax error that voids the whole pattern.
+
+**The claim carries questions the invite does not show.** On a Gold wedding each event may hold `questions`, and the payload the household's `answers` ([[cire-rsvp-questions]]); the guest site reads neither yet.
 
 **New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
 

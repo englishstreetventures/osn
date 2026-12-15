@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-15
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -30,8 +30,9 @@ dietary-consent affordance it depended on — **shipped
 in this session (PR #123)**: the RSVP form now captures explicit Art. 9(2)(a)
 consent via an unticked opt-in checkbox, the API rejects (422) any non-empty
 dietary submitted without it, and a server-stamped consent record
-(`rsvps.dietary_consent_at` + `dietary_consent_version`, default
-`DIETARY_CONSENT_VERSION`, currently `"2026-09-17"`; migration `0012_dietary_consent.sql`)
+(`rsvps.dietary_consent_at` + `dietary_consent_version`, the version of the
+wording ticked: `GUEST_DIETARY_CONSENT` in `@cire/dietary`, currently
+`"2026-09-17"`; migration `0012_dietary_consent.sql`)
 evidences the condition. The lawful-processing blocker is therefore **closed**;
 final sign-off now turns only on the residual retention gaps below.
 
@@ -76,14 +77,32 @@ final sign-off now turns only on the residual retention gaps below.
   read by the wedding's owners and co-hosts, and is never shown to other
   guests. A guest may have a seat in each plan, so a plan nobody uses still
   holds that inference until it is deleted. An owner may download the plans in
-  use (`seating.csv`: names, household, table, reply, no dietary data), and
-  every plan (`seating.csv?plans=all`: the same fields, each plan's name and
-  its empty tables; any tier, and the file the locked card offers below Gold),
+  use (`seating.csv`: names, household, table, reply, meal and, for a guest
+  whose reply holds a consent record and has not declined, dietary needs), and
+  every plan (`seating.csv?plans=all`: names, household, table, reply, each
+  plan's name and its empty tables, no meal and no dietary data; any tier, and
+  the file the locked card offers below Gold),
   and anyone who
   reads a plan may print it, for the venue. Basis Art. 6(1)(f),
   wedding administration, as the guest list it is drawn from. Seats in every
   plan go with the guest's invitation and with the 1-year guest-data sweep
   ([[retention]]); the guest privacy notice lists them.
+- **The couple's own questions and meal choices.** An editor may ask guests
+  questions with the RSVP, per event: a meal, a pick from a list, a yes or no,
+  or free text ([[cire-rsvp-questions]]). The couple words them and nothing
+  judges the wording, so a question, or a free-text answer, can draw out
+  health, faith or anything else. Every answer is therefore held as
+  special-category data is: **one tick, worded to cover dietary needs, meal
+  choices and answers together, stands behind all of them**, and an answer is
+  stored only under a consent version that names answers (422
+  `consent_required`). No answer is read by anyone but the household, the
+  wedding's owners and its editor and viewer co-hosts, and only while the
+  guest's reply says they are coming and holds that record. An owner may
+  download the answers, and catering lists with meals and dietary needs, for
+  the caterer. Answers go with the guest's invitation and with the 1-year
+  guest-data sweep ([[retention]]). No screen asks a question yet, and
+  the guest privacy notice does not name this data yet: none may ask until it
+  does.
 - **Relayed dietary consent.** A household member often answers for others,
   and the sheet asks for consent once per submission. The record now shows
   which member ticked the box for whom, which makes visible a gap that already
@@ -488,6 +507,7 @@ final sign-off now turns only on the residual retention gaps below.
 | Risk | Likelihood | Impact | Notes |
 |---|---|---|---|
 | Special-category data collected without a valid Art. 9(2)(a) consent affordance | **Low (residual)** | High | **RESOLVED — PR #123.** The RSVP form now shows an explicit, unticked opt-in checkbox once dietary text is entered, the API rejects (422) any non-empty dietary without consent, and a server-stamped consent record (`rsvps.dietary_consent_at` / `dietary_consent_version`) evidences the Art. 9(2)(a) condition. Collection is now lawful. |
+| A couple's own question draws out health, faith or other special-category data, or a guest volunteers it in a free-text answer | Medium | Medium | Any answer needs the same explicit tick as dietary needs, under a wording that names answers; answers are shown only while the guest is coming and the consent record stands, and go with the guest data at one year. The wording of a question is the couple's, as joint controllers, and is not checked: the owner chose consent over a word list, which cannot tell a needed question from a prying one |
 | Dietary free-text reveals more than intended (religion, medical condition) | Medium | Medium | Free-text invites over-disclosure; mitigated by form copy + minimisation guidance, not technically enforceable. |
 | Indefinite retention of guest PII + raw CSVs (incl. across reverts) | High | Medium | Mitigated: the 1-year guest-data sweep (rows and their sheets) and the purge of a deleted wedding (every row, both R2 buckets); a sheet whose delete failed is reaped by the daily `cire-sheets` reconciler within one pass over the bucket ([[retention]]). Residuals: browser copies of public images can live a year, the couple's Stripe Express account and Zap enquiry chats outlive the purge, and while an operator has the reconcilers stopped (a `reconcile/stop` object or `CIRE_R2_RECONCILE_DISABLED`, around a database restore) orphaned sheets wait for them — emailed to the operator daily, 14 days at most by the runbook. |
 | A wedding with an event whose date the sweep cannot read loses its guest data three years after it was created, before a readable event of it still ahead, and loses whatever guest data is added after that at the next daily run | Low | Medium | Both write doors refuse an unreadable Start, so it needs a revert to old rows and a wedding planned more than three years out. The hosts' notice states the rule and that fixing the event's date puts the wedding back on the one-year rule, and the events editor asks the hosts to fix such a date. **Accepted by the owner, 2026-11-18** ([[retention]]). From 90 days before the three years, and after them, the organiser portal warns the wedding's owners and editors from what day its guest list goes and which events to date (osn#2416; [the portal's design](../../../cire/host/DESIGN.md#a-weddings-guest-list-close-to-its-three-years)). |
@@ -514,8 +534,10 @@ final sign-off now turns only on the residual retention gaps below.
   notice) once dietary text is entered, gates submit on it, and the API rejects
   (422) any non-empty dietary submitted without consent. A consent record is
   **persisted and server-stamped** — `rsvps.dietary_consent_at` +
-  `rsvps.dietary_consent_version` (server-set to `DIETARY_CONSENT_VERSION`,
-  currently `"2026-09-17"`; migration `0012_dietary_consent.sql`) — so the
+  `rsvps.dietary_consent_version` (server-set to the version of the wording
+  ticked: `GUEST_DIETARY_CONSENT`, currently `"2026-09-17"`, or
+  `GUEST_RSVP_CONSENT`, currently `"2026-12-15"`, for a save that says it showed
+  the wording covering meals and answers; migration `0012_dietary_consent.sql`) — so the
   Art. 9(2)(a) condition is evidenced (who/when/which copy version). This was
   the gating mitigation for sign-off and is now in place. **PR 5b extends the
   same gate to organiser-recorded RSVPs**: the record UI shows an "I confirm the

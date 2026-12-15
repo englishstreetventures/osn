@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 
 # DSAR Runbook
@@ -151,6 +151,7 @@ owners, each with an `owner` seat. Two consequences:
   limit kept out. It is owner-only, never locked by tier, and refuses a
   soft-deleted wedding as every organiser read does: an owner restores it
   first. Erasure reaches the `families` / `guests` / `rsvps` /
+  `rsvp_answers` / `rsvp_household_answers` / `rsvp_questions` /
   `seating_plans` / `seating_tables` / `seating_assignments` / `imports` rows
   under the weddings they own, and the R2 `cire-sheets` CSVs. On a
   wedding with another owner, erasing one owner removes their seat and leaves
@@ -340,15 +341,18 @@ owners, each with an `owner` seat. Two consequences:
   requests to an owner and assist as processor. An owner meets a guest's
   access request from the wedding's archive download, which holds every row
   about the guest the portal shows (their guest row, household, invitations,
-  replies, seats and gifts).
+  replies, meals and answers to the couple's questions, seats and gifts). One
+  thing is stored that no screen or file shows: the answers of a guest who
+  has since declined or turned to maybe ([[cire-rsvp-questions]]). Those come
+  from cire as processor, by guest id from `rsvp_answers`.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the
   plus-one never holds the household's code. Their requests go to the
   organiser like any guest's. Access: the row, its `rsvps`, its
-  `guest_events` and its `seating_assignments`, found by `plus_one_of_guest_id`
+  `rsvp_answers`, its `guest_events` and its `seating_assignments`, found by `plus_one_of_guest_id`
   or by name within the household. Erasure has three ready paths, each deleting
-  the row with its replies, invitations and seats by cascade: the household removes them on the invite
+  the row with its replies, answers, invitations and seats by cascade: the household removes them on the invite
   (`DELETE /api/plus-one/:guestId`) until the RSVP deadline; an editor turns
   the inviting guest's permission off, confirming the plus-one by id and
   stored name (`PUT …/guests/:guestId/plus-one`,
@@ -357,8 +361,8 @@ owners, each with an `owner` seat. Two consequences:
   guest is removed. The round-trip export and the change history's
   before-images leave plus-ones out, so no before-image has to be reached for
   them. **Rectification** (Art. 16): the household can rename them until the
-  deadline — a rename clears the plus-one's dietary answers and consent
-  record, since a new name may be a different person; an editor can correct
+  deadline — a rename clears the plus-one's dietary answers, their answers to
+  the couple's questions and the consent record, since a new name may be a different person; an editor can correct
   the name at any time, keeping them
   (`PUT …/guests/:guestId/plus-one/name`, `:guestId` being the guest who
   brought them). See [[cire-plus-ones]].

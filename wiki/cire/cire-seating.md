@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-15
 ---
 # Seating chart
 
@@ -297,12 +297,18 @@ read is `Cache-Control: no-store`.
   anything else), which keeps them safe inside the JSON path.
 - **`seating.csv`** lives with the other CSV exports in
   `createOrganiserExportRoutes`: every guest seated in each event's plan in
-  use, by event, table, household and guest order, columns `Event, Table,
-  Capacity, Guest, Household, RSVP`. No other plan, and no dietary column. With
+  use, by event, table, household and guest order, a plus-one straight after
+  the guest who brought them, columns `Event, Table, Capacity, Guest,
+  Household, RSVP, Meal, Dietary, Dietary Notes`. **Meal** is the guest's dish
+  at an event that asks one, blank unless they are attending; the two dietary
+  columns are blank without a consent record and for a guest who declined
+  ([[cire-rsvp-questions#The files]]). All three are blank for a household whose
+  invite was withdrawn. No other plan. With
   `?plans=all` it is every plan instead (`allPlansCsv`, the same file as the
   whole-wedding archive's `seating-plans.csv`): a row for each seat and one for
   each table nobody sits at, every event's plan in use first and then every
-  other plan, with `Plan` and `In Use` columns after `Event`, saved as
+  other plan, with `Plan` and `In Use` columns after `Event` and none of the
+  meal and dietary columns, saved as
   `cire-seating-plans-<slug>.csv`. It is the file the locked card offers, so a
   wedding below Gold takes back every plan and its layout. Either is capped at
   4,000 rows (`MAX_SEATING_EXPORT_ROWS`), read as one past the ceiling and
@@ -421,7 +427,7 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 
 | What | Where |
 |---|---|
-| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the venue file following the plan in use, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
+| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
 | Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan limiter, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
 | The same rules, the copy (with its day's count), select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
