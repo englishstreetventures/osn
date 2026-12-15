@@ -1866,6 +1866,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       { answers: [{ questionId: MEAL, guestId: bo.id, rev: 1 }] },
       { answers: [song("   ")] },
       { answers: [song("line\nbreak")] },
+      { answers: [song("\u200D\uFE0F")] },
       { answers: [{ questionId: SONG, guestId: bo.id, rev: 1, clear: false }] },
     ];
     for (const body of bodies) {

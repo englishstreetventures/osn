@@ -35,6 +35,7 @@ export const MAX_ANSWERS_PER_SUBMIT = 400;
 
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const JOINERS = /[‌‍]/gu;
+const DRAWN = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 const BLANK_LETTERS = /[ᅟᅠㅤﾠ⠀]/u;
 
 /**
@@ -47,6 +48,17 @@ const BLANK_LETTERS = /[ᅟᅠㅤﾠ⠀]/u;
  */
 export function hasHiddenCharacter(value: string): boolean {
   return HIDDEN.test(value.replace(JOINERS, "")) || BLANK_LETTERS.test(value);
+}
+
+/**
+ * Whether anything in `value` draws: a character is left once white space and
+ * the characters Unicode marks as ignorable when drawn are gone. Those are the
+ * joiners {@link hasHiddenCharacter} lets through, the variation selectors and
+ * the grapheme joiner, which shape the characters beside them and show nothing
+ * alone. An emoji on its own draws.
+ */
+export function hasVisibleText(value: string): boolean {
+  return DRAWN.test(value);
 }
 
 /**

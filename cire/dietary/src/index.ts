@@ -232,6 +232,7 @@ export {
 } from "./attestation";
 export {
   hasHiddenCharacter,
+  hasVisibleText,
   MAX_ANSWERS_PER_SUBMIT,
   MAX_LIVE_OPTIONS_PER_QUESTION,
   MAX_LIVE_QUESTIONS_PER_EVENT,

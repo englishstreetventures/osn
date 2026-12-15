@@ -71,19 +71,20 @@ describe("the RSVP consent copies", () => {
   it("pin each wording to its version", () => {
     expect(GUEST_RSVP_CONSENT.version).toBe("2026-12-15");
     expect(GUEST_RSVP_CONSENT.text("Ada and Bo")).toBe(
-      "I agree to the dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple and their caterers.",
+      "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue.",
     );
     expect(PLUS_ONE_RSVP_ATTESTATION.version).toBe("inviter-2026-12-15");
     expect(PLUS_ONE_RSVP_ATTESTATION.text("Sam")).toBe(
-      "I confirm that Sam agreed to their dietary requirements, meal choices and answers above being stored for this wedding and shared with the couple and their caterers.",
+      "I confirm that Sam agreed to any dietary requirements, meal choices and answers above being stored for this wedding and shared with the couple, their caterers and the venue.",
     );
+    expect(PLUS_ONE_RSVP_ATTESTATION.added("Sam")).toBe("I confirm that Sam agreed to this too.");
     expect(ORGANISER_RSVP_ATTESTATION.version).toBe("organiser-2026-12-15");
     expect(ORGANISER_RSVP_ATTESTATION.text).toBe(
-      "I confirm the guest consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+      "I confirm the guest consented to any dietary requirements, meal choices and answers to the couple's questions being stored for this wedding and shared with the couple, their caterers and the venue.",
     );
     expect(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version).toBe("organiser-plus-one-2026-12-15");
     expect(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.text).toBe(
-      "I confirm the plus-one consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+      "I confirm the plus-one consented to any dietary requirements, meal choices and answers to the couple's questions being stored for this wedding and shared with the couple, their caterers and the venue.",
     );
   });
 });

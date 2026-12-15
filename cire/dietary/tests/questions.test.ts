@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { hasHiddenCharacter, normaliseRsvpText } from "../src/index";
+import { hasHiddenCharacter, hasVisibleText, normaliseRsvpText } from "../src/index";
 
 describe("hasHiddenCharacter", () => {
   it.each([
@@ -28,6 +28,30 @@ describe("hasHiddenCharacter", () => {
     ["a word written with a non-joiner", "می‌خواهم"],
   ])("accepts %s", (_, value) => {
     expect(hasHiddenCharacter(value)).toBe(false);
+  });
+});
+
+describe("hasVisibleText", () => {
+  it.each([
+    ["a joiner", "\u200D"],
+    ["a non-joiner", "\u200C"],
+    ["a variation selector", "\uFE0F"],
+    ["a combining grapheme joiner", "\u034F"],
+    ["a Mongolian variation selector", "\u180B"],
+    ["a supplementary variation selector", "\u{E0100}"],
+    ["several of them with a space between", "\u200D \uFE0F\u034F"],
+  ])("refuses a text made only of %s", (_, value) => {
+    expect(hasVisibleText(value)).toBe(false);
+  });
+
+  it.each([
+    ["a letter", "A"],
+    ["a question mark", "?"],
+    ["an emoji", "\u{1F41F}"],
+    ["an emoji drawn by its variation selector", "\u2764\uFE0F"],
+    ["an emoji built with joiners", "\u{1F468}\u200D\u{1F467}"],
+  ])("accepts a text of %s", (_, value) => {
+    expect(hasVisibleText(value)).toBe(true);
   });
 });
 

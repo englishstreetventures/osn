@@ -2,6 +2,7 @@ import { RSVP_QUESTION_KINDS, RSVP_QUESTION_SCOPES } from "@cire/db";
 import type { RsvpQuestionKind } from "@cire/db";
 import {
   hasHiddenCharacter,
+  hasVisibleText,
   MAX_LIVE_OPTIONS_PER_QUESTION,
   MAX_OPTION_LABEL_CHARS,
   MAX_QUESTION_PROMPT_CHARS,
@@ -23,21 +24,21 @@ export const RsvpId = Schema.String.check(
 
 /**
  * Text an organiser or guest types into a question, an option or an answer:
- * folded and trimmed by `normaliseRsvpText`, then at least one character and at
- * most `max`, with no hidden character. The raw input is capped at four times
+ * folded and trimmed by `normaliseRsvpText`, then at least one character that
+ * draws and at most `max` in all, with no hidden character. The raw input is capped at four times
  * `max` before folding, so a huge body is refused before any work on it.
  */
 export const rsvpWording = (max: number) =>
   Schema.String.check(Schema.isMaxLength(max * 4)).pipe(
     Schema.decodeTo(
       Schema.String.check(
-        Schema.isMinLength(1),
         Schema.isMaxLength(max),
-        Schema.makeFilter((value: string) =>
-          hasHiddenCharacter(value)
+        Schema.makeFilter((value: string) => {
+          if (!hasVisibleText(value)) return "Must not be blank";
+          return hasHiddenCharacter(value)
             ? "Must not contain invisible or control characters"
-            : undefined,
-        ),
+            : undefined;
+        }),
       ),
       SchemaTransformation.transform({ decode: normaliseRsvpText, encode: (value) => value }),
     ),

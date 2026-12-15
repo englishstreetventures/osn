@@ -134,28 +134,34 @@ export const GUEST_RSVP_CONSENT = {
   /** The sentence beside the box. `names` is every member it covers, already
    *  joined. */
   text: (names: string): string =>
-    `I agree to the dietary requirements, meal choices and answers above — for ${names} — being stored for this wedding and shared with the couple and their caterers.`,
+    `I agree to any dietary requirements, meal choices and answers above — for ${names} — being stored for this wedding and shared with the couple, their caterers and the venue.`,
 } as const;
 
-/** The household's RSVP attestation for its plus-ones. See {@link GUEST_RSVP_CONSENT}. */
+/**
+ * The household's RSVP attestation for its plus-ones, in two forms of one
+ * version. `names` is every plus-one it covers, already joined. See
+ * {@link GUEST_RSVP_CONSENT}.
+ */
 export const PLUS_ONE_RSVP_ATTESTATION = {
   version: "inviter-2026-12-15",
-  /** The sentence the box adds when a plus-one is named. `names` is every
-   *  plus-one it covers, already joined. */
+  /** The whole sentence, for a box that speaks of plus-ones alone. */
   text: (names: string): string =>
-    `I confirm that ${names} agreed to their dietary requirements, meal choices and answers above being stored for this wedding and shared with the couple and their caterers.`,
+    `I confirm that ${names} agreed to any dietary requirements, meal choices and answers above being stored for this wedding and shared with the couple, their caterers and the venue.`,
+  /** The sentence a box adds straight after {@link GUEST_RSVP_CONSENT}'s,
+   *  whose terms "this" stands for. Never shown without it. */
+  added: (names: string): string => `I confirm that ${names} agreed to this too.`,
 } as const;
 
 /** The organiser's RSVP attestation for a guest. See {@link GUEST_RSVP_CONSENT}. */
 export const ORGANISER_RSVP_ATTESTATION = {
   version: "organiser-2026-12-15",
-  text: "I confirm the guest consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+  text: "I confirm the guest consented to any dietary requirements, meal choices and answers to the couple's questions being stored for this wedding and shared with the couple, their caterers and the venue.",
 } as const;
 
 /** The organiser's RSVP attestation for a plus-one. See {@link GUEST_RSVP_CONSENT}. */
 export const ORGANISER_PLUS_ONE_RSVP_ATTESTATION = {
   version: "organiser-plus-one-2026-12-15",
-  text: "I confirm the plus-one consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+  text: "I confirm the plus-one consented to any dietary requirements, meal choices and answers to the couple's questions being stored for this wedding and shared with the couple, their caterers and the venue.",
 } as const;
 
 /**

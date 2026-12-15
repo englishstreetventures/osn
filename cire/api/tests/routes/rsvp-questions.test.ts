@@ -1017,6 +1017,7 @@ describe("rsvp questions — what a body may hold", () => {
       "Main\u202ecourse",
       "Main\ncourse",
       "\u3164",
+      "\u200D",
     ]) {
       const res = await req(app, "POST", questionsPath(), EDITOR, {
         eventId: REC,
@@ -1033,11 +1034,13 @@ describe("rsvp questions — what a body may hold", () => {
       options: [" ﬁsh "],
     });
     expect([meal.prompt, meal.options[0]!.label]).toEqual(["MAIN course", "fish"]);
-    for (const label of ["", "x".repeat(MAX_OPTION_LABEL_CHARS + 1), "Fi\u200bsh"]) {
+    for (const label of ["", "x".repeat(MAX_OPTION_LABEL_CHARS + 1), "Fi\u200bsh", "\uFE0F"]) {
       const res = await req(app, "POST", optionsPath(meal.id), EDITOR, { label });
       expect({ label, status: res.status }).toEqual({ label, status: 400 });
     }
     expect(snapshot(db).options).toHaveLength(1);
+    const heart = await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "\u2764\uFE0F" });
+    expect(heart.status).toBe(200);
     const longest = await create(app, {
       kind: "single_choice",
       prompt: "p".repeat(MAX_QUESTION_PROMPT_CHARS),
