@@ -25,6 +25,7 @@ import { guestEmailService, MAX_OPT_OUTS_PER_SEAT } from "../../src/services/gue
 import { hostCodeService } from "../../src/services/host-code";
 import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const TESTFAMILY = "TESTONE-IVY-AA11";
@@ -315,6 +316,151 @@ describe("guest email routes — refusals", () => {
       expect(await jsonBody(res)).toEqual({ error: "email_consent_outdated" });
     }
     expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
+  });
+});
+
+describe("where a member's wedding emails go", () => {
+  const ACCOUNT_ADDRESS = "cleo.account@example.test";
+
+  async function stop(
+    db: TestDb,
+    reason: typeof emailSuppressions.$inferInsert.reason,
+    by: string | null,
+    address = ADDRESS,
+  ) {
+    db.insert(emailSuppressions)
+      .values({
+        id: crypto.randomUUID(),
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address),
+        guestId: by === null ? null : guestId(db, by),
+        reason,
+        createdAt: new Date(0),
+      })
+      .run();
+  }
+
+  const link = (db: TestDb, extra: Partial<Parameters<typeof insertGuestAccountLink>[1]> = {}) =>
+    insertGuestAccountLink(db, {
+      guestId: guestId(db, "Cleo"),
+      osnAccountId: "acc_cleo",
+      osnProfileId: "usr_cleo",
+      accountEmail: ACCOUNT_ADDRESS,
+      ...extra,
+    });
+
+  async function answers(prepare: (db: TestDb) => unknown, own: string | null = ADDRESS) {
+    const { db, app } = buildApp();
+    const cleo = guestId(db, "Cleo");
+    if (own !== null) {
+      db.update(guests)
+        .set({
+          email: own,
+          emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, own),
+          emailSource: "guest",
+          emailConsentAt: new Date(0),
+          emailConsentVersion: GUEST_EMAIL_CONSENT.version,
+        })
+        .where(eq(guests.id, cleo))
+        .run();
+    }
+    await prepare(db);
+    const cookie = await claim(app, SAMPLETON);
+    const chosen = await call(app, "POST", "/api/claim/member", cookie, { guestId: cleo });
+    const restored = await call(app, "GET", "/api/claim/session?slug=cire-wedding", cookie);
+    expect([chosen.status, restored.status]).toEqual([200, 200]);
+    const texts = [await chosen.text(), await restored.text()];
+    for (const text of texts) expect(text).not.toContain(ACCOUNT_ADDRESS);
+    const [afterChoice, afterRestore] = texts.map(
+      (text) => (JSON.parse(text) as { member: Record<string, unknown> }).member,
+    );
+    expect(afterRestore).toEqual(afterChoice!);
+    const { guestId: answering, ...mail } = afterChoice!;
+    expect(answering).toBe(cleo);
+    return mail;
+  }
+
+  const here = { email: { address: ADDRESS, source: "guest" } };
+
+  it.each([
+    ["nothing stopped", () => {}, here],
+    [
+      "the seat's own stop",
+      (db: TestDb) => stop(db, "unsubscribed", "Cleo"),
+      { ...here, delivery: "stopped" },
+    ],
+    [
+      "a stop of the same address by another member of the household",
+      (db: TestDb) => stop(db, "unsubscribed", "Bo"),
+      { ...here, delivery: "stopped" },
+    ],
+    [
+      "a stop of the same address in another household",
+      (db: TestDb) => stop(db, "unsubscribed", "Ada"),
+      here,
+    ],
+    ["a stop whose guest is gone", (db: TestDb) => stop(db, "unsubscribed", null), here],
+    [
+      "a stop carried from a link that is gone",
+      (db: TestDb) => stop(db, "account_stopped", "Cleo"),
+      { ...here, delivery: "stopped" },
+    ],
+    [
+      "a removal that binds only another seat",
+      (db: TestDb) => stop(db, "guest_removed_own", "Bo"),
+      here,
+    ],
+    [
+      "a stop of some other address",
+      (db: TestDb) => stop(db, "unsubscribed", "Cleo", "old@example.test"),
+      here,
+    ],
+    [
+      "a link made before the notice",
+      (db: TestDb) => link(db, { emailNoticeVersion: null, accountEmail: null }),
+      here,
+    ],
+  ] as const)(
+    "tells a stop of the stored address made in this household, and no other, after %s",
+    async (_, prepare, expected) => {
+      expect(await answers(prepare)).toEqual(expected);
+    },
+  );
+
+  it("says the same of every linked seat, so a stop made from the account never shows", async () => {
+    const stopped = new Date(1_000);
+    for (const prepare of [
+      (db: TestDb) => link(db),
+      (db: TestDb) => link(db, { mailStoppedAt: stopped }),
+      (db: TestDb) => link(db, { accountEmail: null }),
+      (db: TestDb) => link(db, { accountEmail: null, mailStoppedAt: stopped }),
+      async (db: TestDb) => {
+        link(db);
+        await stop(db, "unsubscribed", "Cleo");
+      },
+    ]) {
+      expect(await answers(prepare)).toEqual({ ...here, delivery: "account" });
+      expect(await answers(prepare, null)).toEqual({ delivery: "account" });
+    }
+  });
+
+  it("answers a save with what is true after it", async () => {
+    const { db, app } = buildApp();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    const saved = async () => {
+      const res = await save(app, cookie, cleo);
+      expect(res.status).toBe(200);
+      return jsonBody(res);
+    };
+    await stop(db, "unsubscribed", "Ada");
+    expect(await saved()).toEqual(here);
+    await stop(db, "unsubscribed", "Cleo");
+    expect(await saved()).toEqual(here);
+    await stop(db, "unsubscribed", "Bo");
+    expect(await saved()).toEqual({ ...here, delivery: "stopped" });
+    link(db, { mailStoppedAt: new Date(1_000) });
+    expect(await saved()).toEqual({ ...here, delivery: "account" });
   });
 });
 

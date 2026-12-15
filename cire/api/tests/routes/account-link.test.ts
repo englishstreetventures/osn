@@ -21,6 +21,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { CIRE_METRICS } from "../../src/metrics";
+import { hashGuestEmail } from "../../src/services/email-suppression";
 import { hostCodeService } from "../../src/services/host-code";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver } from "../../src/services/osn-bridge";
@@ -733,6 +734,46 @@ describe("DELETE /api/account/link/:guestId", () => {
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(0);
     expect((await del(app, both, guestId)).status).toBe(200);
   });
+
+  it.each([
+    ["emails had been stopped from the account", new Date(1_000), { delivery: "stopped" }],
+    ["they had not", null, {}],
+  ] as const)(
+    "says where the seat's emails go once it is unlinked, when %s",
+    async (_, mailStoppedAt, expected) => {
+      const { db, app } = buildApp();
+      const cookie = await claimCookie(app, SAMPLETON);
+      const guestId = guestIdByName(db, "Bo");
+      const address = "bo@example.test";
+      const { weddingId } = db
+        .select({ weddingId: families.weddingId })
+        .from(families)
+        .where(eq(families.publicId, SAMPLETON))
+        .get()!;
+      db.update(guests)
+        .set({
+          email: address,
+          emailHash: await hashGuestEmail(weddingId, address),
+          emailSource: "guest",
+        })
+        .where(eq(guests.id, guestId))
+        .run();
+      insertGuestAccountLink(db, {
+        guestId,
+        osnAccountId: "acc_default",
+        osnProfileId: "usr_alice",
+        accountEmail: "account@example.test",
+        mailStoppedAt,
+      });
+      expect((await chooseMember(app, cookie, guestId)).status).toBe(200);
+      const both = `${cookie}; ${await orgCookie(db, "usr_alice")}`;
+      for (let i = 0; i < 2; i += 1) {
+        const res = await del(app, both, guestId);
+        expect(res.status).toBe(200);
+        expect(await jsonBody(res)).toEqual({ linked: false, guestId, ...expected });
+      }
+    },
+  );
 
   it("refuses another account, or no sign-in, on the member's own seat", async () => {
     const { db, app } = buildApp(async (profileId) => ({

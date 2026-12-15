@@ -1199,6 +1199,39 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("guest email save answers, from inside its batch, where the seat's mail goes once it has run", async () => {
+    const address = "again@example.test";
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address);
+    const stopped = (guestId: string) =>
+      db.insert(emailSuppressions).values({
+        id: `sup_${guestId}`,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash,
+        guestId,
+        reason: "unsubscribed",
+        createdAt: new Date(),
+      });
+    const seat = {
+      guestId: GUEST_1,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      email: address,
+      rsvpClosed: false,
+      optOuts: 1,
+    };
+    const email = { address, source: "guest" as const };
+    const { familyId } = await run(claimService.lookup(PUBLIC_ID));
+    const read = () => run(guestEmailService.memberMail(familyId, GUEST_1));
+
+    await stopped(GUEST_1);
+    expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email });
+    expect(await read()).toEqual({ email });
+
+    await stopped(GUEST_2);
+    const still = { email, delivery: "stopped" as const };
+    expect(await run(guestEmailService.setOwn(seat, address))).toEqual(still);
+    expect(await read()).toEqual(still);
+  });
+
   it(
     "applyImport removes events with their linked tasks in one D1 batch: chosen ones deleted, the rest frozen on their own event's clock",
     async () => {

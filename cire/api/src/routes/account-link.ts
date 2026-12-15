@@ -23,6 +23,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { accountLinkService } from "../services/account-link";
+import { guestEmailService } from "../services/guest-email";
 import type { OsnAccountResolver } from "../services/osn-bridge";
 import { sessionService } from "../services/session";
 
@@ -89,7 +90,8 @@ export const createAccountLinkRoutes = (
             yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
           }
           yield* Effect.sync(() => metricAccountLinkUnlink("ok", "guest"));
-          return { linked: false, guestId };
+          const { delivery } = yield* guestEmailService.memberMail(familyId, guestId);
+          return { linked: false, guestId, delivery };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.catchTag("AccountLinkWriteError", () =>
