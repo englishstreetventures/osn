@@ -2151,6 +2151,14 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     nothingWritten(stored());
   });
 
+  it("400s a part left alone that no reply can hold, writing nothing", async () => {
+    const { bo, send, stored } = await setUp();
+    for (const unchanged of [{ status: "perhaps" }, { dietary: 1 }, { dietaryPresets: ["soup"] }]) {
+      expect((await send({ rsvps: [{ ...reply(bo.id), unchanged }] })).status).toBe(400);
+    }
+    nothingWritten(stored());
+  });
+
   it("400s an over-long text answer, a body of too many answers, and an answer of two values, writing nothing", async () => {
     const { bo, send, stored } = await setUp();
     const song = (textValue: string) => ({ questionId: SONG, guestId: bo.id, rev: 1, textValue });
@@ -2532,6 +2540,37 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     ).toEqual({ all: 11, deletes: 2 });
   });
 
+  it("splits the noes one batch cannot hold, settling their event with the last of them only", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    const ids = Array.from({ length: 47 }, (_, i) => `guest_many_${i}`);
+    const noes = ids.map((id) => reply(id, "declined", {}));
+    const samNo = reply(samId, "declined", { dietaryAttestedName: "Sam" });
+    const now = new Date();
+    const invited = { familyId: bo.familyId, lastName: "Many", createdAt: now, updatedAt: now };
+    qDb
+      .insert(guests)
+      .values(ids.map((id) => Object.assign({ id, firstName: id }, invited)))
+      .run();
+    qDb
+      .insert(guestEvents)
+      .values(ids.map((guestId) => ({ guestId, eventId: RECEPTION_ID })))
+      .run();
+    const recorded = recordStatements(qDb);
+    const settling = ['delete from "rsvp_household_answers"', 'update "rsvps"'];
+    const person = 'delete from "rsvp_answers"';
+    for (const { sent, around } of [
+      { sent: noes, around: [person, ...settling] },
+      { sent: [...noes, samNo], around: [person, person, ...settling] },
+    ]) {
+      recorded.length = 0;
+      expect((await send({ rsvps: sent })).status).toBe(200);
+      const ran = recorded.map((r) => /^(?:delete from|update) "rsvp\w*"/.exec(r.sql)?.[0]);
+      expect(ran.filter((text) => text !== undefined)).toEqual(around);
+    }
+    expect(stored().replies).toHaveLength(48);
+  });
+
   it("refuses a plus-one's no under a name they no longer have, or under none while they hold answers, with 409, deleting nothing", async () => {
     const { qDb, bo, send, stored } = await setUp();
     const samId = seedPlusOne(qDb, bo.id, { firstName: "Alex", lastName: "Lee" });
@@ -2635,11 +2674,15 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         beforeStatement(qDb, /^insert into "rsvps"/, () => {
           qDb.update(rsvps).set(change).where(eq(rsvps.guestId, bo.id)).run();
         });
+        const before = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "reply_changed" });
         const res = await send({
           rsvps: [{ ...reply(bo.id), unchanged }],
           consentVersion: GUEST_RSVP_CONSENT.version,
           answers: [meal(bo.id)],
         });
+        const blocked =
+          (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "reply_changed" })) - before;
+        expect(blocked).toBe(unchanged === part ? 1 : 0);
         if (unchanged === part) {
           await expectRefused(res, 409, "reply_changed");
           expect(stored().person).toEqual([]);
@@ -2668,6 +2711,12 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
 
   it("a no that takes the household's answers takes the record they stood on from a member no longer invited", async () => {
     const { qDb, bo, cleo, send, stored, recordOf } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    storeReply(qDb, samId, "declined", {
+      ...coveringSam,
+      dietaryConsentVersion: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+      consentSource: "organiser_attested",
+    });
     storeReply(qDb, bo.id, "attending", covering);
     storeBus(qDb, bo.familyId);
     qDb
@@ -2677,6 +2726,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
     expect(stored().household).toEqual([]);
     expect(recordOf(bo.id)).toEqual({ version: null, source: "guest", at: false });
+    expect(recordOf(samId)).toEqual({ version: null, source: "inviter_attested", at: false });
   });
 
   it("a record that goes leaves each reply under the name of who wrote it, whichever no comes last", async () => {

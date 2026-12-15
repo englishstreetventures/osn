@@ -1277,6 +1277,26 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
+  it("a status-only no takes a record of any copy with nothing under it, naming who wrote the reply, and a maybe leaves it", async () => {
+    for (const version of [GUEST_DIETARY_CONSENT.version, GUEST_RSVP_CONSENT.version]) {
+      const { db, app, path, stored } = setUp();
+      heldFor(db, guestByName(db, "Bo"), { dietaryConsentVersion: version });
+      expect((await put(app, path, EDITOR, { status: "maybe" })).status).toBe(200);
+      expect(stored().replies).toMatchObject([
+        { status: "maybe", dietaryConsentVersion: version, consentSource: "guest" },
+      ]);
+      expect((await put(app, path, EDITOR, { status: "declined" })).status).toBe(200);
+      expect(stored().replies).toMatchObject([
+        {
+          status: "declined",
+          dietaryConsentVersion: null,
+          dietaryConsentAt: null,
+          consentSource: "organiser_attested",
+        },
+      ]);
+    }
+  });
+
   it("a status-only no keeps a guest's dietary needs, their record and its source while their answers go", async () => {
     const { db, app, path, stored } = setUp();
     const bo = guestByName(db, "Bo");

@@ -26,7 +26,12 @@ import { Cause, Effect, Exit } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
-import { isAttestedNameRefusal, rsvpService, type RsvpInput } from "../../src/services/rsvp";
+import {
+  isAttestedNameRefusal,
+  isReplyChangedRefusal,
+  rsvpService,
+  type RsvpInput,
+} from "../../src/services/rsvp";
 import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
@@ -911,6 +916,18 @@ describe("rsvpService.submitRsvpsAndList with an attested name", () => {
       );
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause)).toBe(false);
+    }
+  });
+});
+
+describe("isReplyChangedRefusal", () => {
+  it("knows the refusal as bun:sqlite and D1 each report it, and no other column's", () => {
+    const refused = "NOT NULL constraint failed: rsvps.dietary";
+    for (const text of [refused, `D1_ERROR: ${refused}: SQLITE_CONSTRAINT`]) {
+      expect(isReplyChangedRefusal(new Error(text))).toBe(true);
+    }
+    for (const text of [`${refused}_presets`, "NOT NULL constraint failed: rsvps.status"]) {
+      expect(isReplyChangedRefusal(new Error(text))).toBe(false);
     }
   });
 });
