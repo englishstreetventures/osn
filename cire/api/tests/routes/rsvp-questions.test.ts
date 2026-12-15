@@ -31,6 +31,7 @@ import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
@@ -114,15 +115,12 @@ function buildDb(tier: "ivory" | "gold" | "crimson"): TestDb {
   return db;
 }
 
-function setup(tier: "ivory" | "gold" | "crimson" = "gold") {
+function setup(
+  tier: "ivory" | "gold" | "crimson" = "gold",
+  rsvpQuestionLimiter = createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+) {
   const db = buildDb(tier);
-  return {
-    db,
-    app: createApp(db, {
-      osnTestKey: auth.key,
-      rsvpQuestionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
-    }),
-  };
+  return { db, app: createApp(db, { osnTestKey: auth.key, rsvpQuestionLimiter }) };
 }
 type App = ReturnType<typeof setup>["app"];
 
@@ -376,6 +374,42 @@ describe("rsvp questions — who may read and write", () => {
     });
     expect(anonymous.status).toBe(401);
     expect(snapshot(db)).toEqual({ questions: [], options: [] });
+  });
+
+  it("takes a live organiser cookie on a read and a write, and refuses both with one that names no session", async () => {
+    const { app, db } = setup();
+    const send = (session: string, method: string, path: string, body?: object) =>
+      appRequest(app, path, {
+        method,
+        headers: { "Content-Type": "application/json", cookie: `cire_org_session=${session}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const body = { eventId: REC, kind: "text", scope: "person", prompt: "A song?" };
+    const live = await seedOrganiserSession(db, EDITOR);
+    expect((await send(live, "POST", questionsPath(), body)).status).toBe(200);
+    const read = await send(live, "GET", listPath(REC));
+    expect(read.status).toBe(200);
+    expect(
+      ((await read.json()) as { questions: QuestionDto[] }).questions.map((q) => q.prompt),
+    ).toEqual(["A song?"]);
+
+    const before = snapshot(db);
+    const dead = "not-a-live-session-token";
+    expect((await send(dead, "GET", listPath(REC))).status).toBe(401);
+    expect((await send(dead, "POST", questionsPath(), body)).status).toBe(401);
+    expect(snapshot(db)).toEqual(before);
+  });
+
+  it("answers 429 to an editor past the write budget, writes nothing, and leaves reads and the owner alone", async () => {
+    const { app, db } = setup("gold", createRateLimiter({ maxRequests: 1, windowMs: 60_000 }));
+    const song = await create(app, { kind: "text", prompt: "A song?" });
+    const before = snapshot(db);
+    const another = { eventId: REC, kind: "text", scope: "person", prompt: "Another?" };
+    expect((await req(app, "POST", questionsPath(), EDITOR, another)).status).toBe(429);
+    expect((await req(app, "DELETE", questionPath(song.id), EDITOR)).status).toBe(429);
+    expect(snapshot(db)).toEqual(before);
+    expect(await list(app)).toHaveLength(1);
+    expect((await req(app, "POST", questionsPath(), OWNER, another)).status).toBe(200);
   });
 
   it("answers 404 for another wedding's event, question or option, and changes none of them", async () => {
@@ -717,10 +751,15 @@ describe("rsvp questions — answered wording", () => {
       ["Lamb", true, 1],
       ["Salmon", false, 0],
     ]);
+    const added = await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "Pie" });
+    expect(added.status).toBe(200);
+    const longer = ((await added.json()) as { question: QuestionDto }).question;
+    expect(longer.rev).toBe(meal.rev + 3);
     const removed = await req(app, "DELETE", optionPath(meal.id, fish.id), EDITOR);
     expect(removed.status).toBe(200);
     const after = ((await removed.json()) as { question: QuestionDto }).question;
-    expect(after.options.map((o) => o.label)).toEqual(["Lamb"]);
+    expect(after.options.map((o) => o.label)).toEqual(["Lamb", "Pie"]);
+    expect(after.rev).toBe(meal.rev + 4);
   });
 
   it("counts a household's choice against that option alone", async () => {
