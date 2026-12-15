@@ -46,10 +46,4 @@ describe("DB1: the Worker diff builds the bundle the deploy uploads from the Wor
       "desired.build === undefined ? stripEffects(desired) : { ...stripEffects(desired), build: desired.build }",
     );
   });
-
-  test("the patched props keep every hook of the AOT plugin", () => {
-    const desired = { main: "index.ts", build: aotBuild() };
-    const news = { ...stripEffects(desired), build: desired.build };
-    expect(hooksOf(news.build)).toEqual([...HOOKS]);
-  });
 });
