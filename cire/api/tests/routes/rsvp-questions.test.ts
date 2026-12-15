@@ -21,7 +21,7 @@ import {
   MAX_QUESTIONS_PER_EVENT,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedBootstrapWedding } from "../../src/db/setup";
@@ -778,20 +778,22 @@ describe("rsvp questions — order and retirement", () => {
     ]);
     const reordered = { action: "reorder", kind: "mixed" };
     const reorders = await counterValue(CIRE_METRICS.rsvpQuestionChanged, reordered);
-    const nothing = await req(app, "PUT", `${questionsPath()}/order`, EDITOR, {
-      eventId: REC,
-      orderedIds: [],
-    });
-    expect(nothing.status).toBe(200);
+    for (const orderedIds of [[], [c.id, a.id, elsewhere.id, b.id]]) {
+      const nothing = await req(app, "PUT", `${questionsPath()}/order`, EDITOR, {
+        eventId: REC,
+        orderedIds,
+      });
+      expect(nothing.status).toBe(200);
+    }
     expect((await list(app)).map((q) => q.prompt)).toEqual(["C", "A", "B"]);
     expect(await counterValue(CIRE_METRICS.rsvpQuestionChanged, reordered)).toBe(reorders);
   });
 
-  it("retires a question or option already retired without refusing, and answers with it", async () => {
-    const { app } = setup();
+  it("retires a question or option already retired without refusing or writing, and answers with it", async () => {
+    const { app, db } = setup();
     const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb", "Fish"] });
     const lamb = meal.options[0]!.id;
-    for (let i = 0; i < 2; i += 1) {
+    const retire = async () => {
       const question = await req(app, "PUT", `${questionPath(meal.id)}/retired`, EDITOR, {
         retired: true,
       });
@@ -804,12 +806,56 @@ describe("rsvp questions — order and retirement", () => {
       expect(
         ((await option.json()) as { question: QuestionDto }).question.options.map((o) => o.retired),
       ).toEqual([true, false]);
-    }
+    };
+    const retirements = () =>
+      Promise.all(
+        ["retire", "option_retire"].map((action) =>
+          counterValue(CIRE_METRICS.rsvpQuestionChanged, { action, kind: "meal" }),
+        ),
+      );
+    await retire();
+    const retiredAt = new Date("2026-06-01T00:00:00Z");
+    db.update(rsvpQuestions).set({ retiredAt }).run();
+    db.update(rsvpQuestionOptions).set({ retiredAt }).where(eq(rsvpQuestionOptions.id, lamb)).run();
+    const before = { stored: snapshot(db), retirements: await retirements() };
+    await retire();
+    expect({ stored: snapshot(db), retirements: await retirements() }).toEqual(before);
     const removed = await req(app, "DELETE", questionPath(meal.id), EDITOR);
     expect({ status: removed.status, body: await jsonBody(removed) }).toEqual({
       status: 200,
       body: { ok: true },
     });
+  });
+
+  it("takes wording already stored as no edit, before and after someone has answered", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb"] });
+    const lamb = meal.options[0]!.id;
+    const edits = () =>
+      Promise.all(
+        ["update", "option_update"].map((action) =>
+          counterValue(CIRE_METRICS.rsvpQuestionChanged, { action, kind: "meal" }),
+        ),
+      );
+    const save = async () => {
+      const prompt = await req(app, "PATCH", questionPath(meal.id), EDITOR, { prompt: "Main?" });
+      const label = await req(app, "PATCH", optionPath(meal.id, lamb), EDITOR, { label: "Beef" });
+      expect([prompt.status, label.status]).toEqual([200, 200]);
+      return ((await label.json()) as { question: QuestionDto }).question;
+    };
+    const [updates, optionUpdates] = await edits();
+    const refusals = await refusalCounts();
+    const saved = await save();
+    expect(saved).toMatchObject({ prompt: "Main?", rev: meal.rev + 2 });
+    const stored = snapshot(db);
+
+    expect(await save()).toEqual(saved);
+    personAnswer(db, meal.id, "g_ada", { optionId: lamb });
+    expect(await save()).toMatchObject({ prompt: "Main?", rev: saved.rev, answerCount: 1 });
+
+    expect(snapshot(db)).toEqual(stored);
+    expect(await edits()).toEqual([updates! + 1, optionUpdates! + 1]);
+    expect(grew(refusals, await refusalCounts())).toEqual({});
   });
 });
 

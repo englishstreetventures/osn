@@ -12,6 +12,7 @@ import {
   MAX_OPTIONS_PER_QUESTION,
   MAX_QUESTIONS_PER_EVENT,
 } from "@cire/dietary";
+import { rowsChanged } from "@shared/db-utils";
 import {
   and,
   asc,
@@ -22,11 +23,13 @@ import {
   isNotNull,
   isNull,
   max,
+  ne,
   notExists,
   type SQL,
   sql,
 } from "drizzle-orm";
-import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { BatchItem } from "drizzle-orm/batch";
+import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import {
@@ -92,7 +95,6 @@ interface QuestionRow {
   sortOrder: number;
   rev: number;
   retiredAt: Date | null;
-  answerCount: number;
 }
 
 interface OptionRow {
@@ -101,34 +103,17 @@ interface OptionRow {
   label: string;
   sortOrder: number;
   retiredAt: Date | null;
-  answerCount: number;
+}
+
+interface CountRow {
+  questionId: string;
+  optionId: string | null;
+  answers: number;
 }
 
 function isSecondLiveMeal(error: unknown): boolean {
   return /UNIQUE constraint failed: rsvp_questions\.event_id(?!,)/.test(driverErrorText(error));
 }
-
-const answerCount = (db: Db, questionId: SQL, optionId?: SQL): SQL<number> => {
-  const person = alias(rsvpAnswers, "rq_count_person");
-  const household = alias(rsvpHouseholdAnswers, "rq_count_household");
-  return sql<number>`${db
-    .select({ n: count() })
-    .from(person)
-    .where(
-      and(
-        eq(person.questionId, questionId),
-        optionId === undefined ? undefined : eq(person.optionId, optionId),
-      ),
-    )} + ${db
-    .select({ n: count() })
-    .from(household)
-    .where(
-      and(
-        eq(household.questionId, questionId),
-        optionId === undefined ? undefined : eq(household.optionId, optionId),
-      ),
-    )}`.mapWith(Number);
-};
 
 function unanswered(db: Db, questionId: string, optionId?: string): SQL {
   const person = alias(rsvpAnswers, "rq_answered_person");
@@ -170,7 +155,7 @@ function optionOf(
   weddingId: string,
   questionId: string,
   optionId: string,
-  extra?: (retiredAt: AnySQLiteColumn) => SQL | undefined,
+  extra?: (option: { retiredAt: AnySQLiteColumn; label: AnySQLiteColumn }) => SQL | undefined,
 ): SQL {
   const option = alias(rsvpQuestionOptions, "rq_target_option");
   const question = alias(rsvpQuestions, "rq_target_question");
@@ -184,7 +169,7 @@ function optionOf(
           eq(option.id, optionId),
           eq(option.questionId, questionId),
           eq(question.weddingId, weddingId),
-          extra?.(option.retiredAt),
+          extra?.(option),
         ),
       ),
   );
@@ -211,7 +196,6 @@ const readQuestions = (db: Db, where: SQL) =>
       sortOrder: rsvpQuestions.sortOrder,
       rev: rsvpQuestions.rev,
       retiredAt: rsvpQuestions.retiredAt,
-      answerCount: answerCount(db, outerColumn(rsvpQuestions.id)).as("answer_count"),
     })
     .from(rsvpQuestions)
     .where(where)
@@ -225,11 +209,6 @@ const readOptions = (db: Db, questionWhere: SQL) =>
       label: rsvpQuestionOptions.label,
       sortOrder: rsvpQuestionOptions.sortOrder,
       retiredAt: rsvpQuestionOptions.retiredAt,
-      answerCount: answerCount(
-        db,
-        outerColumn(rsvpQuestionOptions.questionId),
-        outerColumn(rsvpQuestionOptions.id),
-      ).as("answer_count"),
     })
     .from(rsvpQuestionOptions)
     .innerJoin(rsvpQuestions, eq(rsvpQuestions.id, rsvpQuestionOptions.questionId))
@@ -240,7 +219,47 @@ const readOptions = (db: Db, questionWhere: SQL) =>
       asc(rsvpQuestionOptions.id),
     );
 
-function toDtos(questions: QuestionRow[], options: OptionRow[]): RsvpQuestionDto[] {
+const readCounts = (db: Db, questionWhere: SQL) =>
+  unionAll(
+    db
+      .select({
+        questionId: rsvpAnswers.questionId,
+        optionId: rsvpAnswers.optionId,
+        answers: count().as("answers"),
+      })
+      .from(rsvpQuestions)
+      .innerJoin(rsvpAnswers, eq(rsvpAnswers.questionId, rsvpQuestions.id))
+      .where(questionWhere)
+      .groupBy(rsvpAnswers.questionId, rsvpAnswers.optionId),
+    db
+      .select({
+        questionId: rsvpHouseholdAnswers.questionId,
+        optionId: rsvpHouseholdAnswers.optionId,
+        answers: count().as("answers"),
+      })
+      .from(rsvpQuestions)
+      .innerJoin(rsvpHouseholdAnswers, eq(rsvpHouseholdAnswers.questionId, rsvpQuestions.id))
+      .where(questionWhere)
+      .groupBy(rsvpHouseholdAnswers.questionId, rsvpHouseholdAnswers.optionId),
+  );
+
+type QuestionRead = [QuestionRow[], OptionRow[], CountRow[]];
+
+const questionRead = (db: Db, where: SQL): BatchItem<"sqlite">[] => [
+  readQuestions(db, where),
+  readOptions(db, where),
+  readCounts(db, where),
+];
+
+function toDtos([questions, options, counts]: QuestionRead): RsvpQuestionDto[] {
+  const ofQuestion = new Map<string, number>();
+  const ofOption = new Map<string, number>();
+  for (const row of counts) {
+    ofQuestion.set(row.questionId, (ofQuestion.get(row.questionId) ?? 0) + row.answers);
+    if (row.optionId !== null) {
+      ofOption.set(row.optionId, (ofOption.get(row.optionId) ?? 0) + row.answers);
+    }
+  }
   const byQuestion = new Map<string, RsvpQuestionOptionDto[]>();
   for (const row of options) {
     const list = byQuestion.get(row.questionId) ?? [];
@@ -249,7 +268,7 @@ function toDtos(questions: QuestionRow[], options: OptionRow[]): RsvpQuestionDto
       label: row.label,
       sortOrder: row.sortOrder,
       retired: row.retiredAt !== null,
-      answerCount: row.answerCount,
+      answerCount: ofOption.get(row.id) ?? 0,
     });
     byQuestion.set(row.questionId, list);
   }
@@ -264,7 +283,7 @@ function toDtos(questions: QuestionRow[], options: OptionRow[]): RsvpQuestionDto
       sortOrder: row.sortOrder,
       rev: row.rev,
       retired: row.retiredAt !== null,
-      answerCount: row.answerCount,
+      answerCount: ofQuestion.get(row.id) ?? 0,
       retiredSelections: list.reduce((n, o) => (o.retired ? n + o.answerCount : n), 0),
       options: list,
     };
@@ -283,21 +302,16 @@ function writeThenRead(
 > {
   const where = ofWedding(weddingId, questionId);
   return Effect.tryPromise({
-    try: () =>
-      commitBatchResults(db, [...statements, readQuestions(db, where), readOptions(db, where)]),
+    try: () => commitBatchResults(db, [...statements, ...questionRead(db, where)]),
     catch: (error) => error,
   }).pipe(
     Effect.catch((error) =>
       isSecondLiveMeal(error) ? Effect.fail(new RsvpMealExists()) : Effect.die(error),
     ),
-    Effect.map((all) => {
-      const options = all.at(-1) as OptionRow[];
-      const questions = all.at(-2) as QuestionRow[];
-      return {
-        results: all.slice(0, -2),
-        question: toDtos(questions, options)[0],
-      };
-    }),
+    Effect.map((all) => ({
+      results: all.slice(0, statements.length),
+      question: toDtos(all.slice(statements.length) as QuestionRead)[0],
+    })),
   );
 }
 
@@ -323,18 +337,17 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const where = ofEvent(weddingId, eventId);
-      const [eventRows, questions, options] = (yield* dbQuery(() =>
+      const [eventRows, ...read] = (yield* dbQuery(() =>
         commitBatchResults(db, [
           db
             .select({ id: events.id })
             .from(events)
             .where(and(eq(events.id, eventId), eq(events.weddingId, weddingId))),
-          readQuestions(db, where),
-          readOptions(db, where),
+          ...questionRead(db, where),
         ]),
-      )) as [unknown[], QuestionRow[], OptionRow[]];
+      )) as [unknown[], ...QuestionRead];
       if (eventRows.length === 0) return yield* Effect.fail(new RsvpEventNotFound());
-      return toDtos(questions, options);
+      return toDtos(read);
     }).pipe(Effect.withSpan("cire.rsvp_question.list"));
   },
 
@@ -462,7 +475,8 @@ export const rsvpQuestionsService = {
     );
   },
 
-  /** Change a question's prompt, only while no one has answered it. */
+  /** Change a question's prompt, only while no one has answered it. The prompt
+   *  already stored is no change: it raises no `rev` and is never refused. */
   update(input: {
     weddingId: string;
     questionId: string;
@@ -479,15 +493,22 @@ export const rsvpQuestionsService = {
             rev: sql`${rsvpQuestions.rev} + 1`,
             updatedAt: new Date(),
           })
-          .where(and(ofWedding(weddingId, questionId), unanswered(db, questionId)))
+          .where(
+            and(
+              ofWedding(weddingId, questionId),
+              ne(rsvpQuestions.prompt, input.prompt),
+              unanswered(db, questionId),
+            ),
+          )
           .returning({ id: rsvpQuestions.id }),
       ]).pipe(Effect.catchTag("RsvpMealExists", (error) => Effect.die(error)));
       if (!question) return yield* Effect.fail(new RsvpQuestionNotFound());
-      if ((results[0] as unknown[]).length === 0) {
-        return yield* refuse("question_answered", new RsvpQuestionAnswered());
+      if ((results[0] as unknown[]).length > 0) {
+        metricRsvpQuestionChanged("update", question.kind);
+        return question;
       }
-      metricRsvpQuestionChanged("update", question.kind);
-      return question;
+      if (question.prompt === input.prompt) return question;
+      return yield* refuse("question_answered", new RsvpQuestionAnswered());
     }).pipe(Effect.withSpan("cire.rsvp_question.update"));
   },
 
@@ -606,7 +627,7 @@ export const rsvpQuestionsService = {
       );
       const path = sql`'$."' || ${outerColumn(rsvpQuestions.id)} || '"'`;
       const place = sql`json_extract(${places}, ${path})`;
-      yield* dbQuery(() =>
+      const moved = yield* dbQuery(() =>
         db
           .update(rsvpQuestions)
           .set({ sortOrder: place, updatedAt: new Date() })
@@ -619,7 +640,7 @@ export const rsvpQuestionsService = {
           )
           .run(),
       );
-      metricRsvpQuestionChanged("reorder", "mixed");
+      if (rowsChanged(moved) > 0) metricRsvpQuestionChanged("reorder", "mixed");
     }).pipe(Effect.withSpan("cire.rsvp_question.reorder"));
   },
 
@@ -695,7 +716,8 @@ export const rsvpQuestionsService = {
     }).pipe(Effect.withSpan("cire.rsvp_question.option.add"));
   },
 
-  /** Change an option's label, only while no answer has chosen it. */
+  /** Change an option's label, only while no answer has chosen it. The label
+   *  already stored is no change, as a prompt is in {@link update}. */
   updateOption(input: {
     weddingId: string;
     questionId: string;
@@ -709,8 +731,8 @@ export const rsvpQuestionsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, questionId, optionId } = input;
-      const editable = optionOf(db, weddingId, questionId, optionId, () =>
-        unanswered(db, questionId, optionId),
+      const editable = optionOf(db, weddingId, questionId, optionId, ({ label }) =>
+        and(ne(label, input.label), unanswered(db, questionId, optionId)),
       );
       const { results, question } = yield* writeThenRead(db, weddingId, questionId, [
         bumpRev(db, input, new Date(), editable),
@@ -731,9 +753,9 @@ export const rsvpQuestionsService = {
         metricRsvpQuestionChanged("option_update", question.kind);
         return question;
       }
-      if (!question.options.some((o) => o.id === optionId)) {
-        return yield* Effect.fail(new RsvpOptionNotFound());
-      }
+      const option = question.options.find((o) => o.id === optionId);
+      if (!option) return yield* Effect.fail(new RsvpOptionNotFound());
+      if (option.label === input.label) return question;
       return yield* refuse("option_answered", new RsvpOptionAnswered());
     }).pipe(Effect.withSpan("cire.rsvp_question.option.update"));
   },
@@ -757,7 +779,7 @@ export const rsvpQuestionsService = {
       const db = yield* DbService;
       const { weddingId, questionId, optionId, retired } = input;
       const now = new Date();
-      const changes = optionOf(db, weddingId, questionId, optionId, (retiredAt) =>
+      const changes = optionOf(db, weddingId, questionId, optionId, ({ retiredAt }) =>
         retired
           ? isNull(retiredAt)
           : and(isNotNull(retiredAt), liveOptionsBelowCap(db, questionId)),
