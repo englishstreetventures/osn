@@ -1,5 +1,15 @@
 # @cire/invites
 
+## 0.36.2
+
+### Patch Changes
+
+- Updated dependencies [3caca19]
+  - @shared/ui@0.26.0
+  - @shared/design-tokens@0.12.5
+  - @cire/ui@0.7.2
+  - @shared/toast@0.4.1
+
 ## 0.36.1
 
 ### Patch Changes
