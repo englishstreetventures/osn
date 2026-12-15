@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 import { Redacted } from "effect";
 import { describe, expect, test } from "vitest";
@@ -451,6 +452,36 @@ describe("apiWorkerProps", () => {
     expect(
       thrown(() => apiWorkerProps({ ...cireApiDev, vars: { ELYSIA_AOT_BUILD: "1" } })),
     ).toBeInstanceOf(ReservedBuildVarError);
+    expect(
+      thrown(() =>
+        apiWorkerProps({
+          ...cireApiDev,
+          secrets: { ...cireApiDev.secrets, ELYSIA_AOT_BUILD: Redacted.make("not-a-real-secret") },
+        }),
+      ),
+    ).toBeInstanceOf(ReservedBuildVarError);
+  });
+
+  test("B15: the elysia scan passes a source tree that imports no elysia, skips node_modules, and refuses an elysia import anywhere else under main's directory", () => {
+    expect(existsSync(dirname(resolve(cireApiDev.main)))).toBe(true);
+    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
+    const dir = mkdtempSync(join(tmpdir(), "api-worker-scan-"));
+    try {
+      writeFileSync(join(dir, "index.ts"), 'export default { fetch: () => new Response("ok") };\n');
+      writeFileSync(join(dir, "client.ts"), 'export { treaty } from "@elysia/eden";\n');
+      mkdirSync(join(dir, "node_modules", "dep"), { recursive: true });
+      writeFileSync(
+        join(dir, "node_modules", "dep", "index.ts"),
+        'export { Elysia } from "elysia";\n',
+      );
+      const worker = { ...cireApiDev, main: join(dir, "index.ts") };
+      expect(apiWorkerProps(worker).build).not.toHaveProperty("output");
+      mkdirSync(join(dir, "routes"));
+      writeFileSync(join(dir, "routes", "app.ts"), 'import { Elysia } from "elysia";\n');
+      expect(thrown(() => apiWorkerProps(worker))).toBeInstanceOf(AotEntryMissingError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("B12: an AOT entry is refused on a prebuilt Worker, whose main no plugin builds", () => {

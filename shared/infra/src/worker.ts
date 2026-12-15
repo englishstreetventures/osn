@@ -280,7 +280,7 @@ function importsElysia(dir: string): boolean {
   });
 }
 
-function checkAot(input: ApiWorkerInput): void {
+function checkReservedNames(input: ApiWorkerInput): void {
   const names = [...Object.keys(input.vars), ...Object.keys(input.secrets)];
   if (names.includes(ELYSIA_AOT_BUILD_VAR)) {
     throw new ReservedBuildVarError({
@@ -288,6 +288,9 @@ function checkAot(input: ApiWorkerInput): void {
       message: `${input.name}: ${ELYSIA_AOT_BUILD_VAR} is Elysia's build marker; no Worker var or secret may take that name.`,
     });
   }
+}
+
+function checkAot(input: ApiWorkerInput): void {
   if (input.aot !== null && !input.bundle) {
     throw new AotWithoutBundleError({
       worker: input.name,
@@ -367,6 +370,7 @@ export function apiWorkerProps(
   input: ApiWorkerInput,
   adoptions: readonly string[] = PRODUCTION_ADOPTIONS,
 ): Cloudflare.WorkerProps {
+  checkReservedNames(input);
   checkDeclaredSecrets(input);
   const clashes = clashingNames([
     Object.keys(input.vars),

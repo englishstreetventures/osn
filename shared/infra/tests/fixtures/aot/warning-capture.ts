@@ -2,11 +2,19 @@ import { createApp } from "./app";
 
 declare const __AOT_CAPTURE__: boolean;
 
+interface Overlap {
+  readonly events?: string[];
+  readonly started?: () => void;
+  readonly otherBuildActive?: Promise<void>;
+}
+
 const capturing = typeof __AOT_CAPTURE__ !== "undefined" && __AOT_CAPTURE__;
 if (capturing) {
-  const signal: { readonly started?: () => void } = globalThis as never;
-  signal.started?.();
-  await new Promise((done) => setTimeout(done, 500));
+  const overlap: Overlap = globalThis as never;
+  overlap.events?.push("warning capture started");
+  overlap.started?.();
+  await overlap.otherBuildActive;
+  overlap.events?.push("warning logged");
   globalThis.console.warn(
     "[elysia-aot] fixture: unfrozen slots compile at runtime and will fail on workerd.",
   );
