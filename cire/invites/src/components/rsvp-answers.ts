@@ -275,6 +275,14 @@ function draftedValue(question: RsvpQuestion, draft: NonNullable<Draft>): Answer
   return question.options.some((o) => o.id === draft.value) ? { optionId: draft.value } : null;
 }
 
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufefc]/;
+
+/** The couple's or a guest's words, to set inside one of the form's own
+ *  sentences: right-to-left ones are kept apart from it, so their last mark
+ *  stays at their own end. */
+export const quoted = (words: string): string =>
+  RIGHT_TO_LEFT.test(words) ? `\u2068${words}\u2069` : words;
+
 /** An answer on file in words, as the closed form and a row with no control
  *  show it. */
 export function answerWords(answer: StoredAnswer, question: RsvpQuestion | null): string {
@@ -282,7 +290,7 @@ export function answerWords(answer: StoredAnswer, question: RsvpQuestion | null)
   if (answer.boolValue !== null) return answer.boolValue ? "Yes" : "No";
   const offered = question?.options.find((o) => o.id === answer.optionId)?.label;
   const label = offered ?? answer.retiredLabel ?? "";
-  return answer.optionRetired ? `${label} (no longer on offer)` : label;
+  return answer.optionRetired ? `${quoted(label)} (no longer on offer)` : label;
 }
 
 const blank = (draft: Draft | undefined): boolean =>
@@ -518,7 +526,7 @@ export function consentRefusal({ own, plusOnes }: Coverage): string {
 
 /** The question, and whose answer it is when more than one person is asked. */
 export const about = (row: Pick<AnswerRow, "prompt" | "subject">): string =>
-  row.subject === "" ? row.prompt : `${row.prompt} (${row.subject})`;
+  row.subject === "" ? quoted(row.prompt) : `${quoted(row.prompt)} (${row.subject})`;
 
 /** The first typed answer the API would refuse, and what to tell the guest. The
  *  same checks as the API's, on the same folded text. */

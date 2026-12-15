@@ -6,7 +6,7 @@ import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { createUniqueId, flush, For, Show } from "solid-js";
 
 import { moveFocus, pressedByPointer } from "./quiet-focus";
-import type { AnswerRow, Draft, RsvpQuestion } from "./rsvp-answers";
+import { quoted, type AnswerRow, type Draft, type RsvpQuestion } from "./rsvp-answers";
 
 interface RsvpQuestionsProps {
   rows: readonly AnswerRow[];
@@ -101,12 +101,12 @@ function Question(props: QuestionProps) {
       <Show
         when={props.question.kind === "text"}
         fallback={
-          <p id={promptId} class={WORDS}>
+          <p id={promptId} dir="auto" class={WORDS}>
             {props.row.prompt}
           </p>
         }
       >
-        <label for={fieldId} class={`${WORDS} block`}>
+        <label for={fieldId} dir="auto" class={`${WORDS} block`}>
           {props.row.prompt}
         </label>
       </Show>
@@ -125,7 +125,7 @@ function Question(props: QuestionProps) {
           tone="warn"
           class={`mt-2 wrap-anywhere${asksAgain() ? "" : " invisible"}`}
         >
-          {`${props.row.retired} is no longer on offer. Please choose again.`}
+          {`${quoted(props.row.retired ?? "")} is no longer on offer. Please choose again.`}
         </Notice>
       </Show>
       <Show
@@ -146,7 +146,11 @@ function Question(props: QuestionProps) {
                 {(choice) => (
                   <RadioGroupItem
                     value={choice().id}
-                    label={<span class="wrap-anywhere">{choice().label}</span>}
+                    label={
+                      <span dir="auto" class="wrap-anywhere">
+                        {choice().label}
+                      </span>
+                    }
                   />
                 )}
               </For>
@@ -160,7 +164,7 @@ function Question(props: QuestionProps) {
           class="mt-3"
           id={fieldId}
           type="text"
-
+          dir="auto"
           value={props.row.value}
           onInput={(e) => answer(e.currentTarget.value)}
           maxlength={MAX_TEXT_ANSWER_CHARS}
@@ -186,10 +190,15 @@ function FixedAnswer(props: Omit<QuestionProps, "question" | "errorId">) {
 
   return (
     <div ref={root}>
-      <p class={WORDS}>{props.row.prompt}</p>
+      <p dir="auto" class={WORDS}>
+        {props.row.prompt}
+      </p>
       <div class="mt-1 flex min-h-6 items-center justify-between gap-4">
         <div class="grid min-w-0 items-center">
-          <p class={`${WORDS} col-start-1 row-start-1${props.row.cleared ? " invisible" : ""}`}>
+          <p
+            dir="auto"
+            class={`${WORDS} col-start-1 row-start-1${props.row.cleared ? " invisible" : ""}`}
+          >
             {props.row.words}
           </p>
           <Show when={props.row.cleared}>
@@ -233,10 +242,15 @@ export function RsvpAnswersOnFile(props: {
         <For each={props.rows} keyed={(row) => row.key}>
           {(row) => (
             <div>
-              <dt class="font-body text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">
+              <dt
+                dir="auto"
+                class="font-body text-text-muted text-ui-sm leading-ui-snug wrap-anywhere"
+              >
                 {row().prompt}
               </dt>
-              <dd class={`${WORDS} mt-1`}>{row().words}</dd>
+              <dd dir="auto" class={`${WORDS} mt-1`}>
+                {row().words}
+              </dd>
             </div>
           )}
         </For>

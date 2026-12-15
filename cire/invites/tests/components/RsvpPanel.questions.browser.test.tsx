@@ -407,6 +407,48 @@ describe("the couple's questions, as laid out", () => {
     expect(spills()).toEqual([]);
   });
 
+  it("set right-to-left words from the right, inside the form's own sentences too", async () => {
+    const prompt = "\u05de\u05d4 \u05dc\u05d0\u05db\u05d5\u05dc?";
+    const label = "\u05db\u05d1\u05e9!";
+    await open(PHONE, {
+      questions: [
+        question("meal", { kind: "meal", prompt, options: [{ id: "lamb", label }] }),
+        question("song", { prompt }),
+      ],
+      answers: [
+        answer("meal", "ada", { optionId: "duck", optionRetired: true, retiredLabel: label }),
+        answer("seat", "ada", { textValue: label, asked: false, prompt }),
+      ],
+    });
+    const ada = within(card("Ada"));
+    const leftmost = (el: Element, mark: string) => {
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        const at = node.textContent!.indexOf(mark);
+        if (at < 1) continue;
+        const left = (i: number) => {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          return range.getBoundingClientRect().left;
+        };
+        return left(at) < left(at - 1);
+      }
+      return null;
+    };
+    const [meal, song, seat] = ada.getAllByText(prompt) as [HTMLElement, HTMLElement, HTMLElement];
+    expect([meal, song, seat].map((el) => leftmost(el, "?"))).toEqual([true, true, true]);
+    expect(ada.getAllByText(label).map((el) => leftmost(el, "!"))).toEqual([true, true]);
+    expect(leftmost(ada.getByText(/is no longer on offer/), "!")).toBe(true);
+
+    const field = ada.getByRole("textbox", { name: prompt });
+    await userEvent.fill(field, "\u05e9\u05d9\u05e8\u202e");
+    await refuse();
+    expect(getComputedStyle(field).direction).toBe("rtl");
+    expect(leftmost(refusal(), "?")).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/right-to-left-390.png` });
+  });
+
   it.each([
     ["a 320px phone", [320, 568]],
     ["a page zoomed to 400%", [320, 256]],
