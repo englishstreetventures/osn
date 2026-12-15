@@ -875,6 +875,26 @@ WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded',
 BEGIN
   SELECT RAISE(ABORT, 'upgrade purchase status is not one cire writes');
 END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value_update BEFORE UPDATE OF status ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value BEFORE INSERT ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value_update BEFORE UPDATE OF consent_source ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested') AND NEW.consent_source IS NOT OLD.consent_source
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
 CREATE TRIGGER IF NOT EXISTS vendors_status_stage BEFORE INSERT ON vendors
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')
 BEGIN
