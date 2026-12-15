@@ -15,6 +15,7 @@ import { Elysia } from "elysia";
 import { DbService, dbQuery, outerColumn } from "../db";
 import type { Db } from "../db";
 import { type AccountLinking, isAccountLinkingOn, memberStepOn } from "../lib/account-linking";
+import { declaresMoreThan, PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { parseOrganiserSessionToken } from "../lib/cookie";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
@@ -28,7 +29,7 @@ import { sessionAuth } from "../middleware/auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { turnstileGate } from "../middleware/turnstile";
 import { runCire } from "../observability";
-import { BulkRsvpBody } from "../schemas/rsvp";
+import { BulkRsvpBody, MAX_RSVP_BYTES } from "../schemas/rsvp";
 import { accountLinkService } from "../services/account-link";
 import { rsvpService, withoutSubmitter } from "../services/rsvp";
 import type { ConsentSource, RsvpInput } from "../services/rsvp";
@@ -43,8 +44,6 @@ import {
 } from "../services/rsvp-answers";
 import { classifyRsvpChanges, pairKey, type PriorReply } from "../services/rsvp-changes";
 import { tierAtLeast } from "../services/tiers";
-
-const MAX_RSVP_BYTES = 256 * 1024;
 
 function hasDietaryData(rsvp: { dietary: string; dietaryPresets: readonly DietaryPreset[] }) {
   return rsvp.dietary.length > 0 || rsvp.dietaryPresets.length > 0;
@@ -96,13 +95,9 @@ export const createRsvpRoutes = (
           return { error: "Unauthorized" };
         }
 
-        const contentLengthHeader = request.headers.get("content-length");
-        if (contentLengthHeader) {
-          const declared = Number.parseInt(contentLengthHeader, 10);
-          if (Number.isFinite(declared) && declared > MAX_RSVP_BYTES) {
-            set.status = 413;
-            return { error: "Payload too large" };
-          }
+        if (declaresMoreThan(request, MAX_RSVP_BYTES)) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
         }
 
         const waitUntil = getWaitUntil(request);
@@ -112,7 +107,12 @@ export const createRsvpRoutes = (
             : isAccountLinkingOn(accountLinking, familyId, waitUntil);
         waitUntil?.(linkingRead);
 
-        const raw: unknown = await request.json().catch(() => null);
+        const sent = await readBoundedJson(request, MAX_RSVP_BYTES);
+        if (sent === null) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
+        }
+        const raw = sent.value;
 
         const tsErr = await turnstileGate(turnstileVerifier, "rsvp", raw, request.headers);
         if (tsErr) {

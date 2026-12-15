@@ -5,6 +5,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -49,6 +50,13 @@ const noWedding = (set: SetLike) => {
   return { error: "Internal error" };
 };
 
+const MAX_QUESTION_BYTES = 32 * 1024;
+
+const tooLarge = (set: SetLike) => {
+  set.status = 413;
+  return PAYLOAD_TOO_LARGE;
+};
+
 const answer =
   (db: Db, set: SetLike, weddingId: string, operation: string) =>
   <A, E extends Refusal>(effect: Effect.Effect<A, E, DbService>) =>
@@ -78,10 +86,12 @@ const answer =
 const createRsvpQuestionReadRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
+  limiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
+    .use(rateLimitMiddlewareByUser(limiter))
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
@@ -140,7 +150,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions",
           async ({ weddingId, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -148,7 +159,7 @@ const createRsvpQuestionWriteRoutes = (
               "create",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateQuestionBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(CreateQuestionBody)(raw.value);
                 const question = yield* rsvpQuestionsService.create({
                   weddingId,
                   eventId: body.eventId,
@@ -167,7 +178,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/order",
           async ({ weddingId, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -175,7 +187,7 @@ const createRsvpQuestionWriteRoutes = (
               "reorder",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderQuestionsBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(ReorderQuestionsBody)(raw.value);
                 yield* rsvpQuestionsService.reorder({
                   weddingId,
                   eventId: body.eventId,
@@ -191,7 +203,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/:questionId",
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -199,7 +212,7 @@ const createRsvpQuestionWriteRoutes = (
               "update",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(UpdateQuestionBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(UpdateQuestionBody)(raw.value);
                 const question = yield* rsvpQuestionsService.update({
                   weddingId,
                   questionId: params.questionId,
@@ -215,7 +228,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/:questionId/retired",
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -223,7 +237,7 @@ const createRsvpQuestionWriteRoutes = (
               "setRetired",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw.value);
                 const question = yield* rsvpQuestionsService.setRetired({
                   weddingId,
                   questionId: params.questionId,
@@ -252,7 +266,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/:questionId/options",
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -260,7 +275,7 @@ const createRsvpQuestionWriteRoutes = (
               "addOption",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw.value);
                 const question = yield* rsvpQuestionsService.addOption({
                   weddingId,
                   questionId: params.questionId,
@@ -276,7 +291,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/:questionId/options/:optionId",
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -284,7 +300,7 @@ const createRsvpQuestionWriteRoutes = (
               "updateOption",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw.value);
                 const question = yield* rsvpQuestionsService.updateOption({
                   weddingId,
                   questionId: params.questionId,
@@ -301,7 +317,8 @@ const createRsvpQuestionWriteRoutes = (
           "/rsvp-questions/:questionId/options/:optionId/retired",
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+            if (raw === null) return tooLarge(set);
             return answer(
               db,
               set,
@@ -309,7 +326,7 @@ const createRsvpQuestionWriteRoutes = (
               "setOptionRetired",
             )(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw.value);
                 const question = yield* rsvpQuestionsService.setOptionRetired({
                   weddingId,
                   questionId: params.questionId,
@@ -345,17 +362,20 @@ const createRsvpQuestionWriteRoutes = (
  * The RSVP questions module router: `rsvp-questions` and the read of their
  * answers, `rsvp-answers`, under `/api/organiser/weddings/:weddingId`. Two
  * sibling instances so the read gate (`weddingMember`) and the write gate
- * (`weddingEditor`, the per-organiser limiter, then Gold) never apply to each
- * other's routes. Both reads answer at any tier, so a wedding whose tier was
+ * (`weddingEditor`, then Gold) never apply to each other's routes, each with a
+ * per-organiser limiter of its own: the answers read tests every answer of an
+ * event, so any seat holder, a viewer included, gets a bounded number of them
+ * a minute, and reading never spends what writing needs. Both reads answer at
+ * any tier, so a wedding whose tier was
  * lowered still shows the questions and the answers it holds; every write
  * needs Gold and answers 402 `payment_required` below it.
  */
 export const createRsvpQuestionRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
-  limiter: RateLimiterBackend,
+  limiters: { read: RateLimiterBackend; write: RateLimiterBackend },
   effectDb: EffectD1Db | undefined,
 ) =>
   new Elysia()
-    .use(createRsvpQuestionReadRoutes(db, osnAuthOptions, effectDb))
-    .use(createRsvpQuestionWriteRoutes(db, osnAuthOptions, limiter));
+    .use(createRsvpQuestionReadRoutes(db, osnAuthOptions, limiters.read, effectDb))
+    .use(createRsvpQuestionWriteRoutes(db, osnAuthOptions, limiters.write));

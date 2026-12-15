@@ -10,12 +10,13 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { runCire } from "../observability";
-import { OrganiserRsvpBody } from "../schemas/rsvp";
+import { MAX_RSVP_BYTES, OrganiserRsvpBody } from "../schemas/rsvp";
 import { organiserRsvpService } from "../services/organiser-rsvp";
 
 const manualParse = { parse: () => ({}) };
@@ -96,10 +97,14 @@ export const createOrganiserRsvpRoutes = (
             set.status = 500;
             return { error: "Internal error" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_RSVP_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
             Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw);
+              const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw.value);
 
               const dietaryEdit = body.dietary !== undefined || body.dietaryPresets !== undefined;
               const dietary = body.dietary ?? "";

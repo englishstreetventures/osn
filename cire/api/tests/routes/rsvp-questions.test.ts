@@ -33,6 +33,7 @@ import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
@@ -1051,6 +1052,44 @@ describe("rsvp questions — what a body may hold", () => {
         status: 400,
         error: "Missing or invalid fields",
       });
+    }
+    expect(snapshot(db)).toEqual(before);
+  });
+
+  it("refuses a body over the bound with 413 on every route that takes one, without reading it whole", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb"] });
+    const lamb = meal.options[0]!.id;
+    const before = snapshot(db);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await auth.sign(EDITOR)}`,
+    };
+    for (const [method, path] of [
+      ["POST", questionsPath()],
+      ["PUT", `${questionsPath()}/order`],
+      ["PATCH", questionPath(meal.id)],
+      ["PUT", `${questionPath(meal.id)}/retired`],
+      ["POST", optionsPath(meal.id)],
+      ["PATCH", optionPath(meal.id, lamb)],
+      ["PUT", `${optionPath(meal.id, lamb)}/retired`],
+    ] as const) {
+      const { body, seen } = countedStream(new Uint8Array(1024).fill(0x20), 1_000);
+      const streamed = await appRequest(app, path, { ...streamedInit(body, headers), method });
+      expect({ method, path, ...(await refused(streamed)) }).toEqual({
+        method,
+        path,
+        status: 413,
+        error: "Payload too large",
+      });
+      expect(seen.cancelled).toBe(true);
+      expect(seen.pulled).toBeLessThan(40);
+      const declared = await appRequest(app, path, {
+        method,
+        headers: { ...headers, "Content-Length": String(64 * 1024) },
+        body: "{}",
+      });
+      expect(declared.status).toBe(413);
     }
     expect(snapshot(db)).toEqual(before);
   });

@@ -160,6 +160,7 @@ const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultRsvpQuestionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpQuestionReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -274,6 +275,8 @@ export interface AppOptions {
   seatingPlanLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
+  /** Override the RSVP questions and answers read rate limiter (useful for testing). */
+  rsvpQuestionReadLimiter?: RateLimiterBackend;
   /** Override the co-host handle-search rate limiter (useful for testing). */
   handleSearchLimiter?: RateLimiterBackend;
   /** Override the public CSP-report collector rate limiter (useful for testing). */
@@ -683,6 +686,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
     rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
+    rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
@@ -1148,7 +1152,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
-    .use(createRsvpQuestionRoutes(db, osnAuthOptions, rsvpQuestionLimiter, options.effectDb))
+    .use(
+      createRsvpQuestionRoutes(
+        db,
+        osnAuthOptions,
+        { read: rsvpQuestionReadLimiter, write: rsvpQuestionLimiter },
+        options.effectDb,
+      ),
+    )
     .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
     .use(
       createOrganiserWeddingDeleteRoute(

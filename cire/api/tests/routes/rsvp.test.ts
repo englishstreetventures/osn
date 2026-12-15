@@ -38,6 +38,7 @@ import { hostCodeService } from "../../src/services/host-code";
 import { beforeStatement, eff, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const HINDU_ID = eventsData.hindu.id;
@@ -663,6 +664,34 @@ describe("POST /api/rsvp", () => {
         expect(row?.dietary).toBe("Coeliac");
         expect(row?.at).toBeInstanceOf(Date);
         expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
+      }),
+    ),
+  );
+
+  it(
+    "returns 413 for an oversized payload of no declared length, without reading it whole",
+    eff(
+      Effect.gen(function* () {
+        const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
+        const { body, seen } = countedStream(new Uint8Array(8 * 1024).fill(0x20), 1_000);
+        const res = yield* Effect.promise(() =>
+          Promise.resolve(
+            app.fetch(
+              new Request(
+                "http://localhost/api/rsvp",
+                streamedInit(body, {
+                  "Content-Type": "application/json",
+                  Cookie: cookie,
+                  Origin: "http://localhost:4321",
+                  "cf-connecting-ip": "203.0.113.7",
+                }),
+              ),
+            ),
+          ),
+        );
+        expect(res.status).toBe(413);
+        expect(seen.cancelled).toBe(true);
+        expect(seen.pulled).toBeLessThan(40);
       }),
     ),
   );

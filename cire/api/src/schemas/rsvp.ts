@@ -3,6 +3,10 @@ import { Effect, Schema } from "effect";
 
 import { RsvpId, rsvpWording } from "./rsvp-questions";
 
+/** The most bytes a body that records replies may be, a guest's or an
+ *  organiser's. */
+export const MAX_RSVP_BYTES = 256 * 1024;
+
 const MAX_DIETARY_CHARS = 500;
 const MAX_RSVP_BATCH = 200;
 

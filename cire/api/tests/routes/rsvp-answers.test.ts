@@ -485,6 +485,26 @@ describe("who may read and take away the answers", () => {
     }
   });
 
+  it("holds both screen reads to one allowance per person, before any query, apart from the writes' own", async () => {
+    const db = buildDb();
+    const app = createApp(db, {
+      osnTestKey: auth.key,
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      rsvpQuestionReadLimiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
+      rsvpQuestionLimiter: generous(),
+    });
+    const questionsList = `${base}/rsvp-questions?event=${REC}`;
+    expect((await get(app, answersPath(REC), VIEWER)).status).toBe(200);
+    expect((await get(app, questionsList, VIEWER)).status).toBe(200);
+    const statements = recordStatements(db);
+    for (const path of [answersPath(REC), questionsList]) {
+      expect((await get(app, path, VIEWER)).status).toBe(429);
+    }
+    expect(statements.filter((s) => /rsvp_/.test(s.sql))).toEqual([]);
+    expect((await get(app, answersPath(REC), EDITOR)).status).toBe(200);
+    expect((await get(app, `${base}/rsvp-questions/rq_none`, EDITOR, "DELETE")).status).toBe(404);
+  });
+
   it("refuses another wedding's event, an unknown one and a missing one", async () => {
     const app = appOn(buildDb());
     for (const eventId of [OTHER_EVENT, "evt_nope"]) {

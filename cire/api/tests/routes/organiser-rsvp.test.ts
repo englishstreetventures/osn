@@ -37,6 +37,7 @@ import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { seedPlusOne } from "../test-helpers/plus-one";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const ATTESTED = {
@@ -210,6 +211,24 @@ describe("PUT /api/organiser/weddings/:weddingId/guests/:guestId/rsvps/:eventId"
   it("returns 400 for an out-of-set status", async () => {
     const { db, app } = buildApp();
     expect((await put(app, rsvpPath(db), OWNER, { status: "going" })).status).toBe(400);
+  });
+
+  it("returns 413 for a body over the bound, without reading it whole, and writes no row", async () => {
+    const { db, app } = buildApp();
+    const { body, seen } = countedStream(new Uint8Array(8 * 1024).fill(0x20), 1_000);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await auth.sign(EDITOR)}`,
+    };
+    const res = await appRequest(app, rsvpPath(db), {
+      ...streamedInit(body, headers),
+      method: "PUT",
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Payload too large" });
+    expect(seen.cancelled).toBe(true);
+    expect(seen.pulled).toBeLessThan(40);
+    expect(db.select().from(rsvps).all()).toEqual([]);
   });
 
   it("returns 409 when the guest is not invited to the event (mehendi)", async () => {
