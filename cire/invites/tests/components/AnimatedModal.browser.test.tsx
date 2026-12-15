@@ -69,8 +69,11 @@ describe("the guest sheet, in a real engine", () => {
   );
 
   it("plays the exit on Escape, then says so once, without the caller wiring a key handler", async () => {
-    const told = Promise.withResolvers<void>();
-    const onClose = vi.fn(() => told.resolve());
+    let say = () => {};
+    const told = new Promise<void>((resolve) => {
+      say = resolve;
+    });
+    const onClose = vi.fn(() => say());
     const { getByRole } = render(() => (
       <AnimatedModal onClose={onClose} label="Event details">
         <p>body</p>
@@ -84,7 +87,7 @@ describe("the guest sheet, in a real engine", () => {
     expect(dialog.open).toBe(true);
     expect(dialog.hasAttribute("data-closing")).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
-    await told.promise;
+    await told;
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(dialog.open).toBe(false);
   });
