@@ -131,12 +131,65 @@ export default {
 };
 `;
 
+const bootBillingBundle = async ({
+  props,
+  bundle,
+}: Awaited<ReturnType<typeof buildBillingBundle>>) => {
+  const dir = mkdtempSync(join(tmpdir(), "billing-bundle-"));
+  const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
+  for (const file of modules) {
+    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+    writeFileSync(join(dir, file.path), file.content);
+  }
+  const mf = new Miniflare({
+    workers: [
+      {
+        name: "caller",
+        modules: true,
+        script: CALLER,
+        compatibilityDate: props.compatibility?.date,
+        serviceBindings: {
+          BILLING: { name: "billing", entrypoint: "BillingService" },
+          ERASURE: { name: "billing", entrypoint: "BillingErasure" },
+          WEBHOOK: "billing",
+        },
+      },
+      {
+        name: "billing",
+        modulesRoot: dir,
+        modules: modules.map((file) => ({ type: "ESModule", path: join(dir, file.path) })),
+        compatibilityDate: props.compatibility?.date,
+        compatibilityFlags: props.compatibility?.flags,
+        d1Databases: ["DB"],
+        bindings: {
+          BILLING_STRIPE_SECRET_KEY: "rk_test_billing_bundle",
+          STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_bundle",
+          BILLING_RETURN_ORIGINS: "https://vendor.cire.example.test",
+          BILLING_CHECKOUT_ENABLED: "true",
+        },
+      },
+    ],
+  });
+  await mf.ready;
+  return {
+    mf,
+    stop: async () => {
+      await mf.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+};
+
 describe("the billing Worker's bundle", () => {
   let built: Awaited<ReturnType<typeof buildBillingBundle>>;
+  let booted: Awaited<ReturnType<typeof bootBillingBundle>> | undefined;
 
   beforeAll(async () => {
     built = await buildBillingBundle();
-  });
+    booted = await bootBillingBundle(built);
+  }, 60_000);
+
+  afterAll(() => booted?.stop());
 
   test("KB3: bundled offline as the stack declares it, from cire/billing's entry; its main module exports BillingService, BillingErasure and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", () => {
     const { props, bundle } = built;
@@ -162,62 +215,23 @@ describe("the billing Worker's bundle", () => {
   });
 
   test("KB4: in workerd, a binding to BillingService reaches every call, one to BillingErasure reaches forget alone, and the default export serves Stripe's webhook", async () => {
-    const { props, bundle } = built;
-    const dir = mkdtempSync(join(tmpdir(), "billing-bundle-"));
-    const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
-    for (const file of modules) {
-      mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-      writeFileSync(join(dir, file.path), file.content);
-    }
-    const mf = new Miniflare({
-      workers: [
-        {
-          name: "caller",
-          modules: true,
-          script: CALLER,
-          compatibilityDate: props.compatibility?.date,
-          serviceBindings: {
-            BILLING: { name: "billing", entrypoint: "BillingService" },
-            ERASURE: { name: "billing", entrypoint: "BillingErasure" },
-            WEBHOOK: "billing",
-          },
-        },
-        {
-          name: "billing",
-          modulesRoot: dir,
-          modules: modules.map((file) => ({ type: "ESModule", path: join(dir, file.path) })),
-          compatibilityDate: props.compatibility?.date,
-          compatibilityFlags: props.compatibility?.flags,
-          d1Databases: ["DB"],
-          bindings: {
-            BILLING_STRIPE_SECRET_KEY: "rk_test_billing_bundle",
-            STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_bundle",
-            BILLING_RETURN_ORIGINS: "https://vendor.cire.example.test",
-            BILLING_CHECKOUT_ENABLED: "true",
-          },
-        },
-      ],
+    if (booted === undefined) throw new Error("the billing Worker did not boot");
+    const { mf } = booted;
+    const answers = await (await mf.dispatchFetch("https://caller.example.test/")).json();
+    expect(answers).toEqual({
+      check: { ok: false, error: "invalid_ref" },
+      checkout: { ok: false, error: "currency_refused" },
+      forget: { ok: false, error: "invalid_ref" },
+      erasureForget: { ok: false, error: "invalid_ref" },
+      erasureCheck: "refused",
+      erasureStatus: "refused",
     });
-    try {
-      const answers = await (await mf.dispatchFetch("https://caller.example.test/")).json();
-      expect(answers).toEqual({
-        check: { ok: false, error: "invalid_ref" },
-        checkout: { ok: false, error: "currency_refused" },
-        forget: { ok: false, error: "invalid_ref" },
-        erasureForget: { ok: false, error: "invalid_ref" },
-        erasureCheck: "refused",
-        erasureStatus: "refused",
-      });
-      const webhook = await mf.dispatchFetch("https://billing.cire.example.test/webhook", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      });
-      expect(webhook.status).toBe(400);
-      expect(await webhook.json()).toMatchObject({ outcome: "invalid_signature" });
-    } finally {
-      await mf.dispose();
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const webhook = await mf.dispatchFetch("https://billing.cire.example.test/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(webhook.status).toBe(400);
+    expect(await webhook.json()).toMatchObject({ outcome: "invalid_signature" });
   });
 });
