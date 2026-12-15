@@ -235,9 +235,11 @@ describe.each([
     });
   });
 
-  it("asks for a reload when the invite cannot be read again", async () => {
-    const other = json(200, invite({ publicId: "LEE-ELM-CD34" }));
-    serve([json(200, invite()), other], [json(409, { error: "question_changed" })]);
+  it.each([
+    ["another household's comes back", () => json(200, invite({ publicId: "LEE-ELM-CD34" }))],
+    ["the household is signed out", () => json(401, {})],
+  ])("asks for a reload when %s as the invite is read again", async (_, again) => {
+    serve([json(200, invite()), again()], [json(409, { error: "question_changed" })]);
     await openForm();
     save();
     await waitFor(() =>
