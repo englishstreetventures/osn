@@ -3481,6 +3481,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       async () => {
         const link = (guestId: string, osnAccountId: string) =>
           accountLinkService.link({
+            signIn: null,
+            confirmed: true,
+            emailNoticeVersion: null,
             familyId: FAMILY_ID,
             guestId,
             osnAccountId,

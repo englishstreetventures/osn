@@ -8,6 +8,7 @@ import {
   guestAccountLinks,
   guestCommsLog,
   guests,
+  organiserSessions,
   ownerNoticeBudget,
   type SUPPRESSION_REASONS,
   weddings,
@@ -1768,11 +1769,22 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       Effect.gen(function* () {
         const seatLink = { familyId: home, guestId: linked, osnAccountId: "acc_ada" };
         yield* accountLinkService.unlink(seatLink);
+        db.insert(organiserSessions)
+          .values({
+            id: "oss_ada",
+            token: "tok_ada",
+            osnProfileId: "usr_ada",
+            osnSub: "pw_ada",
+            expiresAt: new Date(Date.now() + DAY_MS),
+            createdAt: NOW,
+          })
+          .run();
         yield* accountLinkService.link({
           ...seatLink,
           osnProfileId: "usr_ada",
           emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
-          accountEmail: "account@example.test",
+          signIn: { id: "oss_ada", email: "Account@example.test", displayName: null },
+          confirmed: true,
         });
       }).pipe(Effect.provideService(DbService, db)),
     );

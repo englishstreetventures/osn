@@ -1,11 +1,14 @@
-import { families, guestAccountLinks, guests, rsvps } from "@cire/db";
+import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
 import type { Db } from "../db";
+import { epochSeconds } from "../db/live-wedding";
+import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
 import { carryAccountStopStatement } from "./email-suppression";
 import { organiserSessionService } from "./organiser-session";
@@ -34,6 +37,17 @@ class PlusOneSeatNotLinkable extends Data.TaggedError("PlusOneSeatNotLinkable") 
 export class AccountLinkConflict extends Data.TaggedError("AccountLinkConflict")<{
   reason: "already_linked";
 }> {}
+
+/** A guest of the household, as the link box may name them. */
+export interface NamedGuest extends GuestNames {
+  readonly guestId: string;
+}
+
+class OtherGuestMatches extends Data.TaggedError("OtherGuestMatches")<{
+  readonly guest: NamedGuest;
+}> {}
+
+class LinkConfirmationRequired extends Data.TaggedError("LinkConfirmationRequired") {}
 
 class AccountLinkWriteError extends Data.TaggedError("AccountLinkWriteError")<{
   op: "insert" | "delete";
@@ -194,53 +208,89 @@ export const accountLinkService = {
    * account. The `weddingId` is derived from the guest's family — never trusted
    * from the caller — so the denormalised tenant column can't be spoofed.
    *
-   * Conflicts (a UNIQUE index violation) are caught from the insert rather than
-   * pre-checked, so concurrent links can't race past a check-then-insert gap.
+   * The sign-in's display name must be the guest's ({@link namesGuest}). When it
+   * is another guest's in the household that no account has taken, the answer is
+   * a refusal naming them; when it is nobody's, or there is none, a refusal that
+   * asks for confirmation. `confirmed` is that confirmation, and overrides both.
+   *
+   * A seat or an account already linked in this household is refused before
+   * either question. The UNIQUE indexes settle two requests that race past that
+   * read: their failure is the same {@link AccountLinkConflict}.
    */
   link(input: {
     familyId: string;
     guestId: string;
     osnAccountId: string;
     osnProfileId: string;
+    /** The guest's own live sign-in, or null for a caller with none. */
+    signIn: Pick<ValidatedOrganiserSession, "id" | "email" | "displayName"> | null;
+    /** The guest has said that this seat is theirs, whatever the account's name. */
+    confirmed: boolean;
     /**
      * The `ACCOUNT_EMAIL_NOTICE` version the guest saw before linking, or null
      * when the request named none: then the seat is never mailed at the
-     * account's address.
+     * account's address. With one, the link keeps the sign-in's address, in
+     * stored form, as long as that sign-in still stands when the link is
+     * written.
      */
-    emailNoticeVersion?: string | null;
-    /**
-     * The signed-in account's verified address, in stored form, from the
-     * guest's own `cire_org_session`. Kept only with a notice version.
-     */
-    accountEmail?: string | null;
+    emailNoticeVersion: string | null;
   }): Effect.Effect<
     CreatedAccountLink,
-    GuestNotInFamily | PlusOneSeatNotLinkable | AccountLinkConflict | AccountLinkWriteError,
+    | GuestNotInFamily
+    | PlusOneSeatNotLinkable
+    | AccountLinkConflict
+    | OtherGuestMatches
+    | LinkConfirmationRequired
+    | AccountLinkWriteError,
     DbService
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [scope] = yield* dbQuery(() =>
+      const seats = yield* dbQuery(() =>
         db
-          .select({ weddingId: families.weddingId, plusOneOf: guests.plusOneOfGuestId })
+          .select({
+            guestId: guests.id,
+            firstName: guests.firstName,
+            lastName: guests.lastName,
+            nickname: guests.nickname,
+            plusOneOf: guests.plusOneOfGuestId,
+            weddingId: families.weddingId,
+            linkedAccountId: guestAccountLinks.osnAccountId,
+          })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))
-          .where(
-            and(
-              eq(guests.id, input.guestId),
-              eq(guests.familyId, input.familyId),
-              eq(families.kind, "guest"),
-            ),
-          )
+          .leftJoin(guestAccountLinks, eq(guestAccountLinks.guestId, guests.id))
+          .where(and(eq(guests.familyId, input.familyId), eq(families.kind, "guest")))
+          .orderBy(asc(guests.sortOrder), asc(guests.id))
           .all(),
       );
-      if (!scope) {
-        return yield* Effect.fail(new GuestNotInFamily({ reason: "unknown_guest" }));
+      const seat = seats.find((s) => s.guestId === input.guestId);
+      if (!seat) return yield* Effect.fail(new GuestNotInFamily({ reason: "unknown_guest" }));
+      if (seat.plusOneOf !== null) return yield* Effect.fail(new PlusOneSeatNotLinkable());
+      if (
+        seat.linkedAccountId !== null ||
+        seats.some((s) => s.linkedAccountId === input.osnAccountId)
+      ) {
+        return yield* Effect.fail(new AccountLinkConflict({ reason: "already_linked" }));
       }
-      if (scope.plusOneOf !== null) return yield* Effect.fail(new PlusOneSeatNotLinkable());
+      const displayName = input.signIn?.displayName ?? null;
+      if (!input.confirmed && !namesGuest(displayName, seat)) {
+        const other = seats.find(
+          (s) => s.plusOneOf === null && s.linkedAccountId === null && namesGuest(displayName, s),
+        );
+        if (!other) return yield* Effect.fail(new LinkConfirmationRequired());
+        const { guestId, firstName, lastName, nickname } = other;
+        return yield* Effect.fail(
+          new OtherGuestMatches({ guest: { guestId, firstName, lastName, nickname } }),
+        );
+      }
 
       const now = new Date();
+      const address =
+        input.emailNoticeVersion !== null && input.signIn?.email
+          ? parseGuestEmail(input.signIn.email)
+          : null;
       yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -250,11 +300,11 @@ export const accountLinkService = {
                 id: `gal_${crypto.randomUUID()}`,
                 guestId: input.guestId,
                 familyId: input.familyId,
-                weddingId: scope.weddingId,
+                weddingId: seat.weddingId,
                 osnAccountId: input.osnAccountId,
                 osnProfileId: input.osnProfileId,
-                emailNoticeVersion: input.emailNoticeVersion ?? null,
-                accountEmail: input.emailNoticeVersion ? (input.accountEmail ?? null) : null,
+                emailNoticeVersion: input.emailNoticeVersion,
+                accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
                 linkedAt: now,
                 updatedAt: now,
               })

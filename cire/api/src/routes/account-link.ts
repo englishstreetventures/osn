@@ -1,4 +1,4 @@
-import { ACCOUNT_EMAIL_NOTICE, parseGuestEmail } from "@cire/guest-email";
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import type { FeatureFlags } from "@shared/feature-flags";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Data, Effect, Option, Schema } from "effect";
@@ -23,7 +23,6 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { accountLinkService } from "../services/account-link";
-import { organiserSessionService } from "../services/organiser-session";
 import type { OsnAccountResolver } from "../services/osn-bridge";
 import { sessionService } from "../services/session";
 
@@ -106,9 +105,10 @@ export const createAccountLinkRoutes = (
 
 const LinkBody = Schema.Struct({
   emailNoticeVersion: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  confirmedGuestId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
 });
 
-async function readLinkBody(request: Request): Promise<{ emailNoticeVersion?: string } | null> {
+async function readLinkBody(request: Request): Promise<typeof LinkBody.Type | null> {
   const text = await request.text().catch(() => "");
   if (text.trim() === "") return {};
   let raw: unknown;
@@ -120,27 +120,28 @@ async function readLinkBody(request: Request): Promise<{ emailNoticeVersion?: st
   return Option.getOrNull(Schema.decodeUnknownOption(LinkBody)(raw));
 }
 
-const sessionEmailOf = (request: Request, osnProfileId: string) =>
-  Effect.gen(function* () {
-    const token = parseOrganiserSessionToken(request.headers.get("cookie"));
-    if (!token) return null;
-    const session = yield* organiserSessionService
-      .validate(token)
-      .pipe(Effect.catchTag("OrganiserSessionInvalid", () => Effect.succeed(null)));
-    if (!session || session.osnProfileId !== osnProfileId || !session.email) return null;
-    return parseGuestEmail(session.email);
-  });
-
 /**
  * POST /api/account/link — attach the session's household member to the
  * caller's OSN account. The member is the one this session chose
  * (`POST /api/claim/member`, or the server's choice for a one-member
  * household); with none chosen it answers 409 `member_required`. The body is
- * empty or `{ emailNoticeVersion }`, the version of `ACCOUNT_EMAIL_NOTICE` the
- * link box showed: 400 `invalid_request` for any other body, 400
- * `email_notice_outdated` for a version that is not current. With it, the link
- * keeps the version and the address of this browser's `cire_org_session` when
- * that session is the linking profile's.
+ * empty or `{ emailNoticeVersion?, confirmedGuestId? }`: 400 `invalid_request`
+ * for any other body.
+ *
+ * `emailNoticeVersion` is the version of `ACCOUNT_EMAIL_NOTICE` the link box
+ * showed: 400 `email_notice_outdated` for one that is not current. With it, the
+ * link keeps the version and the address of this browser's `cire_org_session`.
+ *
+ * The sign-in's display name has to be the member's. Otherwise the answer is
+ * 422, and nothing is linked:
+ *
+ *   { error: "other_guest_matches", guest: { guestId, firstName, lastName, nickname } }
+ *   { error: "confirmation_required" }
+ *
+ * The first names the one other guest of the household whose name it is, whom
+ * this session already sees and whom no account has taken; the second is for a
+ * name that is nobody's, or none. `confirmedGuestId`, the id of the session's
+ * member, links despite either; any other id confirms nothing.
  *
  * The one deliberate dual-credential route: the guest session cookie (gives
  * `familyId`) proves the household; the OSN sign-in (gives `osnProfileId`)
@@ -166,7 +167,7 @@ export const createAccountLinkPostRoute = (
     .use(osnAuth(osnAuthOptions))
     .post(
       "/",
-      async ({ request, familyId, memberGuestId, osnProfileId, set }) => {
+      async ({ request, familyId, memberGuestId, osnProfileId, organiserSession, set }) => {
         if (!familyId || !osnProfileId) {
           set.status = 401;
           return { error: "Unauthorized" };
@@ -215,14 +216,14 @@ export const createAccountLinkPostRoute = (
               return { error: "OSN profile not found" };
             }
 
-            const accountEmail = noticeShown ? yield* sessionEmailOf(request, profileId) : null;
             const link = yield* accountLinkService.link({
               familyId,
               guestId,
               osnAccountId: resolution.accountId,
               osnProfileId: profileId,
+              signIn: organiserSession,
+              confirmed: body.confirmedGuestId === guestId,
               emailNoticeVersion: noticeShown ? ACCOUNT_EMAIL_NOTICE.version : null,
-              accountEmail,
             });
 
             const oldToken = parseSessionToken(request.headers.get("cookie"));
@@ -261,6 +262,18 @@ export const createAccountLinkPostRoute = (
                   metricAccountLinkRequest("already_linked");
                   set.status = 409;
                   return { error: "already_linked" };
+                }),
+              OtherGuestMatches: ({ guest }) =>
+                Effect.sync(() => {
+                  metricAccountLinkRequest("other_guest_matches");
+                  set.status = 422;
+                  return { error: "other_guest_matches", guest };
+                }),
+              LinkConfirmationRequired: () =>
+                Effect.sync(() => {
+                  metricAccountLinkRequest("confirmation_required");
+                  set.status = 422;
+                  return { error: "confirmation_required" };
                 }),
               OsnAccountLookupError: (err) =>
                 Effect.logError("osn account lookup failed", { reason: err.reason }).pipe(

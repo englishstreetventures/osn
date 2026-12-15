@@ -153,6 +153,8 @@ type AccountLinkResult =
   | "profile_not_found"
   | "osn_unavailable"
   | "already_linked"
+  | "other_guest_matches"
+  | "confirmation_required"
   | "disabled"
   | "error";
 
