@@ -10,7 +10,8 @@ related:
   - "[[cire-auth]]"
   - "[[coordination-store]]"
   - "[[social]]"
-last-reviewed: 2026-12-16
+  - "[[testing-patterns]]"
+last-reviewed: 2026-12-17
 ---
 
 # Session introspection + revocation
@@ -48,6 +49,8 @@ sequenceDiagram
     end
   end
 ```
+
+A model test runs this chain under overlapping refreshes, replays and clock moves, the exact 10 000 ms grace edge included: `osn/api/tests/tear/refresh-rotation.tear.ts` (`bun run --cwd osn/api test:tear`, [[testing-patterns#Model tests]]). It checks that a family never holds two live sessions, that a family no replay has ended keeps exactly one, that a replay at or past grace leaves its family none, and that a refresh of the live token, with nothing else touching its family, succeeds. Access tokens are signed with the algorithm of the configured key (`signJwt`, `verifyJwt` in `osn/api/src/services/auth/helpers.ts`): `ES256` for the P-256 keys production loads, `EdDSA` for the Ed25519 key that test uses.
 
 ### The session marker cookie (`osn_has_session`)
 

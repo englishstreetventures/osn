@@ -13,7 +13,8 @@ related:
   - "[[realtime]]"
   - "[[tracing]]"
   - "[[billing-worker]]"
-last-reviewed: 2026-12-16
+  - "[[sessions]]"
+last-reviewed: 2026-12-17
 ---
 
 # Testing Patterns
@@ -288,6 +289,8 @@ osn/api/
     helpers/db.ts                  # createTestLayer() for osn/db (accounts, profiles, passkeys, sessions)
     services/auth.test.ts          # Effect service tests
     routes/auth.test.ts            # HTTP integration tests
+    tear/refresh-rotation.tear.ts  # tear model test -- see Model tests
+    tear/gated-db.ts               # its statement gates and planted bugs
 pulse/db/
   tests/
     schema.test.ts                 # Schema smoke tests
@@ -448,6 +451,30 @@ describe("events routes", () => {
   });
 });
 ```
+
+## Model tests
+
+A model test drives real code through thousands of seeded sequences of actions and checks named invariants after every step. It is for a state machine whose bugs need two requests to overlap or the clock to land on an edge, which no E2E flow can steer into. The tool is [tear](https://github.com/anomalyco/tear) (`@anomaly/tear`, pinned exactly). A failure shrinks to the fewest steps that still fail and prints a replay token that reproduces it.
+
+The one model test is `osn/api/tests/tear/refresh-rotation.tear.ts`, over refresh-token rotation ([[sessions#Refresh-token rotation chain (C2)]]):
+
+```bash
+bun run --cwd osn/api test:tear                       # 200 trials, statement order chosen by tear
+bunx --bun tear test tests/tear/refresh-rotation.tear.ts --bug-name keep-lost-row   # from osn/api
+bunx --bun tear test tests/tear/refresh-rotation.tear.ts --replay <token> --twice   # reproduce
+```
+
+The rules a model test follows here:
+
+- **Files** live under `tests/tear/` and end `.tear.ts`, so Vitest, which reads only `*.test.ts`, never runs them. `tsconfig.json` still type-checks them.
+- **Name every assertion.** The name is the failure's identity; tear shrinks and groups by it.
+- **Every invariant has a planted bug that turns it red**, applied by the test's own host (for rotation, the database wrapper in `tests/tear/gated-db.ts`), never by a switch in `src/`. A `--bug-name` run must fail on that invariant before the invariant counts. An invariant with no bug that breaks it is removed.
+- **Statement order is tear's choice.** On bun:sqlite each request's statements otherwise finish in one go and never interleave. The wrapper makes each statement wait at a `DbGates` gate named `<slot>:<kind>`, the host's `round` gives each action of a round its slot (`s0`, `s1`), and signatures go through the same gates. The wrapper throws on SQL it does not recognise, so a changed query fails the run instead of passing it quietly.
+- **Sign with Ed25519 in a model test.** Under its virtual clock on Bun, tear refuses ECDSA signing and EC key generation, which it cannot seed. `signJwt` and `verifyJwt` take their algorithm from the key, so the test's Ed25519 key signs `EdDSA` while production keys, P-256 only, sign `ES256`.
+- **Replies are labels**, never tokens or other secrets: tear prints replies and the last 64 KiB of host output in every failure.
+- **A race a model test finds in auth code is a security finding**: it goes to the private tracker, and its output stays out of public CI logs.
+
+The rotation test runs the bun:sqlite path. Production's D1 path sends the same statements as one atomic batch, which this test does not cover.
 
 ## Rules
 
