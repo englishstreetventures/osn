@@ -24,9 +24,10 @@ export function stickyHeader(row: HTMLElement): (() => void) | undefined {
   const panel = row.closest<HTMLElement>('dialog, [role="dialog"]');
   if (!panel || typeof ResizeObserver === "undefined") return undefined;
   const observer = new ResizeObserver(() => {
-    const tall = row.offsetHeight > panel.clientHeight / 3;
+    const height = row.offsetHeight;
+    const tall = height > panel.clientHeight / 3;
     row.style.position = tall ? "static" : "";
-    panel.style.setProperty("--ui-dialog-header-height", `${tall ? 0 : row.offsetHeight}px`);
+    panel.style.setProperty("--ui-dialog-header-height", `${tall ? 0 : height}px`);
   });
   observer.observe(row);
   observer.observe(panel);

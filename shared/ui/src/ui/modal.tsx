@@ -198,7 +198,7 @@ function injectModalStyle(): void {
   styleInjected = true;
 }
 
-const ModalCloseContext = createContext<(() => void) | null>(null);
+const ModalCloseContext = /* @__PURE__ */ createContext<(() => void) | null>(null);
 
 /**
  * Asks the `Modal` it is called inside to close, as Escape and a backdrop
