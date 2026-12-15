@@ -21,3 +21,29 @@ Attacker read the plan cold at `0671bf03e` (top of the phase 3 stack). 15 findin
 | 15 | low | `browser-setup.ts:40` cleanup still serves `DropdownMenuContent` (`dropdown-menu.tsx:207`). | Fixed: line kept until phase 5. |
 
 Verdict: 15 findings — 14 fixed in the plan, 0 rejected, 1 escalated and answered.
+
+# Run 2 (2026-12-15), on the reshaped plan at a9044db02
+
+17 findings. Every one is closed.
+
+| # | Sev | Finding | Outcome |
+|---|---|---|---|
+| 1 | high | `sheetDrag`'s `dismiss()` closes before releasing its inline transform (`dialog.tsx:439-449`); UI SDK decides at that instant there is no exit (`@ui-sdk/core` `popup.js:436-447`, `presence.js:154-176,213-252`), so a dragged-away sheet vanishes. | Fixed: map row "drag-dismiss ordering" with the design and guards `dialog-drag.browser.test.tsx:292-323,528,772`. |
+| 2 | high | `Modal`'s exit awaits every non-infinite animation (`modal.tsx:272-278`); a scroll-driven fade (`tokens.css:507-522`) never finishes, so a closing `Modal` with the header hangs. | Fixed: PR A filters to the document timeline (as `exit-hold.ts:59`) with a bounded wait; red-first test. |
+| 3 | medium | `persistentElements` alone does not make a toast pressable: musubi and pulse toasters are not in the top layer (`pulse/web/src/app.tsx:26`, `musubi/social/src/App.tsx:129-136`); the named case closes the sheet straight after. | Escalated: owner "Keep look, keep announced". Review Focus 7 now checks announcement with the dialog left open; look unchanged. |
+| 4 | medium | `DialogHeader` code finds its panel by `[role="dialog"]` (`dialog.tsx:706`), `Modal`'s `<dialog>` has no role; fade band fixed to `--color-ui-surface`; importing `dialog.tsx` pulls Kobalte into cire apps. | Fixed: Kobalte-free header module, `dialog, [role="dialog"]`, band follows surface, no import of `dialog.tsx`. |
+| 5 | medium | Plan misread `rsvp-modal-scroll` (it asserts no fade after the list scrolls); one header must serve a panel scroller and a `frame` list scroller. | Fixed: header design stated; RsvpModal on `frame`, header not following the list; test named as guard. |
+| 6 | medium | Width and height need no prop (`base:` zero specificity, `tokens.css:66`); cire/invites and cire/landing have 36 B and 0 B headroom. | Fixed: width/height by `class`; header in its own module; budget lines set to measured (owner's standing bundle rule). |
+| 7 | medium | No test pins `Modal`'s defaults; PR A skips `cire/invites` `test:browser`. | Fixed: defaults-pinning test first; `cire/invites` added to gates. |
+| 8 | medium | Escape closes `Modal` at once with no exit; entry changes 120 ms zoom → 350 ms rise. | Escalated: owner "Animate Escape, take entry". PR A handles `cancel` for every `Modal`. |
+| 9 | medium | `osn/auth-ui/tests/helpers/motion.ts` and `src/sheet-exit.ts` are Kobalte-exit glue; fake-timer steps mis-time under UI SDK. | Fixed: both listed; helper rewritten; browser-tier hand-over test with disabled opener in `shared/ui`. |
+| 10 | medium-low | `@starting-style` sheet entry may be cut short by UI SDK finishing transitions on the entering element (`presence.js:42-90`). | Fixed: map row keys entry on `data-[starting-style]`; guards named. |
+| 11 | medium-low | `ShellDialogs.tsx:99-109` and `ShellDialogSet.tsx:15,23` thread `onCloseAutoFocus` and are missing. | Fixed: listed; map row; Review Focus 5 cites them. |
+| 12 | low | Container choice moves nested popups (inherited container, `@ui-sdk/solid` `popup.js:25-42`); container belongs on the root. | Fixed: `container` on the root; Review Focus 1 checks where panels land. |
+| 13 | low | DiscoveryFilters has no `<form>`; no `method="dialog"`; RsvpModal must drop Kobalte parts; Modal renders in place inside a `Card`. | Fixed: table corrected; PR A states each. |
+| 14 | low | UI SDK line citations pointed at `@ui-sdk/solid` instead of `@ui-sdk/core`; Architecture line contradicted the portal step. | Fixed. |
+| 15 | low | New test path did not mirror `src/explore/`; no changesets in PR A; no e2e gate in PR A. | Fixed. |
+| 16 | low | `presentation="dialog"` is UI SDK's default; the sheet chunk is still emitted. | Fixed: constraint reworded; totals note the emitted chunk. |
+| 17 | low | Five caller tests unlisted. | Fixed: listed. |
+
+Verdict: 17 findings — 15 fixed in the plan, 0 rejected, 2 escalated and answered (posted on #2804, comment 7723298393).
