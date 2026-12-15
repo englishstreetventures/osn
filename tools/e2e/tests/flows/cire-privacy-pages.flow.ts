@@ -23,7 +23,25 @@ const PAGES = [
 ] as const;
 
 const HOST_RECORDS_PLUS_ONE =
-  "One of your hosts may also record your RSVP and dietary requirements";
+  "One of your hosts may also record your RSVP, dietary requirements, meal choice and answers";
+
+const NAMES_ANSWERS = [
+  ["what is collected", "Your meal choice and answers to your hosts’ questions, if they ask any"],
+  ["why, and the basis", "Meal choices and answers to your hosts’ questions — so your hosts"],
+  [
+    "a plus-one's consent",
+    "Your dietary requirements, meal choice and answers rest on your explicit",
+  ],
+  ["who sees them", "their caterers and the venue may be given them"],
+  [
+    "how long they are kept",
+    "dietary needs, meal choices, answers to your hosts’ questions, email",
+  ],
+  [
+    "how to withdraw",
+    "consent to the dietary and access information, to your meal choice and answers",
+  ],
+] as const;
 
 async function guestNoticeText(page: Page): Promise<string> {
   return page.locator("[data-guest-notice]").evaluate((root) => {
@@ -243,8 +261,26 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
   }
 
   await flow.step("tell the hosts' and the vendors' notices apart", async () => {
+    await page.goto(PRIVACY);
+    flow.check(
+      "the overview says meal choices and answers rest on consent",
+      true,
+      (await mainText(page)).includes(
+        "Dietary and access details, meal choices and answers to hosts’ questions are optional",
+      ),
+    );
     await page.goto(`${PRIVACY}/hosts`);
     const hosts = await mainText(page);
+    flow.check(
+      "the hosts' notice lists meal choices and answers among guest information",
+      true,
+      hosts.includes("dietary needs, meal choices, answers to the questions you ask guests"),
+    );
+    flow.check(
+      "the hosts' notice deletes meal choices and answers with the guest information",
+      true,
+      hosts.includes("dietary needs, meal choices, answers to your questions, email addresses"),
+    );
     await page.goto(`${PRIVACY}/vendors`);
     const vendors = await mainText(page);
     flow.check(
@@ -341,6 +377,13 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       true,
       guestSite.includes(HOST_RECORDS_PLUS_ONE),
     );
+    for (const [part, words] of NAMES_ANSWERS) {
+      flow.check(
+        `the guest notice on both sites names meal choices and answers: ${part}`,
+        true,
+        landing.includes(words) && guestSite.includes(words),
+      );
+    }
   });
 
   await flow.step("print the guests' page", async () => {

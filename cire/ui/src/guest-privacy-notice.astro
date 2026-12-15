@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-08'
+const updated = '2026-12-15'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -99,6 +99,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       belief-based dietary needs).
     </li>
     <li>
+      <strong>Your meal choice and answers to your hosts’ questions, if they ask any</strong> —
+      the meal you pick for an event, and what you answer to questions your hosts write
+      themselves, such as whether you need a seat on the bus. Some questions are for each
+      guest and some for your household as a whole. Answering is optional.
+    </li>
+    <li>
       <strong>When your household first opened the invitation</strong> — a single
       timestamp, shown to your hosts as a “Sent / Opened” marker so they know whether an
       invitation arrived. Not a record of every visit, and not what you looked at.
@@ -149,19 +155,20 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     have let you bring.
   </p>
 
-  <Sub>A note on dietary information</Sub>
+  <Sub>A note on dietary information, meal choices and answers</Sub>
   <p>
     Some dietary or access details are treated as a protected category of information
     — under the <em>Privacy Act 1988</em> (Cth) as “sensitive information”, and under
     the GDPR and UK GDPR as “special category” data — because they can reveal your
-    health or your religious beliefs. Both regimes say such information should be
-    collected only with your explicit consent (APP 3.3; GDPR Art. 9(2)(a)). The field
-    is therefore optional, you tick a box to confirm before it is submitted, and a record of
+    health or your religious beliefs. A meal choice, or an answer to one of your hosts’
+    questions, can reveal the same, so we treat all of them alike. Both regimes say such information should be
+    collected only with your explicit consent (APP 3.3; GDPR Art. 9(2)(a)). Each of
+    these is therefore optional, you tick a box to confirm before it is submitted, and a record of
     which version of this wording you agreed to is stored alongside it. If you give your
     answer to your hosts another way — over the phone, say — they can record it for you,
     and what is stored then is their confirmation that you agreed, not yours. If you
-    are bringing a guest, you can give their dietary requirements only by ticking a
-    separate box confirming that they agreed, and what is stored for them is your
+    are bringing a guest, you can give their dietary requirements, meal choice or answers only
+    by ticking a box to confirm that they agreed, and what is stored for them is your
     confirmation and the version of the wording you confirmed. Either way the person
     the information is about can withdraw it with us directly. Please don’t include any
     health or other sensitive detail you’d rather not share — a simple note such as
@@ -183,6 +190,13 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       tick the box and submit your RSVP, and withdrawable at any time. For a guest
       someone brings, it is that guest’s explicit consent, as confirmed by the person
       bringing them.
+    </li>
+    <li>
+      <strong>Meal choices and answers to your hosts’ questions</strong> — so your hosts can
+      cater for you and plan the day around what you tell them. The basis is the same
+      <strong>explicit consent</strong>, yours or that of a guest you bring. Withdraw it by
+      clearing the answer on your invitation until RSVPs close, or by asking your hosts or us
+      at any time.
     </li>
     <li>
       <strong>Your email address</strong> — so your hosts can send you news about the
@@ -231,17 +245,18 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   <p>
     Your hosts may let a guest bring someone with them. If that is you, the guest who is
     bringing you gave us your name, and may give us your RSVP and — only if you agreed —
-    your dietary requirements. One of your hosts may also record your RSVP and dietary
-    requirements on your behalf; when they record your dietary requirements, what is
-    stored is their confirmation that you agreed. You have no invitation code of your own
+    your dietary requirements, your meal choice and your answers to your hosts’ questions. One
+    of your hosts may also record your RSVP, dietary requirements, meal choice and answers on
+    your behalf; when they record any of the last three, what is stored is their confirmation
+    that you agreed. You have no invitation code of your own
     and may never see the invitation itself, which is why we ask that guest to pass this
     notice on to you.
   </p>
   <p>
     We hold your details for your hosts on the same terms as every other guest’s, set out
     in this notice, and delete them on the same schedule. Your name and RSVP rest on your
-    hosts’ legitimate interest in running their wedding. Your dietary requirements rest on
-    your explicit consent, and what is stored is the confirmation of the guest who is
+    hosts’ legitimate interest in running their wedding. Your dietary requirements, meal
+    choice and answers rest on your explicit consent, and what is stored is the confirmation of the guest who is
     bringing you that you agreed, with the version of the wording they confirmed.
   </p>
   <p>
@@ -249,8 +264,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     use them: ask your hosts, or email us at
     <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}>
       <span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>, to
-    correct your name, withdraw your agreement to your dietary requirements being kept, or
-    have your details deleted. The guest who is bringing you can also change your name or
+    correct your name, withdraw your agreement to your dietary requirements, meal choice or
+    answers being kept, or have your details deleted. The guest who is bringing you can also change your name or
     remove you until RSVPs close.
   </p>
 
@@ -259,6 +274,13 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     Your hosts, and the people they have asked to help — a caterer or a venue, for
     instance — strictly so those people can do their job. Your hosts choose who that
     is; we don’t.
+  </p>
+  <p>
+    Your meal choice and answers are seen by whoever opens your invitation with your household’s
+    code, and by your hosts and everyone helping them with the guest list; their caterers and the
+    venue may be given them. If your reply changes to not coming, or to maybe, your hosts stop
+    seeing your own meal choice and answers, but we keep them with your reply until they are
+    cleared or deleted.
   </p>
   <p>
     Your email address, if one is held, is seen by your hosts and everyone helping them with
@@ -365,7 +387,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
 
   <Section>How long it is kept</Section>
   <p>
-    Guest information — names, RSVPs, dietary needs, email addresses — is deleted
+    Guest information — names, RSVPs, dietary needs, meal choices, answers to your hosts’
+    questions, email addresses — is deleted
     <strong>1 year after the final wedding event</strong>. If the wedding has no events, or we cannot
     read the date of one of them, guest information is deleted 3 years after your
     hosts created the wedding on Cire instead, whatever the other events’ dates.
@@ -402,8 +425,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     <li><strong>Correct</strong> anything wrong or out of date;</li>
     <li><strong>Delete</strong> your information;</li>
     <li>
-      <strong>Withdraw your consent</strong> to the dietary and access information, or to your
-      email address being used, at any time — this doesn’t undo anything done while it stood.
+      <strong>Withdraw your consent</strong> to the dietary and access information, to your
+      meal choice and answers, or to your email address being used, at any time — this doesn’t undo anything done while it stood.
     </li>
   </ul>
   <p>

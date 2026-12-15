@@ -37,6 +37,7 @@ describe("guest privacy notice", () => {
     const why = body.slice(start, end).replace(/\s+/g, " ");
     expect(start).toBeGreaterThan(-1);
     for (const record of [
+      "Meal choices and answers to your hosts’ questions",
       "When your household’s replies changed",
       "Which of you sent each reply",
       "Where you sit",
@@ -125,10 +126,12 @@ describe("guest privacy notice", () => {
 
   it("tells a person a guest brings that a host may record their reply, and on whose confirmation", () => {
     expect(body).toMatch(
-      phrase("One of your hosts may also record your RSVP and dietary requirements on your behalf"),
+      phrase(
+        "One of your hosts may also record your RSVP, dietary requirements, meal choice and answers on your behalf",
+      ),
     );
     expect(body).toMatch(
-      phrase("when they record your dietary requirements, what is stored is their confirmation"),
+      phrase("when they record any of the last three, what is stored is their confirmation"),
     );
   });
 
@@ -162,7 +165,11 @@ describe("guest privacy notice", () => {
         "For an address you added yourself, the fingerprint applies to you alone: your hosts are told if they add it back for you",
       ),
     );
-    expect(body).toMatch(phrase("names, RSVPs, dietary needs, email addresses — is deleted"));
+    expect(body).toMatch(
+      phrase(
+        "names, RSVPs, dietary needs, meal choices, answers to your hosts’ questions, email addresses — is deleted",
+      ),
+    );
     expect(body).toMatch(phrase("or to your email address being used"));
   });
 
