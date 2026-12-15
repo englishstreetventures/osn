@@ -311,7 +311,7 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
 
 ### `Notice` — five tones, three sizes, a mark that is a shape
 
-`<Notice tone size fill alert>` says something went wrong, went right, or is worth
+`<Notice tone size fill alert action>` says something went wrong, went right, or is worth
 knowing. Five tones: `danger`, `warn` and `success` each lead with a circled
 icon of a different shape (a cross, an exclamation mark, a tick), drawn inline
 in [notice.tsx](../../shared/ui/src/ui/notice.tsx) in the tone's ink, sized in
@@ -337,7 +337,7 @@ allow-list rather than a `<div>`'s props — `id`, `aria-describedby`, `data-*`
 and a layout `class` — and the role follows `alert`: nothing else reaches the
 element, typed or spread, so no call site can pass markup or a handler, hide
 "Error", rename the words or turn an alert into a status. A call site that needs
-a status region wraps the notice in one. `mark` draws an app's own icon
+a status region wraps the notice in one and puts no control inside it. `mark` draws an app's own icon
 and read word in the same slot, for a part built on a tone that has none —
 `@cire/ui`'s `Note`, the accent tone led by a ✦. With
 no `size` and no `tone`, `Notice` renders the classes it rendered before it had
@@ -346,11 +346,24 @@ box's as the same less its one fill class, and `primitives.browser.test.tsx`
 holds the inline line boxless, an unfilled box's ground transparent, `accent`
 off `info`, the icon on the first line and sized from the text step.
 
+The control a line ends with goes in `action`, never in the children. `Notice`
+draws it after the words, on their line, and outside the live region: with
+`action` passed, the role sits on the words alone, "Error:" included, not on the
+box. A line whose control comes and goes passes `action={undefined}` while it is
+absent, so its shape stays one and its words are not drawn again. An open
+`Dialog` leaves every live region on the page readable and operable ([[#Overlay components (Dialog, Popover, Tooltip, Tabs)]]
+below), so a control inside one would stay pressable behind the dialog; outside
+it, the dialog makes it `inert` with the rest of the page.
+`house/no-control-in-live-region` refuses a control written inside any live
+region ([[house-lint-rules#Controls in live regions]]), and
+`musubi/social/tests/components/LoadFailedBehindDialog.browser.test.tsx` checks
+the sessions view's failed list behind its own sheet.
+
 #### `NoticeAction` — the button that ends a notice's line
 
 ```tsx
-<Notice tone="danger" size="inline" alert>
-  Your profiles didn't load. <NoticeAction onClick={retry}>Try again</NoticeAction>
+<Notice tone="danger" size="inline" alert action={<NoticeAction onClick={retry}>Try again</NoticeAction>}>
+  Your profiles didn't load.
 </Notice>
 ```
 
@@ -376,8 +389,10 @@ Musubi's `PageErrorBoundary`, in the entry chunk, which names nothing from
 `@osn/auth-ui` or `@osn/client` (`musubi/social/tests/webauthn-chunks.test.ts`);
 the account-deletion screens; and `/confirm/:requestId`.
 `shared/ui/tests/notice-action.browser.test.tsx` holds the ink in three tones,
-the underline and weight, a click that submits no form, and the focus mark from
-the keyboard only, in a contrast theme too. The lab's `NoticeActions` story, in
+the underline and weight, a click that submits no form, the focus mark from
+the keyboard only, in a contrast theme too, and an action passed as `action`
+drawn where the same control sat as a child, at 240px and 480px and below a
+paragraph, outside the alert that reads "Error:" and the words. The lab's `NoticeActions` story, in
 `shared/ui/feedback`, shows it in each tone, under a field, in a box and on a
 line that wraps.
 
@@ -1455,7 +1470,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/
 
 Key behaviours you get by default:
 
-- **Dialog** — UI SDK's, portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped, and the page behind it `inert` but for the app's toaster (`persistentElements`) and every live region on the page as it opens (`aria-live`, `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with whatever is inside it, so a toast or a status line stays announced; a node added to `<body>` after it opens is not made inert. Its entry starts a frame after it mounts, and any CSS transition that starts inside the panel in that first frame is finished at once, so a child that runs its own transition from its first frame (an `@starting-style` entry) starts it a task after it mounts, as `CheckEmailView`'s Resend fill does, so a view drawn with the dialog, such as a sign-up wait the sheet reopens on, still drains. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
+- **Dialog** — UI SDK's, portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped, and the page behind it `inert` but for the app's toaster (`persistentElements`) and every live region on the page as it opens (`aria-live`, `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with whatever is inside it, so a toast or a status line stays announced and a live region holds no control (§`Notice` above); a node added to `<body>` after it opens is not made inert. Its entry starts a frame after it mounts, and any CSS transition that starts inside the panel in that first frame is finished at once, so a child that runs its own transition from its first frame (an `@starting-style` entry) starts it a task after it mounts, as `CheckEmailView`'s Resend fill does, so a view drawn with the dialog, such as a sign-up wait the sheet reopens on, still drains. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
 - **Popover** — UI SDK's, portaled, auto-positioned, outside press and Escape dismiss; focus moves in only with `initialFocus` (§`Popover` above)
 - **DropdownMenu** — portaled, roving focus by arrow keys, typeahead; §`DropdownMenu` above for its looks and rows
 - **Tabs** — `role="tablist"` / `role="tab"` / `role="tabpanel"`, keyboard arrow navigation

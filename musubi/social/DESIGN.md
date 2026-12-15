@@ -1614,7 +1614,8 @@ apart by its underline or by standing alone at 500.
   `max-md:h-11`, §Empty states and failed loads).
 - **The action that ends an error line is neither.** It keeps the line's ink
   and is underlined at rest: `@shared/ui`'s `NoticeAction`
-  (`@shared/ui/ui/notice`). It draws "Try again" in `ShellNotices` (through
+  (`@shared/ui/ui/notice`), passed as the `Notice`'s `action`, so it sits
+  after the words and outside the line's alert. It draws "Try again" in `ShellNotices` (through
   `@osn/auth-ui/LoadFailed`), `PageErrorBoundary`, the deletion flow, its
   window screen and `/confirm/:requestId`, and the flow's "Sign in again".
   `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already

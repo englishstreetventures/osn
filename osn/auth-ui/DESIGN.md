@@ -551,8 +551,9 @@ page, centred under the step's action. They are "Lost your passkey?" (under
 `SignIn`'s field in a dialog, under Continue on a page), "Use another method"
 on the step-up's emailed-link wait and code step, and `RecoveryLoginForm`'s
 "Back to sign in", "Back" and, after a failed enrolment, "Start again".
-`@shared/ui`'s `NoticeAction` is the action that ends an error line
-(`wiki/shared/component-library.md` §Notice). A link inside a sentence is an `<a>` wearing
+`@shared/ui`'s `NoticeAction` is the action that ends an error line, passed
+as the `Notice`'s `action` so it sits outside the line's alert, which an open
+dialog leaves operable (`wiki/shared/component-library.md` §Notice). A link inside a sentence is an `<a>` wearing
 `buttonVariants({ variant: "link", size: "inline" })`: `Register`'s "Terms of
 Service" and "Privacy Notice", in the agreement line on its details step, each
 to the address the host passes in `legal`, each opening a tab of its own
