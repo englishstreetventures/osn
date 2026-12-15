@@ -13,7 +13,11 @@ import {
 } from "solid-js";
 
 import { awaitEventCards } from "../../components/await-event-cards";
-import { createSessionRestore } from "../../components/claim-session";
+import {
+  createQuestionsReread,
+  createSessionRestore,
+  questionsOf,
+} from "../../components/claim-session";
 import { createRsvpDeadlineState } from "../../components/createRsvpDeadlineState";
 import type { EventPanel } from "../../components/EventSheet";
 import { faqEntries } from "../../components/faq-entries";
@@ -115,6 +119,13 @@ export default function InvitePage(props: InvitePageProps) {
       setRevealed(true);
       setClaimResult(result);
     },
+  });
+
+  const rereadQuestions = createQuestionsReread({
+    apiUrl: props.apiUrl,
+    slug: props.slug,
+    result: claimResult,
+    onRead: setClaimResult,
   });
 
   const siteUrl = () =>
@@ -330,6 +341,8 @@ export default function InvitePage(props: InvitePageProps) {
               siteUrl={siteUrl()}
               members={claimResult()!.members}
               existingRsvps={claimResult()!.rsvps}
+              questions={questionsOf(claimResult()!, open.event).questions}
+              answers={claimResult()!.answers}
               apiUrl={props.apiUrl}
               preview={claimResult()!.preview}
               closed={rsvpClosed()}
@@ -337,11 +350,12 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
-              onSubmitted={(updated: RsvpSummary[]) => {
+              onSubmitted={(rsvps: RsvpSummary[], answers: unknown) => {
                 const current = claimResult();
                 if (!current) return;
-                setClaimResult({ ...current, rsvps: updated });
+                setClaimResult({ ...current, rsvps, answers });
               }}
+              onQuestionsChanged={rereadQuestions}
               onConfirmed={() => setJustRespondedEventId(open.event.id)}
               memberRequired={memberRequired(claimResult())}
               answeringAs={chosenMember(claimResult())?.guestId ?? null}

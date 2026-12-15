@@ -1,6 +1,6 @@
-import { onSettled, type Accessor } from "solid-js";
+import { flush, onSettled, type Accessor } from "solid-js";
 
-import type { ClaimResult } from "./types";
+import type { ClaimResult, EventSummary } from "./types";
 import { isValidClaimResponse } from "./utils";
 
 const CLAIMED_HINT = "cire_claimed";
@@ -177,20 +177,88 @@ export function createSessionRestore(options: SessionRestoreOptions): void {
     if (!slug) return;
 
     void (async () => {
-      try {
-        const url = `${options.apiUrl}/api/claim/session?slug=${encodeURIComponent(slug)}`;
-        const res = await fetch(url, {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-
-        const data: unknown = await res.json();
-        if (!isValidClaimResponse(data)) return;
-        if (options.result()) return;
-
-        options.onRestored(data);
-      } catch {}
+      const data = await readSession(options.apiUrl, slug);
+      if (data === null || options.result()) return;
+      options.onRestored(data);
     })();
   });
+}
+
+async function readSession(apiUrl: string, slug: string): Promise<ClaimResult | null> {
+  try {
+    const url = `${apiUrl}/api/claim/session?slug=${encodeURIComponent(slug)}`;
+    const res = await fetch(url, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return isValidClaimResponse(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The questions an event asks, unproven: as the page last read them again
+ *  ({@link withQuestionsRead}), or as the claim brought them. The form proves
+ *  them, so a visit that opens no form does not download what reads them. */
+export function questionsOf(
+  result: ClaimResult,
+  event: EventSummary,
+): Pick<EventSummary, "questions"> {
+  return result.questionsRead ? { questions: result.questionsRead.get(event.id) } : event;
+}
+
+/**
+ * The claim result with the couple's questions as they stand now, the answers on
+ * file, and whose stored consent is still current, from an invite read again.
+ * Nothing else moves: not who is answering, who is invited, an event, or a
+ * reply's status, so an open form keeps what it is being filled in with. Events,
+ * members and replies with nothing new stay the same objects, so no card and no
+ * sheet is drawn again for it.
+ */
+export function withQuestionsRead(current: ClaimResult, fresh: ClaimResult): ClaimResult {
+  const rsvps = current.rsvps.map((reply) => {
+    const now = fresh.rsvps.find((r) => r.guestId === reply.guestId && r.eventId === reply.eventId);
+    const consentCurrent = now?.consentCurrent === true;
+    return (reply.consentCurrent === true) === consentCurrent
+      ? reply
+      : { ...reply, consentCurrent };
+  });
+  return {
+    ...current,
+    rsvps,
+    answers: fresh.answers,
+    questionsRead: new Map(fresh.events.map((event) => [event.id, event.questions])),
+  };
+}
+
+interface QuestionsRereadOptions {
+  apiUrl: string;
+  /** The wedding this page is rendering, as for the restore. */
+  slug?: string;
+  result: Accessor<ClaimResult | null>;
+  onRead: (result: ClaimResult) => void;
+}
+
+/**
+ * Reads the invite again for a form whose questions fell behind the couple's,
+ * through the session the household already holds, so it spends no claim.
+ * Resolves true once the new questions are in the claim result.
+ *
+ * The answer is dropped when the claim result changed after it was asked for: a
+ * save, a plus-one or a sign-out since then is newer than what it read. So is
+ * one for another household, whose code was entered in another tab.
+ */
+export function createQuestionsReread(options: QuestionsRereadOptions): () => Promise<boolean> {
+  return async () => {
+    flush();
+    const asked = options.result();
+    if (!asked || !options.slug) return false;
+    const fresh = await readSession(options.apiUrl, options.slug);
+    if (fresh === null || fresh.publicId !== asked.publicId) return false;
+    if (options.result() !== asked) return false;
+    options.onRead(withQuestionsRead(asked, fresh));
+    return true;
+  };
 }

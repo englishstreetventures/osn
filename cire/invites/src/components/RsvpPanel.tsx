@@ -1,4 +1,4 @@
-import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, PLUS_ONE_RSVP_ATTESTATION } from "@cire/dietary";
 import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresets from "@cire/ui/dietary-presets";
 import Reveal from "@cire/ui/reveal";
@@ -14,14 +14,38 @@ import {
   onCleanup,
   Show,
   For,
-  type Accessor,
+  untrack,
 } from "solid-js";
 
 import { isPlusOne } from "./plus-one";
+import {
+  answerItems,
+  consentRefusal,
+  consentWords,
+  coverage,
+  differsFromShown,
+  householdRows,
+  outOfStep,
+  personRows,
+  readAnswers,
+  readQuestions,
+  removesAnswersOf,
+  removesHouseholdAnswers,
+  rowsOnFile,
+  shownRows,
+  textFault,
+  type AnswerForm,
+  type AnswerItem,
+  type Draft,
+  type Drafts,
+  type RsvpQuestion,
+  type StoredAnswer,
+} from "./rsvp-answers";
 import { hasHouseholdResponded } from "./rsvp-responded";
 import { savedDwellMs } from "./rsvp-saved";
+import { RsvpAnswersOnFile, RsvpQuestions } from "./RsvpQuestions";
 import type { EventSummary, FamilyMember, RsvpSummary } from "./types";
-import { formatNames, isValidRsvpSaveResponse } from "./utils";
+import { isValidRsvpSaveResponse } from "./utils";
 
 const ANSWER_PAIR_CLASS = "flex gap-2 @max-[16rem]:flex-col";
 const ANSWER_CLASS = "min-h-11 flex-1";
@@ -30,6 +54,15 @@ export interface RsvpPanelProps {
   event: EventSummary;
   members: ReadonlyArray<FamilyMember>;
   existingRsvps?: ReadonlyArray<RsvpSummary>;
+  /**
+   * The questions the couple ask at this event, unproven (`readQuestions`).
+   * Read as they change: after a refused save the page reads the invite again,
+   * and the open form asks what the couple ask now, with what was typed kept.
+   */
+  questions?: unknown;
+  /** The household's answers on file, unproven, for every event (`readAnswers`).
+   *  Read as they change, like `questions`. */
+  answers?: unknown;
   apiUrl: string;
   /**
    * Organiser host preview — the RSVP stays fully interactive (pick, type,
@@ -44,8 +77,9 @@ export interface RsvpPanelProps {
    * there is nothing to send, and the sheet's title for it reads "Your RSVP"
    * rather than "Respond" (`EventSheet`). Each member's answer on file is written out ("Attending", "Not
    * attending", "Not decided", "No reply") in place of the answer buttons, the
-   * dietary choices stay on show but disabled, and the consent boxes give way to
-   * a line saying dietary requirements on file are shared with the caterers.
+   * dietary choices stay on show but disabled, the meal choice and answers on
+   * file are written out with no Clear, and the consent box gives way to a line
+   * saying who can see what is on file, and whom to ask to change it.
    *
    * A household with a reply on file reaches it on purpose, from the event
    * card's "RSVP given" or the details' "View your RSVP" badge. It is also
@@ -69,7 +103,16 @@ export interface RsvpPanelProps {
    * so the sheet offers no way to the details (`EventSheet`).
    */
   onBusyChange?: (busy: boolean) => void;
-  onSubmitted?: (updated: RsvpSummary[]) => void;
+  /** A save landed: the household's replies, and its answers (unproven), as
+   *  they now stand for every event. */
+  onSubmitted?: (updated: RsvpSummary[], answers: unknown) => void;
+  /**
+   * The couple's questions are not the ones this form asks: a save was refused
+   * for it (409 `question_changed`), or came back with answers the form cannot
+   * place. The page reads the invite again; resolves true once `questions` and
+   * `answers` hold what it read.
+   */
+  onQuestionsChanged?: () => Promise<boolean>;
   /**
    * Fired as this sheet closes itself after the save that CROSSES INTO a
    * complete response for this event — every invited member now has a reply on
@@ -129,11 +172,33 @@ export interface RsvpPanelProps {
 type Attending = "attending" | "declined" | null;
 
 interface RsvpSaveBody {
+  consentVersion: string;
   rsvps: readonly object[];
+  answers?: readonly AnswerItem[];
   memberGuestId?: string;
 }
 
 const MEMBER_REQUIRED_COPY = "Choose who you are under the welcome above, then reply.";
+const QUESTIONS_CHANGED = "The questions have changed since you opened this.";
+const TRY_AGAIN = "Something went wrong. Please try again.";
+const TOO_MUCH = "There is too much here to save at once. Please contact the couple.";
+const LEGEND = "font-display text-text text-ui-md mb-3 font-normal italic";
+const QUESTIONS = "border-border/60 mt-5 border-t pt-4";
+const CARD = "border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5";
+
+const NOT_SAVED_ANSWERS = "Your answers couldn't be saved. Please reload the page and try again.";
+const UNPROCESSABLE = new Map([
+  [
+    "plus_one_dietary_unavailable",
+    "Your guest's dietary requirements couldn't be saved. Please reload the page and try again.",
+  ],
+  [
+    "dietary_consent_outdated",
+    "Your dietary requirements couldn't be saved. Please reload the page and try again.",
+  ],
+  ["answer_invalid", NOT_SAVED_ANSWERS],
+  ["consent_required", NOT_SAVED_ANSWERS],
+]);
 
 function answeredBy(
   rsvps: ReadonlyArray<RsvpSummary>,
@@ -149,45 +214,48 @@ async function failureCode(res: Response): Promise<string | undefined> {
   return typeof body?.error === "string" ? body.error : undefined;
 }
 
-type ConsentBoxName = "consent" | "attestation";
-
-function createConsentBox(
-  covered: Accessor<readonly FamilyMember[]>,
-  hadConsent: (guestId: string) => boolean,
-) {
-  const alreadyCovers = createMemo(() => {
-    const people = covered();
-    return people.length > 0 && people.every((m) => hadConsent(m.guestId));
-  });
-  const [checked, setChecked] = createSignal(false);
-  createEffect(alreadyCovers, (now) => {
-    setChecked(now);
-  });
-  return { checked, setChecked };
-}
-
 interface MemberState {
   attending: Attending;
   dietary: string;
   dietaryPresets: readonly string[];
-  hadConsent: boolean;
 }
 
+const TICK = "consent";
+
 /**
- * The RSVP form for one event: a fieldset per invited member, the dietary
- * consent boxes, and a sticky Cancel / Save bar. One of `EventSheet`'s two
+ * The RSVP form for one event: a fieldset per invited member, with their dietary
+ * requirements and the couple's questions, one for the household, the one
+ * consent tick, and a sticky Cancel / Save bar. One of `EventSheet`'s two
  * panels; the sheet supplies the dialog, its theme and its close.
+ *
+ * What is on file (`existingRsvps`, `answers`) is read as it changes, so a
+ * refresh reaches the open form. Once a save lands it is held still, so nothing
+ * moves while the guest reads that it saved, unless the deadline passes then.
  */
 export function RsvpPanel(props: RsvpPanelProps) {
   const eventMembers = createMemo(() =>
     props.members.filter((m) => m.eventIds.includes(props.event.id)),
   );
 
-  const priorRsvps = props.existingRsvps ?? [];
+  const [loading, setLoading] = createSignal(false);
+  const [saved, setSaved] = createSignal(false);
+
+  const still = () => saved() && !props.closed;
+  const repliesOnFile = createMemo<readonly RsvpSummary[]>((held) =>
+    still() && held ? held : (props.existingRsvps ?? []),
+  );
+  const questions = createMemo<readonly RsvpQuestion[]>((held) =>
+    still() && held ? held : readQuestions({ questions: props.questions }),
+  );
+  const answersHere = (value: unknown): StoredAnswer[] =>
+    readAnswers(value).filter((a) => a.eventId === props.event.id);
+  const answersOnFile = createMemo<readonly StoredAnswer[]>((held) =>
+    still() && held ? held : answersHere(props.answers),
+  );
 
   function initialResponses() {
     const map: Record<string, MemberState> = {};
-    const prior = priorRsvps;
+    const prior = repliesOnFile();
     for (const m of eventMembers()) {
       const existing = prior.find((r) => r.guestId === m.guestId && r.eventId === props.event.id);
       let attending: Attending = null;
@@ -199,16 +267,17 @@ export function RsvpPanel(props: RsvpPanelProps) {
         attending,
         dietary: existing?.dietary ?? "",
         dietaryPresets: existing?.dietaryPresets ?? [],
-        hadConsent: existing?.consentCurrent === true,
       };
     }
     return map;
   }
 
-  const [responses, setResponses] = createSignal<Record<string, MemberState>>(initialResponses());
+  const [responses, setResponses] = createSignal<Record<string, MemberState>>(
+    untrack(initialResponses),
+  );
 
   const rowOnFile = (guestId: string) =>
-    priorRsvps.find((r) => r.guestId === guestId && r.eventId === props.event.id);
+    repliesOnFile().find((r) => r.guestId === guestId && r.eventId === props.event.id);
 
   function showsDietary(guestId: string): boolean {
     if (!props.closed) return responses()[guestId]?.attending === "attending";
@@ -230,25 +299,73 @@ export function RsvpPanel(props: RsvpPanelProps) {
     if (row?.status === "maybe") return "Not decided";
     return "No reply";
   }
-  const membersWithDietaryData = createMemo(() =>
-    eventMembers().filter((m) => {
-      const state = responses()[m.guestId];
-      if (!state || state.attending !== "attending") return false;
-      return state.dietary.trim().length > 0 || state.dietaryPresets.length > 0;
+
+  const holdsDietary = (guestId: string): boolean => {
+    const state = responses()[guestId];
+    return (
+      state !== undefined && (state.dietary.trim().length > 0 || state.dietaryPresets.length > 0)
+    );
+  };
+
+  const [drafts, setDrafts] = createSignal<Drafts>(new Map());
+  const form = createMemo<AnswerForm>(() => ({
+    members: eventMembers(),
+    questions: questions(),
+    answers: answersOnFile(),
+    drafts: drafts(),
+    choice: (guestId) => responses()[guestId]?.attending ?? null,
+    onFile: (guestId) => rowOnFile(guestId)?.status,
+    hasDietary: holdsDietary,
+    answeringAs: props.answeringAs ?? null,
+  }));
+  const householdAsked = createMemo(() => householdRows(form()));
+  const householdOnFile = createMemo(() => rowsOnFile(form(), null));
+
+  const covered = createMemo(() => coverage(form()));
+  const coveredIds = createMemo(() =>
+    [...covered().own, ...covered().plusOnes].map((m) => m.guestId),
+  );
+  const [error, setErrorText] = createSignal<string | null>(null);
+  const [refused, setRefused] = createSignal<string | null>(null);
+  const setError = (text: string | null, control: string | null = null) => {
+    setErrorText(text);
+    setRefused(control);
+  };
+  const errorId = createUniqueId();
+  const fault = () => {
+    const key = refused();
+    return key === null ? null : { key, errorId };
+  };
+
+  const [ticked, setTicked] = createSignal(false);
+  let tickOffered = false;
+  createEffect(
+    () => ({
+      people: coveredIds(),
+      asked: coveredIds().filter((id) => rowOnFile(id)?.consentCurrent !== true),
     }),
+    (now, was) => {
+      if (refused() === TICK && String(now.people) !== String(was?.people)) setError(null);
+      if (tickOffered) {
+        if (now.asked.some((id) => !was?.asked.includes(id))) setTicked(false);
+        return;
+      }
+      if (now.people.length === 0) return;
+      tickOffered = true;
+      setTicked(now.asked.length === 0);
+    },
   );
 
-  const ownWithDietaryData = createMemo(() =>
-    membersWithDietaryData().filter((m) => !isPlusOne(m)),
-  );
-
-  const plusOnesWithDietaryData = createMemo(() =>
-    membersWithDietaryData().filter((m) => isPlusOne(m)),
-  );
-
-  const hadConsent = (guestId: string) => responses()[guestId]?.hadConsent === true;
-  const consent = createConsentBox(ownWithDietaryData, hadConsent);
-  const attestation = createConsentBox(plusOnesWithDietaryData, hadConsent);
+  const sharedOnFile = () => {
+    const attending = eventMembers().filter((m) => rowOnFile(m.guestId)?.status === "attending");
+    const answered =
+      attending.some((m) => rowsOnFile(form(), m.guestId).length > 0) ||
+      (attending.length > 0 && householdOnFile().length > 0);
+    if (dietaryOnFile()) {
+      return answered ? "Dietary requirements, meal choices and answers" : "Dietary requirements";
+    }
+    return answered ? "Meal choices and answers" : null;
+  };
 
   const guestOf = (member: FamilyMember): string | null => {
     if (!isPlusOne(member)) return null;
@@ -256,20 +373,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
     return inviter ? `${inviter.firstName}'s guest` : "Guest";
   };
 
-  const [error, setErrorText] = createSignal<string | null>(null);
-  const [refusedBox, setRefusedBox] = createSignal<ConsentBoxName>();
-  const setError = (text: string | null, box?: ConsentBoxName) => {
-    setErrorText(text);
-    setRefusedBox(box);
-  };
-  const errorId = createUniqueId();
-  const refuses = (box: ConsentBoxName) => refusedBox() === box;
-  const [loading, setLoading] = createSignal(false);
-  const [saved, setSaved] = createSignal(false);
   createEffect(
     () => loading() || saved(),
-    (busy) => {
-      props.onBusyChange?.(busy);
+    (now) => {
+      props.onBusyChange?.(now);
     },
   );
 
@@ -292,6 +399,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
   }
 
   function setAttending(guestId: string, attending: Attending) {
+    if (locked()) return;
     setResponses((prev) => ({
       ...prev,
       [guestId]: { ...prev[guestId]!, attending },
@@ -299,6 +407,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
   }
 
   function setDietary(guestId: string, dietary: string) {
+    if (locked()) return;
     setResponses((prev) => ({
       ...prev,
       [guestId]: { ...prev[guestId]!, dietary },
@@ -306,13 +415,32 @@ export function RsvpPanel(props: RsvpPanelProps) {
   }
 
   function setDietaryPresets(guestId: string, dietaryPresets: readonly string[]) {
+    if (locked()) return;
     setResponses((prev) => ({
       ...prev,
       [guestId]: { ...prev[guestId]!, dietaryPresets },
     }));
   }
 
-  const locked = () => loading() || saved() || (props.closed ?? false);
+  function setAnswer(key: string, draft: Draft | undefined) {
+    if (refused() === key) setError(null);
+    setDrafts((prev) => {
+      const next = new Map(prev);
+      if (draft === undefined) next.delete(key);
+      else next.set(key, draft);
+      return next;
+    });
+  }
+
+  const busy = () => loading() || saved();
+
+  function setTick(next: boolean) {
+    if (busy()) return;
+    setTicked(next);
+    if (refused() === TICK) setError(null);
+  }
+
+  const locked = () => busy() || (props.closed ?? false);
   const blockedByMember = () => props.memberRequired === true && props.preview !== true;
 
   let dismissRef: HTMLButtonElement | undefined;
@@ -322,11 +450,40 @@ export function RsvpPanel(props: RsvpPanelProps) {
       const justClosed = nowClosed && wasClosed === false;
       if (!justClosed) return;
       setResponses(initialResponses());
+      setDrafts(new Map());
       if (!dismissRef || props.active === false) return;
       const active = document.activeElement;
       if (!active || active === document.body) dismissRef.focus();
     },
   );
+
+  const householdShown = () =>
+    props.closed
+      ? householdOnFile().length > 0
+      : householdAsked().length > 0 || removesHouseholdAnswers(form());
+
+  let celebrationOwed = false;
+
+  function land(data: unknown, shown: ReturnType<typeof shownRows>, requestMs: number) {
+    const rows = isValidRsvpSaveResponse(data) ? data.rsvps : null;
+    setLoading(false);
+    if (!rows) {
+      enterSavedState(celebrationOwed, requestMs);
+      return;
+    }
+    const answers = (data as { answers?: unknown }).answers;
+    const now = answersHere(answers);
+    const differs = differsFromShown(shown, now);
+    if (differs === null) {
+      enterSavedState(celebrationOwed, requestMs);
+    } else {
+      setDrafts(new Map());
+      setError(differs);
+    }
+    const behind = outOfStep(questions(), now);
+    props.onSubmitted?.(rows, answers);
+    if (behind) void props.onQuestionsChanged?.();
+  }
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
@@ -334,7 +491,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
     const submittedAt = performance.now();
 
-    if (saved() || loading()) return;
+    if (busy()) return;
 
     if (props.closed) return;
     if (blockedByMember()) return;
@@ -348,58 +505,55 @@ export function RsvpPanel(props: RsvpPanelProps) {
     }
     const own = visible.filter((m) => !isPlusOne(m));
     const nowComplete = own.length > 0 && own.every((m) => current[m.guestId]?.attending !== null);
-    const wasComplete = hasHouseholdResponded(props.event, props.members, priorRsvps);
-    const celebrate = nowComplete && !wasComplete;
+    const wasComplete = hasHouseholdResponded(props.event, props.members, repliesOnFile());
 
-    if (ownWithDietaryData().length > 0 && !consent.checked()) {
-      setError("Please tick the box to let us store your dietary requirements.", "consent");
+    const shown = shownRows(form());
+    const unfit = textFault(shown);
+    if (unfit) {
+      setError(unfit.words, unfit.key);
       return;
     }
-    if (plusOnesWithDietaryData().length > 0 && !attestation.checked()) {
-      const names = formatNames(plusOnesWithDietaryData().map((m) => m.firstName));
-      setError(
-        `Please confirm that ${names} agreed to their dietary requirements being stored.`,
-        "attestation",
-      );
+    const people = covered();
+    const named = new Set(coveredIds());
+    if (named.size > 0 && !ticked()) {
+      setError(consentRefusal(people), TICK);
       return;
     }
+    celebrationOwed ||= nowComplete && !wasComplete;
 
     if (props.preview) {
-      enterSavedState(celebrate, 0);
+      enterSavedState(celebrationOwed, 0);
       return;
     }
 
     setLoading(true);
 
+    const answers = answerItems(form(), people);
+    const clearedFor = new Set(answers.flatMap((a) => ("clear" in a ? [a.guestId] : [])));
     const body: RsvpSaveBody = {
+      consentVersion: GUEST_RSVP_CONSENT.version,
       rsvps: answered.map((m) => {
         const state = current[m.guestId]!;
         const attending = state.attending === "attending";
-        const dietary = attending ? state.dietary : "";
-        const dietaryPresets = attending ? state.dietaryPresets : [];
-        const hasDietaryData = dietary.trim().length > 0 || dietaryPresets.length > 0;
-        const guestId = m.guestId;
-        const eventId = props.event.id;
-        const status = state.attending!;
-        if (!isPlusOne(m)) {
-          const dietaryConsent = hasDietaryData && consent.checked();
-          return { guestId, eventId, status, dietary, dietaryPresets, dietaryConsent };
-        }
-        const dietaryConsent = hasDietaryData && attestation.checked();
-        const dietaryAttestation = dietaryConsent ? PLUS_ONE_DIETARY_ATTESTATION.version : "";
-        const dietaryAttestedName = dietaryConsent ? `${m.firstName} ${m.lastName}`.trim() : "";
-        return {
-          guestId,
-          eventId,
-          status,
-          dietary,
-          dietaryPresets,
+        const dietaryConsent = named.has(m.guestId);
+        const reply = {
+          guestId: m.guestId,
+          eventId: props.event.id,
+          status: state.attending!,
+          dietary: attending ? state.dietary : "",
+          dietaryPresets: attending ? state.dietaryPresets : [],
           dietaryConsent,
-          dietaryAttestation,
-          dietaryAttestedName,
+        };
+        if (!isPlusOne(m)) return reply;
+        const names = dietaryConsent || !attending || clearedFor.has(m.guestId);
+        return {
+          ...reply,
+          dietaryAttestation: dietaryConsent ? PLUS_ONE_RSVP_ATTESTATION.version : "",
+          dietaryAttestedName: names ? `${m.firstName} ${m.lastName}`.trim() : "",
         };
       }),
     };
+    if (answers.length > 0) body.answers = answers;
 
     if (props.answeringAs) body.memberGuestId = props.answeringAs;
 
@@ -415,10 +569,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
       if (res.status === 200) {
         const data: unknown = await res.json().catch(() => null);
-        const rows = isValidRsvpSaveResponse(data) ? data.rsvps : null;
-        setLoading(false);
-        enterSavedState(celebrate, performance.now() - submittedAt);
-        if (rows) props.onSubmitted?.(rows);
+        land(data, shown, performance.now() - submittedAt);
         return;
       }
 
@@ -437,22 +588,25 @@ export function RsvpPanel(props: RsvpPanelProps) {
           props.onMemberRequired?.();
         } else if (code === "plus_one_changed") {
           setError("Your guest's name has changed since this page opened. Please reload the page.");
+        } else if (code === "question_changed") {
+          const read = (await props.onQuestionsChanged?.()) === true;
+          const next = read
+            ? "Please check your answers and save again."
+            : "Please reload the page.";
+          setError(`${QUESTIONS_CHANGED} ${next}`);
         } else {
-          setError("Something went wrong. Please try again.");
+          setError(TRY_AGAIN);
         }
       } else if (res.status === 422) {
-        const code = await failureCode(res);
-        setError(
-          code === "plus_one_dietary_unavailable"
-            ? "Your guest's dietary requirements couldn't be saved. Please reload the page and try again."
-            : code === "dietary_consent_outdated"
-              ? "Your dietary requirements couldn't be saved. Please reload the page and try again."
-              : "Something went wrong. Please try again.",
-        );
+        setError(UNPROCESSABLE.get((await failureCode(res)) ?? "") ?? TRY_AGAIN);
+      } else if (res.status === 413) {
+        setError(TOO_MUCH);
+      } else if (res.status === 400) {
+        setError((await failureCode(res)) === "too_many_answers" ? TOO_MUCH : TRY_AGAIN);
       } else if (res.status === 429) {
         setError("Too many requests. Please try again in a moment.");
       } else {
-        setError("Something went wrong. Please try again.");
+        setError(TRY_AGAIN);
       }
       setLoading(false);
     } catch (err) {
@@ -493,177 +647,207 @@ export function RsvpPanel(props: RsvpPanelProps) {
       </Show>
 
       <form class="flex grow flex-col gap-5" onSubmit={handleSubmit}>
-        <For each={eventMembers()}>
-          {(member) => {
-            const guestId = member.guestId;
-            return (
-              <fieldset class="border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5">
-                <legend class="font-display text-text text-ui-md mb-3 font-normal italic">
-                  {member.firstName} {member.lastName}
-                  <Show when={answeredBy(priorRsvps, guestId, props.event.id)}>
-                    {(name) => (
-                      <>
-                        {" "}
-                        <span class="font-body text-text-muted text-ui-xs block not-italic">
-                          Answered by {name()}
-                        </span>
-                      </>
-                    )}
-                  </Show>
-                  <Show when={guestOf(member)}>
-                    {(label) => (
-                      <>
-                        {" "}
-                        <span class="font-body text-text-muted text-ui-xs block not-italic">
-                          {label()}
-                        </span>
-                      </>
-                    )}
-                  </Show>
-                </legend>
+        <div>
+          <div class="flex flex-col gap-5">
+            <For each={eventMembers()}>
+              {(member) => {
+                const guestId = member.guestId;
+                const asked = createMemo(() => personRows(form(), guestId));
+                const onFile = createMemo(() => rowsOnFile(form(), guestId));
+                return (
+                  <fieldset class={CARD}>
+                    <legend class={LEGEND}>
+                      {member.firstName} {member.lastName}
+                      <Show when={answeredBy(repliesOnFile(), guestId, props.event.id)}>
+                        {(name) => (
+                          <>
+                            {" "}
+                            <span class="font-body text-text-muted text-ui-xs block not-italic">
+                              Answered by {name()}
+                            </span>
+                          </>
+                        )}
+                      </Show>
+                      <Show when={guestOf(member)}>
+                        {(label) => (
+                          <>
+                            {" "}
+                            <span class="font-body text-text-muted text-ui-xs block not-italic">
+                              {label()}
+                            </span>
+                          </>
+                        )}
+                      </Show>
+                    </legend>
 
-                <Show
-                  when={!props.closed}
-                  fallback={
-                    <p class="font-body text-ui-sm border-border text-text rounded-ui-field border px-3 py-2.5 text-center">
-                      {answerOnFile(guestId)}
-                    </p>
-                  }
-                >
-                  <div class="@container">
-                    <div class={ANSWER_PAIR_CLASS}>
-                      <Button
-                        variant="choice"
-                        size="md"
-                        class={ANSWER_CLASS}
-                        aria-pressed={
-                          responses()[guestId]?.attending === "attending" ? "true" : "false"
-                        }
-                        aria-disabled={locked() ? "true" : undefined}
-                        onClick={() => setAttending(guestId, "attending")}
-                      >
-                        Attending
-                      </Button>
-                      <Button
-                        variant="choice"
-                        size="md"
-                        class={ANSWER_CLASS}
-                        aria-pressed={
-                          responses()[guestId]?.attending === "declined" ? "true" : "false"
-                        }
-                        aria-disabled={locked() ? "true" : undefined}
-                        onClick={() => setAttending(guestId, "declined")}
-                      >
-                        Not attending
-                      </Button>
-                    </div>
-                  </div>
-                </Show>
+                    <Show
+                      when={!props.closed}
+                      fallback={
+                        <p class="font-body text-ui-sm border-border text-text rounded-ui-field border px-3 py-2.5 text-center">
+                          {answerOnFile(guestId)}
+                        </p>
+                      }
+                    >
+                      <div class="@container">
+                        <div class={ANSWER_PAIR_CLASS}>
+                          <Button
+                            variant="choice"
+                            size="md"
+                            class={ANSWER_CLASS}
+                            aria-pressed={
+                              responses()[guestId]?.attending === "attending" ? "true" : "false"
+                            }
+                            aria-disabled={locked() ? "true" : undefined}
+                            onClick={() => setAttending(guestId, "attending")}
+                          >
+                            Attending
+                          </Button>
+                          <Button
+                            variant="choice"
+                            size="md"
+                            class={ANSWER_CLASS}
+                            aria-pressed={
+                              responses()[guestId]?.attending === "declined" ? "true" : "false"
+                            }
+                            aria-disabled={locked() ? "true" : undefined}
+                            onClick={() => setAttending(guestId, "declined")}
+                          >
+                            Not attending
+                          </Button>
+                        </div>
+                      </div>
+                    </Show>
 
-                <Reveal pace="slow" when={showsDietary(guestId)}>
-                  <div class="mt-3">
-                    <DietaryPresets
-                      value={responses()[guestId]?.dietaryPresets ?? []}
-                      onChange={(next) => setDietaryPresets(guestId, next)}
-                      disabled={locked()}
-                      label={`Dietary requirements for ${member.firstName}`}
-                      wrap="md"
+                    <Reveal pace="slow" when={showsDietary(guestId)}>
+                      <div class="mt-3">
+                        <DietaryPresets
+                          value={responses()[guestId]?.dietaryPresets ?? []}
+                          onChange={(next) => setDietaryPresets(guestId, next)}
+                          disabled={props.closed}
+                          label={`Dietary requirements for ${member.firstName}`}
+                          wrap="md"
+                        />
+                      </div>
+
+                      <Reveal
+                        pace="slow"
+                        when={
+                          responses()[guestId]?.dietaryPresets.includes("other") ||
+                          (responses()[guestId]?.dietary.trim().length ?? 0) > 0
+                        }
+                      >
+                        <label class="font-body text-text-muted text-ui-sm mt-3 block">
+                          <span class="tracking-ui-wide uppercase">Anything else</span>
+                          <Input
+                            fill="ink"
+                            size="touch"
+                            class="mt-1.5"
+                            type="text"
+                            placeholder="e.g. no onion or garlic"
+                            value={responses()[guestId]?.dietary ?? ""}
+                            onInput={(e) => setDietary(guestId, e.currentTarget.value)}
+                            maxlength={500}
+                            readonly={busy()}
+                            disabled={props.closed}
+                          />
+                        </label>
+                      </Reveal>
+
+                      <Show
+                        when={props.closed}
+                        fallback={
+                          <Show when={asked().length > 0}>
+                            <div class={QUESTIONS}>
+                              <RsvpQuestions
+                                rows={asked()}
+                                locked={busy()}
+                                fault={fault()}
+                                onAnswer={setAnswer}
+                              />
+                            </div>
+                          </Show>
+                        }
+                      >
+                        <Show when={onFile().length > 0}>
+                          <div class={QUESTIONS}>
+                            <RsvpAnswersOnFile
+                              rows={onFile()}
+                              note={
+                                rowOnFile(guestId)?.status === "maybe"
+                                  ? "The couple can't see these while this reply is undecided."
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        </Show>
+                      </Show>
+                    </Reveal>
+
+                    <RemovalLine
+                      when={!props.closed && removesAnswersOf(form(), guestId)}
+                      words={`Saving this reply removes ${member.firstName}'s meal choice and answers.`}
+                      class="mt-3"
                     />
-                  </div>
+                  </fieldset>
+                );
+              }}
+            </For>
+          </div>
 
-                  <Reveal
-                    pace="slow"
-                    when={
-                      responses()[guestId]?.dietaryPresets.includes("other") ||
-                      (responses()[guestId]?.dietary.trim().length ?? 0) > 0
-                    }
-                  >
-                    <label class="font-body text-text-muted text-ui-sm mt-3 block">
-                      <span class="tracking-ui-wide uppercase">Anything else</span>
-                      <Input
-                        fill="ink"
-                        size="touch"
-                        class="mt-1.5"
-                        type="text"
-                        placeholder="e.g. no onion or garlic"
-                        value={responses()[guestId]?.dietary ?? ""}
-                        onInput={(e) => setDietary(guestId, e.currentTarget.value)}
-                        maxlength={500}
-                        disabled={locked()}
-                      />
-                    </label>
-                  </Reveal>
-                </Reveal>
-              </fieldset>
-            );
-          }}
-        </For>
+          <Reveal pace="slow" when={householdShown()}>
+            <fieldset class={`${CARD} mt-5`}>
+              <legend class={LEGEND}>For your household</legend>
+              <Show
+                when={props.closed}
+                fallback={
+                  <>
+                    <RsvpQuestions
+                      rows={householdAsked()}
+                      locked={busy()}
+                      fault={fault()}
+                      onAnswer={setAnswer}
+                    />
+                    <RemovalLine
+                      when={removesHouseholdAnswers(form())}
+                      words="Saving this reply removes your household's answers."
+                    />
+                  </>
+                }
+              >
+                <RsvpAnswersOnFile
+                  rows={householdOnFile()}
+                  note={
+                    eventMembers().some((m) => rowOnFile(m.guestId)?.status === "attending")
+                      ? undefined
+                      : "The couple can't see these while nobody is coming."
+                  }
+                />
+              </Show>
+            </fieldset>
+          </Reveal>
+        </div>
 
-        <Show when={props.closed && dietaryOnFile()}>
-          <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-            Dietary requirements on file are shared with the caterers for this wedding. See our{" "}
-            <a href="/privacy/" target="_blank" rel="noopener noreferrer" class={proseLinkClass()}>
-              privacy notice
-              <span class="sr-only"> (opens in a new tab)</span>
-            </a>
-            .
-          </p>
+        <Show when={props.closed ? sharedOnFile() : null}>
+          {(what) => (
+            <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+              {`${what()} on file are shared with the couple, their caterers and the venue. To change or remove any of it, ask the couple, or ask us: see our `}
+              <PrivacyNoticeLink />.
+            </p>
+          )}
         </Show>
-        <Show when={!props.closed && ownWithDietaryData().length > 0}>
+
+        <Show when={!props.closed && coveredIds().length > 0}>
           <Checkbox
             box="native"
             size="sm"
-            checked={consent.checked()}
-            onChange={consent.setChecked}
-            disabled={locked()}
-            aria-describedby={refuses("consent") ? errorId : undefined}
-            aria-invalid={refuses("consent") ? "true" : undefined}
+            checked={ticked()}
+            onChange={setTick}
+            aria-describedby={refused() === TICK ? errorId : undefined}
+            aria-invalid={refused() === TICK ? "true" : undefined}
             label={
               <>
-                {GUEST_DIETARY_CONSENT.text(
-                  formatNames(ownWithDietaryData().map((m) => m.firstName)),
-                )}{" "}
-                See our{" "}
-                <a
-                  href="/privacy/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class={proseLinkClass()}
-                >
-                  privacy notice
-                  <span class="sr-only"> (opens in a new tab)</span>
-                </a>
-                .
-              </>
-            }
-          />
-        </Show>
-
-        <Show when={!props.closed && plusOnesWithDietaryData().length > 0}>
-          <Checkbox
-            box="native"
-            size="sm"
-            checked={attestation.checked()}
-            onChange={attestation.setChecked}
-            disabled={locked()}
-            aria-describedby={refuses("attestation") ? errorId : undefined}
-            aria-invalid={refuses("attestation") ? "true" : undefined}
-            label={
-              <>
-                {PLUS_ONE_DIETARY_ATTESTATION.text(
-                  formatNames(plusOnesWithDietaryData().map((m) => m.firstName)),
-                )}{" "}
-                See our{" "}
-                <a
-                  href="/privacy/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class={proseLinkClass()}
-                >
-                  privacy notice
-                  <span class="sr-only"> (opens in a new tab)</span>
-                </a>
-                .
+                {`${consentWords(covered())} See our `}
+                <PrivacyNoticeLink />.
               </>
             }
           />
@@ -710,9 +894,8 @@ export function RsvpPanel(props: RsvpPanelProps) {
                     `${ANSWER_CLASS} aria-disabled:cursor-default aria-disabled:opacity-100`
                   : ANSWER_CLASS
               }
-              disabled={loading()}
               aria-describedby={blockedByMember() ? "rsvp-member-required" : undefined}
-              aria-disabled={saved() || blockedByMember() ? "true" : undefined}
+              aria-disabled={busy() || blockedByMember() ? "true" : undefined}
             >
               {saved() ? "Saved" : loading() ? "Saving…" : "Save"}
             </Button>
@@ -720,5 +903,26 @@ export function RsvpPanel(props: RsvpPanelProps) {
         </div>
       </form>
     </>
+  );
+}
+
+function PrivacyNoticeLink() {
+  return (
+    <a href="/privacy/" target="_blank" rel="noopener noreferrer" class={proseLinkClass()}>
+      privacy notice
+      <span class="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+function RemovalLine(props: { when: boolean; words: string; class?: string }) {
+  return (
+    <div aria-live="polite">
+      <Reveal pace="slow" when={props.when}>
+        <Notice size="inline" tone="warn" class={props.class}>
+          {props.words}
+        </Notice>
+      </Reveal>
+    </div>
   );
 }
