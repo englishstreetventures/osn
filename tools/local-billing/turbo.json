@@ -32,6 +32,7 @@
         "$TURBO_ROOT$/tools/local-stripe/src/**",
         "$TURBO_ROOT$/tools/local-stripe/package.json",
         "$TURBO_ROOT$/scripts/migration-files.ts",
+        "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
       ],
       "outputs": ["$TURBO_ROOT$/e2e-artifacts/billing-local/**"]
