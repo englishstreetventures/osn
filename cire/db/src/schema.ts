@@ -185,8 +185,10 @@ export const SEAT_ONLY_SUPPRESSIONS = [
  * account had stopped the emails, and its link is gone. `guest_id` is the seat
  * the row came from, and only that seat putting the address back clears it, so
  * one household cannot undo another's opt-out. When the guest row goes the
- * opt-out stays, with `guest_id` NULL; a seat-only row left so binds nobody. A
- * trigger pair refuses a reason outside the list.
+ * opt-out stays, with `guest_id` NULL: one that binds the wedding is then
+ * cleared by any seat that gives the address, which has to be confirmed again
+ * before any other email, and a seat-only row left so binds nobody. A trigger
+ * pair refuses a reason outside the list.
  */
 export const emailSuppressions = sqliteTable(
   "email_suppressions",

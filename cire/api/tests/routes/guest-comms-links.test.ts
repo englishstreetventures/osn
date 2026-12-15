@@ -202,6 +202,7 @@ describe("guest comms links", () => {
     const body = await res.text();
     expect(body).toContain("<h1>Emails stopped</h1>");
     expect(body).toContain("press “Start emails again” under “Wedding emails”");
+    expect(body).toContain("If it is not there, save this address there again.");
     expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "unsubscribed" }]);
     expect((await counted("unsubscribe", "done")) - before).toBe(1);
     const later = new Date(NOW.getTime() + 3_600_000);
@@ -527,6 +528,7 @@ describe("guest comms links", () => {
       const body = await res.text();
       expect(body.includes("<h1>Email confirmed, but emails are stopped</h1>")).toBe(stopped);
       expect(body.includes("open your invitation and go to “Wedding emails”")).toBe(stopped);
+      expect(body.includes("is not there, save this address there again")).toBe(stopped);
       expect(body.includes("<h1>Thank you</h1>")).toBe(!stopped);
       expect(confirmations(db)).toHaveLength(1);
     },

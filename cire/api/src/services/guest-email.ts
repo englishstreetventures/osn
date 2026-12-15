@@ -15,7 +15,7 @@ import {
   holdsOwnOptOut,
   suppressCurrentStatement,
   suppressReplacedStatement,
-  unsuppressOwnStatement,
+  undoStopStatements,
 } from "./email-suppression";
 import { resetAsksStatement } from "./guest-comms-log";
 
@@ -240,10 +240,11 @@ export const guestEmailService = {
    * the guest's consent, in one batch: record an address the hosts added that
    * this one replaces as the seat's opt-out (`guest_corrected`), forget that
    * the one it replaces was confirmed when the seat has or had an account link
-   * ({@link forgetConfirmationsStatement}), write the address, and clear the
-   * opt-out this seat made for the same address. A guest may type any address,
-   * so one that another seat has stays confirmed.
-   * Another seat's opt-out stays. Once the seat holds
+   * ({@link forgetConfirmationsStatement}), write the address, and undo the
+   * opt-out this seat, or a guest since deleted, made for the same address
+   * ({@link undoStopStatements}). A guest may type any address, so the one
+   * replaced stays confirmed while another seat has it. Another guest's opt-out
+   * stays. Once the seat holds
    * {@link MAX_OPT_OUTS_PER_SEAT} opt-outs it may give back only an address it
    * withdrew itself, which takes one away. Answers with what the seat's mail
    * is once the batch has run, read inside it.
@@ -293,7 +294,7 @@ export const guestEmailService = {
                 updatedAt: now,
               })
               .where(eq(guests.id, seat.guestId)),
-            unsuppressOwnStatement(db, {
+            ...undoStopStatements(db, {
               weddingId: seat.weddingId,
               emailHash,
               guestId: seat.guestId,

@@ -1,7 +1,16 @@
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 import { createHash } from "node:crypto";
 
-import { BOOTSTRAP_WEDDING_ID, emailSuppressions, families, guests, weddings } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  emailConfirmationAsks,
+  emailConfirmations,
+  emailSuppressions,
+  families,
+  guestCommsLog,
+  guests,
+  weddings,
+} from "@cire/db";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
 import {
   DeletionRecordRefused,
@@ -26,6 +35,7 @@ import { hostCodeService } from "../../src/services/host-code";
 import { failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const TESTFAMILY = "TESTONE-IVY-AA11";
@@ -461,6 +471,114 @@ describe("where a member's wedding emails go", () => {
     expect(await saved()).toEqual({ ...here, delivery: "stopped" });
     link(db, { mailStoppedAt: new Date(1_000) });
     expect(await saved()).toEqual({ ...here, delivery: "account" });
+  });
+});
+
+describe("a stop whose guest was deleted", () => {
+  const CONFIRMED_AT = new Date("2026-11-01T00:00:00Z");
+
+  async function built(
+    reason: typeof emailSuppressions.$inferInsert.reason = "unsubscribed",
+    email = ADDRESS,
+  ) {
+    const { db, app } = buildApp();
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, email);
+    await hostsAdded(db, guestId(db, "Cleo"), email);
+    db.insert(emailConfirmations)
+      .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash, confirmedAt: CONFIRMED_AT })
+      .run();
+    db.insert(emailSuppressions)
+      .values({
+        id: "sup_gone",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash,
+        guestId: null,
+        reason,
+        createdAt: CONFIRMED_AT,
+      })
+      .run();
+    const mailed = async (firstName: string) => {
+      const { familyId } = db.select().from(guests).where(eq(guests.firstName, firstName)).get()!;
+      db.delete(guestCommsLog).run();
+      db.delete(emailConfirmationAsks).run();
+      return (await sendSaveTheDate(db, familyId)).mailed;
+    };
+    return { db, app, emailHash, mailed };
+  }
+
+  it("is undone by the guest saving the address again, who then confirms it before any other email", async () => {
+    for (const reason of ["unsubscribed", "guest_removed", "guest_corrected"] as const) {
+      const { db, app, emailHash, mailed } = await built(reason);
+      const cookie = await answeringAs(app, db, "Cleo");
+      expect(await mailed("Cleo")).toEqual([]);
+
+      const res = await save(app, cookie, guestId(db, "Cleo"));
+      expect(res.status).toBe(200);
+      expect(await jsonBody(res)).toEqual({ email: { address: ADDRESS, source: "guest" } });
+      expect(optOuts(db)).toEqual([]);
+      expect(await mailed("Cleo")).toEqual([{ to: ADDRESS, asks: true }]);
+
+      db.insert(emailConfirmations)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash, confirmedAt: new Date() })
+        .run();
+      expect(await mailed("Cleo")).toEqual([{ to: ADDRESS, asks: false }]);
+    }
+  });
+
+  it("starts no other seat's emails again before the address is confirmed", async () => {
+    const { db, app, mailed } = await built();
+    await hostsAdded(db, guestId(db, "Ada"), ADDRESS);
+    const cookie = await answeringAs(app, db, "Cleo");
+    expect(await mailed("Ada")).toEqual([]);
+    expect((await save(app, cookie, guestId(db, "Cleo"))).status).toBe(200);
+    expect(await mailed("Ada")).toEqual([{ to: ADDRESS, asks: true }]);
+  });
+
+  it("leaves the stop of a guest who is still there", async () => {
+    for (const stopper of ["Bo", "Ada"]) {
+      const { db, app, emailHash, mailed } = await built();
+      db.insert(emailSuppressions)
+        .values({
+          id: "sup_here",
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          emailHash,
+          guestId: guestId(db, stopper),
+          reason: "unsubscribed",
+          createdAt: CONFIRMED_AT,
+        })
+        .run();
+      const cookie = await answeringAs(app, db, "Cleo");
+      expect((await save(app, cookie, guestId(db, "Cleo"))).status).toBe(200);
+      expect(optOuts(db)).toEqual([
+        { hash: emailHash, guestId: guestId(db, stopper), reason: "unsubscribed" },
+      ]);
+      expect(await mailed("Cleo")).toEqual([]);
+    }
+  });
+
+  it("leaves a stop of another address, and an address confirmed under a removal that binds nobody", async () => {
+    const other = await built("unsubscribed", "other@example.test");
+    const cookie = await answeringAs(other.app, other.db, "Cleo");
+    expect((await save(other.app, cookie, guestId(other.db, "Cleo"))).status).toBe(200);
+    expect(optOuts(other.db)).toMatchObject([
+      { hash: other.emailHash, guestId: null, reason: "unsubscribed" },
+      { guestId: guestId(other.db, "Cleo"), reason: "guest_corrected" },
+    ]);
+    const own = await built("guest_removed_own");
+    const ownCookie = await answeringAs(own.app, own.db, "Cleo");
+    expect((await save(own.app, ownCookie, guestId(own.db, "Cleo"))).status).toBe(200);
+    expect(await own.mailed("Cleo")).toEqual([{ to: ADDRESS, asks: false }]);
+  });
+
+  it("can still be undone after the RSVP deadline, by removing the address and putting it back", async () => {
+    const { db, app, mailed } = await built();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    setDeadline(db, "2020-01-01");
+    expect((await remove(app, cookie, cleo)).status).toBe(200);
+    expect((await save(app, cookie, cleo)).status).toBe(200);
+    expect(optOuts(db)).toEqual([]);
+    expect(await mailed("Cleo")).toEqual([{ to: ADDRESS, asks: true }]);
   });
 });
 

@@ -384,20 +384,45 @@ export function unsubscribeAddressStatements(
   ];
 }
 
-/** Clear the opt-out `guestId` itself holds for this address, and no other. */
-export function unsuppressOwnStatement(
+/**
+ * Undo what stops mail to an address that `guestId` has just given again, in
+ * the batch that stores it: the opt-out that seat holds for it, and one that
+ * binds the wedding whose own guest has been deleted, since nobody else is left
+ * to undo it. Another guest's opt-out stays theirs to undo.
+ *
+ * The first statement forgets that the address was confirmed, only where such
+ * an ownerless opt-out is there, so every seat with the address waits for
+ * whoever reads the mailbox to confirm it.
+ */
+export function undoStopStatements(
   db: Db,
   row: { weddingId: string; emailHash: string; guestId: string },
-): BatchItem<"sqlite"> {
-  return db
-    .delete(emailSuppressions)
-    .where(
+): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
+  const ofAddress = and(
+    eq(emailSuppressions.weddingId, row.weddingId),
+    eq(emailSuppressions.emailHash, row.emailHash),
+  );
+  const ownerless = and(
+    isNull(emailSuppressions.guestId),
+    sql`not ${seatOnly(sql`${emailSuppressions.reason}`)}`,
+  );
+  return [
+    db.delete(emailConfirmations).where(
       and(
-        eq(emailSuppressions.weddingId, row.weddingId),
-        eq(emailSuppressions.emailHash, row.emailHash),
-        eq(emailSuppressions.guestId, row.guestId),
+        eq(emailConfirmations.weddingId, row.weddingId),
+        eq(emailConfirmations.emailHash, row.emailHash),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(emailSuppressions)
+            .where(and(ofAddress, ownerless)),
+        ),
       ),
-    );
+    ),
+    db
+      .delete(emailSuppressions)
+      .where(and(ofAddress, or(eq(emailSuppressions.guestId, row.guestId), ownerless))),
+  ];
 }
 
 /**

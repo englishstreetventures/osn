@@ -117,7 +117,7 @@ const PAGES = {
 const DONE = {
   addressStopped: linkPage(
     "Emails stopped",
-    `<h1>Emails stopped</h1><p>We will not email this address about this wedding again.</p><p>If you change your mind, open your invitation and press “Start emails again” under “Wedding emails”.</p>`,
+    `<h1>Emails stopped</h1><p>We will not email this address about this wedding again.</p><p>If you change your mind, open your invitation and press “Start emails again” under “Wedding emails”. If it is not there, save this address there again.</p>`,
   ),
   accountStopped: linkPage(
     "Emails stopped",
@@ -129,7 +129,7 @@ const DONE = {
   ),
   confirmedStopped: linkPage(
     "Email confirmed, but emails are stopped",
-    `<h1>Email confirmed, but emails are stopped</h1><p>This address is confirmed, but this wedding’s emails to it are stopped.</p><p>To start them again, open your invitation and go to “Wedding emails”.</p>`,
+    `<h1>Email confirmed, but emails are stopped</h1><p>This address is confirmed, but this wedding’s emails to it are stopped.</p><p>To start them again, open your invitation and go to “Wedding emails”. If “Start emails again” is not there, save this address there again.</p>`,
   ),
 } as const;
 
