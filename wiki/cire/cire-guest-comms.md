@@ -46,7 +46,17 @@ An address is asked to confirm on the hosts' first send to it. The limits count 
 |---|---|
 | Asks to one mailbox, per wedding | 3, at least 7 days apart |
 | Asks to one mailbox, per send | 1, through the first seat with it |
+| Asks to one mailbox, over every wedding | 5 a UTC day (`ASKS_PER_MAILBOX_PER_DAY`), counted in `owner_notice_budget` under `asks-to:<tag>` |
+| Asks one host may make of one mailbox, over all their weddings | 2 a UTC day (`ASKS_PER_HOST_AND_MAILBOX_PER_DAY`), counted in `owner_notice_budget` under `asks-by:<OSN profile id>:<tag>` |
 | Asks one host may cause, over all their weddings | 1,000 a UTC day (`ASKS_PER_HOST_PER_DAY`), counted in `owner_notice_budget` under `asks:<OSN profile id>` |
+
+The tag is an HMAC-SHA-256 of the mailbox under a key of its own from `CIRE_GUEST_LINK_SECRET` (`mailboxTag` in [guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)), since no wedding keys these counts and a plain hash could be tested against a guessed address. An ask is counted in the batch that claims it and given back when its email does not go.
+
+A seat past a limit of its own wedding or of the host is `skipped` / `unconfirmed` with no ask, in the preview and in the send. The 5 a day over every wedding works differently, because what a host sees comes from their own wedding and their own asks alone:
+
+- The preview does not read that count.
+- An ask past it counts for the wedding and the host exactly as one that was made: one of the wedding's 3, the 7-day wait from now, and one of each of the host's two limits. It does not count against the mailbox's 5. The next ask can go a week later, or sooner when the guest saves the address on the invitation.
+- No email is written for it, and its log row is `address_confirmation` / `skipped`, with the reason `mailbox_full/<result>` or `mailbox_full/<result>/<reason>`. What follows `mailbox_full/` is how its batch ended (`sent` when nothing else was in it), and is what the send's result gives the host. When the batch does not go, the ask is given back with the others.
 
 A guest who saves the address on the invitation starts the count of 3 again; the 7-day wait stays. The guest privacy notice says so; the email, which promises no number, does not. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
 
@@ -61,7 +71,7 @@ Delivery is on only when the `EmailService` has `sendKeyedBatch` (the Resend tra
 With delivery on, messages go in batches of 100, one after another, under the key `guest-comms/<send id>/<n>`, each allowed 10 seconds. Each batch is composed and its links sealed just before it goes. Then one D1 call does three things at once:
 
 1. settles the batch before it, and gives back the asks whose emails did not go;
-2. claims this batch's asks, against the mailbox's limits and the host's day;
+2. claims this batch's asks against every limit in [[#Confirmation]], and counts them;
 3. writes this batch's log rows as `unknown`.
 
 **The log row is the claim on the email.** The insert checks each seat again as it writes: the household and wedding are live, the address or the account link is as the read found it, nothing has stopped it since, and no other send has taken the same guest and kind in the last 10 minutes. A row that fails is written `skipped` (`changed`, `suppressed` or `repeat`), and only a row written `unknown` is mailed. So two sends at once mail nobody twice, and a send cut off anywhere leaves no email unlogged and no ask claimed for an email it did not log.
@@ -89,20 +99,20 @@ The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_
 | The email went to | What its unsubscribe POST does |
 |---|---|
 | The seat's own address | Writes the seat's `unsubscribed` suppression row, which binds the whole wedding; when the seat is gone, one row with no seat. A repeat moves the row's time on |
-| A linked account's address | Stops every link of that account in the wedding, at every seat. When no link is left, the seat the email was for keeps the stop itself: an `account_stopped` row for its own address, which binds that seat alone |
+| A linked account's address | Stops every link of that account in the wedding, at every seat. When the seat the email was for has no link of that account, the seat keeps the stop itself, whatever else the account is linked to: an `account_stopped` row for its own address, which binds that seat alone, and a fresh confirmation for any other |
 
 Each link has its own pages ([guest-comms-links.ts](../../cire/api/src/routes/guest-comms-links.ts)), because one reader wants the emails and the other does not. They share a shell with the reply digest's stop page ([link-page.ts](../../cire/api/src/lib/link-page.ts)).
 
 | | Unsubscribe | Confirm |
 |---|---|---|
 | GET | asks, with one button | asks, with one button |
-| Done | "Emails stopped", and how to start again: "Start emails again" on the invitation for the seat's own address; unlink and link again for an account. The account's page says that an email for another guest has its own stop link | "Thank you", or "Email confirmed, but emails are stopped" when the seat is opted out at that address. A stop on the seat's account link is not told |
+| Done | "Emails stopped", and how to start again: "Start emails again" on the invitation for the seat's own address, or saving the address again where that does not show; unlink and link again for an account. The account's page says that an email for another guest has its own stop link | "Thank you", or "Email confirmed, but emails are stopped" when the seat is opted out at that address. A stop on the seat's account link is not told |
 | Nothing was there to change, as after the wedding is deleted | "This link no longer applies", and the other ways to stop | "This link no longer applies" |
 | A token that does not open | the other ways to stop: remove the address, unlink the Musubi account, write to us | go back to the email, or copy the whole link |
 | No key (503), or the write failed (500) | the same other ways | try again; nothing is sent until they confirm |
 | Over the limit (429) | a page: nothing was changed, try again in a minute | the same page |
 
-The seat saving its address again on the invitation deletes the seat's own suppression rows, so it undoes an unsubscribe ([[#What the household sees]]).
+The seat saving its address again on the invitation deletes the seat's own suppression rows, so it undoes an unsubscribe ([[#What the household sees]]). It also deletes a wedding-wide row whose own guest has been deleted, since nobody else is left to undo it. The same batch then forgets that the address was confirmed, so whoever reads the mailbox confirms it before any other email goes there, to any seat. A stop by a guest who is still there stays theirs to undo.
 
 ## Linked Musubi accounts
 
@@ -118,14 +128,23 @@ A stopped link ends every email to its seat, at the account's address and at the
 
 ### A stop outlives its link
 
-Whatever deletes a stopped link (the guest's unlink, "Remove my Cire data", an account's erasure, a host's removal) carries the stop to the seat first, in the same batch: an `account_stopped` row for the address on the seat, for that seat alone, and a fresh confirmation for any other address the seat is given. The address is never compared with the account's. Hosts then see the seat as opted out, as they do after any guest removes their address.
+A stopped link that the guest unlinks, or that "Remove my Cire data" or an account's erasure deletes, carries the stop to the seat first, in the same batch: an `account_stopped` row for the address on the seat, for that seat alone, and a fresh confirmation for any other address the seat is given. The address is never compared with the account's. Hosts then see the seat as opted out, as they do after any guest removes their address.
 
 - To start the emails again at the seat's own address, the guest presses "Start emails again" on the invitation, which saves the address once more, and confirms it.
 - Linking again starts them again at the account's address, as a fresh agreement.
 
+A host's removal carries no stop, because a host sees which seats are opted out. After it, linked and stopped or only linked, the guest is asked to confirm their own address again before any other email ([[#A fresh confirmation]]).
+
 ### A fresh confirmation
 
-`guests.email_confirm_after` is the time a seat has to be confirmed from. A host's removal of a link sets it whether or not the link was stopped, so the two look the same to a host; so does every stop carried to a seat. It belongs to the seat and not to an address, so it holds when the address is changed and changed back by the host editor, a sheet or the guest, and another seat with the same address keeps its confirmation. It goes with the guest row.
+`guests.email_confirm_after` is the time a seat has to be confirmed from. A host's removal of a link sets it whether or not the link was stopped, so the two look the same to a host; so does every stop carried to a seat. It belongs to the seat and not to an address, so it holds when the address is changed and changed back by the host editor, a sheet or the guest, and another seat with the same address keeps its confirmation.
+
+The time and the link both go with the guest row, so the batch that deletes guests or households first deletes the wedding's `email_confirmations` row (`forgetConfirmationsStatement` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)) for:
+
+- the address of each seat that has a link, stopped or not, or a time of its own;
+- an address a deleted guest had withdrawn for their own seat alone.
+
+A guest who is deleted and added again, as when a sheet corrects their name or a revert undoes a delete, is therefore asked to confirm before any other email, and a host sees the same whether or not there was a stop. The same happens to the address a host takes off such a seat, and to the one its guest replaces when no other seat has it. Any other seat with a forgotten address confirms it once more too. A wedding-wide opt-out is never touched, and still holds for a guest added later.
 
 ### What the household sees
 
@@ -137,13 +156,15 @@ The chosen member's payload carries `member.delivery` beside their address ([`gu
 | `stopped` | someone in the household stopped emails to the seat's own address | "Wedding emails to it are stopped", with "Start emails again" |
 | absent | nothing to say | who gave the address and what it is for, with no promise that emails will come |
 
-So a household member never learns a linked account's address, that cire holds none for it, or that its owner stopped the emails. A stop made in another household is left out too: a member may save any address on their seat, and the answer would say who else had stopped theirs.
+So a household member never learns a linked account's address, that cire holds none for it, or, while the link is there, that its owner stopped the emails. Once a guest takes a stopped link off, the stop is the seat's own and shows as `stopped`. After a host takes it off, nothing shows. A stop made in another household is left out too: a member may save any address on their seat, and the answer would say who else had stopped theirs.
 
-"Start emails again" saves the same address with the consent box ticked afresh, before the RSVP deadline and after it. It undoes the seat's own stop only. When the stop was another member's, the box says that someone else on the invitation stopped them and can start them again.
+"Start emails again" saves the same address with the consent box ticked afresh, before the RSVP deadline and after it. It undoes the seat's own stop, and one whose guest has been deleted. When the stop was another member's, the box says that someone else on the invitation stopped them and can start them again.
 
 ### What a host sees
 
 The counts and outcomes a host gets from a preview or a send never turn on a linked account's address or show a stop: a preview counts seats mailed there or stopped as `linkedAccount`, and a send reports them as `linked_account`. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account".
+
+Nor do they turn on what other weddings have asked a mailbox ([[#Confirmation]]). A host-facing read or count of the log must show a row whose reason starts `mailbox_full/` as an ordinary ask, with the result and the reason that follow.
 
 The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its own response time says nothing either.
 
@@ -154,9 +175,9 @@ An OSN email change reaches cire only at the guest's next sign-in to cire or the
 | Table | Holds | Goes |
 |---|---|---|
 | `guest_comms_log` | one row per seat each time a send reaches it: kind, result, reason, `via_account`, time; no address, hash or body | with the guest, the wedding, and the guest-data sweep |
-| `email_confirmations` | per wedding and address hash: the confirmation time | with the wedding and the guest-data sweep |
-| `email_confirmation_asks` | per wedding and mailbox hash: asks, last ask, the batch that made it | with the wedding and the guest-data sweep |
-| `owner_notice_budget`, `asks:` rows | per host profile and UTC day: confirmation emails caused | with the next ask or owner notice after the day, and the host's account erasure |
+| `email_confirmations` | per wedding and address hash: the confirmation time | with the wedding and the guest-data sweep, or when it is forgotten (above) |
+| `email_confirmation_asks` | per wedding and mailbox hash: asks, last ask, the batch that claimed it | with the wedding and the guest-data sweep |
+| `owner_notice_budget`, `asks:`, `asks-to:` and `asks-by:` rows | per host profile, per mailbox tag, or per both, and UTC day: confirmation emails asked for or sent | with the next ask or owner notice after the day; the two that name a host also with their account's erasure |
 
 The database refuses a `result`, `kind` or suppression reason outside its set, and an `account_email` with no notice version (CHECKs and triggers in the `guest_comms` migration). [[retention]] and [[data-map]] carry all four.
 

@@ -104,8 +104,9 @@ ZAP_API_URL = "http://localhost:3002"
 # payout-holder email goes to every owner and no mark is read or written.
 #
 # CIRE_GUEST_LINK_SECRET — seals the unsubscribe and confirm links in every
-# email to a wedding's guests (src/lib/guest-comms-links.ts). A SECRET of at
-# least 32 characters, held by cire-api alone: on production
+# email to a wedding's guests, and tags a mailbox in the day's count of
+# confirmation emails (src/lib/guest-comms-links.ts). A SECRET of at least 32
+# characters, held by cire-api alone: on production
 # `wrangler secret put CIRE_GUEST_LINK_SECRET`, on dev the `dev` Environment
 # secret the cire stack uploads; locally the Bun dev server uses a fixed local
 # key when unset. Optional on every deployed tier. Absent or shorter ⇒

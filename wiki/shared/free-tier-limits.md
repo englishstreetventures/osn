@@ -365,17 +365,17 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 
 | One send | D1 calls | Statements, counted singly | Rows read | Rows written | CPU, median | CPU, most |
 |---|---|---|---|---|---|---|
-| 100 asked to confirm | 3 | 8 | 3,206 | 1,102 | 8 ms | 30 ms |
-| 200 asked to confirm | 4 | 13 | 6,443 | 2,203 | 11 ms | 21 ms |
-| 1,000 asked to confirm | 12 | 53 | 32,368 | 11,011 | 47 ms | 62 ms |
-| 100 mailed | 3 | 5 | 2,400 | 500 | 5 ms | 8 ms |
-| 200 mailed | 4 | 7 | 4,800 | 1,000 | 9 ms | 14 ms |
-| 1,000 mailed | 12 | 23 | 24,002 | 5,000 | 40 ms | 43 ms |
+| 100 asked to confirm | 3 | 9 | 3,703 | 1,703 | 9 ms | 29 ms |
+| 200 asked to confirm | 4 | 14 | 7,407 | 3,404 | 11 ms | 12 ms |
+| 1,000 asked to confirm | 12 | 54 | 37,040 | 17,012 | 46 ms | 53 ms |
+| 100 mailed | 3 | 6 | 2,401 | 500 | 5 ms | 6 ms |
+| 200 mailed | 4 | 8 | 4,801 | 1,000 | 8 ms | 10 ms |
+| 1,000 mailed | 12 | 24 | 24,003 | 5,000 | 30 ms | 32 ms |
 
 *Measured 2026-12-15 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 sends 1,000 unconfirmed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
 
-- **CPU is what stops it on dev.** Workers Free allows 10 ms an invocation ([limits](https://developers.cloudflare.com/workers/platform/limits/), re-verify): a send of 1,000 takes four to five times that, and the first send in a fresh isolate passes it at 100. A caller on dev passes `households` in slices, one request each, of 100 addresses or fewer. Dev holds no Resend key today, so it seals and sends nothing.
-- **Rows written** count each index entry: 5 for an address mailed (a log row, its key and two indexes, then the settle) and 11 for one asked (two log rows, the ask's row with its key, and the settle). With delivery off a send still writes its log, 4 and 8. Dev's 100,000 rows a day, shared by every database on the account, is about 9 sends of 1,000 asks, or 12 with delivery off, so a route that calls `send` needs a limiter that counts sends with delivery off too.
+- **CPU is what stops it on dev.** Workers Free allows 10 ms an invocation ([limits](https://developers.cloudflare.com/workers/platform/limits/), re-verify): a send of 1,000 takes three to five times that, and the first send in a fresh isolate passes it at 100. A caller on dev passes `households` in slices, one request each, of 100 addresses or fewer. Dev holds no Resend key today, so it seals and sends nothing.
+- **Rows written** count each index entry: 5 for an address mailed (a log row, its key and two indexes, then the settle) and 17 for one asked (two log rows, the ask's row with its key, the settle, and the day's two counts for the mailbox, each with its key and an index). The first notice or send with asks on a later day deletes those counts. With delivery off a send still writes its log, 4 and 8. Dev's 100,000 rows a day, shared by every database on the account, is under 6 sends of 1,000 asks, or 12 with delivery off, so a route that calls `send` needs a limiter that counts sends with delivery off too.
 - The log grows by one or two rows for each seat a send reaches, so the guest-data sweep and the purge delete that many more for each send a wedding made.
 
 **One replay call after a restore is one invocation.** osn-api's and zap-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`), and osn-api's at most three more for its holds (one to place them and one to read them on a run's first call, one to read them on its last): inside the 50 a Free invocation may make, so a dev drill runs. A step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. Each call reads every record in its window again, at most 700 (`REPLAY_MAX_RECORDS`), with up to two listings, three operator-list reads or writes and one `head` of the sweep stop: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop` ([[backup-dr#Runbook: replay the deletion records after a restore]]).
