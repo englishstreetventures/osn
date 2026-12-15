@@ -158,15 +158,32 @@ const withdrawnBy = (db: Db, weddingId: string, seats: SQL) =>
       ),
     );
 
+const toConfirmAfresh = (db: Db): SQL =>
+  sql`(${isNotNull(guests.emailConfirmAfter)} or exists ${db
+    .select({ one: sql`1` })
+    .from(guestAccountLinks)
+    .where(eq(guestAccountLinks.guestId, guests.id))})`;
+
+const hashesOf = (db: Db, seats: SQL) =>
+  db
+    .select({ hash: guests.emailHash })
+    .from(guests)
+    .where(and(seats, isNotNull(guests.emailHash)));
+
 /**
  * Forget that addresses were confirmed for the wedding, in the batch that takes
- * them off their seats and ahead of that write. Two kinds are forgotten: the
- * address of each seat `leaving` picks that has an account link or a time it
- * must be confirmed from ({@link confirmAfreshStatement}), and each address a
- * seat `deleted` picks had withdrawn for itself alone. What held mail back
- * from them goes with the seat, so when one is given to a seat again, whoever
- * reads the mailbox confirms it first. Any other seat with the address
- * confirms it once more too.
+ * them off their seats and ahead of that write. Forgotten are the address of
+ * each seat `leaving` picks that has an account link or a time it must be
+ * confirmed from ({@link confirmAfreshStatement}), and each address a seat
+ * `deleted` picks had withdrawn for itself alone. What held mail back from them
+ * goes with the seat, so when one is given to a seat again, whoever reads the
+ * mailbox confirms it first. Any other seat with the address confirms it once
+ * more too.
+ *
+ * Such a seat may have had an address before the one it holds, which nothing
+ * ties to it. So when `deleted` picks one, every confirmation of an address
+ * that no seat but `leaving`'s holds is forgotten as well. `leaving` takes in
+ * `deleted`'s seats, and those about to give up the address they hold.
  *
  * Asks whether there is a link, never whether it is stopped, so a host sees the
  * same either way. No opt-out is touched.
@@ -176,74 +193,42 @@ export function forgetConfirmationsStatement(
   weddingId: string,
   seats: { readonly leaving: SQL; readonly deleted?: SQL },
 ): BatchItem<"sqlite"> {
-  const given = db
-    .select({ hash: guests.emailHash })
-    .from(guests)
-    .where(
-      and(
-        seats.leaving,
-        isNotNull(guests.emailHash),
-        or(
-          isNotNull(guests.emailConfirmAfter),
+  const afresh = toConfirmAfresh(db);
+  const { leaving, deleted } = seats;
+  const ofLeaving = inArray(
+    emailConfirmations.emailHash,
+    hashesOf(db, sql`(${leaving} and ${afresh})`),
+  );
+  if (deleted === undefined) {
+    return db
+      .delete(emailConfirmations)
+      .where(and(eq(emailConfirmations.weddingId, weddingId), ofLeaving));
+  }
+  const ofWedding = sql`${guests.familyId} in ${db
+    .select({ id: families.id })
+    .from(families)
+    .where(eq(families.weddingId, weddingId))}`;
+  return db.delete(emailConfirmations).where(
+    and(
+      eq(emailConfirmations.weddingId, weddingId),
+      or(
+        ofLeaving,
+        inArray(emailConfirmations.emailHash, withdrawnBy(db, weddingId, deleted)),
+        and(
           exists(
             db
               .select({ one: sql`1` })
-              .from(guestAccountLinks)
-              .where(eq(guestAccountLinks.guestId, guests.id)),
+              .from(guests)
+              .where(sql`(${deleted} and ${afresh})`),
+          ),
+          notInArray(
+            emailConfirmations.emailHash,
+            hashesOf(db, sql`(${ofWedding} and not ${leaving})`),
           ),
         ),
       ),
-    );
-  const ofGiven = inArray(emailConfirmations.emailHash, given);
-  return db
-    .delete(emailConfirmations)
-    .where(
-      and(
-        eq(emailConfirmations.weddingId, weddingId),
-        seats.deleted === undefined
-          ? ofGiven
-          : or(
-              ofGiven,
-              inArray(emailConfirmations.emailHash, withdrawnBy(db, weddingId, seats.deleted)),
-            ),
-      ),
-    );
-}
-
-/**
- * Forget every confirmation of the wedding whose address no seat has, in the
- * batch that deletes seats and after that write. A deleted guest may have had
- * an address before the one on their seat, which nothing ties to them once the
- * seat is gone, so when it is given to a seat again, whoever reads the mailbox
- * confirms it first. Seats of `readdressed` are about to give up the address
- * they hold, so they do not count as having it. Runs after
- * {@link forgetConfirmationsStatement}, which forgets what a deleted seat held
- * even where another seat has it too.
- */
-export function forgetUnseatedConfirmationsStatement(
-  db: Db,
-  weddingId: string,
-  readdressed: readonly string[],
-): BatchItem<"sqlite"> {
-  const held = db
-    .select({ hash: guests.emailHash })
-    .from(families)
-    .innerJoin(guests, eq(guests.familyId, families.id))
-    .where(
-      and(
-        eq(families.weddingId, weddingId),
-        isNotNull(guests.emailHash),
-        notInArray(guests.id, jsonEachIn(readdressed)),
-      ),
-    );
-  return db
-    .delete(emailConfirmations)
-    .where(
-      and(
-        eq(emailConfirmations.weddingId, weddingId),
-        notInArray(emailConfirmations.emailHash, held),
-      ),
-    );
+    ),
+  );
 }
 
 /**

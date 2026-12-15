@@ -139,14 +139,13 @@ A host's removal carries no stop, because a host sees which seats are opted out.
 
 `guests.email_confirm_after` is the time a seat has to be confirmed from. A host's removal of a link sets it whether or not the link was stopped, so the two look the same to a host; so does every stop carried to a seat. It belongs to the seat and not to an address, so it holds when the address is changed and changed back by the host editor, a sheet or the guest, and another seat with the same address keeps its confirmation.
 
-The time and the link both go with the guest row, so the batch that deletes guests or households first deletes the wedding's `email_confirmations` row (`forgetConfirmationsStatement` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)) for:
+The time and the link both go with the guest row, so the batch that deletes guests or households first deletes the wedding's `email_confirmations` rows (`forgetConfirmationsStatement` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)) for:
 
 - the address of each seat that has a link, stopped or not, or a time of its own;
-- an address a deleted guest had withdrawn for their own seat alone.
+- an address a deleted guest had withdrawn for their own seat alone;
+- when a deleted seat has a link, stopped or not, or a time of its own, every address that no guest of the wedding keeps through the change. The seat may have had one of them before the one it holds, as before its guest linked, and no row ties it to the seat. So a change that deletes one such guest also forgets the address of every guest deleted with them.
 
-The same batch ends by deleting every confirmation of the wedding whose address no guest has any more (`forgetUnseatedConfirmationsStatement`), such as one the deleted guest had before they linked, or swapped for another. A guest whose address the same change replaces or takes off does not count as having it.
-
-A guest who is deleted and added again, as when a sheet corrects their name or a revert undoes a delete, is therefore asked to confirm before any other email, linked or not, and a host sees the same whether or not there was a stop. The one exception is an address that another guest of the wedding still has and that is not in the list above: it stays confirmed. Forgetting a confirmation forgets no ask, so the limits in [[#Confirmation]] hold: an address asked in the last 7 days waits, and one asked 3 times waits until it is saved on the invitation.
+A guest with a link or a time of their own who is deleted and added again, as when a sheet corrects their name or a revert undoes a delete, is therefore asked to confirm before any other email, and a host sees the same whether or not there was a stop. An address they had earlier stays confirmed when another guest of the wedding keeps it through that delete. A guest with neither, deleted in a change that deletes no such guest, is mailed as before, unless they had taken the address off themselves; one who unsubscribed is not mailed, since that stop holds for the address and not for the seat. Forgetting a confirmation forgets no ask, so the limits in [[#Confirmation]] hold: an address asked in the last 7 days waits, and one asked 3 times waits until it is saved on the invitation.
 
 A host who takes the address off a seat that has a link or a time of its own has it forgotten too, and so does that seat's guest on replacing it when no other seat has it. Any other seat with a forgotten address confirms it once more. A wedding-wide opt-out is never touched, and still holds for a guest added later.
 

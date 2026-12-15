@@ -183,8 +183,8 @@ final sign-off now turns only on the residual retention gaps below.
   When the link goes, the stop stays with the seat's own address, and any other
   address the seat is given must be confirmed afresh. After a host takes a link
   off, stopped or not, the guest must confirm their own address again before any
-  other email. So must a guest who is deleted and added again, unless another
-  guest of the wedding still has the address confirmed. A log
+  other email. So must a linked guest who is deleted and added again, except at
+  an earlier address another guest of the wedding still has at the delete. A log
   (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
