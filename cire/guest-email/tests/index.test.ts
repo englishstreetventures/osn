@@ -71,6 +71,40 @@ describe("isValidGuestEmail refuses", () => {
     expect(isValidGuestEmail("ada@.example.com")).toBe(false);
     expect(isValidGuestEmail("ada@example.com.")).toBe(false);
   });
+
+  it.each([
+    [".ada"],
+    ["ada."],
+    ["a..da"],
+    ["."],
+    [".."],
+    [".+wedding"],
+    ["ada.+wedding"],
+    ["a..da+wedding"],
+    ["ada+.wedding"],
+    ["ada+wedding."],
+    ["ada+a..b"],
+    ["ada+."],
+    ["ada+.."],
+    ["+.wedding"],
+    ["ada+one.+two"],
+    ["ada+one+.two"],
+  ])("a stray dot in the name or in a tag: %s", (local) => {
+    expect(isValidGuestEmail(`${local}@example.com`)).toBe(false);
+  });
+});
+
+describe("isValidGuestEmail admits", () => {
+  it.each([
+    ["a.d.a@example.com"],
+    ["a.d.a+w.e.d@example.com"],
+    ["ada+wedding+more@example.com"],
+    ["ada+@example.com"],
+    ["+wedding@example.com"],
+    ["!#$%&'*/=?^_`{|}~-@example.com"],
+  ])("%s", (address) => {
+    expect(isValidGuestEmail(address)).toBe(true);
+  });
 });
 
 describe("parseGuestEmail refuses anything outside printable ASCII", () => {

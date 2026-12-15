@@ -1574,6 +1574,21 @@ describe("guest addresses in the draft", () => {
     expect(validateDraft(store.draft)).toEqual([]);
   });
 
+  it("holds back no save for a stored address the check refuses, until the organiser changes it", () => {
+    const store = makeDraft();
+    const [ada, ...rest] = WITH_EMAILS;
+    store.load(EVENTS, [{ ...ada!, email: "ada.@example.test" }, ...rest], [], REVISION);
+    store.updateGuest(guestKey(store, "Ada"), { nickname: "A" });
+    expect(store.errors()).toEqual([]);
+    expect(wireGuest(store, "Ada")).not.toHaveProperty("email");
+    store.updateGuest(guestKey(store, "Ada"), { email: "a..da@example.test" });
+    expect(store.errors().map((e) => e.message)).toEqual([
+      "Enter one email address, like name@example.com.",
+    ]);
+    store.updateGuest(guestKey(store, "Ada"), { email: "" });
+    expect(store.errors()).toEqual([]);
+  });
+
   it("refuses to save a cell that is not one address", () => {
     const store = makeDraft();
     store.load(EVENTS, WITH_EMAILS, [], REVISION);

@@ -91,7 +91,7 @@ describe("formatImportError — malformed spreadsheet", () => {
     expect(msg).toMatch(/empty/i);
   });
 
-  it("says a Guest Email cell takes no spaces or accented letters", () => {
+  it("says a Guest Email cell takes no spaces, accented letters or stray dots", () => {
     const msg = formatImportError(422, {
       error: "Malformed spreadsheet",
       reason: "Guest Email is not a valid email address",
@@ -100,7 +100,7 @@ describe("formatImportError — malformed spreadsheet", () => {
       sheet: "guests",
     });
     expect(msg).toContain("row 3");
-    expect(msg).toContain("no spaces or accented letters");
+    expect(msg).toContain("no spaces, accented letters or stray dots");
   });
 });
 

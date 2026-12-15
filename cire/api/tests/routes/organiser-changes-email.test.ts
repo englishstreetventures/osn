@@ -704,19 +704,22 @@ describe("more of what a change must not do to an address", () => {
     expect(record(db, "Ada")?.email).toBeNull();
   });
 
-  it("says where the bad Guest Email cell is", async () => {
-    const { app } = buildApp();
-    const res = await post(app, `${CHANGES}/preview`, {
-      eventsCsv: EVENTS_CSV,
-      guestsCsv: guestsCsv("not-an-address", ""),
-    });
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({
-      reason: "Guest Email is not a valid email address",
-      row: 2,
-      column: 5,
-    });
-  });
+  it.each([["not-an-address"], ["ada.@example.test"]])(
+    "says where the bad Guest Email cell is: %s",
+    async (cell) => {
+      const { app } = buildApp();
+      const res = await post(app, `${CHANGES}/preview`, {
+        eventsCsv: EVENTS_CSV,
+        guestsCsv: guestsCsv(cell, ""),
+      });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        reason: "Guest Email is not a valid email address",
+        row: 2,
+        column: 5,
+      });
+    },
+  );
 
   it("warns, before the attestation, that an address being added was withdrawn", async () => {
     const { db, app } = buildApp();

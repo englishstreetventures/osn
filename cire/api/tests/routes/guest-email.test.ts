@@ -306,9 +306,11 @@ describe("guest email routes — refusals", () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
     const cleo = guestId(db, "Cleo");
-    const res = await save(app, cookie, cleo, "Cleo <cleo@example.test>");
-    expect(res.status).toBe(400);
-    expect(await jsonBody(res)).toEqual({ error: "invalid_email" });
+    for (const given of ["Cleo <cleo@example.test>", "cleo+.x@example.test"]) {
+      const res = await save(app, cookie, cleo, given);
+      expect(res.status).toBe(400);
+      expect(await jsonBody(res)).toEqual({ error: "invalid_email" });
+    }
     expect(emailRow(db, cleo)).toEqual(NOTHING_STORED);
   });
 
