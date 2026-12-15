@@ -246,8 +246,9 @@ describe("what is asked", () => {
   });
 
   it("draws no group for a choice with nothing left to choose", () => {
-    const f = form({ choices: { ada: "attending" }, questions: [{ ...meal, options: [] }] });
-    expect(shownRows(f)).toEqual([]);
+    const empty: RsvpQuestion = { ...meal, options: [] };
+    const questions: RsvpQuestion[] = [empty, { ...empty, id: "table", kind: "single_choice" }];
+    expect(shownRows(form({ choices: { ada: "attending" }, questions }))).toEqual([]);
   });
 
   it("holds nothing and refuses nothing while every question is unanswered", () => {
@@ -516,13 +517,16 @@ describe("an answer to a question no longer asked", () => {
     const swapped = form({
       answers: [
         { ...adaLamb, questionId: "song" },
+        { ...adaLamb, guestId: "bo", optionId: "duck" },
         { ...busYes, boolValue: null, textValue: "Yes" },
       ],
       questions: [meal, song, bus],
-      choices: { ada: "attending" },
+      choices: { ada: "attending", bo: "attending" },
       drafts: [["meal", "ada", say("lamb")]],
     });
     expect(shownRows(swapped).map((r) => [r.questionId, r.held])).toEqual([
+      ["meal", false],
+      ["song", false],
       ["meal", false],
       ["song", false],
       ["bus", false],

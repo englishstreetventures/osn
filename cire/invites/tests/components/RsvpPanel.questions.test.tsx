@@ -429,7 +429,7 @@ describe("answers on file", () => {
 
     const later = {
       questions: [song, bus],
-      existingRsvps: [reply("ada")],
+      existingRsvps: [{ ...reply("ada"), submittedBy: { guestId: "bo", firstName: "Bo" } }],
       answers: [answer("song", "ada", { textValue: "Vogue" })],
     };
     setPage(later);
@@ -437,9 +437,11 @@ describe("answers on file", () => {
     expect(choice(card("Ada"), MEAL, "Lamb").checked).toBe(true);
     expect(songOf("Ada").value).toBe("");
     expect(screen.queryByText(BUS)).toBeNull();
+    expect(screen.queryByText("Answered by Bo")).toBeNull();
     setPage({ ...later, closed: true });
     flush();
     expect(within(card("Ada")).getByText("Vogue")).toBeTruthy();
+    expect(within(card("Ada")).getByText("Answered by Bo")).toBeTruthy();
     expect(within(card("Ada")).getByText("Attending")).toBeTruthy();
     first.unmount();
 

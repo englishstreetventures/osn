@@ -210,6 +210,7 @@ describe("withPlusOneRemoved", () => {
       ...household(
         [bo, cy, sam],
         [
+          reply("g-cy", "e2", { status: "declined" }),
           reply("g-bo", "e1", { status: "declined" }),
           reply("g-bo", "e2", { status: "maybe" }),
           reply("g-sam", "e1"),
@@ -217,7 +218,7 @@ describe("withPlusOneRemoved", () => {
       ),
       answers: [
         answer("meal", "g-sam"),
-        answer("meal", "g-sam", "e2"),
+        answer("drink", "g-sam", "e2"),
         answer("bus", null),
         answer("seat", "g-bo", "e2"),
         answer("hotel", null, "e2"),

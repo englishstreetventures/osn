@@ -194,6 +194,7 @@ describe.each([
 
   it("takes only the questions, the answers and who still agrees from the invite it reads again", async () => {
     const boReply = { ...adaReply, guestId: "bo" };
+    const byBo = { ...adaReply, submittedBy: { guestId: "bo", firstName: "Bo" } };
     const fresh = invite({
       member: { guestId: "bo" },
       members: [person("ada", "Adaeze"), person("bo", "Bo")],
@@ -204,7 +205,7 @@ describe.each([
       ],
     });
     const calls = serve(
-      [json(200, invite({ rsvps: [adaReply, boReply] })), json(200, fresh)],
+      [json(200, invite({ rsvps: [byBo, boReply] })), json(200, fresh)],
       [json(409, { error: "question_changed" }), json(200, { rsvps: [adaReply], answers: [] })],
     );
     await openForm();
@@ -215,6 +216,7 @@ describe.each([
 
     expect(tick().checked).toBe(false);
     expect(card("Ada").querySelector("legend")?.textContent).not.toContain("Adaeze");
+    expect(card("Ada").querySelector("legend")?.textContent).toContain("Answered by Bo");
     expect(document.querySelector("[data-event-card]")!.firstElementChild).toBe(eventCard);
     expect(
       within(eventCard as HTMLElement).getByRole("button", { name: /^RSVP given/ }),
