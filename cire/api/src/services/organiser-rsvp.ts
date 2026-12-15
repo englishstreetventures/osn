@@ -278,7 +278,7 @@ export const organiserRsvpService = {
         dietaryConsent: input.dietaryConsent && (hasDietaryData || carries),
         consentSource,
         consentVersion: covered ? rsvpConsentVersionFor(consentSource, isPlusOne) : undefined,
-        answersConsent: covered ? "stamp" : "keep",
+        answersConsent: covered && (attestedName !== undefined || !isPlusOne) ? "stamp" : "keep",
         plusOne: isPlusOne,
         recordedByOsnProfileId: actorOsnProfileId,
         attestedName,

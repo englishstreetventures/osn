@@ -982,6 +982,34 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
+  it("stamps a plus-one's record only for a save that names them, by either write path", async () => {
+    const consentOf = (reply: typeof rsvps.$inferSelect | undefined) => [
+      reply?.consentSource,
+      reply?.dietaryConsentVersion,
+      reply?.dietaryConsentAt,
+      reply?.dietaryAttestedByOsnProfileId,
+    ];
+    for (const dietaryEdit of [{}, { dietary: "" }]) {
+      for (const dietaryAttestedName of ["Alex Lee", "Sam Lee"]) {
+        const { db, app, stored } = setUp();
+        const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
+        guestAnswered(db, samId, true);
+        const before = stored();
+        const res = await put(app, samPath(db, samId), EDITOR, {
+          status: "attending",
+          ...dietaryEdit,
+          dietaryConsent: true,
+          dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+          dietaryAttestedName,
+        });
+        expect(res.status).toBe(200);
+        const after = stored();
+        expect(after.person).toEqual(before.person);
+        expect(consentOf(after.replies[0])).toEqual(consentOf(before.replies[0]));
+      }
+    }
+  });
+
   it("drops the record behind a cleared household answer from the other members' replies, and keeps one that stands for a dietary need", async () => {
     for (const dietaryEdit of [{}, { dietary: "" }]) {
       for (const dietary of ["", "Halal"]) {
