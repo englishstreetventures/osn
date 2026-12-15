@@ -39,6 +39,8 @@ const meal = {
 };
 const song = { id: "song", kind: "text", scope: "person", prompt: SONG, rev: 1, options: [] };
 
+const bus = { ...song, id: "bus", kind: "yes_no", scope: "household", prompt: "The bus home?" };
+
 const lunch = { ...song, id: "lunch", prompt: LUNCH };
 
 const adaLamb = {
@@ -450,24 +452,35 @@ describe.each([
     expect(calls.saves).toHaveLength(1);
   });
 
-  it("keeps its own copy for a plus-one who has another name on the invite it reads again", async () => {
-    const pat = { ...person("pat", "Pat"), plusOneOf: "ada" };
+  const pat = { ...person("pat", "Pat"), plusOneOf: "ada" };
+  it.each([
+    ["takes what is given for a plus-one", "of the same name", [pat], true],
+    ["keeps its own copy", "of another first name", [{ ...pat, firstName: "Quinn" }], false],
+    ["keeps its own copy", "of another last name", [{ ...pat, lastName: "Lee" }], false],
+    ["keeps its own copy", "who is not there", [], false],
+  ])("%s %s on the invite it reads again", async (_does, _who, there, takes) => {
     const patReply = { ...adaReply, guestId: "pat", dietary: "No sesame" };
     const patFish = { ...adaLamb, guestId: "pat", optionId: "fish" };
     const members = [person("ada", "Ada"), pat, person("bo", "Bo")];
-    const quinn = invite({
-      members: [members[0], { ...pat, firstName: "Quinn" }, members[2]],
+    const asked = [meal, song, bus];
+    const before = { members, rsvps: [adaReply, patReply], answers: [adaLamb, patFish] };
+    const busYes = {
+      ...adaLamb,
+      questionId: "bus",
+      guestId: null,
+      optionId: null,
+      boolValue: true,
+    };
+    const now = {
+      members: [members[0], ...there, members[2]],
       rsvps: [
         { ...adaReply, status: "declined" },
         { ...patReply, dietary: "Coeliac" },
       ],
-      answers: [{ ...patFish, optionId: "lamb" }],
-    });
+      answers: [{ ...patFish, optionId: "lamb" }, busYes],
+    };
     serve(
-      [
-        json(200, invite({ members, rsvps: [adaReply, patReply], answers: [adaLamb, patFish] })),
-        json(200, quinn),
-      ],
+      [json(200, invite(before, asked)), json(200, invite(now, asked))],
       [json(409, { error: "reply_changed" })],
     );
     await openForm();
@@ -478,8 +491,11 @@ describe.each([
       name: /Anything else/i,
       hidden: true,
     });
-    expect((needs as HTMLInputElement).value).toBe("No sesame");
-    expect(radio("Pat", "Barramundi").checked).toBe(true);
-    expect(alertText()).not.toContain("Pat");
+    expect((needs as HTMLInputElement).value).toBe(takes ? "Coeliac" : "No sesame");
+    expect(radio("Pat", takes ? "Lamb" : "Barramundi").checked).toBe(true);
+    expect(alertText()?.includes("Pat")).toBe(takes);
+    const busGroup = screen.getByRole("radiogroup", { name: bus.prompt, hidden: true });
+    const yes = within(busGroup).getByRole("radio", { name: "Yes", hidden: true });
+    expect((yes as HTMLInputElement).checked).toBe(true);
   });
 });

@@ -102,6 +102,8 @@ describe("plusOneOf", () => {
 
 describe("withPlusOneSaved", () => {
   it("places a new plus-one straight after the member who brought them", () => {
+    const last = withPlusOneSaved(household([cleo, bo]), saved());
+    expect(last.members.map((m) => m.guestId)).toEqual(["g-cleo", "g-bo", "g-sam"]);
     const next = withPlusOneSaved(household([bo, cleo]), saved());
     expect(next.members.map((m) => m.guestId)).toEqual(["g-bo", "g-sam", "g-cleo"]);
     expect(next.members[1]).toEqual({
@@ -148,6 +150,25 @@ describe("withPlusOneSaved", () => {
         reply("g-bo", "e1", given),
       ]);
       expect(answersOf(next)).toEqual(["meal:g-bo", "bus:household"]);
+    },
+  );
+
+  it.each([
+    ["dietary needs", { dietaryCleared: true }, "", ["meal:g-sam", "meal:g-bo"]],
+    ["answers", { answersCleared: true }, "No sesame", ["meal:g-bo"]],
+  ])(
+    "drops the %s alone when those went, under the name it already shows",
+    (_, flag, dietary, answers) => {
+      const given = { dietary: "No sesame", consentCurrent: true };
+      const next = withPlusOneSaved(
+        {
+          ...household([bo, sam], [reply("g-sam", "e1", given)]),
+          answers: [answer("meal", "g-sam"), answer("meal", "g-bo")],
+        },
+        saved({}, { created: false, ...flag }),
+      );
+      expect(next.rsvps).toEqual([reply("g-sam", "e1", { dietary })]);
+      expect(answersOf(next)).toEqual(answers);
     },
   );
 
@@ -198,11 +219,7 @@ describe("withPlusOneSaved", () => {
   });
 
   it("drops the answers of a plus-one the server replaced, and the household's where nobody else may come", () => {
-    const rows = [
-      reply("g-bo", "e1", { status: "declined" }),
-      reply("g-bo", "e2"),
-      reply("g-sam", "e1"),
-    ];
+    const rows = [reply("g-bo", "e1", { status: "declined" }), reply("g-sam", "e1")];
     const before = {
       ...household([bo, sam], rows),
       answers: [answer("meal", "g-sam"), answer("bus", null), answer("hotel", null, "e2")],

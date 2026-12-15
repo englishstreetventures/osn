@@ -50,6 +50,17 @@ const reply = (
   ...extra,
 });
 
+const samLamb = {
+  questionId: "meal",
+  eventId: "e1",
+  guestId: "g-sam",
+  optionId: "lamb",
+  textValue: null,
+  boolValue: null,
+  optionRetired: false,
+  asked: true,
+};
+
 function household(members: FamilyMember[], rsvps: RsvpSummary[] = []): ClaimResult {
   return { publicId: "LEE-OAK-AB12", familyName: "Lee", members, events: [], rsvps };
 }
@@ -345,19 +356,13 @@ describe("PlusOnePrompt — a named guest", () => {
         }),
       ),
     );
-    const lamb = {
-      questionId: "meal",
-      eventId: "e1",
-      guestId: "g-sam",
-      optionId: "lamb",
-      textValue: null,
-      boolValue: null,
-      optionRetired: false,
-      asked: true,
-    };
+    const rows = [
+      reply("g-sam", "e1", { dietaryPresets: presets }),
+      reply("g-bo", "e1", { dietaryPresets: ["vegan"] }),
+    ];
     const { result } = renderPrompt({
-      ...household([bo, sam], [reply("g-sam", "e1", { dietaryPresets: presets })]),
-      answers: [lamb, { ...lamb, guestId: "g-bo" }],
+      ...household([bo, sam], rows),
+      answers: [samLamb, { ...samLamb, guestId: "g-bo" }],
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Change name" }));
@@ -379,8 +384,11 @@ describe("PlusOnePrompt — a named guest", () => {
     fetchMock.mockRejectedValueOnce(new Error("net"));
     const alex = { ...savedSam().plusOne, firstName: "Alex" };
     fetchMock.mockResolvedValueOnce(json(200, savedSam({ plusOne: alex, created: false })));
-    const given = { dietary: "No sesame", dietaryPresets: ["other"], consentCurrent: true };
-    const { result } = renderPrompt(household([bo, sam], [reply("g-sam", "e1", given)]));
+    const given = { dietary: "No sesame", consentCurrent: true };
+    const { result } = renderPrompt({
+      ...household([bo, sam], [reply("g-sam", "e1", given)]),
+      answers: [samLamb],
+    });
     fireEvent.click(screen.getByRole("button", { name: "Change name" }));
     fireEvent.input(firstName(), { target: { value: "Alex" } });
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
@@ -388,10 +396,28 @@ describe("PlusOnePrompt — a named guest", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
     expect(
       await screen.findByText(
-        "The dietary requirements given for them were cleared. Add them again under Respond.",
+        "The dietary requirements, meal choice and answers given for them were cleared. Add them again under Respond.",
       ),
     ).toBeTruthy();
     expect(result().rsvps).toEqual([reply("g-sam", "e1")]);
+    expect(result().answers).toEqual([]);
+  });
+
+  it.each([
+    ["nothing when nothing went", false, null],
+    [
+      "what another device had given",
+      true,
+      "The meal choice and answers given for them were cleared. Add them again under Respond.",
+    ],
+  ])("says, when the same name is saved again, %s", async (_, answersCleared, words) => {
+    fetchMock.mockResolvedValue(json(200, savedSam({ created: false, answersCleared })));
+    const rows = [reply("g-sam", "e1", { dietary: "No sesame" })];
+    renderPrompt({ ...household([bo, sam], rows), answers: [samLamb] });
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Change name"));
+    expect(screen.queryByText(/were cleared/)?.textContent ?? null).toBe(words);
   });
 
   it("leaves the name alone when the change is cancelled", () => {
@@ -430,7 +456,8 @@ describe("PlusOnePrompt — a named guest", () => {
       asked: true,
     };
     const rows = [reply("g-bo", "e1", { status }), reply("g-sam", "e1")];
-    renderPrompt({ ...household([bo, sam], rows), answers: [bus] });
+    const answers = [bus, { ...bus, questionId: "wine", guestId: "g-sam" }];
+    renderPrompt({ ...household([bo, sam], rows), answers });
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.getByText(/Remove Sam Park\?/).textContent).toBe(
       `Remove Sam Park? Any replies you've given for them are removed too.${

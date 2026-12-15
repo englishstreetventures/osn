@@ -431,7 +431,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
       setDrafts(
         (held) => new Map([...held].filter(([key]) => !renamed.some((id) => isAnswerOf(key, id)))),
       );
-      agreed = new Set([...agreed].filter((id) => !mine(id)));
+      agreed = new Set();
     },
   );
 

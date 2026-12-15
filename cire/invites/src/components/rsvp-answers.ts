@@ -245,20 +245,17 @@ function sameRow(a: AnswerRow, b: AnswerRow): boolean {
 
 /**
  * The rows to draw now, with every one that says what it said before as the
- * same object, and the same list when they all do: a letter typed in one answer
- * then redraws that answer alone.
+ * same object: a letter typed in one answer then redraws that answer alone.
  */
 export function keepRows(
-  held: readonly AnswerRow[] | undefined,
+  held: readonly AnswerRow[] = [],
   now: readonly AnswerRow[],
 ): readonly AnswerRow[] {
-  if (held === undefined) return now;
   const before = new Map(held.map((row) => [row.key, row]));
-  const kept = now.map((row) => {
+  return now.map((row) => {
     const was = before.get(row.key);
     return was !== undefined && sameRow(was, row) ? was : row;
   });
-  return kept.length === held.length && kept.every((row, i) => row === held[i]) ? held : kept;
 }
 
 const takesOption = (kind: QuestionKind): boolean => kind === "meal" || kind === "single_choice";
@@ -456,7 +453,7 @@ export interface Coverage {
   plusOnes: readonly FamilyMember[];
   /** The one of `own` who stands behind a household answer given or changed
    *  here. */
-  signer?: FamilyMember;
+  signer?: FamilyMember | undefined;
 }
 
 /**
@@ -496,7 +493,6 @@ export function coverage(form: AnswerForm): Coverage {
   const plusOnes = covered.filter((m) => isPlusOne(m));
   const given = householdRows(form).some((row) => row.held && row.changed);
   const signer = given ? signerFor(form, own) : undefined;
-  if (signer === undefined) return { own, plusOnes };
   return { own: form.members.filter((m) => m === signer || own.includes(m)), plusOnes, signer };
 }
 
