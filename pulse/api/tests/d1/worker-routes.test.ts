@@ -12,7 +12,7 @@ import {
   type Request as MiniflareRequest,
 } from "miniflare";
 
-import { buildPulseApi, modulesOf, type BuiltWorker } from "./build";
+import { buildPulseApi, modulesOf, sharedPulseApi, type BuiltWorker } from "./build";
 
 setDefaultTimeout(60_000);
 
@@ -21,8 +21,43 @@ const ARTIFACTS = join(REPO, "e2e-artifacts", "pulse-api-workerd");
 const OSN = "https://osn.example";
 const HOST = "https://api.pulse.example";
 const RUNTIME_COMPILER = ["Code generation from strings disallowed", "EvalError", "exactMirror"];
+const PULSE_ORIGIN = "https://pulse.example";
+const FOREIGN_ORIGIN = "https://k11-foreign.example";
 
 type Stage = "dev" | "production";
+
+const PUBLIC: Readonly<Record<Stage, readonly string[]>> = {
+  dev: [
+    "GET /",
+    "GET /api/auth/oidc/callback",
+    "GET /api/auth/session",
+    "GET /events/",
+    "GET /events/discover",
+    "GET /events/today",
+    "GET /health",
+    "GET /openapi",
+    "GET /openapi/json",
+    "GET /ready",
+    "GET /venues/",
+    "OPTIONS /",
+    "OPTIONS /*",
+    "POST /api/auth/signout",
+  ],
+  production: [
+    "GET /",
+    "GET /api/auth/oidc/callback",
+    "GET /api/auth/session",
+    "GET /events/",
+    "GET /events/discover",
+    "GET /events/today",
+    "GET /health",
+    "GET /ready",
+    "GET /venues/",
+    "OPTIONS /",
+    "OPTIONS /*",
+    "POST /api/auth/signout",
+  ],
+};
 
 const pathOf = (route: string): string =>
   (route.split(" ")[1] ?? "/").replace(/:[A-Za-z_]+/g, "k11").replace(/\*$/, "k11");
@@ -49,7 +84,7 @@ async function boot(outdir: string, built: BuiltWorker, stage: Stage, signer: Ac
     OSN_API_URL: OSN,
     PULSE_API_ORIGIN: HOST,
     PULSE_LOGIN_URL: "https://pulse.example/",
-    PULSE_CORS_ORIGIN: "https://pulse.example",
+    PULSE_CORS_ORIGIN: PULSE_ORIGIN,
     PULSE_TRUSTED_PROXY_COUNT: "1",
     OSN_OIDC_CLIENT_ID: "pulse-k11",
     OSN_OIDC_CLIENT_SECRET: "pulse-k11-oidc-client-secret",
@@ -99,7 +134,11 @@ const send = async (
   mf: Miniflare,
   method: string,
   path: string,
-  options: { readonly body?: string; readonly token?: string } = {},
+  options: {
+    readonly body?: string;
+    readonly token?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<Sent> => {
   const response = await mf.dispatchFetch(`${HOST}${path}`, {
     method,
@@ -108,11 +147,33 @@ const send = async (
       "x-forwarded-for": nextIp(),
       ...(options.body === undefined ? {} : { "content-type": "application/json" }),
       ...(options.token === undefined ? {} : { authorization: `Bearer ${options.token}` }),
+      ...options.headers,
     },
     body: options.body,
   });
   return { status: response.status, body: await response.text() };
 };
+
+async function cookieWrites(mf: Miniflare): Promise<Record<string, Sent>> {
+  const write = (origin: string | undefined) =>
+    send(mf, "DELETE", "/events/k11", {
+      headers: {
+        cookie: "pulse_web_session=k11-not-a-session",
+        ...(origin === undefined ? {} : { origin }),
+      },
+    });
+  return {
+    allowed: await write(PULSE_ORIGIN),
+    foreign: await write(FOREIGN_ORIGIN),
+    none: await write(undefined),
+  };
+}
+
+const answered = (outcomes: readonly Outcome[]) =>
+  outcomes
+    .filter((outcome) => outcome.status >= 200 && outcome.status < 400)
+    .map((outcome) => outcome.route)
+    .toSorted();
 
 interface Outcome {
   readonly route: string;
@@ -151,7 +212,7 @@ afterAll(() => {
 });
 
 describe.each(["dev", "production"] as const)("pulse-api's AOT bundle on workerd (%s)", (stage) => {
-  const outdir = join(ARTIFACTS, `bundle-${stage}`);
+  let outdir: string;
   let built: BuiltWorker;
   let booted: Booted;
   let cold: number[];
@@ -160,11 +221,12 @@ describe.each(["dev", "production"] as const)("pulse-api's AOT bundle on workerd
   let created: Sent;
   let read: Sent;
   let listed: Sent;
+  let writes: Record<string, Sent>;
 
   beforeAll(async () => {
     const signer = await makeAccessTokenSigner();
     const token = await signer.sign("usr_pulse_k11", { issuer: OSN });
-    built = buildPulseApi(stage, outdir);
+    ({ outdir, built } = sharedPulseApi(stage));
     booted = await boot(outdir, built, stage, signer);
     cold = await Promise.all(
       Array.from(
@@ -182,9 +244,13 @@ describe.each(["dev", "production"] as const)("pulse-api's AOT bundle on workerd
     listed = await send(booted.mf, "GET", "/events/?status=upcoming", { token });
     outcomes = await runRoutes(booted.mf, built, token);
     unknown = (await send(booted.mf, "GET", "/k11-no-such-route")).status;
+    writes = await cookieWrites(booted.mf);
     const code = readFileSync(join(outdir, built.main));
     report[`pulse-api ${stage}`] = {
       cold,
+      cookieWrites: Object.fromEntries(
+        Object.entries(writes).map(([origin, sent]) => [origin, sent.status]),
+      ),
       created: created.status,
       read: read.status,
       listed: listed.status,
@@ -224,6 +290,26 @@ describe.each(["dev", "production"] as const)("pulse-api's AOT bundle on workerd
     ).toEqual([]);
     const log = booted.logs.join("\n");
     for (const line of RUNTIME_COMPILER) expect(log).not.toContain(line);
+  });
+
+  test("K11: the routes that answer a caller with no credential are exactly the public ones", () => {
+    expect(answered(outcomes)).toEqual([...PUBLIC[stage]]);
+  });
+
+  test("K11: a cookie-bearing write from a foreign origin, or from none, is refused by the origin guard", () => {
+    expect({
+      status: writes.allowed?.status,
+      body: JSON.parse(writes.allowed?.body ?? ""),
+    }).toEqual({
+      status: 401,
+      body: { message: "Unauthorized" },
+    });
+    const refusal = (sent: Sent | undefined) => ({
+      status: sent?.status,
+      message: (JSON.parse(sent?.body ?? "{}") as { message?: unknown }).message,
+    });
+    expect(refusal(writes.foreign)).toEqual({ status: 403, message: "Origin not allowed" });
+    expect(refusal(writes.none)).toEqual({ status: 403, message: "Missing Origin header" });
   });
 
   test("K11: every route with a body schema refuses a bad one with 422", () => {

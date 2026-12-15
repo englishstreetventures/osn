@@ -33,6 +33,28 @@ export function buildPulseApi(
   return JSON.parse(readFileSync(join(outdir, "worker.json"), "utf8"));
 }
 
+const shared = new Map<
+  "dev" | "production",
+  { readonly outdir: string; readonly built: BuiltWorker }
+>();
+
+/**
+ * pulse-api's AOT bundle for `stage`, built once per test process into the
+ * artifacts directory. `bun test tests/d1/` runs every file in one process, so
+ * the files that boot the same stage share one build.
+ */
+export function sharedPulseApi(stage: "dev" | "production"): {
+  readonly outdir: string;
+  readonly built: BuiltWorker;
+} {
+  const done = shared.get(stage);
+  if (done !== undefined) return done;
+  const outdir = join(REPO, "e2e-artifacts", "pulse-api-workerd", `bundle-${stage}`);
+  const entry = { outdir, built: buildPulseApi(stage, outdir) };
+  shared.set(stage, entry);
+  return entry;
+}
+
 /** Miniflare's module list for a built Worker: the main module first, source maps left out. */
 export function modulesOf(outdir: string, built: BuiltWorker) {
   return [built.main, ...built.modules.filter((module) => module !== built.main)]

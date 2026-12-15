@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { verifyArcToken } from "@shared/crypto";
@@ -13,7 +12,7 @@ import {
 } from "miniflare";
 
 import { BLOCK_BUDGET_MS } from "../../src/lib/worker-arc-keys";
-import { buildPulseApi, modulesOf, type BuiltWorker } from "./build";
+import { modulesOf, sharedPulseApi, type BuiltWorker } from "./build";
 
 const HOOK_TIMEOUT_MS = 120_000;
 setDefaultTimeout(60_000);
@@ -174,8 +173,7 @@ let logs: { readonly level: string; readonly message: string }[];
 const results: Record<string, unknown> = {};
 
 beforeAll(async () => {
-  outdir = await mkdtemp(join(tmpdir(), "pulse-api-workerd-build-"));
-  built = buildPulseApi("dev", outdir);
+  ({ outdir, built } = sharedPulseApi("dev"));
   signer = await makeAccessTokenSigner();
 }, HOOK_TIMEOUT_MS);
 
@@ -187,7 +185,6 @@ afterEach(async () => {
 afterAll(async () => {
   await mkdir(ARTIFACT_DIR, { recursive: true });
   await writeFile(join(ARTIFACT_DIR, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
-  if (outdir) await rm(outdir, { recursive: true, force: true });
 }, HOOK_TIMEOUT_MS);
 
 async function boot(): Promise<void> {
