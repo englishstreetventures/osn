@@ -61,6 +61,27 @@ describe("rateLimitMiddleware", () => {
     );
     expect(res.status).toBe(429);
   });
+
+  it("answers with the route's own refusal, at the same status and Retry-After", async () => {
+    const limiter = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const app = new Elysia({ aot: false })
+      .use(
+        rateLimitMiddleware(
+          limiter,
+          () =>
+            new Response("<p>Wait</p>", { status: 429, headers: { "Content-Type": "text/html" } }),
+        ),
+      )
+      .post("/test", () => ({ ok: true }));
+    const unresolved = await app.fetch(new Request("http://localhost/test", { method: "POST" }));
+    expect((await appRequest(app, "/test", { method: "POST" })).status).toBe(200);
+    for (const res of [unresolved, await appRequest(app, "/test", { method: "POST" })]) {
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("60");
+      expect(res.headers.get("content-type")).toBe("text/html");
+      expect(await res.text()).toBe("<p>Wait</p>");
+    }
+  });
 });
 
 describe("rateLimitMiddlewareByUser with a limiter that throws", () => {

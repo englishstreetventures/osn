@@ -195,7 +195,9 @@ describe("guest comms links", () => {
       new Request(url, { method: "POST", headers: { "cf-connecting-ip": TEST_CF_IP } }),
     );
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("save your address again");
+    const body = await res.text();
+    expect(body).toContain("<h1>Emails stopped</h1>");
+    expect(body).toContain("press “Start emails again” under “Wedding emails”");
     expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "unsubscribed" }]);
     expect((await counted("unsubscribe", "done")) - before).toBe(1);
     const later = new Date(NOW.getTime() + 3_600_000);
@@ -234,7 +236,12 @@ describe("guest comms links", () => {
     ] as const) {
       const res = await call(app, "POST", kind, t);
       expect(res.status).toBe(400);
-      expect(await res.text()).toContain("Remove your email address on your invitation");
+      const body = await res.text();
+      expect(body.includes("remove your email address on your invitation")).toBe(
+        kind === "unsubscribe",
+      );
+      expect(body.includes("unlink it there as well")).toBe(kind === "unsubscribe");
+      expect(body.includes("press “Confirm my email” again")).toBe(kind === "confirm");
     }
     expect((await counted("unsubscribe", "invalid")) - before).toBe(4);
     expect(suppressions(db)).toEqual([]);
@@ -293,9 +300,26 @@ describe("guest comms links", () => {
     expect(failing.failed()).toBeGreaterThan(0);
     failing.restore();
     expect(res.status).toBe(500);
-    expect(await res.text()).not.toContain("<h1>Done</h1>");
+    const body = await res.text();
+    expect(body).not.toContain("Emails stopped");
+    expect(body).not.toContain("Nothing was changed");
+    expect(body).toContain("We could not stop these emails just now.");
+    expect(body).toContain("remove your email address on your invitation");
     expect((await counted("unsubscribe", "failed")) - before).toBe(1);
     expect(suppressions(db)).toEqual([]);
+  });
+
+  it("R4g says the confirming failed, and names no way to stop emails, when that write fails", async () => {
+    const { db, app } = await build();
+    const failing = failStatements(db, (q) => /email_confirmations/i.test(q) && /insert/i.test(q));
+    const res = await call(app, "POST", "confirm", await token("confirm"));
+    expect(failing.failed()).toBeGreaterThan(0);
+    failing.restore();
+    expect(res.status).toBe(500);
+    const body = await res.text();
+    expect(body).toContain("We could not confirm your email just now.");
+    expect(body).not.toContain("remove your email address");
+    expect(confirmations(db)).toEqual([]);
   });
 
   it("R4e acts on a POST whatever body the mail client sends", async () => {
@@ -327,11 +351,38 @@ describe("guest comms links", () => {
     expect((await counted("unsubscribe", "unavailable")) - before).toBe(2);
   });
 
-  it("R6 limits each address", async () => {
-    const { app } = await build({ maxRequests: 1 });
+  it("R5b with no key, tells each link's reader what holds for them", async () => {
+    const { app } = await build({ secret: null });
+    const text = async (kind: "unsubscribe" | "confirm") =>
+      (await call(app, "GET", kind, "any")).text();
+    expect(await text("unsubscribe")).toContain("remove your email address on your invitation");
+    const confirm = await text("confirm");
+    expect(confirm).toContain("Until you confirm, we send no wedding emails to this address.");
+    expect(confirm).not.toContain("remove your email address");
+  });
+
+  it("R6 limits each address, and answers with a page that says nothing changed", async () => {
+    const { db, app } = await build({ maxRequests: 1 });
     const t = await token("unsubscribe");
-    expect((await call(app, "GET", "unsubscribe", t)).status).toBe(200);
-    expect((await call(app, "POST", "unsubscribe", t)).status).toBe(429);
+    const shown = await call(app, "GET", "unsubscribe", t);
+    expect(shown.status).toBe(200);
+    for (const [method, kind] of [
+      ["POST", "unsubscribe"],
+      ["GET", "unsubscribe"],
+      ["GET", "confirm"],
+      ["POST", "confirm"],
+    ] as const) {
+      const res = await call(app, method, kind, t);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("60");
+      for (const header of ["content-type", "cache-control", "content-security-policy"]) {
+        expect(res.headers.get(header)).toBe(shown.headers.get(header));
+      }
+      const body = await res.text();
+      expect(body).toContain("<h1>Please wait a minute</h1>");
+      expect(body).toContain("Nothing was changed.");
+    }
+    expect(suppressions(db)).toEqual([]);
   });
 
   it("R6b limits each address to 30 a minute by default", async () => {
@@ -384,7 +435,7 @@ describe("guest comms links", () => {
     const t = await token("unsubscribe");
     db.delete(guests).where(eq(guests.id, "gst_x")).run();
     const res = await call(app, "POST", "unsubscribe", t);
-    expect(await res.text()).toContain("<h1>Done</h1>");
+    expect(await res.text()).toContain("<h1>Emails stopped</h1>");
     expect(suppressions(db)).toEqual([
       { guestId: null, reason: "guest_removed_own" },
       { guestId: null, reason: "unsubscribed" },
@@ -405,8 +456,12 @@ describe("guest comms links", () => {
       const res = await call(app, "POST", link, t);
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body).toContain("no longer applies");
-      expect(body).toContain("Remove your email address on your invitation");
+      expect(body).toContain("<h1>This link no longer applies</h1>");
+      expect(body).toContain(
+        link === "confirm"
+          ? "This wedding is no longer on Cire, so there is nothing to confirm."
+          : "There was nothing here to stop, and nothing was changed.",
+      );
       expect((await counted(link, "nothing")) - before).toBe(1);
     }
     expect(suppressions(db)).toEqual([]);
@@ -424,7 +479,9 @@ describe("guest comms links", () => {
     const [row] = confirmations(db);
     expect(row).toMatchObject({ emailHash: hash });
     expect(db.select().from(emailConfirmationAsks).all()).toMatchObject([{ requests: 1 }]);
-    expect(await res.text()).toContain("<h1>Thank you</h1>");
+    const body = await res.text();
+    expect(body).toContain("<h1>Thank you</h1>");
+    expect(body).toContain("the next time your hosts send some");
     const stamped = new Date("2026-01-01T00:00:00Z");
     db.update(emailConfirmations)
       .set({ confirmedAt: stamped })
@@ -449,7 +506,8 @@ describe("guest comms links", () => {
       const res = await call(app, "POST", "confirm", await token("confirm"));
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body.includes("emails to it are stopped")).toBe(stopped);
+      expect(body.includes("<h1>Email confirmed, but emails are stopped</h1>")).toBe(stopped);
+      expect(body.includes("open your invitation and go to “Wedding emails”")).toBe(stopped);
       expect(body.includes("<h1>Thank you</h1>")).toBe(!stopped);
       expect(confirmations(db)).toHaveLength(1);
     },
@@ -529,7 +587,11 @@ describe("guest comms links", () => {
     const t = await token("unsubscribe", { to: { account: "acc_x" } });
     const res = await call(app, "POST", "unsubscribe", t);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("musubi account");
+    const body = await res.text();
+    expect(body).toContain("<h1>Emails stopped</h1>");
+    expect(body).toContain("You will get no more emails for this invitation.");
+    expect(body).toContain("unlink your musubi account on your invitation, then link it again");
+    expect(body).not.toContain("Start emails again");
     expect(suppressions(db)).toEqual([]);
     const after = stops(db);
     expect(after).toMatchObject({ gst_z: null, gst_elsewhere: null });
@@ -554,7 +616,9 @@ describe("guest comms links", () => {
       accountEmail: "account@example.test",
     });
     const t = await token("unsubscribe", { guestId: "gst_x", to: { account: "acc_x" } });
-    expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain("<h1>Done</h1>");
+    expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain(
+      "<h1>Emails stopped</h1>",
+    );
     expect(stops(db).gst_y).toBeInstanceOf(Date);
     expect(suppressions(db)).toEqual([]);
   });
@@ -564,7 +628,9 @@ describe("guest comms links", () => {
     db.insert(emailConfirmations).values({ weddingId: W, emailHash: hash, confirmedAt: NOW }).run();
     const t = await token("unsubscribe", { to: { account: "acc_x" } });
     for (let i = 0; i < 2; i += 1) {
-      expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain("<h1>Done</h1>");
+      expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain(
+        "<h1>Emails stopped</h1>",
+      );
     }
     expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "account_stopped" }]);
     const { calls, result } = await sendOnce(db);
@@ -612,8 +678,8 @@ describe("guest comms links", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).not.toContain("<h1>Done</h1>");
-    expect(body).toContain("no longer applies");
+    expect(body).not.toContain("Emails stopped");
+    expect(body).toContain("<h1>This link no longer applies</h1>");
     expect((await counted("unsubscribe", "nothing")) - before).toBe(1);
     expect(suppressions(db)).toEqual([]);
   });
