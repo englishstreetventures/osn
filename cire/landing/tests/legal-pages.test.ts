@@ -92,6 +92,12 @@ describe("legal pages", () => {
     );
   });
 
+  it("the hosts' notice says why a guest is mailed at a linked account's address, and that hosts never see it", () => {
+    expect(flat(hosts)).toMatch(
+      /at that account(’|&rsquo;)s address (—|&mdash;) your legitimate interest in reaching a guest where they use the account they linked\. We never show you that address\./,
+    );
+  });
+
   it("the hosts' notice names the gift record the couple keep after the guest data goes", () => {
     expect(hosts).toMatch(/the couple keep a record of their gifts with no guest names in it/);
     expect(hosts).toMatch(/the amount, currency and day of each money gift/);

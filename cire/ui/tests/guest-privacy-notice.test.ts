@@ -75,10 +75,11 @@ describe("guest privacy notice", () => {
     for (const text of [
       "Your hosts never see your Musubi account’s email address",
       "The basis for using it is your hosts’ legitimate interest",
-      "still holds after the link is removed",
+      "still holds after you remove the link",
+      "If your hosts remove it, we ask you to confirm the address on your invitation again before we send it any other email",
       "when you sign out everywhere or withdraw Cire’s access in Musubi",
       "how often each was asked",
-      "We copy the address from your Musubi sign-in when you link, and each time you sign in to Cire",
+      "We copy the address from your Musubi sign-in when you link, and when you sign in to Cire with the same Musubi profile",
       "stops every email about this wedding to your account, and to the address on your invitation",
       "If we hold no address for your account, we use the one on your invitation",
       "Your invitation does not show the address either",

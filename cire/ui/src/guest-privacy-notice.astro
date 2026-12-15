@@ -244,8 +244,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <ul>
     <li>
-      We copy the address from your Musubi sign-in when you link, and each time you sign in to
-      Cire. If we hold no address for your account, we use the one on your invitation.
+      We copy the address from your Musubi sign-in when you link, and when you sign in to Cire
+      with the same Musubi profile. If we hold no address for your account, we use the one on
+      your invitation.
     </li>
     <li>
       We delete the copy when you or your hosts remove the link, when you sign out everywhere or
@@ -253,7 +254,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     </li>
     <li>
       The stop link in an email to your account stops every email about this wedding to your
-      account, and to the address on your invitation. It still holds after the link is removed.
+      account, and to the address on your invitation. It still holds after you remove the link.
+      If your hosts remove it, we ask you to confirm the address on your invitation again before
+      we send it any other email.
     </li>
     <li>
       To undo that, remove the link and link again. Or remove the link, start the emails again on
