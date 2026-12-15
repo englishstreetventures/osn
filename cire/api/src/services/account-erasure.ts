@@ -28,9 +28,11 @@ import { Data, Effect } from "effect";
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
+import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
 import { accountLinksWhere, clearViaLinkFor } from "./account-link";
+import { carryAccountStopStatement } from "./email-suppression";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -598,6 +600,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
           ...(host
             ? []
             : [
+                carryAccountStopStatement(db, accountLinksWhere(input.accountId, p)),
                 clearViaLinkFor(db, accountLinksWhere(input.accountId, p)),
                 db.delete(guestAccountLinks).where(accountLinksWhere(input.accountId, p)),
               ]),
@@ -607,14 +610,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
           db
             .delete(realtimeSubscribeBudget)
             .where(inProfiles(realtimeSubscribeBudget.osnProfileId, p)),
-          db
-            .delete(ownerNoticeBudget)
-            .where(
-              inArray(
-                ownerNoticeBudget.key,
-                sql`(SELECT 'actor:' || value FROM json_each(${JSON.stringify(p)}))`,
-              ),
-            ),
+          db.delete(ownerNoticeBudget).where(countsOnProfileOf(p)),
           db
             .update(weddings)
             .set({

@@ -954,8 +954,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
-  it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
-    const now = new Date();
+  it("F39: unlinking a seat carries its stop, clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "unlink@example.test");
+    await db.update(guests).set({ emailHash }).where(eq(guests.id, GUEST_1));
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_unlink",
       guestId: GUEST_1,
@@ -963,6 +965,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnAccountId: "acc_d1_unlink",
       osnProfileId: "usr_d1_unlink",
+      mailStoppedAt: now,
       linkedAt: now,
       updatedAt: now,
     });
@@ -983,6 +986,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(rsvps.id, "rsvp_d1_unlink"))
       )[0]?.viaLink,
       links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+      stops: await db
+        .select({ reason: emailSuppressions.reason, at: emailSuppressions.createdAt })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.emailHash, emailHash)),
     });
     const unlink = accountLinkService.unlink({
       familyId: FAMILY_ID,
@@ -998,13 +1005,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
     try {
       const exit = await run(Effect.exit(unlink));
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(await state()).toEqual({ viaLink: true, links: 1 });
+      expect(await state()).toEqual({ viaLink: true, links: 1, stops: [] });
     } finally {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
     await run(unlink);
-    expect(await state()).toEqual({ viaLink: false, links: 0 });
+    expect(await state()).toEqual({
+      viaLink: false,
+      links: 0,
+      stops: [{ reason: "account_stopped", at: now }],
+    });
   });
 
   it(

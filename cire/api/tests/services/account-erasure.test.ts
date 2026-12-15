@@ -398,7 +398,7 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(db, `w${i}`, [P]);
     const statements = recordStatements(db);
     expect(await erase(db).result).toEqual({ status: "done", kept: [] });
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22);
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 23);
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 
@@ -952,7 +952,10 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .run();
       db.insert(realtimeSubscribeBudget).values({ osnProfileId: profile, day: "2026-11-16" }).run();
       db.insert(ownerNoticeBudget)
-        .values({ key: `actor:${profile}`, day: "2026-11-16" })
+        .values([
+          { key: `actor:${profile}`, day: "2026-11-16" },
+          { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
+        ])
         .run();
     }
     db.insert(ownerNoticeBudget).values({ key: "wedding:wed_a", day: "2026-11-16" }).run();
@@ -974,7 +977,7 @@ describe("accountErasureService.erase — the account's own rows and its name on
         .all()
         .map((r) => r.key)
         .toSorted(),
-    ).toEqual([`actor:${OTHER}`, "wedding:wed_a"]);
+    ).toEqual([`actor:${OTHER}`, `asks:${OTHER}`, "wedding:wed_a"]);
   });
 
   it("a guest account link of the person's profile goes too, whatever account it names", async () => {
@@ -1669,7 +1672,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     expect(recipients(sent)).toEqual([["registry-payout-holder-erased", "other@example.test"]]);
   });
 
-  it("a call at the cap that mails the owners of each wedding stays inside 42 of the 50 D1 queries", async () => {
+  it("a call at the cap that mails the owners of each wedding stays inside 43 of the 50 D1 queries", async () => {
     const db = makeDb();
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) {
       wedding(db, `w${i}`, [P, OTHER]);
@@ -1680,7 +1683,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     expect(await eraseNotifying(db, hook)).toEqual({ status: "done", kept: [] });
     expect(sent).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
     expect(marked).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22 + 3 * 3);
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 23 + 3 * 3);
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 });
@@ -1730,7 +1733,10 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   function budgets(db: TestDb, profile: string) {
     db.insert(realtimeSubscribeBudget).values({ osnProfileId: profile, day: "2026-11-16" }).run();
     db.insert(ownerNoticeBudget)
-      .values({ key: `actor:${profile}`, day: "2026-11-16" })
+      .values([
+        { key: `actor:${profile}`, day: "2026-11-16" },
+        { key: `asks:${profile}`, day: "2026-11-16", sent: 4 },
+      ])
       .run();
   }
 
@@ -1831,7 +1837,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
         .from(ownerNoticeBudget)
         .all()
         .map((r) => r.key),
-    ).toEqual([`actor:${BYSTANDER}`]);
+    ).toEqual([`actor:${BYSTANDER}`, `asks:${BYSTANDER}`]);
 
     for (const [table, column, where, after] of ATTRIBUTION) {
       const held = where.replace("wed_attr", "w_held");
@@ -2068,6 +2074,6 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     holdsAccount(db, "w_held", P);
     const statements = recordStatements(db);
     expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22);
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 23);
   });
 });

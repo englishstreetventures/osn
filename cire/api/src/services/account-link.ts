@@ -4,9 +4,10 @@ import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
+import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
 import type { Db } from "../db";
 import type { AccountLinkMatchResult } from "../metrics";
+import { carryAccountStopStatement } from "./email-suppression";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -335,7 +336,8 @@ export const accountLinkService = {
 
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
-   * replies that seat sent, in one batch. Scoped to `(familyId, guestId)` so
+   * replies that seat sent, in one batch that first carries a stop on the link
+   * to the seat's own address ({@link carryAccountStopStatement}). Scoped to `(familyId, guestId)` so
    * a session can only unlink invitees in its own household, and to
    * `osnAccountId`, the account the caller checked, so a link another account
    * writes after that check matches nothing. Idempotent: removing a link that
@@ -351,7 +353,8 @@ export const accountLinkService = {
       const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
       yield* Effect.tryPromise({
         try: () =>
-          commitBatchResults(db, [
+          commitBatch(db, [
+            carryAccountStopStatement(db, seat),
             clearViaLinkFor(db, seat),
             db.delete(guestAccountLinks).where(seat),
           ]),
@@ -367,7 +370,8 @@ export const accountLinkService = {
   /**
    * A guest's removal of their Cire data: every link of the account
    * ({@link accountLinksWhere}) and the "signed in" mark on every reply those
-   * seats sent, in one batch, the mark first. Answers how many links went and
+   * seats sent, in one batch, the mark first, with each link's stop carried to
+   * its seat's own address ({@link carryAccountStopStatement}). Answers how many links went and
    * how many replies lost the mark; an account with no links answers zeros
    * and writes nothing. No cap: an account holds a link per invitation.
    */
@@ -378,9 +382,10 @@ export const accountLinkService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const links = accountLinksWhere(input.accountId, input.profileIds);
-      const [cleared, deleted] = yield* Effect.tryPromise({
+      const [, cleared, deleted] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
+            carryAccountStopStatement(db, links),
             clearViaLinkFor(db, links),
             db.delete(guestAccountLinks).where(links),
           ]),

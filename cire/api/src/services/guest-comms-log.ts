@@ -17,12 +17,11 @@ import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
+import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import { bindsSeat } from "./email-suppression";
 import {
   askBlocked,
-  askBudgetKey,
   ASKS_PER_HOST_PER_DAY,
-  budgetDay,
   type GuestCommsSkipReason,
   mailedRecently,
 } from "./guest-comms-plan";
@@ -174,8 +173,8 @@ export function claimAsksStatements(
   const asks = rows.filter((r) => r.to !== undefined && "mailbox" in r.to);
   if (asks.length === 0) return [];
   const nowS = epochSeconds(send.now);
-  const key = askBudgetKey(send.hostOsnProfileId);
-  const day = budgetDay(send.now);
+  const key = noticeBudgetKey.asks(send.hostOsnProfileId);
+  const day = noticeBudgetDay(send.now);
   const payload = payloadOf(asks);
   return [
     db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
@@ -236,8 +235,8 @@ export function releaseAsksStatements(
       .set({ sent: sql`max(${ownerNoticeBudget.sent} - ${mailboxes.length}, 0)` })
       .where(
         and(
-          eq(ownerNoticeBudget.key, askBudgetKey(send.hostOsnProfileId)),
-          eq(ownerNoticeBudget.day, budgetDay(send.now)),
+          eq(ownerNoticeBudget.key, noticeBudgetKey.asks(send.hostOsnProfileId)),
+          eq(ownerNoticeBudget.day, noticeBudgetDay(send.now)),
         ),
       ),
   ];

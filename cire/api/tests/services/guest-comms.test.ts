@@ -22,6 +22,7 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { guestLinkKeysFor, openGuestLink } from "../../src/lib/guest-comms-links";
 import { CIRE_METRICS } from "../../src/metrics";
+import { accountErasureService } from "../../src/services/account-erasure";
 import { accountLinkService } from "../../src/services/account-link";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import {
@@ -1647,6 +1648,116 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
         { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
       ]);
     }
+  });
+
+  type Remove = (home: string, guestId: string) => Effect.Effect<unknown, unknown, DbService>;
+  const removals: readonly [string, Remove][] = [
+    [
+      "the guest unlinks",
+      (home, guestId) =>
+        accountLinkService.unlink({ familyId: home, guestId, osnAccountId: "acc_ada" }),
+    ],
+    [
+      "the guest removes their Cire data",
+      () => accountLinkService.removeForAccount({ accountId: "acc_ada", profileIds: ["usr_ada"] }),
+    ],
+    [
+      "the account is erased",
+      () =>
+        accountErasureService.erase({ accountId: "acc_ada", profileIds: ["usr_ada"], now: NOW }),
+    ],
+  ];
+
+  async function removedWorld(
+    remove: Remove,
+    link: { mailStoppedAt?: Date } = {},
+    own: { email?: string | null } = {},
+  ) {
+    const world = await linkedWorld(link, own);
+    await confirmed(world.db, "seat@example.test");
+    const shares = await seat(world.db, household(world.db), "seat@example.test");
+    await Effect.runPromise(
+      remove(world.home, world.linked).pipe(
+        Effect.provideService(DbService, world.db),
+        Effect.asVoid,
+      ),
+    );
+    expect(world.db.select().from(guestAccountLinks).all()).toEqual([]);
+    return { ...world, shares };
+  }
+
+  const rowsFor = (db: TestDb) =>
+    db
+      .select({
+        guestId: emailSuppressions.guestId,
+        emailHash: emailSuppressions.emailHash,
+        reason: emailSuppressions.reason,
+        createdAt: emailSuppressions.createdAt,
+      })
+      .from(emailSuppressions)
+      .all();
+
+  describe.each(removals)("when %s", (_, remove) => {
+    const STOPPED_AT = new Date(NOW.getTime() - DAY_MS);
+
+    it("K13 a stop on the link carries to the seat's own address, for that seat alone, until the guest saves it again", async () => {
+      const { db, linked, shares } = await removedWorld(remove, { mailStoppedAt: STOPPED_AT });
+      const emailHash = await hashGuestEmail(W, "seat@example.test");
+      expect(rowsFor(db)).toEqual([
+        { guestId: linked, emailHash, reason: "account_stopped", createdAt: STOPPED_AT },
+      ]);
+      const first = fakeKeyedEmail();
+      await send(db, first.layer);
+      expect(sentTo(first.calls)).toEqual(["seat@example.test"]);
+      expect(logFor(db, linked)).toEqual([
+        { kind: "save_the_date", result: "skipped", reason: "suppressed", via: false },
+      ]);
+      expect(logFor(db, shares)[0]).toMatchObject({ result: "sent" });
+
+      await Effect.runPromise(
+        guestEmailService
+          .setOwn(
+            {
+              guestId: linked,
+              weddingId: W,
+              email: "seat@example.test",
+              rsvpClosed: false,
+              optOuts: 1,
+            },
+            "seat@example.test",
+          )
+          .pipe(Effect.provideService(DbService, db)),
+      );
+      const second = fakeKeyedEmail();
+      await send(db, second.layer, request({ kind: "event_update" }));
+      expect(sentTo(second.calls)).toEqual(["seat@example.test", "seat@example.test"]);
+    });
+
+    it("K13b a link nobody stopped leaves no stop behind", async () => {
+      const { db, linked } = await removedWorld(remove);
+      expect(rowsFor(db)).toEqual([]);
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer);
+      expect(logFor(db, linked)[0]).toMatchObject({ result: "sent", via: false });
+      expect(sentTo(calls)).toEqual(["seat@example.test", "seat@example.test"]);
+    });
+
+    it("K13c a stopped link of a seat with no address of its own leaves no row", async () => {
+      const { db } = await removedWorld(remove, { mailStoppedAt: STOPPED_AT }, { email: null });
+      expect(rowsFor(db)).toEqual([]);
+    });
+  });
+
+  it("K13d an opt-out the seat already holds keeps its own reason when a stop is carried", async () => {
+    const { db, home, linked } = await linkedWorld({ mailStoppedAt: NOW });
+    await suppress(db, "seat@example.test", "unsubscribed", linked);
+    const before = rowsFor(db);
+    await Effect.runPromise(
+      accountLinkService
+        .unlink({ familyId: home, guestId: linked, osnAccountId: "acc_ada" })
+        .pipe(Effect.provideService(DbService, db)),
+    );
+    expect(rowsFor(db)).toEqual(before);
   });
 
   it("K12 unlinking and linking again undoes a stop made from the link", async () => {

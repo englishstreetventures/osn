@@ -18,6 +18,7 @@ import { Effect } from "effect";
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
+import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
 import { bindsSeat, hashGuestEmail } from "./email-suppression";
 
 /** A kind of guest email a caller sends; the confirmation is the pipeline's own. */
@@ -52,12 +53,6 @@ const ASK_SPACING_S = 7 * 24 * 60 * 60;
 
 /** Confirmation emails one host may cause in a UTC day, over all their weddings. */
 export const ASKS_PER_HOST_PER_DAY = 1000;
-
-/** The `owner_notice_budget` key a host's confirmation emails count on. */
-export const askBudgetKey = (osnProfileId: string): string => `asks:${osnProfileId}`;
-
-/** The UTC day `owner_notice_budget` counts `at` in. */
-export const budgetDay = (at: Date): string => at.toISOString().slice(0, 10);
 
 /** True for an `email_confirmation_asks` row whose mailbox may not be asked again yet. */
 export const askBlocked = (nowS: number): SQL =>
@@ -260,8 +255,8 @@ export function planGuestMail(
           .from(ownerNoticeBudget)
           .where(
             and(
-              eq(ownerNoticeBudget.key, askBudgetKey(request.hostOsnProfileId)),
-              eq(ownerNoticeBudget.day, budgetDay(now)),
+              eq(ownerNoticeBudget.key, noticeBudgetKey.asks(request.hostOsnProfileId)),
+              eq(ownerNoticeBudget.day, noticeBudgetDay(now)),
             ),
           ),
       ]),
