@@ -2,7 +2,21 @@ import { organiserSessions } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
-import { and, eq, exists, gte, isNull, lte } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  gte,
+  isNull,
+  lte,
+  ne,
+  not,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
@@ -31,6 +45,8 @@ class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWrite
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const REVOKE_MARK_SECONDS = 60 * 60;
+
+const REVOKE_IDS_KEPT = 8;
 
 const revokeMarkId = (osnProfileId: string): string => `osr_${osnProfileId}`;
 
@@ -305,31 +321,66 @@ export const organiserSessionService = {
    * leaves a row marking when this happened, for an hour, which refuses a
    * sign-in that began by then ({@link organiserSessionService.create}). An ID
    * token lives five minutes, so no such sign-in is left when the row goes.
+   *
+   * The mark's time only moves forward, and the mark holds the ids of the
+   * profile's last eight requests. `requestId` is the caller's own, the same in
+   * every try of one request: one the mark holds already changes nothing. A
+   * request no later than the mark ends no session, since every session left
+   * began after the mark; it still forgets the addresses, as the later request
+   * may have named no account. A caller with no id gets a new one each time.
    */
   revokeAllForProfile(
     osnProfileId: string,
     osnAccountId?: string,
+    requestId: string = crypto.randomUUID(),
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = new Date();
       const mark = revokeMarkId(osnProfileId);
+      const seen = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
+      const markWhere = (held: SQL | undefined) =>
+        db
+          .select({ id: organiserSessions.id })
+          .from(organiserSessions)
+          .where(and(eq(organiserSessions.id, mark), held));
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            db.delete(organiserSessions).where(eq(organiserSessions.osnProfileId, osnProfileId)),
+            db
+              .delete(organiserSessions)
+              .where(
+                and(
+                  eq(organiserSessions.osnProfileId, osnProfileId),
+                  ne(organiserSessions.id, mark),
+                  notExists(markWhere(or(seen, gte(organiserSessions.createdAt, now)))),
+                ),
+              ),
+            clearLinkedAccountEmailsStatement(
+              db,
+              osnProfileId,
+              osnAccountId,
+              notExists(markWhere(seen)),
+            ),
             db
               .insert(organiserSessions)
               .values({
                 id: mark,
-                token: mark,
+                token: `${mark} ${requestId}`,
                 osnProfileId,
                 osnSub: "",
                 expiresAt: new Date(now.getTime() + REVOKE_MARK_SECONDS * 1000),
                 createdAt: now,
               })
-              .onConflictDoNothing(),
-            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId),
+              .onConflictDoUpdate({
+                target: organiserSessions.id,
+                set: {
+                  token: sql`substr(excluded.token || substr(${organiserSessions.token}, ${mark.length + 1}), 1, ${mark.length + REVOKE_IDS_KEPT * (requestId.length + 1)})`,
+                  createdAt: sql`max(${organiserSessions.createdAt}, excluded.created_at)`,
+                  expiresAt: sql`max(${organiserSessions.expiresAt}, excluded.expires_at)`,
+                },
+                setWhere: not(seen),
+              }),
           ]),
         catch: (e) =>
           new OrganiserSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),

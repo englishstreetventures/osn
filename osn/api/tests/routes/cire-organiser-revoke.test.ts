@@ -40,6 +40,7 @@ interface CireCall {
   readonly url: string;
   readonly authorization: string | null;
   readonly body: unknown;
+  readonly requestId: unknown;
   readonly redirect: RequestInit["redirect"];
 }
 
@@ -74,10 +75,12 @@ function fakeCire(respond: () => Promise<Response> = async () => Response.json({
   const calls: CireCall[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const { requestId, ...body } = JSON.parse(String(init?.body));
     calls.push({
       url,
       authorization: new Headers(init?.headers).get("authorization"),
-      body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      body,
+      requestId,
       redirect: init?.redirect,
     });
     return respond();
@@ -554,6 +557,32 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(calls.map((c) => c.url)).toEqual([
       `${given.replace(/\/$/, "")}/internal/revoke-organiser-sessions`,
     ]);
+  });
+});
+
+describe("the id a request carries", () => {
+  const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+  it("is the same in all its tries, and new for each profile and each event", async () => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const calls = fakeCire(async () => Response.json({ error: "revoke_failed" }, { status: 500 }));
+
+    for (let event = 1; event <= 2; event += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one sign-out after the other
+      await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
+    }
+
+    expect(calls).toHaveLength(12);
+    const tries = new Map<unknown, unknown[]>();
+    for (const { requestId, body } of calls) {
+      expect(requestId).toMatch(UUID);
+      tries.set(requestId, [...(tries.get(requestId) ?? []), body]);
+    }
+    expect([...tries.values()].map((bodies) => bodies.length)).toEqual([3, 3, 3, 3]);
+    for (const bodies of tries.values()) expect(bodies).toEqual([bodies[0], bodies[0], bodies[0]]);
   });
 });
 

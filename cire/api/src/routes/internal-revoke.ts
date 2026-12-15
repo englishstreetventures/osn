@@ -25,10 +25,14 @@ const PREFIX = "/internal";
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
- * The body is `{ osnProfileId, osnAccountId? }`. With the account id, the
+ * The body is `{ osnProfileId, osnAccountId?, requestId? }`. With the account id, the
  * address kept for the account's guest links goes whichever profile made them,
  * one that has since been deleted included; without it, only where this profile
  * made one. osn-api leaves it out for a deleted profile, whose account lives on.
+ * `requestId` is a UUID, the same in every try of one request, so a try of a
+ * request already carried out changes nothing; a request without one is always
+ * new. A field the route does not know is ignored, because the two Workers
+ * deploy apart.
  *
  * **Auth.** cire-api is otherwise only an ARC *client* (it signs tokens to call
  * osn-api) and has no inbound ARC verifier — standing up osn-api key
@@ -85,6 +89,9 @@ const RevokeBody = Schema.Struct({
   osnAccountId: Schema.optional(
     Schema.String.check(Schema.isMaxLength(64), Schema.isPattern(/^acc_[A-Za-z0-9_]+$/)),
   ),
+  requestId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)),
+  ),
 });
 
 export const createInternalRevokeRoutes = (
@@ -121,10 +128,10 @@ export const createInternalRevokeRoutes = (
         set.status = 400;
         return { error: "invalid_request" };
       }
-      const { osnProfileId, osnAccountId } = body.value;
+      const { osnProfileId, osnAccountId, requestId } = body.value;
 
       const ok = await runCire(
-        organiserSessionService.revokeAllForProfile(osnProfileId, osnAccountId).pipe(
+        organiserSessionService.revokeAllForProfile(osnProfileId, osnAccountId, requestId).pipe(
           Effect.as(true),
           Effect.provideService(DbService, db),
           Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),

@@ -1,11 +1,12 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
-import { organiserSessions } from "@cire/db";
+import { guests, organiserSessions } from "@cire/db";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { DbService, dbQuery } from "../../src/db";
+import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import {
   organiserSessionService,
@@ -15,6 +16,7 @@ import type { OrganiserIdentity } from "../../src/services/organiser-session";
 import type { OsnProfileDisplay, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
+import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const withDb = effWith(TestDbLayer);
@@ -285,6 +287,195 @@ describe("the mark a revoke leaves", () => {
           Promise.all(["revoked", "error", "ok"].map(counted)),
         );
         expect(afterFailure.map((n, i) => n - after[i]!)).toEqual([0, 1, 0]);
+      }),
+    ),
+  );
+});
+
+describe("revokes that commit out of order, or twice", () => {
+  const START = Date.UTC(2026, 0, 1);
+  const [A, B, C] = ["a", "b", "c"].map(
+    (c) => `${c.repeat(8)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(4)}-${c.repeat(12)}`,
+  ) as [string, string, string];
+
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const at = (second: number) =>
+    Effect.sync(() => void setSystemTime(new Date(START + second * 1000)));
+  const revoke = (second: number, requestId?: string, osnAccountId?: string) =>
+    at(second).pipe(
+      Effect.andThen(
+        organiserSessionService.revokeAllForProfile("usr_organiser", osnAccountId, requestId),
+      ),
+    );
+  const signIn = (second: number, began = second) =>
+    at(second).pipe(
+      Effect.andThen(
+        organiserSessionService.create(
+          identity({ email: `at-${second}@example.test` }),
+          new Date(START + began * 1000),
+        ),
+      ),
+    );
+  const held = Effect.gen(function* () {
+    const db = yield* DbService;
+    const rows = yield* dbQuery(() => db.select().from(organiserSessions).all());
+    const marks = rows.filter((row) => row.id.startsWith("osr_"));
+    return {
+      sessions: rows.filter((row) => row.id.startsWith("oss_")).map((row) => row.email),
+      marks: marks.map((row) => ({
+        at: (row.createdAt.getTime() - START) / 1000,
+        until: (row.expiresAt.getTime() - START) / 1000,
+      })),
+    };
+  });
+  const withLink = (
+    osnProfileId: string,
+    test: (address: () => string | null | undefined) => Effect.Effect<void, unknown, DbService>,
+  ) => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const guestId = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all()[0]!.id;
+    insertGuestAccountLink(db, {
+      guestId,
+      osnAccountId: "acc_organiser",
+      osnProfileId,
+      accountEmail: "old@example.test",
+    });
+    return Effect.runPromise(
+      test(() => accountEmails(db)[guestId]).pipe(Effect.provideService(DbService, db)),
+    );
+  };
+
+  it(
+    "keeps the later time when an older request commits last, so a sign-in between the two stays refused",
+    withDb(
+      Effect.gen(function* () {
+        yield* revoke(62, B);
+        yield* revoke(60, A);
+        expect(yield* held).toEqual({ sessions: [], marks: [{ at: 62, until: 62 + 3600 }] });
+
+        const refused = yield* Effect.flip(signIn(63, 61));
+        expect(refused._tag).toBe("OrganiserSessionRevoked");
+        expect((yield* held).sessions).toEqual([]);
+      }),
+    ),
+  );
+
+  it(
+    "ends no session made after the newer request when an older one commits last",
+    withDb(
+      Effect.gen(function* () {
+        yield* signIn(5);
+        yield* revoke(10, B);
+        yield* signIn(11);
+        yield* revoke(9, A);
+        expect(yield* held).toEqual({
+          sessions: ["at-11@example.test"],
+          marks: [{ at: 10, until: 10 + 3600 }],
+        });
+      }),
+    ),
+  );
+
+  it(
+    "ends what stood at the first of two requests in one second, and nothing made since at the second",
+    withDb(
+      Effect.gen(function* () {
+        yield* signIn(10);
+        yield* revoke(10, A);
+        expect((yield* held).sessions).toEqual([]);
+        yield* signIn(11);
+        yield* revoke(10, B);
+        expect((yield* held).sessions).toEqual(["at-11@example.test"]);
+      }),
+    ),
+  );
+
+  it("clears the account's addresses for an older request that commits last, when the newer one named no account", () =>
+    withLink("usr_organiser_other", (address) =>
+      Effect.gen(function* () {
+        yield* revoke(10, B);
+        expect(address()).toBe("old@example.test");
+        yield* revoke(9, A, "acc_organiser");
+        expect(address()).toBeNull();
+      }),
+    ));
+
+  it("does nothing for a request it has seen: the sign-in and the address since then stand, and one under way goes through", () =>
+    withLink("usr_organiser", (address) =>
+      Effect.gen(function* () {
+        yield* revoke(10, A, "acc_organiser");
+        expect(address()).toBeNull();
+        yield* signIn(13);
+        yield* revoke(15, A, "acc_organiser");
+        expect(address()).toBe("at-13@example.test");
+        yield* signIn(16, 14);
+        expect(yield* held).toEqual({
+          sessions: ["at-13@example.test", "at-16@example.test"],
+          marks: [{ at: 10, until: 10 + 3600 }],
+        });
+      }),
+    ));
+
+  it(
+    "still knows a request after others have come between its two tries",
+    withDb(
+      Effect.gen(function* () {
+        yield* revoke(10, A);
+        yield* revoke(11, B);
+        yield* revoke(9, C);
+        yield* signIn(13);
+        for (const id of [A, B, C]) yield* revoke(15, id);
+        expect(yield* held).toEqual({
+          sessions: ["at-13@example.test"],
+          marks: [{ at: 11, until: 11 + 3600 }],
+        });
+      }),
+    ),
+  );
+
+  it(
+    "takes two requests that carry no id for two requests",
+    withDb(
+      Effect.gen(function* () {
+        yield* revoke(10);
+        yield* signIn(13);
+        yield* revoke(15);
+        expect(yield* held).toEqual({ sessions: [], marks: [{ at: 15, until: 15 + 3600 }] });
+      }),
+    ),
+  );
+
+  it(
+    "remembers the last eight requests and no more",
+    withDb(
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 10 }, () => crypto.randomUUID());
+        for (const [second, id] of ids.entries()) yield* revoke(second, id);
+        const db = yield* DbService;
+        const [mark] = yield* dbQuery(() => db.select().from(organiserSessions).all());
+        expect(mark!.token.split(" ")).toEqual([
+          "osr_usr_organiser",
+          ...ids.slice(-8).toReversed(),
+        ]);
+      }),
+    ),
+  );
+
+  it(
+    "keeps a mark for each of two profiles revoked under one id",
+    withDb(
+      Effect.gen(function* () {
+        yield* revoke(10, A);
+        yield* organiserSessionService.revokeAllForProfile("usr_other", undefined, A);
+        expect((yield* held).marks).toHaveLength(2);
       }),
     ),
   );

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -1132,6 +1132,88 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ sessions: 0, kept: null });
     await signIn("third@example.test", new Date(Date.now() + 60_000));
     expect(await state()).toEqual({ sessions: 1, kept: "third@example.test" });
+  });
+
+  it("a revoke keeps its mark's later time and id, spares a sign-in made since, and does nothing a second time, on D1", async () => {
+    const profile = "usr_d1_revoke_order";
+    const start = Date.UTC(2026, 0, 1);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const address = async () =>
+      (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_revoke_order"))
+      )[0]?.email;
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_revoke_order",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_revoke_order",
+      osnProfileId: profile,
+      accountEmail: "old@example.test",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: new Date(start),
+      updatedAt: new Date(start),
+    });
+    const signIn = (began: number) =>
+      run(
+        organiserSessionService.create(
+          {
+            osnProfileId: profile,
+            osnSub: "pw_d1_revoke_order",
+            email: "new@example.test",
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + began * 1000),
+        ),
+      );
+    const revoke = (at: number, requestId: string) => {
+      setSystemTime(new Date(start + at * 1000));
+      return run(
+        organiserSessionService.revokeAllForProfile(profile, "acc_d1_revoke_order", requestId),
+      );
+    };
+    const state = async () => {
+      const rows = await db
+        .select()
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, profile));
+      const marks = rows.filter((row) => row.id.startsWith("osr_"));
+      return {
+        sessions: rows.length - marks.length,
+        marks: marks.map((row) => [(row.createdAt.getTime() - start) / 1000, row.token]),
+        address: await address(),
+      };
+    };
+
+    try {
+      setSystemTime(new Date(start + 5_000));
+      await signIn(5);
+      await revoke(10, second);
+      expect(await state()).toEqual({
+        sessions: 0,
+        marks: [[10, `osr_${profile} ${second}`]],
+        address: null,
+      });
+
+      setSystemTime(new Date(start + 11_000));
+      await signIn(11);
+      await revoke(9, first);
+      const marks = [[10, `osr_${profile} ${first} ${second}`]];
+      expect(await state()).toEqual({ sessions: 1, marks, address: null });
+      await expect(signIn(10)).rejects.toMatchObject({ _tag: "OrganiserSessionRevoked" });
+
+      await signIn(12);
+      await revoke(15, second);
+      await revoke(16, first);
+      expect(await state()).toEqual({ sessions: 2, marks, address: "new@example.test" });
+    } finally {
+      setSystemTime();
+    }
   });
 
   it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {

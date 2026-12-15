@@ -28,7 +28,7 @@ import {
  * Best effort and never in the user's way: callers fork this with
  * `forkBackground`, and every failure is an error log and a counter. A request
  * cire did not answer, or answered with a 5xx, is sent twice more within a few
- * seconds; after that nothing retries, and signing out everywhere else sends
+ * seconds, under the same random id, so cire acts on one of them alone; after that nothing retries, and signing out everywhere else sends
  * every request again.
  */
 
@@ -131,13 +131,14 @@ const revokeOne = (
   secret: string,
   ask: Ask,
   trigger: CireSessionRevokeTrigger,
-): Effect.Effect<void> =>
-  Effect.tryPromise({
+): Effect.Effect<void> => {
+  const requestId = crypto.randomUUID();
+  return Effect.tryPromise({
     try: async () => {
       const res = await fetch(`${url}${REVOKE_PATH}`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
-        body: JSON.stringify(ask),
+        body: JSON.stringify({ ...ask, requestId }),
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -162,6 +163,7 @@ const revokeOne = (
       },
     }),
   );
+};
 
 const revokeEach = (
   config: CireOrganiserRevokeConfig,
