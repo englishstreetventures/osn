@@ -2059,10 +2059,13 @@ request — busy saving — keeps the dialog open, with nothing stale left behin
 | The component unmounts while open | Nothing |
 
 A second Escape during the exit is swallowed, so holding the key does not cut
-the exit short or call `onClose` twice. The dialog is `inert` from the start of
-its exit to `close()`, so a key, a click or a focused button inside the fading
-panel does nothing, whichever way the close began; a reopen mid-exit clears it,
-and `close()` still returns the focus to the opener. A caller whose own button calls the
+the exit short or call `onClose` twice. From the start of its exit to `close()`
+the dialog takes no key or press, whichever way the close began: it stops
+`keydown`, `pointerdown` and `click` in the capture phase, so a focused button
+inside the fading panel, the caller's own key handlers and a second press do
+nothing. The focus stays where it was inside the panel until `close()` returns
+it to the opener, as `cire/invites/DESIGN.md` §What must not move asks; `inert`
+would drop it to the page for the exit. A reopen mid-exit lets go. A caller whose own button calls the
 same function `onClose` does gets the post-exit call as well; guard that
 function on `open` (`cire/host`'s `EnquireDialog`, `UpgradeDialog` and
 `DirectoryBrowseView` do).
