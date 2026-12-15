@@ -109,6 +109,7 @@ function FilterFields(props: {
             <Input
               id="discovery-from"
               type="datetime-local"
+              autofocus
               value={draft().from ?? ""}
               onInput={(e) => setField("from", e.currentTarget.value || null)}
             />

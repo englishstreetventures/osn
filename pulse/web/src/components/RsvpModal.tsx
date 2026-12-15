@@ -43,7 +43,9 @@ export function RsvpModal(props: {
     >
       <ModalHeader>
         <ModalTitle id={titleId}>Guest list</ModalTitle>
-        <ModalClose aria-label="Close">×</ModalClose>
+        <ModalClose aria-label="Close" autofocus>
+          ×
+        </ModalClose>
       </ModalHeader>
       <GuestList event={props.event} currentProfileId={props.currentProfileId} />
     </Modal>

@@ -218,6 +218,7 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await guestButton("See all").click();
     const dialog = guestPage.getByRole("dialog", { name: "Guest list" });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
     for (const name of ["Going", "Maybe", "Not going"]) {
       await expect(dialog.getByRole("tab", { name, exact: true }), `"${name}" tab`).toBeVisible();
     }

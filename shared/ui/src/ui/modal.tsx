@@ -217,6 +217,11 @@ const OPEN_MODALS: HTMLDialogElement[] = [];
 
 const HELD_INPUT = ["keydown", "pointerdown", "click"] as const;
 
+function focusAutofocus(dialog: HTMLDialogElement): void {
+  if (!dialog.open || document.activeElement !== dialog) return;
+  dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
+}
+
 function leave(dialog: HTMLDialogElement): void {
   const at = OPEN_MODALS.indexOf(dialog);
   if (at !== -1) OPEN_MODALS.splice(at, 1);
@@ -305,9 +310,12 @@ export function Modal(props: ModalProps) {
       if (wanted) {
         closingToken++;
         announced = false;
+        const mounted = untrack(rendered);
         setRendered(true);
         dialog.removeAttribute("data-closing");
-        if (!dialog.open) open(dialog);
+        if (dialog.open) return;
+        open(dialog);
+        if (!mounted) queueMicrotask(() => focusAutofocus(dialog));
       } else if (dialog.open) {
         announced = asking;
         void closeWhenAnimationsFinish(dialog);

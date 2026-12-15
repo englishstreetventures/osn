@@ -90,6 +90,31 @@ describe("Modal", () => {
     expect(getByText("inside")).toBeTruthy();
   });
 
+  it("gives the focus to the control marked autofocus when it opens from closed", async () => {
+    const [open, setOpen] = createSignal(false);
+    const { getByText, container } = render(() => (
+      <Modal open={open()} onClose={() => setOpen(false)} label="Test dialog">
+        <button type="button">first</button>
+        <input aria-label="wanted" autofocus />
+      </Modal>
+    ));
+    const dialog = container.querySelector("dialog");
+    if (!dialog) throw new Error("no dialog rendered");
+
+    for (const round of [1, 2]) {
+      setOpen(true);
+      flush();
+      await vi.waitFor(() =>
+        expect(document.activeElement, `opening ${round}`).toBe(
+          getByText("first").nextElementSibling,
+        ),
+      );
+      setOpen(false);
+      flush();
+      while (dialog.open) await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+
   it("tells the caller when the element closes itself, so `open` cannot desync", async () => {
     const { open, dialog } = mount();
     dialog().close();

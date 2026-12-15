@@ -131,6 +131,13 @@ describe("More filters, closing", () => {
 });
 
 describe("More filters, on a short window", () => {
+  it("opens with the focus on From, not on the box that scrolls", async () => {
+    await page.viewport(390, 440);
+    mount();
+    await openIt();
+    expect(document.activeElement).toBe(field("From"));
+  });
+
   it("keeps its title at the top with the fade under it as the fields scroll", async () => {
     await page.viewport(390, 440);
     mount();

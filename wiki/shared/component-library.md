@@ -1977,6 +1977,14 @@ context in the document by definition, which is what makes it immune to the
 `transform`-traps-`position: fixed` bug documented in [[frontend-patterns]]. It
 therefore needs **no `z-index` and no portal**.
 
+A `Modal` mounted open takes its first focus from the browser: the descendant
+marked `autofocus`, or else the first one that can take focus. Opened from
+closed, its content mounts just after `showModal()`, so the browser finds
+nothing and focuses the `<dialog>` itself; `Modal` then moves the focus to a
+descendant marked `autofocus`, if one is there. A caller that wants a field or
+a button focused on every opening marks it `autofocus` (pulse's More filters
+marks From, its guest list the ×).
+
 `@shared/ui` ships a Kobalte-backed `Dialog` too. Which to reach for, and why
 `Modal` exists at all, is [[native-dialog-over-kobalte]] — not re-argued here.
 
