@@ -349,7 +349,8 @@
  * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
- * the way shadcn/ui does — `data-[expanded]:animate-in`, `fade-out-0` — with
+ * the way shadcn/ui does — `data-[open]:animate-in` (`data-[expanded]` on
+ * Kobalte's `DropdownMenu`), `fade-out-0` — with
  * class names from the `tailwindcss-animate` plugin, which this repository
  * does not install. They are defined here instead: one mechanism, built on the
  * motion tokens above, with no dependency and nothing for an app to install.

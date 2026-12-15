@@ -1939,7 +1939,10 @@ two seconds later, on a line held for it (`TotpView`'s, Copy's own row), so noth
 question hands the answer over once the sheet's exit has ended, as the step-up
 does (the dialog's `onOpenChangeComplete`): the sheet slides down, as every sheet does as it
 closes (`musubi/social/DESIGN.md` §Motion), and only then does the move it
-lets run take the page away. Beyond the shared sheet's slide and drag, a view
+lets run take the page away. The wait is the exit's declared length and 50ms
+more, at most: a tab the browser has hidden, which runs no animation, still
+hands over, and a host that retimes the exit longer delays the hand-over by
+as much. Beyond the shared sheet's slide and drag, a view
 never moves a panel, a field or an error across the screen, and never loads an
 animation library. A motion a view needs that the host does not have goes into
 the host's `DESIGN.md` first.

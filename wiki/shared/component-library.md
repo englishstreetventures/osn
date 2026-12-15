@@ -1210,8 +1210,8 @@ import CireButton from "@cire/ui/button";
 
 | Package                    | Role                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `@kobalte/core`            | Headless UI primitives (Dialog, Tabs, DropdownMenu)                                         |
-| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Popover); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
+| `@kobalte/core`            | Headless UI primitives (Tabs, DropdownMenu)                                                 |
+| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Dialog, Popover, Tooltip); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
 | `class-variance-authority` | Type-safe variant definitions for Button, Badge                                             |
 | `clsx`                     | Conditional class string joining                                                            |
 
@@ -1455,7 +1455,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/
 
 Key behaviours you get by default:
 
-- **Dialog** — UI SDK's, portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped, and the page behind it `inert` but for the app's toaster (`persistentElements`), so a toast stays announced. Its entry starts a frame after it mounts, and any CSS transition that starts inside the panel in that first frame is finished at once, so a child that runs its own transition from its first frame (an `@starting-style` entry, `CheckEmailView`'s Resend fill) mounts after the dialog has opened, never with it. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
+- **Dialog** — UI SDK's, portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped, and the page behind it `inert` but for the app's toaster (`persistentElements`) and every live region on the page as it opens (`aria-live`, `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with whatever is inside it, so a toast or a status line stays announced; a node added to `<body>` after it opens is not made inert. Its entry starts a frame after it mounts, and any CSS transition that starts inside the panel in that first frame is finished at once, so a child that runs its own transition from its first frame (an `@starting-style` entry) starts it a task after it mounts, as `CheckEmailView`'s Resend fill does, so a view drawn with the dialog, such as a sign-up wait the sheet reopens on, still drains. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Kobalte overlays and the tests after them]])
 - **Popover** — UI SDK's, portaled, auto-positioned, outside press and Escape dismiss; focus moves in only with `initialFocus` (§`Popover` above)
 - **DropdownMenu** — portaled, roving focus by arrow keys, typeahead; §`DropdownMenu` above for its looks and rows
 - **Tabs** — `role="tablist"` / `role="tab"` / `role="tabpanel"`, keyboard arrow navigation
@@ -1538,9 +1538,8 @@ frame, the owner's choice of 2026-11-14 ("you can do fade in and fade out
 for reduced motion right?"); the card shows and hides at once. From `md` the
 sheet is the card again and runs the card's motion,
 and `presentation="centred"` is unchanged at every width. `DialogContent`
-passes its `presentation` to `DialogOverlay`, which takes the same prop, so
-a hand-built `DialogOverlay` behind a sheet passes `presentation="sheet"`
-too. A call site adds no motion class, and none may set `transform` or
+draws its own backdrop with the same `presentation`, so the scrim fades on
+the sheet's pace. A call site adds no motion class, and none may set `transform` or
 `opacity` on a sheet below `md`: the slide is on `transform`, and the
 reduced-motion fade on `opacity`. How it is built, and why the
 slide is not on `translate`, is in [[design-tokens#Motion]];

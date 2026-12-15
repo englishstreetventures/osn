@@ -79,10 +79,10 @@ type DialogProps = {
   /** Runs once the dialog has finished opening or closing, after its animation. */
   onOpenChangeComplete?: (open: boolean) => void;
   /**
-   * False while the host refuses to be dismissed: Escape, a press outside,
-   * Android's back and a drag of the sheet then do nothing but call
-   * `onDismissAttempt`, and a drag gives with resistance and goes back. A
-   * close button inside the dialog is the host's to disable. Defaults to true.
+   * False while the host refuses to be dismissed: Escape, a press outside and
+   * Android's back then do nothing but call `onDismissAttempt`, and a drag of
+   * the sheet gives with resistance and goes back, calling nothing. A close
+   * button inside the dialog is the host's to disable. Defaults to true.
    */
   dismissible?: boolean;
   /** Runs when a dismissal was refused because `dismissible` is false. */
@@ -94,10 +94,15 @@ type DialogProps = {
  * The dialog's root: UI SDK's modal dialog, drawn in `<body>`. While it is
  * open the rest of the page is inert to the pointer, the keyboard and
  * assistive tech, except the toaster (`.ui-toaster`), so a toast is still
- * announced; while it leaves, a clear layer over the page takes any press, so
- * a tap during the exit reaches nothing. Focus goes back as it closes: to the
+ * announced, and every live region on the page as it opens (`aria-live`,
+ * `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with
+ * whatever is inside it; a node added to `<body>` after it opens is not made
+ * inert. While it leaves, a clear layer over the page takes any press, so a
+ * tap during the exit reaches nothing. Focus goes back as it closes: to the
  * content's `finalFocus` where one is given, else to where it was before the
- * dialog opened, else to the nearest control still on the page.
+ * dialog opened. When that has gone, a dialog its own `DialogTrigger` opened
+ * gives it to the nearest control still on the page, and any other leaves it
+ * on `<body>`.
  */
 function Dialog(props: DialogProps) {
   const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);

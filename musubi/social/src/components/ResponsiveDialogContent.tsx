@@ -24,8 +24,8 @@ type ResponsiveDialogContentProps = Omit<
  * layout go on the children.
  *
  * Focus goes back to the element that had it when the dialog opened, if that
- * element is still in the page, else to the nearest control that is. A caller
- * that knows better passes `finalFocus`. Whether the dialog can be dismissed
+ * element is still in the page; else it stays on `<body>`, since no app dialog
+ * has a `DialogTrigger`. A caller that knows better passes `finalFocus`. Whether the dialog can be dismissed
  * is the `Dialog` root's `dismissible`.
  */
 export const ResponsiveDialogContent: ParentComponent<ResponsiveDialogContentProps> = (props) => (
