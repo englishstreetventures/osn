@@ -85,7 +85,7 @@ Locking guests out of an invite because of a data problem is the worse failure. 
 
 Enforcement lives on the **write**, not only in the UI: a stale tab, or anything talking to the API directly, must not be able to slip a late reply in. The route reads the deadline in the same join it already makes for the family's `kind`, so the gate costs no extra round-trip — and **fails closed on a zero-row join**, since both gates read that one result and optional chaining would have made a missing row answer "allow" to each of them.
 
-`cire.rsvp.blocked{reason}` counts refusals — `deadline` or `preview`. The plus-one routes count theirs on `cire.plus_one.blocked{reason}`.
+`cire.rsvp.blocked{reason}` counts the route's refusals, `deadline` and `preview` among them. The plus-one routes count theirs on `cire.plus_one.blocked{reason}`.
 
 ---
 
