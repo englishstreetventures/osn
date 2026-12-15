@@ -1268,9 +1268,9 @@ ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
 does, since the window would clip it outside. A badge inside `@shared/ui`'s
 `Tooltip` draws the ring inside its own edge too, on the badge itself, since
 the RSVP meta line that holds most of them clips what passes its box: on a
-14px icon or a word with no padding the ring covers the badge's outer 2px.
-Whether to keep that, or let the line make room for a ring outside the badge,
-is open for the owner on englishstreetventures/osn#2803. A colour hover on anything that takes focus takes
+14px icon or a word with no padding the ring covers the badge's outer 2px,
+which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
+`TipNote` draws its ring the same way. A colour hover on anything that takes focus takes
 `transition-ui-colors`, which names `color`, `background-color`, `border-color`
 and `text-decoration-color` and is defined in each cire app's stylesheet, never
 `transition-colors`: that one also fades `outline-color`, so the ring would
@@ -2328,9 +2328,12 @@ second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 
 Where a badge repeats once per household or row inside the module shell — a
 household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
-(`ActionTip.tsx`) instead: the same words as hidden text, and the shell's one
-panel on hover. A `TipNote` stays out of the tab order, so a keyboard user
-reads it only as text.
+(`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
+panel of its own. It behaves as `Tooltip` does: a button and a tab stop,
+described once by its explanation, the panel at once on keyboard focus, the
+ring inside the badge's own edge, a press that only closes the panel, and an
+Escape that closes the panel alone when the keyboard opened it or a dialog or
+popover holds it (the owner, 2026-12-15, englishstreetventures/osn#2803).
 
 A host on a phone cannot hover a badge, and a host at the keyboard has to
 reach each one. Where the badges are icons with nothing written beside them —

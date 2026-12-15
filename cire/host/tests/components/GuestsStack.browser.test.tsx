@@ -368,6 +368,32 @@ describe("one popup for the page, not one per control", () => {
       rect(tipPanel()!).bottom <= rect(opened).top + 1,
     );
   });
+
+  it("at 1280: reaches a household's mark from the keyboard, ringed inside its edge, its explanation at once", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const opens = (g: Element) =>
+      [...g.querySelectorAll<HTMLElement>("[data-household-bar] [data-tip]")].find((el) =>
+        el.textContent?.includes("Opened"),
+      );
+    const mark = opens(await revealWhere((g) => opens(g) !== undefined, "[role=group]"))!;
+    mark.scrollIntoView({ block: "center" });
+    await frames();
+    mark.focus({ focusVisible: true } as FocusOptions);
+    expectPass("mark keyboard: the mark takes focus", document.activeElement === mark);
+    await vi.waitFor(() =>
+      expect(tipPanel()?.textContent?.startsWith("A guest opened this invite")).toBe(true),
+    );
+    const ring = getComputedStyle(mark.firstElementChild!);
+    expectPass(
+      "mark keyboard: the ring is drawn inside the mark's own edge",
+      ring.outlineStyle === "solid" && ring.outlineWidth === "2px" && ring.outlineOffset === "-2px",
+      `${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset}`,
+    );
+    await screenshotWindow("mark-keyboard-1280");
+    mark.blur();
+  });
 });
 
 describe("the Guests views' bar icon buttons", () => {
