@@ -1,7 +1,6 @@
 import { CheckEmailView } from "@osn/auth-ui/CheckEmailView";
 import { Dialog } from "@shared/ui/ui/dialog";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -271,27 +270,22 @@ function paint(value: string): string {
 }
 
 async function mountWaiting(seconds: number, onResend: () => void | Promise<void> = () => {}) {
-  const [sent, setSent] = createSignal(false);
   render(() => (
     <Dialog open onOpenChange={() => {}}>
       <ResponsiveDialogContent aria-label="Check your email">
         <div class="flex flex-col gap-4 p-4">
-          <Show when={sent()} fallback={<p>Sending your link…</p>}>
-            <CheckEmailView
-              email="ada@example.com"
-              purpose="sign-up"
-              status="waiting"
-              resendWaitSeconds={seconds}
-              onResend={onResend}
-              onChangeEmail={() => {}}
-            />
-          </Show>
+          <CheckEmailView
+            email="ada@example.com"
+            purpose="sign-up"
+            status="waiting"
+            resendWaitSeconds={seconds}
+            onResend={onResend}
+            onChangeEmail={() => {}}
+          />
         </div>
       </ResponsiveDialogContent>
     </Dialog>
   ));
-  await settled();
-  setSent(true);
   await settled();
 }
 
