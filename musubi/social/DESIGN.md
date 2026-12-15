@@ -1407,8 +1407,12 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   page's whole content, `size="section"` (`py-12`) for one list. Its words sit
   centred in an `<output>`, so a state that replaces a skeleton is read out.
   An optional `action` sits 16px under the words, outside the `<output>`, so
-  what is read out is the message and not a button's name too. Never draw the
-  block by hand.
+  what is read out is the message and not a button's name too. A sentence
+  that holds a link (Connections' "Discover", Discover's "Search for
+  someone") puts its first words in the `<output>` and the rest, link
+  included, in `after`, on the same line and outside it: a live region holds
+  words only, since an open dialog leaves it operable. Never draw the block
+  by hand.
 - **A signed-out page** = `SignedOutNote` (`src/components/SignedOutNote.tsx`):
   the page's `EmptyNote`, whose words say what signing in gives, with one
   Sign in under them that opens the shell's sign-in dialog. It is `secondary`
