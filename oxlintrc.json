@@ -532,6 +532,39 @@
       }
     },
     {
+      // cire/vendor renders no Dialog: four of its controls sit inside a live
+      // region (BillingPanel.tsx's status line, ClaimApp.tsx's listing link),
+      // each suppressing house/no-control-in-live-region on that ground. A
+      // Dialog leaves every live region on the page operable, so the first
+      // one here would leave those controls pressable behind it. A later
+      // override's options replace an earlier one's, so the law-set pattern is
+      // repeated here.
+      "files": ["cire/vendor/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/laws/**"],
+                "message": "A Bend law set ships in nothing; import its model only from tests (wiki/osn/account-deletion-laws.md)."
+              },
+              {
+                "group": [
+                  "@shared/ui/ui/dialog",
+                  "@shared/ui/ui/modal",
+                  "@ui-sdk/*/dialog",
+                  "@ui-sdk/*/alert-dialog",
+                  "@ui-sdk/*/drawer"
+                ],
+                "message": "cire/vendor renders no Dialog, and four controls in live regions rest on that (BillingPanel.tsx, ClaimApp.tsx, each with a house/no-control-in-live-region suppression). Move those controls out of their regions and drop the suppressions before a dialog comes here (wiki/conventions/house-lint-rules.md)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // The two token-contract browser tests assert that a component's `base:`
       // default is zero-specificity and a call-site class beats it. That call
       // site IS the violation `no-restyle` exists to report, so any class

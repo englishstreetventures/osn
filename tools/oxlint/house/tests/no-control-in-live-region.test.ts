@@ -137,6 +137,92 @@ export const p = (
   </div>
 );
 `,
+  "held-in-variable.tsx": `
+const retryButton = <button type="button" onClick={retry}>Retry</button>;
+export const q = <div role="alert">Saving failed. {retryButton}</div>;
+`,
+  "on-click.tsx": `
+export const r = (
+  <div role="status">
+    Saved. <span onClick={undo}>Undo</span>
+  </div>
+);
+`,
+  "tabindex.tsx": `
+export const s = (
+  <div role="alert">
+    <div role="button" tabindex={0}>Retry</div>
+  </div>
+);
+`,
+  "iframe.tsx": `
+export const t = (
+  <div aria-live="polite">
+    <iframe src="/receipt" title="Receipt" />
+  </div>
+);
+`,
+  "role-in-variable.tsx": `
+const announce = failed() ? "alert" : "status";
+export const u = (
+  <div role={announce}>
+    <button type="button">Retry</button>
+  </div>
+);
+`,
+  "local-component.tsx": `
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
+function TryAgain(props) {
+  return <NoticeAction onClick={props.retry}>Try again</NoticeAction>;
+}
+export const v = (
+  <Notice tone="danger" alert>
+    Your account didn't load. <TryAgain retry={retry} />
+  </Notice>
+);
+`,
+  "tabindex-negative.tsx": `
+export const w = (
+  <div role="alert">
+    <div tabindex="-1">Saving failed.</div>
+  </div>
+);
+`,
+  "role-in-variable-not-live.tsx": `
+const grouping = "group";
+export const x = (
+  <div role={grouping}>
+    <button type="button">One</button>
+  </div>
+);
+`,
+  "words-in-variable-and-component.tsx": `
+const words = <strong>Saved</strong>;
+const Lead = () => <em>just now</em>;
+export const y = (
+  <div role="status">
+    {words} <Lead />
+  </div>
+);
+`,
+  "empty-note-link.tsx": `
+export const z = (
+  <EmptyNote size="section">
+    No connections yet. <a href="/discover">Discover</a> people to connect with.
+  </EmptyNote>
+);
+`,
+  "empty-note-after.tsx": `
+export const za = (
+  <EmptyNote
+    size="section"
+    after={<><a href="/discover">Discover</a> people to connect with.</>}
+    action={<button type="button">Refresh</button>}
+  >
+    No connections yet.
+  </EmptyNote>
+);
+`,
 } as const;
 
 let fixtureDirectory: string;
@@ -195,14 +281,43 @@ describe("house/no-control-in-live-region", () => {
     expect(reportedFiles(diagnostics)).toEqual([
       "aria-live-render-prop.tsx",
       "conditional-role.tsx",
+      "empty-note-link.tsx",
+      "held-in-variable.tsx",
+      "iframe.tsx",
+      "local-component.tsx",
       "notice-alert-child.tsx",
       "notice-alert-expression.tsx",
+      "on-click.tsx",
       "output-select.tsx",
       "role-alert-button.tsx",
+      "role-in-variable.tsx",
       "role-log-map.tsx",
       "role-status-link.tsx",
       "show-fallback.tsx",
+      "tabindex.tsx",
     ]);
+  });
+
+  it("reports a control held in a variable, drawn by a component in the same file, or reached only by its handler or tabindex", () => {
+    expect(inFile(diagnostics, "held-in-variable.tsx")[0]?.message).toContain("<button>");
+    expect(inFile(diagnostics, "local-component.tsx")[0]?.message).toContain(
+      "<TryAgain>, which draws <NoticeAction>",
+    );
+    expect(inFile(diagnostics, "on-click.tsx")[0]?.message).toContain("<span onClick>");
+    expect(inFile(diagnostics, "tabindex.tsx")[0]?.message).toContain("<div tabindex>");
+    expect(inFile(diagnostics, "iframe.tsx")[0]?.message).toContain("<iframe>");
+    expect(inFile(diagnostics, "role-in-variable.tsx")[0]?.message).toContain('role="alert"');
+    expect(inFile(diagnostics, "empty-note-link.tsx")[0]?.message).toContain("<EmptyNote>");
+  });
+
+  it("passes words held in a variable or drawn by a component, an element out of the tab order, and a role a variable makes not live", () => {
+    expect(inFile(diagnostics, "words-in-variable-and-component.tsx")).toHaveLength(0);
+    expect(inFile(diagnostics, "tabindex-negative.tsx")).toHaveLength(0);
+    expect(inFile(diagnostics, "role-in-variable-not-live.tsx")).toHaveLength(0);
+  });
+
+  it("passes an EmptyNote's link given as its after, and its action", () => {
+    expect(inFile(diagnostics, "empty-note-after.tsx")).toHaveLength(0);
   });
 
   it("passes an action given to a Notice as its action, outside the words it announces", () => {
