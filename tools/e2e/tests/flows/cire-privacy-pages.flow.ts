@@ -54,6 +54,15 @@ async function guestNoticeText(page: Page): Promise<string> {
   });
 }
 
+async function paragraphGap(page: Page): Promise<number> {
+  return page.locator("[data-guest-notice]").evaluate((root) => {
+    const next = root.querySelector("p + p");
+    const first = next?.previousElementSibling;
+    if (!next || !first) return 0;
+    return Math.round(next.getBoundingClientRect().top - first.getBoundingClientRect().bottom);
+  });
+}
+
 async function currentLink(page: Page): Promise<string> {
   const nav = page.getByRole("navigation", { name: "Privacy notices" });
   const marked = nav.locator('a[aria-current="page"]');
@@ -336,6 +345,11 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     await page.goto(`${PRIVACY}/guests`);
     const landing = await guestNoticeText(page);
     flow.check(
+      "cireweddings.com leaves a gap between paragraphs",
+      true,
+      (await paragraphGap(page)) >= 12,
+    );
+    flow.check(
       "the notice's sections are level 2 on cireweddings.com",
       1,
       await page.getByRole("heading", { name: "Who decides what", level: 2 }).count(),
@@ -358,6 +372,11 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
     await invites.goto(`${ORIGINS.cireInvites}/privacy`);
     await expect(invites.locator("[data-guest-notice]")).toBeVisible();
     const guestSite = await guestNoticeText(invites);
+    flow.check(
+      "the guest site leaves a gap between paragraphs",
+      true,
+      (await paragraphGap(invites)) >= 12,
+    );
     flow.check(
       "the notice's sections are level 2 on the guest site",
       1,
