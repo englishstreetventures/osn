@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.71.4",
+      "version": "0.72.0",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -115,7 +115,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.66.10",
+      "version": "0.66.11",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -162,7 +162,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.6.3",
+      "version": "0.7.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -356,7 +356,7 @@
     },
     "musubi/billing-api": {
       "name": "@musubi/billing-api",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -374,7 +374,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.10.4",
+      "version": "0.11.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -448,7 +448,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.65.0",
+      "version": "3.66.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -545,7 +545,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.34",
+      "version": "0.31.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/eden": "2.0.0-rc.2",
@@ -596,7 +596,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.1.47",
+      "version": "0.2.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -635,7 +635,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.25.7",
+      "version": "0.26.0",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -671,7 +671,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.3.3",
+      "version": "0.4.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -708,7 +708,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.18.8",
+      "version": "0.18.9",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -760,7 +760,7 @@
     },
     "shared/email": {
       "name": "@shared/email",
-      "version": "0.26.1",
+      "version": "0.26.2",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -784,7 +784,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.15.4",
+      "version": "0.16.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -813,7 +813,7 @@
     },
     "shared/observability": {
       "name": "@shared/observability",
-      "version": "0.29.1",
+      "version": "0.30.0",
       "dependencies": {
         "@effect/opentelemetry": "4.1.7",
         "@opentelemetry/api": "^1.9.1",
@@ -839,7 +839,7 @@
     },
     "shared/openapi-tools": {
       "name": "@shared/openapi-tools",
-      "version": "0.1.12",
+      "version": "0.2.0",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.2",
@@ -847,7 +847,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.26",
+      "version": "0.8.27",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.19",
@@ -867,7 +867,7 @@
     },
     "shared/realtime": {
       "name": "@shared/realtime",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -1109,7 +1109,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@shared/crypto": "workspace:*",
@@ -1156,7 +1156,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.4.14",
+      "version": "0.5.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
