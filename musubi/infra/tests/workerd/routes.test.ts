@@ -5,13 +5,42 @@ import { gzipSync } from "node:zlib";
 import type { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { bootOsnApi, type Booted, type Stage } from "./boot";
+import { bootOsnApi, osnApiOf, type Booted, type Stage } from "./boot";
 import { buildMusubiWorker, type BuiltWorker } from "./build";
 
 const INFRA = resolve(import.meta.dirname, "../..");
 const ARTIFACTS = join(INFRA, "e2e-artifacts");
 const HOST = "https://id.example.test";
 const RUNTIME_COMPILER = "Code generation from strings disallowed";
+const FOREIGN_ORIGIN = "https://k11-foreign.example";
+
+const PUBLIC: Readonly<Record<Stage, readonly string[]>> = {
+  dev: [
+    "GET /",
+    "GET /.well-known/arc-jwks.json",
+    "GET /.well-known/jwks.json",
+    "GET /.well-known/openid-configuration",
+    "GET /dev/login",
+    "GET /handle/:handle",
+    "GET /health",
+    "GET /openapi",
+    "GET /openapi/json",
+    "GET /ready",
+    "OPTIONS /",
+    "OPTIONS /*",
+  ],
+  production: [
+    "GET /",
+    "GET /.well-known/arc-jwks.json",
+    "GET /.well-known/jwks.json",
+    "GET /.well-known/openid-configuration",
+    "GET /handle/:handle",
+    "GET /health",
+    "GET /ready",
+    "OPTIONS /",
+    "OPTIONS /*",
+  ],
+};
 
 const pathOf = (route: string): string =>
   (route.split(" ")[1] ?? "/").replace(/:[A-Za-z_]+/g, "k11").replace(/\*$/, "k11");
@@ -39,6 +68,37 @@ const send = async (
   await response.arrayBuffer();
   return response.status;
 };
+
+interface Sent {
+  readonly status: number;
+  readonly body: string;
+}
+
+async function cookieWrites(mf: Miniflare, stage: Stage): Promise<Record<string, Sent>> {
+  const allowed = String(osnApiOf(stage).vars.OSN_CORS_ORIGIN).split(",")[0] ?? "";
+  const write = async (origin: string | undefined): Promise<Sent> => {
+    const response = await mf.dispatchFetch(`${HOST}/logout`, {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": nextIp(),
+        cookie: "__Host-osn_session=k11-not-a-session",
+        ...(origin === undefined ? {} : { origin }),
+      },
+    });
+    return { status: response.status, body: await response.text() };
+  };
+  return {
+    allowed: await write(allowed),
+    foreign: await write(FOREIGN_ORIGIN),
+    none: await write(undefined),
+  };
+}
+
+const answered = (outcomes: readonly Outcome[]) =>
+  outcomes
+    .filter((outcome) => outcome.status >= 200 && outcome.status < 400)
+    .map((outcome) => outcome.route)
+    .toSorted();
 
 interface Outcome {
   readonly route: string;
@@ -77,6 +137,7 @@ describe.each(["dev", "production"] as const)(
     let cold: number[];
     let outcomes: Outcome[];
     let unknown: number;
+    let writes: Record<string, Sent>;
 
     beforeAll(async () => {
       built = buildMusubiWorker("OsnApi", stage, outdir);
@@ -91,11 +152,15 @@ describe.each(["dev", "production"] as const)(
       );
       outcomes = await runRoutes(booted.mf, built);
       unknown = await send(booted.mf, "GET", "/k11-no-such-route");
+      writes = await cookieWrites(booted.mf, stage);
       const code = readFileSync(join(outdir, built.main));
       report[`osn-api ${stage}`] = {
         cold,
         outcomes,
         unknown,
+        cookieWrites: Object.fromEntries(
+          Object.entries(writes).map(([origin, sent]) => [origin, sent.status]),
+        ),
         bundleBytes: code.byteLength,
         bundleGzipBytes: gzipSync(code).byteLength,
       };
@@ -122,6 +187,31 @@ describe.each(["dev", "production"] as const)(
     test("K11: every captured route answers without a server error, and nothing reached the runtime compiler", () => {
       expect(outcomes.filter((outcome) => outcome.status >= 500)).toEqual([]);
       expect(booted.logs.join("")).not.toContain(RUNTIME_COMPILER);
+    });
+
+    test("K11: the routes that answer a caller with no credential are exactly the public ones", () => {
+      expect(answered(outcomes)).toEqual(PUBLIC[stage]);
+    });
+
+    test("K11: a cookie-bearing write from a foreign origin, or from none, is refused by the origin guard", () => {
+      expect({
+        status: writes.allowed?.status,
+        body: JSON.parse(writes.allowed?.body ?? ""),
+      }).toEqual({
+        status: 200,
+        body: { success: true },
+      });
+      expect({
+        status: writes.foreign?.status,
+        body: JSON.parse(writes.foreign?.body ?? ""),
+      }).toEqual({
+        status: 403,
+        body: { error: "forbidden", message: "Origin not allowed" },
+      });
+      expect({ status: writes.none?.status, body: JSON.parse(writes.none?.body ?? "") }).toEqual({
+        status: 403,
+        body: { error: "forbidden", message: "Missing Origin header" },
+      });
     });
 
     test("K11: every route with a body or a required query refuses a bad one with 422", () => {
