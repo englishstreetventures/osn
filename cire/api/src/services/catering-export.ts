@@ -16,7 +16,7 @@ import { Effect } from "effect";
 
 import { type Db, outerColumn } from "../db";
 import { EffectDbService } from "../db/effect-handle";
-import { serialiseCsv } from "../lib/csv";
+import { type CappedCsv, serialiseCsv } from "../lib/csv";
 import {
   attendingGuest,
   authorisedDietary,
@@ -66,7 +66,7 @@ const cut = <T>(
         Effect.as(rows.slice(0, MAX_CATERING_EXPORT_ROWS)),
       );
 
-/** How many rows `cateringCsv` holds uncut, for a caller's one-statement count
+/** How many rows `cateringCsv` holds uncut, for a caller whose file was cut
  *  (the archive's manifest). */
 export const cateringRowCount = (db: Db, weddingId: string) =>
   sql<number>`${db
@@ -91,7 +91,7 @@ export const cateringExportService = {
    * and their needs. Withdrawn households and the organiser's preview household
    * are left out.
    */
-  cateringCsv(weddingId: string): Effect.Effect<string, never, EffectDbService> {
+  cateringCsv(weddingId: string): Effect.Effect<CappedCsv, never, EffectDbService> {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
       const rows = yield* db
@@ -142,7 +142,7 @@ export const cateringExportService = {
         .pipe(Effect.orDie);
       const kept = yield* cut(rows, "catering.csv", weddingId);
       const dietaryCells = dietaryCellsFor();
-      return serialiseCsv(
+      const csv = serialiseCsv(
         CATERING_HEADER,
         kept.map((row) =>
           [
@@ -154,6 +154,7 @@ export const cateringExportService = {
           ].concat(dietaryCells(row)),
         ),
       );
+      return { csv, cut: rows.length > kept.length };
     }).pipe(Effect.withSpan("cire.catering.csv"));
   },
 

@@ -1,6 +1,7 @@
 import { families, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
 import { parsePresets, presetLabels } from "@cire/dietary";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { consentCovers } from "./rsvp-answers";
 
@@ -17,16 +18,19 @@ export const attendingGuest = and(
 )!;
 
 /**
- * The order of the joined `guests` within a household: the couple's, with each
- * plus-one straight after the guest who brought them. Both hold the same
- * `sort_order`, so without the inviter's id between them a file would put
- * whichever random id sorts first on top.
+ * The order of guests within a household: the couple's, with each plus-one
+ * straight after the guest who brought them. Both hold the same `sort_order`,
+ * so without the inviter's id between them a file would put whichever random
+ * id sorts first on top. `guest` is the joined `guests`, or a subquery's
+ * columns that carry it.
  */
-export const guestOrder = (): SQL[] => [
-  asc(guests.sortOrder),
-  asc(sql`coalesce(${guests.plusOneOfGuestId}, ${guests.id})`),
-  asc(sql`${guests.plusOneOfGuestId} IS NOT NULL`),
-  asc(guests.id),
+export const guestOrder = (
+  guest: Record<"sortOrder" | "plusOneOfGuestId" | "id", AnySQLiteColumn | SQL> = guests,
+): SQL[] => [
+  asc(guest.sortOrder),
+  asc(sql`coalesce(${guest.plusOneOfGuestId}, ${guest.id})`),
+  asc(sql`${guest.plusOneOfGuestId} IS NOT NULL`),
+  asc(guest.id),
 ];
 
 /**

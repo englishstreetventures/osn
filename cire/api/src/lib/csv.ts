@@ -109,6 +109,12 @@ export function csvField(value: string, guard = true): string {
   return safe;
 }
 
+/** A file with a row ceiling, and whether the ceiling cut it. */
+export interface CappedCsv {
+  readonly csv: string;
+  readonly cut: boolean;
+}
+
 interface SerialiseCsvOptions {
   /**
    * Apply {@link sanitiseCsvCell} to every cell (default `true`). Every

@@ -414,7 +414,10 @@ export const createOrganiserExportRoutes = (
           }
           return runCire(
             Effect.gen(function* () {
-              const csv = yield* onEffectDb(effectDb, rsvpAnswersViewService.answersCsv(weddingId));
+              const { csv } = yield* onEffectDb(
+                effectDb,
+                rsvpAnswersViewService.answersCsv(weddingId),
+              );
               return csvAttachment(csv, `cire-rsvp-answers-${weddingSlug ?? weddingId}.csv`);
             }).pipe(Effect.catchDefect(() => exportDefect(set, "rsvp-answers.csv", weddingId))),
           );
@@ -426,7 +429,10 @@ export const createOrganiserExportRoutes = (
           }
           return runCire(
             Effect.gen(function* () {
-              const csv = yield* onEffectDb(effectDb, cateringExportService.cateringCsv(weddingId));
+              const { csv } = yield* onEffectDb(
+                effectDb,
+                cateringExportService.cateringCsv(weddingId),
+              );
               return csvAttachment(csv, `cire-catering-${weddingSlug ?? weddingId}.csv`);
             }).pipe(Effect.catchDefect(() => exportDefect(set, "catering.csv", weddingId))),
           );
