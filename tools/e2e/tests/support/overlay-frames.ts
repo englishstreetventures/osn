@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** The keyframes a Kobalte overlay opens or closes on as a card. */
+/** The keyframes an overlay opens or closes on as a card. */
 export type OverlayRun = "ui-enter" | "ui-exit";
 
 /** A `Dialog` sheet below `md` moving in or out, which it does on transitions alone. */
@@ -61,8 +61,12 @@ export async function holdOverlay(
         } else if ((event as AnimationEvent).animationName !== name) return;
         const panel = event.target;
         if (!(panel instanceof HTMLElement) || !panel.matches(sel)) return;
-        if (sheet && !panel.hasAttribute(name === "sheet-in" ? "data-expanded" : "data-closed")) {
-          return;
+        if (sheet) {
+          const ok =
+            name === "sheet-in"
+              ? panel.hasAttribute("data-open") && !panel.hasAttribute("data-starting-style")
+              : panel.hasAttribute("data-ending-style");
+          if (!ok) return;
         }
         if (modal && panel.hasAttribute("data-closing") !== (name === "modal-out")) return;
         document.removeEventListener(type, listen, true);

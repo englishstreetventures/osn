@@ -112,6 +112,7 @@ function mount() {
 const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document.getAnimations().filter((a) => {
     const end = a.effect?.getComputedTiming().endTime;
     return typeof end === "number" && Number.isFinite(end) && end <= 5_000;

@@ -647,6 +647,28 @@ describe("in the sheet", () => {
     await expect.poll(focused).toBe(sheetTrigger());
   });
 
+  it("gives the purchase dialog the focus and a press as the menu leaves, at 390px", async () => {
+    await page.viewport(390, 844);
+    mountAt(390);
+    await userEvent.click(sheetTrigger());
+    await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.click(lockedRow("Checklist"));
+    const upgrade = await vi.waitFor(() => {
+      const found = upgradeButton();
+      expect(found, "the card's upgrade button").not.toBeNull();
+      return found!;
+    });
+
+    await userEvent.click(upgrade);
+    const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    await expect.poll(focused).toBe(cancel);
+    await userEvent.click(cancel);
+
+    await expect.poll(() => screen.queryByRole("dialog", { name: /upgrade: gold/i })).toBeNull();
+    await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
+  });
+
   it("returns to the sheet's trigger when the dialog's Cancel is pressed", async () => {
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
@@ -663,6 +685,7 @@ describe("in the sheet", () => {
 
 describe("the sheet's card without the Popover API", () => {
   let showPopover: PropertyDescriptor | undefined;
+  let unstyled: HTMLStyleElement | undefined;
 
   beforeAll(async () => {
     await import("../../src/components/MenuSheet");
@@ -671,10 +694,15 @@ describe("the sheet's card without the Popover API", () => {
   beforeEach(() => {
     showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
     Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    unstyled = document.createElement("style");
+    unstyled.textContent = "[popover]:not(:popover-open) { display: block; }";
+    document.head.append(unstyled);
   });
 
   afterEach(() => {
     if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+    unstyled?.remove();
+    unstyled = undefined;
   });
 
   it("renders inside the menu, on top, and takes a press there", async () => {

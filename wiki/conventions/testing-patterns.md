@@ -902,7 +902,7 @@ What the configs depend on, and what breaks without it:
 
 ## Kobalte overlays and the tests after them
 
-The Kobalte menus, dialogs and popovers behind `@shared/ui` (see
+The Kobalte menus behind `@shared/ui`'s `DropdownMenu` (see
 [[component-library]]) mark everything outside themselves `aria-hidden` while
 open and clear it when they close. Both writes run from a zero-delay
 `setTimeout` that then requests an animation frame. Under happy-dom, and in a
@@ -942,17 +942,16 @@ suite failed in file order and under two of three seeds.
 
 *Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 
-A closed overlay leaves the page in the same flush under happy-dom.
-`@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`) keeps a closing
-panel drawn only while it has a running CSS animation or transition, and
-happy-dom defines no `CSSAnimation`, so the hold lets go at once, as on the
-reduced-motion path.
+A closed overlay leaves the page at once under happy-dom, which runs no
+animation. UI SDK finds none on a closing `Dialog`, `Popover` or `Tooltip` and
+lets it go, and `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`)
+lets a closing `DropdownMenu` go, as on the reduced-motion path.
 A test of what happens while an exit runs makes one that never ends:
-`exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` defines
-`CSSAnimation` and gives every dialog a running animation whose `finished`
-never settles, so the hold keeps it drawn. `@osn/auth-ui`'s `StepUpDialog`
-tests use it to check that the host still gets its outcome within 300 ms, and
-no second one, while the sheet never leaves.
+`exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` gives every
+dialog an animation that starts as it closes and whose `finished` never
+settles. UI SDK keeps the dialog for that animation's 250 ms and its own
+50 ms margin, then lets it go. `@osn/auth-ui`'s `StepUpDialog` tests use it
+to check that the host gets its outcome within 300 ms, and no second one.
 
 ## A `lazy()` component's first render in a test
 

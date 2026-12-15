@@ -71,7 +71,7 @@ being avoided by convention — and the element needs no `z-index` and no portal
 | Reach for | When |
 |---|---|
 | `Modal` (`@shared/ui/ui/modal`) | The default. Any overlay in `@cire/*`, and anything that only needs to be a modal dialog, with `@shared/ui/ui/modal-parts` for a sticky title row, a close button and a footer. pulse's guest list and More filters use it |
-| Kobalte `Dialog` (`@shared/ui/ui/dialog`) | In `@musubi/social` and `@pulse/web`, which already pay for Kobalte, when a dialog has to compose with other parts that rely on Kobalte's `modal: true` `aria-hidden` walk — a `DropdownMenu`, or a `Popover` opened from inside it, whose UI SDK panel carries the `data-kb-top-layer` exemption so the walk skips it and `DialogContent` reads a press on it as inside |
+| `Dialog` (`@shared/ui/ui/dialog`, on UI SDK's dialog) | A sheet that drags down to close below `md` (`presentation="sheet"` or `"bottom"`), or a dialog with a `Popover`, an `InfoPopover` or a `Tooltip` opened inside it, which UI SDK keeps out of the dialog's `inert` walk: `@musubi/social`'s and `@osn/auth-ui`'s dialogs, `@pulse/web`'s share sheet and `cire/host`'s phone module menu. A Kobalte `DropdownMenu` neither opens inside it nor nests a popover of its own ([[component-library]]) |
 
 ## What would make this worth revisiting
 

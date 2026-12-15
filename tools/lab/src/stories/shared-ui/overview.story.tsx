@@ -281,7 +281,7 @@ export const Everything = () => {
 
       <Entry name="Dialog" from="@shared/ui/ui/dialog">
         <Dialog>
-          <DialogTrigger as={Button} variant="outline">
+          <DialogTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
             Open dialog
           </DialogTrigger>
           <DialogContent>

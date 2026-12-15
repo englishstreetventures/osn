@@ -473,14 +473,14 @@ holds at 3:1. A focus mark appears at once, never animated.
   `focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden`.
   A profile choice's radio draws the house outline round its circle, as every
   drawn radio does (§Choices).
-- **Where focus goes when a dialog opens.** To its first control, Kobalte's
-  default, which a footer's Cancel never is unless the dialog has nothing
+- **Where focus goes when a dialog opens.** To its first control, the
+  dialog's default, which a footer's Cancel never is unless the dialog has nothing
   before it ("Generate a new set?", the remove-friend dialog, the roster's
   removal): a form dialog
   opens on its first field. The
-  step-up sheet puts it on "Use passkey" itself (`onOpenAutoFocus`), since its
+  step-up sheet puts it on "Use passkey" itself (`initialFocus`), since its
   other factors come first in the page. The sign-in and create-account dialogs open
-  with focus on the dialog itself (`AuthDialogs`, `onOpenAutoFocus`): their
+  with focus on the dialog itself (`AuthDialogs`, `initialFocus="content"`): their
   first control is a text field, which would raise a phone's keyboard over
   the sheet, or the "i" beside Email. A screen reader hears the dialog's
   name, and Tab reaches the first field. A view change inside the sign-in
@@ -489,9 +489,9 @@ holds at 3:1. A focus mark appears at once, never animated.
   ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999),
   2026-11-30).
 - **Where focus goes when a dialog closes.** Back to the element that had it
-  when the dialog opened, if it is still in the page: `ResponsiveDialogContent`
-  does this for every app dialog. No app dialog has a `Dialog.Trigger`, so
-  without it Kobalte leaves focus on `<body>`. A shell dialog whose opener has
+  when the dialog opened, if it is still in the page: `@shared/ui`'s `Dialog`
+  does this for every app dialog, none of which has a `DialogTrigger`. A
+  shell dialog whose opener has
   gone — the shell switched while the dialog was open — gives focus to the
   current shell's control for the same dialog, which carries
   `data-dialog-return="sign-in" | "register"` (the shells' Sign in and Create
@@ -1253,7 +1253,7 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   scrolls away with the body rather than cover it. A browser that cannot read a scroll
   timeline (below Chrome 115 or Safari 26) keeps a hairline under the header
   instead, as every dialog drew before. `@shared/ui` draws all of it
-  (`wiki/shared/component-library.md` §Kobalte components), so a dialog adds
+  (`wiki/shared/component-library.md` §Overlay components), so a dialog adds
   no class for it. `tests/components/AuthDialogs.browser.test.tsx` holds the
   create-account sheet scrolled on a 390×480 phone, in light and dark.
   `tools/e2e` holds the shape (`musubi-surfaces.ts`): `dialogTitle` and
