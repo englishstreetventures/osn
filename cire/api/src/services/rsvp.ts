@@ -803,12 +803,10 @@ export const rsvpService = {
       if (answers !== undefined && (groups[0]?.length ?? 0) > MAX_STATEMENTS_PER_BATCH) {
         return yield* Effect.fail(new TooManyAnswers());
       }
-      for (const reply of [
-        ...apart.filter((r) => r.attestedName !== undefined),
-        ...apart.filter((r) => r.attestedName === undefined),
-      ]) {
-        groups.push([rsvpUpsert(db, reply, now)]);
-      }
+      const namedFirst = apart.toSorted(
+        (a, b) => Number(a.attestedName === undefined) - Number(b.attestedName === undefined),
+      );
+      for (const reply of namedFirst) groups.push([rsvpUpsert(db, reply, now)]);
       const record = changeLog ? buildRecordStatement(db, { ...changeLog, familyId }, now) : null;
       if (record) groups.push([record]);
 

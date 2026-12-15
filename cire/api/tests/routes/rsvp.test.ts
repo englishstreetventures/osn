@@ -2209,7 +2209,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect(await save([meal(bo.id, FISH), clear])).toEqual([]);
   });
 
-  it("400s too_many_answers when a save's answers cannot commit in one D1 batch, writing nothing", async () => {
+  it("400s too_many_answers when a save's answers cannot commit in one D1 batch, writing nothing, and takes one that just fits", async () => {
     const { qDb, bo, send, stored } = await setUp();
     const now = new Date();
     const eventIds = Array.from({ length: 50 }, (_, i) => `evt_many_${i}`);
@@ -2245,21 +2245,24 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         .run();
     }
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "too_many_answers" });
-    const res = await send({
-      rsvps: eventIds.map((eventId) => ({ ...reply(bo.id), eventId })),
-      consentVersion: GUEST_RSVP_CONSENT.version,
-      answers: eventIds.map((_, i) => ({
-        questionId: `rq_many_${i}`,
-        guestId: bo.id,
-        rev: 1,
-        boolValue: true,
-      })),
-    });
-    await expectRefused(res, 400, "too_many_answers");
+    const answering = (n: number) =>
+      send({
+        rsvps: eventIds.slice(0, n).map((eventId) => ({ ...reply(bo.id), eventId })),
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: eventIds.slice(0, n).map((_, i) => ({
+          questionId: `rq_many_${i}`,
+          guestId: bo.id,
+          rev: 1,
+          boolValue: true,
+        })),
+      });
+    await expectRefused(await answering(50), 400, "too_many_answers");
     nothingWritten(stored());
     expect(
       (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "too_many_answers" })) - blocked,
     ).toBe(1);
+    expect((await answering(49)).status).toBe(200);
+    expect(stored().person).toHaveLength(49);
   });
 
   type StoredStatus = "attending" | "declined" | "maybe";
@@ -2508,6 +2511,12 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         ],
       }),
     ).toEqual({ all: 11, deletes: 2 });
+    expect(
+      await statements({
+        rsvps: [reply(bo.id), reply(cleo.id, "declined", {})],
+        answers: [meal(bo.id, FISH)],
+      }),
+    ).toEqual({ all: 11, deletes: 2 });
   });
 
   it("refuses a plus-one's no under a name they no longer have, or under none while they hold answers, with 409, deleting nothing", async () => {
@@ -2532,20 +2541,24 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect((await no({})).status).toBe(200);
   });
 
-  it("refuses a plus-one's no, named or not, when they are renamed between the read and the write", async () => {
-    for (const name of [{ dietaryAttestedName: "Sam" }, {}]) {
+  it("refuses a plus-one's no, named or not, when they are renamed between the read and the write, and no other status", async () => {
+    for (const [status, name] of [
+      ["declined", { dietaryAttestedName: "Sam" }],
+      ["declined", {}],
+      ["maybe", {}],
+    ] as const) {
       const { qDb, bo, send, stored } = await setUp();
       const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
       storeReply(qDb, samId, "attending", coveringSam);
       beforeStatement(qDb, /^insert into "rsvps"/, () => {
         qDb.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
       });
-      await expectRefused(
-        await send({ rsvps: [reply(samId, "declined", name)] }),
-        409,
-        "plus_one_changed",
-      );
-      expect(stored().replies.map((r) => r.status)).toEqual(["attending"]);
+      const res = await send({ rsvps: [reply(samId, status, name)] });
+      if (status === "declined") await expectRefused(res, 409, "plus_one_changed");
+      else expect(res.status).toBe(200);
+      expect(stored().replies.map((r) => r.status)).toEqual([
+        status === "declined" ? "attending" : status,
+      ]);
     }
   });
 
