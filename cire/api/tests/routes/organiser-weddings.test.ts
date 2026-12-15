@@ -112,14 +112,17 @@ function seedOtherWedding(db: TestDb) {
 function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
   return Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId,
-        osnSub: `pw_${osnProfileId}`,
-        email: `${osnProfileId}@example.test`,
-        handle: osnProfileId,
-        displayName: "Organiser",
-        avatarUrl: null,
-      })
+      .create(
+        {
+          osnProfileId,
+          osnSub: `pw_${osnProfileId}`,
+          email: `${osnProfileId}@example.test`,
+          handle: osnProfileId,
+          displayName: "Organiser",
+          avatarUrl: null,
+        },
+        new Date(),
+      )
       .pipe(
         Effect.provideService(DbService, db),
         Effect.map((session) => session.token),

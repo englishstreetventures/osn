@@ -2,10 +2,10 @@ import { organiserSessions } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
-import { and, eq, isNull, lte } from "drizzle-orm";
+import { and, eq, exists, gte, isNull, lte } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
 import {
   metricOrganiserSessionCreated,
   metricOrganiserSessionProfileRefreshed,
@@ -21,12 +21,18 @@ export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionI
   reason: "missing" | "expired";
 }> {}
 
+class OrganiserSessionRevoked extends Data.TaggedError("OrganiserSessionRevoked")<{}> {}
+
 class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
   op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}
 
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+const REVOKE_MARK_SECONDS = 60 * 60;
+
+const revokeMarkId = (osnProfileId: string): string => `osr_${osnProfileId}`;
 
 const PROFILE_FRESH_MS = 5 * 60 * 1000;
 
@@ -70,13 +76,25 @@ export const organiserSessionService = {
    * ({@link keepLinkedAccountEmailsStatement}). When that batch fails, the
    * session is made alone and the links stay as they were until the next
    * sign-in, so nothing about a link can stop someone signing in.
+   *
+   * `began` is when the sign-in came back to cire, before its code was
+   * exchanged. When the profile's sessions were revoked in that second or
+   * since ({@link organiserSessionService.revokeAllForProfile}), the same batch
+   * takes the session away again and keeps no address, and the sign-in fails
+   * with `OrganiserSessionRevoked`.
    */
   create(
     identity: OrganiserIdentity,
+    began: Date,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
-  ): Effect.Effect<CreatedOrganiserSession, OrganiserSessionWriteError, DbService> {
+  ): Effect.Effect<
+    CreatedOrganiserSession,
+    OrganiserSessionWriteError | OrganiserSessionRevoked,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
+      const id = `oss_${crypto.randomUUID()}`;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
       const now = new Date();
@@ -84,7 +102,7 @@ export const organiserSessionService = {
       const session = db
         .insert(organiserSessions)
         .values({
-          id: `oss_${crypto.randomUUID()}`,
+          id,
           token: tokenHash,
           osnProfileId: identity.osnProfileId,
           osnSub: identity.osnSub,
@@ -97,28 +115,53 @@ export const organiserSessionService = {
           createdAt: now,
         })
         .onConflictDoNothing({ target: organiserSessions.id });
-      const insert = (statements: Parameters<typeof commitBatch>[1]) =>
+      const dropIfRevoked = db.delete(organiserSessions).where(
+        and(
+          eq(organiserSessions.id, id),
+          exists(
+            db
+              .select({ id: organiserSessions.id })
+              .from(organiserSessions)
+              .where(
+                and(
+                  eq(organiserSessions.id, revokeMarkId(identity.osnProfileId)),
+                  gte(organiserSessions.createdAt, began),
+                ),
+              ),
+          ),
+        ),
+      );
+      const insert = (also: Parameters<typeof commitBatch>[1]) =>
         Effect.tryPromise({
-          try: () => commitBatch(db, statements),
+          try: () => commitBatchResults(db, [session, dropIfRevoked, ...also]),
           catch: (e) => new OrganiserSessionWriteError({ op: "insert", reason: String(e) }),
         });
-      yield* insert([
-        session,
-        keepLinkedAccountEmailsStatement(db, identity.osnProfileId, identity.email),
+      const [, dropped] = yield* insert([
+        keepLinkedAccountEmailsStatement(db, identity.osnProfileId, identity.email, id),
       ]).pipe(
         Effect.catchTag("OrganiserSessionWriteError", () =>
           Effect.logWarning("linked account email not kept; the session is made alone").pipe(
-            Effect.andThen(insert([session])),
+            Effect.andThen(insert([])),
           ),
         ),
         Effect.tapError((err) =>
           Effect.logError("organiser session insert failed", { reason: err.reason }),
         ),
       );
+      if (rowsChanged(dropped) > 0) {
+        yield* Effect.logInfo("organiser sign-in refused: the profile's sessions were revoked");
+        return yield* Effect.fail(new OrganiserSessionRevoked());
+      }
       yield* Effect.sync(() => metricOrganiserSessionCreated("ok"));
       return { token, expiresAt };
     }).pipe(
-      Effect.tapError(() => Effect.sync(() => metricOrganiserSessionCreated("error"))),
+      Effect.tapError((err) =>
+        Effect.sync(() =>
+          metricOrganiserSessionCreated(
+            err._tag === "OrganiserSessionRevoked" ? "revoked" : "error",
+          ),
+        ),
+      ),
       Effect.withSpan("cire.organiserSession.create"),
     );
   },
@@ -258,7 +301,10 @@ export const organiserSessionService = {
    * the hook an OSN-side account deletion should reach for: cire holds no other
    * live credential for an organiser. The same batch forgets the address kept
    * for every guest seat the profile's account linked, found by `osnAccountId`
-   * too when the caller knows it; the next sign-in keeps it again.
+   * too when the caller knows it; the next sign-in keeps it again. It also
+   * leaves a row marking when this happened, for an hour, which refuses a
+   * sign-in that began by then ({@link organiserSessionService.create}). An ID
+   * token lives five minutes, so no such sign-in is left when the row goes.
    */
   revokeAllForProfile(
     osnProfileId: string,
@@ -266,10 +312,23 @@ export const organiserSessionService = {
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
+      const now = new Date();
+      const mark = revokeMarkId(osnProfileId);
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
             db.delete(organiserSessions).where(eq(organiserSessions.osnProfileId, osnProfileId)),
+            db
+              .insert(organiserSessions)
+              .values({
+                id: mark,
+                token: mark,
+                osnProfileId,
+                osnSub: "",
+                expiresAt: new Date(now.getTime() + REVOKE_MARK_SECONDS * 1000),
+                createdAt: now,
+              })
+              .onConflictDoNothing(),
             clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId),
           ]),
         catch: (e) =>

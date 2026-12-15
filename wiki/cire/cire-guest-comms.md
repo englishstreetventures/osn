@@ -120,7 +120,7 @@ A guest who links their seat to a Musubi account is told, before the Link button
 
 | Column on `guest_account_links` | Written by |
 |---|---|
-| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account; cleared when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, erasure) |
+| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account; cleared when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure) |
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | the unsubscribe link in an email sent to the account's address |
 
@@ -171,7 +171,7 @@ A send reports every confirmation ask as `asked`, with no reason, whether it was
 
 The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its response time does not show how many went.
 
-An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
+An OSN email change clears the account's address here ([[sessions#Sign out everywhere else reaches cire]]). Until the guest next signs in to cire, which stores the new one, their seat is mailed at its own address, or not at all when it has none.
 
 ## Tables
 

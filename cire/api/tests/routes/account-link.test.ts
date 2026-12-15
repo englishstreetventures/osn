@@ -678,14 +678,17 @@ describe("DELETE /api/account/link/:guestId", () => {
   async function orgCookie(db: TestDb, profileId: string): Promise<string> {
     const { token } = await Effect.runPromise(
       organiserSessionService
-        .create({
-          osnProfileId: profileId,
-          osnSub: `sub_${profileId}`,
-          email: null,
-          handle: null,
-          displayName: null,
-          avatarUrl: null,
-        })
+        .create(
+          {
+            osnProfileId: profileId,
+            osnSub: `sub_${profileId}`,
+            email: null,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        )
         .pipe(Effect.provideService(DbService, db)),
     );
     return `cire_org_session=${token}`;

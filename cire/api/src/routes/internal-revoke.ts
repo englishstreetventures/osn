@@ -18,8 +18,9 @@ const PREFIX = "/internal";
  * An organiser's cire session is a 7-day opaque cookie minted from an OSN OIDC
  * sign-in; cire holds no other live credential for them. Left alone it lives out
  * its full TTL whatever happens on the OSN side. osn-api calls this endpoint,
- * once per profile of the account, when the account signs out everywhere else
- * or revokes cire's connection (`osn/api/src/services/cire-organiser-revoke.ts`),
+ * once per profile of the account, when the account signs out everywhere else,
+ * revokes cire's connection, changes its email, disowns a recovery or asks for
+ * its deletion (`osn/api/src/services/cire-organiser-revoke.ts`),
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *

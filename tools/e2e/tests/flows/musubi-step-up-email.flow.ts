@@ -1,4 +1,5 @@
 import {
+  CIRE_OIDC,
   CIRE_ORGANISER,
   CLOCK_T0,
   DB_FILES,
@@ -16,6 +17,7 @@ import {
   mailFor,
   queryOne,
   signInToMusubiAsDevWithoutApp,
+  suiteNow,
   test,
   typeNumberOnPage,
   writeRow,
@@ -31,6 +33,9 @@ const DEV = {
 } as const;
 
 const NEW_EMAIL = "dev-moved-to-a-longer-mailbox-for-the-wrapping-check@e2e.test";
+
+const CIRE_SESSION = "oss_e2e_email_change";
+const CIRE_LINK = "gal_e2e_email_change";
 
 interface Begun {
   readonly requestId: string;
@@ -343,6 +348,11 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
   await changeEmailShots(flow, page, "finishing", finishing, form);
 
+  await flow.step("cire holds the old address: a session, and a linked guest seat", async () => {
+    signInToCireInDb();
+  });
+  flow.check("cire holds the session and the address", `1 ${DEV.email}`, heldByCire());
+
   const done = form.getByText(`Your email is now ${NEW_EMAIL}.`);
   const read = (path: string) =>
     page.waitForResponse(
@@ -391,6 +401,11 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
   await changeEmailShots(flow, page, "done", done, form);
 
+  await flow.step("the change reaches cire", async () => {
+    await expect.poll(heldByCire, { timeout: 15_000 }).toBe("0 none");
+  });
+  flow.check("cire holds neither the session nor the address", "0 none", heldByCire());
+
   await flow.step("Settings → Account shows the new address", async () => {
     await page
       .getByRole("navigation", { name: "Settings sections" })
@@ -426,4 +441,62 @@ function accountEmail(): string {
     DEV.accountId,
   );
   return row?.email ?? "";
+}
+
+function signInToCireInDb(): void {
+  const now = Math.floor(suiteNow() / 1000);
+  const seat = queryOne<{ guestId: string; familyId: string; weddingId: string }>(
+    DB_FILES.cire,
+    `SELECT g.id AS guestId, f.id AS familyId, f.wedding_id AS weddingId
+     FROM guests g JOIN families f ON f.id = g.family_id
+     WHERE f.kind = 'guest' AND f.id NOT IN (SELECT family_id FROM guest_account_links)
+     ORDER BY g.id LIMIT 1`,
+  );
+  if (!seat) throw new Error("no guest household without a linked seat");
+  writeRow(
+    DB_FILES.osn,
+    `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
+     VALUES ('ocs_e2e_email_change', ?, ?, ?, 'openid profile email', ?)
+     ON CONFLICT (account_id, client_id) DO UPDATE SET revoked_at = NULL`,
+    DEV.accountId,
+    CIRE_OIDC.clientId,
+    DEV.profileId,
+    now,
+  );
+  writeRow(
+    DB_FILES.cire,
+    `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, email, expires_at, created_at)
+     VALUES (?, 'e2e-email-change-session-hash', ?, 'pw_e2e_email_change', ?, ?, ?)`,
+    CIRE_SESSION,
+    DEV.profileId,
+    DEV.email,
+    now + 24 * 60 * 60,
+    now,
+  );
+  writeRow(
+    DB_FILES.cire,
+    `INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id,
+       osn_profile_id, account_email, email_notice_version, linked_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'e2e', ?, ?)`,
+    CIRE_LINK,
+    seat.guestId,
+    seat.familyId,
+    seat.weddingId,
+    DEV.accountId,
+    DEV.profileId,
+    DEV.email,
+    now,
+    now,
+  );
+}
+
+function heldByCire(): string {
+  const row = queryOne<{ sessions: number; address: string | null }>(
+    DB_FILES.cire,
+    `SELECT (SELECT count(*) FROM organiser_sessions WHERE id = ?) AS sessions,
+       (SELECT account_email FROM guest_account_links WHERE id = ?) AS address`,
+    CIRE_SESSION,
+    CIRE_LINK,
+  );
+  return `${row?.sessions ?? "missing"} ${row?.address ?? "none"}`;
 }

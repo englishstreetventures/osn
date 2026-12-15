@@ -707,10 +707,11 @@ export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
   | "connection_revoked"
   | "account_deletion"
-  | "recovery_disowned";
+  | "recovery_disowned"
+  | "email_changed";
 /**
- * One request's outcome: `ok` (cire answered 2xx), `rejected` (any other
- * status, a redirect included), `timeout`, `error` (unreachable, or the
+ * One profile's outcome, after any retry: `ok` (cire answered 2xx), `rejected`
+ * (any other status, a redirect included), `timeout`, `error` (unreachable, or the
  * profile lookup failed and nothing was sent), or `unconfigured` (a setting
  * unset or unusable, so nothing was sent).
  */
@@ -722,8 +723,8 @@ type CireSessionRevokeAttrs = {
 
 const authCireSessionRevocations = createCounter<CireSessionRevokeAttrs>({
   name: OSN_METRICS.authCireSessionRevocations,
-  description: "Requests asking cire-api to end an OSN profile's organiser sessions",
-  unit: "{request}",
+  description: "OSN profiles whose organiser sessions cire-api was asked to end",
+  unit: "{profile}",
 });
 
 export const metricCireSessionRevocation = (

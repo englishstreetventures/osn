@@ -28,7 +28,7 @@ const SESSION_URL = `${ORIGINS.cireApi}/api/auth/session`;
 function organiserSessions(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.cire,
-    "SELECT count(*) AS n FROM organiser_sessions WHERE osn_profile_id = ?",
+    "SELECT count(*) AS n FROM organiser_sessions WHERE osn_profile_id = ? AND id NOT LIKE 'osr%'",
     CIRE_ORGANISER.profileId,
   );
   return row?.n ?? -1;

@@ -454,14 +454,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
         updatedAt: now,
       });
       const { token } = await run(
-        organiserSessionService.create({
-          osnProfileId: "usr_d1",
-          osnSub: "pw_usr_d1",
-          email: null,
-          handle: null,
-          displayName: null,
-          avatarUrl: null,
-        }),
+        organiserSessionService.create(
+          {
+            osnProfileId: "usr_d1",
+            osnSub: "pw_usr_d1",
+            email: null,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        ),
       );
 
       const onBinding: string[] = [];
@@ -1063,17 +1066,21 @@ describe("cire/api over real D1 (Miniflare)", () => {
         return d1.batch(statements);
       },
     });
-    const signIn = (email: string) =>
+    const signIn = (email: string, began = new Date()) =>
       Effect.runPromise(
         organiserSessionService
-          .create({
-            osnProfileId: "usr_d1_sign_in",
-            osnSub: "pw_d1_sign_in",
-            email,
-            handle: null,
-            displayName: null,
-            avatarUrl: null,
-          })
+          .create(
+            {
+              osnProfileId: "usr_d1_sign_in",
+              osnSub: "pw_d1_sign_in",
+              email,
+              handle: null,
+              displayName: null,
+              avatarUrl: null,
+            },
+            began,
+            60,
+          )
           .pipe(Effect.provideService(DbService, counted)),
       );
     const state = async () => ({
@@ -1081,7 +1088,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db
           .select({ id: organiserSessions.id })
           .from(organiserSessions)
-          .where(eq(organiserSessions.osnProfileId, "usr_d1_sign_in"))
+          .where(
+            and(
+              eq(organiserSessions.osnProfileId, "usr_d1_sign_in"),
+              isNotNull(organiserSessions.email),
+            ),
+          )
       ).length,
       kept: (
         await db
@@ -1110,8 +1122,16 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_keep").run();
     }
 
+    const began = new Date();
     await run(organiserSessionService.revokeAllForProfile("usr_d1_sign_in"));
     expect(await state()).toEqual({ sessions: 0, kept: null });
+
+    await expect(signIn("second@example.test", began)).rejects.toMatchObject({
+      _tag: "OrganiserSessionRevoked",
+    });
+    expect(await state()).toEqual({ sessions: 0, kept: null });
+    await signIn("third@example.test", new Date(Date.now() + 60_000));
+    expect(await state()).toEqual({ sessions: 1, kept: "third@example.test" });
   });
 
   it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {

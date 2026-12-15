@@ -795,7 +795,7 @@ function leaverOrganiserSessions(): number {
   return (
     queryOne<{ n: number }>(
       DB_FILES.cire,
-      "SELECT COUNT(*) AS n FROM organiser_sessions WHERE osn_profile_id = ?",
+      "SELECT COUNT(*) AS n FROM organiser_sessions WHERE osn_profile_id = ? AND id NOT LIKE 'osr%'",
       P.profileId,
     )?.n ?? 0
   );

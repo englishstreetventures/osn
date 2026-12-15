@@ -1,7 +1,7 @@
 import { oauthConsents, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { and, eq, exists } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 
 import {
   metricCireSessionRevocation,
@@ -14,9 +14,9 @@ import {
  *
  * cire-api signs an organiser in through OSN's OIDC provider and then holds
  * its own 7-day session, keyed on the raw OSN profile id. Nothing on the OSN
- * side reaches that session, so when the account signs out everywhere else, or
- * revokes the cire connection, or asks for the account's deletion, osn-api
- * asks cire-api to end it through
+ * side reaches that session, so when the account signs out everywhere else,
+ * revokes the cire connection, changes its email, disowns a recovery or asks
+ * for its deletion, osn-api asks cire-api to end it through
  * `POST /internal/revoke-organiser-sessions` (`cire/api/src/routes/internal-revoke.ts`):
  * one request per live profile of the account, each naming one profile id and
  * the account id, by which cire finds the account's guest links whichever
@@ -24,8 +24,10 @@ import {
  * to cire holds no cire session, so nothing about it is sent.
  *
  * Best effort and never in the user's way: callers fork this with
- * `forkBackground`, every failure is an error log and a counter, and nothing
- * retries. Signing out everywhere else again sends every request again.
+ * `forkBackground`, and every failure is an error log and a counter. A request
+ * cire did not answer, or answered with a 5xx, is sent twice more within a few
+ * seconds; after that nothing retries, and signing out everywhere else sends
+ * every request again.
  */
 
 export interface CireOrganiserRevokeConfig {
@@ -52,6 +54,13 @@ const MIN_REVOKE_SECRET_LENGTH = 32;
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
 const REQUEST_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 5;
+const RETRY = { times: 2, schedule: Schedule.exponential("500 millis", 4) };
+
+class CireServerError extends Error {
+  constructor(readonly status: number) {
+    super("cire-api answered with a server error");
+  }
+}
 
 const isLoopbackHost = (hostname: string): boolean =>
   hostname === "localhost" ||
@@ -104,6 +113,12 @@ const errorName = (cause: unknown): string =>
     ? String((cause as { name: unknown }).name)
     : typeof cause;
 
+const rejected = (trigger: CireSessionRevokeTrigger, status: number): Effect.Effect<void> =>
+  Effect.logError("cire organiser-session revoke rejected").pipe(
+    Effect.annotateLogs({ trigger, status }),
+    Effect.andThen(record(trigger, "rejected")),
+  );
+
 const revokeOne = (
   url: string,
   secret: string,
@@ -121,19 +136,17 @@ const revokeOne = (
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       await res.body?.cancel();
+      if (res.status >= 500) throw new CireServerError(res.status);
       return res.status;
     },
     catch: (cause) => cause,
   }).pipe(
+    Effect.retry(RETRY),
     Effect.matchEffect({
       onSuccess: (status) =>
-        status >= 200 && status < 300
-          ? record(trigger, "ok")
-          : Effect.logError("cire organiser-session revoke rejected").pipe(
-              Effect.annotateLogs({ trigger, status }),
-              Effect.andThen(record(trigger, "rejected")),
-            ),
+        status >= 200 && status < 300 ? record(trigger, "ok") : rejected(trigger, status),
       onFailure: (cause) => {
+        if (cause instanceof CireServerError) return rejected(trigger, cause.status);
         const reason = errorName(cause);
         const timedOut = reason === "TimeoutError" || reason === "AbortError";
         return Effect.logError("cire organiser-session revoke failed").pipe(

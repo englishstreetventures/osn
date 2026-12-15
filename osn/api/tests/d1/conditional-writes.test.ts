@@ -8,6 +8,7 @@ import {
   deletionJobs,
   emailChanges,
   handleHolds,
+  oauthAuthorizationCodes,
   organisationInvites,
   organisationMembers,
   organisations,
@@ -100,6 +101,30 @@ describe("email change on D1", () => {
     const tokenA = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
     const tokenB = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
 
+    const codes = async () =>
+      (await db.select({ id: oauthAuthorizationCodes.id }).from(oauthAuthorizationCodes)).map(
+        (row) => row.id,
+      );
+    const mintCode = (id: string) =>
+      db.insert(oauthAuthorizationCodes).values({
+        id,
+        clientId: "cid_d1",
+        accountId: profile.accountId,
+        profileId: profile.id,
+        redirectUri: "https://app.test/callback",
+        scope: "openid",
+        codeChallenge: "challenge",
+        nonce: null,
+        authTime: nowSec,
+        expiresAt: nowSec + 60,
+        createdAt: nowSec,
+      });
+    const told: string[] = [];
+    const tell = (change: string) => (accountId: string) =>
+      Effect.sync(() => {
+        told.push(`${change} ${accountId}`);
+      });
+
     const requestA = await confirmed(profile.accountId, "ec-d1-a@example.com");
     const commitA = hold(/^update "accounts" set "email"/);
     const a = outcomeOf(
@@ -110,10 +135,13 @@ describe("email change on D1", () => {
         requestA.claimSecret,
         tokenA,
         NO_LIVE_SESSION,
+        undefined,
+        tell("a"),
       ),
     );
     await commitA.reached;
 
+    await mintCode("code_before_b");
     const requestB = await confirmed(profile.accountId, "ec-d1-b@example.com");
     const b = await run(
       auth.completeEmailChange(
@@ -123,13 +151,19 @@ describe("email change on D1", () => {
         requestB.claimSecret,
         tokenB,
         NO_LIVE_SESSION,
+        undefined,
+        tell("b"),
       ),
     );
     expect(b.email).toBe("ec-d1-b@example.com");
+    expect(await codes()).toEqual([]);
+    await mintCode("code_after_b");
 
     commitA.release();
     const outcome = await a;
     expect(outcome._tag).toBe("Failure");
+    expect(await codes()).toEqual(["code_after_b"]);
+    expect(told).toEqual([`b ${profile.accountId}`]);
     if (outcome._tag === "Failure")
       expect(String(outcome.failure.message)).toMatch(/limit reached/i);
 

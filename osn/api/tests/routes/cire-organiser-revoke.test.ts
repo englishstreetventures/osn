@@ -1,5 +1,5 @@
 import { Logger } from "effect";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
 import { hashSessionToken } from "../../src/services/auth/helpers";
@@ -12,6 +12,12 @@ import { createTestLayerWithSqlite } from "../helpers/db";
 import { recoveredResponse } from "../helpers/recovery-link";
 import { registerThroughRoutes } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
+import {
+  beginEmailChangeThroughRoutes,
+  confirmLinkThroughRoutes,
+  linkForRequest,
+  stepUpThroughRoutes,
+} from "../helpers/step-up-link";
 
 const CIRE_URL = "https://cire-api.test";
 const SECRET = "cire-revoke-secret-for-tests-0123456789abcdef";
@@ -42,9 +48,26 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+async function settled(work: readonly Promise<unknown>[]): Promise<void> {
+  const state = { done: false };
+  const all = Promise.all(work).finally(() => {
+    state.done = true;
+  });
+  while (!state.done) {
+    // oxlint-disable-next-line no-await-in-loop -- one step of the clock after the other
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  await all;
+}
 
 function fakeCire(respond: () => Promise<Response> = async () => Response.json({ ok: true })) {
   const calls: CireCall[] = [];
@@ -87,7 +110,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     const response = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
       app.handle(request),
     );
-    await Promise.all(handed);
+    await settled(handed);
     return response;
   }
 
@@ -315,7 +338,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(6);
     const errors = errorLogs(h.logs);
     expect(errors).toHaveLength(2);
     expect(errors[0]?.annotations).toMatchObject({ status: 503 });
@@ -365,6 +388,51 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expectRedacted(h.logs, ada.accountId, ada.profileId);
   });
 
+  it.each([
+    ["answers 503", async () => Response.json({ error: "down" }, { status: 503 })],
+    [
+      "cannot be reached",
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+    [
+      "does not answer in time",
+      async () => {
+        throw new DOMException("timed out", "TimeoutError");
+      },
+    ],
+  ] as const)("asks again, and logs nothing, when cire %s once", async (_, fail) => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const answers: (() => Promise<Response>)[] = [fail, async () => Response.json({ ok: true })];
+    const calls = fakeCire(async () => answers.shift()!());
+
+    const res = await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
+
+    expect(res.status).toBe(200);
+    expect(calls.map((c) => c.body)).toEqual([
+      { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+      { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+    ]);
+    expect(errorLogs(h.logs)).toEqual([]);
+  });
+
+  it("does not ask again when cire answers 401", async () => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const calls = fakeCire(async () => Response.json({ error: "unauthorised" }, { status: 401 }));
+
+    await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
+
+    expect(calls).toHaveLength(1);
+    expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
+      expect.objectContaining({ status: 401 }),
+    ]);
+  });
+
   it("answers before cire does", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
@@ -383,7 +451,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(res.status).toBe(200);
     expect(handed).toHaveLength(1);
     releaseCire();
-    await Promise.all(handed);
+    await settled(handed);
     expect(calls).toHaveLength(1);
   });
 
@@ -564,5 +632,170 @@ describe("POST /recovery/disown ends cire organiser sessions", () => {
       ]),
     );
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("POST /account/email/:requestId/complete ends cire organiser sessions", () => {
+  const NEW_EMAIL = "ada-moved@example.com";
+
+  async function ready() {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const recorded = () => h.email.recorded();
+    const { body: begun } = await beginEmailChangeThroughRoutes(h.app, ada.accessToken, NEW_EMAIL);
+    const link = linkForRequest(recorded(), begun.requestId);
+    if (!link) throw new Error("no email-change link mailed");
+    await confirmLinkThroughRoutes(h.app, begun.requestId, link.linkSecret, begun.pairingCode);
+    const stepUp = () => stepUpThroughRoutes(h.app, ada.accessToken, recorded, "email_change");
+    const complete = (stepUpToken: string) =>
+      new Request(`http://localhost/account/email/${begun.requestId}/complete`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Authorization: `Bearer ${ada.accessToken}`,
+          Cookie: ada.cookie,
+        },
+        body: JSON.stringify({ claimSecret: begun.claimSecret, step_up_token: stepUpToken }),
+      });
+    const emailNow = () =>
+      h.sqlite
+        .query<{ email: string }, [string]>("SELECT email FROM accounts WHERE id = ?")
+        .get(ada.accountId)?.email;
+    const asked = { osnProfileId: ada.profileId, osnAccountId: ada.accountId };
+    return { h, ada, stepUp, complete, emailNow, asked };
+  }
+
+  it("asks cire once for each profile, ends every other session and keeps the caller's", async () => {
+    const { h, ada, stepUp, complete, asked } = await ready();
+    h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
+    const now = Math.floor(Date.now() / 1000);
+    h.sqlite.run(
+      `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at)
+       VALUES ('other_session_hash', ?, 'sfam_other', ?, ?)`,
+      [ada.accountId, now + 3600, now],
+    );
+    const token = await stepUp();
+    const calls = fakeCire();
+
+    const res = await h.send(complete(token));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ email: NEW_EMAIL });
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.body)).toEqual(
+      expect.arrayContaining([asked, { ...asked, osnProfileId: "usr_ada_second" }]),
+    );
+    const sessions = await h.send(
+      new Request("http://localhost/sessions", {
+        headers: { Authorization: `Bearer ${ada.accessToken}`, Cookie: ada.cookie },
+      }),
+    );
+    expect(sessions.status).toBe(200);
+    expect(await sessions.json()).toMatchObject({ sessions: [{ isCurrent: true }] });
+  });
+
+  it("deletes the account's authorization codes in flight, and no other account's", async () => {
+    const { h, ada, stepUp, complete } = await ready();
+    const bob = await h.register("bob@example.com", "bob");
+    h.mintCode("code_ada", ada.accountId, ada.profileId);
+    h.mintCode("code_bob", bob.accountId, bob.profileId);
+    const token = await stepUp();
+    fakeCire();
+
+    expect((await h.send(complete(token))).status).toBe(200);
+    expect(h.codeIds()).toEqual(["code_bob"]);
+  });
+
+  it.each([
+    ["the step-up token is refused", "step_up"],
+    ["another account has taken the address", "taken"],
+    ["the account has made its changes for the week", "capped"],
+  ] as const)("asks cire nothing and keeps the codes in flight when %s", async (_, why) => {
+    const { h, ada, stepUp, complete, emailNow } = await ready();
+    const token = why === "step_up" ? "not-a-token" : await stepUp();
+    if (why === "taken") {
+      h.sqlite.run(
+        `INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at)
+         VALUES ('acc_winner', ?, 'pku_winner', 1, 1)`,
+        [NEW_EMAIL],
+      );
+    }
+    if (why === "capped") {
+      for (const id of ["ech_one", "ech_two"]) {
+        h.sqlite.run(
+          `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+           VALUES (?, ?, 'was@example.com', 'is@example.com', ?)`,
+          [id, ada.accountId, Math.floor(Date.now() / 1000)],
+        );
+      }
+    }
+    h.mintCode("code_ada", ada.accountId, ada.profileId);
+    const calls = fakeCire();
+
+    expect((await h.send(complete(token))).status).toBe(400);
+    expect(emailNow()).toBe("ada@example.com");
+    expect(calls).toEqual([]);
+    expect(h.codeIds()).toEqual(["code_ada"]);
+  });
+
+  it("asks cire nothing when the commit stores nothing", async () => {
+    const { h, stepUp, complete, emailNow } = await ready();
+    const token = await stepUp();
+    h.sqlite.run(
+      `CREATE TRIGGER refuse_swap BEFORE UPDATE OF email ON accounts
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+    );
+    const calls = fakeCire();
+
+    expect((await h.send(complete(token))).status).toBe(500);
+    expect(emailNow()).toBe("ada@example.com");
+    expect(calls).toEqual([]);
+  });
+
+  it("asks cire when the commit fails after the change is stored, and again on each retry that finds it stored", async () => {
+    const { h, stepUp, complete, emailNow, asked } = await ready();
+    const tokens = [await stepUp(), await stepUp(), await stepUp()];
+    h.sqlite.run(
+      `CREATE TRIGGER fail_event BEFORE INSERT ON security_events
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+    );
+    const calls = fakeCire();
+
+    expect((await h.send(complete(tokens[0]!))).status).toBe(500);
+    expect(emailNow()).toBe(NEW_EMAIL);
+    expect(calls.splice(0).map((c) => c.body)).toEqual([asked]);
+
+    expect((await h.send(complete(tokens[1]!))).status).toBe(500);
+    expect(calls.splice(0).map((c) => c.body)).toEqual([asked]);
+
+    h.sqlite.run("DROP TRIGGER fail_event");
+    expect((await h.send(complete(tokens[2]!))).status).toBe(200);
+    expect(calls.map((c) => c.body)).toEqual([asked]);
+  });
+
+  it("changes the email before cire answers, and logs the failure when cire never does", async () => {
+    const { h, ada, stepUp, complete, emailNow } = await ready();
+    const token = await stepUp();
+    const { promise: cireFails, resolve: failCire } = Promise.withResolvers<void>();
+    const calls = fakeCire(async () => {
+      await cireFails;
+      throw new TypeError("fetch failed");
+    });
+    const handed: Promise<unknown>[] = [];
+
+    const res = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
+      h.app.handle(complete(token)),
+    );
+
+    expect(res.status).toBe(200);
+    expect(emailNow()).toBe(NEW_EMAIL);
+    failCire();
+    await settled(handed);
+    expect(calls).toHaveLength(3);
+    expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
+      expect.objectContaining({ trigger: "email_changed", reason: "TypeError" }),
+    ]);
+    expectRedacted(h.logs, ada.accountId, ada.profileId, NEW_EMAIL);
   });
 });

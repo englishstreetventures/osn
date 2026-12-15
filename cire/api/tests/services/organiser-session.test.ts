@@ -34,7 +34,7 @@ describe("organiserSessionService.create", () => {
     "issues a token that validates back to the identity it was minted from",
     withDb(
       Effect.gen(function* () {
-        const created = yield* organiserSessionService.create(identity());
+        const created = yield* organiserSessionService.create(identity(), new Date());
         const session = yield* organiserSessionService.validate(created.token);
         expect(session.osnProfileId).toBe("usr_organiser");
         expect(session.osnSub).toBe("pw_organiser");
@@ -54,7 +54,7 @@ describe("organiserSessionService.create", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const created = yield* organiserSessionService.create(identity());
+        const created = yield* organiserSessionService.create(identity(), new Date());
         const rows = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(organiserSessions).all()),
         );
@@ -71,7 +71,7 @@ describe("organiserSessionService.create", () => {
     withDb(
       Effect.gen(function* () {
         const before = Date.now();
-        const created = yield* organiserSessionService.create(identity());
+        const created = yield* organiserSessionService.create(identity(), new Date());
         const sevenDays = 7 * 24 * 60 * 60 * 1000;
         expect(created.expiresAt.getTime()).toBeGreaterThanOrEqual(before + sevenDays);
         expect(created.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + sevenDays);
@@ -85,6 +85,7 @@ describe("organiserSessionService.create", () => {
       Effect.gen(function* () {
         const created = yield* organiserSessionService.create(
           identity({ email: null, handle: null, displayName: null, avatarUrl: null }),
+          new Date(),
         );
         const session = yield* organiserSessionService.validate(created.token);
         expect(session.email).toBeNull();
@@ -99,8 +100,8 @@ describe("organiserSessionService.create", () => {
     "mints a distinct token per sign-in so one browser's session is not another's",
     withDb(
       Effect.gen(function* () {
-        const first = yield* organiserSessionService.create(identity());
-        const second = yield* organiserSessionService.create(identity());
+        const first = yield* organiserSessionService.create(identity(), new Date());
+        const second = yield* organiserSessionService.create(identity(), new Date());
         expect(first.token).not.toBe(second.token);
         const db = yield* DbService;
         expect(db.select().from(organiserSessions).all()).toHaveLength(2);
@@ -135,7 +136,7 @@ describe("organiserSessionService.validate", () => {
     "reports an elapsed session as expired, not missing",
     withDb(
       Effect.gen(function* () {
-        const created = yield* organiserSessionService.create(identity(), -1);
+        const created = yield* organiserSessionService.create(identity(), new Date(), -1);
         const error = yield* Effect.flip(organiserSessionService.validate(created.token));
         expect(error.reason).toBe("expired");
       }),
@@ -148,8 +149,8 @@ describe("organiserSessionService.revoke", () => {
     "makes the revoked token unusable and leaves other sessions alone",
     withDb(
       Effect.gen(function* () {
-        const browser = yield* organiserSessionService.create(identity());
-        const phone = yield* organiserSessionService.create(identity());
+        const browser = yield* organiserSessionService.create(identity(), new Date());
+        const phone = yield* organiserSessionService.create(identity(), new Date());
         yield* organiserSessionService.revoke(browser.token);
 
         const error = yield* Effect.flip(organiserSessionService.validate(browser.token));
@@ -164,7 +165,7 @@ describe("organiserSessionService.revoke", () => {
     "is a no-op for a token that was never issued",
     withDb(
       Effect.gen(function* () {
-        yield* organiserSessionService.create(identity());
+        yield* organiserSessionService.create(identity(), new Date());
         yield* organiserSessionService.revoke("never-issued");
         const db = yield* DbService;
         expect(db.select().from(organiserSessions).all()).toHaveLength(1);
@@ -178,10 +179,11 @@ describe("organiserSessionService.revokeAllForProfile", () => {
     "signs one profile out everywhere without touching another's sessions",
     withDb(
       Effect.gen(function* () {
-        const browser = yield* organiserSessionService.create(identity());
-        const phone = yield* organiserSessionService.create(identity());
+        const browser = yield* organiserSessionService.create(identity(), new Date());
+        const phone = yield* organiserSessionService.create(identity(), new Date());
         const other = yield* organiserSessionService.create(
           identity({ osnProfileId: "usr_other", osnSub: "pw_other" }),
+          new Date(),
         );
 
         yield* organiserSessionService.revokeAllForProfile("usr_organiser");
@@ -199,15 +201,104 @@ describe("organiserSessionService.revokeAllForProfile", () => {
   );
 });
 
+describe("the mark a revoke leaves", () => {
+  const all = Effect.gen(function* () {
+    const db = yield* DbService;
+    return yield* dbQuery(() => db.select().from(organiserSessions).all());
+  });
+
+  it(
+    "is one row that names the profile and nothing else about the person, however often it is revoked",
+    withDb(
+      Effect.gen(function* () {
+        yield* organiserSessionService.create(identity(), new Date());
+        yield* organiserSessionService.revokeAllForProfile("usr_organiser", "acc_organiser");
+        yield* organiserSessionService.revokeAllForProfile("usr_organiser", "acc_organiser");
+
+        const rows = yield* all;
+        expect(rows).toHaveLength(1);
+        const { osnProfileId, osnSub, email, handle, displayName, avatarUrl } = rows[0]!;
+        expect({ osnProfileId, osnSub, email, handle, displayName, avatarUrl }).toEqual({
+          osnProfileId: "usr_organiser",
+          osnSub: "",
+          email: null,
+          handle: null,
+          displayName: null,
+          avatarUrl: null,
+        });
+        expect(JSON.stringify(rows)).not.toContain("acc_organiser");
+      }),
+    ),
+  );
+
+  it(
+    "signs nobody in: no value in it is a token the service accepts",
+    withDb(
+      Effect.gen(function* () {
+        yield* organiserSessionService.revokeAllForProfile("usr_organiser");
+        const [mark] = yield* all;
+        for (const token of [mark!.id, mark!.token, "usr_organiser"]) {
+          const error = yield* Effect.flip(organiserSessionService.validate(token));
+          expect(error.reason).toBe("missing");
+        }
+      }),
+    ),
+  );
+
+  it(
+    "outlasts the life of an ID token, then goes with the next sweep",
+    withDb(
+      Effect.gen(function* () {
+        yield* organiserSessionService.revokeAllForProfile("usr_organiser");
+        const inMinutes = (n: number) => new Date(Date.now() + n * 60 * 1000);
+        expect(yield* organiserSessionService.sweepExpired(inMinutes(30))).toBe(0);
+        expect(yield* all).toHaveLength(1);
+        expect(yield* organiserSessionService.sweepExpired(inMinutes(61))).toBe(1);
+        expect(yield* all).toEqual([]);
+      }),
+    ),
+  );
+
+  it(
+    "counts the sign-in it refuses as revoked, and a failed write as an error",
+    withDb(
+      Effect.gen(function* () {
+        const counted = (result: string) =>
+          counterValue(CIRE_METRICS.organiserSessionCreated, { result });
+        const before = yield* Effect.promise(() =>
+          Promise.all(["revoked", "error", "ok"].map(counted)),
+        );
+        const began = new Date();
+        yield* organiserSessionService.revokeAllForProfile("usr_organiser");
+        const refused = yield* Effect.flip(organiserSessionService.create(identity(), began));
+        expect(refused._tag).toBe("OrganiserSessionRevoked");
+        const after = yield* Effect.promise(() =>
+          Promise.all(["revoked", "error", "ok"].map(counted)),
+        );
+        expect(after.map((n, i) => n - before[i]!)).toEqual([1, 0, 0]);
+
+        const db = yield* DbService;
+        yield* dbQuery(() => db.run(sql`DROP TABLE organiser_sessions`));
+        const failed = yield* Effect.flip(organiserSessionService.create(identity(), new Date()));
+        expect(failed._tag).toBe("OrganiserSessionWriteError");
+        const afterFailure = yield* Effect.promise(() =>
+          Promise.all(["revoked", "error", "ok"].map(counted)),
+        );
+        expect(afterFailure.map((n, i) => n - after[i]!)).toEqual([0, 1, 0]);
+      }),
+    ),
+  );
+});
+
 describe("organiserSessionService.sweepExpired", () => {
   it(
     "deletes every elapsed row, keeps live ones, and returns the count",
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        yield* organiserSessionService.create(identity(), -1);
-        yield* organiserSessionService.create(identity(), -1);
-        const live = yield* organiserSessionService.create(identity());
+        yield* organiserSessionService.create(identity(), new Date(), -1);
+        yield* organiserSessionService.create(identity(), new Date(), -1);
+        const live = yield* organiserSessionService.create(identity(), new Date());
 
         const deleted = yield* organiserSessionService.sweepExpired();
         expect(deleted).toBe(2);
@@ -225,7 +316,7 @@ describe("organiserSessionService.sweepExpired", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        const created = yield* organiserSessionService.create(identity());
+        const created = yield* organiserSessionService.create(identity(), new Date());
         const later = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
         expect(yield* organiserSessionService.sweepExpired(later)).toBe(1);
         expect(db.select().from(organiserSessions).all()).toHaveLength(0);
@@ -257,7 +348,7 @@ describe("organiserSessionService.refreshProfile", () => {
 
   const sessionCheckedAt = (checkedAt: Date | null) =>
     Effect.gen(function* () {
-      const { token } = yield* organiserSessionService.create(identity());
+      const { token } = yield* organiserSessionService.create(identity(), new Date());
       const db = yield* DbService;
       yield* dbQuery(() => db.update(organiserSessions).set({ profileCheckedAt: checkedAt }).run());
       return { token, session: yield* organiserSessionService.validate(token) };
@@ -280,7 +371,7 @@ describe("organiserSessionService.refreshProfile", () => {
     withDb(
       Effect.gen(function* () {
         const { resolve, calls } = resolverAnswering(renamed);
-        const { token } = yield* organiserSessionService.create(identity());
+        const { token } = yield* organiserSessionService.create(identity(), new Date());
         const session = yield* organiserSessionService.validate(token);
         expect(session.profileCheckedAt).not.toBeNull();
         const answer = yield* organiserSessionService.refreshProfile(session, resolve);

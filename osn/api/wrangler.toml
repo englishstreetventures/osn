@@ -319,8 +319,9 @@ OSN_EMAIL_VERIFICATION_API = "true"
 # queries shared by every sweep of the cron), it is 10.
 OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS = "100"
 # cire-api's origin and cire's OIDC client id. Sign out everywhere else,
-# revoking cire's connection and asking for an account's deletion ask cire-api
-# to end the account's organiser sessions at CIRE_API_URL, and the account
+# revoking cire's connection, changing the account's email, disowning a recovery
+# and asking for the account's deletion ask cire-api to end the account's
+# organiser sessions at CIRE_API_URL, and the account
 # deletion's preview and erasure reach cire there too. Both values equal
 # cire-api's own (cire/api/wrangler.toml CIRE_API_ORIGIN and
 # CIRE_OIDC_CLIENT_ID; cire/infra/tests/cross-stack.test.ts holds them equal).
