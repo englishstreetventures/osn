@@ -1,4 +1,4 @@
-import type { RsvpChangeKind } from "@cire/db";
+import type { RsvpChangeKind, RsvpQuestionKind } from "@cire/db";
 import type { DietaryPreset } from "@cire/dietary";
 import type {
   DeletionRecordKind,
@@ -109,6 +109,8 @@ export const CIRE_METRICS = {
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
+  rsvpQuestionChanged: "cire.rsvp_question.changed",
+  rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
@@ -611,6 +613,34 @@ type SeatingRefusedReason =
   | "plan_selected"
   | "copy_budget";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
+/** Which organiser write changed an RSVP question or one of its options. One
+ *  per route, the retire route split by direction. */
+type RsvpQuestionAction =
+  | "create"
+  | "update"
+  | "retire"
+  | "unretire"
+  | "remove"
+  | "reorder"
+  | "option_add"
+  | "option_update"
+  | "option_retire"
+  | "option_unretire"
+  | "option_remove";
+/** The question's kind; `mixed` for a reorder, which moves several. */
+type RsvpQuestionKindAttr = RsvpQuestionKind | "mixed";
+type RsvpQuestionChangedAttrs = { action: RsvpQuestionAction; kind: RsvpQuestionKindAttr };
+/** Why an RSVP question write was refused once the role and tier gates passed. */
+type RsvpQuestionRefusedReason =
+  | "question_limit"
+  | "question_history_limit"
+  | "option_limit"
+  | "option_history_limit"
+  | "meal_exists"
+  | "question_answered"
+  | "option_answered"
+  | "options_not_allowed";
+type RsvpQuestionRefusedAttrs = { reason: RsvpQuestionRefusedReason };
 /** What happened to a gift-log row. `thanked`/`unthanked` are the toggle's two
  *  directions — worth separating, since a couple un-thanking in bulk is a
  *  different (and more suspicious) signal than thanking. `note_hidden` /
@@ -965,6 +995,18 @@ const seatingSeatWrite = createCounter<SeatingSeatWriteAttrs>({
 const seatingWriteRefused = createCounter<SeatingWriteRefusedAttrs>({
   name: CIRE_METRICS.seatingWriteRefused,
   description: "Seating writes the chart refused, by reason",
+  unit: "{write}",
+});
+
+const rsvpQuestionChanged = createCounter<RsvpQuestionChangedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionChanged,
+  description: "RSVP question and option writes, by action and question kind",
+  unit: "{write}",
+});
+
+const rsvpQuestionRefused = createCounter<RsvpQuestionRefusedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionRefused,
+  description: "RSVP question and option writes refused, by reason",
   unit: "{write}",
 });
 
@@ -1586,6 +1628,14 @@ export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
 
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
+
+export const metricRsvpQuestionChanged = (
+  action: RsvpQuestionAction,
+  kind: RsvpQuestionKindAttr,
+): void => rsvpQuestionChanged.inc({ action, kind });
+
+export const metricRsvpQuestionRefused = (reason: RsvpQuestionRefusedReason): void =>
+  rsvpQuestionRefused.inc({ reason });
 
 export const metricUpgradeCheckoutStarted = (
   tier: PaidTier,

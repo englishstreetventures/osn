@@ -1,0 +1,329 @@
+import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Effect, Schema } from "effect";
+import { Elysia } from "elysia";
+
+import { DbService } from "../db";
+import type { Db } from "../db";
+import { osnAuth } from "../middleware/osn-auth";
+import type { OsnAuthOptions } from "../middleware/osn-auth";
+import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
+import { weddingEditor } from "../middleware/wedding-editor";
+import { weddingMember } from "../middleware/wedding-member";
+import { weddingTier } from "../middleware/wedding-tier";
+import { runCire } from "../observability";
+import {
+  CreateQuestionBody,
+  OptionBody,
+  QuestionsQuery,
+  ReorderQuestionsBody,
+  SetRetiredBody,
+  UpdateQuestionBody,
+} from "../schemas/rsvp-questions";
+import { rsvpQuestionsService } from "../services/rsvp-questions";
+
+const manualParse = { parse: () => ({}) };
+
+type SetLike = { status?: number | string };
+
+const REFUSALS = {
+  SchemaError: [400, "Missing or invalid fields"],
+  RsvpEventNotFound: [404, "event_not_found"],
+  RsvpQuestionNotFound: [404, "question_not_found"],
+  RsvpOptionNotFound: [404, "option_not_found"],
+  RsvpQuestionLimit: [409, "question_limit"],
+  RsvpQuestionHistoryLimit: [409, "question_history_limit"],
+  RsvpOptionLimit: [409, "option_limit"],
+  RsvpOptionHistoryLimit: [409, "option_history_limit"],
+  RsvpMealExists: [409, "meal_exists"],
+  RsvpQuestionAnswered: [409, "question_answered"],
+  RsvpOptionAnswered: [409, "option_answered"],
+  RsvpOptionsNotAllowed: [409, "options_not_allowed"],
+} as const satisfies Record<string, readonly [number, string]>;
+
+type Refusal = { readonly _tag: keyof typeof REFUSALS };
+
+const noWedding = (set: SetLike) => {
+  set.status = 500;
+  return { error: "Internal error" };
+};
+
+const answer =
+  (db: Db, set: SetLike, weddingId: string, operation: string) =>
+  <A, E extends Refusal>(effect: Effect.Effect<A, E, DbService>) =>
+    runCire(
+      effect.pipe(
+        Effect.provideService(DbService, db),
+        Effect.catch((error: E) =>
+          Effect.sync(() => {
+            const [status, code] = REFUSALS[error._tag];
+            set.status = status;
+            return { error: code };
+          }),
+        ),
+        Effect.catchDefect(() =>
+          Effect.logError("rsvp question request failed", { weddingId, operation }).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                set.status = 500;
+                return { error: "Internal error" };
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+const createRsvpQuestionReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
+  new Elysia({ prefix: "/api/organiser" })
+    .use(osnAuth(osnAuthOptions))
+    .group("/weddings/:weddingId", (group) =>
+      group.use(weddingMember(db)).get("/rsvp-questions", ({ weddingId, query, set }) => {
+        if (!weddingId) return noWedding(set);
+        set.headers["cache-control"] = "no-store";
+        return answer(
+          db,
+          set,
+          weddingId,
+          "list",
+        )(
+          Effect.gen(function* () {
+            const { event } = yield* Schema.decodeUnknownEffect(QuestionsQuery)(query);
+            return { questions: yield* rsvpQuestionsService.list(weddingId, event) };
+          }),
+        );
+      }),
+    );
+
+const createRsvpQuestionWriteRoutes = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  limiter: RateLimiterBackend,
+) =>
+  new Elysia({ prefix: "/api/organiser" })
+    .use(osnAuth(osnAuthOptions))
+    .use(rateLimitMiddlewareByUser(limiter))
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "gold"))
+        .post(
+          "/rsvp-questions",
+          async ({ weddingId, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "create",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(CreateQuestionBody)(raw);
+                const question = yield* rsvpQuestionsService.create({
+                  weddingId,
+                  eventId: body.eventId,
+                  kind: body.kind,
+                  scope: body.scope,
+                  prompt: body.prompt,
+                  options: body.options ?? [],
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .put(
+          "/rsvp-questions/order",
+          async ({ weddingId, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "reorder",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(ReorderQuestionsBody)(raw);
+                yield* rsvpQuestionsService.reorder({
+                  weddingId,
+                  eventId: body.eventId,
+                  orderedIds: body.orderedIds,
+                });
+                return { ok: true as const };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .patch(
+          "/rsvp-questions/:questionId",
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "update",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(UpdateQuestionBody)(raw);
+                const question = yield* rsvpQuestionsService.update({
+                  weddingId,
+                  questionId: params.questionId,
+                  prompt: body.prompt,
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .put(
+          "/rsvp-questions/:questionId/retired",
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "setRetired",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw);
+                const question = yield* rsvpQuestionsService.setRetired({
+                  weddingId,
+                  questionId: params.questionId,
+                  retired: body.retired,
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .delete("/rsvp-questions/:questionId", ({ weddingId, params, set }) => {
+          if (!weddingId) return noWedding(set);
+          return answer(
+            db,
+            set,
+            weddingId,
+            "remove",
+          )(
+            rsvpQuestionsService
+              .remove(weddingId, params.questionId)
+              .pipe(Effect.map(() => ({ ok: true as const }))),
+          );
+        })
+        .post(
+          "/rsvp-questions/:questionId/options",
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "addOption",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw);
+                const question = yield* rsvpQuestionsService.addOption({
+                  weddingId,
+                  questionId: params.questionId,
+                  label: body.label,
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .patch(
+          "/rsvp-questions/:questionId/options/:optionId",
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "updateOption",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(OptionBody)(raw);
+                const question = yield* rsvpQuestionsService.updateOption({
+                  weddingId,
+                  questionId: params.questionId,
+                  optionId: params.optionId,
+                  label: body.label,
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .put(
+          "/rsvp-questions/:questionId/options/:optionId/retired",
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return answer(
+              db,
+              set,
+              weddingId,
+              "setOptionRetired",
+            )(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(SetRetiredBody)(raw);
+                const question = yield* rsvpQuestionsService.setOptionRetired({
+                  weddingId,
+                  questionId: params.questionId,
+                  optionId: params.optionId,
+                  retired: body.retired,
+                });
+                return { question };
+              }),
+            );
+          },
+          manualParse,
+        )
+        .delete("/rsvp-questions/:questionId/options/:optionId", ({ weddingId, params, set }) => {
+          if (!weddingId) return noWedding(set);
+          return answer(
+            db,
+            set,
+            weddingId,
+            "removeOption",
+          )(
+            rsvpQuestionsService
+              .removeOption({
+                weddingId,
+                questionId: params.questionId,
+                optionId: params.optionId,
+              })
+              .pipe(Effect.map((question) => ({ question }))),
+          );
+        }),
+    );
+
+/**
+ * The RSVP questions module router, `/api/organiser/weddings/:weddingId/rsvp-questions`.
+ * Two sibling instances so the read gate (`weddingMember`) and the write gate
+ * (`weddingEditor`, the per-organiser limiter, then Gold) never apply to each
+ * other's routes. The read answers at any tier, so a wedding whose tier was
+ * lowered still shows the questions its stored answers name; every write
+ * needs Gold and answers 402 `payment_required` below it.
+ */
+export const createRsvpQuestionRoutes = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  limiter: RateLimiterBackend,
+) =>
+  new Elysia()
+    .use(createRsvpQuestionReadRoutes(db, osnAuthOptions))
+    .use(createRsvpQuestionWriteRoutes(db, osnAuthOptions, limiter));
