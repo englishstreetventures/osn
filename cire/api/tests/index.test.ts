@@ -5,6 +5,7 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { Compiled } from "elysia";
 import { Miniflare } from "miniflare";
 
 import { probeRequests, type ProbeRequest } from "../scripts/d1-latency-probe";
@@ -2441,5 +2442,27 @@ describe("one app per isolate, however requests arrive", () => {
     expect(first).toBeInstanceOf(Error);
     expect(second).toBe(401);
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(2);
+  });
+
+  it("keeps an app that holds a precompiled program across a changed binding, building once and saying so once", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("kept-app");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const moved = envOn(bindingOn());
+    let statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      const first = await fresh.fetch!(request(), envOn(bindingOn()), ctx);
+      hasProgram.mockReturnValue(true);
+      statuses = [
+        first.status,
+        (await fresh.fetch!(request(), moved, ctx)).status,
+        (await fresh.fetch!(request(), moved, ctx)).status,
+      ];
+    }).finally(() => hasProgram.mockRestore());
+    expect(statuses).toEqual([401, 401, 401]);
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+    expect(logs.split(KEPT_APP).length - 1).toBe(1);
+    expect(logs).toContain('{"binding":"DB"}');
   });
 });
