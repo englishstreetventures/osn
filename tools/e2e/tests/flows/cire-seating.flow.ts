@@ -1,20 +1,22 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 
-import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
+  claimFromOrganiserAddress,
   expect,
   onSuiteClock,
   queryOne,
   signInToCireHost,
   test,
   type Flow,
+  writeRow,
 } from "../support/fixtures";
 
-const { weddingId, slug, eventId, planId, planName, tables, party, ada, bo, cy } =
+const { weddingId, slug, eventId, planId, planName, tables, party, ada, bo, cy, questions } =
   CIRE_ORGANISER.seating;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 
@@ -482,10 +484,235 @@ async function venueFile(page: Page): Promise<string> {
   return Buffer.concat(chunks).toString("utf8").split("\r\n").join("\n");
 }
 
-test("cire-seating", async ({ page, flow }) => {
+async function callApi<T>(page: Page, method: string, url: string, body?: object) {
+  const { status, text } = await page.evaluate(
+    async (call) => {
+      const response = await fetch(call.url, {
+        method: call.method,
+        credentials: "include",
+        headers: call.body ? { "Content-Type": "application/json" } : {},
+        body: call.body,
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    { method, url, body: body && JSON.stringify(body) },
+  );
+  return { status, json: () => JSON.parse(text) as T };
+}
+
+interface AskedQuestion {
+  id: string;
+  rev: number;
+  options: { id: string }[];
+}
+
+interface AnswersView {
+  meal: {
+    attending: number;
+    confirmed: { label: string; count: number }[];
+    needsReview: { firstName: string; label: string }[];
+    noChoice: { firstName: string }[];
+  } | null;
+}
+
+const plusOneName = `${questions.plusOne.firstName} ${questions.plusOne.lastName}`;
+
+async function readMeals(page: Page): Promise<string> {
+  const { json } = await callApi<AnswersView>(
+    page,
+    "GET",
+    `${WEDDING_API}/rsvp-answers?event=${eventId}`,
+  );
+  const { meal } = json();
+  if (meal === null) return "no meal question";
+  return [
+    `${meal.attending} attending`,
+    ...meal.confirmed.map((dish) => `${dish.label} ${dish.count}`),
+    `needs review: ${meal.needsReview.map((g) => `${g.firstName} (${g.label})`).join(", ") || "none"}`,
+    `no choice: ${meal.noChoice.map((g) => g.firstName).join(", ") || "none"}`,
+  ].join(" | ");
+}
+
+async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
+  const asked = await flow.step("ask a meal and a household question", async () => {
+    const ask = (body: object) =>
+      callApi<{ question: AskedQuestion }>(page, "POST", `${WEDDING_API}/rsvp-questions`, {
+        eventId,
+        ...body,
+      });
+    const meal = await ask({ kind: "meal", scope: "person", ...questions.meal });
+    const bus = await ask({ kind: "yes_no", scope: "household", ...questions.bus });
+    const allowed = await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
+      allowed: true,
+    });
+    expect([meal.status, bus.status, allowed.status]).toEqual([200, 200, 200]);
+    return { meal: meal.json().question, bus: bus.json().question };
+  });
+  const [lamb, barramundi] = asked.meal.options;
+
+  const household = await context.browser()!.newContext();
+  await claimFromOrganiserAddress(household);
+  const guestPage = await flow.newPage(household);
+  const reply = (body: object) =>
+    callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+      memberGuestId: ada.guestId,
+      ...body,
+    });
+
+  const answered = await flow.step(
+    "open the invitation as the Alpha household, name a plus-one, and answer for three",
+    async () => {
+      const claim = guestPage.waitForResponse(
+        (r) => r.url() === `${ORIGINS.cireApi}/api/claim` && r.request().method() === "POST",
+      );
+      await guestPage.goto(
+        `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${questions.householdCode}`,
+      );
+      const body = (await (await claim).json()) as {
+        events: { id: string; questions?: { prompt: string }[] }[];
+      };
+      const chosen = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/claim/member`, {
+        guestId: ada.guestId,
+      });
+      expect(chosen.status, "Ada answers").toBe(200);
+      const named = await callApi<{ plusOne: { guestId: string } }>(
+        guestPage,
+        "PUT",
+        `${ORIGINS.cireApi}/api/plus-one/${ada.guestId}`,
+        questions.plusOne,
+      );
+      expect(named.status, "plus-one named").toBe(200);
+      const plusOneId = named.json().plusOne.guestId;
+      const attending = { eventId, status: "attending", dietaryConsent: true };
+      const chooses = (guestId: string, option?: { id: string }) => ({
+        questionId: asked.meal.id,
+        rev: asked.meal.rev,
+        guestId,
+        optionId: option?.id,
+      });
+      const saved = await reply({
+        rsvps: [
+          { ...attending, guestId: ada.guestId },
+          { ...attending, guestId: bo.guestId },
+          {
+            ...attending,
+            guestId: plusOneId,
+            dietaryPresets: ["shellfish"],
+            dietaryAttestation: questions.plusOneConsent,
+            dietaryAttestedName: plusOneName,
+          },
+        ],
+        consentVersion: questions.guestConsent,
+        answers: [
+          chooses(ada.guestId, lamb),
+          chooses(bo.guestId, lamb),
+          chooses(plusOneId, barramundi),
+          { questionId: asked.bus.id, rev: asked.bus.rev, boolValue: true },
+        ],
+      });
+      const prompts = body.events.find((e) => e.id === eventId)?.questions?.map((q) => q.prompt);
+      return { status: saved.status, prompts: prompts?.join(" | ") ?? "missing" };
+    },
+  );
+  flow.check(
+    "the household's claim carries the couple's questions, in order",
+    `${questions.meal.prompt} | ${questions.bus.prompt}`,
+    answered.prompts,
+  );
+  flow.check("the household's answers are saved", 200, answered.status);
+
+  const before = await flow.step("read the meals as the organiser", () => readMeals(page));
+  flow.check(
+    "each guest's meal counts, the plus-one's too, and Cy has not chosen",
+    "4 attending | Slow-roast lamb 2 | Barramundi 1 | Pumpkin pie 0 | needs review: none | no choice: Cy",
+    before,
+  );
+
+  const changed = await flow.step(
+    "decline for Bo, take the barramundi off the menu, and give the preview household a meal",
+    async () => {
+      const declined = await reply({
+        rsvps: [{ guestId: bo.guestId, eventId, status: "declined" }],
+      });
+      const retired = await callApi(
+        page,
+        "PUT",
+        `${WEDDING_API}/rsvp-questions/${asked.meal.id}/options/${barramundi?.id}/retired`,
+        { retired: true },
+      );
+      const minted = await callApi(page, "POST", `${WEDDING_API}/preview-code`);
+      const preview = queryOne<{ id: string }>(
+        DB_FILES.cire,
+        "SELECT g.id AS id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.wedding_id = ? AND f.kind = 'host'",
+        weddingId,
+      );
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, dietary_consent_at, dietary_consent_version, created_at) VALUES ('rsvp_e2e_preview', ?, ?, 'attending', 'Preview note', 0, ?, 0)",
+        preview?.id ?? "missing",
+        eventId,
+        questions.guestConsent,
+      );
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) VALUES (?, ?, ?, ?, 'guest', 0)",
+        asked.meal.id,
+        eventId,
+        preview?.id ?? "missing",
+        lamb?.id ?? "missing",
+      );
+      return `${declined.status} ${retired.status} ${minted.status}`;
+    },
+  );
+  flow.check("declined, retired and previewed", "200 200 200", changed);
+
+  const after = await flow.step("read the meals again", () => readMeals(page));
+  flow.check(
+    "Bo's meal leaves the count, the plus-one's needs another choice, the preview household adds nothing",
+    "3 attending | Slow-roast lamb 1 | Pumpkin pie 0 | needs review: Pat (Barramundi) | no choice: Cy",
+    after,
+  );
+  flow.check(
+    "Bo's answer stays stored behind the no",
+    1,
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      "SELECT count(*) AS n FROM rsvp_answers WHERE guest_id = ? AND question_id = ?",
+      bo.guestId,
+      asked.meal.id,
+    )?.n ?? -1,
+  );
+
+  const putBack = async () => {
+    writeRow(DB_FILES.cire, "DELETE FROM rsvps WHERE id = ?", "rsvp_e2e_preview");
+    writeRow(
+      DB_FILES.cire,
+      "DELETE FROM rsvp_answers WHERE guest_id = (SELECT g.id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.wedding_id = ? AND f.kind = 'host')",
+      weddingId,
+    );
+    const retire = ({ id }: AskedQuestion) =>
+      callApi(page, "PUT", `${WEDDING_API}/rsvp-questions/${id}/retired`, { retired: true });
+    const calls = [
+      await retire(asked.meal),
+      await retire(asked.bus),
+      await callApi(guestPage, "DELETE", `${ORIGINS.cireApi}/api/plus-one/${ada.guestId}`),
+      await reply({ rsvps: [{ guestId: bo.guestId, eventId, status: "attending" }] }),
+      await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
+        allowed: false,
+      }),
+    ];
+    await household.close();
+    return calls.map((call) => call.status).join(" ");
+  };
+  return { before, after, putBack };
+}
+
+test("cire-seating", async ({ page, flow, context }) => {
   await signInToCireHost(flow, page);
 
   await guestEmailSteps(flow, page);
+
+  const meals = await answerSteps(flow, page, context);
 
   const rsvps = await flow.step("download the RSVP sheet from the RSVPs page", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps`);
@@ -504,7 +731,8 @@ test("cire-seating", async ({ page, flow }) => {
     [
       `Family Code,Family Name,Guest First Name,Guest Last Name,Reception,Reception Dietary,${party.name},${party.name} Dietary,Recorded By,Plus-one Of`,
       "TESTSEAT-ALP-0001,Alpha,Ada,Alpha,Attending,,No response,,Guest,",
-      "TESTSEAT-ALP-0001,Alpha,Bo,Alpha,Attending,,,,Guest,",
+      `TESTSEAT-ALP-0001,Alpha,${questions.plusOne.firstName},${questions.plusOne.lastName},Attending,Shellfish,No response,,Household,${ada.name}`,
+      "TESTSEAT-ALP-0001,Alpha,Bo,Alpha,Not attending,,,,Guest,",
       "TESTSEAT-CHA-0002,Charlie,Cy,Charlie,Attending,,,,Guest,",
     ].join("\n"),
     rsvps.body.split("\r\n").join("\n"),
@@ -534,6 +762,9 @@ test("cire-seating", async ({ page, flow }) => {
       "households.csv",
       "events.csv",
       "rsvps.csv",
+      "rsvp-question-answers.csv",
+      "catering.csv",
+      "catering-totals.csv",
       "seating.csv",
       "seating-plans.csv",
       "registry.csv",
@@ -560,12 +791,55 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(
     "the archive's venue file seats the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Attending`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending`,
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},4,${ada.name},Alpha,Attending,Slow-roast lamb,,`,
+      `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.two},4,${cy.name},Charlie,Attending,No choice,,`,
     ].join("\n"),
     text("seating.csv").split("\r\n").join("\n"),
+  );
+  const csv = (path: string) => text(path).split("\r\n").join("\n");
+  await flow.step("keep the answers and catering files beside the results", async () => {
+    const artifacts = resolve(ARTIFACT_DIR, "cire-rsvp-questions");
+    mkdirSync(artifacts, { recursive: true });
+    for (const name of ["rsvp-question-answers.csv", "catering.csv", "catering-totals.csv"]) {
+      writeFileSync(resolve(artifacts, name), text(name));
+    }
+    const summary = JSON.stringify({ before: meals.before, after: meals.after }, null, 2);
+    writeFileSync(resolve(artifacts, "meals.json"), `${summary}\n`);
+  });
+  flow.check(
+    "the answers file holds the plus-one's, Ada's and the household's, and not Bo's",
+    [
+      "Event,Question,Question Retired,Household,Guest,Answer,Answered By",
+      `Reception,${questions.meal.prompt},No,Alpha,${ada.name},Slow-roast lamb,Guest`,
+      `Reception,${questions.meal.prompt},No,Alpha,${plusOneName},Barramundi (removed),Household`,
+      `Reception,${questions.bus.prompt},No,Alpha,,Yes,Household`,
+    ].join("\n"),
+    csv("rsvp-question-answers.csv"),
+  );
+  flow.check(
+    "the catering file lists who is coming, with each meal and the dietary need on file",
+    [
+      "Event,Table,Household,Guest,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},Alpha,${ada.name},Slow-roast lamb,,`,
+      `Reception,,Alpha,${plusOneName},Barramundi (removed),Shellfish,`,
+      `Reception,${tables.two},Charlie,${cy.name},No choice,,`,
+    ].join("\n"),
+    csv("catering.csv"),
+  );
+  flow.check(
+    "the catering totals add up to the guests attending",
+    [
+      "Event,Status,Meal,Guests",
+      "Reception,Attending,,3",
+      "Reception,Confirmed,Slow-roast lamb,1",
+      "Reception,Confirmed,Pumpkin pie,0",
+      "Reception,Needs review,Barramundi (removed),1",
+      "Reception,No choice,,1",
+      `${party.name},Attending,,0`,
+    ].join("\n"),
+    csv("catering-totals.csv"),
   );
   flow.check(
     "the archive's invite picture is the wedding's hero",
@@ -589,10 +863,16 @@ test("cire-seating", async ({ page, flow }) => {
   );
   flow.check(
     "the manifest calls every file whole and every picture included",
-    "16 whole, 1 included",
+    "19 whole, 1 included",
     `${(manifest.data ?? []).filter((d) => d.complete).length} whole, ${
       (manifest.files ?? []).filter((f) => f.status === "included").length
     } included`,
+  );
+
+  flow.check(
+    "both questions retired, the plus-one gone and Bo coming again",
+    "200 200 200 200 200",
+    await flow.step("retire the questions and put the household back", meals.putBack),
   );
 
   page.on("dialog", (dialog) => void dialog.accept());
@@ -659,11 +939,11 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(
     "the venue file prints each event's plan in use",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Attending`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply`,
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},4,${bo.name},Alpha,Attending,,,`,
+      `Reception,${tables.two},4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     before,
   );
@@ -856,11 +1136,11 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(
     "the venue file prints each event's plan in use, the copy at the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Declined`,
-      `Reception,${tables.one},4,${cy.name},Charlie,Attending`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply`,
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.one},4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     after,
   );

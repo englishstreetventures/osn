@@ -483,6 +483,23 @@ export const CIRE_ORGANISER = {
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
     bo: { guestId: "gst_e2e_seating_bo", name: "Bo Alpha" },
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
+    /**
+     * What the flow asks about the Reception, and the plus-one Ada's household
+     * names to answer. The versions are the ones `@cire/dietary` stamps on a
+     * reply with answers; cire-api refuses any other with 422, so a reworded
+     * box fails the flow here.
+     */
+    questions: {
+      householdCode: "TESTSEAT-ALP-0001",
+      meal: {
+        prompt: "What would you like to eat?",
+        options: ["Slow-roast lamb", "Barramundi", "Pumpkin pie"],
+      },
+      bus: { prompt: "Will your household take the bus home?" },
+      plusOne: { firstName: "Pat", lastName: "Okafor" },
+      guestConsent: "2026-12-15",
+      plusOneConsent: "inviter-2026-12-15",
+    },
   },
   /**
    * One household: Gus with no address, and Hana with one she gave herself
