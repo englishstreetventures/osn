@@ -157,10 +157,10 @@ const { title, siteName, back } = Astro.props
         line-height: 1.65;
       }
 
-      /* Two paragraphs in a row stand as far apart as a list stands from the
-         paragraph after it. */
+      /* The sites' resets take a paragraph's own margins. The guest notice also
+         has a paragraph straight after a `div`. */
       .legal :is(p, div) + p {
-        margin-top: 1rem;
+        margin-top: 0.75rem;
       }
 
       .legal .meta {

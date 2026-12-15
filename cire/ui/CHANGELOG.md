@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.7.5
+
+### Patch Changes
+
+- 50d7fc9: The guest privacy notice names meal choices and the answers to a couple's own RSVP questions: what they are, the consent they rest on, who may be given them, how long they are kept and how to take them back. The hosts' notice and the privacy overview name them too. Paragraphs on both sites' legal pages stand apart.
+
 ## 0.7.4
 
 ### Patch Changes
