@@ -22,6 +22,7 @@ import { bindsSeat } from "./email-suppression";
 import {
   askBlocked,
   ASKS_PER_HOST_PER_DAY,
+  confirmsSeat,
   type GuestCommsSkipReason,
   mailedRecently,
 } from "./guest-comms-plan";
@@ -109,7 +110,7 @@ const accountStands = seatStands(
 );
 
 const isConfirmed = (weddingId: string): SQL =>
-  sql`exists (select 1 from ${emailConfirmations} where ${emailConfirmations.weddingId} = ${weddingId} and ${emailConfirmations.emailHash} = ${FIELD.emailHash})`;
+  sql`exists (select 1 from ${emailConfirmations} inner join ${guests} on ${guests.id} = ${FIELD.guestId} where ${emailConfirmations.weddingId} = ${weddingId} and ${emailConfirmations.emailHash} = ${FIELD.emailHash} and ${confirmsSeat})`;
 
 const ownAddressSuppressed = (weddingId: string): SQL =>
   sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${weddingId} and ${emailSuppressions.emailHash} = ${FIELD.emailHash} and ${bindsSeat(FIELD.guestId)})`;

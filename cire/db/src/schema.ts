@@ -131,6 +131,7 @@ export const guests = sqliteTable(
     emailConsentVersion: text("email_consent_version"),
     emailAttestedByOsnProfileId: text("email_attested_by_osn_profile_id"),
     emailHash: text("email_hash"),
+    emailConfirmAfter: integer("email_confirm_after", { mode: "timestamp" }),
   },
   (t) => [
     index("guests_family_id_sort_idx").on(t.familyId, t.sortOrder),

@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT
+  email_hash TEXT,
+  email_confirm_after INTEGER
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;

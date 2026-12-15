@@ -12,20 +12,16 @@ import {
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
-import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
-import { guestCommsService } from "../../src/services/guest-comms";
 import { appRequest, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
-import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -38,6 +34,7 @@ const VIEWER = "usr_viewer";
 const STRANGER = "usr_stranger";
 const W = BOOTSTRAP_WEDDING_ID;
 const ADDRESS = "bo@example.test";
+const CONFIRMED_AT = new Date("2026-11-01T00:00:00Z");
 const ACCOUNT_ADDRESS = "account@example.test";
 
 let auth: OsnTestAuth;
@@ -76,7 +73,9 @@ async function build(options: { maxRequests?: number } = {}) {
     .set({ email: ADDRESS, emailHash, emailSource: "guest" })
     .where(eq(guests.id, bo))
     .run();
-  db.insert(emailConfirmations).values({ weddingId: W, emailHash, confirmedAt: now }).run();
+  db.insert(emailConfirmations)
+    .values({ weddingId: W, emailHash, confirmedAt: CONFIRMED_AT })
+    .run();
   const app = createApp(db, {
     osnTestKey: auth.key,
     guestLinkLimiter: createRateLimiter({
@@ -101,45 +100,11 @@ async function build(options: { maxRequests?: number } = {}) {
 }
 
 const links = (db: TestDb) => db.select().from(guestAccountLinks).all();
-const confirmations = (db: TestDb) => db.select().from(emailConfirmations).all();
 const suppressions = (db: TestDb) =>
   db
     .select({ guestId: emailSuppressions.guestId, reason: emailSuppressions.reason })
     .from(emailSuppressions)
     .all();
-
-async function sendTo(db: TestDb, familyId: string) {
-  const { calls, layer } = fakeKeyedEmail();
-  await Effect.runPromise(
-    guestCommsService
-      .send(
-        {
-          weddingId: W,
-          kind: "save_the_date",
-          households: [familyId],
-          hostOsnProfileId: OWNER,
-          compose: () => ({
-            template: "guest-address-confirmation",
-            data: { confirmUrl: "https://kind.example.test" },
-          }),
-        },
-        {
-          links: {
-            apiOrigin: "http://localhost",
-            keys: guestLinkKeysFor("guest-link-secret-for-tests-0123456789")!,
-            privacyNoticeUrl: "https://invite.example.test/privacy",
-          },
-        },
-      )
-      .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
-  );
-  return calls.flatMap((c) =>
-    c.inputs.map((i) => ({
-      to: i.to,
-      asks: (i.data as { confirmUrl: string }).confirmUrl !== "https://kind.example.test",
-    })),
-  );
-}
 
 describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link", () => {
   it.each([OWNER, EDITOR])("lets an owner or an editor remove a seat's link: %s", async (host) => {
@@ -190,7 +155,8 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
       });
     }
     expect(links(db)).toHaveLength(1);
-    expect(confirmations(db)).toHaveLength(1);
+    const { mailed } = await sendSaveTheDate(db, guestNamed(db, "Bo").familyId);
+    expect(mailed).toEqual([{ to: ACCOUNT_ADDRESS, asks: false }]);
   });
 
   it("limits each host", async () => {
@@ -232,11 +198,34 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
       link(stoppedAt);
       const familyId = guestNamed(db, "Bo").familyId;
       expect((await remove(OWNER)).status).toBe(200);
-      expect(confirmations(db)).toEqual([]);
       expect(suppressions(db)).toEqual([]);
-      expect(await sendTo(db, familyId)).toEqual([{ to: ADDRESS, asks: true }]);
+      expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([{ to: ADDRESS, asks: true }]);
     },
   );
+
+  it("keeps the address confirmed for another seat that shares it", async () => {
+    const { db, emailHash, link, remove } = await build();
+    const { id, familyId } = guestNamed(db, "Ada");
+    db.update(guests)
+      .set({ email: ADDRESS, emailHash, emailSource: "guest" })
+      .where(eq(guests.id, id))
+      .run();
+    link(new Date());
+    expect((await remove(OWNER)).status).toBe(200);
+    expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([{ to: ADDRESS, asks: false }]);
+  });
+
+  it("mails the seat again once its address is confirmed after the removal", async () => {
+    const { db, emailHash, link, remove } = await build();
+    link(new Date());
+    expect((await remove(OWNER)).status).toBe(200);
+    db.update(emailConfirmations)
+      .set({ confirmedAt: new Date(Date.now() + 1_000) })
+      .where(eq(emailConfirmations.emailHash, emailHash))
+      .run();
+    const familyId = guestNamed(db, "Bo").familyId;
+    expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([{ to: ADDRESS, asks: false }]);
+  });
 
   it("keeps an unsubscribe at the seat's own address", async () => {
     const { db, bo, emailHash, link, remove } = await build();
@@ -254,13 +243,14 @@ describe("DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link
     const familyId = guestNamed(db, "Bo").familyId;
     expect((await remove(OWNER)).status).toBe(200);
     expect(suppressions(db)).toEqual([{ guestId: bo, reason: "unsubscribed" }]);
-    expect(await sendTo(db, familyId)).toEqual([]);
+    expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([]);
   });
 
   it("leaves a seat with no link as it was", async () => {
     const { db, remove } = await build();
     expect((await remove(OWNER)).status).toBe(200);
-    expect(confirmations(db)).toHaveLength(1);
+    const familyId = guestNamed(db, "Bo").familyId;
+    expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([{ to: ADDRESS, asks: false }]);
   });
 
   it("answers 500 and removes nothing it can report when the delete fails", async () => {

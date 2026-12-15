@@ -990,6 +990,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         .select({ reason: emailSuppressions.reason, at: emailSuppressions.createdAt })
         .from(emailSuppressions)
         .where(eq(emailSuppressions.emailHash, emailHash)),
+      confirmAfresh:
+        (
+          await db
+            .select({ after: guests.emailConfirmAfter })
+            .from(guests)
+            .where(eq(guests.id, GUEST_1))
+        )[0]?.after instanceof Date,
     });
     const unlink = accountLinkService.unlink({
       familyId: FAMILY_ID,
@@ -1005,7 +1012,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
     try {
       const exit = await run(Effect.exit(unlink));
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(await state()).toEqual({ viaLink: true, links: 1, stops: [] });
+      expect(await state()).toEqual({
+        viaLink: true,
+        links: 1,
+        stops: [],
+        confirmAfresh: false,
+      });
     } finally {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
@@ -1015,7 +1027,51 @@ describe("cire/api over real D1 (Miniflare)", () => {
       viaLink: false,
       links: 0,
       stops: [{ reason: "account_stopped", at: now }],
+      confirmAfresh: true,
     });
+  });
+
+  it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_host",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_host",
+      osnProfileId: "usr_d1_host",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    const state = async () => ({
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+      confirmAfresh: (
+        await db
+          .select({ id: guests.id, after: guests.emailConfirmAfter })
+          .from(guests)
+          .where(isNotNull(guests.emailConfirmAfter))
+      ).map((row) => row.id),
+    });
+    const removal = (guestId: string) =>
+      accountLinkService.removeByHost({ weddingId: BOOTSTRAP_WEDDING_ID, guestId });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      expect(Exit.isFailure(await run(Effect.exit(removal(GUEST_1))))).toBe(true);
+      expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    expect(Exit.isFailure(await run(Effect.exit(removal("gst_nobody"))))).toBe(true);
+    await run(removal(GUEST_2));
+    expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
+    await run(removal(GUEST_1));
+    expect(await state()).toEqual({ links: 0, confirmAfresh: [GUEST_1] });
   });
 
   it(

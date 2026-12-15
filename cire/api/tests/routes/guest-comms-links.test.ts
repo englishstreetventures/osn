@@ -409,7 +409,7 @@ describe("guest comms links", () => {
     expect(confirmations(db)).toEqual([]);
   });
 
-  it("R10 confirm marks the address once; the next send delivers", async () => {
+  it("R10 confirm marks the address, a repeat with the later time; the next send delivers", async () => {
     const { db, app, hash } = await build();
     const first = await sendOnce(db);
     const confirmUrl = (first.calls[0]!.inputs[0]!.data as { confirmUrl: string }).confirmUrl;
@@ -427,7 +427,8 @@ describe("guest comms links", () => {
       .where(eq(emailConfirmations.emailHash, hash))
       .run();
     expect((await call(app, "POST", "confirm", await token("confirm"))).status).toBe(200);
-    expect(confirmations(db)[0]!.confirmedAt).toEqual(stamped);
+    expect(confirmations(db)).toHaveLength(1);
+    expect(confirmations(db)[0]!.confirmedAt.getTime()).toBeGreaterThan(stamped.getTime());
     const next = await sendOnce(db);
     expect(next.calls[0]!.inputs.map((i) => i.to)).toEqual([ADDRESS]);
   });
@@ -567,6 +568,28 @@ describe("guest comms links", () => {
     expect(result.outcomes.map((o) => [o.guestId, o.result])).toEqual([
       ["gst_x", "skipped"],
       ["gst_y", "sent"],
+    ]);
+  });
+
+  it("K9e with the account unlinked, its unsubscribe holds at an address the seat had before", async () => {
+    const { db, app, hash } = await build();
+    db.insert(emailConfirmations)
+      .values({ weddingId: W, emailHash: hash, confirmedAt: new Date("2026-12-01T00:00:00Z") })
+      .run();
+    const address = (email: string | null, emailHash: string | null) =>
+      db.update(guests).set({ email, emailHash }).where(eq(guests.id, "gst_x")).run();
+    address(null, null);
+    await call(
+      app,
+      "POST",
+      "unsubscribe",
+      await token("unsubscribe", { to: { account: "acc_x" } }),
+    );
+    address(ADDRESS, hash);
+    const { result } = await sendOnce(db, new Date());
+    expect(result.outcomes.map((o) => [o.guestId, o.kind, o.result, o.reason])).toEqual([
+      ["gst_x", "save_the_date", "skipped", "same_address"],
+      ["gst_y", "save_the_date", "sent", null],
     ]);
   });
 

@@ -184,6 +184,7 @@ export function buildCreatePlusOne(
             emailConsentVersion: sql`NULL`.as("email_consent_version"),
             emailAttestedByOsnProfileId: sql`NULL`.as("email_attested_by_osn_profile_id"),
             emailHash: sql`NULL`.as("email_hash"),
+            emailConfirmAfter: sql`NULL`.as("email_confirm_after"),
           })
           .from(inviter)
           .where(

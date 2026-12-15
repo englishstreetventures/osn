@@ -587,8 +587,9 @@ export const guestCommsService = {
 
   /**
    * Mark the address a confirmation link names as confirmed for its wedding,
-   * keeping the first confirmation's time, and say whether the seat it was sent
-   * for is opted out of mail there. A stop on the seat's account link is not
+   * at `now` even when it was before, so that a seat which must be confirmed
+   * afresh takes it, and say whether the seat it was sent for is opted out of
+   * mail there. A stop on the seat's account link is not
    * told: the hosts may read this address, and must not learn of one.
    */
   confirm(
@@ -623,7 +624,10 @@ export const guestCommsService = {
                 .from(weddings)
                 .where(eq(weddings.id, weddingId)),
             )
-            .onConflictDoNothing(),
+            .onConflictDoUpdate({
+              target: [emailConfirmations.weddingId, emailConfirmations.emailHash],
+              set: { confirmedAt: sql`excluded.confirmed_at` },
+            }),
           db
             .select({ stopped: sql<number>`exists ${suppressed}`.mapWith(Number) })
             .from(weddings)

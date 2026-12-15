@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
+  emailConfirmations,
   emailSuppressions,
   events,
   families,
@@ -26,6 +27,8 @@ import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { appRequest, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -1200,4 +1203,103 @@ describe("an address the guest typed and removed", () => {
     expect(record(db, "Ada")?.email).toBeNull();
     expect(record(db, "Bo")?.email).toBeNull();
   });
+});
+
+describe("an address swapped around a host's removal of the seat's account", () => {
+  const FIRST = "ada@example.test";
+  const OTHER = "other@example.test";
+  const UUID = /[0-9a-f]{8}-[0-9a-f-]{27}/g;
+
+  type Swap = (app: App, db: TestDb, email: string) => Promise<unknown>;
+  const ways: readonly [string, Swap][] = [
+    [
+      "the hosts' editor",
+      async (app, db, email) => {
+        const { changeId } = await editorChange(app, db, { Ada: { email } });
+        expect((await apply(app, changeId, ATTESTED)).status).toBe(200);
+      },
+    ],
+    ["a sheet", (app, _, email) => change(app, { guestsCsv: guestsCsv(email, "") })],
+    [
+      "the guest's own save",
+      async (app, db, email) => {
+        const { publicId } = db
+          .select({ publicId: families.publicId })
+          .from(families)
+          .innerJoin(guests, eq(guests.familyId, families.id))
+          .where(eq(guests.firstName, "Ada"))
+          .get()!;
+        const asGuest = (method: string, path: string, body: object, cookie = "") =>
+          appRequest(app, path, {
+            method,
+            headers: { "Content-Type": "application/json", Cookie: cookie },
+            body: JSON.stringify(body),
+          });
+        const claimed = await asGuest("POST", "/api/claim", { publicId });
+        const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
+        const memberGuestId = guestId(db, "Ada");
+        const chosen = await asGuest(
+          "POST",
+          "/api/claim/member",
+          { guestId: memberGuestId },
+          cookie,
+        );
+        const saved = await asGuest(
+          "PUT",
+          "/api/claim/member/email",
+          { memberGuestId, email, consentVersion: GUEST_EMAIL_CONSENT.version },
+          cookie,
+        );
+        expect([claimed.status, chosen.status, saved.status]).toEqual([200, 200, 200]);
+      },
+    ],
+  ];
+
+  it.each(ways)(
+    "by %s: asks the first address to confirm afresh, stopped or not",
+    async (_, swap) => {
+      const seen = [];
+      for (const mailStoppedAt of [new Date("2026-12-01T00:00:00Z"), null]) {
+        const { db, app } = buildApp();
+        await seeded(app, FIRST);
+        const ada = guestId(db, "Ada");
+        const { familyId } = db.select().from(guests).where(eq(guests.id, ada)).get()!;
+        db.insert(emailConfirmations)
+          .values({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, FIRST),
+            confirmedAt: new Date("2026-11-01T00:00:00Z"),
+          })
+          .run();
+        insertGuestAccountLink(db, {
+          guestId: ada,
+          osnAccountId: "acc_ada",
+          osnProfileId: "usr_ada",
+          accountEmail: "account@example.test",
+          mailStoppedAt,
+        });
+
+        await swap(app, db, OTHER);
+        expect(record(db, "Ada")?.email).toBe(OTHER);
+        const removed = await appRequest(app, `${BASE}/guests/${ada}/account-link`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${bearer}` },
+        });
+        await swap(app, db, FIRST);
+        expect(record(db, "Ada")?.email).toBe(FIRST);
+
+        const { mailed, result } = await sendSaveTheDate(db, familyId);
+        expect(mailed).toEqual([{ to: FIRST, asks: true }]);
+        const roster = await (await get(app, `${BASE}/guests`)).text();
+        expect(roster).toContain(FIRST);
+        seen.push({
+          removed: { status: removed.status, body: (await removed.text()).replaceAll(UUID, "id") },
+          outcomes: result.outcomes.map(({ kind, result: r, reason }) => ({ kind, r, reason })),
+          roster: roster.replaceAll(UUID, "id").replaceAll(/"publicId":"[^"]*"/g, ""),
+        });
+      }
+      expect(seen[0]!.removed).toEqual({ status: 200, body: '{"linked":false,"guestId":"id"}' });
+      expect(seen[0]).toEqual(seen[1]!);
+    },
+  );
 });

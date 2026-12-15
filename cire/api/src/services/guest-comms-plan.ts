@@ -68,6 +68,12 @@ export const mailedRecently = (nowS: number): SQL =>
     sql`${guestCommsLog.createdAt} > ${nowS - REPEAT_WINDOW_S}`,
   )!;
 
+/**
+ * True for an `email_confirmations` row that counts for the `guests` row beside
+ * it: one made later than the time the seat has to be confirmed from, if any.
+ */
+export const confirmsSeat: SQL = sql`${emailConfirmations.confirmedAt} > coalesce(${guests.emailConfirmAfter}, 0)`;
+
 /** One seat of the households a send was given, as the plan reads it. */
 export interface SeatRow {
   readonly guestId: string;
@@ -113,7 +119,7 @@ const seatsQuery = (
       suppressed: flag(
         sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`,
       ),
-      confirmed: flag(sql`${emailConfirmations.confirmedAt} is not null`),
+      confirmed: flag(sql`coalesce(${confirmsSeat}, 0)`),
       recent: flag(
         sql`exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${outerColumn(guests.id)} and ${guestCommsLog.kind} = ${request.kind} and ${mailedRecently(nowS)})`,
       ),
@@ -167,6 +173,12 @@ export interface Planned {
   readonly weddingName: string;
 }
 
+const mailedByAccount = (row: SeatRow): boolean => row.accountKept === 1 || row.mailStopped === 1;
+
+const mailsOwnAddress = (row: SeatRow): boolean => !mailedByAccount(row) && row.suppressed !== 1;
+
+const householdAddress = (row: SeatRow): string => `${row.familyId}\n${row.emailHash}`;
+
 function planSeats(
   rows: readonly SeatRow[],
   mailboxes: ReadonlyMap<string, string>,
@@ -175,10 +187,13 @@ function planSeats(
 ): Omit<Planned, "weddingName"> {
   const plans: Plan[] = [];
   const household = new Set<string>();
+  const reached = new Set(
+    rows.filter((row) => row.confirmed === 1 && mailsOwnAddress(row)).map(householdAddress),
+  );
   const asked = new Set<string>();
   let noAddress = 0;
   for (const row of rows) {
-    const via = row.accountKept === 1 || row.mailStopped === 1;
+    const via = mailedByAccount(row);
     const address =
       row.email === null || row.emailHash === null
         ? null
@@ -192,9 +207,13 @@ function planSeats(
       else if (row.recent === 1) skip("repeat");
       else plans.push({ kind: "mail", row, via: true });
     } else if (row.suppressed === 1) skip("suppressed");
-    else if (household.has(`${row.familyId}\n${address.hash}`)) skip("same_address");
-    else {
-      household.add(`${row.familyId}\n${address.hash}`);
+    else if (
+      household.has(householdAddress(row)) ||
+      (row.confirmed !== 1 && reached.has(householdAddress(row)))
+    ) {
+      skip("same_address");
+    } else {
+      household.add(householdAddress(row));
       const mailbox = mailboxes.get(row.guestId) ?? address.hash;
       if (row.confirmed === 1) {
         if (row.recent === 1) skip("repeat");

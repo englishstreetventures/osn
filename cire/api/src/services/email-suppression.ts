@@ -122,16 +122,33 @@ export function suppressReplacedStatement(
 }
 
 /**
+ * From `now` on, take no earlier confirmation for the seats `seats` picks
+ * (`guests.email_confirm_after`), whatever address each holds now or is given
+ * later, so an address the seat had before does not get mail again by being put
+ * back. Another seat with the same address keeps its confirmation. Says nothing
+ * of why to anyone who reads the row.
+ */
+export function confirmAfreshStatement(db: Db, seats: SQL, now: Date): BatchItem<"sqlite"> {
+  return db.update(guests).set({ emailConfirmAfter: now }).where(seats);
+}
+
+/**
  * Carry each stopped account link that `links` picks over to its seat, in the
  * batch that deletes those links and ahead of the delete: the seat's own
  * address gets a seat-only `account_stopped` row, so the emails its holder
- * stopped do not start again there. The address is the one on the seat, never
- * compared with the account's, and only that seat is bound, so a link tells
- * nothing about the account and stops nobody else. A seat with no address gets
- * no row, and one already suppressed keeps the row it has.
+ * stopped do not start again there, and any other address has to be confirmed
+ * afresh ({@link confirmAfreshStatement}). The address is the one on the seat,
+ * never compared with the account's, and only that seat is bound, so a link
+ * tells nothing about the account and stops nobody else. A seat with no address
+ * gets no row, and one already suppressed keeps the row it has.
  */
-export function carryAccountStopStatement(db: Db, links: SQL): BatchItem<"sqlite"> {
-  return db
+export function carryAccountStopStatements(
+  db: Db,
+  links: SQL,
+  now: Date,
+): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
+  const stopped = and(links, isNotNull(guestAccountLinks.mailStoppedAt));
+  const carried = db
     .insert(emailSuppressions)
     .select(
       db
@@ -145,16 +162,21 @@ export function carryAccountStopStatement(db: Db, links: SQL): BatchItem<"sqlite
         })
         .from(guestAccountLinks)
         .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
-        .where(and(links, isNotNull(guestAccountLinks.mailStoppedAt), isNotNull(guests.emailHash))),
+        .where(and(stopped, isNotNull(guests.emailHash))),
     )
     .onConflictDoNothing({ target: SEAT_ROW });
+  const seats = inArray(
+    guests.id,
+    db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(stopped),
+  );
+  return [carried, confirmAfreshStatement(db, seats, now)];
 }
 
 /**
  * The stop an email to a linked account's address asks for, for one batch:
  * every link of that account in the wedding is stopped, the first stop's time
- * kept. With no such link left, the seat the email was for keeps the stop at
- * its own address, as {@link carryAccountStopStatement} would have left it.
+ * kept. With no such link left, the seat the email was for keeps the stop
+ * itself, as {@link carryAccountStopStatements} would have left it.
  * The last statement answers one row when the emails are stopped, and none
  * when nothing was there to stop.
  */
@@ -183,6 +205,11 @@ export function stopAccountMailStatements(
       { weddingId: target.weddingId, guestId: target.guestId, now },
       sql`${"account_stopped"}`,
       notExists(anyLink),
+    ),
+    confirmAfreshStatement(
+      db,
+      sql`(${eq(guests.id, target.guestId)} and ${notExists(anyLink)})`,
+      now,
     ),
     db
       .select({ stopped: sql<number>`1`.mapWith(Number) })

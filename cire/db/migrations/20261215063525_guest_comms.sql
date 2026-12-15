@@ -35,6 +35,7 @@ CREATE TABLE `guest_comms_log` (
 ALTER TABLE `guest_account_links` ADD `account_email` text;--> statement-breakpoint
 ALTER TABLE `guest_account_links` ADD `email_notice_version` text;--> statement-breakpoint
 ALTER TABLE `guest_account_links` ADD `mail_stopped_at` integer;--> statement-breakpoint
+ALTER TABLE `guests` ADD `email_confirm_after` integer;--> statement-breakpoint
 CREATE INDEX `guest_comms_log_wedding_idx` ON `guest_comms_log` (`wedding_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `guest_comms_log_guest_idx` ON `guest_comms_log` (`guest_id`,`kind`,`created_at`);--> statement-breakpoint
 CREATE TRIGGER `email_suppressions_reason_known` BEFORE INSERT ON `email_suppressions`

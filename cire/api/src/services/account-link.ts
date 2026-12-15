@@ -1,11 +1,4 @@
-import {
-  emailConfirmations,
-  families,
-  guestAccountLinks,
-  guests,
-  organiserSessions,
-  rsvps,
-} from "@cire/db";
+import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
@@ -17,7 +10,7 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
-import { carryAccountStopStatement } from "./email-suppression";
+import { carryAccountStopStatements, confirmAfreshStatement } from "./email-suppression";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -396,8 +389,8 @@ export const accountLinkService = {
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
    * replies that seat sent, in one batch that first carries a stop on the link
-   * to the seat's own address ({@link carryAccountStopStatement}). Scoped to `(familyId, guestId)` so
-   * a session can only unlink invitees in its own household, and to
+   * to the seat ({@link carryAccountStopStatements}). Scoped to `(familyId, guestId)`
+   * so a session can only unlink invitees in its own household, and to
    * `osnAccountId`, the account the caller checked, so a link another account
    * writes after that check matches nothing. Idempotent: removing a link that
    * isn't there succeeds and clears nothing.
@@ -413,7 +406,7 @@ export const accountLinkService = {
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            carryAccountStopStatement(db, seat),
+            ...carryAccountStopStatements(db, seat, new Date()),
             clearViaLinkFor(db, seat),
             db.delete(guestAccountLinks).where(seat),
           ]),
@@ -428,13 +421,14 @@ export const accountLinkService = {
 
   /**
    * A host's removal of the account on one seat of their wedding, in one batch
-   * with the "signed in" mark on the replies it sent. The seat's own address
-   * has to be confirmed again before any other email: an account's holder may
-   * have stopped the wedding's emails, and a host must neither undo that nor be
-   * told of it, so the person who reads that mailbox decides. No stop is
-   * carried, since a host sees the seat's opt-outs, and an unsubscribe already
-   * made at the address stays. Succeeds the same with a link, a stopped link
-   * and none; writes nothing for a seat with no link.
+   * with the "signed in" mark on the replies it sent. Whatever address the seat
+   * has, or is given later, has to be confirmed again before any other email
+   * ({@link confirmAfreshStatement}): an account's holder may have stopped the
+   * wedding's emails, and a host must neither undo that nor be told of it, so
+   * the person who reads that mailbox decides. No stop is carried, since a host
+   * sees the seat's opt-outs, and an unsubscribe already made at an address
+   * stays. Succeeds the same with a link, a stopped link and none; writes
+   * nothing for a seat with no link.
    */
   removeByHost(input: {
     weddingId: string;
@@ -451,21 +445,14 @@ export const accountLinkService = {
               .from(guests)
               .innerJoin(families, eq(families.id, guests.familyId))
               .where(and(eq(guests.id, input.guestId), eq(families.weddingId, input.weddingId))),
-            db
-              .delete(emailConfirmations)
-              .where(
-                and(
-                  eq(emailConfirmations.weddingId, input.weddingId),
-                  inArray(
-                    emailConfirmations.emailHash,
-                    db
-                      .select({ emailHash: guests.emailHash })
-                      .from(guestAccountLinks)
-                      .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
-                      .where(seat),
-                  ),
-                ),
+            confirmAfreshStatement(
+              db,
+              inArray(
+                guests.id,
+                db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(seat),
               ),
+              new Date(),
+            ),
             clearViaLinkFor(db, seat),
             db.delete(guestAccountLinks).where(seat),
           ]),
@@ -484,8 +471,8 @@ export const accountLinkService = {
    * A guest's removal of their Cire data: every link of the account
    * ({@link accountLinksWhere}) and the "signed in" mark on every reply those
    * seats sent, in one batch, the mark first, with each link's stop carried to
-   * its seat's own address ({@link carryAccountStopStatement}). Answers how many links went and
-   * how many replies lost the mark; an account with no links answers zeros
+   * its seat ({@link carryAccountStopStatements}). Answers how many links went
+   * and how many replies lost the mark; an account with no links answers zeros
    * and writes nothing. No cap: an account holds a link per invitation.
    */
   removeForAccount(input: {
@@ -495,10 +482,10 @@ export const accountLinkService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const links = accountLinksWhere(input.accountId, input.profileIds);
-      const [, cleared, deleted] = yield* Effect.tryPromise({
+      const [, , cleared, deleted] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
-            carryAccountStopStatement(db, links),
+            ...carryAccountStopStatements(db, links, new Date()),
             clearViaLinkFor(db, links),
             db.delete(guestAccountLinks).where(links),
           ]),

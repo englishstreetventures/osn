@@ -32,7 +32,7 @@ import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
 import { accountLinksWhere, clearViaLinkFor } from "./account-link";
-import { carryAccountStopStatement } from "./email-suppression";
+import { carryAccountStopStatements } from "./email-suppression";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -49,7 +49,7 @@ export const DELETED_PROFILE = "deleted";
 /**
  * Weddings the person owns that one erasure call takes, each its own batch.
  * Counting every statement singly, a call makes at most 1 (the read of owned
- * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 22
+ * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 24
  * (the account's clean-up), inside the 50 D1 queries one Worker invocation may
  * make on Workers Free; a host's removal, 1 + 3 per wedding + 19.
  */
@@ -600,7 +600,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
           ...(host
             ? []
             : [
-                carryAccountStopStatement(db, accountLinksWhere(input.accountId, p)),
+                ...carryAccountStopStatements(db, accountLinksWhere(input.accountId, p), now),
                 clearViaLinkFor(db, accountLinksWhere(input.accountId, p)),
                 db.delete(guestAccountLinks).where(accountLinksWhere(input.accountId, p)),
               ]),
