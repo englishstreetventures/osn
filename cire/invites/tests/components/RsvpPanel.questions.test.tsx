@@ -494,15 +494,18 @@ describe("answers on file", () => {
     ]);
   });
 
-  it("say when the choice made is no longer on offer, choosing nothing in its place", () => {
+  it("say when the choice made is no longer on offer, until another is chosen or it is cleared", () => {
     open({ existingRsvps: [reply("ada")], answers: [adaDuck] });
     const group = within(card("Ada")).getByRole("radiogroup", { name: MEAL });
     const radios = within(group).getAllByRole("radio") as HTMLInputElement[];
     expect(radios.map((r) => r.checked)).toEqual([false, false]);
     expect(description(group)).toContain("Duck is no longer on offer. Please choose again.");
     expect(clearing(card("Ada"), MEAL)).toBeTruthy();
+    const said = () => description(group).includes("no longer on offer");
     choose(card("Ada"), MEAL, "Lamb");
-    expect(within(card("Ada")).queryByText(/no longer on offer/)).toBeNull();
+    expect(said()).toBe(false);
+    fireEvent.click(clearing(card("Ada"), MEAL));
+    expect(said()).toBe(false);
   });
 
   it("to a question no longer asked show in words, with Clear and Undo and nothing to change", async () => {

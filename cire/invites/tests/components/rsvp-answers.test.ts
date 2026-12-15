@@ -460,7 +460,11 @@ describe("a choice no longer on offer", () => {
 
   it("gives way to a new choice, and can be cleared", () => {
     const chosen = at([["meal", "ada", pick("fish")]]);
-    expect(personRows(chosen, "ada")[0]).toMatchObject({ value: "fish", retired: null });
+    expect(personRows(chosen, "ada")[0]).toMatchObject({
+      value: "fish",
+      retired: "Duck",
+      changed: true,
+    });
     expect(sent(chosen)).toEqual([
       { questionId: "meal", guestId: "ada", rev: 3, optionId: "fish" },
     ]);

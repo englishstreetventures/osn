@@ -208,7 +208,9 @@ export interface AnswerRow {
   stored: StoredAnswer | null;
   /** What the control holds; empty for no answer. */
   value: string;
-  /** The words of a stored choice no longer on offer, while it is left alone. */
+  /** The words of a stored choice no longer on offer, whatever was done to it
+   *  here: the form keeps their place until the save, and shows them while the
+   *  answer is left alone (not {@link changed}). */
   retired: string | null;
   /** The answer on file in words, for a row with no control. */
   words: string;
@@ -296,28 +298,26 @@ function questionRow(
   const key = answerKey(question.id, guestId);
   const stored = onFile && fits(question, onFile) ? onFile : null;
   const { id: questionId, prompt } = question;
-  const row = { key, questionId, guestId, subject, prompt, question, stored };
+  const retired = stored?.optionRetired === true ? stored.retiredLabel : null;
+  const row = { key, questionId, guestId, subject, prompt, question, stored, retired };
   const draft = form.drafts.get(key);
   if (blank(draft)) {
     const value = draft?.value ?? "";
     const cleared = stored !== null;
-    const none = { retired: null, words: "", held: false, changed: cleared, expected: null };
+    const none = { words: "", held: false, changed: cleared, expected: null };
     return { ...row, ...none, value, cleared };
   }
   const given = draft && draft.kind === question.kind ? draftedValue(question, draft) : null;
   if (draft && given) {
     const changed = stored === null || !sameValue(given, storedValue(stored));
     const now = { value: draft.value, held: true, changed, expected: given };
-    return { ...row, ...now, retired: null, words: "", cleared: false };
+    return { ...row, ...now, words: "", cleared: false };
   }
   const untouched = { words: "", cleared: false, changed: false, held: stored !== null };
   const expected = onFile ? storedValue(onFile) : null;
-  if (stored === null) return { ...row, ...untouched, value: "", retired: null, expected };
-  if (stored.optionRetired) {
-    return { ...row, ...untouched, value: "", retired: stored.retiredLabel, expected };
-  }
+  if (stored === null || stored.optionRetired) return { ...row, ...untouched, value: "", expected };
   const value = stored.optionId ?? stored.textValue ?? (stored.boolValue === true ? "yes" : "no");
-  return { ...row, ...untouched, value, retired: null, expected };
+  return { ...row, ...untouched, value, expected };
 }
 
 function clearOnlyRow(

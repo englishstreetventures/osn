@@ -797,7 +797,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         when={props.closed}
                         fallback={
                           <Show when={asked().length > 0}>
-                            <div class={QUESTIONS}>
+                            <div class={`${QUESTIONS} pb-2`}>
                               <RsvpQuestions
                                 rows={asked()}
                                 locked={busy()}

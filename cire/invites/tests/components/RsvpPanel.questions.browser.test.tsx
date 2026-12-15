@@ -185,6 +185,19 @@ function spills(): string[] {
     .map((el) => `${el.tagName}: ${el.textContent.slice(0, 24)}`);
 }
 
+function fingerRoom(el: HTMLElement): number {
+  el.scrollIntoView({ block: "center" });
+  const box = el.getBoundingClientRect();
+  const heights = [box.left + 1, box.left + box.width / 2, box.right - 1].map((x) => {
+    let hit = 0;
+    for (let y = box.top - 30; y < box.bottom + 30; y += 0.5) {
+      if (el.contains(document.elementFromPoint(x, y))) hit += 0.5;
+    }
+    return hit;
+  });
+  return Math.min(...heights);
+}
+
 describe("the couple's questions, as laid out", () => {
   afterEach(async () => {
     cleanup();
@@ -212,6 +225,77 @@ describe("the couple's questions, as laid out", () => {
     expect(spills()).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/closed-320.png` });
   });
+
+  it("move nothing when an answer is given, cleared or chosen again", async () => {
+    await open(PHONE);
+    const places = () =>
+      [...document.querySelectorAll("dialog fieldset input, dialog legend")].map(
+        (el) => Math.round((el.getBoundingClientRect().top + sheetScroller().scrollTop) * 10) / 10,
+      );
+    const before = places();
+    const radio = (block: HTMLElement, name: string) => within(block).getByRole("radio", { name });
+
+    const retired = asked("Pat", TABLE);
+    const line = within(retired).getByText(new RegExp(`^${RETIRED} is no longer on offer`));
+    const group = within(retired).getByRole("radiogroup");
+    expect(description(group)).toContain("no longer on offer");
+    for (const press of [
+      () => fireEvent.click(radio(retired, "Near the band")),
+      () => fireEvent.click(clearing(retired)),
+      () => fireEvent.click(radio(retired, "Somewhere quiet")),
+    ]) {
+      press();
+      await settled();
+      expect(getComputedStyle(line).visibility).toBe("hidden");
+      expect(description(group)).not.toContain("no longer on offer");
+      expect(places()).toEqual(before);
+    }
+
+    const empty = asked("Ada", TABLE);
+    fireEvent.click(radio(empty, "Near the band"));
+    await settled();
+    expect(places()).toEqual(before);
+    fireEvent.click(clearing(empty));
+    await settled();
+    expect(places()).toEqual(before);
+
+    const fixed = asked("Ada", unbroken(200));
+    fireEvent.click(clearing(fixed));
+    await settled();
+    expect(within(fixed).getByText("Cleared")).toBeTruthy();
+    expect(places()).toEqual(before);
+    fireEvent.click(within(fixed).getByRole("button", { name: /^Undo/ }));
+    await settled();
+    expect(places()).toEqual(before);
+  });
+
+  it.each([320, 390])(
+    "give a finger 44px on every radio, Clear and Undo at %ipx",
+    async (width) => {
+      await open([width, 844], {
+        members: three,
+        existingRsvps: [reply("ada"), reply("pat"), reply("bo")],
+      });
+      const rows = () => [
+        ...document.querySelectorAll<HTMLElement>("dialog [role='radiogroup'] label"),
+        ...within(document.querySelector("dialog")!).getAllByRole("button", {
+          name: /^(Clear|Undo)/,
+        }),
+      ];
+      const short = () =>
+        rows()
+          .map((el) => ({ what: el.textContent.slice(0, 40), height: fingerRoom(el) }))
+          .filter(({ height }) => height < 44);
+      expect(rows().length).toBeGreaterThan(20);
+      expect(short()).toEqual([]);
+      for (const fixed of [asked("Ada", unbroken(200)), asked("Pat", WHERE)]) {
+        fireEvent.click(clearing(fixed));
+        await settled();
+        expect(within(fixed).getByRole("button", { name: /^Undo/ })).toBeTruthy();
+      }
+      expect(short()).toEqual([]);
+    },
+  );
 
   it("keep the keyboard on the question after Clear and Undo, with the whole ring in view", async () => {
     await open(PHONE);

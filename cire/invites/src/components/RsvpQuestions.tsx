@@ -20,9 +20,10 @@ interface RsvpQuestionsProps {
   onAnswer: (key: string, draft: Draft | undefined) => void;
 }
 
-const PROMPT = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
+const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
 const HINT = "font-body text-text-muted text-ui-sm";
-const CLEAR = "relative min-h-6 shrink-0 after:absolute after:-inset-x-2 after:-inset-y-2.5";
+const CLEAR =
+  "relative min-h-6 shrink-0 after:absolute after:-inset-x-2 after:-top-4 after:-bottom-2";
 
 const YES_NO = [
   { id: "yes", label: "Yes" },
@@ -75,8 +76,9 @@ function Question(props: QuestionProps) {
   const retiredId = createUniqueId();
   let root: HTMLDivElement | undefined;
 
+  const asksAgain = () => props.row.retired !== null && !props.row.changed;
   const describedBy = () =>
-    [hintId, props.row.retired === null ? null : retiredId, props.errorId]
+    [hintId, asksAgain() ? retiredId : null, props.errorId]
       .filter((id) => typeof id === "string")
       .join(" ");
 
@@ -99,12 +101,12 @@ function Question(props: QuestionProps) {
       <Show
         when={props.question.kind === "text"}
         fallback={
-          <p id={promptId} class={PROMPT}>
+          <p id={promptId} class={WORDS}>
             {props.row.prompt}
           </p>
         }
       >
-        <label for={fieldId} class={`${PROMPT} block`}>
+        <label for={fieldId} class={`${WORDS} block`}>
           {props.row.prompt}
         </label>
       </Show>
@@ -117,7 +119,12 @@ function Question(props: QuestionProps) {
         </Show>
       </div>
       <Show when={props.row.retired !== null}>
-        <Notice id={retiredId} size="inline" tone="warn" class="mt-2 wrap-anywhere">
+        <Notice
+          id={retiredId}
+          size="inline"
+          tone="warn"
+          class={`mt-2 wrap-anywhere${asksAgain() ? "" : " invisible"}`}
+        >
           {`${props.row.retired} is no longer on offer. Please choose again.`}
         </Notice>
       </Show>
@@ -153,6 +160,7 @@ function Question(props: QuestionProps) {
           class="mt-3"
           id={fieldId}
           type="text"
+
           value={props.row.value}
           onInput={(e) => answer(e.currentTarget.value)}
           maxlength={MAX_TEXT_ANSWER_CHARS}
@@ -178,18 +186,20 @@ function FixedAnswer(props: Omit<QuestionProps, "question" | "errorId">) {
 
   return (
     <div ref={root}>
-      <p class={PROMPT}>{props.row.prompt}</p>
+      <p class={WORDS}>{props.row.prompt}</p>
       <div class="mt-1 flex min-h-6 items-center justify-between gap-4">
+        <div class="grid min-w-0 items-center">
+          <p class={`${WORDS} col-start-1 row-start-1${props.row.cleared ? " invisible" : ""}`}>
+            {props.row.words}
+          </p>
+          <Show when={props.row.cleared}>
+            <p class={`${HINT} col-start-1 row-start-1`}>Cleared</p>
+          </Show>
+        </div>
         <Show
           when={props.row.cleared}
-          fallback={
-            <>
-              <p class="font-body text-text text-ui-sm min-w-0 wrap-anywhere">{props.row.words}</p>
-              <ClearButton prompt={props.row.prompt} onClick={(e) => change(e, null)} />
-            </>
-          }
+          fallback={<ClearButton prompt={props.row.prompt} onClick={(e) => change(e, null)} />}
         >
-          <p class={HINT}>Cleared</p>
           <Button variant="touchLink" class={CLEAR} onClick={(e) => change(e, undefined)}>
             <span>
               Undo<span class="sr-only">: {props.row.prompt}</span>
@@ -226,9 +236,7 @@ export function RsvpAnswersOnFile(props: {
               <dt class="font-body text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">
                 {row().prompt}
               </dt>
-              <dd class="font-body text-text text-ui-base leading-ui-snug mt-1 wrap-anywhere">
-                {row().words}
-              </dd>
+              <dd class={`${WORDS} mt-1`}>{row().words}</dd>
             </div>
           )}
         </For>
