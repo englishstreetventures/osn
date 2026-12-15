@@ -177,6 +177,30 @@ describe("Escape, before the page has had a press", () => {
     await waitForClosed(dialog);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("leaves an Escape pressed to cancel an input method's candidate", async () => {
+    const { dialog, onClose, getByText } = mount();
+    const field = document.createElement("input");
+    field.setAttribute("aria-label", "Name");
+    getByText("inside").after(field);
+    await entered(dialog);
+    field.focus();
+
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await frame();
+    await afterTheCloseEvent();
+
+    expect(dialog.matches(":modal")).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe("Escape, after a press", () => {
@@ -228,6 +252,43 @@ describe("Escape, after a press", () => {
     expect(pressed).not.toHaveBeenCalled();
     await waitForClosed(dialog);
     expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it("plays the exit for a native `cancel` when an inner handler stops the Escape keydown", async () => {
+    const { dialog, onClose, getByText } = mount();
+    const inside = getByText("inside");
+    inside.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") event.stopPropagation();
+    });
+    await entered(dialog);
+    await userEvent.click(inside);
+
+    await userEvent.keyboard("{Escape}");
+    await frame();
+    exiting(dialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await waitForClosed(dialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open for a native `cancel` the caller refuses", async () => {
+    const refuse = (event: Event) => event.preventDefault();
+    const { dialog, onClose, getByText } = mount({ extra: { onCancel: refuse } as Extra });
+    const inside = getByText("inside");
+    inside.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") event.stopPropagation();
+    });
+    await entered(dialog);
+    await userEvent.click(inside);
+
+    await userEvent.keyboard("{Escape}");
+    await frame();
+    await afterTheCloseEvent();
+
+    expect(dialog.matches(":modal")).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("plays the exit when the focus has fallen to the page", async () => {
@@ -314,6 +375,54 @@ describe("Escape with the focus on the page", () => {
     expect(lower).not.toHaveBeenCalled();
     expect(below!.matches(":modal")).toBe(true);
     expect(below!.hasAttribute("data-closing")).toBe(false);
+  });
+
+  it("closes the lower modal by its own Escape handling once the upper has closed", async () => {
+    const lower = vi.fn();
+    const [lowerOpen, setLowerOpen] = createSignal(false);
+    const [upperOpen, setUpperOpen] = createSignal(false);
+    const result = render(() => (
+      <>
+        <button type="button" onClick={() => setLowerOpen(true)}>
+          Open lower
+        </button>
+        <Modal
+          open={lowerOpen()}
+          onClose={() => {
+            lower();
+            setLowerOpen(false);
+          }}
+          label="Lower"
+        >
+          <button type="button" onClick={() => setUpperOpen(true)}>
+            Open upper
+          </button>
+        </Modal>
+        <Modal open={upperOpen()} onClose={() => setUpperOpen(false)} label="Upper">
+          <p>Words on top.</p>
+        </Modal>
+      </>
+    ));
+    await userEvent.click(result.getByText("Open lower"));
+    await userEvent.click(result.getByText("Open upper"));
+    const [below, above] = [...document.querySelectorAll("dialog")];
+    const cancels: boolean[] = [];
+    below!.addEventListener("cancel", (event) => cancels.push(event.isTrusted));
+    await entered(above!);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{Escape}");
+    await waitForClosed(above!);
+    expect(below!.matches(":modal")).toBe(true);
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{Escape}");
+    await frame();
+    exiting(below!);
+    expect(lower).toHaveBeenCalledTimes(1);
+
+    await waitForClosed(below!);
+    expect(lower).toHaveBeenCalledTimes(1);
+    expect(cancels).toEqual([false]);
   });
 });
 

@@ -228,6 +228,7 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await expect(dialog.getByText("No one here yet.", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(guestButton("See all")).toBeFocused();
   });
 
   const calendar = await flow.step("guest: open the calendar from the nav", async () => {

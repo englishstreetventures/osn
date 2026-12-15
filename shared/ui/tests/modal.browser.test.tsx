@@ -390,6 +390,19 @@ describe("Modal — the exit", () => {
     expect(dialog().open).toBe(false);
   });
 
+  it("closes past a paused animation inside it, once the wait it was given runs out", async () => {
+    const { open, setOpen, dialog } = mount();
+    const stuck = dialog().animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 });
+    stuck.pause();
+
+    setOpen(false);
+    flush();
+    await waitForClosed(dialog(), 1000);
+
+    expect(dialog().open).toBe(false);
+    expect(open()).toBe(false);
+  });
+
   it("does not leave the page inert when it unmounts mid-exit", async () => {
     const { setOpen, unmount, dialog } = mount();
     const el = dialog();
