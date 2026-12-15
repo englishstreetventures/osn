@@ -249,11 +249,6 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
                 Number,
               )
             : sql<number>`0`.mapWith(Number),
-          plusOneHasAnswers: options.dietary
-            ? sql<number>`EXISTS (SELECT 1 FROM ${rsvpAnswers} WHERE ${rsvpAnswers.guestId} = ${plusOneRow.id})`.mapWith(
-                Number,
-              )
-            : sql<number>`0`.mapWith(Number),
           tier: weddings.tier,
         })
         .from(families)
@@ -291,7 +286,6 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
     return {
       weddingId: household.weddingId,
       plusOneHasDietary: Boolean(household.plusOneHasDietary),
-      plusOneHasAnswers: Boolean(household.plusOneHasAnswers),
       inviter: {
         sortOrder: household.inviterSortOrder ?? 0,
         plusOneAllowed: household.inviterAllowed === true,
@@ -310,7 +304,6 @@ function writeName(
     | {
         dietary: true;
         sawDietary: boolean;
-        sawAnswers: boolean;
         record: (when: SQL) => BatchItem<"sqlite">;
       }
     | {
@@ -338,6 +331,14 @@ function writeName(
       };
     }
 
+    const nameDiffers = guestExists(
+      db,
+      and(
+        eq(guests.id, plusOne.guestId),
+        scope,
+        or(ne(guests.firstName, clean.firstName), ne(guests.lastName, clean.lastName)),
+      ),
+    );
     const clearDietary = db
       .update(rsvps)
       .set({
@@ -356,32 +357,21 @@ function writeName(
             isNotNull(rsvps.dietaryConsentVersion),
             isNotNull(rsvps.dietaryConsentAt),
           ),
+          nameDiffers,
         ),
       );
-    const record = clear.record(
-      guestExists(
-        db,
-        and(
-          eq(guests.id, plusOne.guestId),
-          scope,
-          or(ne(guests.firstName, clean.firstName), ne(guests.lastName, clean.lastName)),
-        ),
-      ),
+    const clearAnswers = db
+      .delete(rsvpAnswers)
+      .where(and(eq(rsvpAnswers.guestId, plusOne.guestId), nameDiffers));
+    const [clearedDietary, clearedAnswers, recorded, renamed] = yield* dbQuery(() =>
+      commitBatchResults(db, [clearDietary, clearAnswers, clear.record(nameDiffers), rename]),
     );
-    const clearAnswers = db.delete(rsvpAnswers).where(eq(rsvpAnswers.guestId, plusOne.guestId));
-    const rows = yield* dbQuery(() =>
-      commitGroupedBatchesReturning<{ id: string }>(
-        db,
-        [[clearDietary, clearAnswers, record]],
-        rename.returning({ id: guests.id }) as ReturningTail<{ id: string }>,
-      ),
-    );
-    if (rows.length === 0) return yield* Effect.fail(new PlusOneNotFound());
+    if (rowsChanged(renamed) === 0) return yield* Effect.fail(new PlusOneNotFound());
     return {
       plusOne: { ...plusOne, ...clean },
-      changed: true,
-      dietaryCleared: clear.sawDietary,
-      answersCleared: clear.sawAnswers,
+      changed: rowsChanged(recorded) > 0,
+      dietaryCleared: clear.sawDietary && rowsChanged(clearedDietary) > 0,
+      answersCleared: rowsChanged(clearedAnswers) > 0,
     };
   });
 }
@@ -496,7 +486,8 @@ export const plusOneService = {
    * plus-one yet, "adds" one over whoever is there), and the answers and the
    * household's attestation were about the person before. `dietaryCleared` and
    * `answersCleared` say whether anything was cleared, so the invite can drop
-   * its own copy.
+   * its own copy. The clears test the name inside the write, so the same rename
+   * sent twice keeps what was given after the first.
    *
    * `actorFor` names the household member the change log records, given the
    * household's wedding (the member step can be off for one); none by default.
@@ -537,7 +528,6 @@ export const plusOneService = {
         const renamed = yield* writeName(context.plusOne, eq(guests.familyId, familyId), clean, {
           dietary: true,
           sawDietary: context.plusOneHasDietary,
-          sawAnswers: context.plusOneHasAnswers,
           record: (when) => recordPlusOneChange(db, change, "plus_one_renamed", when),
         }).pipe(Effect.catchTag("PlusOneNotFound", () => Effect.fail(new PlusOneGuestNotFound())));
         if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "guest"));

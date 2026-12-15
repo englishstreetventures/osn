@@ -22,7 +22,7 @@ import type { TestDb } from "../../src/db/setup";
 import { hostCodeService } from "../../src/services/host-code";
 import { buildCreatePlusOne, plusOneService } from "../../src/services/plus-one";
 import { BASE_GUEST_CAP } from "../../src/services/tiers";
-import { recordStatements, setTier } from "../test-helpers";
+import { beforeStatement, recordStatements, setTier } from "../test-helpers";
 import {
   allowPlusOne,
   eventIdsOf,
@@ -480,6 +480,54 @@ describe("plusOneService.save — a household rename", () => {
 
     expect(raced).toBe(true);
     expect(replyOf(samId)).toMatchObject({ dietary: "", dietaryConsentVersion: null });
+  });
+
+  it("clears nothing, and says so, when the same rename landed first", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    giveDietary(samId);
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_song",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: eventsData.hindu.id,
+        kind: "text",
+        scope: "person",
+        prompt: "A song?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const song = {
+      questionId: "rq_song",
+      eventId: eventsData.hindu.id,
+      guestId: samId,
+      answeredBy: "household" as const,
+      updatedAt: now,
+    };
+    db.insert(rsvpAnswers)
+      .values({ ...song, textValue: "Sam's song" })
+      .run();
+    beforeStatement(db, /^update "rsvps" set "dietary"/, () => {
+      db.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
+      db.update(rsvpAnswers).set({ textValue: "Alex's song" }).run();
+    });
+
+    const result = await run(
+      plusOneService.save(bo.familyId, bo.id, { firstName: "Alex", lastName: "" }),
+    );
+
+    expect(result).toMatchObject({
+      plusOne: { guestId: samId, firstName: "Alex" },
+      dietaryCleared: false,
+      answersCleared: false,
+    });
+    expect(replyOf(samId)?.dietary).toBe("No sesame");
+    expect(db.select().from(rsvpAnswers).all()).toEqual([
+      expect.objectContaining({ textValue: "Alex's song" }),
+    ]);
+    expect(changeLog()).toEqual([]);
   });
 
   it("keeps the answers when an organiser corrects the name", async () => {
