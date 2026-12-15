@@ -9,7 +9,7 @@ related:
   - "[[email]]"
   - "[[production-deploy]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 # Vendor billing — Cire Vendor Pro and the enquiry gate
 
@@ -17,7 +17,7 @@ A vendor organisation subscribes to Cire Vendor Pro, the feature `vendor_pro`, t
 
 ## Flags and bindings
 
-cire-api reaches the Worker over the `BILLING` service binding, which the cire stack declares, inside the stack, to the billing Worker it also declares, on dev and on investigation stages only (`cireDeclaration` in [`declaration.ts`](../../cire/infra/src/declaration.ts)). Three flags govern it, each on only when exactly `"true"` ([`index.ts`](../../cire/api/src/index.ts)):
+cire-api reaches the Worker over the `BILLING` service binding, which the cire stack declares, inside the stack, to the billing Worker it also declares, on dev and on investigation stages only (`cireDeclaration` in [`declaration.ts`](../../cire/infra/src/declaration.ts)). Three flags govern it, each on only when exactly `"true"` (`vendorBillingFlags` in [`billing.ts`](../../cire/api/src/services/billing.ts)):
 
 | Flag | On | Dev |
 |---|---|---|
