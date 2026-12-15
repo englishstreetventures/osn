@@ -9,8 +9,10 @@
     // the vendor portal's billing fixture, which the portal's store decodes.
     // Named here, a change to any of them re-runs the suite rather than
     // replaying a cached green. The Miniflare
-    // suite is left out: the `test` script skips it (`--path-ignore-patterns`
-    // in package.json), and `test:d1` hashes and runs it.
+    // suites are left out: the `test` script skips them (`--path-ignore-patterns`
+    // in package.json), and `test:d1` hashes and runs them. `test:d1` and the
+    // build bundle cire-api through the cire stack's own AOT build, so they
+    // hash the stack, the helper and everything the bundle reaches.
     //
     // Only tests/laws/ reads laws/, and only the compiled model.mjs and its
     // types there, never a .bend file. So `test` and the type check (which
@@ -22,19 +24,54 @@
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**/*.bend"]
     },
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "!laws/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!laws/**",
+        "$TURBO_ROOT$/cire/infra/src/**",
+        "$TURBO_ROOT$/cire/infra/tests/evaluate.ts",
+        "$TURBO_ROOT$/cire/infra/tests/workerd/bundle-source.ts",
+        "$TURBO_ROOT$/cire/db/src/**",
+        "$TURBO_ROOT$/cire/dietary/src/**",
+        "$TURBO_ROOT$/cire/envelope/src/**",
+        "$TURBO_ROOT$/cire/guest-email/src/**",
+        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/theme/src/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
+      ]
     },
     "typecheck": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/astro-typecheck.ts", "!laws/**/*.bend"]
     },
     "test:d1": {
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!laws/**",
+        "$TURBO_ROOT$/cire/infra/src/**",
+        "$TURBO_ROOT$/cire/infra/tests/evaluate.ts",
+        "$TURBO_ROOT$/cire/infra/tests/workerd/bundle-source.ts",
+        "$TURBO_ROOT$/cire/db/src/**",
+        "$TURBO_ROOT$/cire/dietary/src/**",
+        "$TURBO_ROOT$/cire/envelope/src/**",
+        "$TURBO_ROOT$/cire/guest-email/src/**",
+        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/theme/src/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
+      ]
     },
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "!tests/db/d1-integration.test.ts",
+        "!tests/workerd/**",
         "!laws/**/*.bend",
         "$TURBO_ROOT$/shared/infra/src/hosts.ts",
         "$TURBO_ROOT$/.github/workflows/cire-d1-latency-probe.yml",

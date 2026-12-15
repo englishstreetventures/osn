@@ -105,29 +105,25 @@ export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestS
       }
       return html(CONFIRM, 200);
     })
-    .post(
-      PATH,
-      async ({ query }) => {
-        if (!key) return html(UNAVAILABLE, 503);
-        const token = typeof query.t === "string" ? query.t : "";
-        const target = await verifyDigestStopToken(await key(), token);
-        if (!target) {
-          await logOutcome("invalid");
-          return html(INVALID, 400);
-        }
-        const outcome = await runCire(
-          rsvpDigestService.stop(target).pipe(
-            Effect.provideService(DbService, db),
-            Effect.catch(() => Effect.succeed(null)),
-            Effect.catchDefect(() => Effect.succeed(null)),
-          ),
-        );
-        if (outcome === null) {
-          await runCire(Effect.logError("rsvp digest stop failed"));
-          return html(FAILED, 500);
-        }
-        await logOutcome(outcome);
-        return html(STOPPED, 200);
-      },
-      { parse: () => ({}) },
-    );
+    .post(PATH, { parse: () => ({}) }, async ({ query }) => {
+      if (!key) return html(UNAVAILABLE, 503);
+      const token = typeof query.t === "string" ? query.t : "";
+      const target = await verifyDigestStopToken(await key(), token);
+      if (!target) {
+        await logOutcome("invalid");
+        return html(INVALID, 400);
+      }
+      const outcome = await runCire(
+        rsvpDigestService.stop(target).pipe(
+          Effect.provideService(DbService, db),
+          Effect.catch(() => Effect.succeed(null)),
+          Effect.catchDefect(() => Effect.succeed(null)),
+        ),
+      );
+      if (outcome === null) {
+        await runCire(Effect.logError("rsvp digest stop failed"));
+        return html(FAILED, 500);
+      }
+      await logOutcome(outcome);
+      return html(STOPPED, 200);
+    });

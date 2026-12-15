@@ -8,7 +8,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-14
 ---
 
 # Stripe webhooks (cire-api)
@@ -331,6 +331,12 @@ production, treat `wrangler secret put` as not reaching warm isolates: the old
 value may keep serving until cire-api deploys again. To deploy it now, dispatch
 Production release with `force` and `surfaces: cire_api`, which uploads the cire
 stack's Workers again ([[production-deploy#5.9 Setting a production secret 🔑]]).
+
+Both secret names are already in cire-api's inventory rows, so the build has
+compiled the routes they mount and a new value needs no code change. A secret
+under a new name goes into the inventory and ships in a release before
+`wrangler secret put`: the build compiles only the routes a listed secret mounts
+([[backend-patterns#Elysia AOT build on Workers]]).
 
 ---
 

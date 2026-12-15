@@ -1,18 +1,23 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 
 import { Redacted } from "effect";
 import { describe, expect, test } from "vitest";
 
+import { aotEntryOf } from "../src/aot";
 import { ProductionNotAdoptedError } from "../src/production";
 import { tierSecrets } from "../src/secrets/inventory";
 import { requireSecrets } from "../src/secrets/require";
 import type { Tier } from "../src/stage";
 import {
+  AotEntryMissingError,
   apiWorkerProps,
+  AotWithoutBundleError,
   BindingNameClashError,
   ProductionObservabilityError,
   ProductionPreviewUrlsError,
+  ReservedBuildVarError,
   SecretAsPlainBindingError,
   siteWorkerProps,
   UndeclaredSecretsError,
@@ -38,9 +43,10 @@ const cireApiDev: ApiWorkerInput = {
   worker: "cire-api",
   name: "cire-api-dev",
   stage: "dev",
-  main: "../../cire/api/src/index.ts",
+  main: "tests/fixtures/api-worker/index.ts",
   bundle: true,
   assets: null,
+  aot: null,
   compatibility: {
     date: "2025-03-01",
     flags: ["nodejs_compat", "nodejs_compat_populate_process_env"],
@@ -282,7 +288,7 @@ describe("apiWorkerProps", () => {
       ...cireApiDev,
       worker: "osn-api",
       name: "osn-api-dev",
-      main: "../../osn/api/src/index.ts",
+      main: "tests/fixtures/api-worker/index.ts",
       vars: {},
       secrets: requireSecrets({ worker: "osn-api", stage: "dev", env }),
     });
@@ -384,7 +390,110 @@ describe("apiWorkerProps", () => {
     expect(apiWorkerProps(cireApiDev).build).toEqual({
       input: { external: ["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"] },
     });
+    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
     expect(apiWorkerProps({ ...cireApiDev, bundle: false })).not.toHaveProperty("build");
+  });
+
+  test("B10: a Worker with an AOT entry bundles through the Elysia AOT plugin, ships with the capture constant false, and keeps rolldown's own module order, under which Elysia's validator cycle initialises", () => {
+    const build = apiWorkerProps({
+      ...cireApiDev,
+      aot: { entry: "../../cire/api/src/aot-capture.ts" },
+    }).build;
+    expect(build?.input?.external).toEqual(["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"]);
+    expect(build?.output).toEqual({ strictExecutionOrder: false });
+    expect(build?.input?.transform?.define).toEqual({
+      __AOT_CAPTURE__: "false",
+      __AOT_STAGE__: JSON.stringify("dev"),
+      __AOT_VARS__: "{}",
+      __AOT_SECRETS__: "[]",
+      __AOT_BINDINGS__: "[]",
+    });
+    const capture = [build?.input?.plugins].flat(4).map(aotEntryOf).find(Boolean);
+    expect(capture?.define.__AOT_VARS__).toBe(JSON.stringify(cireApiDev.vars));
+    expect(JSON.parse(capture?.define.__AOT_SECRETS__ ?? "[]")).toEqual(
+      expect.arrayContaining(Object.keys(cireApiDev.secrets)),
+    );
+    const plugins = [build?.input?.plugins].flat(4);
+    expect(
+      plugins.map((plugin) => (plugin instanceof Object && "name" in plugin ? plugin.name : null)),
+    ).toEqual(["elysia-aot"]);
+  });
+
+  test("B13: a production capture compiles the routes of every secret any tier of the Worker may hold, never one production forbids, and is told every binding name", () => {
+    const build = apiWorkerProps(
+      { ...cireApiProduction, aot: { entry: "../../cire/api/src/aot-capture.ts" } },
+      ["cire-api-production"],
+    ).build;
+    const capture = [build?.input?.plugins].flat(4).map(aotEntryOf).find(Boolean);
+    const secrets: string[] = JSON.parse(capture?.define.__AOT_SECRETS__ ?? "[]");
+    expect(tierSecrets("cire-api", "production").secrets).not.toContain("STRIPE_SECRET_KEY");
+    expect(secrets).toContain("STRIPE_SECRET_KEY");
+    expect(secrets).toEqual(
+      expect.arrayContaining([...tierSecrets("cire-api", "production").secrets]),
+    );
+    for (const name of tierSecrets("cire-api", "production").forbidden)
+      expect(secrets).not.toContain(name);
+    expect(JSON.parse(capture?.define.__AOT_BINDINGS__ ?? "[]")).toEqual(
+      Object.keys(cireApiProduction.bindings).toSorted(),
+    );
+  });
+
+  test("B14: a bundled Worker whose source imports elysia is refused without an AOT entry, and built with one", () => {
+    const elysiaWorker = { ...cireApiDev, main: "tests/fixtures/aot/clean-worker.ts" };
+    expect(thrown(() => apiWorkerProps(elysiaWorker))).toBeInstanceOf(AotEntryMissingError);
+    expect(
+      apiWorkerProps({ ...elysiaWorker, aot: { entry: "tests/fixtures/aot/clean-capture.ts" } })
+        .build?.output,
+    ).toEqual({ strictExecutionOrder: false });
+    expect(apiWorkerProps({ ...elysiaWorker, bundle: false })).not.toHaveProperty("build");
+  });
+
+  test("B11: no Worker var or secret may take Elysia's build marker", () => {
+    expect(
+      thrown(() => apiWorkerProps({ ...cireApiDev, vars: { ELYSIA_AOT_BUILD: "1" } })),
+    ).toBeInstanceOf(ReservedBuildVarError);
+    expect(
+      thrown(() =>
+        apiWorkerProps({
+          ...cireApiDev,
+          secrets: { ...cireApiDev.secrets, ELYSIA_AOT_BUILD: Redacted.make("not-a-real-secret") },
+        }),
+      ),
+    ).toBeInstanceOf(ReservedBuildVarError);
+  });
+
+  test("B15: the elysia scan passes a source tree that imports no elysia, skips node_modules, and refuses an elysia import anywhere else under main's directory", () => {
+    expect(existsSync(dirname(resolve(cireApiDev.main)))).toBe(true);
+    expect(apiWorkerProps(cireApiDev).build).not.toHaveProperty("output");
+    const dir = mkdtempSync(join(tmpdir(), "api-worker-scan-"));
+    try {
+      writeFileSync(join(dir, "index.ts"), 'export default { fetch: () => new Response("ok") };\n');
+      writeFileSync(join(dir, "client.ts"), 'export { treaty } from "@elysia/eden";\n');
+      mkdirSync(join(dir, "node_modules", "dep"), { recursive: true });
+      writeFileSync(
+        join(dir, "node_modules", "dep", "index.ts"),
+        'export { Elysia } from "elysia";\n',
+      );
+      const worker = { ...cireApiDev, main: join(dir, "index.ts") };
+      expect(apiWorkerProps(worker).build).not.toHaveProperty("output");
+      mkdirSync(join(dir, "routes"));
+      writeFileSync(join(dir, "routes", "app.ts"), 'import { Elysia } from "elysia";\n');
+      expect(thrown(() => apiWorkerProps(worker))).toBeInstanceOf(AotEntryMissingError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("B12: an AOT entry is refused on a prebuilt Worker, whose main no plugin builds", () => {
+    expect(
+      thrown(() =>
+        apiWorkerProps({
+          ...cireApiDev,
+          bundle: false,
+          aot: { entry: "../../cire/api/src/aot-capture.ts" },
+        }),
+      ),
+    ).toBeInstanceOf(AotWithoutBundleError);
   });
 
   test("B9: a prebuilt Worker uploads every module kind Alchemy's defaults do, plus the source maps staged beside them; a bundled one keeps its bundler's own output", () => {

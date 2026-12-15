@@ -12,6 +12,16 @@ export function createSessionRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/sessions",
+      {
+        response: {
+          200: t.Object({ sessions: t.Array(sessionSummary) }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listSessions", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -45,19 +55,21 @@ export function createSessionRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ sessions: t.Array(sessionSummary) }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listSessions", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/sessions/:id",
+      {
+        params: t.Object({ id: t.String({ pattern: "^[0-9a-f]{16}$" }) }),
+        response: {
+          200: t.Object({ success: t.Boolean(), revokedSelf: t.Boolean() }),
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "revokeSession", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -105,21 +117,20 @@ export function createSessionRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/sessions/revoke-all-other",
       {
-        params: t.Object({ id: t.String({ pattern: "^[0-9a-f]{16}$" }) }),
         response: {
-          200: t.Object({ success: t.Boolean(), revokedSelf: t.Boolean() }),
+          200: t.Object({ success: t.Boolean() }),
           400: errorResponse,
           401: errorResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "revokeSession", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "revokeAllOtherSessions", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/sessions/revoke-all-other",
       async ({ headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -166,17 +177,6 @@ export function createSessionRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        response: {
-          200: t.Object({ success: t.Boolean() }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "revokeAllOtherSessions", security: [{ bearerAuth: [] }] },
       },
     );
 }

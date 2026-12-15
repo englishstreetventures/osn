@@ -50,6 +50,12 @@ export function createDisplayNameSweepRoutes(
 
   return new Elysia({ prefix: "/internal/display-names" }).post(
     "/normalise",
+    {
+      body: t.Object({
+        dryRun: t.Boolean(),
+        runId: t.Optional(t.String({ pattern: RUN_ID_PATTERN })),
+      }),
+    },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
       const refused = refuseWithoutBearerSecret(
@@ -89,12 +95,6 @@ export function createDisplayNameSweepRoutes(
         set.status = 500;
         return { error: "internal" };
       }
-    },
-    {
-      body: t.Object({
-        dryRun: t.Boolean(),
-        runId: t.Optional(t.String({ pattern: RUN_ID_PATTERN })),
-      }),
     },
   );
 }

@@ -128,47 +128,40 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
-        .post(
-          "/budget/items",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateBudgetItemBody)(raw);
-                const item = yield* budgetService.createItem({ weddingId, ...body });
-                return { item };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchTag("EventNotInWedding", () => unknownEvent(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        )
-        .patch(
-          "/budget/items/reorder",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderBudgetItemsBody)(raw);
-                yield* budgetService.reorderItems(weddingId, body.category, body.orderedIds);
-                return { ok: true as const };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        )
+        .post("/budget/items", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(CreateBudgetItemBody)(raw);
+              const item = yield* budgetService.createItem({ weddingId, ...body });
+              return { item };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchTag("EventNotInWedding", () => unknownEvent(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .patch("/budget/items/reorder", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(ReorderBudgetItemsBody)(raw);
+              yield* budgetService.reorderItems(weddingId, body.category, body.orderedIds);
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
         .patch(
           "/budget/items/:itemId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -190,7 +183,6 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               ),
             );
           },
-          manualParse,
         )
         .delete("/budget/items/:itemId", async ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
@@ -205,6 +197,7 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
         })
         .post(
           "/budget/items/:itemId/payments",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -227,10 +220,10 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               ),
             );
           },
-          manualParse,
         )
         .patch(
           "/budget/items/:itemId/payments/:paymentId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -253,7 +246,6 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               ),
             );
           },
-          manualParse,
         )
         .delete("/budget/items/:itemId/payments/:paymentId", async ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
@@ -278,31 +270,27 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
       group
         .use(weddingOwner(db))
         .use(weddingTier(db, "gold"))
-        .put(
-          "/budget/total",
-          async ({ weddingId, osnProfileId, request, set }) => {
-            if (!weddingId || !osnProfileId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(SetBudgetTotalBody)(raw);
-                const settings = yield* weddingSettingsService.update(
-                  weddingId,
-                  { budgetTotalMinor: body.budgetTotalMinor },
-                  osnProfileId,
-                );
-                return { budgetTotalMinor: settings.budgetTotalMinor };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchTag("WeddingNotFound", () => weddingNotFound(set)),
-                Effect.catchTag("SettingsWriteError", () => internal(set)),
-                Effect.catchTag("RsvpDeadlineInPast", () => internal(set)),
-                Effect.catchTag("CurrencyLockedByCashGifts", () => internal(set)),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          },
-          manualParse,
-        ),
+        .put("/budget/total", manualParse, async ({ weddingId, osnProfileId, request, set }) => {
+          if (!weddingId || !osnProfileId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(SetBudgetTotalBody)(raw);
+              const settings = yield* weddingSettingsService.update(
+                weddingId,
+                { budgetTotalMinor: body.budgetTotalMinor },
+                osnProfileId,
+              );
+              return { budgetTotalMinor: settings.budgetTotalMinor };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchTag("WeddingNotFound", () => weddingNotFound(set)),
+              Effect.catchTag("SettingsWriteError", () => internal(set)),
+              Effect.catchTag("RsvpDeadlineInPast", () => internal(set)),
+              Effect.catchTag("CurrencyLockedByCashGifts", () => internal(set)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        }),
     );

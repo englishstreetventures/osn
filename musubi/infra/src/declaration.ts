@@ -275,9 +275,15 @@ export function musubiProductionApis(input: {
       main: "../../osn/api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../../osn/api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: hosts.osnApi,
       crons: ["0 */6 * * *"],
@@ -338,6 +344,7 @@ export function musubiProductionApis(input: {
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: null,
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
@@ -483,9 +490,15 @@ export function musubiDeclaration(input: {
       main: "../../osn/api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../../osn/api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: hosts.osnApi,
       crons: ["0 */6 * * *"],
@@ -555,6 +568,7 @@ export function musubiDeclaration(input: {
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: null,
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],

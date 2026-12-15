@@ -1,5 +1,18 @@
 # @musubi/billing-api
 
+## 0.2.0
+
+### Minor Changes
+
+- 8890164: The billing webhook runs without Elysia: `@shared/billing/webhook` exports `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>`, and the `@shared/billing/elysia` export is removed. billing-api routes `POST /webhook` to it and answers 404 to anything else.
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+- Updated dependencies [8890164]
+  - @shared/billing@0.4.0
+  - @shared/observability@0.30.0
+
 ## 0.1.12
 
 ### Patch Changes

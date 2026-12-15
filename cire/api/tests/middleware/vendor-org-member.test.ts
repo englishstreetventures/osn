@@ -18,8 +18,8 @@ function recordingMembership() {
 }
 
 function buildApp(membership: OsnOrgMembershipResolver, profileId?: string) {
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: profileId }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: profileId }))
     .use(vendorOrgMember(ORG, membership))
     .get("/probe", ({ orgRole }) => ({ orgRole: orgRole ?? null }));
 }

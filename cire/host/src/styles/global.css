@@ -1129,8 +1129,9 @@
  * at the trigger, from the `data-side` and `data-align` UI SDK sets as it
  * places the panel, so the drop leaves from the trigger whether the panel
  * opened below it or flipped above, and whether it hangs from the trigger's
- * end or, near the window's start edge, its start (`lib/droplet.ts`). UI SDK's
- * own `--transform-origin` is a point on the trigger, the 6px gap away.
+ * end or, near the window's start edge, its start (`@shared/ui`'s `Popover`
+ * flips it). UI SDK's own `--transform-origin` is a point on the trigger, the
+ * 6px gap away.
  *
  * The owner's choice ("Bigger drop", from a pressable prototype): from 40% on
  * `--ease-out` the panel grows about 58px in its first frame at a desk and
@@ -1153,9 +1154,8 @@
  * their own first frame. It arrives from `[data-starting-style]`, which UI SDK
  * holds on the panel for its first frame: UI SDK finishes at once any
  * transition the panel starts as it mounts, so a growth from `@starting-style`
- * would never show. The starting style's selector also outranks the call
- * site's `rounded-md`, a single class the cascade would otherwise let win the
- * round corners. UI SDK sets `data-starting-style` again when the popover
+ * would never show. The starting style's selector also outranks the panel's
+ * `rounded-ui-md`, so the round corners show. UI SDK sets `data-starting-style` again when the popover
  * opens while it is still closing, so a panel caught that way (`data-caught`)
  * takes no starting style and grows from the size it reached. Leaving, on
  * `[data-ending-style]`, it shrinks to 60% and fades, ease-out on the fast
@@ -1234,7 +1234,7 @@
 @utility droplet-popover-body {
   animation: droplet-content var(--dur-slow) var(--ease-out);
 
-  [data-instant] > & {
+  [data-instant] & {
     animation: none;
   }
 }
@@ -1256,11 +1256,12 @@
 }
 
 /* ── A menu or picker opening: menu-pop ─────────────────────────────────────
- * The plain popovers on UI SDK — the date and colour pickers, the rail's
- * locked-module card and the RSVP key — scale up a little from the corner at
- * the trigger they opened on and fade in, as the shared menu's accent look
- * does for every portal menu (`@shared/ui` `menu-classes.ts`, on this file's
- * `--dur-fast` and `--ease-out`). Short and with no overshoot: a menu is
+ * The plain popovers — the date and colour pickers, the rail's locked-module
+ * card and the RSVP key, `@shared/ui`'s `Popover` with `motion="menu-pop"` —
+ * scale up a little from the corner at the trigger they opened on and fade
+ * in, as the shared menu's accent look does for every portal menu
+ * (`@shared/ui` `menu-classes.ts`, on this file's `--dur-fast` and
+ * `--ease-out`). Short and with no overshoot: a menu is
  * reached for many times a session, and the droplet's longer growth is kept
  * for the checklist row it belongs to.
  *

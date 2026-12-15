@@ -1,5 +1,5 @@
-import { cors } from "@elysiajs/cors";
-import { openapi } from "@elysiajs/openapi";
+import { cors } from "@elysia/cors";
+import { openapi } from "@elysia/openapi";
 import { DbLive, type Db } from "@pulse/db/service";
 import { healthRoutes, observabilityPlugin } from "@shared/observability";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
@@ -67,7 +67,7 @@ export interface AppOptions {
    */
   loginFallbackUrl?: string;
   /**
-   * Whether to mount the `@elysiajs/openapi` plugin — the Scalar UI at
+   * Whether to mount the `@elysia/openapi` plugin — the Scalar UI at
    * `/openapi` and the document at `/openapi/json`. Defaults to `true`, which
    * is right for tests, local dev and `scripts/generate-openapi.ts` (which
    * boots this app to fetch its own document).
@@ -81,14 +81,6 @@ export interface AppOptions {
    * leaves empty during module evaluation.
    */
   includeOpenapi?: boolean;
-  /**
-   * Elysia's ahead-of-time handler compilation. Off by default because it
-   * builds handlers with `new Function`, which Cloudflare Workers forbid. The
-   * Bun entry turns it on: without it Elysia hands handlers no `server`, so
-   * direct-mode IP resolution (`server.requestIP`) finds no socket peer and
-   * every per-IP limiter fails closed with 429.
-   */
-  aot?: boolean;
 }
 
 /**
@@ -109,12 +101,11 @@ export function createApp(options: AppOptions = {}) {
     secureCookies = false,
     loginFallbackUrl = "http://localhost:1420/",
     includeOpenapi = true,
-    aot = false,
   } = options;
 
   const { write, discovery, share, exposure, authStart, authSession } = rateLimiters;
 
-  const base = new Elysia({ aot })
+  const base = new Elysia({ normalize: "typebox" })
     .use(corsOrigins ? cors({ origin: corsOrigins, credentials: true }) : cors())
     .use(observabilityPlugin())
     // WARNING: a route mounted above originGuard skips its CSRF check.
@@ -125,6 +116,7 @@ export function createApp(options: AppOptions = {}) {
   const withDocs = includeOpenapi
     ? base.use(
         openapi({
+          embedSpec: true,
           documentation: {
             info: { title: "Pulse API", version: "1.0.0" },
             components: {

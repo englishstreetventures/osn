@@ -10,5 +10,5 @@
     "types": ["@cloudflare/workers-types", "bun-types"],
     "skipLibCheck": true
   },
-  "include": ["src/entry.ts"]
+  "include": ["src/entry.ts", "src/aot-globals.d.ts"]
 }

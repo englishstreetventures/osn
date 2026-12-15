@@ -66,7 +66,6 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
-import { createPanelFocus } from "../lib/popover-open";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
@@ -282,16 +281,15 @@ export default function GuestsEditor(props: {
     const key = el.closest<HTMLElement>("[data-family-key]")?.dataset.familyKey ?? "";
     setOpenHead((now) => (now?.el === el ? null : { el, name, key }));
   }
+  function dropHead(el: HTMLElement) {
+    if (untrack(openHead)?.el === el) setOpenHead(null);
+  }
 
   function dropCardState() {
     setPendingFocus(null);
     setOpenHead(null);
     sideways.clear();
   }
-  const headFocus = createPanelFocus(() => openHead() !== null, {
-    trigger: () => shownHead()?.el,
-    giveBack: () => shownHead()?.el.isConnected ?? false,
-  });
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
   createEffect(
@@ -569,6 +567,7 @@ export default function GuestsEditor(props: {
                 compact={compact}
                 clipped={clipped}
                 onHead={toggleHead}
+                onHeadGone={dropHead}
                 isOpenHead={isOpenHead}
               />
             </div>
@@ -760,25 +759,26 @@ export default function GuestsEditor(props: {
 
       <Popover
         open={openHead() !== null}
-        onOpenChange={(open) => {
-          if (!open) setOpenHead(null);
+        onOpenChange={(open, details) => {
+          if (open) return;
+          const onHead = details.reason === "outside-press" || details.reason === "focus-out";
+          const target = onHead ? details.event?.target : null;
+          if (target instanceof Node && openHead()?.el.contains(target)) return;
+          setOpenHead(null);
         }}
-        anchorRef={() => openHead()?.el}
-        getAnchorRect={(anchor) => {
-          if (anchor && !anchor.isConnected) queueMicrotask(() => setOpenHead(null));
-          return anchor?.getBoundingClientRect();
-        }}
-        placement="bottom"
       >
         <PopoverContent
-          ref={headFocus.panel}
-          aria-label={`Event: ${shownHead()?.name ?? ""}`}
-          onInteractOutside={(e) => {
-            if (openHead()?.el.contains(e.target as Node)) e.preventDefault();
-            else headFocus.onInteractOutside();
+          variant="accent"
+          anchor={shownHead()?.el}
+          side="bottom"
+          initialFocus="content"
+          finalFocus={() => {
+            const el = shownHead()?.el;
+            return el?.isConnected ? el : undefined;
           }}
+          aria-label={`Event: ${shownHead()?.name ?? ""}`}
         >
-          {shownHead()?.name}
+          <div class="text-ui-sm wrap-break-word">{shownHead()?.name}</div>
         </PopoverContent>
       </Popover>
 
@@ -928,9 +928,14 @@ function ClippedHead(props: {
   label: string;
   name: string;
   onHead: (el: HTMLElement, name: string) => void;
+  onGone: (el: HTMLElement) => void;
   isOpenHead: (el: HTMLElement | undefined) => boolean;
 }) {
   let el: HTMLButtonElement | undefined;
+  onCleanup(() => {
+    const gone = el;
+    if (gone) queueMicrotask(() => props.onGone(gone));
+  });
   return (
     <button
       ref={el}
@@ -958,6 +963,7 @@ function FamilyCard(props: {
   compact: Accessor<boolean>;
   clipped: Accessor<ReadonlySet<string>>;
   onHead: (el: HTMLElement, name: string) => void;
+  onHeadGone: (el: HTMLElement) => void;
   isOpenHead: (el: HTMLElement | undefined) => boolean;
 }) {
   const famErrors = () => props.errorsByKey.get(props.family.key) ?? [];
@@ -1064,6 +1070,7 @@ function FamilyCard(props: {
                           label={`Event: ${eventName(evt)}`}
                           name={eventName(evt)}
                           onHead={props.onHead}
+                          onGone={props.onHeadGone}
                           isOpenHead={props.isOpenHead}
                         />
                       </Show>

@@ -1,13 +1,17 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
+import { cdp, commands, page, userEvent } from "vitest/browser";
+
 import { IconButton, TipLayer, TipNote } from "../../src/components/ActionTip";
 import DatePicker from "../../src/components/DatePicker";
+
+const NOTE = "A guest opened this invite";
 
 afterEach(async () => {
   cleanup();
@@ -60,7 +64,7 @@ async function mount(extra?: () => unknown) {
           <span aria-hidden="true">R</span>
           <span class="sr-only">RSVPs</span>
         </button>
-        <TipNote text="A guest opened this invite">
+        <TipNote text={NOTE}>
           <span>Opened</span>
         </TipNote>
         {extra?.() as never}
@@ -449,17 +453,12 @@ describe("the page's one tooltip", () => {
     await vi.waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
   });
 
-  it("shows a note's explanation on hover, which is also its hidden text, with no tab stop", async () => {
+  it("shows a note's explanation on hover", async () => {
     await page.viewport(800, 600);
     await mount();
-    const word = screen.getByText("Opened");
-    const note = word.closest<HTMLElement>("[data-tip]")!;
-    expect(note.textContent).toContain("A guest opened this invite");
-    expect(note.tabIndex).toBe(-1);
-    expect(note.querySelector("[tabindex], button, a")).toBeNull();
-    await userEvent.hover(word);
+    await userEvent.hover(screen.getByText("Opened"));
     const shown = await opened();
-    expect(shown.textContent).toBe("A guest opened this invite");
+    expect(shown.textContent).toBe(NOTE);
   });
 
   it("pops in from its control after the pointer's delay, and at once by keyboard or in a run", async () => {
@@ -549,4 +548,307 @@ describe("the page's one tooltip", () => {
     expect(inks.slice(3).every((o) => o === 1)).toBe(true);
     expect(getComputedStyle(shown).transform).toBe("none");
   });
+});
+
+interface AXNode {
+  ignored: boolean;
+  role?: { value: string };
+  name?: { value: string };
+  description?: { value: string };
+}
+
+interface Frame {
+  frame: { id: string; url: string };
+  childFrames?: Frame[];
+}
+
+async function accessibilityTree(): Promise<AXNode[]> {
+  const session = cdp();
+  const { frameTree } = (await session.send("Page.getFrameTree")) as { frameTree: Frame };
+  const find = (node: Frame): Frame | undefined =>
+    node.frame.url === location.href ? node : node.childFrames?.map(find).find(Boolean);
+  const own = find(frameTree);
+  if (!own) throw new Error(`no frame at ${location.href}`);
+  const { nodes } = (await session.send("Accessibility.getFullAXTree", {
+    frameId: own.frame.id,
+  })) as { nodes: AXNode[] };
+  return nodes;
+}
+
+function handedOver(nodes: AXNode[], explanation: string) {
+  const texts = nodes.filter(
+    (node) =>
+      !node.ignored && node.role?.value === "StaticText" && node.name?.value === explanation,
+  );
+  const descriptions = nodes.filter((node) => node.description?.value === explanation);
+  return [texts.length, descriptions.length];
+}
+
+type Rgb = [number, number, number];
+
+function rgbOf(color: string): Rgb {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const d = ctx.getImageData(0, 0, 1, 1).data;
+  return [d[0]!, d[1]!, d[2]!];
+}
+
+async function pixels(base64: string) {
+  const image = new Image();
+  image.src = `data:image/png;base64,${base64}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, image.width, image.height).data;
+  const at = (x: number, y: number): Rgb => {
+    const i = (y * image.width + x) * 4;
+    return [data[i]!, data[i + 1]!, data[i + 2]!];
+  };
+  return { width: image.width, height: image.height, at };
+}
+
+const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+async function ringSides(badge: HTMLElement, line: HTMLElement) {
+  const shot: unknown = await page.screenshot({ element: line, save: false, base64: true });
+  const img = await pixels(typeof shot === "string" ? shot : (shot as { base64: string }).base64);
+  const clip = line.getBoundingClientRect();
+  const own = badge.getBoundingClientRect();
+  const scale = img.width / clip.width;
+  const ring = rgbOf(getComputedStyle(badge).outlineColor);
+  const left = Math.round((own.left - clip.left) * scale);
+  const right = Math.round((own.right - clip.left) * scale) - 1;
+  const top = Math.round((own.top - clip.top) * scale);
+  const bottom = Math.round((own.bottom - clip.top) * scale) - 1;
+  const painted = (x: number, y: number) => distance(img.at(x, y), ring) < 48;
+  const share = (points: [number, number][], across: [number, number]) =>
+    points.filter(([x, y]) => painted(x, y) || painted(x + across[0], y + across[1])).length /
+    points.length;
+  const span = (from: number, to: number) =>
+    Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+  return {
+    inside: left >= 0 && top >= 0 && right < img.width && bottom < img.height,
+    top: share(
+      span(left + 2, right - 2).map((x) => [x, top]),
+      [0, 1],
+    ),
+    bottom: share(
+      span(left + 2, right - 2).map((x) => [x, bottom]),
+      [0, -1],
+    ),
+    left: share(
+      span(top + 2, bottom - 2).map((y) => [left, y]),
+      [1, 0],
+    ),
+    right: share(
+      span(top + 2, bottom - 2).map((y) => [right, y]),
+      [-1, 0],
+    ),
+  };
+}
+
+const note = () => screen.getByRole("button", { name: "Opened", description: NOTE });
+
+async function tabToNote() {
+  control("RSVPs").focus();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(note());
+}
+
+function inModal() {
+  let dialog!: HTMLDialogElement;
+  render(() => (
+    <div>
+      <dialog ref={dialog} class="p-6">
+        <button type="button">Inside</button>
+        <TipNote text={NOTE}>
+          <span class="rounded-full border px-2">Opened</span>
+        </TipNote>
+      </dialog>
+      <TipLayer />
+    </div>
+  ));
+  dialog.showModal();
+  return dialog;
+}
+
+describe("a note, from the keyboard", () => {
+  it("is a tab stop named by its own words and described once by its explanation, shown at once", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    await tabToNote();
+    const shown = await opened();
+    expect(shown.textContent).toBe(NOTE);
+    expect(shown.hasAttribute("data-delayed")).toBe(false);
+    expect(handedOver(await accessibilityTree(), NOTE)).toEqual([0, 1]);
+    await userEvent.tab();
+    await closed();
+  });
+
+  it("takes Escape for itself when the keyboard opened it, and leaves it to others when the pointer did", async () => {
+    await page.viewport(800, 600);
+    await mount();
+    const seen: boolean[] = [];
+    const later = (e: KeyboardEvent) => {
+      if (e.key === "Escape") seen.push(e.defaultPrevented);
+    };
+    window.addEventListener("keydown", later);
+    try {
+      await tabToNote();
+      await opened();
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      expect(document.activeElement).toBe(note());
+      await userEvent.keyboard("{Escape}");
+
+      control("Before").focus();
+      await wait(SKIP_MS);
+      await userEvent.hover(screen.getByText("Opened"));
+      await opened();
+      await userEvent.keyboard("{Escape}");
+      await closed();
+      expect(seen).toEqual([true, false, false]);
+    } finally {
+      window.removeEventListener("keydown", later);
+    }
+  });
+
+  it("closes a tip the keyboard opened inside a modal and leaves the modal open for a second Escape", async () => {
+    await page.viewport(800, 600);
+    const dialog = inModal();
+    screen.getByRole("button", { name: "Inside" }).focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(note());
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(note());
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(dialog.open).toBe(false));
+  });
+
+  it("closes a tip the pointer opened inside a modal and leaves the modal open", async () => {
+    await page.viewport(800, 600);
+    const dialog = inModal();
+    await userEvent.hover(screen.getByText("Opened"));
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(dialog.open).toBe(true);
+  });
+
+  it("closes a tip the pointer opened inside a popover and leaves the popover open for a second Escape", async () => {
+    await page.viewport(800, 600);
+    render(() => (
+      <div class="p-6">
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent>
+            <TipNote text={NOTE}>
+              <span class="rounded-full border px-2">Opened</span>
+            </TipNote>
+          </PopoverContent>
+        </Popover>
+        <TipLayer />
+      </div>
+    ));
+    screen.getByRole("button", { name: "Open the panel" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const popover = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      if (!found) throw new Error("no popover");
+      return found;
+    });
+    await userEvent.hover(screen.getByText("Opened"));
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(popover.isConnected).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(popover.isConnected).toBe(false), { timeout: 2000 });
+  });
+
+  it("rings the note itself when its child is bare text", async () => {
+    await page.viewport(800, 600);
+    render(() => (
+      <div class="p-6">
+        <button type="button">Before</button>
+        <TipNote text={NOTE}>Opened</TipNote>
+        <TipLayer />
+      </div>
+    ));
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(note());
+    const ring = getComputedStyle(note());
+    expect([ring.outlineStyle, ring.outlineWidth, ring.outlineOffset]).toEqual([
+      "solid",
+      "2px",
+      "-2px",
+    ]);
+  });
+
+  it.each(["light", "dark"] as const)(
+    "rings a focused note inside its own edge, unclipped by a line that hides its overflow, and not on a press, in the %s theme",
+    async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      onTestFinished(() => {
+        delete document.documentElement.dataset.theme;
+      });
+      await page.viewport(800, 600);
+      render(() => (
+        <div class="p-6">
+          <button type="button">Before</button>
+          <span data-line class="block w-60 overflow-hidden whitespace-nowrap">
+            <TipNote text={NOTE}>
+              <span class="border px-2 py-0.5">Opened</span>
+            </TipNote>
+          </span>
+          <TipLayer />
+        </div>
+      ));
+      const badge = screen.getByText("Opened");
+      const line = document.querySelector<HTMLElement>("[data-line]")!;
+      expect(getComputedStyle(line).overflow).toBe("hidden");
+      screen.getByRole("button", { name: "Before" }).focus();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(note());
+      const ring = getComputedStyle(badge);
+      const probe = document.createElement("span");
+      probe.style.color = "var(--focus)";
+      document.body.append(probe);
+      const focus = getComputedStyle(probe).color;
+      probe.remove();
+      expect([ring.outlineStyle, ring.outlineWidth, ring.outlineOffset, ring.outlineColor]).toEqual(
+        ["solid", "2px", "-2px", focus],
+      );
+      expect(getComputedStyle(note()).outlineStyle).toBe("none");
+      await new Promise(requestAnimationFrame);
+      expect(await ringSides(badge, line)).toEqual({
+        inside: true,
+        top: expect.toSatisfy((n: number) => n >= 0.9),
+        bottom: expect.toSatisfy((n: number) => n >= 0.9),
+        left: expect.toSatisfy((n: number) => n >= 0.9),
+        right: expect.toSatisfy((n: number) => n >= 0.9),
+      });
+      await page.screenshot({
+        path: `__screenshots__/ActionTip.browser.test.tsx/note-focus-${theme}.png`,
+        element: line,
+      });
+
+      screen.getByRole("button", { name: "Before" }).focus();
+      await closed();
+      await userEvent.click(badge);
+      expect(document.activeElement).toBe(note());
+      expect(getComputedStyle(badge).outlineStyle).toBe("none");
+    },
+  );
 });

@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -69,6 +69,11 @@ async function tabTo(target: Element, limit = 12): Promise<void> {
   for (let i = 0; i < limit && document.activeElement !== target; i++) await userEvent.tab();
   expect(document.activeElement).toBe(target);
 }
+
+const TRAP_FOCUSABLE =
+  'a[href]:not([tabindex="-1"]), button:not([tabindex="-1"]), input:not([tabindex="-1"]), ' +
+  'textarea:not([tabindex="-1"]), select:not([tabindex="-1"]), details:not([tabindex="-1"]), ' +
+  '[tabindex]:not([tabindex="-1"])';
 
 const focused = () => document.activeElement;
 const upgradeButton = () => screen.queryByRole("button", { name: "Upgrade to Gold" });
@@ -239,6 +244,19 @@ describe("on the rail", () => {
     expect(card.getBoundingClientRect().left - row.getBoundingClientRect().right).toBeCloseTo(8, 0);
   });
 
+  it("puts the card in the rail right after its row, where a screen reader reads it next", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const row = lockedRow(container, "Checklist");
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+
+    expect(container.contains(card)).toBe(true);
+    expect(row.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("lines the card up with the row's foot when the window ends below the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
@@ -307,6 +325,100 @@ describe("on the rail", () => {
 
     const { row, card } = await openAt(container, "Vendors", height);
     expect(card.top).toBeCloseTo(row.top, 0);
+  });
+
+  it("keeps an owner's card lined up with the row's top once its download arrives, until the keyboard goes into a card the pointer opened", async () => {
+    await page.viewport(1280, 900);
+    const answer = authFetch.getMockImplementation()!;
+    let release = () => {};
+    const holdCount = () => {
+      __resetModuleRowsStore();
+      const held = new Promise<void>((done) => (release = done));
+      authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/module-rows")) await held;
+        return answer(url, init);
+      });
+    };
+    const { container } = mountAt(1200, { canManage: true });
+    const opened = await openAt(container, "Budget", 900);
+    await screen.findByRole("button", { name: "Download as CSV" });
+    const tall = cardOf(upgradeButton()!);
+    await Promise.all(tall.getAnimations().map((a) => a.finished));
+    const full = {
+      top: opened.row.top,
+      bottom: opened.row.bottom,
+      height: tall.getBoundingClientRect().height,
+    };
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector('[role="dialog"][data-open]')).toBeNull();
+
+    holdCount();
+    const short = await openAt(container, "Budget", 900);
+    expect(screen.queryByRole("button", { name: "Download as CSV" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector('[role="dialog"][data-open]')).toBeNull();
+    const low = Math.ceil(full.top + short.card.height + 10);
+    const high = Math.floor(Math.min(full.top + full.height + 6, full.top + full.bottom - 2));
+    expect(low, "a window where the short card fits below and the grown one does not").toBeLessThan(
+      high,
+    );
+
+    holdCount();
+    const height = Math.round((low + high) / 2);
+    const { row, card } = await openAt(container, "Budget", height);
+    expect(card.top).toBeCloseTo(row.top, 0);
+    release();
+    await screen.findByRole("button", { name: "Download as CSV" });
+    const grown = cardOf(upgradeButton()!);
+    await expect
+      .poll(() => Math.round(grown.getBoundingClientRect().bottom))
+      .toBe(window.innerHeight - 8);
+    expect(grown.dataset.align).toBe("start");
+    await page.viewport(1280, height + 1);
+    await expect
+      .poll(() => Math.round(grown.getBoundingClientRect().bottom))
+      .toBe(window.innerHeight - 8);
+    expect(grown.dataset.align).toBe("start");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.querySelector('[role="dialog"][data-open]')).toBeNull();
+    holdCount();
+    await page.viewport(1280, height);
+    const budget = lockedRow(container, "Budget");
+    await tabTo(budget);
+    await userEvent.hover(budget);
+    await expect.poll(upgradeButton, { timeout: 5000 }).not.toBeNull();
+    const preview = cardOf(upgradeButton()!);
+    release();
+    await screen.findByRole("button", { name: "Download as CSV" });
+    await expect
+      .poll(() => Math.round(preview.getBoundingClientRect().bottom))
+      .toBe(window.innerHeight - 8);
+    expect(preview.dataset.align).toBe("start");
+
+    await userEvent.tab();
+    expect(focused()).toBe(upgradeButton());
+    await expect.poll(() => preview.dataset.align).toBe("end");
+    expect(Math.round(preview.getBoundingClientRect().top)).toBe(8);
+  });
+
+  it("draws no outline on the card under a contrast theme after a press on a blank part of it and a key", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    try {
+      await page.viewport(1280, 900);
+      const { container } = mountAt(1200);
+      await userEvent.click(lockedRow(container, "Checklist"));
+      await expect.poll(focused).toBe(upgradeButton());
+      const card = cardOf(upgradeButton()!);
+      await Promise.all(card.getAnimations().map((a) => a.finished));
+      await userEvent.click(card, { position: { x: 4, y: 4 } });
+      expect(focused()).toBe(card);
+      await userEvent.keyboard("x");
+      expect(card.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(card).outlineStyle).toBe("none");
+    } finally {
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
   });
 
   it("leaves in one frame with a transition running inside it", async () => {
@@ -471,6 +583,9 @@ describe("in the sheet", () => {
   it("moves on from the card's last button to the next row in the sheet", async () => {
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    const trapStops = sheet().querySelectorAll(TRAP_FOCUSABLE);
+    expect(trapStops[trapStops.length - 1]).not.toBe(upgradeButton());
 
     await userEvent.tab();
 

@@ -147,6 +147,20 @@ export const createAuthRoutes = (
   const redirectLegs = new Elysia({ prefix: PREFIX })
     .get(
       "/oidc/start",
+      {
+        detail: {
+          operationId: "startOidcSignIn",
+          summary: "Begin OSN OIDC sign-in",
+          responses: {
+            302: {
+              description:
+                "Redirect to the OSN authorize endpoint, carrying the transaction cookie. On a misconfigured issuer, a redirect back to the app with an `?auth_error=` marker instead.",
+            },
+            400: jsonErrorResponse("`return_to` is missing or not an allowlisted origin."),
+            429: rateLimitedResponse,
+          },
+        },
+      },
       async ({ query, headers, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, startLimiter))) {
@@ -180,23 +194,22 @@ export const createAuthRoutes = (
           }),
         ]);
       },
+    )
+    .get(
+      "/oidc/callback",
       {
         detail: {
-          operationId: "startOidcSignIn",
-          summary: "Begin OSN OIDC sign-in",
+          operationId: "completeOidcSignIn",
+          summary: "Complete OSN OIDC sign-in",
           responses: {
             302: {
               description:
-                "Redirect to the OSN authorize endpoint, carrying the transaction cookie. On a misconfigured issuer, a redirect back to the app with an `?auth_error=` marker instead.",
+                "Redirect back to `return_to`, setting the Pulse session cookie and clearing the transaction cookie. Every failure path redirects to the same place with an `?auth_error=` marker instead.",
             },
-            400: jsonErrorResponse("`return_to` is missing or not an allowlisted origin."),
             429: rateLimitedResponse,
           },
         },
       },
-    )
-    .get(
-      "/oidc/callback",
       async ({ query, headers, server, request }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, startLimiter))) {
@@ -251,49 +264,11 @@ export const createAuthRoutes = (
           clearOidcTxCookie({ secure: secureCookies }),
         ]);
       },
-      {
-        detail: {
-          operationId: "completeOidcSignIn",
-          summary: "Complete OSN OIDC sign-in",
-          responses: {
-            302: {
-              description:
-                "Redirect back to `return_to`, setting the Pulse session cookie and clearing the transaction cookie. Every failure path redirects to the same place with an `?auth_error=` marker instead.",
-            },
-            429: rateLimitedResponse,
-          },
-        },
-      },
     );
 
   const sessionRoutes = new Elysia({ prefix: PREFIX })
     .get(
       "/session",
-      async ({ headers, server, request, set }) => {
-        const ip = resolveIp(headers, server, request);
-        if (!(await checkPerIpLimit(ip, sessionLimiter))) {
-          set.status = 429;
-          return { error: "rate_limited" } as const;
-        }
-        const token = parseWebSessionToken(request.headers.get("cookie"));
-        if (!token) return { signedIn: false as const };
-        const session = await runtime.runPromise(
-          webSessionService.validate(token).pipe(
-            Effect.flatMap((live) => webSessionService.refreshProfile(live)),
-            Effect.catchTag("WebSessionInvalid", () => Effect.succeed(null)),
-          ),
-        );
-        if (!session) return { signedIn: false as const };
-        return {
-          signedIn: true as const,
-          osnProfileId: session.osnProfileId,
-          email: session.email,
-          handle: session.handle,
-          displayName: session.displayName,
-          avatarUrl: session.avatarUrl,
-          expiresAt: session.expiresAt.toISOString(),
-        };
-      },
       {
         detail: {
           operationId: "getWebSession",
@@ -319,9 +294,48 @@ export const createAuthRoutes = (
           },
         },
       },
+      async ({ headers, server, request, set }) => {
+        const ip = resolveIp(headers, server, request);
+        if (!(await checkPerIpLimit(ip, sessionLimiter))) {
+          set.status = 429;
+          return { error: "rate_limited" } as const;
+        }
+        const token = parseWebSessionToken(request.headers.get("cookie"));
+        if (!token) return { signedIn: false as const };
+        const session = await runtime.runPromise(
+          webSessionService.validate(token).pipe(
+            Effect.flatMap((live) => webSessionService.refreshProfile(live)),
+            Effect.catchTag("WebSessionInvalid", () => Effect.succeed(null)),
+          ),
+        );
+        if (!session) return { signedIn: false as const };
+        return {
+          signedIn: true as const,
+          osnProfileId: session.osnProfileId,
+          email: session.email,
+          handle: session.handle,
+          displayName: session.displayName,
+          avatarUrl: session.avatarUrl,
+          expiresAt: session.expiresAt.toISOString(),
+        };
+      },
     )
     .post(
       "/signout",
+      {
+        detail: {
+          operationId: "signOutWebSession",
+          summary: "Drop the Pulse session cookie",
+          responses: {
+            200: jsonResponse("Signed out. Always 200, with or without a live session.", {
+              type: "object",
+              properties: { ok: { type: "boolean" } },
+              required: ["ok"],
+            }),
+            429: rateLimitedResponse,
+          },
+        },
+      },
       async ({ query, headers, server, request, set }) => {
         const ip = resolveIp(headers, server, request);
         if (!(await checkPerIpLimit(ip, sessionLimiter))) {
@@ -347,20 +361,6 @@ export const createAuthRoutes = (
         }
         set.headers["set-cookie"] = clearWebSessionCookie({ secure: secureCookies });
         return { ok: true } as const;
-      },
-      {
-        detail: {
-          operationId: "signOutWebSession",
-          summary: "Drop the Pulse session cookie",
-          responses: {
-            200: jsonResponse("Signed out. Always 200, with or without a live session.", {
-              type: "object",
-              properties: { ok: { type: "boolean" } },
-              required: ["ok"],
-            }),
-            429: rateLimitedResponse,
-          },
-        },
       },
     );
 

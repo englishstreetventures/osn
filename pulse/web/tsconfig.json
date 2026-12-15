@@ -11,6 +11,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*", "tests/**/*"],
+  "include": ["src/**/*", "tests/**/*", "../api/src/aot-globals.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

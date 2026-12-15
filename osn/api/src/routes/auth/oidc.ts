@@ -181,6 +181,16 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/authorize",
+      {
+        response: {
+          302: t.String(),
+          400: t.Union([t.String(), oidcErrorResponse]),
+          401: t.String(),
+          429: t.String(),
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "oidcAuthorize" },
+      },
       async ({ query, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
         set.headers["referrer-policy"] = "no-referrer";
@@ -290,19 +300,33 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
         );
         return "";
       },
-      {
-        response: {
-          302: t.String(),
-          400: t.Union([t.String(), oidcErrorResponse]),
-          401: t.String(),
-          429: t.String(),
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "oidcAuthorize" },
-      },
     )
     .get(
       "/authorize/context",
+      {
+        query: t.Object({ request: t.String({ pattern: "^oar_[a-f0-9]{12}$" }) }),
+        response: {
+          200: t.Object({
+            client: t.Object({
+              clientId: t.String(),
+              name: t.String(),
+              logoUrl: t.Union([t.String(), t.Null()]),
+              firstParty: t.Boolean(),
+              redirectDomain: t.String(),
+            }),
+            scopes: t.Array(t.String()),
+            signedIn: t.Boolean(),
+            pendingDeletion: t.Boolean(),
+            profiles: t.Array(publicProfile),
+            linkedProfileId: t.Union([t.String(), t.Null()]),
+          }),
+          400: oidcErrorResponse,
+          404: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "getOidcAuthorizeContext" },
+      },
       async ({ query, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -365,33 +389,24 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           return body;
         }
       },
-      {
-        query: t.Object({ request: t.String({ pattern: "^oar_[a-f0-9]{12}$" }) }),
-        response: {
-          200: t.Object({
-            client: t.Object({
-              clientId: t.String(),
-              name: t.String(),
-              logoUrl: t.Union([t.String(), t.Null()]),
-              firstParty: t.Boolean(),
-              redirectDomain: t.String(),
-            }),
-            scopes: t.Array(t.String()),
-            signedIn: t.Boolean(),
-            pendingDeletion: t.Boolean(),
-            profiles: t.Array(publicProfile),
-            linkedProfileId: t.Union([t.String(), t.Null()]),
-          }),
-          400: oidcErrorResponse,
-          404: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "getOidcAuthorizeContext" },
-      },
     )
     .post(
       "/authorize/decision",
+      {
+        body: t.Object({
+          requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }),
+          profileId: t.String(),
+          approved: t.Boolean(),
+        }),
+        response: {
+          200: t.Object({ redirectTo: t.String() }),
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "submitOidcAuthorizeDecision" },
+      },
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -443,24 +458,19 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
         set.headers["set-cookie"] = buildClearBindingCookie(body.requestId, cookieConfig);
         return { redirectTo: result.success.redirectTo };
       },
-      {
-        body: t.Object({
-          requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }),
-          profileId: t.String(),
-          approved: t.Boolean(),
-        }),
-        response: {
-          200: t.Object({ redirectTo: t.String() }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "submitOidcAuthorizeDecision" },
-      },
     )
     .post(
       "/authorize/decline",
+      {
+        body: t.Object({ requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }) }),
+        response: {
+          200: t.Object({ redirectTo: t.String() }),
+          400: oidcErrorResponse,
+          429: oidcErrorResponse,
+          503: oidcErrorResponse,
+        },
+        detail: { operationId: "declineOidcAuthorizeRequest" },
+      },
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -498,19 +508,27 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
         set.headers["set-cookie"] = buildClearBindingCookie(body.requestId, cookieConfig);
         return { redirectTo: result.success.redirectTo };
       },
-      {
-        body: t.Object({ requestId: t.String({ pattern: "^oar_[a-f0-9]{12}$" }) }),
-        response: {
-          200: t.Object({ redirectTo: t.String() }),
-          400: oidcErrorResponse,
-          429: oidcErrorResponse,
-          503: oidcErrorResponse,
-        },
-        detail: { operationId: "declineOidcAuthorizeRequest" },
-      },
     )
     .post(
       "/oidc/token",
+      {
+        body: t.Object({
+          grant_type: t.String(),
+          code: t.Optional(t.String()),
+          redirect_uri: t.Optional(t.String()),
+          code_verifier: t.Optional(t.String()),
+          client_id: t.Optional(t.String()),
+          client_secret: t.Optional(t.String()),
+        }),
+        response: {
+          200: oidcTokenResponse,
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "exchangeOidcAuthorizationCode" },
+      },
       async ({ body, set, headers, server, request }) => {
         set.headers["cache-control"] = "no-store";
         set.headers["pragma"] = "no-cache";
@@ -592,27 +610,19 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
         });
         return result.success.response;
       },
+    )
+    .get(
+      "/oidc/connections",
       {
-        body: t.Object({
-          grant_type: t.String(),
-          code: t.Optional(t.String()),
-          redirect_uri: t.Optional(t.String()),
-          code_verifier: t.Optional(t.String()),
-          client_id: t.Optional(t.String()),
-          client_secret: t.Optional(t.String()),
-        }),
         response: {
-          200: oidcTokenResponse,
+          200: t.Object({ connections: t.Array(oidcConnectionSummary) }),
           400: oidcErrorResponse,
           401: oidcErrorResponse,
           429: oidcErrorResponse,
           500: oidcErrorResponse,
         },
-        detail: { operationId: "exchangeOidcAuthorizationCode" },
+        detail: { operationId: "listOidcConnections", security: [{ bearerAuth: [] }] },
       },
-    )
-    .get(
-      "/oidc/connections",
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -645,19 +655,22 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ connections: t.Array(oidcConnectionSummary) }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "listOidcConnections", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/oidc/connections/:clientId",
+      {
+        params: t.Object({ clientId: t.String({ minLength: 1, maxLength: 128 }) }),
+        response: {
+          200: t.Object({ success: t.Boolean() }),
+          400: oidcErrorResponse,
+          401: oidcErrorResponse,
+          404: oidcErrorResponse,
+          409: oidcErrorResponse,
+          429: oidcErrorResponse,
+          500: oidcErrorResponse,
+        },
+        detail: { operationId: "revokeOidcConnection", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set, server, request }) => {
         set.headers["cache-control"] = "no-store";
 
@@ -713,19 +726,6 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        params: t.Object({ clientId: t.String({ minLength: 1, maxLength: 128 }) }),
-        response: {
-          200: t.Object({ success: t.Boolean() }),
-          400: oidcErrorResponse,
-          401: oidcErrorResponse,
-          404: oidcErrorResponse,
-          409: oidcErrorResponse,
-          429: oidcErrorResponse,
-          500: oidcErrorResponse,
-        },
-        detail: { operationId: "revokeOidcConnection", security: [{ bearerAuth: [] }] },
       },
     );
 }

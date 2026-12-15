@@ -146,61 +146,54 @@ const createRsvpQuestionWriteRoutes = (
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
-        .post(
-          "/rsvp-questions",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return noWedding(set);
-            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
-            if (raw === null) return tooLarge(set);
-            return answer(
-              db,
-              set,
-              weddingId,
-              "create",
-            )(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateQuestionBody)(raw.value);
-                const question = yield* rsvpQuestionsService.create({
-                  weddingId,
-                  eventId: body.eventId,
-                  kind: body.kind,
-                  scope: body.scope,
-                  prompt: body.prompt,
-                  options: body.options ?? [],
-                });
-                return { question };
-              }),
-            );
-          },
-          manualParse,
-        )
-        .put(
-          "/rsvp-questions/order",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return noWedding(set);
-            const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
-            if (raw === null) return tooLarge(set);
-            return answer(
-              db,
-              set,
-              weddingId,
-              "reorder",
-            )(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderQuestionsBody)(raw.value);
-                yield* rsvpQuestionsService.reorder({
-                  weddingId,
-                  eventId: body.eventId,
-                  orderedIds: body.orderedIds,
-                });
-                return { ok: true as const };
-              }),
-            );
-          },
-          manualParse,
-        )
+        .post("/rsvp-questions", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return noWedding(set);
+          const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+          if (raw === null) return tooLarge(set);
+          return answer(
+            db,
+            set,
+            weddingId,
+            "create",
+          )(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(CreateQuestionBody)(raw.value);
+              const question = yield* rsvpQuestionsService.create({
+                weddingId,
+                eventId: body.eventId,
+                kind: body.kind,
+                scope: body.scope,
+                prompt: body.prompt,
+                options: body.options ?? [],
+              });
+              return { question };
+            }),
+          );
+        })
+        .put("/rsvp-questions/order", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return noWedding(set);
+          const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
+          if (raw === null) return tooLarge(set);
+          return answer(
+            db,
+            set,
+            weddingId,
+            "reorder",
+          )(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(ReorderQuestionsBody)(raw.value);
+              yield* rsvpQuestionsService.reorder({
+                weddingId,
+                eventId: body.eventId,
+                orderedIds: body.orderedIds,
+              });
+              return { ok: true as const };
+            }),
+          );
+        })
         .patch(
           "/rsvp-questions/:questionId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
@@ -222,10 +215,10 @@ const createRsvpQuestionWriteRoutes = (
               }),
             );
           },
-          manualParse,
         )
         .put(
           "/rsvp-questions/:questionId/retired",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
@@ -247,7 +240,6 @@ const createRsvpQuestionWriteRoutes = (
               }),
             );
           },
-          manualParse,
         )
         .delete("/rsvp-questions/:questionId", ({ weddingId, params, set }) => {
           if (!weddingId) return noWedding(set);
@@ -264,6 +256,7 @@ const createRsvpQuestionWriteRoutes = (
         })
         .post(
           "/rsvp-questions/:questionId/options",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
@@ -285,10 +278,10 @@ const createRsvpQuestionWriteRoutes = (
               }),
             );
           },
-          manualParse,
         )
         .patch(
           "/rsvp-questions/:questionId/options/:optionId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
@@ -311,10 +304,10 @@ const createRsvpQuestionWriteRoutes = (
               }),
             );
           },
-          manualParse,
         )
         .put(
           "/rsvp-questions/:questionId/options/:optionId/retired",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw = await readBoundedJson(request, MAX_QUESTION_BYTES);
@@ -337,7 +330,6 @@ const createRsvpQuestionWriteRoutes = (
               }),
             );
           },
-          manualParse,
         )
         .delete("/rsvp-questions/:questionId/options/:optionId", ({ weddingId, params, set }) => {
           if (!weddingId) return noWedding(set);

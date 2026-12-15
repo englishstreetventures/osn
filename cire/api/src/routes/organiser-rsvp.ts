@@ -90,142 +90,144 @@ export const createOrganiserRsvpRoutes = (
     .use(osnAuth(osnAuthOptions))
     .use(rateLimitMiddlewareByUser(limiter))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingEditor(db)).put(
-        "/guests/:guestId/rsvps/:eventId",
-        async ({ weddingId, osnProfileId, params, request, set }) => {
-          if (!weddingId || !osnProfileId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          const raw = await readBoundedJson(request, MAX_RSVP_BYTES);
-          if (raw === null) {
-            set.status = 413;
-            return PAYLOAD_TOO_LARGE;
-          }
-          return runCire(
-            Effect.gen(function* () {
-              const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw.value);
+      group
+        .use(weddingEditor(db))
+        .put(
+          "/guests/:guestId/rsvps/:eventId",
+          manualParse,
+          async ({ weddingId, osnProfileId, params, request, set }) => {
+            if (!weddingId || !osnProfileId) {
+              set.status = 500;
+              return { error: "Internal error" };
+            }
+            const raw = await readBoundedJson(request, MAX_RSVP_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw.value);
 
-              const dietaryEdit = body.dietary !== undefined || body.dietaryPresets !== undefined;
-              const dietary = body.dietary ?? "";
+                const dietaryEdit = body.dietary !== undefined || body.dietaryPresets !== undefined;
+                const dietary = body.dietary ?? "";
 
-              const requestedPresets = body.dietaryPresets ?? [];
-              const hasDietaryData = dietary.length > 0 || requestedPresets.length > 0;
-              if (hasDietaryData && !body.dietaryConsent) {
-                set.status = 422;
-                return { error: "Dietary requirements need the guest's consent to store" };
-              }
-              if (hasDietaryData && !ORGANISER_ATTESTATIONS.has(body.dietaryAttestation)) {
-                set.status = 422;
-                yield* Effect.logWarning("organiser rsvp: dietary attestation version refused");
-                return { error: "dietary_attestation_outdated" };
-              }
+                const requestedPresets = body.dietaryPresets ?? [];
+                const hasDietaryData = dietary.length > 0 || requestedPresets.length > 0;
+                if (hasDietaryData && !body.dietaryConsent) {
+                  set.status = 422;
+                  return { error: "Dietary requirements need the guest's consent to store" };
+                }
+                if (hasDietaryData && !ORGANISER_ATTESTATIONS.has(body.dietaryAttestation)) {
+                  set.status = 422;
+                  yield* Effect.logWarning("organiser rsvp: dietary attestation version refused");
+                  return { error: "dietary_attestation_outdated" };
+                }
 
-              const dietaryPresets =
-                dietary.trim().length > 0 && !requestedPresets.includes("other")
-                  ? ([...requestedPresets, "other"] as const)
-                  : requestedPresets;
+                const dietaryPresets =
+                  dietary.trim().length > 0 && !requestedPresets.includes("other")
+                    ? ([...requestedPresets, "other"] as const)
+                    : requestedPresets;
 
-              const rsvp = yield* organiserRsvpService.record({
-                weddingId,
-                actorOsnProfileId: osnProfileId,
-                guestId: params.guestId,
-                eventId: params.eventId,
-                status: body.status,
-                dietary: dietaryEdit ? { text: dietary, presets: dietaryPresets } : null,
-                dietaryConsent: body.dietaryConsent,
-                dietaryAttestation: body.dietaryAttestation,
-                dietaryAttestedName: body.dietaryAttestedName,
-                answers: body.answers,
-              });
-              return { rsvp };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTags({
-                SchemaError: () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                GuestNotInWedding: () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "guest_not_found" };
-                  }),
-                EventNotInWedding: () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "event_not_found" };
-                  }),
-                GuestNotInvitedToEvent: () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "guest_not_invited_to_event" };
-                  }),
-                PlusOneDietaryUnavailable: () =>
-                  Effect.gen(function* () {
-                    set.status = 422;
-                    yield* Effect.logWarning(
-                      "organiser rsvp: plus-one dietary attestation refused",
-                    );
-                    return { error: "plus_one_dietary_unavailable" };
-                  }),
-                PlusOneChanged: () =>
-                  Effect.gen(function* () {
-                    set.status = 409;
-                    yield* Effect.logWarning(
-                      "organiser rsvp: plus-one renamed since the form opened",
-                    );
-                    return { error: "plus_one_changed" };
-                  }),
-                ConsentOutdated: () =>
-                  Effect.gen(function* () {
-                    set.status = 422;
-                    yield* Effect.logWarning(
-                      "organiser rsvp: dietary-only attestation over a record that covers answers",
-                    );
-                    return { error: "dietary_attestation_outdated" };
-                  }),
-                DietaryAttestationMismatch: () =>
-                  Effect.gen(function* () {
-                    set.status = 422;
-                    yield* Effect.logWarning(
-                      "organiser rsvp: dietary attestation names another person",
-                    );
-                    return { error: "dietary_attestation_mismatch" };
-                  }),
-                AnswersNeedGold: () =>
-                  Effect.sync(() => {
-                    set.status = 402;
-                    return { error: "payment_required", tier: "gold" };
-                  }),
-                AnswerInvalid: () =>
-                  Effect.sync(() => {
-                    set.status = 422;
-                    return { error: "answer_invalid" };
-                  }),
-                AnswerConsentRequired: () =>
-                  Effect.sync(() => {
-                    set.status = 422;
-                    return { error: "consent_required" };
-                  }),
-                QuestionChanged: () =>
-                  Effect.gen(function* () {
-                    set.status = 409;
-                    yield* Effect.logWarning("organiser rsvp: an answer's question changed");
-                    return { error: "question_changed" };
-                  }),
-              }),
-              Effect.catchDefect(() =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Internal error" };
+                const rsvp = yield* organiserRsvpService.record({
+                  weddingId,
+                  actorOsnProfileId: osnProfileId,
+                  guestId: params.guestId,
+                  eventId: params.eventId,
+                  status: body.status,
+                  dietary: dietaryEdit ? { text: dietary, presets: dietaryPresets } : null,
+                  dietaryConsent: body.dietaryConsent,
+                  dietaryAttestation: body.dietaryAttestation,
+                  dietaryAttestedName: body.dietaryAttestedName,
+                  answers: body.answers,
+                });
+                return { rsvp };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "Missing or invalid fields" };
+                    }),
+                  GuestNotInWedding: () =>
+                    Effect.sync(() => {
+                      set.status = 404;
+                      return { error: "guest_not_found" };
+                    }),
+                  EventNotInWedding: () =>
+                    Effect.sync(() => {
+                      set.status = 404;
+                      return { error: "event_not_found" };
+                    }),
+                  GuestNotInvitedToEvent: () =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "guest_not_invited_to_event" };
+                    }),
+                  PlusOneDietaryUnavailable: () =>
+                    Effect.gen(function* () {
+                      set.status = 422;
+                      yield* Effect.logWarning(
+                        "organiser rsvp: plus-one dietary attestation refused",
+                      );
+                      return { error: "plus_one_dietary_unavailable" };
+                    }),
+                  PlusOneChanged: () =>
+                    Effect.gen(function* () {
+                      set.status = 409;
+                      yield* Effect.logWarning(
+                        "organiser rsvp: plus-one renamed since the form opened",
+                      );
+                      return { error: "plus_one_changed" };
+                    }),
+                  ConsentOutdated: () =>
+                    Effect.gen(function* () {
+                      set.status = 422;
+                      yield* Effect.logWarning(
+                        "organiser rsvp: dietary-only attestation over a record that covers answers",
+                      );
+                      return { error: "dietary_attestation_outdated" };
+                    }),
+                  DietaryAttestationMismatch: () =>
+                    Effect.gen(function* () {
+                      set.status = 422;
+                      yield* Effect.logWarning(
+                        "organiser rsvp: dietary attestation names another person",
+                      );
+                      return { error: "dietary_attestation_mismatch" };
+                    }),
+                  AnswersNeedGold: () =>
+                    Effect.sync(() => {
+                      set.status = 402;
+                      return { error: "payment_required", tier: "gold" };
+                    }),
+                  AnswerInvalid: () =>
+                    Effect.sync(() => {
+                      set.status = 422;
+                      return { error: "answer_invalid" };
+                    }),
+                  AnswerConsentRequired: () =>
+                    Effect.sync(() => {
+                      set.status = 422;
+                      return { error: "consent_required" };
+                    }),
+                  QuestionChanged: () =>
+                    Effect.gen(function* () {
+                      set.status = 409;
+                      yield* Effect.logWarning("organiser rsvp: an answer's question changed");
+                      return { error: "question_changed" };
+                    }),
                 }),
+                Effect.catchDefect(() =>
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return { error: "Internal error" };
+                  }),
+                ),
               ),
-            ),
-          );
-        },
-        manualParse,
-      ),
+            );
+          },
+        ),
     );
 };

@@ -29,7 +29,6 @@ function summarise(value: readonly string[]): string {
   return rest > 0 ? `${shown.join(", ")} +${rest}` : shown.join(", ");
 }
 
-// DEFER: a `frame` Modal clips this popover's panel, so a caller inside one imports `@cire/ui/dietary-presets` until englishstreetventures/osn#1089 lands.
 export default function DietaryPresetsPopover<K extends string = DietaryPreset>(
   props: DietaryPresetsProps<K>,
 ): JSX.Element {
@@ -37,13 +36,17 @@ export default function DietaryPresetsPopover<K extends string = DietaryPreset>(
 
   return (
     <Show when={wide()} fallback={<DietaryPresets {...props} />}>
-      <Popover gutter={6} placement="bottom-start">
+      <Popover>
         <PopoverTrigger
-          as={Button}
-          variant="field"
-          size="form"
           disabled={props.disabled}
-          class="w-full justify-between text-left"
+          render={(attrs) => (
+            <Button
+              {...attrs}
+              variant="field"
+              size="form"
+              class="w-full justify-between text-left"
+            />
+          )}
         >
           <span class={{ "text-ui-ink-secondary": props.value.length === 0 }}>
             {summarise(props.value)}
@@ -52,8 +55,15 @@ export default function DietaryPresetsPopover<K extends string = DietaryPreset>(
             ▾
           </span>
         </PopoverTrigger>
-        <PopoverContent padding="none" class="w-auto max-w-xs">
-          <div class="p-4">
+        <PopoverContent
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          padding="none"
+          variant="accent"
+          class="w-auto max-w-xs"
+        >
+          <div class="text-ui-sm p-4 wrap-break-word">
             <DietaryPresets {...props} wrap />
           </div>
         </PopoverContent>

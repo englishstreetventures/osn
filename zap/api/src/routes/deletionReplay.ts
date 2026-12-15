@@ -48,6 +48,15 @@ export function createDeletionReplayRoutes(
 
   return new Elysia({ prefix: "/internal/deletion-records" }).post(
     "/replay",
+    {
+      body: t.Object({
+        since: MS,
+        restoredAt: MS,
+        run: MS,
+        dryRun: t.Boolean(),
+        cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
+      }),
+    },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
       const refused = refuseWithoutBearerSecret(
@@ -135,15 +144,6 @@ export function createDeletionReplayRoutes(
         set.status = tag === "ReplayStoreError" ? 503 : 500;
         return { error: tag === "ReplayStoreError" ? "bucket_unavailable" : "internal" };
       }
-    },
-    {
-      body: t.Object({
-        since: MS,
-        restoredAt: MS,
-        run: MS,
-        dryRun: t.Boolean(),
-        cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
-      }),
     },
   );
 }

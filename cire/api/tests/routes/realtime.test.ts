@@ -357,8 +357,8 @@ function failLikeD1(db: ReturnType<typeof createDb>, table: string, verb = "") {
 
 describe("createRealtimeRoute — admits exactly whom the run-sheet gate admits", () => {
   const runSheetGate = (db: Db, profileId: string) =>
-    new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: profileId }))
+    new Elysia()
+      .derive(() => ({ osnProfileId: profileId }))
       .group("/weddings/:weddingId", (group) =>
         group.use(weddingRunSheet(db)).get("/probe", () => ({ ok: true })),
       );

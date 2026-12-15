@@ -72,6 +72,10 @@ describe("flow sources", () => {
     expect(signIns).toBeLessThanOrEqual(7);
     expect(signIns + pulseSignIns).toBeLessThanOrEqual(9);
     expect(signIns + musubiDevSignIns).toBeLessThanOrEqual(9);
+
+    const declines = count(/(?<!function )declineCireHostSignIn\(/g);
+    expect(declines).toBeGreaterThan(0);
+    expect(4 * declines).toBeLessThanOrEqual(15);
   });
 
   const flowSources = () =>

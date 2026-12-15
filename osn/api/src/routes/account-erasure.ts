@@ -20,7 +20,9 @@ import { resolveAccessTokenPrincipal, resolveAccountWindowPrincipal } from "../l
 import { forkBackground } from "../lib/background";
 import type { CookieSessionConfig } from "../lib/cookie-session";
 import { instrumentDeletionRecords, neverBlocking } from "../lib/deletion-records";
+import { largeBodyJson } from "../lib/large-body-json";
 import { createLiveSessionCheck } from "../lib/live-session";
+import { parseOptionalJson } from "../lib/optional-json-body";
 import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAccountDeletionRequested, metricAuthRateLimited } from "../metrics";
@@ -321,6 +323,16 @@ export function createAccountErasureRoutes(
   return new Elysia({ prefix: "/account" })
     .get(
       "/deletion-preview",
+      {
+        response: {
+          200: accountDeletionPreviewResponse,
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getAccountDeletionPreview", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -349,26 +361,48 @@ export function createAccountErasureRoutes(
             run(preview(profile.accountId)),
             run(countPendingInvitesOfAccount(profile.accountId)),
           ]);
-          return { ...previewBody(owned, apps, candidates), pending_invites: pendingInvites };
+          return largeBodyJson(
+            accountDeletionPreviewResponse,
+            { ...previewBody(owned, apps, candidates), pending_invites: pendingInvites },
+            200,
+          );
         } catch (e) {
           const { status, body: errBody } = handleError(e);
           set.status = status;
           return errBody;
         }
       },
-      {
-        response: {
-          200: accountDeletionPreviewResponse,
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getAccountDeletionPreview", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "",
+      {
+        body: t.Object({
+          confirm_handle: t.String({ minLength: 1, maxLength: 64 }),
+          step_up_token: t.Optional(t.String()),
+          delete_everything: t.Optional(t.Boolean()),
+          choices: t.Optional(
+            t.Array(
+              t.Object({
+                action: t.String({ maxLength: 128 }),
+                choice: t.String({ maxLength: 32 }),
+                successor_profile_id: t.Optional(t.String({ maxLength: 64 })),
+              }),
+              { maxItems: 200 },
+            ),
+          ),
+        }),
+        response: {
+          202: accountDeletionScheduledResponse,
+          400: accountDeletionBadRequestResponse,
+          401: errorResponse,
+          409: accountDeletionConflictResponse,
+          403: stepUpRequiredResponse,
+          429: errorResponse,
+          500: errorResponse,
+          503: errorResponse,
+        },
+        detail: { operationId: "requestAccountDeletion", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -436,13 +470,17 @@ export function createAccountErasureRoutes(
 
           const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
           const fresh = previewBody(owned, apps, candidates);
-          const refusedWithFresh = async (error: "could_not_check" | "stale_choices") => ({
-            error,
-            ...fresh,
-            pending_invites: await run(countPendingInvitesOfAccount(profile.accountId)),
-          });
+          const refusedWithFresh = async (error: "could_not_check" | "stale_choices") =>
+            largeBodyJson(
+              accountDeletionConflictResponse,
+              {
+                error,
+                ...fresh,
+                pending_invites: await run(countPendingInvitesOfAccount(profile.accountId)),
+              },
+              409,
+            );
           if (fresh.could_not_check.length > 0) {
-            set.status = 409;
             metricAccountDeletionRequested("could_not_check");
             return refusedWithFresh("could_not_check");
           }
@@ -468,20 +506,22 @@ export function createAccountErasureRoutes(
               return { error: "invalid_choice", action: checked.action };
             }
             if (checked.kind === "stale") {
-              set.status = 409;
               metricAccountDeletionRequested("stale_choices");
               return refusedWithFresh("stale_choices");
             }
             if (checked.kind === "open") {
-              set.status = 409;
               metricAccountDeletionRequested("error");
-              return {
-                error: "open_actions",
-                open_actions: [
-                  ...checked.organisations.map((org) => toOpenAction(org, candidates)),
-                  ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
-                ],
-              };
+              return largeBodyJson(
+                accountDeletionConflictResponse,
+                {
+                  error: "open_actions",
+                  open_actions: [
+                    ...checked.organisations.map((org) => toOpenAction(org, candidates)),
+                    ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
+                  ],
+                },
+                409,
+              );
             }
             choices = checked.choices;
           }
@@ -581,37 +621,23 @@ export function createAccountErasureRoutes(
           return errBody;
         }
       },
-      {
-        body: t.Object({
-          confirm_handle: t.String({ minLength: 1, maxLength: 64 }),
-          step_up_token: t.Optional(t.String()),
-          delete_everything: t.Optional(t.Boolean()),
-          choices: t.Optional(
-            t.Array(
-              t.Object({
-                action: t.String({ maxLength: 128 }),
-                choice: t.String({ maxLength: 32 }),
-                successor_profile_id: t.Optional(t.String({ maxLength: 64 })),
-              }),
-              { maxItems: 200 },
-            ),
-          ),
-        }),
-        response: {
-          202: accountDeletionScheduledResponse,
-          400: accountDeletionBadRequestResponse,
-          401: errorResponse,
-          409: accountDeletionConflictResponse,
-          403: stepUpRequiredResponse,
-          429: errorResponse,
-          500: errorResponse,
-          503: errorResponse,
-        },
-        detail: { operationId: "requestAccountDeletion", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/restore",
+      {
+        parse: [parseOptionalJson, "application/json"],
+        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
+        response: {
+          200: accountRestoreResponse,
+          400: errorResponse,
+          401: errorResponse,
+          403: stepUpRequiredResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -698,22 +724,20 @@ export function createAccountErasureRoutes(
           return errBody;
         }
       },
+    )
+    .post(
+      "/data-link",
       {
-        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
         response: {
-          200: accountRestoreResponse,
+          202: t.Object({ sent: t.Literal(true) }),
           400: errorResponse,
           401: errorResponse,
-          403: stepUpRequiredResponse,
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "sendAccountDataLink", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/data-link",
       async ({ headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -786,20 +810,19 @@ export function createAccountErasureRoutes(
           return errBody;
         }
       },
-      {
-        response: {
-          202: t.Object({ sent: t.Literal(true) }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "sendAccountDataLink", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/deletion-status",
+      {
+        response: {
+          200: accountDeletionStatusResponse,
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -831,16 +854,6 @@ export function createAccountErasureRoutes(
           set.status = status;
           return errBody;
         }
-      },
-      {
-        response: {
-          200: accountDeletionStatusResponse,
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
       },
     );
 }

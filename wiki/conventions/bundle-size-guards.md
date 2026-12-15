@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232909 B | 233000 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 606501 B | 606501 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 145 B for a line under the seating chart's download — see below)* |
+| cire/host | static | 604150 B | 604150 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -495,6 +495,132 @@ and `.css` file in `dist/_astro` by Node's `gzipSync`, default level; first
 load summed over `OrganiserApp`'s chunk, the renderer chunk and every chunk
 they import statically, followed through the bare `import "./x"` and
 `import … from "./x"` forms.*
+
+### `cire/host` lowered for `@shared/ui`'s Popover on UI SDK
+
+`@shared/ui`'s `Popover` moves from Kobalte's popover to UI SDK's
+(englishstreetventures/osn#2803), and with it the guest editor's cut-short
+event names, the one `cire/host` caller. The total falls by 921 B. By file,
+with the guard's `gzip -n`: the popover chunk shrinks 1086 B, since
+`@shared/ui`'s other overlays keep only the parts they share with Kobalte's
+popover, and the house wrapper's own code lands there; `GuestsEditor`'s chunk
+shrinks 159 B, as `lib/popover-open` goes; the stylesheet grows 314 B for the
+panel's corner, exit, focus-ring and word-wrap rules; `MenuSheet`'s chunk
+grows 25 B and `OrganiserApp`'s shrinks 15 B. UI SDK's popup chunk is
+unchanged and still loads with the shell. The threshold is the measured total,
+by the owner's rule for the move.
+
+| Build | Total (guard) | First load (JS) |
+|---|---:|---:|
+| `905acefd8`, Kobalte | 606356 B, 111 files | 333405 B, 78 chunks |
+| the branch, UI SDK | **605435 B**, 111 files (−921) | 332302 B, 78 chunks (−1103) |
+
+*Measured 2026-12-14 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `905acefd8` and
+on `refactor/shared-ui-sdk-popover`. By file: `gzip -n` of each
+`.js` and `.css` file in `dist/_astro`, matched across builds by name without
+the hash. First load: Node's `gzipSync`, default level, summed over the `.js`
+of `OrganiserApp`'s chunk, the renderer chunk and every chunk they import
+statically.*
+
+### `cire/host` raised for six popovers on `@shared/ui`'s Popover
+
+The date and colour pickers, the checklist row's assign and time popovers, the
+rail's locked-module card and the RSVP table's reply key move from UI SDK's
+raw popover onto `@shared/ui`'s `Popover` (englishstreetventures/osn#2803).
+The total grows by 116 B. By file, with the guard's `gzip -n`: the wrapper's
+code moves out of the popover chunk (−15248 B) into a chunk the bundler now
+names after `windowed-rows` (+15356 B), since more of the first load imports
+it; `ColorPicker`'s chunk grows 67 B and `DatePicker`'s 37 B for the wrapper's
+props; `OrganiserApp`'s chunk shrinks 59 B and the tooltip chunk 60 B;
+`GuestsEditor`'s grows 16 B; the other files, the stylesheet among them, add
+7 B between them. UI SDK's popup chunk is unchanged. The threshold is the
+measured total, by the owner's rule for the move.
+
+| Build | Total (guard) | First load (JS) |
+|---|---:|---:|
+| `bd4dcd3d2`, raw UI SDK | 605435 B, 111 files | 332302 B, 78 chunks |
+| the branch, `@shared/ui` | **605551 B**, 111 files (+116) | 332334 B, 78 chunks (+32) |
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `bd4dcd3d2` and
+on `refactor/shared-ui-sdk-host-popovers`. By file: `gzip -n` of each `.js`
+and `.css` file in `dist/_astro`, matched across builds by name without the
+hash. First load: Node's `gzipSync`, default level, summed over the `.js` of
+`OrganiserApp`'s chunk, the renderer chunk and every chunk they import
+statically.*
+
+### `cire/host` lowered for `@shared/ui`'s Tooltip on UI SDK
+
+The RSVP table's badges, the run sheet's "Event removed" flag and the top
+bar's role chip leave Kobalte's tooltip for `@shared/ui`'s `Tooltip` on UI
+SDK's popover (englishstreetventures/osn#2803), and `ActionTip`'s `TipNote`
+becomes a keyboard stop the same way. The total falls by 1639 B. For the
+`Tooltip` move alone it fell by 1953 B. By
+file, with the guard's `gzip -n`: two chunks go (−18888 B) and two others grow
+(+17672 B), the bundler regrouping the Kobalte code the other overlays still
+share; the tooltip chunk shrinks 851 B; the stylesheet grows 200 B for the
+label's focus ring and the panel's rules; the other files lose 86 B between
+them. `TipNote` then adds 314 B: it takes the label's classes from
+`@shared/ui`'s `tooltip-classes.ts`, a chunk of 232 B, and its own chunk grows
+167 B, while the tooltip chunk loses 106 B and the rest gain 21 B. The first
+load loses 1775 B and one chunk in all. The threshold is the measured total,
+by the owner's rule for the move.
+
+| Build | Total (guard) | First load (JS) |
+|---|---:|---:|
+| `b1018e48e`, Kobalte's tooltip | 605609 B, 111 files | 332334 B, 78 chunks |
+| `Tooltip` on UI SDK's popover | 603656 B, 109 files (−1953) | 330254 B, 76 chunks (−2080) |
+| and `TipNote` a keyboard stop | **603970 B**, 110 files (−1639) | 330559 B, 77 chunks (−1775) |
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-tooltip` and again with `shared/ui/src/ui/tooltip.tsx`
+and `cire/host/src/components/ActionTip.tsx` put back to `b1018e48e`'s, the
+source files of the branch a build reads. The
+base measured 605609 B here against the 605551 B the line held. By file:
+`gzip -n` of each `.js` and `.css` file in `dist/_astro`, matched across
+builds by name without the hash. First load: Node's `gzipSync`, default level,
+summed over the `.js` of `OrganiserApp`'s chunk, the renderer chunk and every
+chunk they import statically.*
+
+### `cire/host` raised for two popovers on the accent look
+
+The guest editor's cut-short event name and an RSVP's dietary picker take
+`variant="accent"` and set their text size and wrapping on a child. The total
+grows by 24 B on the branch below the tooltip move, from 605551 B to 605575 B
+across 111 files, and by 26 B on top of it, from 603970 B to 603996 B across
+110 files. The threshold is the measured total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers`.*
+
+With `main`'s fix for Tab from the sheet's locked card
+(englishstreetventures/osn#2849) merged in, the rail's card renders where it is
+written and the sheet's into its row's `<li>`. The total grows by 7 B more, to
+605582 B across 111 files, and the threshold is that total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers` with `main` at `3caca193a` merged in.*
+
+The fix reaches the tooltip move through the branch below, and raises it by the
+same 7 B, from 603996 B to 604003 B across 110 files. The threshold is that
+total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build` twice, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-tooltip` with `refactor/shared-ui-sdk-host-popovers` at
+`b28cf2be2` merged in.*
+
+A line under the seating chart's download says what the file holds
+(englishstreetventures/osn#1404). The total grows by 147 B, to 604150 B across
+110 files, and the threshold is that total.
+
+*Measured 2026-12-15 — `bun run --cwd cire/host build`, which ends with
+`guard-bundle-size.sh .`, on `feat/cire-rsvp-questions-meals` with `main` at
+`731afb067` merged in.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

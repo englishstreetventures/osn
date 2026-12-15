@@ -203,6 +203,7 @@ export const createOrganiserAccountRoutes = (
     .use(rateLimitMiddlewareByUser(options.limiter))
     .post(
       "/account/removal/preview",
+      { parse: () => ({}) },
       async ({ osnProfileId, request, set }) => {
         if (!osnProfileId) {
           set.status = 500;
@@ -253,196 +254,184 @@ export const createOrganiserAccountRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     )
-    .post(
-      "/account/removal/confirmation",
-      async ({ osnProfileId, set }) => {
-        if (!osnProfileId) {
-          set.status = 500;
-          return { error: "Internal error" };
-        }
-        if (!bridge) return unavailable(set);
-        const secret = randomToken();
-        try {
-          const begun = await runCire(
-            Effect.promise(() =>
-              bridge.begin({ profileId: osnProfileId, binding: sha256Hex(secret), returnTo }),
-            ).pipe(Effect.withSpan("cire.account_removal.confirm")),
-          );
-          if (!begun.ok) {
-            if (begun.reason === "refused") {
-              await runCire(Effect.logError("account removal: osn-api refused the return address"));
-              return unavailable(set);
-            }
-            set.status = 409;
-            return { error: "account_unavailable" };
-          }
-          if (!TOKEN.test(begun.requestId)) return unavailable(set);
-          set.headers["set-cookie"] = buildRemovalCookie(`${begun.requestId}.${secret}`, {
-            secure: secureCookies,
-            maxAgeSeconds: REMOVAL_COOKIE_SECONDS,
-          });
-          return { requestId: begun.requestId };
-        } catch {
-          return unavailable(set);
-        }
-      },
-      { parse: () => ({}) },
-    )
-    .delete(
-      "/account",
-      async ({ osnProfileId, request, set }) => {
-        if (!osnProfileId) {
-          set.status = 500;
-          return { error: "Internal error" };
-        }
-        const raw: unknown = await request.json().catch(() => null);
-        const decoded = Schema.decodeUnknownOption(RemoveBody)(raw);
-        if (decoded._tag === "None") {
-          set.status = 400;
-          return { error: "invalid_body" };
-        }
-        const body = decoded.value;
-
-        const found = await confirmedProfiles(
-          osnProfileId,
-          request.headers.get("cookie"),
-          body.code,
+    .post("/account/removal/confirmation", { parse: () => ({}) }, async ({ osnProfileId, set }) => {
+      if (!osnProfileId) {
+        set.status = 500;
+        return { error: "Internal error" };
+      }
+      if (!bridge) return unavailable(set);
+      const secret = randomToken();
+      try {
+        const begun = await runCire(
+          Effect.promise(() =>
+            bridge.begin({ profileId: osnProfileId, binding: sha256Hex(secret), returnTo }),
+          ).pipe(Effect.withSpan("cire.account_removal.confirm")),
         );
-        if (!found.ok) {
-          if (found.reason === "unavailable") return counted("unavailable", unavailable(set));
-          set.status = 403;
-          return counted("confirmation_required", { error: "confirmation_required" });
+        if (!begun.ok) {
+          if (begun.reason === "refused") {
+            await runCire(Effect.logError("account removal: osn-api refused the return address"));
+            return unavailable(set);
+          }
+          set.status = 409;
+          return { error: "account_unavailable" };
         }
-        const { accountId, profileIds } = found;
+        if (!TOKEN.test(begun.requestId)) return unavailable(set);
+        set.headers["set-cookie"] = buildRemovalCookie(`${begun.requestId}.${secret}`, {
+          secure: secureCookies,
+          maxAgeSeconds: REMOVAL_COOKIE_SECONDS,
+        });
+        return { requestId: begun.requestId };
+      } catch {
+        return unavailable(set);
+      }
+    })
+    .delete("/account", { parse: () => ({}) }, async ({ osnProfileId, request, set }) => {
+      if (!osnProfileId) {
+        set.status = 500;
+        return { error: "Internal error" };
+      }
+      const raw: unknown = await request.json().catch(() => null);
+      const decoded = Schema.decodeUnknownOption(RemoveBody)(raw);
+      if (decoded._tag === "None") {
+        set.status = 400;
+        return { error: "invalid_body" };
+      }
+      const body = decoded.value;
 
-        return runCire(
-          Effect.gen(function* () {
-            const held = yield* accountRemovalService.payoutHolds(profileIds);
-            if (held.length > 0) return yield* holdsRefusal(set, held);
+      const found = await confirmedProfiles(osnProfileId, request.headers.get("cookie"), body.code);
+      if (!found.ok) {
+        if (found.reason === "unavailable") return counted("unavailable", unavailable(set));
+        set.status = 403;
+        return counted("confirmation_required", { error: "confirmation_required" });
+      }
+      const { accountId, profileIds } = found;
 
-            const actions = yield* soleOwned(profileIds, origin);
-            const unanswered = actions.filter(
-              (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
+      return runCire(
+        Effect.gen(function* () {
+          const held = yield* accountRemovalService.payoutHolds(profileIds);
+          if (held.length > 0) return yield* holdsRefusal(set, held);
+
+          const actions = yield* soleOwned(profileIds, origin);
+          const unanswered = actions.filter(
+            (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
+          );
+          if (unanswered.length > 0) {
+            const current = yield* plan(profileIds, origin);
+            set.status = 409;
+            return counted("open_actions", {
+              error: "open_actions",
+              openActions: current.openActions,
+              weddings: current.weddings,
+              more: current.more,
+            });
+          }
+          const removal = {
+            v: 1,
+            kind: "organiser_data_removed",
+            at: Date.now(),
+            accountId,
+            profileIds,
+            deleteEverything: body.deleteEverything === true,
+            deleteActions: actions.map((action) => action.id),
+          } as const satisfies DeletionRecord;
+          const recorded = yield* records
+            .write(removal)
+            .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
+          if (!recorded) {
+            set.status = 503;
+            return counted("error", { error: "deletion_not_recorded" });
+          }
+
+          const progress = erasureProgress();
+          const erased = yield* accountErasureService
+            .eraseWithOutcomes(
+              {
+                accountId,
+                profileIds,
+                scope: "host",
+                answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+              },
+              progress,
+            )
+            .pipe(
+              Effect.onError(() =>
+                settleDeletionRecord(records, recorded, {
+                  ...removal,
+                  outcome: erasureOutcome(progress, false),
+                }),
+              ),
             );
-            if (unanswered.length > 0) {
-              const current = yield* plan(profileIds, origin);
-              set.status = 409;
-              return counted("open_actions", {
-                error: "open_actions",
-                openActions: current.openActions,
-                weddings: current.weddings,
-                more: current.more,
-              });
-            }
-            const removal = {
-              v: 1,
-              kind: "organiser_data_removed",
-              at: Date.now(),
-              accountId,
-              profileIds,
-              deleteEverything: body.deleteEverything === true,
-              deleteActions: actions.map((action) => action.id),
-            } as const satisfies DeletionRecord;
-            const recorded = yield* records
-              .write(removal)
-              .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
-            if (!recorded) {
-              set.status = 503;
-              return counted("error", { error: "deletion_not_recorded" });
-            }
+          const { result, owned, lowerSeatWeddings, payoutHeld } = erased;
+          yield* settleDeletionRecord(
+            records,
+            recorded,
+            payoutHeld.length > 0 && owned.length === 0
+              ? null
+              : { ...removal, outcome: erasureOutcome(progress, result.status === "done") },
+          );
 
-            const progress = erasureProgress();
-            const erased = yield* accountErasureService
-              .eraseWithOutcomes(
-                {
-                  accountId,
-                  profileIds,
-                  scope: "host",
-                  answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
-                },
-                progress,
-              )
-              .pipe(
-                Effect.onError(() =>
-                  settleDeletionRecord(records, recorded, {
-                    ...removal,
-                    outcome: erasureOutcome(progress, false),
-                  }),
-                ),
-              );
-            const { result, owned, lowerSeatWeddings, payoutHeld } = erased;
-            yield* settleDeletionRecord(
-              records,
-              recorded,
-              payoutHeld.length > 0 && owned.length === 0
-                ? null
-                : { ...removal, outcome: erasureOutcome(progress, result.status === "done") },
-            );
-
-            if (options.ownerNotices) {
-              for (const { weddingId, outcome, leavers } of owned) {
-                if (outcome !== "seat_removed") continue;
-                for (const leaver of leavers) {
-                  yield* dispatchNotice(
-                    request,
-                    options.ownerNotices
-                      .ownerLeft({ weddingId, leaverOsnProfileId: leaver })
-                      .pipe(Effect.provideService(DbService, db)),
-                  );
-                }
-              }
-            }
-            if (options.signals) {
-              const touched = new Set([...owned.map((o) => o.weddingId), ...lowerSeatWeddings]);
-              for (const weddingId of touched) {
-                yield* options.signals.membersChanged(
-                  weddingId,
+          if (options.ownerNotices) {
+            for (const { weddingId, outcome, leavers } of owned) {
+              if (outcome !== "seat_removed") continue;
+              for (const leaver of leavers) {
+                yield* dispatchNotice(
                   request,
-                  payoutHeld.includes(weddingId) ? [] : profileIds,
+                  options.ownerNotices
+                    .ownerLeft({ weddingId, leaverOsnProfileId: leaver })
+                    .pipe(Effect.provideService(DbService, db)),
                 );
               }
             }
-
-            if (result.status === "not_finished") {
-              set.status = 202;
-              return counted("not_finished", { status: "not_finished" as const });
+          }
+          if (options.signals) {
+            const touched = new Set([...owned.map((o) => o.weddingId), ...lowerSeatWeddings]);
+            for (const weddingId of touched) {
+              yield* options.signals.membersChanged(
+                weddingId,
+                request,
+                payoutHeld.includes(weddingId) ? [] : profileIds,
+              );
             }
-            const headers = new Headers({ "content-type": "application/json" });
-            headers.append("set-cookie", clearOrganiserSessionCookie({ secure: secureCookies }));
-            headers.append("set-cookie", clearRemovalCookie({ secure: secureCookies }));
-            return counted(
-              "done",
-              new Response(JSON.stringify({ status: "done" }), { status: 200, headers }),
-            );
-          }).pipe(
-            Effect.provideService(DbService, db),
-            Effect.withSpan("cire.account_removal.remove"),
-            Effect.catch((err) =>
-              Effect.logError("account removal failed").pipe(
-                Effect.annotateLogs({ tag: err._tag }),
-                Effect.andThen(
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return counted("error", { error: "Internal error" });
-                  }),
-                ),
+          }
+
+          if (result.status === "not_finished") {
+            set.status = 202;
+            return counted("not_finished", { status: "not_finished" as const });
+          }
+          const headers = new Headers({ "content-type": "application/json" });
+          headers.append("set-cookie", clearOrganiserSessionCookie({ secure: secureCookies }));
+          headers.append("set-cookie", clearRemovalCookie({ secure: secureCookies }));
+          return counted(
+            "done",
+            new Response(JSON.stringify({ status: "done" }), { status: 200, headers }),
+          );
+        }).pipe(
+          Effect.provideService(DbService, db),
+          Effect.withSpan("cire.account_removal.remove"),
+          Effect.catch((err) =>
+            Effect.logError("account removal failed").pipe(
+              Effect.annotateLogs({ tag: err._tag }),
+              Effect.andThen(
+                Effect.sync(() => {
+                  set.status = 500;
+                  return counted("error", { error: "Internal error" });
+                }),
               ),
             ),
-            Effect.catchDefect(() =>
-              Effect.sync(() => {
-                set.status = 500;
-                return counted("error", { error: "Internal error" });
-              }),
-            ),
           ),
-        );
-      },
-      { parse: () => ({}) },
-    )
+          Effect.catchDefect(() =>
+            Effect.sync(() => {
+              set.status = 500;
+              return counted("error", { error: "Internal error" });
+            }),
+          ),
+        ),
+      );
+    })
     .post(
       "/account/guest-removal/preview",
+      { parse: () => ({}) },
       async ({ osnProfileId, request, set }) => {
         if (!osnProfileId) {
           set.status = 500;
@@ -487,10 +476,10 @@ export const createOrganiserAccountRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     )
     .delete(
       "/account/guest-links",
+      { parse: () => ({}) },
       async ({ osnProfileId, request, set }) => {
         if (!osnProfileId) {
           set.status = 500;
@@ -558,6 +547,5 @@ export const createOrganiserAccountRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     );
 };

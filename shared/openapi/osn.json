@@ -715,20 +715,9 @@
                       "type": "array"
                     },
                     "pending_invites": {
-                      "anyOf": [
-                        {
-                          "default": 0,
-                          "format": "integer",
-                          "type": "string"
-                        },
-                        {
-                          "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
-                          "minimum": 0,
-                          "type": "integer"
-                        }
-                      ],
                       "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
-                      "minimum": 0
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -1114,20 +1103,9 @@
                       "type": "array"
                     },
                     "pending_invites": {
-                      "anyOf": [
-                        {
-                          "default": 0,
-                          "format": "integer",
-                          "type": "string"
-                        },
-                        {
-                          "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
-                          "minimum": 0,
-                          "type": "integer"
-                        }
-                      ],
                       "description": "Live organisation invites and ownership offers the account's profiles sent or received. Requesting deletion drops them, and cancelling it does not bring them back.",
-                      "minimum": 0
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -2334,26 +2312,7 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
+                "required": [],
                 "type": "object"
               }
             }
@@ -2686,6 +2645,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -2696,6 +2656,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -2706,6 +2667,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             }
@@ -2888,6 +2850,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -2898,6 +2861,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -2908,6 +2872,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             }
@@ -6281,6 +6246,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -6294,6 +6260,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -6307,6 +6274,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             }
@@ -9687,6 +9655,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -9703,6 +9672,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -9719,6 +9689,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             }
@@ -11878,6 +11849,7 @@
                           "type": "string"
                         }
                       },
+                      "required": [],
                       "type": "object"
                     },
                     "challenge": {
@@ -11915,6 +11887,7 @@
                           "type": "boolean"
                         }
                       },
+                      "required": [],
                       "type": "object"
                     },
                     "hints": {
@@ -12486,26 +12459,7 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
+                "required": [],
                 "type": "object"
               }
             }
@@ -13283,16 +13237,7 @@
                 "schema": {
                   "properties": {
                     "maxProfiles": {
-                      "anyOf": [
-                        {
-                          "default": 0,
-                          "format": "integer",
-                          "type": "string"
-                        },
-                        {
-                          "type": "integer"
-                        }
-                      ]
+                      "type": "integer"
                     },
                     "profiles": {
                       "items": {
@@ -14021,18 +13966,14 @@
             "schema": {
               "anyOf": [
                 {
-                  "default": 0,
-                  "format": "numeric",
-                  "type": "string"
-                },
-                {
                   "maximum": 50,
                   "minimum": 1,
                   "type": "number"
+                },
+                {
+                  "type": "string"
                 }
-              ],
-              "maximum": 50,
-              "minimum": 1
+              ]
             }
           }
         ],
@@ -14198,18 +14139,14 @@
             "schema": {
               "anyOf": [
                 {
-                  "default": 0,
-                  "format": "numeric",
-                  "type": "string"
-                },
-                {
                   "maximum": 20,
                   "minimum": 1,
                   "type": "number"
+                },
+                {
+                  "type": "string"
                 }
-              ],
-              "maximum": 20,
-              "minimum": 1
+              ]
             }
           },
           {
@@ -14219,18 +14156,14 @@
             "schema": {
               "anyOf": [
                 {
-                  "default": 0,
-                  "format": "numeric",
-                  "type": "string"
-                },
-                {
                   "maximum": 20,
                   "minimum": 1,
                   "type": "number"
+                },
+                {
+                  "type": "string"
                 }
-              ],
-              "maximum": 20,
-              "minimum": 1
+              ]
             }
           }
         ],
@@ -14525,6 +14458,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -14535,6 +14469,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             },
@@ -14545,6 +14480,7 @@
                     "type": "string"
                   }
                 },
+                "required": [],
                 "type": "object"
               }
             }
@@ -17866,26 +17802,7 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
+                "required": [],
                 "type": "object"
               }
             }
@@ -18057,26 +17974,7 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "properties": {
-                  "step_up_token": {
-                    "type": "string"
-                  }
-                },
+                "required": [],
                 "type": "object"
               }
             }

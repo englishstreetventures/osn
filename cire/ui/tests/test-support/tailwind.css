@@ -15,6 +15,7 @@
  * `:root` is the dark ramp, and `[data-ramp="light"]` re-declares the light
  * one on a wrapper, so one test can render both.
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/design-tokens/tokens.css";
 

@@ -96,138 +96,130 @@ export const createInternalAccountDeletionRoutes = (
 ) => {
   const records = instrumentDeletionRecords(deletionRecords);
   return new Elysia({ prefix: "/internal" })
-    .post(
-      "/account-deletion-preview",
-      async ({ request, set }) => {
-        if (
-          !(await osnArcAdmits(
-            request.headers.get("authorization"),
-            osnArc,
-            OSN_ARC_SCOPES.deletionPreview,
-          ))
-        ) {
-          return refused(set);
-        }
-        const raw: unknown = await request.json().catch(() => null);
-        const body = Schema.decodeUnknownOption(PreviewBody)(raw);
-        if (Option.isNone(body)) return badRequest(set);
+    .post("/account-deletion-preview", { parse: () => ({}) }, async ({ request, set }) => {
+      if (
+        !(await osnArcAdmits(
+          request.headers.get("authorization"),
+          osnArc,
+          OSN_ARC_SCOPES.deletionPreview,
+        ))
+      ) {
+        return refused(set);
+      }
+      const raw: unknown = await request.json().catch(() => null);
+      const body = Schema.decodeUnknownOption(PreviewBody)(raw);
+      if (Option.isNone(body)) return badRequest(set);
 
-        const result = await runCire(
-          accountErasureService
-            .deletionPreview({
-              profileIds: body.value.profileIds,
-              deletesAt: body.value.deletesAt,
-              organiserOrigin,
-            })
-            .pipe(
-              Effect.map((openActions) => ({ ok: true as const, openActions })),
-              Effect.catchTag("AccountErasureError", (err) =>
-                Effect.logError("account deletion preview failed").pipe(
-                  Effect.annotateLogs({ reason: err.reason }),
-                  Effect.as({ ok: false as const }),
-                ),
+      const result = await runCire(
+        accountErasureService
+          .deletionPreview({
+            profileIds: body.value.profileIds,
+            deletesAt: body.value.deletesAt,
+            organiserOrigin,
+          })
+          .pipe(
+            Effect.map((openActions) => ({ ok: true as const, openActions })),
+            Effect.catchTag("AccountErasureError", (err) =>
+              Effect.logError("account deletion preview failed").pipe(
+                Effect.annotateLogs({ reason: err.reason }),
+                Effect.as({ ok: false as const }),
               ),
-              Effect.provideService(DbService, db),
-            ),
-        );
-        if (!result.ok) {
-          metricAccountDeletionPreview("error");
-          set.status = 500;
-          return { error: "internal_error" };
-        }
-        metricAccountDeletionPreview("ok");
-        return { openActions: result.openActions };
-      },
-      { parse: () => ({}) },
-    )
-    .post(
-      "/account-deleted",
-      async ({ request, set }) => {
-        if (
-          !(await osnArcAdmits(request.headers.get("authorization"), osnArc, OSN_ARC_SCOPES.erase))
-        ) {
-          return refused(set);
-        }
-        const raw: unknown = await request.json().catch(() => null);
-        const decoded = Schema.decodeUnknownOption(ErasureBody)(raw);
-        if (Option.isNone(decoded)) return badRequest(set);
-        const body = decoded.value;
-        if (Object.keys(body.choices ?? {}).length > MAX_CHOICES) return badRequest(set);
-
-        const onPayoutHolderLeft = ownerNotices
-          ? (weddingId: string) =>
-              dispatchNotice(
-                request,
-                ownerNotices
-                  .payoutHolderErased({
-                    weddingId,
-                    accountId: body.accountId,
-                    erasedProfileIds: body.profileIds,
-                    markers: ownerNoticeMarkers,
-                  })
-                  .pipe(Effect.provideService(DbService, db)),
-              )
-          : undefined;
-        const erasure = {
-          v: 1,
-          kind: "account_erased",
-          at: Date.now(),
-          accountId: body.accountId,
-          profileIds: body.profileIds,
-        } as const satisfies DeletionRecord;
-        const result = await runCire(
-          Effect.gen(function* () {
-            const written = yield* records.write(erasure);
-            const progress = erasureProgress();
-            const erased = yield* accountErasureService
-              .eraseWithOutcomes(
-                { accountId: body.accountId, profileIds: body.profileIds, onPayoutHolderLeft },
-                progress,
-              )
-              .pipe(
-                Effect.onError(() =>
-                  settleDeletionRecord(records, written, {
-                    ...erasure,
-                    outcome: erasureOutcome(progress, false),
-                  }),
-                ),
-              );
-            yield* settleDeletionRecord(records, written, {
-              ...erasure,
-              outcome: erasureOutcome(progress, erased.result.status === "done"),
-            });
-            return erased.result;
-          }).pipe(
-            Effect.catchTag("AccountErasureError", () =>
-              Effect.succeed({ status: "error" } as const),
-            ),
-            Effect.catchTag("DeletionRecordRefused", () =>
-              Effect.succeed({ status: "error" } as const),
-            ),
-            Effect.catchTag("DeletionRecordWriteError", () =>
-              Effect.succeed({ status: "not_recorded" } as const),
             ),
             Effect.provideService(DbService, db),
           ),
-        );
-        if (result.status === "not_recorded") {
-          metricAccountDeletionErasure("error");
-          set.status = 503;
-          return { error: "not_recorded" };
-        }
-        if (result.status === "error") {
-          metricAccountDeletionErasure("error");
-          set.status = 500;
-          return { error: "internal_error" };
-        }
-        if (result.status === "not_finished") {
-          metricAccountDeletionErasure("not_finished");
-          set.status = 503;
-          return { error: "not_finished" };
-        }
-        metricAccountDeletionErasure("done");
-        return { kept: result.kept };
-      },
-      { parse: () => ({}) },
-    );
+      );
+      if (!result.ok) {
+        metricAccountDeletionPreview("error");
+        set.status = 500;
+        return { error: "internal_error" };
+      }
+      metricAccountDeletionPreview("ok");
+      return { openActions: result.openActions };
+    })
+    .post("/account-deleted", { parse: () => ({}) }, async ({ request, set }) => {
+      if (
+        !(await osnArcAdmits(request.headers.get("authorization"), osnArc, OSN_ARC_SCOPES.erase))
+      ) {
+        return refused(set);
+      }
+      const raw: unknown = await request.json().catch(() => null);
+      const decoded = Schema.decodeUnknownOption(ErasureBody)(raw);
+      if (Option.isNone(decoded)) return badRequest(set);
+      const body = decoded.value;
+      if (Object.keys(body.choices ?? {}).length > MAX_CHOICES) return badRequest(set);
+
+      const onPayoutHolderLeft = ownerNotices
+        ? (weddingId: string) =>
+            dispatchNotice(
+              request,
+              ownerNotices
+                .payoutHolderErased({
+                  weddingId,
+                  accountId: body.accountId,
+                  erasedProfileIds: body.profileIds,
+                  markers: ownerNoticeMarkers,
+                })
+                .pipe(Effect.provideService(DbService, db)),
+            )
+        : undefined;
+      const erasure = {
+        v: 1,
+        kind: "account_erased",
+        at: Date.now(),
+        accountId: body.accountId,
+        profileIds: body.profileIds,
+      } as const satisfies DeletionRecord;
+      const result = await runCire(
+        Effect.gen(function* () {
+          const written = yield* records.write(erasure);
+          const progress = erasureProgress();
+          const erased = yield* accountErasureService
+            .eraseWithOutcomes(
+              { accountId: body.accountId, profileIds: body.profileIds, onPayoutHolderLeft },
+              progress,
+            )
+            .pipe(
+              Effect.onError(() =>
+                settleDeletionRecord(records, written, {
+                  ...erasure,
+                  outcome: erasureOutcome(progress, false),
+                }),
+              ),
+            );
+          yield* settleDeletionRecord(records, written, {
+            ...erasure,
+            outcome: erasureOutcome(progress, erased.result.status === "done"),
+          });
+          return erased.result;
+        }).pipe(
+          Effect.catchTag("AccountErasureError", () =>
+            Effect.succeed({ status: "error" } as const),
+          ),
+          Effect.catchTag("DeletionRecordRefused", () =>
+            Effect.succeed({ status: "error" } as const),
+          ),
+          Effect.catchTag("DeletionRecordWriteError", () =>
+            Effect.succeed({ status: "not_recorded" } as const),
+          ),
+          Effect.provideService(DbService, db),
+        ),
+      );
+      if (result.status === "not_recorded") {
+        metricAccountDeletionErasure("error");
+        set.status = 503;
+        return { error: "not_recorded" };
+      }
+      if (result.status === "error") {
+        metricAccountDeletionErasure("error");
+        set.status = 500;
+        return { error: "internal_error" };
+      }
+      if (result.status === "not_finished") {
+        metricAccountDeletionErasure("not_finished");
+        set.status = 503;
+        return { error: "not_finished" };
+      }
+      metricAccountDeletionErasure("done");
+      return { kept: result.kept };
+    });
 };

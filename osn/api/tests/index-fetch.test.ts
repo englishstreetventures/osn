@@ -1,8 +1,10 @@
 import type { ExecutionContext, ScheduledController } from "@cloudflare/workers-types";
-import { describe, it, expect, vi } from "vitest";
+import { Compiled } from "elysia";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 import { handler, type Env } from "../src/index";
 import { _resetOutboundKeyForTests } from "../src/lib/outbound-arc";
+import { captureLogs } from "./helpers/capture-logs";
 import { createFakeNamespace } from "./helpers/coordination-namespace";
 import { userTierBindings } from "./helpers/rate-limit-bindings";
 
@@ -116,5 +118,90 @@ describe("handler.scheduled", () => {
     await settled();
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("handler.fetch builds one app per isolate, however requests arrive", () => {
+  const KEPT_APP = "osn-api kept its precompiled app across a changed binding";
+
+  const coordination = createFakeNamespace().ns;
+  const envOn = (db: Env["DB"] = {} as Env["DB"]): Env => ({ DB: db, COORDINATION: coordination });
+
+  async function freshEntry() {
+    vi.resetModules();
+    const workerApp = await import("../src/worker-app");
+    const builds = vi.spyOn(workerApp, "buildAll");
+    const { handler: fresh } = await import("../src/index");
+    return { fetch: (env: Env) => fresh.fetch(req(), env), builds };
+  }
+
+  const keptAppLines = (logs: string) => logs.split(KEPT_APP).length - 1;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("builds once for twenty first requests at once, keeping nothing across a binding", async () => {
+    const { fetch, builds } = await freshEntry();
+    const env = envOn();
+    let statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      const responses = await Promise.all(Array.from({ length: 20 }, () => fetch(env)));
+      statuses = responses.map((response) => response.status);
+    });
+    expect(statuses).toEqual(Array.from({ length: 20 }, () => 200));
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect(keptAppLines(logs)).toBe(0);
+  });
+
+  it("serves a request on a new binding from the build already running, and says so once", async () => {
+    const { fetch, builds } = await freshEntry();
+    let statuses: number[] = [];
+    const logs = await captureLogs(async (lines) => {
+      const responses = await Promise.all([envOn(), envOn(), envOn()].map((env) => fetch(env)));
+      statuses = responses.map((response) => response.status);
+      await vi.waitFor(() => expect(keptAppLines(lines.join("\n"))).toBeGreaterThan(0));
+    });
+    expect(statuses).toEqual([200, 200, 200]);
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect(keptAppLines(logs)).toBe(1);
+    expect(logs).toContain('"binding":"DB"');
+  });
+
+  it("builds again on the next request after a build fails", async () => {
+    const { fetch, builds } = await freshEntry();
+    let reads = 0;
+    const env = envOn();
+    Object.defineProperty(env, "OSN_SESSION_IP_PEPPER", {
+      get: () => {
+        reads += 1;
+        if (reads === 1) throw new Error("the first build fails");
+        return undefined;
+      },
+    });
+    const first = await fetch(env);
+    expect(first.status).toBe(503);
+    expect(((await first.json()) as { error: string }).error).toBe(
+      "Worker misconfigured: the first build fails",
+    );
+    expect((await fetch(env)).status).toBe(200);
+    expect(builds).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an app that holds a precompiled program across a changed binding, building once and saying so once", async () => {
+    const { fetch, builds } = await freshEntry();
+    expect((await fetch(envOn())).status).toBe(200);
+    const program = (await builds.mock.results[0]?.value)?.app["~programId"];
+    vi.spyOn(Compiled, "hasProgram").mockImplementation((id) => id === program);
+    const moved = envOn();
+    let statuses: number[] = [];
+    const logs = await captureLogs(async (lines) => {
+      statuses = [(await fetch(moved)).status, (await fetch(moved)).status];
+      await vi.waitFor(() => expect(keptAppLines(lines.join("\n"))).toBeGreaterThan(0));
+    });
+    expect(statuses).toEqual([200, 200]);
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect(keptAppLines(logs)).toBe(1);
+    expect(logs).toContain('"binding":"DB"');
   });
 });

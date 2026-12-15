@@ -47,7 +47,7 @@ Cire is a digital wedding invite: an animated guest-facing site plus an organise
 
 Dev hosts are the portless names, branch-prefixed in a linked worktree — see [[devloop-urls]].
 
-Note: `@cire/api` runs Elysia with `aot: false` — Elysia's ahead-of-time compilation builds handlers via `new Function`, which Cloudflare Workers forbids. Organiser auth is cire's own `osnAuth()` resolve (`cire/api/src/middleware/osn-auth.ts`): the organiser session cookie first, then an OSN access token verified by `@shared/osn-auth-client`'s `extractClaims` (see [[cire-auth]]).
+Note: cire-api ships an Elysia app compiled at build time, since Elysia compiles routes with `new Function` at runtime and Cloudflare Workers forbids it ([[backend-patterns#Elysia AOT build on Workers]]). Organiser auth is cire's own `osnAuth()` resolve (`cire/api/src/middleware/osn-auth.ts`): the organiser session cookie first, then an OSN access token verified by `@shared/osn-auth-client`'s `extractClaims` (see [[cire-auth]]).
 
 ## Auth model (summary)
 

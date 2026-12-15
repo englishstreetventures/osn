@@ -56,8 +56,8 @@ function buildDb(): Db {
 }
 
 function buildApp(profileId?: string, db: Db = buildDb()) {
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: profileId }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: profileId }))
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingRunSheet(db))
@@ -147,8 +147,8 @@ describe("a helper scoped own receives no other person's assignments", () => {
 
   function buildRunSheetApp(profileId: string) {
     const db = buildDb();
-    return new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: profileId }))
+    return new Elysia()
+      .derive(() => ({ osnProfileId: profileId }))
       .group("/weddings/:weddingId", (group) =>
         group
           .use(weddingRunSheet(db))

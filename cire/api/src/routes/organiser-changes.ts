@@ -276,563 +276,548 @@ export const createOrganiserChangeRoutes = (
             ),
           );
         })
-        .post(
-          "/preview",
-          async ({ request, weddingId, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
+        .post("/preview", manualParse, async ({ request, weddingId, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
 
-            const contentLengthHeader = request.headers.get("content-length");
-            if (contentLengthHeader) {
-              const declared = Number.parseInt(contentLengthHeader, 10);
-              if (Number.isFinite(declared) && declared > ONE_MB) {
-                set.status = 413;
-                return { error: "Payload too large" };
+          const contentLengthHeader = request.headers.get("content-length");
+          if (contentLengthHeader) {
+            const declared = Number.parseInt(contentLengthHeader, 10);
+            if (Number.isFinite(declared) && declared > ONE_MB) {
+              set.status = 413;
+              return { error: "Payload too large" };
+            }
+          }
+
+          const raw: unknown = await request.json().catch(() => null);
+
+          return runCire(
+            Effect.gen(function* () {
+              const baseRevision = yield* headRevision(weddingId);
+
+              const decoded = yield* decodeChangeBody(raw, weddingId);
+
+              if (decoded.baseRevision !== null && decoded.baseRevision !== baseRevision) {
+                yield* Effect.logWarning("change refused: draft older than the latest change", {
+                  changeKind: "editor",
+                });
+                return staleDraft(set);
               }
-            }
 
-            const raw: unknown = await request.json().catch(() => null);
+              const changeId = crypto.randomUUID();
+              const eventsPayload = decoded.uploadedCsv
+                ? (decoded.uploadedCsv.eventsCsv ?? "")
+                : JSON.stringify(decoded.desiredState);
+              const guestsPayload = decoded.uploadedCsv?.guestsCsv ?? "";
+              const totalBytes =
+                new TextEncoder().encode(eventsPayload).length +
+                new TextEncoder().encode(guestsPayload).length;
+              if (totalBytes > ONE_MB) {
+                set.status = 413;
+                return { error: "Upload too large (max 1MB total)" };
+              }
 
-            return runCire(
-              Effect.gen(function* () {
-                const baseRevision = yield* headRevision(weddingId);
+              const plan: ImportPlan = yield* diffAgainstDb(
+                decoded.desiredState.events,
+                decoded.desiredState.families as ParsedFamily[],
+                weddingId,
+                {
+                  removeManual: decoded.removeManual,
+                  scope: decoded.scope,
+                  matchByName: decoded.matchByName,
+                  createSource: decoded.createSource,
+                  emails: emailModeFor(decoded.kind),
+                  holdChangedEventFields: decoded.kind === "editor",
+                },
+              ).pipe(
+                Effect.catchTag("InvalidEventFields", (refusal) =>
+                  refuseUnlessMoved(weddingId, baseRevision, refusal),
+                ),
+              );
 
-                const decoded = yield* decodeChangeBody(raw, weddingId);
+              const { eventsKey, guestsKey } = yield* storeUpload(
+                eventsPayload,
+                guestsPayload,
+                changeId,
+              );
 
-                if (decoded.baseRevision !== null && decoded.baseRevision !== baseRevision) {
+              const summary: ChangeSummary = {
+                baseRevision,
+                removeManual: decoded.removeManual,
+                matchByName: decoded.matchByName,
+                scope: decoded.scope,
+                emailAttestationDigest: plan.emailAttestationDigest,
+                eventCreates: plan.eventCreates.length,
+                eventUpdates: plan.eventUpdates.length,
+                eventRemoves: plan.eventRemoves.length,
+                familyCreates: plan.familyCreates.length,
+                familyUpdates: plan.familyUpdates.length,
+                familyRemoves: plan.familyRemoves.length,
+                guestCreates: plan.guestCreates.length,
+                guestRemoves: plan.guestRemoves.length,
+                guestUpdates: plan.guestUpdates.length,
+              };
+
+              const dbService = yield* DbService;
+              yield* dbQuery(() =>
+                dbService
+                  .insert(imports)
+                  .values({
+                    id: changeId,
+                    weddingId,
+                    uploadedAt: Date.now(),
+                    format: "csv",
+                    eventsR2Key: eventsKey,
+                    guestsR2Key: guestsKey,
+                    summary: JSON.stringify(summary),
+                    status: "preview",
+                    kind: decoded.kind,
+                  })
+                  .run(),
+              );
+
+              yield* Effect.logInfo(
+                `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}`,
+                { changeId },
+              );
+
+              return {
+                changeId,
+                baseRevision,
+                scope: decoded.scope,
+                clears:
+                  decoded.kind === "editor"
+                    ? clearedHalves(decoded.desiredState, plan, decoded.scope)
+                    : null,
+                plan: {
+                  ...planWithoutEmails(plan),
+                  eventCreates: [...plan.eventCreates],
+                  eventUpdates: [...plan.eventUpdates],
+                  eventRemoves: [...plan.eventRemoves],
+                  familyCreates: [...plan.familyCreates],
+                  familyUpdates: [...plan.familyUpdates],
+                  familyRemoves: [...plan.familyRemoves],
+                  guestCreates: [...plan.guestCreates],
+                  guestUpdates: [...plan.guestUpdates],
+                  guestRemoves: [...plan.guestRemoves],
+                  eventLinkCreates: [...plan.eventLinkCreates],
+                  eventLinkRemoves: [...plan.eventLinkRemoves],
+                  warnings: [...plan.warnings],
+                },
+                warnings: [...plan.warnings],
+                emailAttestations: emailsNeedingAttestation(plan),
+              };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.provideService(R2Service, r2 as R2Bucket),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("MovedSinceRead", () =>
+                Effect.gen(function* () {
                   yield* Effect.logWarning("change refused: draft older than the latest change", {
                     changeKind: "editor",
                   });
                   return staleDraft(set);
-                }
-
-                const changeId = crypto.randomUUID();
-                const eventsPayload = decoded.uploadedCsv
-                  ? (decoded.uploadedCsv.eventsCsv ?? "")
-                  : JSON.stringify(decoded.desiredState);
-                const guestsPayload = decoded.uploadedCsv?.guestsCsv ?? "";
-                const totalBytes =
-                  new TextEncoder().encode(eventsPayload).length +
-                  new TextEncoder().encode(guestsPayload).length;
-                if (totalBytes > ONE_MB) {
-                  set.status = 413;
-                  return { error: "Upload too large (max 1MB total)" };
-                }
-
-                const plan: ImportPlan = yield* diffAgainstDb(
-                  decoded.desiredState.events,
-                  decoded.desiredState.families as ParsedFamily[],
-                  weddingId,
-                  {
-                    removeManual: decoded.removeManual,
-                    scope: decoded.scope,
-                    matchByName: decoded.matchByName,
-                    createSource: decoded.createSource,
-                    emails: emailModeFor(decoded.kind),
-                    holdChangedEventFields: decoded.kind === "editor",
-                  },
-                ).pipe(
-                  Effect.catchTag("InvalidEventFields", (refusal) =>
-                    refuseUnlessMoved(weddingId, baseRevision, refusal),
-                  ),
-                );
-
-                const { eventsKey, guestsKey } = yield* storeUpload(
-                  eventsPayload,
-                  guestsPayload,
-                  changeId,
-                );
-
-                const summary: ChangeSummary = {
-                  baseRevision,
-                  removeManual: decoded.removeManual,
-                  matchByName: decoded.matchByName,
-                  scope: decoded.scope,
-                  emailAttestationDigest: plan.emailAttestationDigest,
-                  eventCreates: plan.eventCreates.length,
-                  eventUpdates: plan.eventUpdates.length,
-                  eventRemoves: plan.eventRemoves.length,
-                  familyCreates: plan.familyCreates.length,
-                  familyUpdates: plan.familyUpdates.length,
-                  familyRemoves: plan.familyRemoves.length,
-                  guestCreates: plan.guestCreates.length,
-                  guestRemoves: plan.guestRemoves.length,
-                  guestUpdates: plan.guestUpdates.length,
-                };
-
-                const dbService = yield* DbService;
-                yield* dbQuery(() =>
-                  dbService
-                    .insert(imports)
-                    .values({
-                      id: changeId,
-                      weddingId,
-                      uploadedAt: Date.now(),
-                      format: "csv",
-                      eventsR2Key: eventsKey,
-                      guestsR2Key: guestsKey,
-                      summary: JSON.stringify(summary),
-                      status: "preview",
-                      kind: decoded.kind,
-                    })
-                    .run(),
-                );
-
-                yield* Effect.logInfo(
-                  `change preview accepted: kind=${decoded.kind} scope=${decoded.scope} families=${decoded.desiredState.families.length} events=${decoded.desiredState.events.length} removeManual=${decoded.removeManual}`,
-                  { changeId },
-                );
-
-                return {
-                  changeId,
-                  baseRevision,
-                  scope: decoded.scope,
-                  clears:
-                    decoded.kind === "editor"
-                      ? clearedHalves(decoded.desiredState, plan, decoded.scope)
-                      : null,
-                  plan: {
-                    ...planWithoutEmails(plan),
-                    eventCreates: [...plan.eventCreates],
-                    eventUpdates: [...plan.eventUpdates],
-                    eventRemoves: [...plan.eventRemoves],
-                    familyCreates: [...plan.familyCreates],
-                    familyUpdates: [...plan.familyUpdates],
-                    familyRemoves: [...plan.familyRemoves],
-                    guestCreates: [...plan.guestCreates],
-                    guestUpdates: [...plan.guestUpdates],
-                    guestRemoves: [...plan.guestRemoves],
-                    eventLinkCreates: [...plan.eventLinkCreates],
-                    eventLinkRemoves: [...plan.eventLinkRemoves],
-                    warnings: [...plan.warnings],
-                  },
-                  warnings: [...plan.warnings],
-                  emailAttestations: emailsNeedingAttestation(plan),
-                };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.provideService(R2Service, r2 as R2Bucket),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTags(catchParseErrors(set)),
-                Effect.catchTag("MovedSinceRead", () =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: draft older than the latest change", {
-                      changeKind: "editor",
-                    });
-                    return staleDraft(set);
-                  }),
-                ),
-                Effect.catchTag("InvalidEventFields", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: an event field fails its rule", {
-                      changeKind: "editor",
-                      fields: e.fields.join(","),
-                    });
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("StaleDesiredState", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: stale desired state", {
-                      changeKind: "editor",
-                      unresolved: e.unresolved,
-                    });
-                    return staleDraft(set);
-                  }),
-                ),
-                Effect.catchTag("R2Error", () =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Storage error" };
-                  }),
-                ),
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .post(
-          "/apply",
-          async ({ request, weddingId, osnProfileId, set }) => {
-            if (!weddingId || !osnProfileId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
+              Effect.catchTag("InvalidEventFields", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: an event field fails its rule", {
+                    changeKind: "editor",
+                    fields: e.fields.join(","),
+                  });
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTag("StaleDesiredState", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: stale desired state", {
+                    changeKind: "editor",
+                    unresolved: e.unresolved,
+                  });
+                  return staleDraft(set);
+                }),
+              ),
+              Effect.catchTag("R2Error", () =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Storage error" };
+                }),
+              ),
+            ),
+          );
+        })
+        .post("/apply", manualParse, async ({ request, weddingId, osnProfileId, set }) => {
+          if (!weddingId || !osnProfileId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
 
-            const raw: unknown = await request.json().catch(() => null);
+          const raw: unknown = await request.json().catch(() => null);
 
-            return runCire(
-              Effect.gen(function* () {
-                const { changeId, confirmClears, removeLinkedTasks, emailAttestation } =
-                  yield* Schema.decodeUnknownEffect(ApplyBody)(raw);
-                const dbService = yield* DbService;
+          return runCire(
+            Effect.gen(function* () {
+              const { changeId, confirmClears, removeLinkedTasks, emailAttestation } =
+                yield* Schema.decodeUnknownEffect(ApplyBody)(raw);
+              const dbService = yield* DbService;
 
-                const [found] = yield* dbQuery(() =>
-                  dbService
-                    .select({ change: imports, head: weddings.changeRev })
-                    .from(imports)
-                    .innerJoin(weddings, eq(weddings.id, imports.weddingId))
-                    .where(eq(imports.id, changeId))
-                    .all(),
+              const [found] = yield* dbQuery(() =>
+                dbService
+                  .select({ change: imports, head: weddings.changeRev })
+                  .from(imports)
+                  .innerJoin(weddings, eq(weddings.id, imports.weddingId))
+                  .where(eq(imports.id, changeId))
+                  .all(),
+              );
+              if (!found || found.change.weddingId !== weddingId) {
+                set.status = 404;
+                return { error: "Change not found" };
+              }
+              const row = found.change;
+              if (row.status !== "preview") {
+                set.status = 409;
+                return { error: "Change is not in preview status" };
+              }
+
+              const stored = (() => {
+                try {
+                  return JSON.parse(row.summary) as Partial<ChangeSummary>;
+                } catch {
+                  return {} as Partial<ChangeSummary>;
+                }
+              })();
+              const baseRevision = stored.baseRevision ?? "";
+              const currentHead = String(found.head);
+              if (currentHead !== baseRevision) {
+                set.status = 409;
+                return {
+                  error: "State changed — re-preview",
+                  reason: "head_moved" as const,
+                  baseRevision,
+                  currentRevision: currentHead,
+                };
+              }
+
+              if (Date.now() - row.uploadedAt >= PREVIEW_EXPIRES_AFTER_MS) {
+                yield* Effect.logWarning("change refused: preview expired", {
+                  changeKind: row.kind,
+                });
+                return previewExpired(set);
+              }
+
+              const storedScope = Schema.decodeUnknownOption(ChangeScope)(stored.scope);
+              if (row.kind === "editor" && Option.isNone(storedScope)) {
+                set.status = 409;
+                return { error: "Change is missing its scope — re-preview" };
+              }
+              const scope = Option.getOrElse(storedScope, (): ChangeScope => "both");
+              const desired = yield* desiredStateFromRow(row, scope, weddingId);
+              const plan = yield* diffAgainstDb(
+                desired.events,
+                desired.families as ParsedFamily[],
+                weddingId,
+                {
+                  removeManual: Option.getOrElse(
+                    Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
+                    () => false,
+                  ),
+                  scope,
+                  matchByName: Option.getOrElse(
+                    Schema.decodeUnknownOption(Schema.Boolean)(stored.matchByName),
+                    () => row.kind !== "editor",
+                  ),
+                  createSource: createSourceFor(row.kind),
+                  emails: emailModeFor(row.kind),
+                  warnings: false,
+                  holdChangedEventFields: row.kind === "editor",
+                },
+              ).pipe(
+                Effect.catchTag("InvalidEventFields", (refusal) =>
+                  refuseUnlessMoved(weddingId, baseRevision, refusal),
+                ),
+              );
+
+              const previewedDigest = Option.getOrUndefined(
+                Schema.decodeUnknownOption(Schema.String)(stored.emailAttestationDigest),
+              );
+              if (plan.emailAttestationDigest !== previewedDigest) {
+                yield* Effect.logWarning(
+                  "change refused: attested addresses changed since preview",
                 );
-                if (!found || found.change.weddingId !== weddingId) {
-                  set.status = 404;
-                  return { error: "Change not found" };
-                }
-                const row = found.change;
-                if (row.status !== "preview") {
-                  set.status = 409;
-                  return { error: "Change is not in preview status" };
-                }
+                metricGuestEmailBlocked("attestation_stale");
+                set.status = 409;
+                return { error: "State changed — re-preview" };
+              }
 
-                const stored = (() => {
-                  try {
-                    return JSON.parse(row.summary) as Partial<ChangeSummary>;
-                  } catch {
-                    return {} as Partial<ChangeSummary>;
+              if (
+                emailsNeedingAttestation(plan) > 0 &&
+                emailAttestation !== ORGANISER_EMAIL_ATTESTATION.version
+              ) {
+                yield* Effect.logWarning("change refused: email attestation missing");
+                metricGuestEmailBlocked("attestation_required");
+                set.status = 422;
+                return {
+                  error: "Confirm the guests agreed to be emailed — re-open the preview",
+                  reason: "email_attestation_required",
+                };
+              }
+
+              if (row.kind === "editor") {
+                const clears = clearedHalves(desired, plan, scope);
+                if (clears !== null) {
+                  const attributes = {
+                    clearsEvents: clears.events > 0,
+                    clearsHouseholds: clears.households > 0,
+                  };
+                  if (confirmClears === undefined) {
+                    yield* Effect.logWarning("change refused: clear not confirmed", attributes);
+                    set.status = 400;
+                    return {
+                      error:
+                        "This save removes every event or household — confirm it from the preview",
+                      reason: "unconfirmed_clear",
+                    };
                   }
-                })();
-                const baseRevision = stored.baseRevision ?? "";
-                const currentHead = String(found.head);
-                if (currentHead !== baseRevision) {
+                  if (
+                    confirmClears.events !== clears.events ||
+                    confirmClears.households !== clears.households
+                  ) {
+                    yield* Effect.logWarning(
+                      "change refused: clear changed since preview",
+                      attributes,
+                    );
+                    set.status = 409;
+                    return { error: "State changed — re-preview" };
+                  }
+                }
+              }
+
+              const claim = yield* claimChanges(weddingId, baseRevision);
+
+              const linked = plan.linkedTasks ?? [];
+              const chosen = new Set(removeLinkedTasks ?? []);
+              const linkedRemoved = linked.filter((t) => chosen.has(t.id)).length;
+              const linkedCounts =
+                linked.length > 0
+                  ? sql`json_set(${imports.summary}, '$.linkedTasksKept', ${linked.length - linkedRemoved}, '$.linkedTasksRemoved', ${linkedRemoved})`
+                  : imports.summary;
+              const touchesSchedule =
+                plan.eventCreates.length + plan.eventUpdates.length + plan.eventRemoves.length > 0;
+
+              const summary = yield* underClaim(
+                claim,
+                Effect.gen(function* () {
+                  const before = yield* captureBeforeImage(changeId, weddingId, row.uploadedAt);
+                  return yield* applyImport(
+                    changeId,
+                    plan,
+                    weddingId,
+                    [
+                      commitClaimStatement(dbService, claim),
+                      dbService
+                        .update(imports)
+                        .set({
+                          status: "applied",
+                          appliedAt: Date.now(),
+                          beforeEventsR2Key: before.eventsKey,
+                          beforeGuestsR2Key: before.guestsKey,
+                          summary: linkedCounts,
+                        })
+                        .where(and(eq(imports.id, changeId), eq(imports.status, "preview"))),
+                    ],
+                    {
+                      removeLinkedTasks,
+                      emailStamp: { osnProfileId, version: ORGANISER_EMAIL_ATTESTATION.version },
+                    },
+                  );
+                }),
+                (e) =>
+                  e._tag === "R2Error" ||
+                  e._tag === "CapacityExceeded" ||
+                  e._tag === "PreviewExpired",
+              ).pipe(
+                Effect.tapError((e) =>
+                  e._tag === "ImportError" && touchesSchedule
+                    ? signals.tasksChanged(weddingId, request)
+                    : Effect.void,
+                ),
+              );
+              if (touchesSchedule) yield* signals.tasksChanged(weddingId, request);
+
+              yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
+
+              return { summary, revision: committedRevision(claim) };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.provideService(R2Service, r2 as R2Bucket),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTags(catchParseErrors(set)),
+              Effect.catchTag("MovedSinceRead", (e) =>
+                Effect.sync(() => {
                   set.status = 409;
                   return {
                     error: "State changed — re-preview",
                     reason: "head_moved" as const,
-                    baseRevision,
-                    currentRevision: currentHead,
+                    baseRevision: e.baseRevision,
+                    currentRevision: e.currentRevision,
                   };
-                }
-
-                if (Date.now() - row.uploadedAt >= PREVIEW_EXPIRES_AFTER_MS) {
-                  yield* Effect.logWarning("change refused: preview expired", {
-                    changeKind: row.kind,
+                }),
+              ),
+              Effect.catchTag("InvalidEventFields", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: an event field fails its rule", {
+                    changeKind: "editor",
+                    fields: e.fields.join(","),
                   });
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTag("StaleDesiredState", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: stale desired state", {
+                    changeKind: "editor",
+                    unresolved: e.unresolved,
+                  });
+                  return staleDraft(set);
+                }),
+              ),
+              Effect.catchTag("R2Error", () =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Storage error" };
+                }),
+              ),
+              Effect.catchTag("PreviewExpired", () =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: preview expired before its store");
                   return previewExpired(set);
-                }
-
-                const storedScope = Schema.decodeUnknownOption(ChangeScope)(stored.scope);
-                if (row.kind === "editor" && Option.isNone(storedScope)) {
-                  set.status = 409;
-                  return { error: "Change is missing its scope — re-preview" };
-                }
-                const scope = Option.getOrElse(storedScope, (): ChangeScope => "both");
-                const desired = yield* desiredStateFromRow(row, scope, weddingId);
-                const plan = yield* diffAgainstDb(
-                  desired.events,
-                  desired.families as ParsedFamily[],
-                  weddingId,
-                  {
-                    removeManual: Option.getOrElse(
-                      Schema.decodeUnknownOption(Schema.Boolean)(stored.removeManual),
-                      () => false,
-                    ),
-                    scope,
-                    matchByName: Option.getOrElse(
-                      Schema.decodeUnknownOption(Schema.Boolean)(stored.matchByName),
-                      () => row.kind !== "editor",
-                    ),
-                    createSource: createSourceFor(row.kind),
-                    emails: emailModeFor(row.kind),
-                    warnings: false,
-                    holdChangedEventFields: row.kind === "editor",
-                  },
-                ).pipe(
-                  Effect.catchTag("InvalidEventFields", (refusal) =>
-                    refuseUnlessMoved(weddingId, baseRevision, refusal),
-                  ),
-                );
-
-                const previewedDigest = Option.getOrUndefined(
-                  Schema.decodeUnknownOption(Schema.String)(stored.emailAttestationDigest),
-                );
-                if (plan.emailAttestationDigest !== previewedDigest) {
-                  yield* Effect.logWarning(
-                    "change refused: attested addresses changed since preview",
-                  );
-                  metricGuestEmailBlocked("attestation_stale");
-                  set.status = 409;
-                  return { error: "State changed — re-preview" };
-                }
-
-                if (
-                  emailsNeedingAttestation(plan) > 0 &&
-                  emailAttestation !== ORGANISER_EMAIL_ATTESTATION.version
-                ) {
-                  yield* Effect.logWarning("change refused: email attestation missing");
-                  metricGuestEmailBlocked("attestation_required");
-                  set.status = 422;
-                  return {
-                    error: "Confirm the guests agreed to be emailed — re-open the preview",
-                    reason: "email_attestation_required",
-                  };
-                }
-
-                if (row.kind === "editor") {
-                  const clears = clearedHalves(desired, plan, scope);
-                  if (clears !== null) {
-                    const attributes = {
-                      clearsEvents: clears.events > 0,
-                      clearsHouseholds: clears.households > 0,
-                    };
-                    if (confirmClears === undefined) {
-                      yield* Effect.logWarning("change refused: clear not confirmed", attributes);
-                      set.status = 400;
-                      return {
-                        error:
-                          "This save removes every event or household — confirm it from the preview",
-                        reason: "unconfirmed_clear",
-                      };
-                    }
-                    if (
-                      confirmClears.events !== clears.events ||
-                      confirmClears.households !== clears.households
-                    ) {
-                      yield* Effect.logWarning(
-                        "change refused: clear changed since preview",
-                        attributes,
-                      );
-                      set.status = 409;
-                      return { error: "State changed — re-preview" };
-                    }
+                }),
+              ),
+              Effect.catchTag("ChangeConflict", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("change refused: the wedding is held or moved", {
+                    conflict: e.reason,
+                  });
+                  return claimRefused(set, e, "State changed — re-preview");
+                }),
+              ),
+              Effect.catchTag("ImportError", (e) =>
+                Effect.gen(function* () {
+                  if (e.capacity) {
+                    yield* Effect.logWarning(
+                      "change refused: no room under the guest cap while writing",
+                    );
+                    return { ...paymentRequired(set, e.capacity), reason: "head_moved" as const };
                   }
-                }
-
-                const claim = yield* claimChanges(weddingId, baseRevision);
-
-                const linked = plan.linkedTasks ?? [];
-                const chosen = new Set(removeLinkedTasks ?? []);
-                const linkedRemoved = linked.filter((t) => chosen.has(t.id)).length;
-                const linkedCounts =
-                  linked.length > 0
-                    ? sql`json_set(${imports.summary}, '$.linkedTasksKept', ${linked.length - linkedRemoved}, '$.linkedTasksRemoved', ${linkedRemoved})`
-                    : imports.summary;
-                const touchesSchedule =
-                  plan.eventCreates.length + plan.eventUpdates.length + plan.eventRemoves.length >
-                  0;
-
-                const summary = yield* underClaim(
-                  claim,
-                  Effect.gen(function* () {
-                    const before = yield* captureBeforeImage(changeId, weddingId, row.uploadedAt);
-                    return yield* applyImport(
-                      changeId,
-                      plan,
-                      weddingId,
-                      [
-                        commitClaimStatement(dbService, claim),
-                        dbService
-                          .update(imports)
-                          .set({
-                            status: "applied",
-                            appliedAt: Date.now(),
-                            beforeEventsR2Key: before.eventsKey,
-                            beforeGuestsR2Key: before.guestsKey,
-                            summary: linkedCounts,
-                          })
-                          .where(and(eq(imports.id, changeId), eq(imports.status, "preview"))),
-                      ],
-                      {
-                        removeLinkedTasks,
-                        emailStamp: { osnProfileId, version: ORGANISER_EMAIL_ATTESTATION.version },
-                      },
-                    );
-                  }),
-                  (e) =>
-                    e._tag === "R2Error" ||
-                    e._tag === "CapacityExceeded" ||
-                    e._tag === "PreviewExpired",
-                ).pipe(
-                  Effect.tapError((e) =>
-                    e._tag === "ImportError" && touchesSchedule
-                      ? signals.tasksChanged(weddingId, request)
-                      : Effect.void,
-                  ),
-                );
-                if (touchesSchedule) yield* signals.tasksChanged(weddingId, request);
-
-                yield* pruneBeforeImages(weddingId, r2 as DeletableBucket | undefined);
-
-                return { summary, revision: committedRevision(claim) };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.provideService(R2Service, r2 as R2Bucket),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTags(catchParseErrors(set)),
-                Effect.catchTag("MovedSinceRead", (e) =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return {
-                      error: "State changed — re-preview",
-                      reason: "head_moved" as const,
-                      baseRevision: e.baseRevision,
-                      currentRevision: e.currentRevision,
-                    };
-                  }),
-                ),
-                Effect.catchTag("InvalidEventFields", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: an event field fails its rule", {
-                      changeKind: "editor",
-                      fields: e.fields.join(","),
-                    });
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("StaleDesiredState", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: stale desired state", {
-                      changeKind: "editor",
-                      unresolved: e.unresolved,
-                    });
-                    return staleDraft(set);
-                  }),
-                ),
-                Effect.catchTag("R2Error", () =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Storage error" };
-                  }),
-                ),
-                Effect.catchTag("PreviewExpired", () =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: preview expired before its store");
-                    return previewExpired(set);
-                  }),
-                ),
-                Effect.catchTag("ChangeConflict", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("change refused: the wedding is held or moved", {
-                      conflict: e.reason,
-                    });
-                    return claimRefused(set, e, "State changed — re-preview");
-                  }),
-                ),
-                Effect.catchTag("ImportError", (e) =>
-                  Effect.gen(function* () {
-                    if (e.capacity) {
-                      yield* Effect.logWarning(
-                        "change refused: no room under the guest cap while writing",
-                      );
-                      return { ...paymentRequired(set, e.capacity), reason: "head_moved" as const };
-                    }
-                    yield* Effect.logError("change apply failed");
-                    set.status = 500;
-                    return { error: "Apply failed" };
-                  }),
-                ),
-                Effect.catchTag("CapacityExceeded", (e) =>
-                  Effect.sync(() => paymentRequired(set, e)),
-                ),
+                  yield* Effect.logError("change apply failed");
+                  set.status = 500;
+                  return { error: "Apply failed" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        )
-        .post(
-          "/revert",
-          async ({ request, weddingId, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-
-            const raw: unknown = await request.json().catch(() => null);
-
-            return runCire(
-              Effect.gen(function* () {
-                const { changeId } = yield* Schema.decodeUnknownEffect(RevertBody)(raw);
-                const summary = yield* revertImport(changeId, weddingId).pipe(
-                  Effect.tapError((e) =>
-                    e._tag === "ImportError"
-                      ? signals.tasksChanged(weddingId, request)
-                      : Effect.void,
-                  ),
-                );
-                if (summary.eventsCreated + summary.eventsUpdated + summary.eventsRemoved > 0) {
-                  yield* signals.tasksChanged(weddingId, request);
-                }
-                return { summary };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.provideService(R2Service, r2 as R2Bucket),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("NoPriorImport", () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "No prior applied change to revert to" };
-                  }),
-                ),
-                Effect.catchTag("ChangeNotApplied", () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "Change is not applied" };
-                  }),
-                ),
-                Effect.catchTag("R2Error", () =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Storage error" };
-                  }),
-                ),
-                Effect.catchTag("ChangeConflict", (e) =>
-                  Effect.gen(function* () {
-                    yield* Effect.logWarning("revert refused: the wedding is held or moved", {
-                      conflict: e.reason,
-                    });
-                    return claimRefused(
-                      set,
-                      e,
-                      "Something changed while reverting — reload the history and try again",
-                    );
-                  }),
-                ),
-                Effect.catchTag("RevertParseError", () =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Stored CSV failed to re-parse" };
-                  }),
-                ),
-                Effect.catchTag("ImportError", (e) =>
-                  Effect.gen(function* () {
-                    if (e.capacity) {
-                      yield* Effect.logWarning(
-                        "revert refused: no room under the guest cap while writing",
-                      );
-                      return paymentRequired(set, e.capacity);
-                    }
-                    yield* Effect.logError("change revert failed");
-                    set.status = 500;
-                    return { error: "Revert failed" };
-                  }),
-                ),
-                Effect.catchTag("CapacityExceeded", (e) =>
-                  Effect.sync(() => paymentRequired(set, e)),
-                ),
+              Effect.catchTag("CapacityExceeded", (e) =>
+                Effect.sync(() => paymentRequired(set, e)),
               ),
-            );
-          },
-          manualParse,
-        )
+            ),
+          );
+        })
+        .post("/revert", manualParse, async ({ request, weddingId, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+
+          const raw: unknown = await request.json().catch(() => null);
+
+          return runCire(
+            Effect.gen(function* () {
+              const { changeId } = yield* Schema.decodeUnknownEffect(RevertBody)(raw);
+              const summary = yield* revertImport(changeId, weddingId).pipe(
+                Effect.tapError((e) =>
+                  e._tag === "ImportError" ? signals.tasksChanged(weddingId, request) : Effect.void,
+                ),
+              );
+              if (summary.eventsCreated + summary.eventsUpdated + summary.eventsRemoved > 0) {
+                yield* signals.tasksChanged(weddingId, request);
+              }
+              return { summary };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.provideService(R2Service, r2 as R2Bucket),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
+              ),
+              Effect.catchTag("NoPriorImport", () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "No prior applied change to revert to" };
+                }),
+              ),
+              Effect.catchTag("ChangeNotApplied", () =>
+                Effect.sync(() => {
+                  set.status = 409;
+                  return { error: "Change is not applied" };
+                }),
+              ),
+              Effect.catchTag("R2Error", () =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Storage error" };
+                }),
+              ),
+              Effect.catchTag("ChangeConflict", (e) =>
+                Effect.gen(function* () {
+                  yield* Effect.logWarning("revert refused: the wedding is held or moved", {
+                    conflict: e.reason,
+                  });
+                  return claimRefused(
+                    set,
+                    e,
+                    "Something changed while reverting — reload the history and try again",
+                  );
+                }),
+              ),
+              Effect.catchTag("RevertParseError", () =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Stored CSV failed to re-parse" };
+                }),
+              ),
+              Effect.catchTag("ImportError", (e) =>
+                Effect.gen(function* () {
+                  if (e.capacity) {
+                    yield* Effect.logWarning(
+                      "revert refused: no room under the guest cap while writing",
+                    );
+                    return paymentRequired(set, e.capacity);
+                  }
+                  yield* Effect.logError("change revert failed");
+                  set.status = 500;
+                  return { error: "Revert failed" };
+                }),
+              ),
+              Effect.catchTag("CapacityExceeded", (e) =>
+                Effect.sync(() => paymentRequired(set, e)),
+              ),
+            ),
+          );
+        })
         .get("/list", async ({ weddingId, query, set }) => {
           if (!weddingId) {
             set.status = 500;

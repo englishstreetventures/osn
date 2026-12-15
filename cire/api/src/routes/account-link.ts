@@ -132,6 +132,7 @@ export const createAccountLinkPostRoute = (
     .use(osnAuth(osnAuthOptions))
     .post(
       "/",
+      { parse: () => ({}) },
       async ({ request, familyId, memberGuestId, osnProfileId, set }) => {
         if (!familyId || !osnProfileId) {
           set.status = 401;
@@ -233,5 +234,4 @@ export const createAccountLinkPostRoute = (
           ),
         );
       },
-      { parse: () => ({}) },
     );

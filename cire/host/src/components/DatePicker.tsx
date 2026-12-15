@@ -1,10 +1,21 @@
 import Button from "@cire/ui/button";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
+
+function DateTrigger(props: SafeProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...props}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")}`}
+    />
+  );
+}
 
 function parseIso(value: string | null): Date | null {
   if (!value) return null;
@@ -189,11 +200,11 @@ export default function DatePicker(props: {
       <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
         {props.label}
       </span>
-      <Popover open={open()} onOpenChange={onOpenChange} container={root.closest("dialog")}>
+      <Popover open={open()} onOpenChange={onOpenChange}>
         <PopoverTrigger
           aria-label={`${props.label}${selected() ? `: ${formatLong(selected()!)}` : ", no date set"}`}
           disabled={props.disabled}
-          class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex items-center justify-between gap-2 text-left")}`}
+          render={(attrs) => <DateTrigger {...attrs} />}
         >
           <Show
             when={selected()}
@@ -216,9 +227,15 @@ export default function DatePicker(props: {
         <PopoverContent
           side="bottom"
           align="start"
+          flipAlign={false}
           sideOffset={8}
           initialFocus="none"
-          class="border-border bg-surface-raised menu-pop z-50 flex w-64 flex-col gap-3 rounded-md border p-3 shadow-(--elev-2) outline-none"
+          focusRing={false}
+          motion="menu-pop"
+          variant="accent"
+          padding="loose"
+          container={root.closest("dialog")}
+          class="flex w-64 flex-col gap-3"
         >
           <div class="flex items-center justify-between gap-2">
             <Button

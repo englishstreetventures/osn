@@ -179,7 +179,7 @@ Ephemeral key auto-rotation is the only supported strategy. Pre-distributed stab
 
 The Bun host (`pulse/api/src/local.ts`) does this with `startKeyRotation()` at startup and timers after. The Worker (`pulse/api/src/index.ts`), whose timers do not outlive a request, does it with `registerNewGraphKey()`, from the requests each isolate serves: a new isolate holds each request until both of pulse-api's keys register or 3 s pass, a failed registration is sent again on the next request, and a key that still signs is replaced after the answer. See [[s2s-patterns#The Worker]].
 
-Local development below means `OSN_ENV` unset or `"local"`, and `NODE_ENV` not `"production"` (`isLocalDevelopment` in `pulse/api/src/lib/osn-api-url.ts`). A Worker bundle reads as deployed: `wrangler deploy` compiles `NODE_ENV` in as `"production"` unless the shell sets another value.
+Local development below means `OSN_ENV` unset or `"local"`, and `NODE_ENV` not `"production"` (`isLocalDevelopment` in `pulse/api/src/lib/osn-api-url.ts`). A Worker bundle reads as deployed: Alchemy's bundler, which builds every API Worker, compiles `NODE_ENV` in as `"production"`.
 
 Behaviour when `INTERNAL_SERVICE_SECRET` is unset:
 

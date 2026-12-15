@@ -1,6 +1,10 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Data, type Redacted } from "effect";
 
+import { apiBundleOptions, ELYSIA_AOT_BUILD_VAR, type ApiWorkerAot } from "./aot";
 import { PREBUILT_MODULE_RULES } from "./prebuilt";
 import { refuseUnadopted } from "./production";
 import { PRODUCTION_ADOPTIONS } from "./production-sites";
@@ -53,6 +57,11 @@ export interface ApiWorkerInput {
   readonly bundle: boolean;
   /** The static assets the Worker serves, or null for none. */
   readonly assets: WorkerAssetsInput | null;
+  /**
+   * The module the Elysia AOT plugin captures the app from, for a bundled
+   * Worker that runs Elysia; null for one that runs none.
+   */
+  readonly aot: ApiWorkerAot | null;
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
   /** The custom-domain hostname, or null to hold none. */
   readonly domain: string | null;
@@ -123,6 +132,21 @@ export class SecretAsPlainBindingError extends Data.TaggedError("SecretAsPlainBi
   readonly worker: WorkerKey;
   /** The vars or bindings keys the inventory lists for the Worker. Never values. */
   readonly names: readonly string[];
+  readonly message: string;
+}> {}
+
+export class ReservedBuildVarError extends Data.TaggedError("ReservedBuildVarError")<{
+  readonly worker: string;
+  readonly message: string;
+}> {}
+
+export class AotWithoutBundleError extends Data.TaggedError("AotWithoutBundleError")<{
+  readonly worker: string;
+  readonly message: string;
+}> {}
+
+export class AotEntryMissingError extends Data.TaggedError("AotEntryMissingError")<{
+  readonly worker: string;
   readonly message: string;
 }> {}
 
@@ -244,6 +268,44 @@ function checkProductionObservability(input: ApiWorkerInput): void {
   }
 }
 
+const IMPORTS_ELYSIA = /\bfrom\s+["']elysia["']|\bimport\(\s*["']elysia["']\s*\)/;
+const SOURCE_FILE = /\.(?:ts|tsx|js|mjs)$/;
+
+function importsElysia(dir: string): boolean {
+  return readdirSync(dir, { withFileTypes: true }).some((entry) => {
+    if (entry.name === "node_modules") return false;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return importsElysia(path);
+    return SOURCE_FILE.test(entry.name) && IMPORTS_ELYSIA.test(readFileSync(path, "utf8"));
+  });
+}
+
+function checkReservedNames(input: ApiWorkerInput): void {
+  const names = [...Object.keys(input.vars), ...Object.keys(input.secrets)];
+  if (names.includes(ELYSIA_AOT_BUILD_VAR)) {
+    throw new ReservedBuildVarError({
+      worker: input.name,
+      message: `${input.name}: ${ELYSIA_AOT_BUILD_VAR} is Elysia's build marker; no Worker var or secret may take that name.`,
+    });
+  }
+}
+
+function checkAot(input: ApiWorkerInput): void {
+  if (input.aot !== null && !input.bundle) {
+    throw new AotWithoutBundleError({
+      worker: input.name,
+      message: `${input.name}: an AOT capture needs a bundled Worker, and this one uploads a prebuilt main.`,
+    });
+  }
+  const sourceDir = dirname(resolve(input.main));
+  if (input.aot === null && input.bundle && existsSync(sourceDir) && importsElysia(sourceDir)) {
+    throw new AotEntryMissingError({
+      worker: input.name,
+      message: `${input.name}: its source imports elysia, which compiles routes with new Function at runtime and workerd refuses that; declare its aot capture entry.`,
+    });
+  }
+}
+
 const routingRules = (rules: boolean | readonly string[]): boolean | string[] =>
   typeof rules === "boolean" ? rules : [...rules];
 
@@ -268,6 +330,37 @@ export const WORKER_BUNDLE_EXTERNAL: readonly string[] = [
   ...BUN_ONLY_MODULES,
 ];
 
+const emptyCapture = (input: ApiWorkerInput) => ({
+  stage: input.stage,
+  vars: {},
+  secrets: [],
+  bindings: [],
+});
+
+function captureSecretNames(worker: WorkerKey, tier: Tier): string[] {
+  const entry = SECRET_INVENTORY.find((candidate) => candidate.worker === worker);
+  const forbidden = new Set(tierSecrets(worker, tier).forbidden);
+  const names = Object.values(entry?.tiers ?? {}).flatMap((row) =>
+    row.secrets.concat(row.optional),
+  );
+  return [...new Set(names)].filter((name) => !forbidden.has(name)).toSorted();
+}
+
+function bundleOptions(input: ApiWorkerInput): NonNullable<Cloudflare.WorkerProps["build"]> {
+  if (input.aot === null)
+    return apiBundleOptions(null, emptyCapture(input), WORKER_BUNDLE_EXTERNAL);
+  return apiBundleOptions(
+    input.aot,
+    {
+      stage: input.stage,
+      vars: input.vars,
+      secrets: captureSecretNames(input.worker, tierOf(input.stage)),
+      bindings: Object.keys(input.bindings).toSorted(),
+    },
+    WORKER_BUNDLE_EXTERNAL,
+  );
+}
+
 /**
  * The Worker's props. On production its name must be in `adoptions`
  * (PRODUCTION_ADOPTIONS), checked after every other production rule, so a
@@ -277,6 +370,7 @@ export function apiWorkerProps(
   input: ApiWorkerInput,
   adoptions: readonly string[] = PRODUCTION_ADOPTIONS,
 ): Cloudflare.WorkerProps {
+  checkReservedNames(input);
   checkDeclaredSecrets(input);
   const clashes = clashingNames([
     Object.keys(input.vars),
@@ -291,6 +385,7 @@ export function apiWorkerProps(
   }
   checkPlainBindings(input);
   checkProductionObservability(input);
+  checkAot(input);
   const workersDev = {
     enabled: input.workersDev,
     previewsEnabled: previewsEnabled(input.name, input.stage, input.previewUrls),
@@ -325,7 +420,7 @@ export function apiWorkerProps(
     env: { ...input.vars, ...input.bindings, ...input.secrets },
   };
   const built: Cloudflare.WorkerProps = input.bundle
-    ? { ...props, build: { input: { external: [...WORKER_BUNDLE_EXTERNAL] } } }
+    ? { ...props, build: bundleOptions(input) }
     : { ...props, rules: PREBUILT_MODULE_RULES.map((rule) => ({ globs: [...rule.globs] })) };
   if (input.assets === null) return built;
   return {

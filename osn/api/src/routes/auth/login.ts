@@ -24,6 +24,22 @@ export function createPasskeyLoginRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .post(
       "/login/passkey/begin",
+      {
+        body: t.Object({
+          identifier: t.Optional(t.String()),
+          turnstileToken: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({
+            options: publicKeyCredentialRequestOptions,
+            challengeId: t.Optional(t.String()),
+          }),
+          400: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "beginPasskeyLogin" },
+      },
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -53,25 +69,23 @@ export function createPasskeyLoginRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
+    )
+    .post(
+      "/login/passkey/complete",
       {
         body: t.Object({
           identifier: t.Optional(t.String()),
-          turnstileToken: t.Optional(t.String()),
+          challengeId: t.Optional(t.String()),
+          assertion: t.Any(),
         }),
         response: {
-          200: t.Object({
-            options: publicKeyCredentialRequestOptions,
-            challengeId: t.Optional(t.String()),
-          }),
+          200: t.Object({ session: tokenResponse, profile: publicProfile }),
           400: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "beginPasskeyLogin" },
+        detail: { operationId: "completePasskeyLogin" },
       },
-    )
-    .post(
-      "/login/passkey/complete",
       async ({ body, set, headers, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -111,20 +125,6 @@ export function createPasskeyLoginRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({
-          identifier: t.Optional(t.String()),
-          challengeId: t.Optional(t.String()),
-          assertion: t.Any(),
-        }),
-        response: {
-          200: t.Object({ session: tokenResponse, profile: publicProfile }),
-          400: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "completePasskeyLogin" },
       },
     );
 }

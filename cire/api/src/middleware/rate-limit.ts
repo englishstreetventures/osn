@@ -37,7 +37,7 @@ export class RateLimiterUnbound extends Error {
  * session holder with no resolvable address still gets the 429.
  */
 export function rateLimitMiddleware(limiter: RateLimiterBackend) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async ({ request, set }) => {
+  return new Elysia().onBeforeHandle("plugin", async ({ request, set }) => {
     const ip = getClientIp(request.headers);
 
     if (isUnresolvedIp(ip)) {
@@ -70,7 +70,7 @@ export function rateLimitMiddleware(limiter: RateLimiterBackend) {
  * {@link RateLimiterUnbound} gets 503 `rate_limiter_unavailable`.
  */
 export function rateLimitMiddlewareByUser(limiter: RateLimiterBackend) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async (ctx) => {
+  return new Elysia().onBeforeHandle("plugin", async (ctx) => {
     const { set } = ctx;
     const osnProfileId = readOsnProfileId(ctx);
 

@@ -110,6 +110,7 @@ describe("a helper's run-sheet scope, painted", () => {
           const row = screen.getByText(handle).closest("li")!;
           const box = row.getBoundingClientRect();
           for (const part of row.querySelectorAll("select, button, span, label")) {
+            if (part.getClientRects().length === 0) continue;
             expect(
               contains(box, part.getBoundingClientRect()),
               `${part.getAttribute("aria-label") || part.textContent} inside ${handle}'s row`,

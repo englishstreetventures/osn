@@ -188,7 +188,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       creates.push(request.url());
   };
   page.on("request", watchCreates);
-  await signInToCireHost(flow, page, CLAIM_ARRIVAL);
+  await signInToCireHost(flow, page, { arriveAt: CLAIM_ARRIVAL });
 
   const form = page.locator("form").filter({
     has: page.getByRole("textbox", { name: "Wedding name" }),

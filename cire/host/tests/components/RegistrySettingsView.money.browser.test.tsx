@@ -196,6 +196,7 @@ describe("whose account money gifts are paid into, painted", () => {
         const box = row.getBoundingClientRect();
         const outside = [...row.querySelectorAll<HTMLElement>("select, button, p, a, span")].filter(
           (part) => {
+            if (part.getClientRects().length === 0) return false;
             const r = part.getBoundingClientRect();
             return r.left < box.left - 0.5 || r.right > box.right + 0.5;
           },

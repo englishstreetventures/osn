@@ -45,7 +45,7 @@ describe("osnAuth", () => {
   });
 
   function buildApp(db?: TestDb, allowed = true) {
-    return new Elysia({ aot: false })
+    return new Elysia()
       .use(rateLimitMiddleware(limiter(allowed)))
       .use(osnAuth(options(db)))
       .get("/probe", ({ osnProfileId }) => ({ profileId: osnProfileId ?? null }));
@@ -91,7 +91,7 @@ describe("osnAuth", () => {
     try {
       const send = async (allowed: boolean) => {
         const jwksUrl = `http://osn.test/${crypto.randomUUID()}/jwks.json`;
-        const app = new Elysia({ aot: false })
+        const app = new Elysia()
           .use(rateLimitMiddleware(limiter(allowed)))
           .use(osnAuth({ jwksUrl, audience: "osn-access" }))
           .get("/probe", ({ osnProfileId }) => ({ profileId: osnProfileId ?? null }));
@@ -209,7 +209,7 @@ describe("role gates behind osnAuth and a limiter mounted first", () => {
     seedBootstrapWedding(db);
     const token = await seedOrganiserSession(db, DEV_OWNER_PROFILE_ID);
     const membership = countingMembership();
-    const app = new Elysia({ aot: false })
+    const app = new Elysia()
       .use(rateLimitMiddleware(limiter(allowed)))
       .use(
         osnAuth({ jwksUrl: "http://osn.test/.well-known/jwks.json", audience: "osn-access", db }),

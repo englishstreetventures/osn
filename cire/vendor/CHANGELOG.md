@@ -1,5 +1,25 @@
 # @cire/vendor
 
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [841861e]
+- Updated dependencies [841861e]
+- Updated dependencies [e45c9b2]
+  - @cire/ui@0.7.3
+  - @shared/ui@0.27.0
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [3caca19]
+  - @shared/ui@0.26.0
+  - @shared/design-tokens@0.12.5
+  - @cire/ui@0.7.2
+  - @shared/toast@0.4.1
+
 ## 0.4.1
 
 ### Patch Changes

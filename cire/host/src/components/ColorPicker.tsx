@@ -2,6 +2,8 @@ import { oklchToRgb, parseColor } from "@cire/theme";
 import Button from "@cire/ui/button";
 import { CONTROL_HEIGHT, controlClass } from "@shared/ui/ui/control";
 import { Input } from "@shared/ui/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
 import {
   ColorPickerArea,
   ColorPickerAreaThumb,
@@ -10,7 +12,6 @@ import {
   ColorPickerSliderThumb,
   ColorPickerSwatch,
 } from "@ui-sdk/solid/color-picker";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover";
 import { createEffect, createSignal, createUniqueId, Show, untrack } from "solid-js";
 
 const DEFAULT_HEX = "#D4AF37";
@@ -30,6 +31,16 @@ function toHex(value: string): string | null {
   return `#${byte(r)}${byte(g)}${byte(b)}`.toUpperCase();
 }
 
+function ColourTrigger(props: SafeProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...props}
+      class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex w-auto items-center gap-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`}
+    />
+  );
+}
+
 function resolveHex(value: string | null, fallback?: string): string {
   return (value ? toHex(value) : null) ?? (fallback ? toHex(fallback) : null) ?? DEFAULT_HEX;
 }
@@ -42,7 +53,7 @@ function resolveHex(value: string | null, fallback?: string): string {
  * type="color">`: `onChange` emits a `#RRGGBB` string (or `null`), so the live
  * `ThemePreview` and the server-side colour allow-list keep working unchanged.
  *
- * Built on UI SDK's `ColorPicker` with its `Popover`: a saturation/brightness
+ * Built on UI SDK's `ColorPicker` inside `@shared/ui`'s `Popover`: a saturation/brightness
  * area and a hue slider for visual picking, and a clearly-labelled "Hex" field
  * front-and-centre so typing/pasting a hex code is obvious. The picker holds the
  * resolved colour only; "Default" stays outside it. We only emit upstream once
@@ -141,10 +152,10 @@ export default function ColorPicker(props: {
         onValueChange={onPicked}
         class="flex items-center gap-2"
       >
-        <Popover container={root.closest("dialog")}>
+        <Popover>
           <PopoverTrigger
             aria-label={`${props.label} colour`}
-            class={`${CONTROL_HEIGHT.form} ${controlClass("form", "flex w-auto items-center gap-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid")}`}
+            render={(attrs) => <ColourTrigger {...attrs} />}
           >
             <ColorPickerSwatch class="border-border rounded-hair h-5 w-5 shrink-0 border bg-(--color-picker-color)" />
             <Show
@@ -159,8 +170,15 @@ export default function ColorPicker(props: {
           <PopoverContent
             side="bottom"
             align="start"
+            flipAlign={false}
             sideOffset={8}
-            class="border-border bg-surface-raised text-text menu-pop flex w-56 flex-col gap-3 rounded-md border p-3 shadow-(--elev-2) outline-none"
+            initialFocus="auto"
+            focusRing={false}
+            motion="menu-pop"
+            variant="accent"
+            padding="loose"
+            container={root.closest("dialog")}
+            class="z-auto flex w-56 flex-col gap-3"
           >
             <ColorPickerArea class="relative h-32 w-full rounded-sm bg-(image:--color-area-background)">
               <ColorPickerAreaThumb

@@ -131,6 +131,15 @@ export function createChangeNoticeRoutes(
 
   return new Elysia({ prefix: "/internal/change-notices" }).post(
     "/:noticeId/send",
+    {
+      params: t.Object({ noticeId: t.String({ pattern: NOTICE_ID_PATTERN }) }),
+      body: t.Object({
+        dryRun: t.Boolean(),
+        expect: t.String({ pattern: "^[0-9a-f]{64}$" }),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: CHANGE_NOTICE_BATCH_LIMIT })),
+        resendUnconfirmed: t.Optional(t.Boolean()),
+      }),
+    },
     async ({ params, body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
       const refused = refuseWithoutBearerSecret(
@@ -195,15 +204,6 @@ export function createChangeNoticeRoutes(
         set.status = 500;
         return { error: "internal" };
       }
-    },
-    {
-      params: t.Object({ noticeId: t.String({ pattern: NOTICE_ID_PATTERN }) }),
-      body: t.Object({
-        dryRun: t.Boolean(),
-        expect: t.String({ pattern: "^[0-9a-f]{64}$" }),
-        limit: t.Optional(t.Integer({ minimum: 1, maximum: CHANGE_NOTICE_BATCH_LIMIT })),
-        resendUnconfirmed: t.Optional(t.Boolean()),
-      }),
     },
   );
 }
