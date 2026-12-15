@@ -60,10 +60,12 @@ async function at(
 
 /**
  * Waits until every finite animation on `page` has finished — a sheet's
- * entrance, a toast's — so a shot shows the page at rest. A resend button's
- * countdown is left out: it runs for a minute.
+ * entrance, a toast's — so a shot shows the page at rest. A dialog starts its
+ * entrance a frame after it mounts, so this waits for that start first. A
+ * resend button's countdown is left out: it runs for a minute.
  */
 export async function animationsSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.querySelector("[data-starting-style]") === null);
   await page.evaluate(() =>
     Promise.all(
       document

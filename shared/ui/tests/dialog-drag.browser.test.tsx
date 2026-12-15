@@ -227,10 +227,11 @@ function UncontrolledSheet(props: {
   tall?: boolean;
   field?: boolean;
   dismissible?: boolean;
+  onDismissAttempt?: (details: { reason: string }) => void;
   presentation?: "sheet" | "centred" | "bottom";
 }) {
   return (
-    <Dialog dismissible={props.dismissible}>
+    <Dialog dismissible={props.dismissible} onDismissAttempt={props.onDismissAttempt}>
       <DialogTrigger>Open</DialogTrigger>
       <DialogContent presentation={props.presentation ?? "sheet"}>
         <SheetParts {...props} />
@@ -703,7 +704,11 @@ describe("a bottom sheet, at a desk's width", () => {
 describe("a sheet that cannot close", () => {
   it("gives with resistance and goes back; Escape and the scrim do nothing", async () => {
     await atSize(390);
-    const { el } = await openSheet({ dismissible: false });
+    const attempts: string[] = [];
+    const { el } = await openSheet({
+      dismissible: false,
+      onDismissAttempt: (details) => attempts.push(details.reason),
+    });
     const f = finger();
     await f.down(handle(el));
     await f.by(150, 10);
@@ -713,10 +718,12 @@ describe("a sheet that cannot close", () => {
     await wait(100);
     await f.up(16);
     await atRest(el);
+    expect(attempts, "the drag asked to close").toEqual([]);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(scrimOf(el), { position: { x: 20, y: 20 } });
     await wait(300);
     expect(panel()).toBe(el);
+    expect(attempts).toEqual(["escape-key", "outside-press"]);
   });
 
   it("that turns unable to close in the middle of a drag, goes back however far it was pulled", async () => {
@@ -927,6 +934,17 @@ describe("a sheet that leaves", () => {
     }
     await gone();
     expect(behind).not.toHaveBeenCalled();
+    await frames();
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await cdp().send("Input.dispatchMouseEvent", {
+        type,
+        ...spot,
+        button: "left",
+        buttons: type === "mousePressed" ? 1 : 0,
+        clickCount: 1,
+      });
+    }
+    expect(behind, "a press once it had gone did not reach the page").toHaveBeenCalledTimes(1);
   });
 });
 

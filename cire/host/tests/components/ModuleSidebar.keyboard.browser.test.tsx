@@ -557,6 +557,18 @@ describe("in the sheet", () => {
     await expect.poll(focused).toBe(more);
   });
 
+  it("gives focus back to More when a press opened the menu without focusing it", async () => {
+    await page.viewport(414, 896);
+    mountAt(375);
+    const more = sheetTrigger();
+    (document.activeElement as HTMLElement | null)?.blur();
+    more.click();
+    await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
+    await expect.poll(focused).toBe(more);
+  });
+
   it("gives focus to the rail's open module when the shell widens with the menu open", async () => {
     await page.viewport(1280, 896);
     const { container } = mountAt(375);

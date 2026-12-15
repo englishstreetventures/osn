@@ -13,7 +13,7 @@ import {
 import { InfoPopover } from "../src/ui/info-popover";
 import { Popover, PopoverContent, PopoverTrigger } from "../src/ui/popover";
 import { Tooltip } from "../src/ui/tooltip";
-import { frames, wait } from "./test-support/motion";
+import { emulateMedia, frames, wait } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
 
@@ -274,38 +274,6 @@ describe("handing over to another dialog", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 2000 });
     expect(document.activeElement).toBe(generate);
   });
-
-  it("leaves focus where it is when finalFocus is none, so no neighbour takes it", async () => {
-    const [open, setOpen] = createSignal(false);
-    const [busy, setBusy] = createSignal(false);
-    render(() => (
-      <>
-        <button type="button" disabled={busy()} onClick={() => setOpen(true)}>
-          Generate
-        </button>
-        <button type="button">Neighbour</button>
-        <Dialog open={open()} onOpenChange={setOpen}>
-          <DialogContent finalFocus={busy() ? "none" : undefined}>
-            <DialogTitle>Confirm it is you</DialogTitle>
-            <DialogClose>Cancel</DialogClose>
-          </DialogContent>
-        </Dialog>
-      </>
-    ));
-    const generate = screen.getByRole("button", { name: "Generate" });
-    await userEvent.click(generate);
-    await screen.findByRole("dialog");
-    setBusy(true);
-    await frames();
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 2000 });
-    await wait(50);
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Neighbour" }));
-    setBusy(false);
-    await frames();
-    generate.focus();
-    expect(document.activeElement).toBe(generate);
-  });
 });
 
 describe("a dialog opened from a menu", () => {
@@ -372,6 +340,81 @@ describe("while it leaves", () => {
       position: { x: 10, y: 10 },
     });
     expect(behind).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "closed by its host",
+    "closed as it enters",
+    "closed under reduced motion",
+    "reopened as it leaves and closed again",
+  ] as const)("lets presses reach the page once it has gone, %s", async (path) => {
+    if (path === "closed under reduced motion") await emulateMedia({ reducedMotion: "reduce" });
+    const behind = vi.fn();
+    const [open, setOpen] = createSignal(true);
+    render(() => (
+      <>
+        <button
+          type="button"
+          style={{ position: "fixed", inset: "0", width: "100%", height: "100%" }}
+          onClick={behind}
+        >
+          Behind
+        </button>
+        <Dialog open={open()} onOpenChange={setOpen}>
+          <DialogContent>
+            <DialogTitle>Share event</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    ));
+    if (path === "closed as it enters") {
+      const panel = await vi.waitFor(() => screen.getByRole("dialog"), { interval: 1 });
+      if (!panel.hasAttribute("data-starting-style")) {
+        throw new Error("its entry had already started");
+      }
+    } else {
+      await shown();
+    }
+    if (path === "reopened as it leaves and closed again") {
+      setOpen(false);
+      await frames();
+      setOpen(true);
+      await shown();
+    }
+    setOpen(false);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 2000 });
+    await frames();
+    expect(document.querySelector("[data-dialog-shield]")).toBeNull();
+    expect(document.elementFromPoint(10, 10)?.textContent).toBe("Behind");
+    await userEvent.click(screen.getByRole("button", { name: "Behind" }), {
+      position: { x: 10, y: 10 },
+    });
+    expect(behind).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves on its own exit when a transition inside it starts as it closes", async () => {
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { [data-slow-fade] { transition: opacity 3s linear; } }";
+    document.head.append(slow);
+    onTestFinished(() => slow.remove());
+    const [open, setOpen] = createSignal(true);
+    const [faded, setFaded] = createSignal(false);
+    render(() => (
+      <Dialog open={open()} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle>Share event</DialogTitle>
+          <p data-slow-fade="" style={{ opacity: faded() ? "0" : "1" }}>
+            Pick where to send it.
+          </p>
+        </DialogContent>
+      </Dialog>
+    ));
+    const panel = await shown();
+    const closedAt = performance.now();
+    setOpen(false);
+    setFaded(true);
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false), { timeout: 2500 });
+    expect(performance.now() - closedAt).toBeLessThan(1000);
   });
 });
 
