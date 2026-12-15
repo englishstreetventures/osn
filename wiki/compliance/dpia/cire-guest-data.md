@@ -104,7 +104,9 @@ final sign-off now turns only on the residual retention gaps below.
   the record always names what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household sees its own answers whether or
   not the question is still asked, and clears them at any plan tier until the
-  RSVP deadline. The consent record goes with the last answer or dietary need
+  RSVP deadline. While a guest's reply is no or maybe, the invite shows them
+  none of their own answers, so they take them back by changing the reply or
+  by asking the hosts or us; the API accepts a clear on any reply. The consent record goes with the last answer or dietary need
   it stood for. An owner may
   download the answers, and catering lists with meals and dietary needs, for
   the caterer. Answers go with the guest's invitation and with the 1-year

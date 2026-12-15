@@ -27,7 +27,8 @@ const HOST_RECORDS_PLUS_ONE =
 
 const NAMES_ANSWERS = [
   ["what is collected", "Your meal choice and answers to your hosts’ questions, if they ask any"],
-  ["why, and the basis", "Meal choices and answers to your hosts’ questions — so your hosts"],
+  ["why", "Meal choices and answers to your hosts’ questions — so your hosts"],
+  ["the basis", "The basis is the same explicit consent, yours or that of a guest you bring"],
   [
     "a plus-one's consent",
     "Your dietary requirements, meal choice and answers rest on your explicit",
@@ -38,9 +39,11 @@ const NAMES_ANSWERS = [
     "dietary needs, meal choices, answers to your hosts’ questions, email",
   ],
   [
-    "how to withdraw",
-    "consent to the dietary and access information, to your meal choice and answers",
+    "the right to withdraw",
+    "consent to the dietary and access information, to your meal choice and",
   ],
+  ["how to withdraw", "while your reply says you are coming and RSVPs are open, or by asking"],
+  ["after a no or a maybe", "stop showing to your hosts and on your invitation. We keep them"],
 ] as const;
 
 async function guestNoticeText(page: Page): Promise<string> {
@@ -266,7 +269,7 @@ test("cire-privacy-pages", async ({ page, browser, flow }) => {
       "the overview says meal choices and answers rest on consent",
       true,
       (await mainText(page)).includes(
-        "Dietary and access details, meal choices and answers to hosts’ questions are optional",
+        "Dietary and access details, meal choices and answers to hosts’ questions are optional, and kept only with explicit consent, which can be withdrawn at any time",
       ),
     );
     await page.goto(`${PRIVACY}/hosts`);
