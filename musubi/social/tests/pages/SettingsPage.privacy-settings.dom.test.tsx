@@ -1,7 +1,7 @@
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@osn/auth-ui/ProfileOnboarding", () => ({ ProfileOnboarding: () => null }));
 vi.mock("../../src/components/SecuritySection", () => ({ default: () => null }));
@@ -104,6 +104,10 @@ function renderSettings(tab: Tab) {
     ),
   });
 }
+
+beforeAll(async () => {
+  await import("../../src/components/ConnectedAppsSection");
+});
 
 afterEach(() => cleanup());
 
