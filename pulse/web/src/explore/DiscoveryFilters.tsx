@@ -193,7 +193,6 @@ function FilterFields(props: {
 
         <Show when={props.signedIn}>
           <Checkbox
-            size="sm"
             checked={draft().friendsOnly}
             onChange={(checked) => setField("friendsOnly", checked)}
             label="Only events hosted by or RSVPed by friends"
