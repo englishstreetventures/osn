@@ -187,10 +187,8 @@ export function AnimatedModal(props: AnimatedModalProps) {
   return (
     <Modal
       open={open()}
-      onClose={() => {
-        setOpen(false);
-        props.onClose();
-      }}
+      onClose={() => setOpen(false)}
+      afterClose={props.onClose}
       label={props.label}
       labelledBy={props.labelledBy}
       frame

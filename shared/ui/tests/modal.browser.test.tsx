@@ -207,6 +207,40 @@ describe("Modal", () => {
   });
 });
 
+describe("Modal — the defaults a caller inherits", () => {
+  const paint = (value: string) => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = value;
+    document.body.append(probe);
+    const computed = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return computed;
+  };
+
+  it("a centred panel: at most 30rem wide, 24px in, capped at 85vh, on the raised surface", () => {
+    const { dialog } = mount();
+    const style = getComputedStyle(dialog());
+    expect(style.maxWidth).toBe(`${30 * 16}px`);
+    expect([style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]).toEqual([
+      "24px",
+      "24px",
+      "24px",
+      "24px",
+    ]);
+    expect(style.maxHeight).toBe(`${Math.round(window.innerHeight * 0.85 * 100) / 100}px`);
+    expect(style.overflowY).toBe("auto");
+    expect(style.backgroundColor).toBe(paint("var(--color-ui-surface-raised)"));
+  });
+
+  it("a frame: no padding, clipped, a column", () => {
+    const { dialog } = mount({ frame: true });
+    const style = getComputedStyle(dialog());
+    expect(style.paddingTop).toBe("0px");
+    expect(style.overflowY).toBe("clip");
+    expect(style.flexDirection).toBe("column");
+  });
+});
+
 describe("Modal — the exit", () => {
   async function waitForClosed(dialog: HTMLDialogElement, budgetMs = 2000) {
     const deadline = performance.now() + budgetMs;

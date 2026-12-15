@@ -63,6 +63,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const noticeId = createUniqueId();
 
   const dismiss = () => {
+    if (!props.open) return;
     haptic("dismiss");
     props.onClose();
   };

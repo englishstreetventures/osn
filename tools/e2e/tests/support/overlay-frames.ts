@@ -6,6 +6,9 @@ export type OverlayRun = "ui-enter" | "ui-exit";
 /** A `Dialog` sheet below `md` moving in or out, which it does on transitions alone. */
 export type SheetMove = "sheet-in" | "sheet-out";
 
+/** A `Modal`'s `<dialog>` coming in from `@starting-style`, or leaving on `data-closing`: transitions too. */
+export type ModalMove = "modal-in" | "modal-out";
+
 /** What the panel computed on the held frame. */
 export interface HeldFrame {
   /** The computed `transform`, as the browser wrote it. */
@@ -14,6 +17,8 @@ export interface HeldFrame {
   identity: boolean;
   /** The matrix's horizontal scale, to three places. */
   scale: number;
+  /** The transform's own vertical shift, to the whole px. */
+  rise: number;
   opacity: number;
   /** How far the panel sits below the window's bottom edge, to the whole px. */
   shiftY: number;
@@ -29,14 +34,15 @@ interface HeldWindow {
 
 /**
  * Holds the first `run` that starts on an element matching `selector`, at
- * `at` (0 to 1) of the way through: a keyframe run by name, or a sheet's first
- * `transform` or `opacity` transition as it opens or closes. Returns a read
- * that waits until the frame has been caught, then gives it back.
+ * `at` (0 to 1) of the way through: a keyframe run by name, or a sheet's or a
+ * `Modal`'s first `transform` or `opacity` transition as it opens or closes.
+ * Returns a read that waits until the frame has been caught, then gives it
+ * back.
  */
 export async function holdOverlay(
   page: Page,
   selector: string,
-  run: OverlayRun | SheetMove,
+  run: OverlayRun | SheetMove | ModalMove,
   at: number,
 ): Promise<() => Promise<HeldFrame>> {
   const key = `${selector}|${run}`;
@@ -45,21 +51,24 @@ export async function holdOverlay(
       const held = ((window as HeldWindow).__heldFrames ??= {});
       held[slot] = undefined;
       const sheet = name === "sheet-in" || name === "sheet-out";
-      const type = sheet ? "transitionrun" : "animationstart";
+      const modal = name === "modal-in" || name === "modal-out";
+      const type = sheet || modal ? "transitionrun" : "animationstart";
       const listen = (event: Event) => {
-        if (sheet) {
-          const property = (event as TransitionEvent).propertyName;
-          if (property !== "transform" && property !== "opacity") return;
+        if (sheet || modal) {
+          const move = event as TransitionEvent;
+          if (move.pseudoElement !== "") return;
+          if (move.propertyName !== "transform" && move.propertyName !== "opacity") return;
         } else if ((event as AnimationEvent).animationName !== name) return;
         const panel = event.target;
         if (!(panel instanceof HTMLElement) || !panel.matches(sel)) return;
         if (sheet && !panel.hasAttribute(name === "sheet-in" ? "data-expanded" : "data-closed")) {
           return;
         }
+        if (modal && panel.hasAttribute("data-closing") !== (name === "modal-out")) return;
         document.removeEventListener(type, listen, true);
         const before = panel.previousElementSibling;
         const scrim =
-          before instanceof HTMLElement && getComputedStyle(before).position === "fixed"
+          !modal && before instanceof HTMLElement && getComputedStyle(before).position === "fixed"
             ? [before]
             : [];
         const runs = [panel, ...scrim].flatMap((el) => el.getAnimations());
@@ -93,6 +102,7 @@ export async function holdOverlay(
         ...frame,
         identity: matrix.isIdentity,
         scale: Math.round(matrix.a * 1000) / 1000,
+        rise: Math.round(matrix.f),
       };
     }, key);
   };

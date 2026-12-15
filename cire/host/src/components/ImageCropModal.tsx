@@ -80,6 +80,12 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   let imgEl: HTMLImageElement | undefined;
   let cropper: Cropper | undefined;
   const [busy, setBusy] = createSignal(false);
+  const [open, setOpen] = createSignal(true);
+  const dismiss = () => {
+    if (!open()) return;
+    haptic("dismiss");
+    setOpen(false);
+  };
   const [error, setError] = createSignal<string | null>(null);
   const [preset, setPreset] = createSignal<AspectPresetId>(
     presetForCrop(props.initialCrop, props.slot),
@@ -261,7 +267,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     try {
       await props.onSave(crop);
       haptic("commit");
-      props.onClose();
+      setOpen(false);
     } catch {
       haptic("reject");
       setError("Could not save the crop. Please try again.");
@@ -276,7 +282,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     try {
       await props.onReset();
       haptic("commit");
-      props.onClose();
+      setOpen(false);
     } catch {
       haptic("reject");
       setError("Could not reset the crop. Please try again.");
@@ -287,8 +293,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
 
   return (
     <Modal
-      open
-      onClose={props.onClose}
+      open={open()}
+      onClose={dismiss}
+      afterClose={props.onClose}
       dismissable={!busy()}
       label="Crop image"
       class="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-auto"
@@ -342,14 +349,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
           Reset to full image
         </Button>
         <div class="flex items-center gap-3">
-          <Button
-            variant="quiet"
-            onClick={() => {
-              haptic("dismiss");
-              props.onClose();
-            }}
-            disabled={busy()}
-          >
+          <Button variant="quiet" onClick={dismiss} disabled={busy()}>
             Cancel
           </Button>
           <Button variant="primary" onClick={() => void handleSave()} disabled={busy()}>

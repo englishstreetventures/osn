@@ -1,14 +1,9 @@
 import { Button } from "@shared/ui/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@shared/ui/ui/dialog";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
-import { Show, createSignal } from "solid-js";
+import { Modal, useModalClose } from "@shared/ui/ui/modal";
+import { ModalFooter, ModalHeader, ModalTitle } from "@shared/ui/ui/modal-parts";
+import { Show, createSignal, createUniqueId } from "solid-js";
 
 export interface DiscoveryFilterValues {
   from: string | null;
@@ -69,6 +64,32 @@ export function DiscoveryFilters(props: {
   value: DiscoveryFilterValues;
   onApply: (v: DiscoveryFilterValues) => void;
 }) {
+  const titleId = createUniqueId();
+  return (
+    <Modal
+      open={props.open}
+      onClose={() => props.onOpenChange(false)}
+      labelledBy={titleId}
+      surface="surface"
+      frame
+      class="max-h-[85dvh] max-w-lg"
+    >
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <ModalHeader>
+          <ModalTitle id={titleId}>More filters</ModalTitle>
+        </ModalHeader>
+        <FilterFields signedIn={props.signedIn} value={props.value} onApply={props.onApply} />
+      </div>
+    </Modal>
+  );
+}
+
+function FilterFields(props: {
+  signedIn: boolean;
+  value: DiscoveryFilterValues;
+  onApply: (v: DiscoveryFilterValues) => void;
+}) {
+  const close = useModalClose();
   const [draft, setDraft] = createSignal<DiscoveryFilterValues>({ ...props.value });
   const [geoBusy, setGeoBusy] = createSignal(false);
   const [geoError, setGeoError] = createSignal<string | null>(null);
@@ -79,145 +100,130 @@ export function DiscoveryFilters(props: {
   ) => setDraft((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(v) => {
-        if (v) setDraft({ ...props.value });
-        props.onOpenChange(v);
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>More filters</DialogTitle>
-        </DialogHeader>
-
-        <div class="flex flex-col gap-4 p-4">
-          <div class="grid grid-cols-2 gap-3">
-            <div class="flex flex-col gap-1">
-              <Label for="discovery-from">From</Label>
-              <Input
-                id="discovery-from"
-                type="datetime-local"
-                value={draft().from ?? ""}
-                onInput={(e) => setField("from", e.currentTarget.value || null)}
-              />
-            </div>
-            <div class="flex flex-col gap-1">
-              <Label for="discovery-to">To</Label>
-              <Input
-                id="discovery-to"
-                type="datetime-local"
-                value={draft().to ?? ""}
-                onInput={(e) => setField("to", e.currentTarget.value || null)}
-              />
-            </div>
-          </div>
-
+    <>
+      <div class="flex flex-col gap-4 p-4">
+        <div class="grid grid-cols-2 gap-3">
           <div class="flex flex-col gap-1">
-            <Label for="discovery-radius">Within radius (km)</Label>
+            <Label for="discovery-from">From</Label>
             <Input
-              id="discovery-radius"
-              type="number"
-              min="1"
-              max="500"
-              step="1"
-              placeholder="e.g. 25"
-              value={draft().radiusKm ?? ""}
-              onInput={(e) => setField("radiusKm", toNumberOrNull(e.currentTarget.value))}
+              id="discovery-from"
+              type="datetime-local"
+              value={draft().from ?? ""}
+              onInput={(e) => setField("from", e.currentTarget.value || null)}
             />
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-muted-foreground text-xs">
-                <Show
-                  when={draft().coords}
-                  fallback="Click 'Use my location' to enable. Max 500km."
-                >
-                  Using your location. Max 500km.
-                </Show>
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={geoBusy()}
-                onClick={async () => {
-                  setGeoBusy(true);
-                  setGeoError(null);
-                  const pos = await getCurrentPosition();
-                  setGeoBusy(false);
-                  if (pos) setField("coords", pos);
-                  else setGeoError("Couldn't resolve your location.");
-                }}
-              >
-                {draft().coords ? "Update location" : "Use my location"}
-              </Button>
-            </div>
-            <Show when={geoError()}>
-              <p class="text-destructive text-xs">{geoError()}</p>
-            </Show>
           </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div class="flex flex-col gap-1">
-              <Label for="discovery-price-min">Price min</Label>
-              <Input
-                id="discovery-price-min"
-                type="number"
-                min="0"
-                step="1"
-                placeholder="0"
-                value={draft().priceMin ?? ""}
-                onInput={(e) => setField("priceMin", toNumberOrNull(e.currentTarget.value))}
-              />
-            </div>
-            <div class="flex flex-col gap-1">
-              <Label for="discovery-price-max">Price max</Label>
-              <Input
-                id="discovery-price-max"
-                type="number"
-                min="0"
-                step="1"
-                placeholder="Any"
-                value={draft().priceMax ?? ""}
-                onInput={(e) => setField("priceMax", toNumberOrNull(e.currentTarget.value))}
-              />
-            </div>
+          <div class="flex flex-col gap-1">
+            <Label for="discovery-to">To</Label>
+            <Input
+              id="discovery-to"
+              type="datetime-local"
+              value={draft().to ?? ""}
+              onInput={(e) => setField("to", e.currentTarget.value || null)}
+            />
           </div>
+        </div>
 
-          <Show when={props.signedIn}>
-            <label class="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={draft().friendsOnly}
-                onChange={(e) => setField("friendsOnly", e.currentTarget.checked)}
-              />
-              Only events hosted by or RSVPed by friends
-            </label>
+        <div class="flex flex-col gap-1">
+          <Label for="discovery-radius">Within radius (km)</Label>
+          <Input
+            id="discovery-radius"
+            type="number"
+            min="1"
+            max="500"
+            step="1"
+            placeholder="e.g. 25"
+            value={draft().radiusKm ?? ""}
+            onInput={(e) => setField("radiusKm", toNumberOrNull(e.currentTarget.value))}
+          />
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-muted-foreground text-xs">
+              <Show when={draft().coords} fallback="Click 'Use my location' to enable. Max 500km.">
+                Using your location. Max 500km.
+              </Show>
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={geoBusy()}
+              onClick={async () => {
+                setGeoBusy(true);
+                setGeoError(null);
+                const pos = await getCurrentPosition();
+                setGeoBusy(false);
+                if (pos) setField("coords", pos);
+                else setGeoError("Couldn't resolve your location.");
+              }}
+            >
+              {draft().coords ? "Update location" : "Use my location"}
+            </Button>
+          </div>
+          <Show when={geoError()}>
+            <p class="text-destructive text-xs">{geoError()}</p>
           </Show>
         </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setDraft(emptyFilters());
-              props.onApply(emptyFilters());
-              props.onOpenChange(false);
-            }}
-          >
-            Clear
-          </Button>
-          <Button
-            type="button"
-            onClick={() => {
-              props.onApply(draft());
-              props.onOpenChange(false);
-            }}
-          >
-            Apply
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="flex flex-col gap-1">
+            <Label for="discovery-price-min">Price min</Label>
+            <Input
+              id="discovery-price-min"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="0"
+              value={draft().priceMin ?? ""}
+              onInput={(e) => setField("priceMin", toNumberOrNull(e.currentTarget.value))}
+            />
+          </div>
+          <div class="flex flex-col gap-1">
+            <Label for="discovery-price-max">Price max</Label>
+            <Input
+              id="discovery-price-max"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Any"
+              value={draft().priceMax ?? ""}
+              onInput={(e) => setField("priceMax", toNumberOrNull(e.currentTarget.value))}
+            />
+          </div>
+        </div>
+
+        <Show when={props.signedIn}>
+          <label class="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft().friendsOnly}
+              onChange={(e) => setField("friendsOnly", e.currentTarget.checked)}
+            />
+            Only events hosted by or RSVPed by friends
+          </label>
+        </Show>
+      </div>
+
+      <ModalFooter>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setDraft(emptyFilters());
+            props.onApply(emptyFilters());
+            close?.();
+          }}
+        >
+          Clear
+        </Button>
+        <Button
+          type="button"
+          onClick={() => {
+            props.onApply(draft());
+            close?.();
+          }}
+        >
+          Apply
+        </Button>
+      </ModalFooter>
+    </>
   );
 }

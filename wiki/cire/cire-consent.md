@@ -7,7 +7,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-landing]]"
   - "[[cire-envelope]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 # Cire site-wide consent framework
 
@@ -302,13 +302,14 @@ mounted first.
   The first-layer prompt is an `@shared/ui` `Modal` sheet at every width on
   both designs' pages, the gift registry and the 404 page. Nothing but an
   answer closes it, so once answered nothing is left over the invite's hero.
-  - `closedby="none"` keeps Escape and the back gesture away from it in
-    browsers that support the attribute, where the back gesture then goes
-    back a page, as it does anywhere else. Elsewhere Escape and the back
-    gesture fire a `cancel`, which is refused, and where the browser will not
-    allow that (it does only after the guest has interacted), the dialog
-    closes and a fresh one opens at once — so in those browsers the back
-    gesture does nothing until the guest answers. A tap on the backdrop does
+  - `closedby="none"` keeps Escape away from it in every browser, since
+    `Modal` reads the attribute before it acts on the key, and keeps the back
+    gesture away in browsers that support the attribute, where the back
+    gesture then goes back a page, as it does anywhere else. Elsewhere the
+    back gesture fires a `cancel`, which is refused, and where the browser
+    will not allow that (it does only after the guest has interacted), the
+    dialog closes and a fresh one opens at once — so in those browsers the
+    back gesture does nothing until the guest answers. A tap on the backdrop does
     nothing (`dismissable={false}`). There is no close button.
   - **It opens on its heading.** Focus never starts on an answer, which would
     be a nudge, nor on a link, where a stray Enter would leave the page.
@@ -385,7 +386,7 @@ open two stacked copies with two independent drafts.
 
 The banner draws nothing until its own island mounts. Every island shares the consent store, so another island may have filled it first; drawing the prompt during this island's hydration would then differ from the server's empty markup, and Solid abandons the island. "Choose" swaps the first-layer dialog for the preferences dialog in one update, so the top layer never holds two modal dialogs.
 
-Closing the preferences dialog is not a decision. Escape and a backdrop tap throw the draft away, and its `onClose` calls only `closeConsentPreferences`, so no way out of it writes a record. It uses `@shared/ui`'s `Modal`, not the invite's `AnimatedModal`, because `/privacy` and `/terms` carry no invite theme.
+Closing the preferences dialog is not a decision. Escape and a backdrop tap throw the draft away and play the dialog's exit; once it has finished, `afterClose` calls only `closeConsentPreferences`, so no way out of it writes a record. Save closes it through the store at once, with no exit, since a withdrawn consent may reload the page. It uses `@shared/ui`'s `Modal`, not the invite's `AnimatedModal`, because `/privacy` and `/terms` carry no invite theme.
 
 ## Legacy migration
 

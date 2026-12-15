@@ -32,6 +32,7 @@
     "./ui/menu-touch-classes": "./src/ui/menu-touch-classes.ts",
     "./ui/meter": "./src/ui/meter.tsx",
     "./ui/modal": "./src/ui/modal.tsx",
+    "./ui/modal-parts": "./src/ui/modal-parts.tsx",
     "./ui/notice": "./src/ui/notice.tsx",
     "./ui/orb": {
       "types": "./src/ui/orb-api.ts",

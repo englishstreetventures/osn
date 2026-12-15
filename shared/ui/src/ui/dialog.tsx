@@ -24,6 +24,7 @@ import {
 
 import { readsLinearEasing, settleCurve } from "../lib/spring";
 import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
+import { CLOSE_GLYPH, SCROLL_EDGE, stickyHeader } from "./modal-parts";
 import type { PartProps } from "./props";
 import {
   CLOSE_ENDS_WITHIN_PX,
@@ -68,10 +69,7 @@ function Dialog(props: DialogRootProps) {
 const DialogTrigger = KobalteDialog.Trigger;
 const DIALOG_CLOSE_TREATMENT = {
   bare: "",
-  glyph:
-    "base:text-ui-ink-secondary base:hover:text-ui-ink base:text-ui-lg base:leading-none " +
-    "base:cursor-pointer base:[transition-property:color] " +
-    "base:[transition-duration:var(--ui-dur-fast)] base:[transition-timing-function:var(--ui-ease-out)]",
+  glyph: CLOSE_GLYPH,
 } satisfies Readonly<Record<"bare" | "glyph", string>>;
 
 /**
@@ -690,10 +688,6 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
   );
 };
 
-const SCROLL_EDGE =
-  "supports-[animation-timeline:scroll()]:base:border-b-transparent " +
-  "supports-[animation-timeline:scroll()]:base:after:scroll-edge-fade";
-
 const SHEET_HANDLE = "max-md:base:touch-none max-md:base:select-none";
 const BOTTOM_HANDLE = "base:touch-none base:select-none";
 
@@ -701,22 +695,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class", "ref");
   const sheet = useContext(SheetHandleContext);
   let header: HTMLDivElement | undefined;
-  onSettled(() => {
-    const row = header;
-    const panel = row?.closest<HTMLElement>('[role="dialog"]');
-    if (!row || !panel || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const tall = row.offsetHeight > panel.clientHeight / 3;
-      row.style.position = tall ? "static" : "";
-      panel.style.setProperty("--ui-dialog-header-height", `${tall ? 0 : row.offsetHeight}px`);
-    });
-    observer.observe(row);
-    observer.observe(panel);
-    return () => {
-      observer.disconnect();
-      panel.style.removeProperty("--ui-dialog-header-height");
-    };
-  });
+  onSettled(() => (header ? stickyHeader(header) : undefined));
   return (
     <div
       ref={(el) => {

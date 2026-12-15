@@ -165,6 +165,9 @@ beforeEach(() => {
   });
 });
 
+const drawerGone = () =>
+  waitFor(() => expect(document.querySelector('dialog[aria-label="Edit event"]')).toBeNull());
+
 describe("EventsEditor", () => {
   afterEach(() => {
     cleanup();
@@ -240,7 +243,10 @@ describe("EventsEditor", () => {
 
     const edit = (i: number) =>
       fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[i]!);
-    const done = () => fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const done = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await drawerGone();
+    };
 
     edit(0);
     await waitFor(() => expect(screen.getByLabelText("Venue name")).toBeTruthy());
@@ -252,7 +258,7 @@ describe("EventsEditor", () => {
     expect(description.value).toBe("Mass at 3.");
     fireEvent.input(venue, { target: { value: "St Mary's Hall" } });
     fireEvent.input(description, { target: { value: "Mass at 3.\nDrinks after." } });
-    done();
+    await done();
 
     edit(1);
     await waitFor(() =>
@@ -261,7 +267,7 @@ describe("EventsEditor", () => {
       ),
     );
     fireEvent.input(screen.getByLabelText("Venue name"), { target: { value: "" } });
-    done();
+    await done();
 
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Save changes/i })));
     await waitFor(() =>
@@ -653,6 +659,7 @@ describe("EventsEditor", () => {
       timezone: "AEST",
     });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await drawerGone();
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]!);
     const warning = (

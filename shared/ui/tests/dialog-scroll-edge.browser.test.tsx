@@ -115,7 +115,7 @@ describe("a sheet taller than 85% of a 390px phone", () => {
     const band = getComputedStyle(header, "::after");
     expect(band.position).toBe("absolute");
     expect(band.height).toBe(`${FADE}px`);
-    expect(band.backgroundImage).toMatch(/^linear-gradient\(/);
+    expect(band.maskImage).toMatch(/^linear-gradient\(/);
     expect(band.pointerEvents).toBe("none");
     const inner =
       header.getBoundingClientRect().height -
@@ -140,9 +140,10 @@ describe("a sheet taller than 85% of a 390px phone", () => {
       if (surface) document.documentElement.style.setProperty("--ui-surface", surface);
       const { panel, header } = await open({ presentation: "sheet", fields: 24 });
       await scrollTo(panel, end(panel) / 2);
-      const image = getComputedStyle(header, "::after").backgroundImage;
+      const band = getComputedStyle(header, "::after");
       const background = getComputedStyle(panel).backgroundColor;
-      expect(image).toBe(`linear-gradient(${background}, rgba(0, 0, 0, 0))`);
+      expect(band.backgroundColor).toBe(background);
+      expect(band.maskImage).toBe("linear-gradient(rgb(0, 0, 0), rgba(0, 0, 0, 0))");
       expect(getComputedStyle(header).backgroundColor).toBe(background);
       await page.screenshot({
         path: shot(`sheet-390-middle-${surface ? "dark-surface" : "palette"}`),

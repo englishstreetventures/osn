@@ -1,12 +1,7 @@
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogClose,
-} from "@shared/ui/ui/dialog";
+import { Modal } from "@shared/ui/ui/modal";
+import { ModalClose, ModalHeader, ModalTitle } from "@shared/ui/ui/modal-parts";
 import { Tabs, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { createRead } from "../lib/read";
 import { fetchRsvpsByStatus, type Rsvp, type RsvpStatus } from "../lib/rsvps";
@@ -31,10 +26,31 @@ type Tab = "going" | "maybe" | "not_going" | "invited";
  * but a dedicated copy gives better UX than a blank modal.
  */
 export function RsvpModal(props: {
+  open: boolean;
   event: Event;
   currentProfileId?: string | null;
   onClose: () => void;
 }) {
+  const titleId = createUniqueId();
+  return (
+    <Modal
+      open={props.open}
+      onClose={props.onClose}
+      labelledBy={titleId}
+      surface="surface"
+      frame
+      class="max-h-[85dvh] max-w-lg"
+    >
+      <ModalHeader>
+        <ModalTitle id={titleId}>Guest list</ModalTitle>
+        <ModalClose aria-label="Close">×</ModalClose>
+      </ModalHeader>
+      <GuestList event={props.event} currentProfileId={props.currentProfileId} />
+    </Modal>
+  );
+}
+
+function GuestList(props: { event: Event; currentProfileId?: string | null }) {
   const [tab, setTab] = createSignal<Tab>("going");
   const source = createMemo(() => ({
     eventId: props.event.id,
@@ -61,74 +77,60 @@ export function RsvpModal(props: {
   ];
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose();
-      }}
-    >
-      <DialogContent class="flex flex-col">
-        <DialogHeader>
-          <DialogTitle>Guest list</DialogTitle>
-          <DialogClose aria-label="Close" treatment="glyph">
-            ×
-          </DialogClose>
-        </DialogHeader>
+    <>
+      <div class="border-border overflow-x-auto border-b p-2">
+        <Tabs value={tab()} onChange={(v) => setTab(v as Tab)}>
+          <TabsList>
+            <For each={tabs.filter((t) => t.show())}>
+              {(t) => (
+                <TabsTrigger value={t.id} size="sm">
+                  {t.label}
+                </TabsTrigger>
+              )}
+            </For>
+          </TabsList>
+        </Tabs>
+      </div>
 
-        <div class="border-border overflow-x-auto border-b p-2">
-          <Tabs value={tab()} onChange={(v) => setTab(v as Tab)}>
-            <TabsList>
-              <For each={tabs.filter((t) => t.show())}>
-                {(t) => (
-                  <TabsTrigger value={t.id} size="sm">
-                    {t.label}
-                  </TabsTrigger>
+      <div class="flex-1 overflow-y-auto p-4">
+        <Show
+          when={!locked()}
+          fallback={
+            <div class="py-8 text-center">
+              <p class="text-muted-foreground text-sm">This event's guest list is private.</p>
+              <p class="text-muted-foreground mt-1 text-xs">
+                Only the organiser can see who's attending.
+              </p>
+            </div>
+          }
+        >
+          <Show when={list() === "loading"}>
+            <p class="text-muted-foreground py-4 text-center text-sm">Loading…</p>
+          </Show>
+          <Show when={list() === "empty"}>
+            <p class="text-muted-foreground py-4 text-center text-sm">No one here yet.</p>
+          </Show>
+          <Show when={list() === "shown"}>
+            <ul class="flex flex-col gap-2">
+              <For each={rsvps() ?? []}>
+                {(rsvp: Rsvp) => (
+                  <li class="flex items-center gap-3">
+                    <RsvpAvatar rsvp={rsvp} />
+                    <div class="min-w-0 flex-1">
+                      <p class="text-foreground truncate text-sm font-medium">
+                        {rsvp.profile?.displayName ?? `@${rsvp.profile?.handle ?? "unknown"}`}
+                      </p>
+                      <Show when={rsvp.profile?.handle && rsvp.profile?.displayName}>
+                        <p class="text-muted-foreground text-xs">@{rsvp.profile!.handle}</p>
+                      </Show>
+                    </div>
+                  </li>
                 )}
               </For>
-            </TabsList>
-          </Tabs>
-        </div>
-
-        <div class="flex-1 overflow-y-auto p-4">
-          <Show
-            when={!locked()}
-            fallback={
-              <div class="py-8 text-center">
-                <p class="text-muted-foreground text-sm">This event's guest list is private.</p>
-                <p class="text-muted-foreground mt-1 text-xs">
-                  Only the organiser can see who's attending.
-                </p>
-              </div>
-            }
-          >
-            <Show when={list() === "loading"}>
-              <p class="text-muted-foreground py-4 text-center text-sm">Loading…</p>
-            </Show>
-            <Show when={list() === "empty"}>
-              <p class="text-muted-foreground py-4 text-center text-sm">No one here yet.</p>
-            </Show>
-            <Show when={list() === "shown"}>
-              <ul class="flex flex-col gap-2">
-                <For each={rsvps() ?? []}>
-                  {(rsvp: Rsvp) => (
-                    <li class="flex items-center gap-3">
-                      <RsvpAvatar rsvp={rsvp} />
-                      <div class="min-w-0 flex-1">
-                        <p class="text-foreground truncate text-sm font-medium">
-                          {rsvp.profile?.displayName ?? `@${rsvp.profile?.handle ?? "unknown"}`}
-                        </p>
-                        <Show when={rsvp.profile?.handle && rsvp.profile?.displayName}>
-                          <p class="text-muted-foreground text-xs">@{rsvp.profile!.handle}</p>
-                        </Show>
-                      </div>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </Show>
+            </ul>
           </Show>
-        </div>
-      </DialogContent>
-    </Dialog>
+        </Show>
+      </div>
+    </>
   );
 }

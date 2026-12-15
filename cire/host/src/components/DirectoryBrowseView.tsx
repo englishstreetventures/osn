@@ -225,6 +225,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
   };
 
   const closeModal = () => {
+    if (modalListing() === null) return;
     haptic("dismiss");
     setModalListing(null);
     setPickerListingId(null);

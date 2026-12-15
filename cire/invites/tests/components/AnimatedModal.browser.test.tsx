@@ -68,18 +68,25 @@ describe("the guest sheet, in a real engine", () => {
     },
   );
 
-  it("closes on Escape and says so, without the caller wiring a key handler", async () => {
-    const onClose = vi.fn();
-    render(() => (
+  it("plays the exit on Escape, then says so once, without the caller wiring a key handler", async () => {
+    const told = Promise.withResolvers<void>();
+    const onClose = vi.fn(() => told.resolve());
+    const { getByRole } = render(() => (
       <AnimatedModal onClose={onClose} label="Event details">
         <p>body</p>
       </AnimatedModal>
     ));
+    const dialog = getByRole("dialog") as HTMLDialogElement;
 
     await userEvent.keyboard("{Escape}");
     await afterTheCloseEvent();
 
+    expect(dialog.open).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    await told.promise;
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(false);
   });
 
   it("returns focus to whatever opened it", async () => {

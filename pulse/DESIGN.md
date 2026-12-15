@@ -301,6 +301,8 @@ widths in light and dark.
 | `VenueDetailPage`     | `pages/VenueDetailPage.tsx`          | (route component — `/venues/:orgHandle/:venueHandle`)                                     |
 | `VenueLineupTimeline` | `components/VenueLineupTimeline.tsx` | `slots`, `timezone`, `heading?` — vertical mono-time timeline, headliner weight by `role` |
 | `VenueEventCarousel`  | `components/VenueEventCarousel.tsx`  | `events`, `heading?` — CSS scroll-snap carousel with chevron paging                       |
+| `DiscoveryFilters`    | `explore/DiscoveryFilters.tsx`       | `open`, `onOpenChange`, `value`, `onApply`, `signedIn` — "More filters", a `Modal`        |
+| `RsvpModal`           | `components/RsvpModal.tsx`           | `open`, `onClose`, `event`, `currentProfileId` — the guest list, a `Modal`                |
 
 ## Design Decisions
 
@@ -398,6 +400,15 @@ These rules govern `pulse/web`. The landing site's motion is in
   (`wiki/shared/design-tokens.md` §Motion), and under reduced motion show and
   hide at once. The menus are the shared default look: a menu's separator is a
   1px `--ui-hairline` fill with no border.
+- **More filters and the guest list rise.** Both are `@shared/ui`'s `Modal`,
+  and take its motion: they fade in over 250ms and rise 24px
+  (`--ui-distance-enter`) from 0.98 over 350ms on `--ui-ease-out`, and leave
+  by sinking 8px to 0.98 as they fade, over 150ms on `ease-in`, with their
+  scrim. Escape, the scrim, the × and Apply or Clear all play that exit. The
+  owner took the entry on #2804 ("Animate Escape, take entry", 2026-12-15).
+  The exit is `Modal`'s, not `--ui-dur-exit` on `--ui-ease-exit` as the first
+  rule here says, until the owner chooses between the two. Under reduced
+  motion both run in 1ms (`wiki/shared/component-library.md` §Overlays).
 - **The share sheet slides.** Up to 640px the share dialog is a `Dialog`
   sheet, and below `md` `@shared/ui` slides every sheet: up from its own
   height below the bottom edge over `--ui-dur-slow` (320ms), back down over
@@ -427,8 +438,9 @@ These rules govern `pulse/web`. The landing site's motion is in
   has the whole rule).
 
 - **A dialog's title stays as its body scrolls.** `@shared/ui`'s `Dialog`,
-  sheet or card, is at most 85% of the window tall and scrolls past that,
-  its header stuck to the top on `--card` with no line under it. Once the
+  sheet or card, and a `Modal` with a `ModalHeader`, is at most 85% of the
+  window tall and scrolls past that, its header stuck to the top on `--card`
+  with no line under it. Once the
   body has passed under the header a 16px fade from `--card` to clear sits
   there, coming in over the first 16px scrolled and holding to the end; at
   the top, and in a dialog that fits, nothing is drawn there. It changes only
@@ -439,10 +451,12 @@ These rules govern `pulse/web`. The landing site's motion is in
   header. The share sheet, More filters and the guest list draw it with no
   class of their own; the guest list lays its panel out as a column whose
   list scrolls, so the panel fits and nothing is drawn under its title
-  (`wiki/shared/component-library.md` §Kobalte components). The title row and
-  the fade both paint `--ui-surface` opaque, so a translucent sheet (the
-  owner's "Pulse only" on #2034) has to give the row and the fade its
-  material too, or an opaque strip crosses its top.
+  (`wiki/shared/component-library.md` §Kobalte components, §`ModalHeader`,
+  `ModalTitle`, `ModalClose`, `ModalFooter`). `Dialog`'s title row paints
+  `--ui-surface` opaque; `ModalHeader` paints its panel's own background, and
+  both fades take their row's fill. A translucent sheet (the owner's "Pulse
+  only" on #2034) has to give the row its material too, or an opaque strip
+  crosses its top.
 
 Where the app does not follow this yet: these controls fade their focus mark
 with the colour: `FilterChip.tsx`, `CalendarEventCard.tsx` and
@@ -456,8 +470,12 @@ rules: what its tab and search box fade, and its two loops stopping under
 reduced motion.
 `tools/e2e/tests/support/pulse-menus.ts` holds both avatar menus' separators
 at 390 and 1440px in both schemes, a row of each at 6px (pulse maps no
-menu-row corner, so its rows keep its `--ui-radius-sm`), and those menus and
-"More filters" opening from 0.96.
+menu-row corner, so its rows keep its `--ui-radius-sm`), those menus opening
+from 0.96, and "More filters" rising 24px from 0.98, then half faded halfway
+through the exit Escape plays.
+`pulse/web/tests/explore/DiscoveryFilters.browser.test.tsx` holds More
+filters' title row and fade on a short window, and its exit on Apply and on
+Escape.
 `pulse/web/tests/styles/share-sheet-edge.browser.test.tsx` holds the share
 sheet's title row and fade at 390px, fitting and scrolled on a short window.
 `pulse/web/tests/styles/share-sheet-motion.browser.test.tsx` holds the share sheet at

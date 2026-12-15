@@ -10,7 +10,7 @@ related:
   - "[[bundle-size-guards]]"
   - "[[frontend-patterns]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Modal on the platform `<dialog>`, not Kobalte's
@@ -49,10 +49,11 @@ and without the import, then `gzip -9`. Budgets in
 Re-baselining a budget upward to admit a dependency is exactly the move
 [[bundle-size-guards]] exists to make deliberate, and there was nothing to
 deliberate about: most of what the 15 KB buys is behaviour the browser now does
-natively. `showModal()` supplies the focus trap, Escape-to-close, background
-inertness and the `::backdrop` pseudo-element. What `Modal` adds on top is small
-— reactive open/close, a close-on-backdrop-click that does not misfire, the
-accessible name, and the deferred exit described in [[component-library]].
+natively. `showModal()` supplies the focus trap, background inertness and the
+`::backdrop` pseudo-element. What `Modal` adds on top is small — reactive
+open/close, a close-on-backdrop-click that does not misfire, an Escape that
+plays the exit instead of closing at once, the accessible name, and the
+deferred exit described in [[component-library]].
 
 ### The top layer removes a bug class rather than avoiding it
 
@@ -69,7 +70,7 @@ being avoided by convention — and the element needs no `z-index` and no portal
 
 | Reach for | When |
 |---|---|
-| `Modal` (`@shared/ui/ui/modal`) | The default. Any overlay in `@cire/*`, and anything that only needs to be a modal dialog |
+| `Modal` (`@shared/ui/ui/modal`) | The default. Any overlay in `@cire/*`, and anything that only needs to be a modal dialog, with `@shared/ui/ui/modal-parts` for a sticky title row, a close button and a footer. pulse's guest list and More filters use it |
 | Kobalte `Dialog` (`@shared/ui/ui/dialog`) | In `@musubi/social` and `@pulse/web`, which already pay for Kobalte, when a dialog has to compose with other parts that rely on Kobalte's `modal: true` `aria-hidden` walk — a `DropdownMenu`, or a `Popover` opened from inside it, whose UI SDK panel carries the `data-kb-top-layer` exemption so the walk skips it and `DialogContent` reads a press on it as inside |
 
 ## What would make this worth revisiting
