@@ -10,6 +10,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-seating]]"
   - "[[cire-entitlements]]"
+  - "[[cire-invite-designs]]"
   - "[[dpia/cire-guest-data]]"
   - "[[retention]]"
 last-reviewed: 2026-12-16
@@ -18,7 +19,7 @@ last-reviewed: 2026-12-16
 
 A couple may ask their guests questions with the RSVP, per event: a meal choice, a pick from a list, a yes or no, or free text. The answers ride the reply they belong to, and the couple reads them back as a list, as meal counts and as files for the caterer.
 
-This page is the API contract. **No screen uses it yet**: the invite asks no question and the portal has no page to write one. [[cire-rsvp-table]] and [[cire-invite-designs]] describe what is on screen.
+The invite asks them on its RSVP form ([[#The form on the invite]]). **The portal has no page to write one yet**, so a couple's questions reach the database through the API alone, and [[cire-rsvp-table]] shows no answer.
 
 ---
 
@@ -140,6 +141,57 @@ The organiser's route reads the answers in its guest read, so they add no read. 
 - **The record goes with the last thing it stood for.** Clearing the last answer from a reply with no dietary needs drops the record, and clearing a household answer does so for each of the household's replies to that event, in the save or not (`dropSpentConsent`). A no does the same ([[#A no removes the answers]]).
 - A household that renames its plus-one to another name clears that person's answers and dietary needs. The same name sent again clears nothing. The organiser's name correction keeps both. Both writes say what they did, in `dietaryCleared` and `answersCleared`.
 
+## The form on the invite
+
+`RsvpPanel` asks the questions inside the event sheet ([[cire-invite-designs#The event sheet]]), in both design packs. `rsvp-answers.ts` holds every rule below as plain functions over one value, `AnswerForm`; `RsvpPanel.tsx` keeps the state and the save, and `RsvpQuestions.tsx` draws what those functions return.
+
+### What is asked, and of whom
+
+- **A guest who is coming is asked every person question**, under their dietary requirements. A guest who is not coming, or has not answered, is asked nothing.
+- **The household is asked its questions once**, in a group headed "For your household" after the last guest. They open once someone is coming and a member the couple invited has answered, since the API takes such an answer only beside that member's reply.
+- **Nothing is required.** Each question says "Optional" and takes a "Clear" once it holds an answer. A save with no question answered goes through.
+- **Yes or no is two radios, a choice or a meal one radio per option, text one field.** A question with no option left to choose is not asked.
+
+### Answers on file
+
+| The answer on file | The form shows |
+|---|---|
+| To a question still asked | The control, holding the answer |
+| A choice the couple took off | "Fish is no longer on offer. Please choose again.", and no choice chosen. Left alone, the old choice stays on file |
+| To a question no longer asked | The question and the answer in words, with Clear and then Undo |
+| The household's, while nobody is coming yet | The same: words, Clear and Undo |
+
+- **A no says what it removes** before it is saved: "Saving this reply removes Bo's meal choice and answers." The household's line follows the API's own test ([[#A no removes the answers]]), through `nobodyMayCome`.
+- **A question the page cannot read is left out, and never costs the guest the invite.** `readQuestions` and `readAnswers` keep only what is well formed and of a kind this build knows.
+
+### The one tick
+
+One box covers dietary needs, meals and answers for everyone with something to be stored. It names them, in the words of `GUEST_RSVP_CONSENT`, with `PLUS_ONE_RSVP_ATTESTATION`'s short second sentence for the plus-ones. A box that covers plus-ones alone shows the attestation's whole sentence.
+
+- **The tick belongs to the people it named.** When somebody without a current record joins them, the box unticks. It never ticks itself again.
+- **It opens ticked only when every person it names has a current record** (`consentCurrent`).
+- **No save leaves with something held and the box unticked.** The form stays open and says whom the tick is for.
+- **What the save removes asks for no tick**: a no, or an answer cleared. Nor does a household answer the guest left as it was.
+- A household answer given or changed here needs one member's agreement: the member answering, else one the box already names, else the first who is coming, else the first who has answered.
+
+### What a save sends
+
+- **Every answer on show for a guest who is coming, changed or not.** The API does not check an unchanged one, and one that another device removed is put back or refused, rather than lost in silence.
+- A household answer goes when it was given or changed here, or when the box names a member.
+- An answer to a question no longer asked is only ever cleared. Below Gold the claim carries no questions, so only clears go.
+- A plus-one's no carries the name on the page, because it deletes what they hold.
+
+### When the page is behind
+
+- **The couple changed a question** (409 `question_changed`): the page reads the invite again through the session it already holds (`createQuestionsReread` in `claim-session.ts`), puts the new questions under the open form and keeps what was typed. The guest is asked to check and save again. Only the questions, the answers and each reply's `consentCurrent` are taken from that read; the household, its members and its replies keep what the page had. A read is dropped when a save, a plus-one's change or a sign-out happened meanwhile.
+- **Another device changed an answer**: the save lands, and the form compares what came back with what it had on show. If they differ it stays open, shows what is on file and names each answer: "this answer was removed while this page was open. Please add it again."
+
+### After RSVPs close
+
+The form shows what is on file in words, with no control and no Clear. One line in the box's place says what is shared and whom to ask ([[cire-rsvp-deadline]]). Answers the couple cannot see carry a note instead: those behind a maybe, and the household's while nobody is coming.
+
+The host preview asks the same questions and sends nothing.
+
 ## What the couple reads
 
 Every reader the couple has asks the same two questions in SQL (`personAnswerShows`, `householdAnswerShows` in `cire/api/src/services/rsvp-answers.ts`):
@@ -201,6 +253,9 @@ Spans: `cire.rsvp_question.*` (one per write and the list), `cire.rsvp.answers.v
 | Question routes and service | `cire/api/src/routes/rsvp-questions.ts`, `cire/api/src/services/rsvp-questions.ts` |
 | Answer checks, writes and the visibility rule | `cire/api/src/services/rsvp-answers.ts` |
 | The answers read and file | `cire/api/src/services/rsvp-answers-view.ts` |
+| What the invite's form shows, covers and sends | `cire/invites/src/components/rsvp-answers.ts` |
+| The form and its controls | `cire/invites/src/components/RsvpPanel.tsx`, `cire/invites/src/components/RsvpQuestions.tsx` |
+| Reading the invite again | `cire/invites/src/components/claim-session.ts` |
 | Catering files | `cire/api/src/services/catering-export.ts` |
 | Meal and dietary cells, guest order | `cire/api/src/services/meal-choices.ts` |
-| End-to-end proof | `tools/e2e/tests/flows/cire-seating.flow.ts`, which leaves its files in `e2e-artifacts/cire-rsvp-questions/` |
+| End-to-end proof | `tools/e2e/tests/flows/cire-seating.flow.ts`, which answers on the form as a guest and reads the answers as the couple. It leaves its files in `e2e-artifacts/cire-rsvp-questions/` and its shots in `e2e-artifacts/screenshots/cire-rsvp-questions/` |

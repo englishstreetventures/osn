@@ -185,7 +185,7 @@ The portals' ladder, value for value, in `global.css`:
 | The event sheet's panel switch: a fade and the last 1.5rem from its own side   | `--dur-base`                                | `--ease-out`              |
 | The sheet's badge words after a press (`transition-badge-settle`)              | `--dur-base`                                | `--ease-out`              |
 | Respond's label ink following the bloom fill                                   | `--dur-base`                                | `--ease-out`              |
-| A block opening under a control (`Reveal` with `pace="slow"`): the dietary section and its "Anything else", the gift page's own amount, a gift's reserve form, the chosen member's email and musubi boxes | `--dur-slow`                                | `--ease-out`              |
+| A block opening under a control (`Reveal` with `pace="slow"`): the dietary section with the couple's questions under it, its "Anything else", the household's questions, the line that says what a no removes, the gift page's own amount, a gift's reserve form, the chosen member's email and musubi boxes | `--dur-slow`                                | `--ease-out`              |
 | The calendar and maps menus opening (`LinkMenu`, `menu-pop`): scaled up from 0.96 and faded in from the corner at their trigger | `--dur-base`                                | `--ease-out`              |
 | A FAQ answer opening (`Disclosure`): its box grows as the answer fades in and drops 0.25rem; its `+` turning | `--dur-slow`; the `+` `--dur-fast`          | `--ease-out`              |
 | A dialog — the event sheet, the consent prompt, privacy choices (`Modal`)      | at a desk `--dur-slow` in, `--dur-base` out; on touch 250ms fade and 350ms rise in, 150ms out | `--ease-out` in (through `--ui-ease-out`), CSS `ease-in` out |
@@ -257,6 +257,9 @@ blocks' rung, and where focus goes when the reserve form closes, are in
   instead.
 - **The event sheet keeps one height** through a panel switch, a swipe and a
   growing form.
+- **Answering one of the couple's questions moves nothing.** "Clear" appears at
+  the end of a line that already holds "Optional", and that line keeps its
+  height without it.
 - **Nothing that starts by itself moves for more than five seconds** without a
   way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion.
 

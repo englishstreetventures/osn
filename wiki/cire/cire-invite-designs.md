@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # Cire invite design selector
 
@@ -151,7 +151,7 @@ section.
 
 **The claim carries questions the invite does not show.** On a Gold wedding each event may hold `questions`, and the payload the household's `answers` ([[cire-rsvp-questions]]); the guest site reads neither yet.
 
-**New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
+**New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. The couple's questions and the answers on file are not checked there at all: `rsvp-answers.ts` reads them and leaves out any it cannot use, so a broken question costs the guest that question and not the invite ([[cire-rsvp-questions#Answers on file]]). Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
 
 The Pulse box sits above the events, so it must never arrive after them. It
 makes no request to draw itself: the claim and restore responses say whether
@@ -604,6 +604,17 @@ event and the panel to open on.
   the sliding form's full-bleed action bar would otherwise cause. Outside a
   switch nothing is clipped. Under reduced motion the global clamp makes the
   switch instant.
+- **The couple's questions** open under a guest's dietary requirements, below a
+  hairline, once that guest is coming; the household's own come after the last
+  guest, in one more box like theirs
+  ([[cire-rsvp-questions#The form on the invite]]). Each is its words in body ink at `base`, then one line holding
+  "Optional" at its start and "Clear" at its end, then the control: radios at
+  the 44px touch pitch, or the ink field. That line keeps its height with or
+  without "Clear", so nothing moves when an answer is given. "Clear" reaches
+  44px through a pseudo-element, not padding, so its focus ring stays whole
+  inside `Reveal`'s clip. Every prompt, label and answer breaks anywhere, so an
+  80-character label holds at 320px
+  (`tests/components/RsvpPanel.questions.browser.test.tsx`).
 - **The answer pair**, Attending and Not attending, is `Button` `choice` at
   `md` with the 44px floor (`min-h-11`), as `aria-pressed` toggles. The chosen
   answer wears the accent edge, the readable gold and a 2px ring at 60% of the
@@ -618,8 +629,9 @@ event and the panel to open on.
   guest site's Lato, so "Not attending" never runs out of a 320px screen
   (`tests/components/RsvpPanel.browser.test.tsx`).
 - **Past the RSVP deadline** the form is read-only: each member's answer on
-  file is written out in place of the answer pair, and one line about stored
-  dietary data takes the consent boxes' place ([[cire-rsvp-deadline]]). The
+  file is written out in place of the answer pair, the answers to the couple's
+  questions are words, and one line saying who can see what is on file takes
+  the consent box's place ([[cire-rsvp-deadline]]). The
   details panel's closed notice says "RSVPs closed on …" and the household's
   next step — to reply, or to change a reply, contact the couple directly — in
   a live region present from the start, so a deadline that passes with the
@@ -675,9 +687,10 @@ trip in each pack, ending with focus on Event details).
 - **Save is `Button`'s `cta`**, so it looks and presses as the site's other form saves do. It dims to 40% while a save is in flight and while a member has yet to be chosen. "Saved" is the one locked `cta` at full strength, by a class at the call site (the lint rule against restyling a `Button` is off on that line, with the reason): it is a confirmation to read for its dwell.
 - **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
 - **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized so a screen reader finishes the spoken `role="status"` confirmation; do not lower it. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
-- **A focused control is locked with `aria-disabled`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.
+- **A focused control is locked with `aria-disabled` or `readonly`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. While a save is in flight the form's fields are `readonly` and its radios, pills and box keep their look and refuse a change. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.
 - **The Respond button's celebration plays with the sheet's close**, so the guest sees it as the button is uncovered. It plays only for the save that makes the household's reply complete; the toast plays on every save.
-- **A dietary consent box opens ticked only when every person it covers has a stored, current record** for that box. Its ticked state is one signal, never `given() || alreadyCovers()`: with that form a pre-ticked box cannot be unticked, and the request would carry a consent the guest withdrew (GDPR Art. 7(3)).
+- **The consent box opens ticked only when every person it names has a stored, current record.** Its ticked state is one signal, never `given() || alreadyCovers()`: with that form a pre-ticked box cannot be unticked, and the request would carry a consent the guest withdrew (GDPR Art. 7(3)). The signal goes false when somebody without a current record joins the people named, and nothing but the guest sets it true again ([[cire-rsvp-questions#The one tick]]).
+- **The sheet reads the questions and answers through the page's live claim result**, not the `event` object the card handed it, so a re-read reaches an open form without mounting it again. Once a save lands the form holds still what it had, so nothing moves during the dwell.
 - **Add to calendar builds its `.ics` blob URL the first time the menu opens**, and revokes every URL it made when the event changes or the menu unmounts, so no sheet holds a blob URL for the life of the page.
 - **The link menu enters the top layer as a `manual` popover**, because it opens inside a `showModal()` dialog that no `z-index` can rank above (`LinkMenu.tsx`); `manual`, because the menu handles Escape itself. It sets `popover` only where the API exists, since an unshown `[popover]` is `display: none`, and calls `showPopover()` a microtask after its ref lands, since the call throws `InvalidStateError` on an element not yet in the document.
 - **After the RSVP deadline the API takes one email save: the one that restores an address this seat just removed** (`GuestEmailBox.tsx`). The page holds that removed address in memory only.
@@ -849,7 +862,7 @@ differs. On the guest site each corner paints:
 | 16px, `rounded-ui-lg` | the event card, gala's code-entry card, both packs' hero title panel, the gift money panel and the gift item card, whose `overflow-hidden` clips its picture to the corner |
 | 1.75rem, `rounded-t-ui-sheet` | the top corners of a bottom sheet (`Modal presentation="sheet"`) |
 | 10px, `rounded-md` | the link menu |
-| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's card); the gift page's "Send gifts to" address box |
+| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member and household fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's card); the gift page's "Send gifts to" address box |
 | 2px, `--radius-hair` | nothing on the guest site: a legal page's inline placeholder (`.placeholder`) draws no highlight, so no box to round |
 | round, `rounded-full` | the "RSVPs closed" badge (`Chip`); the sheet's close cross (`Button` `round`, the `pill` step), the dress-code colour circles, avatars, the gift radio marks, the spinner, the map pin's shadow |
 
@@ -973,8 +986,10 @@ each pill so the ring and the outline are not cut.
 
 A block that opens under a control grows through `Reveal` (`@cire/ui/reveal`),
 the owner's choice (2026-11-10, englishstreetventures/osn#2164): the dietary
-section after "Attending" and its "Anything else" field after "Other", the gift
-page's own amount after "Another amount", a gift's reserve form after Reserve,
+section after "Attending", with the couple's questions in the same block, its
+"Anything else" field after "Other", the household's questions once someone is
+coming, the line under a no that says what it removes, the gift page's own
+amount after "Another amount", a gift's reserve form after Reserve,
 and the chosen member's email and musubi boxes, as one block, after "Who are
 you?". Its height grows from nothing as it fades in, on `--dur-slow` and
 `--ease-out` (`pace="slow"`), a rung slower than the portals' panels: a guest
