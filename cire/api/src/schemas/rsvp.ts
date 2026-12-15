@@ -143,7 +143,8 @@ export type RsvpRecord = Schema.Schema.Type<typeof RsvpRecord>;
 
 /**
  * A stored answer as the household reads it back: on the claim, and after a
- * save. `guestId` is null for a household question. `optionRetired` marks a
+ * save, whatever the status of the reply behind it. `guestId` is null for a
+ * household question. `optionRetired` marks a
  * choice of an option the couple has since taken off the list. `asked` is
  * false once the question is retired or the wedding is below gold: the answer
  * can then be cleared and not changed. `prompt` carries the question's wording
