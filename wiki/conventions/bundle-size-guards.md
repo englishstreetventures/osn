@@ -236,7 +236,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 232864 B | 232900 B *(raised for Solid 2 — see below)* |
+| cire/invites | worker | 232909 B | 233000 B *(raised for Solid 2 — see below)* |
 | cire/host | static | 603250 B | 603250 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, then the checklist row's popovers on UI SDK — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |

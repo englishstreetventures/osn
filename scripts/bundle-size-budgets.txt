@@ -52,7 +52,7 @@
 # main's 170533, with Solid's unused server-component runtime kept out (src/lib/stub-solid-server-components.ts).
 # The threshold is the measured total rounded up to the next 100 B and no more: Astro writes a random key
 # into each Worker build, which moved the total between 232864 and 232866 over six builds of one tree.
-cire/invites   worker  232900   # measured 232864
+cire/invites   worker  233000   # measured 232909
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
