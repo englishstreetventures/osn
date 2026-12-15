@@ -28,7 +28,7 @@ import { refreshPublicKeyForKid, resolvePublicKeyForKid } from "./jwks-cache";
  *
  * Returns `null` for any failure — never throws, never says which check failed.
  *
- * Amplification defence (P-C1): mirrors `extractClaims`. Only a signature
+ * Amplification defence: mirrors `extractClaims`. Only a signature
  * mismatch against a successfully-resolved key triggers the one-shot JWKS
  * refresh; expiry, wrong `aud`/`iss`, and a bad `nonce` are terminal, because a
  * fresh key cannot change any of them.

@@ -55,8 +55,26 @@ describe("guest privacy notice", () => {
       "save the address again on your invitation",
       "a record of each email",
       "your Musubi account’s email address instead",
-      "when you withdraw Cire’s access",
       "remove the link and link again",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
+  it("says how often an address is asked to confirm, and what starts that again", () => {
+    const flat = body.replace(/\s+/g, " ");
+    expect(flat).toMatch(phrase("three times at most, at least a week apart"));
+    expect(flat).toMatch(phrase("Only someone saving the address on the invitation"));
+  });
+
+  it("says who sees a linked account's address, on what basis it is mailed, and that a stop outlasts the link", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "Your hosts never see your Musubi account’s email address",
+      "The basis for using it is your hosts’ legitimate interest",
+      "still holds after the link is removed",
+      "when you sign out everywhere or withdraw Cire’s access in Musubi",
+      "how often each was asked",
     ]) {
       expect(flat).toMatch(phrase(text));
     }

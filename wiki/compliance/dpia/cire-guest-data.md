@@ -156,18 +156,27 @@ final sign-off now turns only on the residual retention gaps below.
   restores an address a guest withdrew. Plus-ones have none. See [[data-map]].
 - **Sending to guests (2026-12-15).** Every email a wedding sends its guests
   goes through one service ([[cire-guest-comms]]). Before the first one to an
-  address, the guest is asked to confirm it (at most 3 times, 7 days apart),
-  and nothing else goes until they do: that is the double opt-in the address
-  record leaves to sending. Every email carries a one-click unsubscribe, which
+  address, the guest is asked to confirm it (at most 3 times, at least 7 days
+  apart, counted by mailbox; the guest saving the address on the invitation
+  starts the 3 again), and nothing else goes until they do: that is the double
+  opt-in the address record leaves to sending. One host's sends ask at most
+  1,000 addresses a day, over all their weddings, and the email shows the
+  wedding's name only when it is a plain name, so it carries no link, address
+  or number a host typed. Every email carries a one-click unsubscribe, which
   writes a wedding-wide `unsubscribed` row to the suppression list; the seat
   saving the address again undoes it. A seat linked to a Musubi account is
   mailed at the account's address instead, only when the guest linked after
   the link box told them so (the link keeps that wording's version), and that
   address is kept on the link, refreshed at each sign-in, and cleared when
-  Musubi revokes cire's access. Its unsubscribe sets a time on the link
-  rather than a hashed row, and hosts see only "linked account" for such a
-  seat, so nothing tells a host the account's address or lets anyone test a
-  guess at it. A log (`guest_comms_log`) records what came of each email per
+  Musubi revokes cire's access. The basis is legitimate interests, not consent
+  ([[data-map]]). An account links only to the guest it names, or after the
+  person confirms the seat is theirs; a host can take a link off a seat, which
+  tells them nothing about the account. The unsubscribe in an email sent there
+  sets a time on every link of the account in the wedding rather than a hashed
+  row of its address, and hosts see only "linked account" for such a seat, so
+  nothing tells a host the account's address or lets anyone test a guess at it.
+  When the link goes, the stop stays with the seat's own address, and any other
+  address the seat is given must be confirmed afresh. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code

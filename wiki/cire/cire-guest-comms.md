@@ -19,7 +19,7 @@ Every email a wedding sends its guests goes through one service, `guestCommsServ
 
 ## Who is mailed
 
-One read takes every seat of the households asked for, in a live wedding, with its suppression (as the guest table computes it), its address's confirmation row and its account link. For each seat, the first rule that matches decides:
+One read takes every seat of the households asked for, in a live wedding, with its suppression (as the guest table computes it), its address's confirmation, its account link and whether the same kind of email went to it in the last 10 minutes. For each seat, the first rule that matches decides ([guest-comms-plan.ts](../../cire/api/src/services/guest-comms-plan.ts)):
 
 | Rule | Log row |
 |---|---|
@@ -28,30 +28,54 @@ One read takes every seat of the households asked for, in a live wedding, with i
 | A seat linked to a Musubi account and stopped from its link (below), whether or not an address is kept | `skipped` / `suppressed` |
 | A seat linked to a Musubi account, with an address kept (below) | mailed there, unasked |
 | The address is suppressed for this seat | `skipped` / `suppressed` |
-| An earlier seat of the same household has the same address | `skipped` / `same_address` |
-| The address is not confirmed | `skipped` / `unconfirmed`, and an `address_confirmation` email in its place when its asks allow |
+| An earlier seat of the same household has the same address, or a later one has it confirmed | `skipped` / `same_address` |
+| The address is not confirmed for this seat | `skipped` / `unconfirmed`, and an `address_confirmation` email in its place when its asks allow |
 | Otherwise | mailed |
 
-A seat with no address of its own, no account address kept and no stop on its link is counted (`noAddress`) and never logged. A linked seat never joins `same_address` with an unlinked one.
+A seat that would be mailed is `skipped` / `repeat` instead when the same kind of email went to the same guest within `REPEAT_WINDOW_S` (10 minutes).
+
+A seat with no address of its own, no account address kept and no stop on its link is counted (`noAddress`) and never logged. A linked seat never joins `same_address` with an unlinked one. Where two seats of a household share an address, the one it is confirmed for is the one mailed.
 
 ## Confirmation
 
-`email_confirmations` holds one row per wedding and address hash ([[#Tables]]). An address is asked to confirm on the hosts' first send to it, at most once every 7 days and 3 times in all; the guest saving the address on the invite clears the count but not the 7-day wait. One send asks each address once, through its first seat. The ask is claimed before the email goes and given back if the email was refused or not sent; the give-back only touches an ask this send made.
+`email_confirmations` holds one row per wedding and address hash: the address is confirmed, and since when. A seat counts as confirmed only when that time is later than its own `guests.email_confirm_after`, if it has one ([[#A fresh confirmation]]).
+
+An address is asked to confirm on the hosts' first send to it. The limits count a **mailbox**, not a spelling: `guestMailbox` in `@cire/guest-email` takes a `+tag` off, and the dots too for gmail.com and googlemail.com. `email_confirmation_asks` is keyed by that spelling's hash; the email still goes to the address as typed.
+
+| Limit | Value |
+|---|---|
+| Asks to one mailbox, per wedding | 3, at least 7 days apart |
+| Asks to one mailbox, per send | 1, through the first seat with it |
+| Asks one host may cause, over all their weddings | 1,000 a UTC day (`ASKS_PER_HOST_PER_DAY`), counted in `owner_notice_budget` under `asks:<OSN profile id>` |
+
+A guest who saves the address on the invitation starts the count of 3 again; the 7-day wait stays. The confirmation email says so. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
+
+### The wedding's name in the confirmation email
+
+This one email goes to an address nobody has confirmed, so the hosts' words in it are no more than a plain name. [guest-address-confirmation.ts](../../shared/email/src/templates/guest-address-confirmation.ts) normalises the name (NFKC), takes out emoji and characters nobody sees, and shows what is left only when it holds nothing but letters of any script, digits, spaces and `& + ' ’ - – , . ( )`, with a full stop only at the end of a word, at most 4 digits, at most 60 characters and at least one letter. Otherwise the subject, the body and the footer all say "a wedding on Cire". Every other guest email shows the full name.
 
 ## Sending
 
 Delivery is on only when the `EmailService` has `sendKeyedBatch` (the Resend transport) and links are configured (`CIRE_GUEST_LINK_SECRET`, the API origin and the privacy notice URL). cire-api holds no `RESEND_API_KEY` on any tier, so delivery is off everywhere: a send logs `not_sent` / `delivery_off` and asks nothing.
 
-With delivery on, messages go in batches of 100, one after another, under the key `guest-comms/<send id>/<n>`, each allowed 10 seconds. Every row is written as `unknown` before its batch goes and settled after:
+With delivery on, messages go in batches of 100, one after another, under the key `guest-comms/<send id>/<n>`, each allowed 10 seconds. Each batch is composed and its links sealed just before it goes. Then one D1 call does three things at once:
+
+1. settles the batch before it, and gives back the asks whose emails did not go;
+2. claims this batch's asks, against the mailbox's limits and the host's day;
+3. writes this batch's log rows as `unknown`.
+
+**The log row is the claim on the email.** The insert checks each seat again as it writes: the household and wedding are live, the address or the account link is as the read found it, nothing has stopped it since, and no other send has taken the same guest and kind in the last 10 minutes. A row that fails is written `skipped` (`changed`, `suppressed` or `repeat`), and only a row written `unknown` is mailed. So two sends at once mail nobody twice, and a send cut off anywhere leaves no email unlogged and no ask claimed for an email it did not log.
 
 | Resend answers | Rows | The send |
 |---|---|---|
 | Accepted | `sent`; an address it refused alone `failed` / `refused` | goes on |
 | 4xx other than 409 and 429, an error with no status, or a render failure | `failed` | goes on |
 | 429 | this batch and every later one `not_sent` / `rate_limited` | stops |
-| Timeout, network error, 409, 5xx | retried once under the same key; then `unknown`, later rows `not_sent` / `send_stopped` | stops |
+| Timeout, network error, 409, 5xx | retried once under the same key: `sent` if the retry is accepted, else `unknown` whatever the retry says, its asks kept; later rows `not_sent` / `send_stopped` | stops |
 
-A failed log write stops the send. Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 3 + ⌈messages ÷ 100⌉ D1 calls ([[free-tier-limits]]).
+A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes.
+
+Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 2 + ⌈messages ÷ 100⌉ D1 calls. A send to 1,000 addresses fits Workers Paid and not Workers Free ([[free-tier-limits]]).
 
 ## Links
 
@@ -60,27 +84,61 @@ Two links, both on cire-api's own origin and both mounted before `originGuard` (
 - `GET` / `POST /api/guest-comms/unsubscribe?t=` — the GET shows a page, the POST acts. Every email names the POST in `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058).
 - `GET` / `POST /api/guest-comms/confirm?t=`.
 
-The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_LINK_SECRET`, one key per link, so the URL shows no id or hash ([guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)). Without the secret, or with one under 32 characters, the routes answer 503. The unsubscribe for the seat's own address writes the seat's `unsubscribed` suppression row, which binds the whole wedding; when the seat is gone, one row with no seat. The seat saving the address again on the invite deletes its own rows, so it undoes an unsubscribe.
+The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_LINK_SECRET`, one key per link, so the URL shows no id or hash ([guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)). It names the wedding, the seat, and where the email went: the hash of the seat's own address, or the linked account's id. Without the secret, or with one under 32 characters, the routes answer 503.
+
+| The email went to | What its unsubscribe POST does |
+|---|---|
+| The seat's own address | Writes the seat's `unsubscribed` suppression row, which binds the whole wedding; when the seat is gone, one row with no seat. A repeat moves the row's time on |
+| A linked account's address | Stops every link of that account in the wedding, at every seat. When no link is left, the seat the email was for keeps the stop itself: an `account_stopped` row for its own address, which binds that seat alone |
+
+The page says "Done" only when the emails are stopped. When nothing was there to stop, as after the wedding is deleted, it says the link no longer applies and names the other ways. The confirm page says when the seat is still opted out at the address it has just confirmed, and does not say so of a stop on the seat's account link.
+
+The seat saving its address again on the invitation deletes the seat's own suppression rows, so it undoes an unsubscribe.
 
 ## Linked Musubi accounts
 
-A guest who links their seat to a Musubi account is told, before the Link button, that the wedding's emails then go to the account's email address (`ACCOUNT_EMAIL_NOTICE` in `@cire/guest-email`), and the link stores that wording's version. Only a link with a version is mailed at the account's address, which needs no confirmation; a link with no version, or with no address kept, falls back to the seat's own address unless it is stopped.
-
-A stopped link (`mail_stopped_at` set) ends every email to its seat, at the account's address and at the seat's own, and holds when a revoke clears `account_email`. The stop goes with the link row: linking again starts the emails again, and a seat left unlinked is mailed at its own address under the rules above.
+A guest who links their seat to a Musubi account is told, before the Link button, that the wedding's emails then go to the account's email address (`ACCOUNT_EMAIL_NOTICE` in `@cire/guest-email`), and the link stores that wording's version. Only a link with a version is mailed at the account's address, which needs no confirmation: osn-api gives cire the address only when it is proven ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]). A link with no version, or with no address kept, falls back to the seat's own address unless it is stopped. Who may link, and how a guest or a host removes a link, is in [[cire-auth]].
 
 | Column on `guest_account_links` | Written by |
 |---|---|
-| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's; every sign-in, on every versioned link of the account; cleared when osn-api revokes the profile's sessions (connection revoked, sign out everywhere, recovery disowned, erasure) |
+| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account; cleared when a sign-in brings no proven address, and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, erasure) |
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | the unsubscribe link in an email sent to the account's address |
 
-Nothing a host sees turns on that address or shows a stop: a preview counts seats mailed there or stopped as `linkedAccount`, a send reports them as `linked_account`, and they never read `email_suppressions`, so no row keyed by the address's hash exists to test a guess against. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account". An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
+A stopped link ends every email to its seat, at the account's address and at the seat's own, and holds when a revoke clears `account_email`. An `unsubscribed` row for the account's address, made after the link, stops the link's emails too; the Worker hashes the account's address as it sends and stores that hash nowhere.
+
+### A stop outlives its link
+
+Whatever deletes a stopped link (the guest's unlink, "Remove my Cire data", an account's erasure, a host's removal) carries the stop to the seat first, in the same batch: an `account_stopped` row for the address on the seat, for that seat alone, and a fresh confirmation for any other address the seat is given. The address is never compared with the account's. Hosts then see the seat as opted out, as they do after any guest removes their address.
+
+- To start the emails again at the seat's own address, the guest saves it on the invitation and confirms it.
+- Linking again starts them again at the account's address, as a fresh agreement.
+
+### A fresh confirmation
+
+`guests.email_confirm_after` is the time a seat has to be confirmed from. A host's removal of a link sets it whether or not the link was stopped, so the two look the same to a host; so does every stop carried to a seat. It belongs to the seat and not to an address, so it holds when the address is changed and changed back by the host editor, a sheet or the guest, and another seat with the same address keeps its confirmation. It goes with the guest row.
+
+### What a host sees
+
+The counts and outcomes a host gets from a preview or a send never turn on a linked account's address or show a stop: a preview counts seats mailed there or stopped as `linkedAccount`, and a send reports them as `linked_account`. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account".
+
+The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its own response time says nothing either.
+
+An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
 
 ## Tables
 
 | Table | Holds | Goes |
 |---|---|---|
 | `guest_comms_log` | one row per seat each time a send reaches it: kind, result, reason, `via_account`, time; no address, hash or body | with the guest, the wedding, and the guest-data sweep |
-| `email_confirmations` | per wedding and address hash: asks, last ask, confirmation time | with the wedding and the guest-data sweep |
+| `email_confirmations` | per wedding and address hash: the confirmation time | with the wedding and the guest-data sweep |
+| `email_confirmation_asks` | per wedding and mailbox hash: asks, last ask, the batch that made it | with the wedding and the guest-data sweep |
+| `owner_notice_budget`, `asks:` rows | per host profile and UTC day: confirmation emails caused | with the next ask or owner notice after the day, and the host's account erasure |
 
-[[retention]] and [[data-map]] carry both.
+The database refuses a `result`, `kind` or suppression reason outside its set, and an `account_email` with no notice version (CHECKs and triggers in the `guest_comms` migration). [[retention]] and [[data-map]] carry all four.
+
+## Tests
+
+- `cire/api/tests/services/guest-comms.test.ts` holds the rules above, two sends at once and a send cut off between batches among them.
+- `cire/api/tests/db/d1-integration.test.ts` runs the batches on Miniflare's D1, where each is one transaction.
+- `cire/api/tests/workerd/guest-comms-send.test.ts` runs a whole send on workerd; `guest-comms-send.measure.ts` beside it measures one.

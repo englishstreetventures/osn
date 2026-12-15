@@ -194,15 +194,20 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       can still remove your address, and put back one you removed, but you can no longer add
       or change one on your invitation.
       Before the first email about the wedding goes to an address, we send one that asks you
-      to confirm the address, and nothing else is sent to it until you do; we ask no more than
-      three times. Every email has a link to stop this wedding’s emails to that address; to
+      to confirm the address, and nothing else is sent to it until you do. We ask three times
+      at most, at least a week apart. Only someone saving the address on the invitation starts
+      that count again. Every email has a link to stop this wedding’s emails to that address; to
       undo that, save the address again on your invitation.
       If you link your invitation to your Musubi account, the wedding’s emails go to your
       Musubi account’s email address instead, with nothing to confirm: we copy it from your
       Musubi sign-in when you link and each time you sign in to Cire, and delete the copy when
-      you remove the link, when you withdraw Cire’s access in Musubi, or with the rest of your
-      information. The link box says so before you link. To undo the stop link in an email
-      sent there, remove the link and link again.
+      you or your hosts remove the link, when you sign out everywhere or withdraw Cire’s access
+      in Musubi, or with the rest of your information. The link box says so before you link. The
+      basis for using it is your hosts’ legitimate interest in reaching you where you use the
+      account you linked. The stop link in an email sent there stops every email about this
+      wedding to your account, and to the address on your invitation, and still holds after the
+      link is removed. To undo it, remove the link and link again; or remove the link, save your
+      address on your invitation and confirm it.
     </li>
     <li>
       <strong>The first-opened timestamp</strong> — so your hosts can tell a delivered
@@ -275,7 +280,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     the guest list. Your invitation shows it to whoever opens it with your household’s code and
     says they are you, so that you can check it, and correct it until RSVPs close (after that,
     ask your hosts), and never shows one member’s
-    address to someone who says they are another.
+    address to someone who says they are another. Your hosts never see your Musubi account’s
+    email address: they see only that your invitation is linked to an account.
   </p>
   <p>
     On our side, the site and its data are hosted on <strong>Cloudflare</strong>, which
@@ -395,8 +401,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <p>
     We keep a record of each email sent to you about the wedding — which email, when, and
-    whether it went — with no address in it, and whether each address was confirmed, and
-    delete both with the rest of the wedding’s guest information.
+    whether it went — with no address in it. We also keep whether each address was confirmed and
+    how often each was asked. We delete all of it with the rest of the wedding’s guest
+    information.
   </p>
   <p>
     When you remove your email address, or replace one your hosts added, it comes off your guest

@@ -214,7 +214,7 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:` rows of `owner_notice_budget`; an enquiry the person opened
+    the `actor:` and `asks:` rows of `owner_notice_budget`; an enquiry the person opened
     that never reached a chat; and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
@@ -473,8 +473,10 @@ owners, each with an `owner` seat. Two consequences:
   emailed again keeps their suppression row, which is the record of that
   objection (Art. 21(3)); deleting it as well is erasure of the objection, and
   an operator does it by hand on request.
-  The same hash finds the address's `email_confirmations` row (asks and
-  confirmation time). The guest's `guest_comms_log` rows are found by their
+  The same hash finds the address's `email_confirmations` row (when it was
+  confirmed) and, over the address with any `+tag` taken off (and the dots, for
+  Gmail), its `email_confirmation_asks` row (how often it was asked, and when
+  last). The guest's `guest_comms_log` rows are found by their
   `guest_id`: which wedding emails went, were skipped or failed, and when; no
   address is kept there. An unsubscribe from a guest email is the seat's
   `unsubscribed` suppression row and is treated as the objection above. A
@@ -482,7 +484,12 @@ owners, each with an `owner` seat. Two consequences:
   account's address, kept in `guest_account_links.account_email` with the
   link-box wording's version (`email_notice_version`) and any stop
   (`mail_stopped_at`); access finds it by the account id with the rest of the
-  link, and erasure goes with the link. The same hand delete — by
+  link, and erasure goes with the link, leaving a stop on the seat itself
+  (`reason = 'account_stopped'`, a hash of the seat's own address and nothing of
+  the account's), so erasing an account does not start the emails again. A guest
+  linked to an account that is not theirs may ask a host, who can remove the
+  link ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]).
+  The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household
   made against someone's address the hosts had put on its seat, when the person whose address it is asks. An erasure request from the
   attesting **organiser** replaces their id in the same pass that removes their
