@@ -122,18 +122,28 @@ CREATE TABLE IF NOT EXISTS guest_comms_log (
   result TEXT NOT NULL,
   reason TEXT,
   via_account INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+  CONSTRAINT guest_comms_log_result_ck CHECK (result in ('sent','failed','unknown','not_sent','skipped'))
 );
 CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
-CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind);
+CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind, created_at);
 
 CREATE TABLE IF NOT EXISTS email_confirmations (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   email_hash TEXT NOT NULL,
+  confirmed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, email_hash)
+);
+
+CREATE TABLE IF NOT EXISTS email_confirmation_asks (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  mailbox_hash TEXT NOT NULL,
+  claim_id TEXT,
   requested_at INTEGER,
   requests INTEGER NOT NULL DEFAULT 0,
-  confirmed_at INTEGER,
-  PRIMARY KEY (wedding_id, email_hash)
+  PRIMARY KEY (wedding_id, mailbox_hash),
+  CONSTRAINT email_confirmation_asks_requests_ck CHECK (requests >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -845,6 +855,26 @@ CREATE TRIGGER IF NOT EXISTS vendors_status_stage_update BEFORE UPDATE OF status
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')
 BEGIN
   SELECT RAISE(ABORT, 'vendor status is not a pipeline stage');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known BEFORE INSERT ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known_update BEFORE UPDATE OF reason ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed BEFORE INSERT ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed_update BEFORE UPDATE OF account_email, email_notice_version ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
 END;
 CREATE TRIGGER IF NOT EXISTS registry_items_group_gift_shape BEFORE INSERT ON registry_items
 WHEN NEW.allow_partial NOT IN (0, 1)

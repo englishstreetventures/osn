@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  emailConfirmationAsks,
   emailConfirmations,
   emailSuppressions,
   families,
@@ -23,12 +24,15 @@ import {
   sealGuestLink,
   type GuestLinkTarget,
 } from "../../src/lib/guest-comms-links";
+import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
 import { failStatements, TEST_CF_IP } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SECRET = "guest-link-secret-for-tests-0123456789";
@@ -36,7 +40,7 @@ const W = "wed_links";
 const NOW = new Date("2026-12-15T10:00:00Z");
 const ADDRESS = "ada@example.test";
 
-async function build(options: { secret?: string | null; maxRequests?: number } = {}) {
+async function build(options: { secret?: string | null; maxRequests?: number | "default" } = {}) {
   const db = createDb(":memory:");
   insertWedding(db, { id: W, slug: "links", displayName: "Ama & Jonah" });
   db.insert(families)
@@ -67,10 +71,14 @@ async function build(options: { secret?: string | null; maxRequests?: number } =
   const app = createApp(db, {
     allowedOrigins: ["https://cireweddings.test"],
     guestLinkSecret: options.secret === undefined ? SECRET : options.secret,
-    guestCommsLinkLimiter: createRateLimiter({
-      maxRequests: options.maxRequests ?? 1_000,
-      windowMs: 60_000,
-    }),
+    ...(options.maxRequests === "default"
+      ? {}
+      : {
+          guestCommsLinkLimiter: createRateLimiter({
+            maxRequests: options.maxRequests ?? 1_000,
+            windowMs: 60_000,
+          }),
+        }),
   });
   return { db, app, hash };
 }
@@ -94,16 +102,31 @@ function call(
   method: "GET" | "POST",
   kind: "unsubscribe" | "confirm",
   t: string,
+  ip = TEST_CF_IP,
 ): Promise<Response> {
   return Promise.resolve(
     app.fetch(
       new Request(`http://localhost/api/guest-comms/${kind}?t=${encodeURIComponent(t)}`, {
         method,
-        headers: { "cf-connecting-ip": TEST_CF_IP },
+        headers: { "cf-connecting-ip": ip },
       }),
     ),
   );
 }
+
+const counted = (link: "unsubscribe" | "confirm", outcome: string) =>
+  counterValue(CIRE_METRICS.guestCommsLinks, { link, outcome });
+
+const suppress = (
+  db: TestDb,
+  emailHash: string,
+  reason: typeof emailSuppressions.$inferInsert.reason,
+  guestId: string | null,
+) =>
+  db
+    .insert(emailSuppressions)
+    .values({ id: crypto.randomUUID(), weddingId: W, emailHash, guestId, reason, createdAt: NOW })
+    .run();
 
 const suppressions = (db: TestDb) =>
   db
@@ -113,7 +136,7 @@ const suppressions = (db: TestDb) =>
 
 const confirmations = (db: TestDb) => db.select().from(emailConfirmations).all();
 
-async function sendOnce(db: TestDb) {
+async function sendOnce(db: TestDb, now = NOW) {
   const { calls, layer } = fakeKeyedEmail();
   const result = await Effect.runPromise(
     guestCommsService
@@ -122,6 +145,7 @@ async function sendOnce(db: TestDb) {
           weddingId: W,
           kind: "save_the_date",
           households: "all",
+          hostOsnProfileId: "usr_host",
           compose: () => ({
             template: "guest-address-confirmation",
             data: { confirmUrl: "https://kind.example.test" },
@@ -133,7 +157,7 @@ async function sendOnce(db: TestDb) {
             keys: guestLinkKeysFor(SECRET)!,
             privacyNoticeUrl: "https://invite.example.test/privacy",
           },
-          now: NOW,
+          now,
         },
       )
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
@@ -163,6 +187,7 @@ describe("guest comms links", () => {
     db.insert(emailConfirmations)
       .values({ weddingId: W, emailHash: await hashGuestEmail(W, ADDRESS), confirmedAt: NOW })
       .run();
+    const before = await counted("unsubscribe", "done");
     const first = await sendOnce(db);
     const input = first.calls[0]!.inputs[0]!;
     const url = new URL((input.data as { unsubscribeUrl: string }).unsubscribeUrl);
@@ -172,7 +197,9 @@ describe("guest comms links", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("save your address again");
     expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "unsubscribed" }]);
-    const second = await sendOnce(db);
+    expect((await counted("unsubscribe", "done")) - before).toBe(1);
+    const later = new Date(NOW.getTime() + 3_600_000);
+    const second = await sendOnce(db, later);
     expect(second.calls).toEqual([]);
 
     await Effect.runPromise(
@@ -184,7 +211,7 @@ describe("guest comms links", () => {
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(suppressions(db)).toEqual([]);
-    const third = await sendOnce(db);
+    const third = await sendOnce(db, later);
     expect(third.calls).toHaveLength(1);
   });
 
@@ -250,7 +277,7 @@ describe("guest comms links", () => {
       app,
       "POST",
       "confirm",
-      await token("confirm", { to: { link: "gal_x" } }),
+      await token("confirm", { to: { account: "acc_x" } }),
     );
     expect(res.status).toBe(400);
     expect(confirmations(db)).toEqual([]);
@@ -258,12 +285,14 @@ describe("guest comms links", () => {
 
   it("R4d answers 500 with no done page when the write fails", async () => {
     const { db, app } = await build();
+    const before = await counted("unsubscribe", "failed");
     const failing = failStatements(db, (q) => /email_suppressions/i.test(q) && /insert/i.test(q));
     const res = await call(app, "POST", "unsubscribe", await token("unsubscribe"));
     expect(failing.failed()).toBeGreaterThan(0);
     failing.restore();
     expect(res.status).toBe(500);
     expect(await res.text()).not.toContain("<h1>Done</h1>");
+    expect((await counted("unsubscribe", "failed")) - before).toBe(1);
     expect(suppressions(db)).toEqual([]);
   });
 
@@ -301,18 +330,19 @@ describe("guest comms links", () => {
     expect((await call(app, "POST", "unsubscribe", t)).status).toBe(429);
   });
 
+  it("R6b limits each address to 30 a minute by default", async () => {
+    const { app } = await build({ maxRequests: "default" });
+    const t = await token("unsubscribe");
+    for (let i = 0; i < 30; i += 1) {
+      expect((await call(app, "GET", "unsubscribe", t, "203.0.113.77")).status).toBe(200);
+    }
+    expect((await call(app, "POST", "unsubscribe", t, "203.0.113.77")).status).toBe(429);
+    expect((await call(app, "GET", "confirm", t, "203.0.113.78")).status).toBe(400);
+  });
+
   it("R7 twice writes one row, and turns the seat's own removal into an unsubscribe", async () => {
     const { db, app, hash } = await build();
-    db.insert(emailSuppressions)
-      .values({
-        id: "sup_own",
-        weddingId: W,
-        emailHash: hash,
-        guestId: "gst_x",
-        reason: "guest_removed_own",
-        createdAt: NOW,
-      })
-      .run();
+    suppress(db, hash, "guest_removed_own", "gst_x");
     const t = await token("unsubscribe");
     expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
     expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
@@ -328,13 +358,53 @@ describe("guest comms links", () => {
     expect(suppressions(db)).toEqual([{ guestId: null, reason: "unsubscribed" }]);
   });
 
-  it("R9 a deleted wedding's link shows the done page and writes nothing", async () => {
+  it("R7b a repeat moves the stop's time on, so a link made in between is stopped too", async () => {
+    const { db, app, hash } = await build();
+    for (const guestId of ["gst_x", null]) {
+      const t = await token("unsubscribe");
+      if (guestId === null) db.delete(guests).where(eq(guests.id, "gst_x")).run();
+      db.delete(emailSuppressions).run();
+      suppress(db, hash, "unsubscribed", guestId);
+      const before = Math.floor(Date.now() / 1000) * 1000;
+      expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+      const rows = db.select().from(emailSuppressions).all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(before);
+    }
+  });
+
+  it("R8b a deleted guest's link stops the address wedding-wide though that guest had removed it", async () => {
+    const { db, app, hash } = await build();
+    suppress(db, hash, "guest_removed_own", "gst_x");
+    db.insert(emailConfirmations).values({ weddingId: W, emailHash: hash, confirmedAt: NOW }).run();
+    const t = await token("unsubscribe");
+    db.delete(guests).where(eq(guests.id, "gst_x")).run();
+    const res = await call(app, "POST", "unsubscribe", t);
+    expect(await res.text()).toContain("<h1>Done</h1>");
+    expect(suppressions(db)).toEqual([
+      { guestId: null, reason: "guest_removed_own" },
+      { guestId: null, reason: "unsubscribed" },
+    ]);
+    expect((await sendOnce(db)).calls).toEqual([]);
+  });
+
+  it("R9 a deleted wedding's link says nothing was there to change, and writes nothing", async () => {
     const { db, app } = await build();
-    const unsubscribe = await token("unsubscribe");
-    const confirm = await token("confirm");
+    const links = [
+      ["unsubscribe", await token("unsubscribe")],
+      ["unsubscribe", await token("unsubscribe", { to: { account: "acc_x" } })],
+      ["confirm", await token("confirm")],
+    ] as const;
     db.delete(weddings).where(eq(weddings.id, W)).run();
-    expect((await call(app, "POST", "unsubscribe", unsubscribe)).status).toBe(200);
-    expect((await call(app, "POST", "confirm", confirm)).status).toBe(200);
+    for (const [link, t] of links) {
+      const before = await counted(link, "nothing");
+      const res = await call(app, "POST", link, t);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).toContain("no longer applies");
+      expect(body).toContain("Remove your email address on your invitation");
+      expect((await counted(link, "nothing")) - before).toBe(1);
+    }
     expect(suppressions(db)).toEqual([]);
     expect(confirmations(db)).toEqual([]);
   });
@@ -348,8 +418,8 @@ describe("guest comms links", () => {
     );
     expect(res.status).toBe(200);
     const [row] = confirmations(db);
-    expect(row).toMatchObject({ emailHash: hash, requests: 1 });
-    expect(row!.confirmedAt).not.toBeNull();
+    expect(row).toMatchObject({ emailHash: hash });
+    expect(db.select().from(emailConfirmationAsks).all()).toMatchObject([{ requests: 1 }]);
     expect(await res.text()).toContain("<h1>Thank you</h1>");
     const stamped = new Date("2026-01-01T00:00:00Z");
     db.update(emailConfirmations)
@@ -360,6 +430,39 @@ describe("guest comms links", () => {
     expect(confirmations(db)[0]!.confirmedAt).toEqual(stamped);
     const next = await sendOnce(db);
     expect(next.calls[0]!.inputs.map((i) => i.to)).toEqual([ADDRESS]);
+  });
+
+  it.each([
+    ["it unsubscribed", "unsubscribed", "gst_y", true],
+    ["its own seat removed it", "guest_removed_own", "gst_x", true],
+    ["another seat removed it for itself", "guest_removed_own", "gst_y", false],
+  ] as const)(
+    "R10b confirming an address after %s: marks it, and promises mail only where none is stopped",
+    async (_, reason, guestId, stopped) => {
+      const { db, app, hash } = await build();
+      suppress(db, hash, reason, guestId);
+      const res = await call(app, "POST", "confirm", await token("confirm"));
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body.includes("emails to it are stopped")).toBe(stopped);
+      expect(body.includes("<h1>Thank you</h1>")).toBe(!stopped);
+      expect(confirmations(db)).toHaveLength(1);
+    },
+  );
+
+  it("R10c confirming says nothing of a stop made from the seat's account link", async () => {
+    const answer = async (mailStoppedAt: Date | null) => {
+      const { db, app } = await build();
+      insertGuestAccountLink(db, {
+        guestId: "gst_x",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: "account@example.test",
+        mailStoppedAt,
+      });
+      return (await call(app, "POST", "confirm", await token("confirm"))).text();
+    };
+    expect(await answer(NOW)).toBe(await answer(null));
   });
 
   it("R11 one seat's unsubscribe holds when another seat removes and re-saves the address", async () => {
@@ -377,36 +480,135 @@ describe("guest comms links", () => {
     expect(calls).toEqual([]);
   });
 
-  it("K5 K9 an account link's unsubscribe stops that link alone and writes no suppression", async () => {
+  const stops = (db: TestDb) =>
+    Object.fromEntries(
+      db
+        .select({ guestId: guestAccountLinks.guestId, at: guestAccountLinks.mailStoppedAt })
+        .from(guestAccountLinks)
+        .all()
+        .map((r) => [r.guestId, r.at]),
+    );
+
+  it("K5 K9 an account's unsubscribe stops each of its links in the wedding, no other account's, and writes no suppression", async () => {
     const { db, app } = await build();
-    const linkId = insertGuestAccountLink(db, {
-      guestId: "gst_x",
+    insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
+    for (const [guestId, weddingId, osnAccountId] of [
+      ["gst_x", W, "acc_x"],
+      ["gst_second", W, "acc_x"],
+      ["gst_z", W, "acc_other"],
+      ["gst_elsewhere", "wed_other", "acc_x"],
+    ] as const) {
+      const familyId = guestId === "gst_x" ? "fam_a" : `fam_${guestId}`;
+      if (guestId !== "gst_x") {
+        db.insert(families)
+          .values({
+            id: familyId,
+            weddingId,
+            publicId: `PUB-${guestId}`,
+            familyName: guestId,
+            createdAt: NOW,
+            updatedAt: NOW,
+          })
+          .run();
+        db.insert(guests)
+          .values({ id: guestId, familyId, firstName: guestId, createdAt: NOW, updatedAt: NOW })
+          .run();
+      }
+      insertGuestAccountLink(db, {
+        guestId,
+        osnAccountId,
+        osnProfileId: `usr_${guestId}`,
+        accountEmail: `${osnAccountId}@example.test`,
+      });
+    }
+    const t = await token("unsubscribe", { to: { account: "acc_x" } });
+    const res = await call(app, "POST", "unsubscribe", t);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("musubi account");
+    expect(suppressions(db)).toEqual([]);
+    const after = stops(db);
+    expect(after).toMatchObject({ gst_z: null, gst_elsewhere: null });
+    expect(after.gst_x).toBeInstanceOf(Date);
+    expect(after.gst_second).toEqual(after.gst_x!);
+
+    const first = new Date("2026-01-01T00:00:00Z");
+    db.update(guestAccountLinks)
+      .set({ mailStoppedAt: first })
+      .where(eq(guestAccountLinks.guestId, "gst_x"))
+      .run();
+    expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+    expect(stops(db).gst_x).toEqual(first);
+  });
+
+  it("K9b an email from before the account was unlinked still stops the one linked again, whoever's seat it named", async () => {
+    const { db, app } = await build();
+    insertGuestAccountLink(db, {
+      guestId: "gst_y",
       osnAccountId: "acc_x",
       osnProfileId: "usr_x",
       accountEmail: "account@example.test",
     });
+    const t = await token("unsubscribe", { guestId: "gst_x", to: { account: "acc_x" } });
+    expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain("<h1>Done</h1>");
+    expect(stops(db).gst_y).toBeInstanceOf(Date);
+    expect(suppressions(db)).toEqual([]);
+  });
+
+  it("K9c with the account unlinked, its unsubscribe stops the seat's own address for that seat alone", async () => {
+    const { db, app, hash } = await build();
+    db.insert(emailConfirmations).values({ weddingId: W, emailHash: hash, confirmedAt: NOW }).run();
+    const t = await token("unsubscribe", { to: { account: "acc_x" } });
+    for (let i = 0; i < 2; i += 1) {
+      expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain("<h1>Done</h1>");
+    }
+    expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "account_stopped" }]);
+    const { calls, result } = await sendOnce(db);
+    expect(calls.flatMap((c) => c.inputs.map((m) => m.to))).toEqual([ADDRESS]);
+    expect(result.outcomes.map((o) => [o.guestId, o.result])).toEqual([
+      ["gst_x", "skipped"],
+      ["gst_y", "sent"],
+    ]);
+  });
+
+  it("K9d with the account unlinked and no address on the seat, says nothing was there to stop", async () => {
+    const { db, app } = await build();
+    db.update(guests)
+      .set({ email: null, emailHash: null, emailSource: null })
+      .where(eq(guests.id, "gst_x"))
+      .run();
+    const before = await counted("unsubscribe", "nothing");
     const res = await call(
       app,
       "POST",
       "unsubscribe",
-      await token("unsubscribe", { to: { link: linkId } }),
+      await token("unsubscribe", { to: { account: "acc_x" } }),
     );
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("musubi account");
+    const body = await res.text();
+    expect(body).not.toContain("<h1>Done</h1>");
+    expect(body).toContain("no longer applies");
+    expect((await counted("unsubscribe", "nothing")) - before).toBe(1);
     expect(suppressions(db)).toEqual([]);
-    const [link] = db.select().from(guestAccountLinks).all();
-    expect(link!.mailStoppedAt).not.toBeNull();
+  });
 
-    const other = await call(
-      app,
-      "POST",
-      "unsubscribe",
-      await token("unsubscribe", { guestId: "gst_y", to: { link: linkId } }),
-    );
-    expect(other.status).toBe(200);
-    expect(
-      await call(app, "POST", "confirm", await token("confirm", { to: { link: linkId } })),
-    ).toMatchObject({ status: 400 });
-    expect(confirmations(db)).toEqual([]);
+  it("R13 no log line of a link holds its token, address, hash, seat or account", async () => {
+    const { db, app, hash } = await build();
+    const tokens = [
+      ["unsubscribe", await token("unsubscribe")],
+      ["unsubscribe", await token("unsubscribe", { to: { account: "acc_x" } })],
+      ["confirm", await token("confirm")],
+      ["confirm", "not-a-token"],
+    ] as const;
+    const lines = await captureLogs(async () => {
+      for (const [link, t] of tokens) await call(app, "POST", link, t);
+      const failing = failStatements(db, (q) => /^insert/i.test(q));
+      await call(app, "POST", "confirm", tokens[2][1]);
+      failing.restore();
+    });
+    expect(lines).toContain("guest comms link");
+    expect(lines).toContain("guest comms link write failed");
+    for (const secret of [...tokens.map(([, t]) => t), ADDRESS, hash, "gst_x", "acc_x", W]) {
+      expect(lines).not.toContain(secret);
+    }
   });
 });

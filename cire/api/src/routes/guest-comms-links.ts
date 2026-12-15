@@ -9,7 +9,11 @@ import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/
 import { metricGuestCommsLink } from "../metrics";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
-import { guestCommsService } from "../services/guest-comms";
+import {
+  type ConfirmResult,
+  guestCommsService,
+  type UnsubscribeResult,
+} from "../services/guest-comms";
 
 /**
  * The two links in every email to a wedding's guests, which work without
@@ -34,9 +38,10 @@ import { guestCommsService } from "../services/guest-comms";
  * carries no Origin, and the page's own form carries this API's origin, which
  * is not a site origin. The sealed token is what authorises the request.
  *
- * Answers the same done page whether or not the seat or wedding still exists,
- * so a link says nothing about the guest list. Without a key no email carries
- * a link, and the routes answer 503.
+ * The page says what is now true: stopped, confirmed, confirmed at an address
+ * whose emails are stopped, or that the link no longer applies because nothing
+ * was there to change. Only the link's holder sees it, and it names nobody.
+ * Without a key no email carries a link, and the routes answer 503.
  */
 export interface GuestCommsLinkRouteOptions {
   /** Both link keys, derived on first use, or `null` when guest links are off. */
@@ -64,7 +69,7 @@ const PAGES = {
   ),
   unsubscribedAccount: page(
     "Emails stopped",
-    `<h1>Done</h1><p>We will not email your musubi account’s address about this wedding again. If you change your mind, unlink your musubi account on your invitation and link it again.</p>`,
+    `<h1>Done</h1><p>We will not email your musubi account’s address about this wedding again, at any seat it is linked to. If you change your mind, unlink your musubi account on your invitation and link it again.</p>`,
   ),
   confirmAsk: page(
     "Confirm your email",
@@ -72,7 +77,15 @@ const PAGES = {
   ),
   confirmed: page(
     "Email confirmed",
-    `<h1>Thank you</h1><p>This address will get this wedding’s news. Every email has a link to stop them.</p>`,
+    `<h1>Thank you</h1><p>Your email address is confirmed for this wedding. Every email about it has a link to stop them.</p>`,
+  ),
+  confirmedStopped: page(
+    "Email confirmed, emails stopped",
+    `<h1>Your address is confirmed, but emails to it are stopped</h1><p>Someone stopped this wedding’s emails to this address. To get them again, save your address again on your invitation.</p>`,
+  ),
+  nothing: page(
+    "Link no longer applies",
+    `<h1>This link no longer applies</h1><p>Nothing was changed. ${OTHER_WAYS}</p>`,
   ),
   invalid: page(
     "Link not recognised",
@@ -117,21 +130,29 @@ const act = (db: Db, link: Link, target: GuestLinkTarget) =>
   runCire(
     (link === "unsubscribe"
       ? guestCommsService.unsubscribe(target)
-      : guestCommsService.confirm({ weddingId: target.weddingId, emailHash: target.to.address! })
+      : guestCommsService.confirm({
+          weddingId: target.weddingId,
+          guestId: target.guestId,
+          emailHash: target.to.address!,
+        })
     ).pipe(
       Effect.provideService(DbService, db),
-      Effect.as(true),
-      Effect.catch(() => Effect.succeed(false)),
-      Effect.catchDefect(() => Effect.succeed(false)),
+      Effect.catch(() => Effect.succeed("failed" as const)),
+      Effect.catchDefect(() => Effect.succeed("failed" as const)),
     ),
   );
 
-const done = (link: Link, target: GuestLinkTarget): string =>
-  link === "confirm"
-    ? PAGES.confirmed
-    : target.to.link !== undefined
-      ? PAGES.unsubscribedAccount
-      : PAGES.unsubscribedAddress;
+const answerPage = (
+  link: Link,
+  target: GuestLinkTarget,
+  result: UnsubscribeResult | ConfirmResult,
+): string => {
+  if (result === "nothing") return PAGES.nothing;
+  if (link === "unsubscribe") {
+    return target.to.account === undefined ? PAGES.unsubscribedAddress : PAGES.unsubscribedAccount;
+  }
+  return result === "stopped" ? PAGES.confirmedStopped : PAGES.confirmed;
+};
 
 export const createGuestCommsLinkRoutes = (
   db: Db,
@@ -162,14 +183,16 @@ export const createGuestCommsLinkRoutes = (
             await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
             return html(PAGES.invalid, 400);
           }
-          if (!(await act(db, link, target))) {
+          const result = await act(db, link, target);
+          if (result === "failed") {
             metricGuestCommsLink(link, "failed");
             await runCire(Effect.logError("guest comms link write failed", { link }));
             return html(PAGES.failed, 500);
           }
-          metricGuestCommsLink(link, "done");
-          await runCire(Effect.logInfo("guest comms link", { link, outcome: "done" }));
-          return html(done(link, target), 200);
+          const outcome = result === "nothing" ? "nothing" : "done";
+          metricGuestCommsLink(link, outcome);
+          await runCire(Effect.logInfo("guest comms link", { link, outcome }));
+          return html(answerPage(link, target, result), 200);
         },
         { parse: () => ({}) },
       );

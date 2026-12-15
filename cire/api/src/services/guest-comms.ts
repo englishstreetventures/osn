@@ -1,14 +1,4 @@
-import {
-  emailConfirmations,
-  emailSuppressions,
-  families,
-  guestAccountLinks,
-  guestCommsLog,
-  guests,
-  type GuestMailKind,
-  weddings,
-} from "@cire/db";
-import { jsonEachIn } from "@shared/db-utils";
+import { emailConfirmations, emailSuppressions, type GuestMailKind, weddings } from "@cire/db";
 import {
   EmailError,
   EmailService,
@@ -17,13 +7,12 @@ import {
   type KeyedBatchResult,
   type SendEmailInput,
 } from "@shared/email";
-import { and, asc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
 
-import { bound, commitBatch, DbService, dbQuery, outerColumn } from "../db";
+import { bound, commitBatchResults, DbService } from "../db";
 import type { Db } from "../db";
-import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   type GuestLinkKeys,
   type GuestLinkTarget,
@@ -31,22 +20,49 @@ import {
   sealGuestLink,
 } from "../lib/guest-comms-links";
 import { metricGuestCommsAddresses } from "../metrics";
-import { bindsSeat } from "./email-suppression";
+import {
+  bindsSeat,
+  hashGuestEmail,
+  stopAccountMailStatements,
+  unsubscribeAddressStatements,
+} from "./email-suppression";
+import {
+  claimAsksStatements,
+  type GuestCommsResult,
+  insertLogStatement,
+  type LogRow,
+  logRow,
+  releaseAsksStatements,
+  type SendContext,
+  settleStatements,
+  type WrittenRow,
+} from "./guest-comms-log";
+import {
+  type GuestCommsKind,
+  type Plan,
+  planGuestMail,
+  type PlannedSkipReason,
+} from "./guest-comms-plan";
 
-/** A kind of guest email a caller sends; the confirmation is the pipeline's own. */
-export type GuestCommsKind = Exclude<GuestMailKind, "address_confirmation">;
+export type { GuestCommsResult } from "./guest-comms-log";
+export type { GuestCommsKind, GuestCommsSkipReason } from "./guest-comms-plan";
 
 /** What a caller composes for one seat: a guest template and its own data. */
 export type GuestMessage = {
   [T in GuestTemplate]: { readonly template: T; readonly data: GuestContent<T> };
 }[GuestTemplate];
 
-/** One send or preview: which wedding, which email, to whom. */
+/** One send or preview: which wedding, which email, to whom, for which host. */
 export interface GuestCommsRequest {
   readonly weddingId: string;
   readonly kind: GuestCommsKind;
   /** Family ids, or every household of the wedding. */
   readonly households: readonly string[] | "all";
+  /**
+   * The OSN profile id of the host the send is for, whom the day's confirmation
+   * emails count against. A scheduled send names the host who scheduled it.
+   */
+  readonly hostOsnProfileId: string;
   /** The email for one seat. Called once per address mailed, never for a skipped one. */
   readonly compose: (seat: { readonly guestId: string; readonly familyId: string }) => GuestMessage;
 }
@@ -73,15 +89,6 @@ export type GuestCommsDelivery =
   | { readonly state: "on" }
   | { readonly state: "off"; readonly missing: "transport" | "links" };
 
-export type GuestCommsResult = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
-
-export type GuestCommsSkipReason =
-  | "suppressed"
-  | "host_preview"
-  | "withdrawn"
-  | "unconfirmed"
-  | "same_address";
-
 /**
  * What came of one email to one seat, as its comms log row says, except for
  * a seat mailed at its linked musubi account's address, or stopped from it
@@ -97,6 +104,7 @@ export interface GuestCommsAddressOutcome {
 
 export interface GuestCommsSendResult {
   readonly delivery: GuestCommsDelivery;
+  /** In seat order: by household, then the household's own order. */
   readonly outcomes: readonly GuestCommsAddressOutcome[];
   /** Seats with no address, no kept account address and no stop on their link: not logged. */
   readonly noAddress: number;
@@ -109,155 +117,31 @@ export interface GuestCommsPreview {
   readonly toSend: number;
   /** Addresses that would be asked to confirm in its place. */
   readonly confirmationsToSend: number;
-  readonly skipped: Readonly<Record<GuestCommsSkipReason, number>>;
+  /** Seats that would not get the email, by why. */
+  readonly skipped: Readonly<Record<PlannedSkipReason, number>>;
   readonly noAddress: number;
   /** Seats mailed at their linked musubi account's address or stopped from it, whatever would happen. */
   readonly linkedAccount: number;
 }
 
-/** A send stopped because the database refused a write; nothing later was sent. */
+/** What a POST to an email's unsubscribe link did. `nothing`: there was nothing left to stop. */
+export type UnsubscribeResult = "stopped" | "nothing";
+
+/**
+ * What a POST to an email's confirm link did. `stopped`: the address is
+ * confirmed, and the seat is still opted out of mail there. `nothing`: the
+ * wedding is gone.
+ */
+export type ConfirmResult = "confirmed" | "stopped" | "nothing";
+
+/** The database refused a write. A send stops there: nothing later is mailed. */
 export class GuestCommsWriteError extends Data.TaggedError("GuestCommsWriteError")<{
-  readonly stage: "claim" | "log" | "link";
+  readonly stage: "log" | "link";
   readonly cause: unknown;
 }> {}
 
 const RESEND_BATCH = 100;
-const MAX_CONFIRMATION_REQUESTS = 3;
-const CONFIRMATION_SPACING_S = 7 * 24 * 60 * 60;
 const DEFAULT_TIMEOUT: Duration.Input = "10 seconds";
-
-interface SeatRow {
-  readonly guestId: string;
-  readonly familyId: string;
-  readonly weddingName: string;
-  readonly host: number;
-  readonly withdrawn: number;
-  readonly emailHash: string | null;
-  readonly email: string | null;
-  readonly hostAdded: number;
-  readonly suppressed: number;
-  readonly confirmed: number;
-  readonly requests: number | null;
-  readonly requestedAt: number | null;
-  readonly linkId: string | null;
-  readonly accountKept: number;
-  readonly accountEmail: string | null;
-  readonly mailStopped: number;
-}
-
-const readSeats = (request: GuestCommsRequest, withAddresses: boolean) =>
-  Effect.gen(function* () {
-    const db = yield* DbService;
-    const scope: SQL[] = [eq(families.weddingId, request.weddingId), weddingIsLive];
-    if (request.households !== "all") {
-      scope.push(inArray(families.id, jsonEachIn([...request.households])));
-    }
-    return yield* dbQuery((): SeatRow[] | Promise<SeatRow[]> =>
-      db
-        .select({
-          guestId: guests.id,
-          familyId: families.id,
-          weddingName: weddings.displayName,
-          host: sql<number>`${families.kind} = 'host'`.mapWith(Number),
-          withdrawn: sql<number>`${families.deactivatedAt} is not null`.mapWith(Number),
-          emailHash: guests.emailHash,
-          email: withAddresses ? guests.email : sql<null>`null`,
-          hostAdded: sql<number>`${guests.emailSource} = 'organiser_attested'`.mapWith(Number),
-          suppressed:
-            sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`.mapWith(
-              Number,
-            ),
-          confirmed: sql<number>`${emailConfirmations.confirmedAt} is not null`.mapWith(Number),
-          requests: emailConfirmations.requests,
-          requestedAt: sql<number | null>`${emailConfirmations.requestedAt}`,
-          linkId: guestAccountLinks.id,
-          accountKept:
-            sql<number>`${guestAccountLinks.accountEmail} is not null and ${guestAccountLinks.emailNoticeVersion} is not null`.mapWith(
-              Number,
-            ),
-          accountEmail: withAddresses ? guestAccountLinks.accountEmail : sql<null>`null`,
-          mailStopped: sql<number>`${guestAccountLinks.mailStoppedAt} is not null`.mapWith(Number),
-        })
-        .from(guests)
-        .innerJoin(families, eq(guests.familyId, families.id))
-        .innerJoin(weddings, eq(families.weddingId, weddings.id))
-        .leftJoin(
-          emailConfirmations,
-          and(
-            eq(emailConfirmations.weddingId, families.weddingId),
-            eq(emailConfirmations.emailHash, guests.emailHash),
-          ),
-        )
-        .leftJoin(guestAccountLinks, eq(guestAccountLinks.guestId, guests.id))
-        .where(and(...scope))
-        .orderBy(asc(families.id), asc(guests.sortOrder), asc(guests.id))
-        .all(),
-    );
-  });
-
-type Plan =
-  | {
-      readonly kind: "skip";
-      readonly row: SeatRow;
-      readonly via: boolean;
-      readonly reason: GuestCommsSkipReason;
-    }
-  | { readonly kind: "mail"; readonly row: SeatRow; readonly via: boolean }
-  | { readonly kind: "confirm"; readonly row: SeatRow; readonly hash: string };
-
-interface Planned {
-  readonly plans: readonly Plan[];
-  readonly noAddress: number;
-}
-
-const isClaimable = (row: SeatRow, nowS: number): boolean =>
-  row.confirmed === 0 &&
-  (row.requests ?? 0) < MAX_CONFIRMATION_REQUESTS &&
-  (row.requestedAt === null || row.requestedAt <= nowS - CONFIRMATION_SPACING_S);
-
-function plan(rows: readonly SeatRow[], nowS: number): Planned {
-  const plans: Plan[] = [];
-  const household = new Set<string>();
-  const asked = new Set<string>();
-  let noAddress = 0;
-  for (const row of rows) {
-    const via = row.accountKept === 1 || row.mailStopped === 1;
-    if (!via && row.emailHash === null) {
-      noAddress += 1;
-      continue;
-    }
-    if (row.host === 1) {
-      plans.push({ kind: "skip", row, via, reason: "host_preview" });
-    } else if (row.withdrawn === 1) {
-      plans.push({ kind: "skip", row, via, reason: "withdrawn" });
-    } else if (via) {
-      plans.push(
-        row.mailStopped === 1
-          ? { kind: "skip", row, via, reason: "suppressed" }
-          : { kind: "mail", row, via },
-      );
-    } else {
-      const hash = row.emailHash!;
-      const key = `${row.familyId}\n${hash}`;
-      if (row.suppressed === 1) {
-        plans.push({ kind: "skip", row, via, reason: "suppressed" });
-      } else if (household.has(key)) {
-        plans.push({ kind: "skip", row, via, reason: "same_address" });
-      } else {
-        household.add(key);
-        if (row.confirmed === 1) {
-          plans.push({ kind: "mail", row, via });
-        } else if (!asked.has(hash) && isClaimable(row, nowS)) {
-          asked.add(hash);
-          plans.push({ kind: "confirm", row, hash });
-        } else {
-          plans.push({ kind: "skip", row, via, reason: "unconfirmed" });
-        }
-      }
-    }
-  }
-  return { plans, noAddress };
-}
 
 const deliveryOf = (
   email: EmailService["Service"],
@@ -268,99 +152,6 @@ const deliveryOf = (
     : links === null
       ? { state: "off", missing: "links" }
       : { state: "on" };
-
-interface LogRow {
-  readonly id: string;
-  readonly guestId: string;
-  readonly kind: GuestMailKind;
-  result: GuestCommsResult;
-  reason: string | null;
-  readonly via: boolean;
-}
-
-const logRow = (
-  guestId: string,
-  kind: GuestMailKind,
-  result: GuestCommsResult,
-  reason: string | null,
-  via: boolean,
-): LogRow => ({ id: `gcl_${crypto.randomUUID()}`, guestId, kind, result, reason, via });
-
-// WARNING: an insert builder, never db.run(sql), which bun:sqlite runs at once, outside the batch.
-function insertLogStatement(
-  db: Db,
-  weddingId: string,
-  rows: readonly LogRow[],
-  createdAtS: number,
-): BatchItem<"sqlite"> {
-  const payload = JSON.stringify(
-    rows.map((r) => [r.id, r.guestId, r.kind, r.result, r.reason, r.via ? 1 : 0]),
-  );
-  return db
-    .insert(guestCommsLog)
-    .select(
-      sql`SELECT json_extract(value, '$[0]'), ${weddingId}, json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'), json_extract(value, '$[5]'), ${createdAtS} FROM json_each(${payload}) WHERE exists (select 1 from ${guests} where ${guests.id} = json_extract(value, '$[1]'))`,
-    );
-}
-
-function settleStatements(db: Db, rows: readonly LogRow[]): BatchItem<"sqlite">[] {
-  const groups = new Map<
-    string,
-    { result: GuestCommsResult; reason: string | null; ids: string[] }
-  >();
-  for (const r of rows) {
-    const key = `${r.result}\n${r.reason ?? ""}`;
-    const group = groups.get(key) ?? { result: r.result, reason: r.reason, ids: [] };
-    group.ids.push(r.id);
-    groups.set(key, group);
-  }
-  return [...groups.values()].map((g) =>
-    db
-      .update(guestCommsLog)
-      .set({ result: g.result, reason: g.reason })
-      .where(inArray(guestCommsLog.id, jsonEachIn(g.ids))),
-  );
-}
-
-function releaseStatement(
-  db: Db,
-  weddingId: string,
-  hashes: readonly string[],
-  claimedAt: Date,
-): BatchItem<"sqlite"> {
-  return db
-    .update(emailConfirmations)
-    .set({ requestedAt: null, requests: sql`max(${emailConfirmations.requests} - 1, 0)` })
-    .where(
-      and(
-        eq(emailConfirmations.weddingId, weddingId),
-        eq(emailConfirmations.requestedAt, claimedAt),
-        isNull(emailConfirmations.confirmedAt),
-        inArray(emailConfirmations.emailHash, jsonEachIn([...hashes])),
-      ),
-    );
-}
-
-/**
- * Clear the asks counted against an address the guest has just saved as their
- * own, so they can be asked again; `requested_at` stays, so the next ask still
- * waits out the 7 days. For `guestEmailService.setOwn`'s batch.
- */
-export function resetConfirmationRequestsStatement(
-  db: Db,
-  row: { weddingId: string; emailHash: string },
-): BatchItem<"sqlite"> {
-  return db
-    .update(emailConfirmations)
-    .set({ requests: 0 })
-    .where(
-      and(
-        eq(emailConfirmations.weddingId, row.weddingId),
-        eq(emailConfirmations.emailHash, row.emailHash),
-        isNull(emailConfirmations.confirmedAt),
-      ),
-    );
-}
 
 type Answer =
   | { readonly kind: "accepted"; readonly refused: ReadonlySet<number> }
@@ -384,17 +175,129 @@ function readAnswer(exit: Exit.Exit<Option.Option<KeyedBatchResult>, EmailError>
   if (error.reason === "render_failed") return { kind: "refused", reason: "render_failed" };
   if (error.reason === "api_unreachable") return { kind: "unknown", reason: "api_unreachable" };
   if (error.status === 409) return { kind: "unknown", reason: "dispatch_failed" };
-  if (error.status !== undefined && error.status >= 400 && error.status < 500) {
+  if (error.status === undefined || (error.status >= 400 && error.status < 500)) {
     return { kind: "refused", reason: "dispatch_failed" };
   }
-  if (error.status === undefined) return { kind: "refused", reason: "dispatch_failed" };
   return { kind: "unknown", reason: "dispatch_failed" };
 }
+
+type Outcome = Pick<LogRow, "result" | "reason">;
+
+const outcomeAt = (answer: Answer, index: number): Outcome => {
+  switch (answer.kind) {
+    case "accepted":
+      return answer.refused.has(index)
+        ? { result: "failed", reason: "refused" }
+        : { result: "sent", reason: null };
+    case "refused":
+      return { result: "failed", reason: answer.reason };
+    case "rate_limited":
+      return { result: "not_sent", reason: "rate_limited" };
+    case "unknown":
+      return { result: "unknown", reason: answer.reason };
+  }
+};
+
+const stoppedBy = (answer: Answer): Outcome | null =>
+  answer.kind === "rate_limited"
+    ? { result: "not_sent", reason: "rate_limited" }
+    : answer.kind === "unknown"
+      ? { result: "not_sent", reason: "send_stopped" }
+      : null;
+
+type Deliverable = Exclude<Plan, { kind: "skip" }>;
+
+const unconfirmedRow = (guestId: string, kind: GuestCommsKind): LogRow =>
+  logRow({ guestId, kind, result: "skipped", reason: "unconfirmed", via: false });
+
+const unsentRows = (
+  plans: readonly Deliverable[],
+  kind: GuestCommsKind,
+  outcome: Outcome,
+): LogRow[] =>
+  plans.flatMap((p) => {
+    const { guestId } = p.row;
+    return p.kind === "mail"
+      ? [logRow({ guestId, kind, ...outcome, via: p.via })]
+      : [
+          unconfirmedRow(guestId, kind),
+          logRow({ guestId, kind: "address_confirmation", ...outcome, via: false }),
+        ];
+  });
 
 interface Message {
   readonly input: SendEmailInput;
   readonly row: LogRow;
-  readonly claimed: string | null;
+  readonly mailbox: string | null;
+}
+
+interface Writer {
+  readonly request: GuestCommsRequest;
+  readonly links: GuestCommsLinks;
+  readonly keys: GuestLinkKeys;
+  readonly weddingName: string;
+}
+
+async function writeMessage(writer: Writer, plan: Deliverable): Promise<Message> {
+  const { request, links, keys, weddingName } = writer;
+  const { weddingId } = request;
+  const { row, via } = plan;
+  const { guestId, familyId } = row;
+  const to = plan.via ? row.accountEmail! : plan.address.email;
+  const unsubscribe = await sealGuestLink(keys.unsubscribe, {
+    weddingId,
+    guestId,
+    to: plan.via ? { account: row.osnAccountId! } : { address: plan.address.hash },
+  });
+  const frame = {
+    weddingName,
+    unsubscribeUrl: guestLinkUrl(links.apiOrigin, "unsubscribe", unsubscribe),
+    privacyNoticeUrl: links.privacyNoticeUrl,
+    hostAdded: !via && row.hostAdded === 1,
+  };
+  if (plan.kind === "confirm") {
+    const { hash } = plan.address;
+    const confirm = await sealGuestLink(keys.confirm, {
+      weddingId,
+      guestId,
+      to: { address: hash },
+    });
+    return {
+      input: {
+        template: "guest-address-confirmation",
+        to,
+        data: { ...frame, confirmUrl: guestLinkUrl(links.apiOrigin, "confirm", confirm) },
+      },
+      row: logRow({
+        guestId,
+        kind: "address_confirmation",
+        result: "unknown",
+        reason: null,
+        via,
+        to: { emailHash: hash, mailbox: plan.mailbox },
+      }),
+      mailbox: plan.mailbox,
+    };
+  }
+  const composed = request.compose({ guestId, familyId });
+  return {
+    input: { template: composed.template, to, data: { ...composed.data, ...frame } },
+    row: logRow({
+      guestId,
+      kind: request.kind,
+      result: "unknown",
+      reason: null,
+      via,
+      to: plan.via
+        ? {
+            osnAccountId: row.osnAccountId!,
+            accountEmail: to,
+            accountEmailHash: await hashGuestEmail(weddingId, to),
+          }
+        : { emailHash: plan.address.hash },
+    }),
+    mailbox: null,
+  };
 }
 
 const outcomeOf = (row: LogRow): GuestCommsAddressOutcome =>
@@ -402,101 +305,140 @@ const outcomeOf = (row: LogRow): GuestCommsAddressOutcome =>
     ? { guestId: row.guestId, kind: row.kind, result: "linked_account", reason: null }
     : { guestId: row.guestId, kind: row.kind, result: row.result, reason: row.reason };
 
-function recordMetrics(rows: readonly LogRow[]): void {
-  const counts = new Map<string, number>();
-  for (const r of rows)
-    counts.set(`${r.kind}\n${r.result}`, (counts.get(`${r.kind}\n${r.result}`) ?? 0) + 1);
-  for (const [key, count] of counts) {
-    const [kind, result] = key.split("\n") as [GuestMailKind, GuestCommsResult];
-    metricGuestCommsAddresses(kind, result, count);
+const recordMetrics = (rows: readonly LogRow[]): void => {
+  for (const group of Map.groupBy(rows, (r) => `${r.kind} ${r.result}`).values()) {
+    const [first] = group;
+    if (first) metricGuestCommsAddresses(first.kind, first.result, group.length);
   }
-}
-
-const countsOf = (rows: readonly LogRow[]) => {
-  const out: Record<string, number> = {};
-  for (const r of rows) {
-    const key = r.via ? "linked_account" : r.result;
-    out[key] = (out[key] ?? 0) + 1;
-  }
-  return out;
 };
+
+const countsOf = (rows: readonly LogRow[]): Record<string, number> =>
+  Object.fromEntries(
+    [...Map.groupBy(rows, (r) => outcomeOf(r).result)].map(([key, group]) => [key, group.length]),
+  );
 
 const write = (
   db: Db,
   statements: BatchItem<"sqlite">[],
   stage: GuestCommsWriteError["stage"],
-): Effect.Effect<void, GuestCommsWriteError> =>
+): Effect.Effect<unknown[], GuestCommsWriteError> =>
   Effect.tryPromise({
-    try: () => commitBatch(db, statements),
+    try: () => commitBatchResults(db, statements),
     catch: (cause) => new GuestCommsWriteError({ stage, cause }),
   });
 
-const claim = (db: Db, weddingId: string, hashes: readonly string[], nowS: number) =>
-  hashes.length === 0
-    ? Effect.succeed(new Set<string>())
-    : Effect.tryPromise({
-        try: () =>
-          Promise.resolve(
-            db.all<{ email_hash: string }>(
-              sql`insert into ${emailConfirmations} (wedding_id, email_hash, requested_at, requests, confirmed_at) select ${weddingId}, value, ${nowS}, 1, null from json_each(${JSON.stringify(hashes)}) where true on conflict (wedding_id, email_hash) do update set requested_at = excluded.requested_at, requests = ${emailConfirmations}.requests + 1 where ${emailConfirmations}.confirmed_at is null and ${emailConfirmations}.requests < ${MAX_CONFIRMATION_REQUESTS} and (${emailConfirmations}.requested_at is null or ${emailConfirmations}.requested_at <= ${nowS - CONFIRMATION_SPACING_S}) returning email_hash`,
-            ),
+const deliver = (
+  send: SendContext,
+  writer: Writer,
+  sendKeyedBatch: NonNullable<EmailService["Service"]["sendKeyedBatch"]>,
+  timeout: Duration.Input,
+  plans: readonly Deliverable[],
+  opening: readonly LogRow[],
+): Effect.Effect<LogRow[], GuestCommsWriteError, DbService> =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const { kind } = writer.request;
+    const sendId = crypto.randomUUID();
+    const ended: LogRow[] = [...opening];
+    let settling: BatchItem<"sqlite">[] = [];
+    let resting: LogRow[] = [...opening];
+    for (let n = 0; n * RESEND_BATCH < plans.length; n += 1) {
+      const batch = plans.slice(n * RESEND_BATCH, (n + 1) * RESEND_BATCH);
+      const later = plans.slice((n + 1) * RESEND_BATCH);
+      const written = yield* Effect.tryPromise(() =>
+        Promise.all(batch.map((p) => writeMessage(writer, p))),
+      ).pipe(Effect.option);
+      if (Option.isNone(written)) {
+        const rows = [
+          ...unsentRows(batch, kind, { result: "failed", reason: "render_failed" }),
+          ...unsentRows(later, kind, { result: "not_sent", reason: "send_stopped" }),
+        ];
+        ended.push(...rows);
+        resting.push(...rows);
+        yield* Effect.logError("guest comms: a batch could not be built — send stopped").pipe(
+          Effect.annotateLogs({ kind, batch: n, size: batch.length, left: later.length }),
+        );
+        break;
+      }
+
+      const messages = written.value;
+      const claimId = `${sendId}/${n}`;
+      const asking = messages.flatMap((m) =>
+        m.mailbox === null ? [] : [unconfirmedRow(m.row.guestId, kind)],
+      );
+      const rows = messages.map((m) => m.row);
+      const answers = yield* write(
+        db,
+        [
+          ...settling,
+          ...claimAsksStatements(db, send, claimId, rows),
+          insertLogStatement(db, send, claimId, [...resting, ...asking, ...rows]),
+        ],
+        "log",
+      );
+      settling = [];
+      resting = [];
+      ended.push(...asking);
+      const kept = new Map((answers.at(-1) as WrittenRow[]).map((r) => [r.id, r]));
+      const going: Message[] = [];
+      for (const m of messages) {
+        const row = kept.get(m.row.id);
+        if (row?.result === "unknown") going.push(m);
+        else if (m.mailbox === null) {
+          ended.push({ ...m.row, result: "skipped", reason: row?.reason ?? "changed" });
+        }
+      }
+      if (going.length === 0) continue;
+
+      const inputs = going.map((m) => m.input);
+      const attempt = () =>
+        Effect.exit(
+          sendKeyedBatch(inputs, { idempotencyKey: `guest-comms/${claimId}` }).pipe(
+            Effect.timeoutOption(timeout),
           ),
-        catch: (cause) => new GuestCommsWriteError({ stage: "claim", cause }),
-      }).pipe(Effect.map((rows) => new Set(rows.map((r) => r.email_hash))));
+        ).pipe(Effect.map(readAnswer));
+      let answer = yield* attempt();
+      if (answer.kind === "unknown") {
+        const again = yield* attempt();
+        if (again.kind === "accepted") answer = again;
+      }
 
-function unsubscribeSeatStatement(
-  db: Db,
-  target: { weddingId: string; guestId: string; emailHash: string },
-  now: Date,
-): BatchItem<"sqlite"> {
-  return db
-    .insert(emailSuppressions)
-    .select(
-      db
-        .select({
-          id: bound(crypto.randomUUID(), emailSuppressions.id),
-          weddingId: bound(target.weddingId, emailSuppressions.weddingId),
-          emailHash: bound(target.emailHash, emailSuppressions.emailHash),
-          guestId: sql`${guests.id}`.as("guest_id"),
-          reason: bound("unsubscribed", emailSuppressions.reason),
-          createdAt: bound(now, emailSuppressions.createdAt),
-        })
-        .from(guests)
-        .innerJoin(families, eq(guests.familyId, families.id))
-        .where(and(eq(guests.id, target.guestId), eq(families.weddingId, target.weddingId))),
-    )
-    .onConflictDoUpdate({
-      target: [emailSuppressions.weddingId, emailSuppressions.emailHash, emailSuppressions.guestId],
-      set: { reason: sql`excluded.reason`, createdAt: sql`excluded.created_at` },
-      setWhere: sql`${emailSuppressions.reason} = 'guest_removed_own'`,
-    });
-}
-
-function unsubscribeGoneSeatStatement(
-  db: Db,
-  target: { weddingId: string; guestId: string; emailHash: string },
-  now: Date,
-): BatchItem<"sqlite"> {
-  return db.insert(emailSuppressions).select(
-    db
-      .select({
-        id: bound(crypto.randomUUID(), emailSuppressions.id),
-        weddingId: sql`${weddings.id}`.as("wedding_id"),
-        emailHash: bound(target.emailHash, emailSuppressions.emailHash),
-        guestId: sql`null`.as("guest_id"),
-        reason: bound("unsubscribed", emailSuppressions.reason),
-        createdAt: bound(now, emailSuppressions.createdAt),
-      })
-      .from(weddings)
-      .where(
-        and(
-          eq(weddings.id, target.weddingId),
-          sql`not exists (select 1 from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} where ${guests.id} = ${target.guestId} and ${families.weddingId} = ${target.weddingId})`,
-          sql`not exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${target.weddingId} and ${emailSuppressions.emailHash} = ${target.emailHash} and ${emailSuppressions.reason} <> 'guest_removed_own')`,
-        ),
-      ),
-  );
-}
+      const settled = going.map((m, i) => ({ ...m.row, ...outcomeAt(answer, i) }));
+      const released = going.flatMap((m, i) => {
+        const { result } = outcomeAt(answer, i);
+        return m.mailbox !== null && (result === "failed" || result === "not_sent")
+          ? [m.mailbox]
+          : [];
+      });
+      ended.push(...settled);
+      settling = [
+        ...settleStatements(db, settled),
+        ...releaseAsksStatements(db, send, claimId, released),
+      ];
+      if (answer.kind === "refused") {
+        yield* Effect.logWarning("guest comms: batch refused").pipe(
+          Effect.annotateLogs({ kind, batch: n, reason: answer.reason, size: going.length }),
+        );
+      }
+      const stop = stoppedBy(answer);
+      if (stop !== null) {
+        resting = unsentRows(later, kind, stop);
+        ended.push(...resting);
+        yield* Effect.logWarning("guest comms: send stopped").pipe(
+          Effect.annotateLogs({ kind, batch: n, reason: answer.kind, left: later.length }),
+        );
+        break;
+      }
+    }
+    yield* write(
+      db,
+      resting.length === 0
+        ? settling
+        : [...settling, insertLogStatement(db, send, sendId, resting)],
+      "log",
+    );
+    return ended;
+  });
 
 export const guestCommsService = {
   /** What {@link guestCommsService.send} would do now. Reads only. */
@@ -506,21 +448,20 @@ export const guestCommsService = {
   ): Effect.Effect<GuestCommsPreview, never, DbService | EmailService> {
     return Effect.gen(function* () {
       const email = yield* EmailService;
-      const now = options.now ?? new Date();
-      const rows = yield* readSeats(request, false);
-      const { plans, noAddress } = plan(rows, epochSeconds(now));
+      const { plans, noAddress } = yield* planGuestMail(request, options.now ?? new Date(), false);
       const skipped = {
         suppressed: 0,
         host_preview: 0,
         withdrawn: 0,
         unconfirmed: 0,
         same_address: 0,
-      } satisfies Record<GuestCommsSkipReason, number>;
+        repeat: 0,
+      };
       let toSend = 0;
       let confirmationsToSend = 0;
       let linkedAccount = 0;
       for (const p of plans) {
-        if (p.kind !== "confirm" && p.via) linkedAccount += 1;
+        if (p.via) linkedAccount += 1;
         else if (p.kind === "skip") skipped[p.reason] += 1;
         else if (p.kind === "mail") toSend += 1;
         else {
@@ -543,9 +484,13 @@ export const guestCommsService = {
    * Send one kind of email to the request's households, through Resend's
    * keyed batch, and log what came of every address. An unconfirmed address
    * is asked to confirm in place of the email. Batches of up to 100 go one
-   * after another; the first rate limit or unanswered batch stops the send.
-   * Every row is written before its batch goes, as `unknown`, and settled
-   * after, so a send cut off anywhere leaves no address unlogged.
+   * after another, each with one database call before it: the call settles the
+   * batch before, claims this batch's asks and writes this batch's rows as
+   * `unknown`, and only a row written so is mailed ({@link insertLogStatement}).
+   * So a send cut off anywhere leaves no email unlogged and asks nobody it did
+   * not log, a second send within the repeat window mails nobody twice, and a
+   * stop, a deletion or a changed address since the read keeps its seat from
+   * being mailed. The first rate limit or unanswered batch stops the send.
    */
   send(
     request: GuestCommsRequest,
@@ -555,200 +500,54 @@ export const guestCommsService = {
       const db = yield* DbService;
       const email = yield* EmailService;
       const now = options.now ?? new Date();
-      const nowS = epochSeconds(now);
-      const claimedAt = new Date(nowS * 1000);
+      const { kind, weddingId, hostOsnProfileId } = request;
       const delivery = deliveryOf(email, options.links);
-      const rows = yield* readSeats(request, delivery.state === "on");
-      const { plans, noAddress } = plan(rows, nowS);
-      const weddingName = rows[0]?.weddingName ?? "";
-
+      const { plans, noAddress, weddingName } = yield* planGuestMail(
+        request,
+        now,
+        delivery.state === "on",
+      );
+      const send: SendContext = { weddingId, hostOsnProfileId, now };
       const skips: LogRow[] = [];
-      const pending: Exclude<Plan, { kind: "skip" }>[] = [];
+      const pending: Deliverable[] = [];
       for (const p of plans) {
-        if (p.kind === "skip")
-          skips.push(logRow(p.row.guestId, request.kind, "skipped", p.reason, p.via));
-        else pending.push(p);
+        if (p.kind === "skip") {
+          const { guestId } = p.row;
+          skips.push(logRow({ guestId, kind, result: "skipped", reason: p.reason, via: p.via }));
+        } else pending.push(p);
       }
 
-      if (delivery.state === "off" || options.links === null || !email.sendKeyedBatch) {
-        const rowsOff = [...skips];
-        for (const p of pending) {
-          if (p.kind === "mail") {
-            rowsOff.push(logRow(p.row.guestId, request.kind, "not_sent", "delivery_off", p.via));
-          } else {
-            rowsOff.push(logRow(p.row.guestId, request.kind, "skipped", "unconfirmed", false));
-            rowsOff.push(
-              logRow(p.row.guestId, "address_confirmation", "not_sent", "delivery_off", false),
-            );
-          }
+      const { links } = options;
+      const { sendKeyedBatch } = email;
+      let rows: LogRow[];
+      if (links === null || sendKeyedBatch === undefined) {
+        const off = { result: "not_sent", reason: "delivery_off" } as const;
+        rows = [...skips, ...unsentRows(pending, kind, off)];
+        if (rows.length > 0) {
+          yield* write(db, [insertLogStatement(db, send, "", rows)], "log");
         }
-        if (rowsOff.length > 0) {
-          yield* write(db, [insertLogStatement(db, request.weddingId, rowsOff, nowS)], "log");
-        }
-        recordMetrics(rowsOff);
-        yield* Effect.logInfo("guest comms: delivery off — nothing sent").pipe(
-          Effect.annotateLogs({
-            kind: request.kind,
-            missing: delivery.state === "off" ? delivery.missing : "transport",
-            ...countsOf(rowsOff),
-          }),
+      } else {
+        const keys = yield* Effect.promise(() => links.keys());
+        rows = yield* deliver(
+          send,
+          { request, links, keys, weddingName },
+          sendKeyedBatch,
+          options.timeout ?? DEFAULT_TIMEOUT,
+          pending,
+          skips,
         );
-        return { delivery, outcomes: rowsOff.map(outcomeOf), noAddress };
       }
 
-      const links = options.links;
-      const sendKeyedBatch = email.sendKeyedBatch;
-      const claimed = yield* claim(
-        db,
-        request.weddingId,
-        pending.flatMap((p) => (p.kind === "confirm" ? [p.hash] : [])),
-        nowS,
-      );
-      const keys = yield* Effect.promise(() => links.keys());
-      const seal = (key: CryptoKey, target: GuestLinkTarget) =>
-        Effect.promise(() => sealGuestLink(key, target));
-
-      const messages: Message[] = [];
-      for (const p of pending) {
-        const { row } = p;
-        if (p.kind === "confirm" && !claimed.has(p.hash)) {
-          skips.push(logRow(row.guestId, request.kind, "skipped", "unconfirmed", false));
-          continue;
-        }
-        const viaAccount = p.kind === "mail" && p.via;
-        const to = viaAccount ? row.accountEmail : row.email;
-        if (to === null) continue;
-        const unsubscribe = yield* seal(keys.unsubscribe, {
-          weddingId: request.weddingId,
-          guestId: row.guestId,
-          to: viaAccount ? { link: row.linkId! } : { address: row.emailHash! },
-        });
-        const frame = {
-          weddingName,
-          unsubscribeUrl: guestLinkUrl(links.apiOrigin, "unsubscribe", unsubscribe),
-          privacyNoticeUrl: links.privacyNoticeUrl,
-          hostAdded: !viaAccount && row.hostAdded === 1,
-        };
-        if (p.kind === "mail") {
-          const composed = request.compose({ guestId: row.guestId, familyId: row.familyId });
-          messages.push({
-            input: { template: composed.template, to, data: { ...composed.data, ...frame } },
-            row: logRow(row.guestId, request.kind, "unknown", null, viaAccount),
-            claimed: null,
-          });
-        } else {
-          skips.push(logRow(row.guestId, request.kind, "skipped", "unconfirmed", false));
-          const confirm = yield* seal(keys.confirm, {
-            weddingId: request.weddingId,
-            guestId: row.guestId,
-            to: { address: p.hash },
-          });
-          messages.push({
-            input: {
-              template: "guest-address-confirmation",
-              to,
-              data: { ...frame, confirmUrl: guestLinkUrl(links.apiOrigin, "confirm", confirm) },
-            },
-            row: logRow(row.guestId, "address_confirmation", "unknown", null, false),
-            claimed: p.hash,
-          });
-        }
-      }
-
-      const chunks: Message[][] = [];
-      for (let i = 0; i < messages.length; i += RESEND_BATCH) {
-        chunks.push(messages.slice(i, i + RESEND_BATCH));
-      }
-      const firstRows = [...skips, ...(chunks[0] ?? []).map((m) => m.row)];
-      if (firstRows.length > 0) {
-        yield* write(db, [insertLogStatement(db, request.weddingId, firstRows, nowS)], "log");
-      }
-
-      const sendId = crypto.randomUUID();
-      const timeout = options.timeout ?? DEFAULT_TIMEOUT;
-      for (const [n, chunk] of chunks.entries()) {
-        const inputs = chunk.map((m) => m.input);
-        const idempotencyKey = `guest-comms/${sendId}/${n}`;
-        const attempt = () =>
-          Effect.exit(
-            sendKeyedBatch(inputs, { idempotencyKey }).pipe(Effect.timeoutOption(timeout)),
-          );
-        let answer = readAnswer(yield* attempt());
-        if (answer.kind === "unknown") answer = readAnswer(yield* attempt());
-
-        const release: string[] = [];
-        const settle = (
-          m: Message,
-          result: GuestCommsResult,
-          reason: string | null,
-          give: boolean,
-        ) => {
-          m.row.result = result;
-          m.row.reason = reason;
-          if (give && m.claimed !== null) release.push(m.claimed);
-        };
-        let stop: { result: GuestCommsResult; reason: string } | null = null;
-        if (answer.kind === "accepted") {
-          const refused = answer.refused;
-          chunk.forEach((m, i) =>
-            refused.has(i) ? settle(m, "failed", "refused", true) : settle(m, "sent", null, false),
-          );
-        } else if (answer.kind === "refused") {
-          for (const m of chunk) settle(m, "failed", answer.reason, true);
-          yield* Effect.logWarning("guest comms: batch refused").pipe(
-            Effect.annotateLogs({ kind: request.kind, reason: answer.reason, size: chunk.length }),
-          );
-        } else if (answer.kind === "rate_limited") {
-          for (const m of chunk) settle(m, "not_sent", "rate_limited", true);
-          stop = { result: "not_sent", reason: "rate_limited" };
-        } else {
-          for (const m of chunk) settle(m, "unknown", answer.reason, false);
-          stop = { result: "not_sent", reason: "send_stopped" };
-        }
-
-        const statements = settleStatements(
-          db,
-          chunk.map((m) => m.row),
-        );
-        const rest = stop ? chunks.slice(n + 1).flat() : (chunks[n + 1] ?? []);
-        for (const m of rest) {
-          if (stop) settle(m, stop.result, stop.reason, true);
-        }
-        if (release.length > 0) {
-          statements.push(releaseStatement(db, request.weddingId, release, claimedAt));
-        }
-        if (rest.length > 0) {
-          statements.push(
-            insertLogStatement(
-              db,
-              request.weddingId,
-              rest.map((m) => m.row),
-              nowS,
-            ),
-          );
-        }
-        yield* write(db, statements, "log");
-        if (stop) {
-          yield* Effect.logWarning("guest comms: send stopped").pipe(
-            Effect.annotateLogs({
-              kind: request.kind,
-              reason: answer.kind,
-              batch: n,
-              left: rest.length,
-            }),
-          );
-          break;
-        }
-      }
-
-      const all = [...skips, ...messages.map((m) => m.row)];
-      recordMetrics(all);
-      yield* Effect.logInfo("guest comms send complete").pipe(
-        Effect.annotateLogs({ kind: request.kind, batches: chunks.length, ...countsOf(all) }),
-      );
-      const order = new Map(rows.map((r, i) => [r.guestId, i]));
-      const outcomes = all
-        .toSorted((a, b) => (order.get(a.guestId) ?? 0) - (order.get(b.guestId) ?? 0))
+      recordMetrics(rows);
+      const counts = { kind, ...countsOf(rows) };
+      yield* delivery.state === "off"
+        ? Effect.logInfo("guest comms: delivery off — nothing sent").pipe(
+            Effect.annotateLogs({ ...counts, missing: delivery.missing }),
+          )
+        : Effect.logInfo("guest comms send complete").pipe(Effect.annotateLogs(counts));
+      const order = new Map(plans.map((p, i) => [p.row.guestId, i]));
+      const outcomes = rows
+        .toSorted((a, b) => order.get(a.guestId)! - order.get(b.guestId)!)
         .map(outcomeOf);
       return { delivery, outcomes, noAddress };
     }).pipe(
@@ -762,65 +561,54 @@ export const guestCommsService = {
   },
 
   /**
-   * Stop the email a link came in: for the seat's own address, a suppression
-   * row (see {@link unsubscribeSeatStatement}); for a linked account's
-   * address, `mail_stopped_at` on that link alone, so no row keyed by that
-   * address's hash exists for anyone to test a guess against. A stopped link
-   * stops every email to its seat, at the seat's own address too, until the
-   * link goes. Writes nothing for a wedding that is gone.
+   * Stop the emails a link came in, and say whether they are stopped: for the
+   * seat's own address, {@link unsubscribeAddressStatements}; for a linked
+   * account's address, {@link stopAccountMailStatements}, which keeps no row
+   * keyed by that address's hash for anyone to test a guess against. A stopped
+   * link stops every email to its seat, at the seat's own address too.
    */
   unsubscribe(
     target: GuestLinkTarget,
     now: Date = new Date(),
-  ): Effect.Effect<void, GuestCommsWriteError, DbService> {
+  ): Effect.Effect<UnsubscribeResult, GuestCommsWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      if (target.to.link !== undefined) {
-        yield* write(
-          db,
-          [
-            db
-              .update(guestAccountLinks)
-              .set({
-                mailStoppedAt: sql`coalesce(${guestAccountLinks.mailStoppedAt}, ${epochSeconds(now)})`,
-              })
-              .where(
-                and(
-                  eq(guestAccountLinks.id, target.to.link),
-                  eq(guestAccountLinks.guestId, target.guestId),
-                  eq(guestAccountLinks.weddingId, target.weddingId),
-                ),
-              ),
-          ],
-          "link",
-        );
-        return;
-      }
-      const seat = {
-        weddingId: target.weddingId,
-        guestId: target.guestId,
-        emailHash: target.to.address,
-      };
-      yield* write(
+      const { weddingId, guestId, to } = target;
+      const results = yield* write(
         db,
-        [unsubscribeSeatStatement(db, seat, now), unsubscribeGoneSeatStatement(db, seat, now)],
+        to.account === undefined
+          ? unsubscribeAddressStatements(db, { weddingId, guestId, emailHash: to.address }, now)
+          : stopAccountMailStatements(db, { weddingId, guestId, osnAccountId: to.account }, now),
         "link",
       );
+      return (results.at(-1) as unknown[]).length > 0 ? ("stopped" as const) : ("nothing" as const);
     }).pipe(Effect.withSpan("cire.guest_comms.unsubscribe"));
   },
 
   /**
-   * Mark the address a confirmation link names as confirmed for its wedding.
-   * The first confirmation's time stays. Writes nothing for a wedding that is
-   * gone.
+   * Mark the address a confirmation link names as confirmed for its wedding,
+   * keeping the first confirmation's time, and say whether the seat it was sent
+   * for is opted out of mail there. A stop on the seat's account link is not
+   * told: the hosts may read this address, and must not learn of one.
    */
   confirm(
-    target: { readonly weddingId: string; readonly emailHash: string },
+    target: { readonly weddingId: string; readonly guestId: string; readonly emailHash: string },
     now: Date = new Date(),
-  ): Effect.Effect<void, GuestCommsWriteError, DbService> {
+  ): Effect.Effect<ConfirmResult, GuestCommsWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      yield* write(
+      const { weddingId, guestId, emailHash } = target;
+      const suppressed = db
+        .select({ one: sql`1` })
+        .from(emailSuppressions)
+        .where(
+          and(
+            eq(emailSuppressions.weddingId, weddingId),
+            eq(emailSuppressions.emailHash, emailHash),
+            bindsSeat(sql`${guestId}`),
+          ),
+        );
+      const results = yield* write(
         db,
         [
           db
@@ -829,23 +617,23 @@ export const guestCommsService = {
               db
                 .select({
                   weddingId: sql`${weddings.id}`.as("wedding_id"),
-                  emailHash: bound(target.emailHash, emailConfirmations.emailHash),
-                  requestedAt: sql`null`.as("requested_at"),
-                  requests: bound(0, emailConfirmations.requests),
+                  emailHash: bound(emailHash, emailConfirmations.emailHash),
                   confirmedAt: bound(now, emailConfirmations.confirmedAt),
                 })
                 .from(weddings)
-                .where(eq(weddings.id, target.weddingId)),
+                .where(eq(weddings.id, weddingId)),
             )
-            .onConflictDoUpdate({
-              target: [emailConfirmations.weddingId, emailConfirmations.emailHash],
-              set: {
-                confirmedAt: sql`coalesce(${emailConfirmations.confirmedAt}, excluded.confirmed_at)`,
-              },
-            }),
+            .onConflictDoNothing(),
+          db
+            .select({ stopped: sql<number>`exists ${suppressed}`.mapWith(Number) })
+            .from(weddings)
+            .where(eq(weddings.id, weddingId)),
         ],
         "link",
       );
+      const [wedding] = results.at(-1) as { stopped: number }[];
+      if (wedding === undefined) return "nothing" as const;
+      return wedding.stopped === 1 ? ("stopped" as const) : ("confirmed" as const);
     }).pipe(Effect.withSpan("cire.guest_comms.confirm"));
   },
 };

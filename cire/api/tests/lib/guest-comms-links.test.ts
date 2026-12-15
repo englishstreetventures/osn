@@ -15,10 +15,10 @@ const target = {
   guestId: "gst_123",
   to: { address: HASH },
 };
-const linkTarget = {
+const accountTarget = {
   weddingId: "wed_abc",
   guestId: "gst_123",
-  to: { link: "gal_456" },
+  to: { account: "acc_456" },
 };
 
 const b64url = (bytes: Uint8Array): string =>
@@ -61,7 +61,7 @@ const documented = (guestId: string, tag: string, value: string): string =>
 describe("guest comms links", () => {
   it("opens what it sealed, with the same kind of key, for either channel", async () => {
     const keys = await deriveGuestLinkKeys(SECRET);
-    for (const t of [target, linkTarget]) {
+    for (const t of [target, accountTarget]) {
       for (const guestId of ["g", "gs", "gst"]) {
         const token = await sealGuestLink(keys.unsubscribe, { ...t, guestId });
         expect(await openGuestLink(keys.unsubscribe, token)).toEqual({ ...t, guestId });
@@ -81,9 +81,9 @@ describe("guest comms links", () => {
       expect(
         await openGuestLink(
           keys[kind],
-          await sealAsDocumented(kind, documented("gst_123", "l", "gal_456")),
+          await sealAsDocumented(kind, documented("gst_123", "a", "acc_456")),
         ),
-      ).toEqual(linkTarget);
+      ).toEqual(accountTarget);
     }
   });
 
@@ -96,7 +96,7 @@ describe("guest comms links", () => {
     ["a byte-order mark before it", `\uFEFF${documented("gst_123", "h", HASH)}`],
     [
       "bytes that are not UTF-8",
-      Uint8Array.from([...new TextEncoder().encode(documented("gst_123", "l", "")), 0xff]),
+      Uint8Array.from([...new TextEncoder().encode(documented("gst_123", "a", "")), 0xff]),
     ],
   ])("refuses a sealed payload with %s", async (_, payload) => {
     const keys = await deriveGuestLinkKeys(SECRET);
@@ -169,7 +169,7 @@ describe("guest comms links", () => {
       const token = await sealGuestLink(keys.unsubscribe, { ...target, to: { address } });
       expect(await openGuestLink(keys.unsubscribe, token)).toBeNull();
     }
-    const empty = await sealGuestLink(keys.unsubscribe, { ...target, to: { link: "" } });
+    const empty = await sealGuestLink(keys.unsubscribe, { ...target, to: { account: "" } });
     expect(await openGuestLink(keys.unsubscribe, empty)).toBeNull();
     for (const id of ["", "a\nb"]) {
       const token = await sealGuestLink(keys.unsubscribe, { ...target, guestId: id });

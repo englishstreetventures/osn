@@ -528,7 +528,7 @@ export type GuestCommsMetricKind =
 export type GuestCommsMetricOutcome = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
 type GuestCommsAddressesAttrs = { kind: GuestCommsMetricKind; outcome: GuestCommsMetricOutcome };
 /** One follow of a guest email's link, by what came of it. */
-export type GuestCommsLinkOutcome = "done" | "invalid" | "failed" | "unavailable";
+export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
 type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
 type RsvpDigestEmailsAttrs = { outcome: RsvpDigestOutcome };
 /** What happened to a plus-one row. Bounded, one per write path. */

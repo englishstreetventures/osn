@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   directoryVendorCategories,
   directoryVendors,
+  emailConfirmations,
   emailSuppressions,
   events,
   families,
@@ -15,6 +16,7 @@ import {
   guests,
   hostRsvpNotices,
   imports,
+  ownerNoticeBudget,
   registryClaims,
   registryContributions,
   registryItems,
@@ -151,6 +153,7 @@ import {
 } from "../../src/services/wedding-settings";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
@@ -6906,44 +6909,97 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
 });
 
 describe("guest comms over real D1 (Miniflare)", () => {
-  it("D1 sends 1,000 unconfirmed addresses in 13 D1 calls and 10 keyed batches, and logs every one", async () => {
-    const weddingId = "wed_comms_d1";
-    const now = new Date("2026-12-15T10:00:00Z");
-    await db.insert(weddings).values({
-      id: weddingId,
-      slug: "comms-d1",
-      displayName: "Comms",
-      createdAt: now,
-      updatedAt: now,
-    });
-    const familyRows = Array.from({ length: 100 }, (_, i) => ({
-      id: `fam_c${i}`,
-      weddingId,
-      publicId: `COMMS-${i}`,
-      familyName: `Family ${i}`,
-      createdAt: now,
-      updatedAt: now,
-    }));
-    await db.run(insertManyViaJsonEach(families, familyRows));
+  const COMMS_NOW = new Date("2026-12-15T10:00:00Z");
+
+  async function commsWedding(weddingId: string, seats: number, confirmed: boolean) {
+    const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+    await db.run(
+      insertManyViaJsonEach(
+        families,
+        Array.from({ length: 100 }, (_, i) => ({
+          id: `fam_${weddingId}_${i}`,
+          weddingId,
+          publicId: `${weddingId}-${i}`,
+          familyName: `Family ${i}`,
+          ...stamps,
+        })),
+      ),
+    );
     const guestRows = await Promise.all(
-      Array.from({ length: 1000 }, async (_, i) => {
+      Array.from({ length: seats }, async (_, i) => {
         const email = `guest${i}@example.test`;
         return {
-          id: `gst_c${String(i).padStart(4, "0")}`,
-          familyId: `fam_c${i % 100}`,
+          id: `gst_${weddingId}_${String(i).padStart(4, "0")}`,
+          familyId: `fam_${weddingId}_${i % 100}`,
           firstName: `Guest ${i}`,
           email,
           emailHash: await hashGuestEmail(weddingId, email),
           emailSource: "guest" as const,
-          createdAt: now,
-          updatedAt: now,
+          ...stamps,
         };
       }),
     );
     for (let i = 0; i < guestRows.length; i += 250) {
-      await db.run(insertManyViaJsonEach(guests, guestRows.slice(i, i + 250)));
+      const rows = guestRows.slice(i, i + 250);
+      await db.run(insertManyViaJsonEach(guests, rows));
+      if (!confirmed) continue;
+      await db.run(
+        insertManyViaJsonEach(
+          emailConfirmations,
+          rows.map((r) => ({ weddingId, emailHash: r.emailHash, confirmedAt: COMMS_NOW })),
+        ),
+      );
     }
+  }
 
+  const sendComms = (
+    handle: Db,
+    weddingId: string,
+    hostOsnProfileId: string,
+    layer: ReturnType<typeof fakeKeyedEmail>["layer"],
+  ) =>
+    Effect.runPromise(
+      guestCommsService
+        .send(
+          {
+            weddingId,
+            kind: "save_the_date",
+            households: "all",
+            hostOsnProfileId,
+            compose: () => ({
+              template: "guest-address-confirmation",
+              data: { confirmUrl: "https://kind.example.test" },
+            }),
+          },
+          {
+            links: {
+              apiOrigin: "https://api.example.test",
+              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+              privacyNoticeUrl: "https://invite.example.test/privacy",
+            },
+            now: COMMS_NOW,
+          },
+        )
+        .pipe(Effect.provideService(DbService, handle), Effect.provide(layer)),
+    );
+
+  const loggedIn = async (weddingId: string) =>
+    Object.fromEntries(
+      (
+        await db
+          .select({ kind: guestCommsLog.kind, result: guestCommsLog.result, n: count() })
+          .from(guestCommsLog)
+          .where(eq(guestCommsLog.weddingId, weddingId))
+          .groupBy(guestCommsLog.kind, guestCommsLog.result)
+      ).map((r) => [`${r.kind}/${r.result}`, r.n]),
+    );
+
+  it("D1 sends 1,000 unconfirmed addresses in 12 D1 calls and 10 keyed batches, and logs every one", async () => {
+    const weddingId = "wed_comms_d1";
+    await commsWedding(weddingId, 1000, false);
     let prepared = 0;
     let batched = 0;
     let batches = 0;
@@ -6958,49 +7014,65 @@ describe("guest comms over real D1 (Miniflare)", () => {
         return d1.batch(statements);
       },
     });
-    const keyed: number[] = [];
-    const transport = Layer.succeed(EmailService, {
-      send: () => Effect.die(new Error("unexpected single send")),
-      sendKeyedBatch: (inputs: readonly SendEmailInput[]) => {
-        keyed.push(inputs.length);
-        return Effect.succeed({ accepted: inputs.length, refused: 0, refusedIndexes: [] });
-      },
-    });
-    await Effect.runPromise(
-      guestCommsService
-        .send(
-          {
-            weddingId,
-            kind: "save_the_date",
-            households: "all",
-            compose: () => ({
-              template: "guest-address-confirmation",
-              data: { confirmUrl: "https://kind.example.test" },
-            }),
-          },
-          {
-            links: {
-              apiOrigin: "https://api.example.test",
-              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
-              privacyNoticeUrl: "https://invite.example.test/privacy",
-            },
-            now,
-          },
-        )
-        .pipe(Effect.provideService(DbService, counted), Effect.provide(transport)),
-    );
+    const { calls, layer } = fakeKeyedEmail();
+    await sendComms(counted, weddingId, "usr_comms_1000", layer);
 
-    expect(prepared - batched + batches).toBe(13);
-    expect(keyed).toEqual(Array.from({ length: 10 }, () => 100));
-    const logged = await db
-      .select({ kind: guestCommsLog.kind, result: guestCommsLog.result, n: count() })
-      .from(guestCommsLog)
-      .where(eq(guestCommsLog.weddingId, weddingId))
-      .groupBy(guestCommsLog.kind, guestCommsLog.result);
-    expect(logged.toSorted((a, b) => a.kind.localeCompare(b.kind))).toEqual([
-      { kind: "address_confirmation", result: "sent", n: 1000 },
-      { kind: "save_the_date", result: "skipped", n: 1000 },
-    ]);
+    expect(prepared - batched + batches).toBe(12);
+    expect(calls.map((c) => c.inputs.length)).toEqual(Array.from({ length: 10 }, () => 100));
+    expect(await loggedIn(weddingId)).toEqual({
+      "address_confirmation/sent": 1000,
+      "save_the_date/skipped": 1000,
+    });
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
+    ).toEqual([{ sent: 1000 }]);
     await db.delete(weddings).where(eq(weddings.id, weddingId));
+  });
+
+  it("two sends at once mail each confirmed guest once, and ask each other one once", async () => {
+    for (const confirmed of [true, false]) {
+      const weddingId = confirmed ? "wed_comms_race" : "wed_comms_race_asks";
+      await commsWedding(weddingId, 150, confirmed);
+      const senders = [fakeKeyedEmail(), fakeKeyedEmail()];
+      await Promise.all(
+        senders.map(({ layer }, i) => sendComms(db, weddingId, `usr_race_${i}`, layer)),
+      );
+      const mailed = senders.flatMap(({ calls }) =>
+        calls.flatMap((c) => c.inputs.map((input) => input.to)),
+      );
+      expect(mailed).toHaveLength(150);
+      expect(new Set(mailed).size).toBe(150);
+      expect(await loggedIn(weddingId)).toEqual(
+        confirmed
+          ? { "save_the_date/sent": 150, "save_the_date/skipped": 150 }
+          : { "address_confirmation/sent": 150, "save_the_date/skipped": 300 },
+      );
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
+
+  it("one host's sends at once, for two weddings, ask no more than 1,000 addresses in a day", async () => {
+    const weddingIds = ["wed_comms_cap_a", "wed_comms_cap_b"];
+    for (const weddingId of weddingIds) await commsWedding(weddingId, 120, false);
+    await db
+      .insert(ownerNoticeBudget)
+      .values({ key: "asks:usr_cap", day: "2026-12-15", sent: 850 });
+    const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+    await Promise.all(
+      senders.map(({ weddingId, layer }) => sendComms(db, weddingId, "usr_cap", layer)),
+    );
+    expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(150);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_cap")),
+    ).toEqual([{ sent: 1000 }]);
+    for (const weddingId of weddingIds) {
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
   });
 });

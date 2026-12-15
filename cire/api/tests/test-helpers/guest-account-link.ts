@@ -19,6 +19,7 @@ export function insertGuestAccountLink(
     accountEmail?: string | null;
     emailNoticeVersion?: string | null;
     mailStoppedAt?: Date | null;
+    linkedAt?: Date;
   },
 ): string {
   const [seat] = db
@@ -44,7 +45,7 @@ export function insertGuestAccountLink(
           ? ACCOUNT_EMAIL_NOTICE.version
           : link.emailNoticeVersion,
       mailStoppedAt: link.mailStoppedAt ?? null,
-      linkedAt: now,
+      linkedAt: link.linkedAt ?? now,
       updatedAt: now,
     })
     .run();

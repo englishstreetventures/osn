@@ -47,6 +47,7 @@ export const WEDDING_CHILD_TABLES = [
   "run_of_show_items",
   "email_suppressions",
   "email_confirmations",
+  "email_confirmation_asks",
   "guest_comms_log",
 ] as const;
 
@@ -135,7 +136,8 @@ export function fullWeddingStatements(
     sql`INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${id}, ${fullWeddingCode(id)}, 'Family', ${s}, ${s})`,
     sql`INSERT INTO guests (id, family_id, first_name, created_at, updated_at, email, email_source, email_consent_at, email_consent_version, email_hash) VALUES (${guest}, ${fam}, 'Ada', ${s}, ${s}, 'ada@example.test', 'guest', ${s}, 'guest-email-2026-10-21', ${`hash_${id}`})`,
     sql`INSERT INTO email_suppressions (id, wedding_id, email_hash, guest_id, reason, created_at) VALUES (${`sup_${id}`}, ${id}, ${`hash_${id}`}, ${guest}, 'guest_removed', ${s})`,
-    sql`INSERT INTO email_confirmations (wedding_id, email_hash, requested_at, requests, confirmed_at) VALUES (${id}, ${`hash_${id}`}, ${s}, 1, ${s})`,
+    sql`INSERT INTO email_confirmations (wedding_id, email_hash, confirmed_at) VALUES (${id}, ${`hash_${id}`}, ${s})`,
+    sql`INSERT INTO email_confirmation_asks (wedding_id, mailbox_hash, claim_id, requested_at, requests) VALUES (${id}, ${`hash_${id}`}, 'claim', ${s}, 1)`,
     sql`INSERT INTO guest_comms_log (id, wedding_id, guest_id, kind, result, reason, via_account, created_at) VALUES (${`gcl_${id}`}, ${id}, ${guest}, 'save_the_date', 'sent', NULL, 0, ${s})`,
     sql`INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, event_image_key) VALUES (${event}, ${id}, 'ceremony', 'Ceremony', '2027-01-01T10:00', '2027-01-01T11:00', 'UTC', ${assets.event})`,
     sql`INSERT INTO guest_events (guest_id, event_id) VALUES (${guest}, ${event})`,

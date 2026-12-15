@@ -1,5 +1,5 @@
 import { emailSuppressions, families, guests, weddings } from "@cire/db";
-import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
+import { GUEST_EMAIL_CONSENT, guestMailbox } from "@cire/guest-email";
 import { and, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -14,7 +14,7 @@ import {
   suppressReplacedStatement,
   unsuppressOwnStatement,
 } from "./email-suppression";
-import { resetConfirmationRequestsStatement } from "./guest-comms";
+import { resetAsksStatement } from "./guest-comms-log";
 
 /**
  * The most opt-outs one seat may hold before it may give no new address.
@@ -178,7 +178,12 @@ export const guestEmailService = {
   ): Effect.Effect<MemberEmail, GuestEmailTooManyChanges | GuestEmailWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const emailHash = yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
+      const [emailHash, mailboxHash] = yield* Effect.promise(() =>
+        Promise.all([
+          hashGuestEmail(seat.weddingId, address),
+          hashGuestEmail(seat.weddingId, guestMailbox(address)),
+        ]),
+      );
       if (seat.optOuts >= MAX_OPT_OUTS_PER_SEAT) {
         const givesOwnBack = yield* holdsOwnOptOut({
           weddingId: seat.weddingId,
@@ -214,7 +219,7 @@ export const guestEmailService = {
               emailHash,
               guestId: seat.guestId,
             }),
-            resetConfirmationRequestsStatement(db, { weddingId: seat.weddingId, emailHash }),
+            resetAsksStatement(db, { weddingId: seat.weddingId, mailboxHash }),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });

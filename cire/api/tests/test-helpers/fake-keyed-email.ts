@@ -15,7 +15,8 @@ export interface KeyedCall {
   readonly idempotencyKey: string;
 }
 
-const acceptAll = (inputs: readonly SendEmailInput[]): KeyedAnswer => ({
+/** The answer that accepts every address of a batch. */
+export const acceptAll = (inputs: readonly SendEmailInput[]): KeyedAnswer => ({
   accepted: inputs.length,
   refused: 0,
   refusedIndexes: [],
@@ -24,22 +25,31 @@ const acceptAll = (inputs: readonly SendEmailInput[]): KeyedAnswer => ({
 /**
  * An `EmailService` with Resend's keyed batch, for the guest comms tests. It
  * records every call and answers each as `answer` says (by call number,
- * from 0); by default it accepts every address. `send` is never expected.
+ * from 0); by default it accepts every address. An answer that is a promise
+ * holds the batch in flight until it settles, for a test that does something
+ * while the provider is being asked. `send` is never expected.
  */
 export function fakeKeyedEmail(
-  answer: (call: number, inputs: readonly SendEmailInput[]) => KeyedAnswer = (_, inputs) =>
-    acceptAll(inputs),
+  answer: (
+    call: number,
+    inputs: readonly SendEmailInput[],
+  ) => KeyedAnswer | Promise<KeyedAnswer> = (_, inputs) => acceptAll(inputs),
 ) {
   const calls: KeyedCall[] = [];
+  const give = (answered: KeyedAnswer) => {
+    if (answered === "hang") return Effect.never;
+    if (answered === "die") return Effect.die(new Error("the transport broke"));
+    if (answered instanceof EmailError) return Effect.fail(answered);
+    return Effect.succeed(answered);
+  };
   const layer = Layer.succeed(EmailService, {
     send: () => Effect.die(new Error("guest comms sent one message outside a keyed batch")),
     sendKeyedBatch: (inputs, { idempotencyKey }) => {
       calls.push({ inputs, idempotencyKey });
       const answered = answer(calls.length - 1, inputs);
-      if (answered === "hang") return Effect.never;
-      if (answered === "die") return Effect.die(new Error("the transport broke"));
-      if (answered instanceof EmailError) return Effect.fail(answered);
-      return Effect.succeed(answered);
+      return answered instanceof Promise
+        ? Effect.promise(() => answered).pipe(Effect.flatMap(give))
+        : give(answered);
     },
   });
   return { calls, layer };

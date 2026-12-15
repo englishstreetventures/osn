@@ -13,12 +13,6 @@ export const LOCAL_GUEST_LINK_SECRET = "local-guest-link-secret-not-for-deploy";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-const bytesToB64url = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-};
-
 function b64urlToBytes(raw: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]+$/.test(raw)) return null;
   try {
@@ -74,12 +68,13 @@ export function guestLinkKeysFor(
 /**
  * Where the email a link came in went: the seat's own address, named by
  * `hashGuestEmail(weddingId, address)` (64 lower-case hex), or the address of
- * the Musubi account linked to the seat, named by the link's id and never by a
- * hash, so stopping it leaves no row a guessed address can be tested against.
+ * the Musubi account linked to the seat, named by the account's id, which an
+ * unlink and a new link do not change, and never by a hash, so stopping it
+ * leaves no row a guessed address can be tested against.
  */
 export type GuestLinkChannel =
-  | { readonly address: string; readonly link?: never }
-  | { readonly link: string; readonly address?: never };
+  | { readonly address: string; readonly account?: never }
+  | { readonly account: string; readonly address?: never };
 
 /** Who a guest link speaks for: one seat, one wedding, the channel the email went to. */
 export interface GuestLinkTarget {
@@ -89,7 +84,7 @@ export interface GuestLinkTarget {
 }
 
 const ADDRESS_TAG = "h";
-const LINK_TAG = "l";
+const ACCOUNT_TAG = "a";
 
 /**
  * `<base64url IV ‖ AES-GCM ciphertext and tag>`. Sealed, not signed in the
@@ -98,7 +93,9 @@ const LINK_TAG = "l";
 export async function sealGuestLink(key: CryptoKey, target: GuestLinkTarget): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const channel =
-    target.to.link === undefined ? [ADDRESS_TAG, target.to.address] : [LINK_TAG, target.to.link];
+    target.to.account === undefined
+      ? [ADDRESS_TAG, target.to.address]
+      : [ACCOUNT_TAG, target.to.account];
   const payload = encoder.encode(
     [PAYLOAD_VERSION, target.weddingId, target.guestId, ...channel].join("\n"),
   );
@@ -106,7 +103,7 @@ export async function sealGuestLink(key: CryptoKey, target: GuestLinkTarget): Pr
   const out = new Uint8Array(IV_BYTES + sealed.length);
   out.set(iv);
   out.set(sealed, IV_BYTES);
-  return bytesToB64url(out);
+  return out.toBase64({ alphabet: "base64url", omitPadding: true });
 }
 
 /** The target a token names, or `null` when it is malformed or does not open under `key`. */
@@ -139,7 +136,7 @@ export async function openGuestLink(
   if (tag === ADDRESS_TAG && /^[0-9a-f]{64}$/.test(value)) {
     return { weddingId, guestId, to: { address: value } };
   }
-  if (tag === LINK_TAG) return { weddingId, guestId, to: { link: value } };
+  if (tag === ACCOUNT_TAG) return { weddingId, guestId, to: { account: value } };
   return null;
 }
 
