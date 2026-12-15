@@ -1490,6 +1490,20 @@ describe("a guest with an account link deleted and added again at the same addre
     },
   );
 
+  it("deletes one guest and changes another's address in one change", async () => {
+    const { db, app } = await arranged("stopped");
+    await change(app, { guestsCsv: guestsCsv(FIRST, FIRST) });
+    const state = adaOnly(db, []);
+    const bo = state.desiredState.families
+      .flatMap((f) => f.guests as { firstName: string; email?: string }[])
+      .find((g) => g.firstName === "Bo")!;
+    bo.email = OTHER;
+    await edit(app, state);
+    const left = db.select({ name: guests.firstName, email: guests.email }).from(guests).all();
+    expect(left).toEqual([{ name: "Bo", email: OTHER }]);
+    expect(db.select().from(emailConfirmations).all()).toEqual([]);
+  });
+
   it("asks another seat that shares the address once more", async () => {
     const { db, app } = await arranged();
     await change(app, { guestsCsv: guestsCsv(FIRST, FIRST) });

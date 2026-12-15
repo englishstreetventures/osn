@@ -1494,9 +1494,7 @@ export function applyImport(
     const removals = removedSeatsGroup(db, weddingId, {
       families: plan.familyRemoves.map((fr) => fr.id),
       guests: plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id),
-      readdressed: emailWrites
-        .filter((w) => !createdIds.has(w.guestId) && w.email !== w.emailWas)
-        .map((w) => w.guestId),
+      readdressed: emailWrites.filter((w) => !createdIds.has(w.guestId)).map((w) => w.guestId),
     });
     if (removals.length > 0) addGroup(removals);
 

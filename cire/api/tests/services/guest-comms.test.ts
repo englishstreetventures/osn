@@ -1543,6 +1543,28 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(await asks[2]!(HOST, new Date("2026-12-16T00:00:00Z"))).toEqual({ mailed: 1, shown: 1 });
   });
 
+  it("asks the wedding's other seats when the host's 2 for one mailbox are used up, and previews so", async () => {
+    const db = freshDb();
+    const ada = await seat(db, household(db), "ada@example.test");
+    const bo = await seat(db, household(db), "bo@example.test");
+    await seat(db, household(db), null);
+    spend(db, await byHost("ada@example.test"), 2);
+    const { calls, layer } = fakeKeyedEmail();
+    expect(await preview(db, layer)).toMatchObject({
+      confirmationsToSend: 1,
+      skipped: { unconfirmed: 2 },
+      noAddress: 1,
+    });
+    expect(await preview(db, layer, request(), { links: null })).toMatchObject({
+      delivery: { state: "off" },
+      skipped: { unconfirmed: 2 },
+      noAddress: 1,
+    });
+    const { outcomes } = await send(db, layer);
+    expect(sentTo(calls)).toEqual(["bo@example.test"]);
+    expect(outcomes).toEqual([...askOf(ada).slice(0, 1), ...askOf(bo)]);
+  });
+
   it("makes no ask when the host's other sends used up their 2 since the send read it", async () => {
     const db = freshDb();
     const ada = await seat(db, household(db), "ada@example.test");
@@ -1730,6 +1752,32 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     await send(db, next.layer, request(), { now: later });
     expect(sentTo(next.calls)).toEqual(["ada@example.test"]);
     expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 2, requestedAt: later });
+  });
+
+  it("reads a held-back ask as its batch went, whichever address of it Resend refused", async () => {
+    const db = freshDb();
+    const ada = await seat(db, household(db), "ada@example.test");
+    await seat(db, household(db), "bo@example.test");
+    const cy = await seat(db, household(db), "cy@example.test");
+    await full(db, "ada@example.test");
+    const whileSending: ReturnType<typeof logFor>[] = [];
+    const { layer } = fakeKeyedEmail(() => {
+      whileSending.push(logFor(db, ada));
+      return { accepted: 1, refused: 1, refusedIndexes: [1] };
+    });
+    const { outcomes } = await send(db, layer);
+    expect(whileSending).toHaveLength(1);
+    expect(whileSending[0]).toContainEqual({
+      kind: "address_confirmation",
+      result: "skipped",
+      reason: "mailbox_full/unknown",
+      via: false,
+    });
+    expect(outcomes.filter((o) => o.guestId === ada)).toEqual(askOf(ada));
+    expect(outcomes.filter((o) => o.guestId === cy)[1]).toMatchObject({
+      result: "failed",
+      reason: "refused",
+    });
   });
 
   it("keeps the mailbox's day as it was when a batch with a held-back ask does not go", async () => {
