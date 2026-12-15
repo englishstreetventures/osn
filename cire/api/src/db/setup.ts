@@ -764,6 +764,70 @@ CREATE TABLE IF NOT EXISTS seating_copy_budget (
   PRIMARY KEY (day, wedding_id)
 );
 CREATE INDEX IF NOT EXISTS seating_copy_budget_wedding_idx ON seating_copy_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS rsvp_questions (
+  id TEXT PRIMARY KEY NOT NULL,
+  wedding_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE,
+  CONSTRAINT rsvp_questions_kind_ck CHECK (kind in ('text','single_choice','yes_no','meal')),
+  CONSTRAINT rsvp_questions_scope_ck CHECK (scope in ('person','household')),
+  CONSTRAINT rsvp_questions_meal_scope_ck CHECK (kind <> 'meal' OR scope = 'person')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_questions_event_id_uniq ON rsvp_questions(event_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_questions_one_live_meal_per_event ON rsvp_questions(event_id) WHERE kind = 'meal' AND retired_at IS NULL;
+CREATE INDEX IF NOT EXISTS rsvp_questions_wedding_idx ON rsvp_questions(wedding_id);
+CREATE TABLE IF NOT EXISTS rsvp_question_options (
+  id TEXT PRIMARY KEY NOT NULL,
+  question_id TEXT NOT NULL REFERENCES rsvp_questions(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_question_options_question_id_uniq ON rsvp_question_options(question_id, id);
+CREATE TABLE IF NOT EXISTS rsvp_answers (
+  question_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  guest_id TEXT NOT NULL,
+  option_id TEXT,
+  text_value TEXT,
+  bool_value INTEGER,
+  answered_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (question_id, guest_id),
+  FOREIGN KEY (question_id, event_id) REFERENCES rsvp_questions(id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (guest_id, event_id) REFERENCES guest_events(guest_id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (question_id, option_id) REFERENCES rsvp_question_options(question_id, id),
+  CONSTRAINT rsvp_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
+  CONSTRAINT rsvp_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+CREATE INDEX IF NOT EXISTS rsvp_answers_guest_event_idx ON rsvp_answers(guest_id, event_id);
+CREATE INDEX IF NOT EXISTS rsvp_answers_event_idx ON rsvp_answers(event_id);
+CREATE TABLE IF NOT EXISTS rsvp_household_answers (
+  question_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  option_id TEXT,
+  text_value TEXT,
+  bool_value INTEGER,
+  answered_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (question_id, family_id),
+  FOREIGN KEY (question_id, event_id) REFERENCES rsvp_questions(id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (question_id, option_id) REFERENCES rsvp_question_options(question_id, id),
+  CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
+  CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN
@@ -810,6 +874,26 @@ CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known_update BEFOR
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')
 BEGIN
   SELECT RAISE(ABORT, 'upgrade purchase status is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value_update BEFORE UPDATE OF status ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value BEFORE INSERT ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value_update BEFORE UPDATE OF consent_source ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested') AND NEW.consent_source IS NOT OLD.consent_source
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
 END;
 CREATE TRIGGER IF NOT EXISTS vendors_status_stage BEFORE INSERT ON vendors
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')

@@ -551,7 +551,7 @@ describe("diff: wedding scoping (multi-tenant isolation)", () => {
 });
 
 describe("applyImport: chunks a large diff into ≤50-statement batches", () => {
-  it("splits a 120-statement write set into ceil(120/50)=3 ordered batches", async () => {
+  it("splits 120 inserts and the two statements every change ends on into three ordered batches", async () => {
     const db = createDb(":memory:");
     seedBootstrapWedding(db);
 
@@ -618,8 +618,7 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
       warnings: [],
     };
 
-    const totalStatements = familyCreates.length + guestCreates.length + eventLinkCreates.length;
-    expect(totalStatements).toBe(120);
+    expect(familyCreates.length + guestCreates.length + eventLinkCreates.length).toBe(120);
 
     const layer = Layer.succeed(DbService, db);
     const summary = await Effect.runPromise(
@@ -627,7 +626,7 @@ describe("applyImport: chunks a large diff into ≤50-statement batches", () => 
     );
     expect(summary).toMatchObject({ familiesCreated: N, guestsCreated: N });
 
-    expect(chunkSizes).toEqual([50, 50, 20]);
+    expect(chunkSizes).toEqual([50, 50, 22]);
     expect(Math.max(...chunkSizes)).toBeLessThanOrEqual(50);
 
     const guestInserts = (sqls: string[]) =>

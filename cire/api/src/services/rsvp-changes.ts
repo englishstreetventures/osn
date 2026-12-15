@@ -80,11 +80,14 @@ export const pairKey = (guestId: string, eventId: string): string => `${guestId}
  * dietary picks differ is `reply_edited`; an identical re-submit is nothing.
  * Picks are compared in their stored, canonical form, so the order a client
  * sends them in never reads as an edit. A pair named twice in one body is
- * judged once, from its last entry, which is the one the upsert keeps.
+ * judged once, from its last entry, which is the one the upsert keeps. A stored
+ * pair whose answers to the couple's questions change, named by `pairKey` in
+ * `answered`, is `reply_edited` too.
  */
 export function classifyRsvpChanges(
   prior: ReadonlyMap<string, PriorReply>,
   replies: readonly IncomingReply[],
+  answered: ReadonlySet<string> = new Set(),
 ): RsvpChangeInput[] {
   const lastByPair = new Map<string, IncomingReply>();
   for (const reply of replies) {
@@ -101,6 +104,7 @@ export function classifyRsvpChanges(
       continue;
     }
     const edited =
+      answered.has(key) ||
       before.status !== reply.status ||
       before.dietary !== reply.dietary ||
       before.dietaryPresets !== serialisePresets(reply.dietaryPresets);

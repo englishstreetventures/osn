@@ -1301,3 +1301,147 @@ export const seatingCopyBudget = sqliteTable(
     index("seating_copy_budget_wedding_idx").on(t.weddingId),
   ],
 );
+
+/**
+ * What an RSVP question asks for. `text` — a short free answer; `single_choice`
+ * — one of the question's options; `yes_no` — a yes or a no; `meal` — one of
+ * the question's options, read as the guest's meal by the catering exports. An
+ * event holds at most one live `meal` question, and it is always asked per
+ * person.
+ */
+export const RSVP_QUESTION_KINDS = ["text", "single_choice", "yes_no", "meal"] as const;
+
+export type RsvpQuestionKind = (typeof RSVP_QUESTION_KINDS)[number];
+
+/** Whom a question is asked of: each invited person, or the household once. */
+export const RSVP_QUESTION_SCOPES = ["person", "household"] as const;
+
+export type RsvpQuestionScope = (typeof RSVP_QUESTION_SCOPES)[number];
+
+/**
+ * Who wrote an answer: the guest about themself, the household about another
+ * of its people (a plus-one, or a member replying for the household), or an
+ * organiser recording a phone or paper reply.
+ */
+export const RSVP_ANSWER_WRITERS = ["guest", "household", "organiser"] as const;
+
+export type RsvpAnswerWriter = (typeof RSVP_ANSWER_WRITERS)[number];
+
+export const rsvpQuestions = sqliteTable(
+  "rsvp_questions",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id").notNull(),
+    eventId: text("event_id").notNull(),
+    kind: text("kind", { enum: RSVP_QUESTION_KINDS }).notNull(),
+    scope: text("scope", { enum: RSVP_QUESTION_SCOPES }).notNull(),
+    prompt: text("prompt").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    rev: integer("rev").notNull().default(0),
+    retiredAt: integer("retired_at", { mode: "timestamp" }),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.eventId, t.weddingId],
+      foreignColumns: [events.id, events.weddingId],
+    }).onDelete("cascade"),
+    uniqueIndex("rsvp_questions_event_id_uniq").on(t.eventId, t.id),
+    uniqueIndex("rsvp_questions_one_live_meal_per_event")
+      .on(t.eventId)
+      .where(sql`kind = 'meal' AND retired_at IS NULL`),
+    index("rsvp_questions_wedding_idx").on(t.weddingId),
+    check("rsvp_questions_kind_ck", sql`kind in ('text','single_choice','yes_no','meal')`),
+    check("rsvp_questions_scope_ck", sql`scope in ('person','household')`),
+    check("rsvp_questions_meal_scope_ck", sql`kind <> 'meal' OR scope = 'person'`),
+  ],
+);
+
+export const rsvpQuestionOptions = sqliteTable(
+  "rsvp_question_options",
+  {
+    id: text("id").primaryKey(),
+    questionId: text("question_id")
+      .notNull()
+      .references(() => rsvpQuestions.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    retiredAt: integer("retired_at", { mode: "timestamp" }),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [uniqueIndex("rsvp_question_options_question_id_uniq").on(t.questionId, t.id)],
+);
+
+export const rsvpAnswers = sqliteTable(
+  "rsvp_answers",
+  {
+    questionId: text("question_id").notNull(),
+    eventId: text("event_id").notNull(),
+    guestId: text("guest_id").notNull(),
+    optionId: text("option_id"),
+    textValue: text("text_value"),
+    boolValue: integer("bool_value", { mode: "boolean" }),
+    answeredBy: text("answered_by", { enum: RSVP_ANSWER_WRITERS }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.guestId] }),
+    foreignKey({
+      columns: [t.questionId, t.eventId],
+      foreignColumns: [rsvpQuestions.id, rsvpQuestions.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.guestId, t.eventId],
+      foreignColumns: [guestEvents.guestId, guestEvents.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.questionId, t.optionId],
+      foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
+    }),
+    index("rsvp_answers_guest_event_idx").on(t.guestId, t.eventId),
+    index("rsvp_answers_event_idx").on(t.eventId),
+    check("rsvp_answers_answered_by_ck", sql`answered_by in ('guest','household','organiser')`),
+    check(
+      "rsvp_answers_one_value_ck",
+      sql`(option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1`,
+    ),
+  ],
+);
+
+export const rsvpHouseholdAnswers = sqliteTable(
+  "rsvp_household_answers",
+  {
+    questionId: text("question_id").notNull(),
+    eventId: text("event_id").notNull(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+    optionId: text("option_id"),
+    textValue: text("text_value"),
+    boolValue: integer("bool_value", { mode: "boolean" }),
+    answeredBy: text("answered_by", { enum: RSVP_ANSWER_WRITERS }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.familyId] }),
+    foreignKey({
+      columns: [t.questionId, t.eventId],
+      foreignColumns: [rsvpQuestions.id, rsvpQuestions.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.questionId, t.optionId],
+      foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
+    }),
+    index("rsvp_household_answers_family_idx").on(t.familyId),
+    index("rsvp_household_answers_event_idx").on(t.eventId),
+    check(
+      "rsvp_household_answers_answered_by_ck",
+      sql`answered_by in ('guest','household','organiser')`,
+    ),
+    check(
+      "rsvp_household_answers_one_value_ck",
+      sql`(option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1`,
+    ),
+  ],
+);

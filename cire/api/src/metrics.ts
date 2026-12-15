@@ -1,4 +1,4 @@
-import type { RsvpChangeKind } from "@cire/db";
+import type { RsvpAnswerWriter, RsvpChangeKind, RsvpQuestionKind } from "@cire/db";
 import type { DietaryPreset } from "@cire/dietary";
 import type {
   DeletionRecordKind,
@@ -41,6 +41,7 @@ export const CIRE_METRICS = {
   rsvpUpserted: "cire.rsvp.upserted",
   rsvpBatchSize: "cire.rsvp.batch.size",
   rsvpBlocked: "cire.rsvp.blocked",
+  rsvpAnswerSaved: "cire.rsvp.answer.saved",
   rsvpChangeRecorded: "cire.rsvp_change.recorded",
   rsvpChangeSwept: "cire.rsvp_change.swept",
   rsvpDigestEmails: "cire.rsvp_digest.emails",
@@ -109,6 +110,8 @@ export const CIRE_METRICS = {
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
+  rsvpQuestionChanged: "cire.rsvp_question.changed",
+  rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
@@ -496,16 +499,32 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  name the plus-one no longer has — found by the route's read, or inside the
  *  write when a rename lands between the two. `member_required` = a household
  *  of several that has said nobody is answering; `member_changed` = the page
- *  showed a member the session no longer holds. */
+ *  showed a member the session no longer holds. `answer_invalid` = an answer
+ *  the household may not give: a question of an event the person is not
+ *  invited to or not attending, a value of the wrong kind, or a person or
+ *  reply not in the save; `question_changed` = an answer to wording, an option
+ *  or a question the couple has changed or retired since the page loaded, or
+ *  an answer given while the wedding is below gold; `consent_required` = answers
+ *  without a tick on the RSVP consent wording that names them;
+ *  `consent_outdated` = a member's dietary-only tick over an answered reply
+ *  whose consent another kind of writer recorded;
+ *  `too_many_answers` = a save whose answers and the replies they ride with
+ *  cannot commit in one D1 batch. */
 type RsvpBlockedReason =
   | "deadline"
   | "preview"
   | "dietary_consent"
   | "plus_one_dietary"
   | "member_required"
-  | "member_changed";
+  | "member_changed"
+  | "answer_invalid"
+  | "question_changed"
+  | "consent_required"
+  | "consent_outdated"
+  | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
 type RsvpChangeRecordedAttrs = { kind: RsvpChangeKind };
+type RsvpAnswerSavedAttrs = { kind: RsvpQuestionKind; writer: RsvpAnswerWriter };
 type RsvpChangeSweptAttrs = { result: "ok" | "error" };
 /**
  * What happened to one digest recipient in one run. `no_address` — osn-api
@@ -611,6 +630,34 @@ type SeatingRefusedReason =
   | "plan_selected"
   | "copy_budget";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
+/** Which organiser write changed an RSVP question or one of its options. One
+ *  per route, the retire route split by direction. */
+type RsvpQuestionAction =
+  | "create"
+  | "update"
+  | "retire"
+  | "unretire"
+  | "remove"
+  | "reorder"
+  | "option_add"
+  | "option_update"
+  | "option_retire"
+  | "option_unretire"
+  | "option_remove";
+/** The question's kind; `mixed` for a reorder, which moves several. */
+type RsvpQuestionKindAttr = RsvpQuestionKind | "mixed";
+type RsvpQuestionChangedAttrs = { action: RsvpQuestionAction; kind: RsvpQuestionKindAttr };
+/** Why an RSVP question write was refused once the role and tier gates passed. */
+type RsvpQuestionRefusedReason =
+  | "question_limit"
+  | "question_history_limit"
+  | "option_limit"
+  | "option_history_limit"
+  | "meal_exists"
+  | "question_answered"
+  | "option_answered"
+  | "options_not_allowed";
+type RsvpQuestionRefusedAttrs = { reason: RsvpQuestionRefusedReason };
 /** What happened to a gift-log row. `thanked`/`unthanked` are the toggle's two
  *  directions — worth separating, since a couple un-thanking in bulk is a
  *  different (and more suspicious) signal than thanking. `note_hidden` /
@@ -968,6 +1015,18 @@ const seatingWriteRefused = createCounter<SeatingWriteRefusedAttrs>({
   unit: "{write}",
 });
 
+const rsvpQuestionChanged = createCounter<RsvpQuestionChangedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionChanged,
+  description: "RSVP question and option writes, by action and question kind",
+  unit: "{write}",
+});
+
+const rsvpQuestionRefused = createCounter<RsvpQuestionRefusedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionRefused,
+  description: "RSVP question and option writes refused, by reason",
+  unit: "{write}",
+});
+
 const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
   name: CIRE_METRICS.upgradeCheckoutStarted,
   description: "Self-serve upgrade checkouts started, by tier, starting tier and outcome",
@@ -1021,6 +1080,12 @@ const rsvpBlocked = createCounter<RsvpBlockedAttrs>({
   name: CIRE_METRICS.rsvpBlocked,
   description: "Guest RSVP submits refused before any write, by gate",
   unit: "{rsvp}",
+});
+
+const rsvpAnswerSaved = createCounter<RsvpAnswerSavedAttrs>({
+  name: CIRE_METRICS.rsvpAnswerSaved,
+  description: "Answers to RSVP questions written, by question kind and writer",
+  unit: "{answer}",
 });
 
 const rsvpChangeRecorded = createCounter<RsvpChangeRecordedAttrs>({
@@ -1514,6 +1579,12 @@ export const metricRsvpUpserted = (
 
 export const metricRsvpBlocked = (reason: RsvpBlockedReason): void => rsvpBlocked.inc({ reason });
 
+/** Answers to RSVP questions written by one save, counted once each, by the
+ *  question's kind and who wrote it: the guest about themself, the household
+ *  about another of its people or for itself, or an organiser. */
+export const metricRsvpAnswerSaved = (kind: RsvpQuestionKind, writer: RsvpAnswerWriter): void =>
+  rsvpAnswerSaved.inc({ kind, writer });
+
 /** One guest-side RSVP change written to the change log. */
 export const metricRsvpChangeRecorded = (kind: RsvpChangeKind): void =>
   rsvpChangeRecorded.inc({ kind });
@@ -1586,6 +1657,14 @@ export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
 
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
+
+export const metricRsvpQuestionChanged = (
+  action: RsvpQuestionAction,
+  kind: RsvpQuestionKindAttr,
+): void => rsvpQuestionChanged.inc({ action, kind });
+
+export const metricRsvpQuestionRefused = (reason: RsvpQuestionRefusedReason): void =>
+  rsvpQuestionRefused.inc({ reason });
 
 export const metricUpgradeCheckoutStarted = (
   tier: PaidTier,

@@ -7,6 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
+  - "[[cire-rsvp-questions]]"
 last-reviewed: 2026-12-15
 ---
 # The RSVP table
@@ -18,6 +19,9 @@ uses, and an owner or editor records a phone or paper reply from a row. This
 page covers what the host sees and what each control does; how the page sizes
 and scrolls is in [[cire-host-portal-layout]], and the "New" badges and the
 change log behind them in [[cire-rsvp-changes]].
+
+The page shows no meal and no answer to the couple's own questions yet; the
+API serves both ([[cire-rsvp-questions]]).
 
 An owner downloads the RSVP sheet here, and only here: the Households tab
 offers the guest list alone. The button is the portal's download button

@@ -530,6 +530,7 @@ export default function SeatingView(props: SeatingViewProps) {
     };
   });
 
+  const venueFileId = createUniqueId();
   const [downloading, setDownloading] = createSignal(false);
   async function downloadCsv() {
     setDownloading(true);
@@ -562,37 +563,48 @@ export default function SeatingView(props: SeatingViewProps) {
           </Show>
         }
       >
-        <div class="flex flex-wrap items-end justify-between gap-4">
-          <Field label="Event">
-            {(field) => (
-              <FilterSelect
-                {...field}
-                onChange={(e) => setEventId(e.currentTarget.value)}
-                class="min-w-56"
-              >
-                <For each={sortedEvents()}>
-                  {(event) => (
-                    <option value={event.id} selected={event.id === eventId()}>
-                      {event.name}
-                    </option>
-                  )}
-                </For>
-              </FilterSelect>
-            )}
-          </Field>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => window.print()}>
-              Print
-            </Button>
-            <Show when={props.canManage}>
-              <DownloadButton
-                label="Download seating CSV"
-                busyLabel="Exporting seating…"
-                busy={downloading()}
-                onClick={() => void downloadCsv()}
-              />
-            </Show>
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <Field label="Event">
+              {(field) => (
+                <FilterSelect
+                  {...field}
+                  onChange={(e) => setEventId(e.currentTarget.value)}
+                  class="min-w-56"
+                >
+                  <For each={sortedEvents()}>
+                    {(event) => (
+                      <option value={event.id} selected={event.id === eventId()}>
+                        {event.name}
+                      </option>
+                    )}
+                  </For>
+                </FilterSelect>
+              )}
+            </Field>
+            <div class="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => window.print()}>
+                Print
+              </Button>
+              <Show when={props.canManage}>
+                <DownloadButton
+                  label="Download seating CSV"
+                  busyLabel="Exporting seating…"
+                  busy={downloading()}
+                  describedBy={venueFileId}
+                  onClick={() => void downloadCsv()}
+                />
+              </Show>
+            </div>
           </div>
+          <Show when={props.canManage}>
+            <p
+              id={venueFileId}
+              class="font-body text-text-muted text-ui-sm leading-ui-snug @lg/panel:self-end"
+            >
+              The file includes meals and dietary needs.
+            </p>
+          </Show>
         </div>
 
         <Show when={chart()?.plans.length ? chart() : null}>

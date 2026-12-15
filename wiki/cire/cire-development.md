@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Cire development guide
@@ -187,9 +187,11 @@ Two type limits apply to the chain:
   `LSP` tool run `tsc` ([[agent-tooling#Code search]]), so they show the error
   while `typecheck` passes.
 
-`createApp` makes **69** chained calls, counting `.headers`.
-
 *Measured 2026-10-27 on TypeScript 7.1.0-beta and Bun 1.4.4 — the chain's own mounts repeated or cut in a scratch copy of `createApp`, checked with `node_modules/.bin/tsc -p cire/api --noEmit` and `bun run --cwd cire/api typecheck`*
+
+`createApp` makes **76** chained calls, counting `.headers`.
+
+*Measured 2026-12-15 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
 
 ### Soft-deleted weddings
 
@@ -223,7 +225,7 @@ heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
 one: a gift download it refuses spends nothing from the shared allowance, and
 one it admits spends one of each, so an owner's exports stay at 10 a minute in
-all. Both count in memory, per Worker isolate. A new export joins the shared
+all. `GET …/rsvps` and `GET …/module-rows` spend the shared allowance too. Both count in memory, per Worker isolate. A new export joins the shared
 limiter; one that reads far more than the others adds a tighter limiter in
 front of it, the same way. A new one
 also needs a **row ceiling enforced in the read**, not after it: order in SQL
@@ -233,14 +235,15 @@ already read, sorted and built bounds the file but not the Worker. A display
 order that is not the stored key's text order goes into the `ORDER BY` with
 `displayRank` (`cire/api/src/lib/display-rank.ts`). `giftsCsv`
 (`services/gift-export.ts`), `budgetCsv`/`tasksCsv`
-(`services/planning-export.ts`) and `seatingCsv` (`services/seating-export.ts`)
-are the patterns, and their tests read the statements back to pin the row
+(`services/planning-export.ts`), `seatingCsv` (`services/seating-export.ts`),
+`answersCsv` (`services/rsvp-answers-view.ts`) and `cateringCsv`
+(`services/catering-export.ts`) are the patterns, and their tests read the statements back to pin the row
 count each read returns. A file a locked module's card offers also needs its
 count in `GET …/module-rows` and an entry in the portal's `LOCKED_EXPORTS`.
 
 **The whole-wedding archive** (`POST /api/organiser/weddings/:weddingId/archive`,
 `routes/wedding-archive.ts`, `services/wedding-archive.ts`) puts every export
-in one ZIP, with households, vendors, the gift list, every seating plan, the
+in one ZIP, the RSVP answers and catering files among them ([[cire-rsvp-questions#The files]]), with households, vendors, the gift list, every seating plan, the
 wedding's settings, the invitation and the R2 files the wedding holds, and a
 `manifest.json` written last. The host portal's page for it is
 `#/w/<weddingId>/settings/export`; osn-api's account export links there. Owner
@@ -249,13 +252,14 @@ start one. Its own limiter answers first (`archiveLimiter`, 10 a day per
 owner, in memory), then the shared one, which it spends too. What it keeps to:
 
 - **Every D1 read before the first byte.** `read()` runs each exporter and the
-  file list (29 statements for a wedding with every module filled, the gates
-  included, under D1's 50 a request on Workers Free); a failure is the route's
-  500. R2 objects are read while the archive streams, one per pull
+  file list (32 statements for a wedding with every module filled, the gates
+  included, under D1's 50 a request on Workers Free, and one more when the RSVP
+  answers or the catering file reached its ceiling, to count what it holds
+  uncut); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 
-  *Measured 2026-11-16 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
+  *Measured 2026-12-15 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
 
 - **R2 limits.** At most 900 objects (each read is one of the 1,000 calls to
   Cloudflare services an invocation may make) and 256 MiB of them (the portal

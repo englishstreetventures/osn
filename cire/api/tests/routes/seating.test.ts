@@ -1371,10 +1371,10 @@ describe("seating — plans", () => {
     ]);
     const file = await req(app, "GET", `${base}/seating.csv`, OWNER);
     expect((await file.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      "Reception,Table 1,4,Bo,Alpha,Declined",
-      "Reception,Table 2,6,Gwen,Gone,Invite withdrawn",
-      "Reception,Garden,8,Ada,Alpha,Attending",
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Reception,Table 1,4,Bo,Alpha,Declined,,,",
+      "Reception,Table 2,6,Gwen,Gone,Invite withdrawn,,,",
+      "Reception,Garden,8,Ada,Alpha,Attending,,,",
     ]);
 
     expect((await req(app, "PUT", selectPath(REC), EDITOR, { planId: copy.id })).status).toBe(200);
@@ -1779,16 +1779,16 @@ describe("seating — the venue file", () => {
     expect(res.headers.get("content-disposition")).toContain("cire-seating-");
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      "Ceremony,Front row,4,Cy,Charlie,Maybe",
-      "Reception,Table 1,8,Bo,Alpha,Declined",
-      "Reception,Table 1,8,Gwen,Gone,Invite withdrawn",
-      "Reception,Table 2,10,Ada,Alpha,Attending",
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Ceremony,Front row,4,Cy,Charlie,Maybe,,,",
+      "Reception,Table 1,8,Bo,Alpha,Declined,,,",
+      "Reception,Table 1,8,Gwen,Gone,Invite withdrawn,,,",
+      "Reception,Table 2,10,Ada,Alpha,Attending,,,",
     ]);
     const theirs = await req(app, "GET", "/api/organiser/weddings/wed_other/seating.csv", STRANGER);
     expect((await theirs.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      "Other reception,Their table,8,Xeno,Xeno,No reply",
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Other reception,Their table,8,Xeno,Xeno,No reply,,,",
     ]);
   });
 
@@ -1819,7 +1819,7 @@ describe("seating — the venue file", () => {
       })
       .run();
     const file = await (await req(app, "GET", `${base}/seating.csv`, OWNER)).text();
-    expect(file).toBe("Event,Table,Capacity,Guest,Household,RSVP");
+    expect(file).toBe("Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes");
   });
 
   it("prints every plan, the plans in use first, to an owner below Gold asking for all of them", async () => {
@@ -1855,10 +1855,10 @@ describe("seating — the venue file", () => {
     ]);
     const venue = await req(app, "GET", `${base}/seating.csv?plans=selected`, OWNER);
     expect((await venue.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      "Ceremony,Front row,4,Cy,Charlie,No reply",
-      "Reception,Table 1,8,Ada,Alpha,Attending",
-      "Reception,Lawn,6,Bo,Alpha,Declined",
+      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Ceremony,Front row,4,Cy,Charlie,No reply,,,",
+      "Reception,Table 1,8,Ada,Alpha,Attending,,,",
+      "Reception,Lawn,6,Bo,Alpha,Declined,,,",
     ]);
     expect((await req(app, "GET", `${base}/seating.csv?plans=all`, EDITOR)).status).toBe(403);
   });

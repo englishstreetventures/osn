@@ -8,6 +8,9 @@ import {
   guestEvents,
   events,
   rsvps,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
+  rsvpQuestions,
   imports,
   weddingInviteCustomisations,
   registryClaims,
@@ -462,6 +465,65 @@ describe("retentionService.sweepExpiredGuestData", () => {
         .map((p) => p.id)
         .toSorted(),
     ).toEqual(["spl_kept", "spl_live"]);
+  });
+
+  it("deletes the swept households' RSVP answers without the cascade, before the replies behind them, and keeps the questions", async () => {
+    const db = freshDb();
+    const now = new Date();
+    const answerBoth = (wedding: { weddingId: string; familyId: string; guestId: string }) => {
+      const { weddingId, familyId, guestId } = wedding;
+      const eventId = `${weddingId}-ev-0`;
+      for (const scope of ["person", "household"] as const) {
+        db.insert(rsvpQuestions)
+          .values({
+            id: `rq_${scope}_${weddingId}`,
+            weddingId,
+            eventId,
+            kind: "text",
+            scope,
+            prompt: "Song?",
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+      const answered = { eventId, textValue: "Waterloo", updatedAt: now };
+      db.insert(rsvpAnswers)
+        .values({
+          questionId: `rq_person_${weddingId}`,
+          guestId,
+          answeredBy: "guest",
+          ...answered,
+        })
+        .run();
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          questionId: `rq_household_${weddingId}`,
+          familyId,
+          answeredBy: "household",
+          ...answered,
+        })
+        .run();
+    };
+    const gone = await runOn(db, makeWedding({ eventDates: ["2025-05-10"] }));
+    const live = await runOn(db, makeWedding({ eventDates: ["2027-01-10"] }));
+    answerBoth(gone);
+    answerBoth(live);
+    db.$client.exec("PRAGMA foreign_keys = OFF;");
+    const statements = recordStatements(db);
+
+    expect(await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT))).toBe(1);
+    const deletes = statements
+      .map((s) => /^delete from "(rsvp\w*)"/.exec(s.sql)?.[1])
+      .filter((table) => table !== undefined);
+    expect(deletes).toEqual(["rsvp_answers", "rsvp_household_answers", "rsvps"]);
+    expect(db.select({ guestId: rsvpAnswers.guestId }).from(rsvpAnswers).all()).toEqual([
+      { guestId: live.guestId },
+    ]);
+    expect(
+      db.select({ familyId: rsvpHouseholdAnswers.familyId }).from(rsvpHouseholdAnswers).all(),
+    ).toEqual([{ familyId: live.familyId }]);
+    expect(db.select({ id: rsvpQuestions.id }).from(rsvpQuestions).all()).toHaveLength(4);
   });
 
   it("deletes an expired wedding's email suppressions, households or not, and keeps a live wedding's", async () => {
@@ -1960,7 +2022,7 @@ describe("the parting gift summary", () => {
       }).pipe(Effect.provideService(DbService, db)),
     );
 
-    expect(statements).toHaveLength(16);
+    expect(statements).toHaveLength(18);
     const eventReads = statements.filter(
       (s) => s.sql.startsWith("select") && s.sql.includes('"events"'),
     );

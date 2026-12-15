@@ -591,7 +591,10 @@ one row:
   "Exporting <what>…" and it is `aria-disabled`, so a second press spends
   nothing from the owner's export limit and the focus a keyboard press left
   on it stays; a toast says how it went, where the seating chart says only a
-  failure, in its own live region. Settings' per-module downloads
+  failure, in its own live region. On the seating chart one line in muted ink
+  at the `sm` step sits 8px under the bar and describes the button: "The file
+  includes meals and dietary needs." It ends under the button on a wide panel
+  and starts under Print on a phone. Settings' per-module downloads
   (`LockedExport`) and the import panel's template and round-trip downloads
   keep their own look (§The whole wedding as one download).
   Two places are the builder's choice, which the owner has not ruled on

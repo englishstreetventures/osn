@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { events, weddingHosts, weddings } from "@cire/db";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -12,6 +13,7 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
+import { MAX_CATERING_EXPORT_ROWS } from "../../src/services/catering-export";
 import { MAX_GIFT_EXPORT_ROWS } from "../../src/services/gift-export";
 import { createAssetsStub } from "../../src/services/invite-assets";
 import type { AssetsBucket } from "../../src/services/invite-assets";
@@ -19,6 +21,7 @@ import { MAX_PLANNING_EXPORT_ROWS } from "../../src/services/planning-export";
 import { createR2Stub } from "../../src/services/r2-imports";
 import { MAX_REGISTRY_EXPORT_ROWS } from "../../src/services/registry-export";
 import { MAX_HOUSEHOLD_EXPORT_ROWS } from "../../src/services/roster-export";
+import { MAX_RSVP_ANSWER_ROWS } from "../../src/services/rsvp-answers-view";
 import { MAX_SEATING_EXPORT_ROWS } from "../../src/services/seating-export";
 import { MAX_QUESTION_EXPORT_ROWS } from "../../src/services/settings-export";
 import { MAX_VENDOR_EXPORT_ROWS } from "../../src/services/vendor-export";
@@ -259,6 +262,21 @@ describe("who may download a wedding (refusals)", () => {
     expect(texts.get(`${FOLDER}registry.csv`)).toContain("Vase");
   });
 
+  it("the README says what every file and folder in the archive is", async () => {
+    const { db, assets, sheets } = seedWedding();
+    const { texts } = await archiveOf(db, { assets, sheets });
+    const readme = texts.get(`${FOLDER}README.txt`)?.split("\r\n") ?? [];
+    const named = [...texts.keys()]
+      .map((path) => path.slice(FOLDER.length).replace(/\/.*/, "/"))
+      .filter((name) => name !== "README.txt" && name !== "manifest.json");
+    expect(new Set(named).size).toBeGreaterThan(15);
+    for (const name of new Set(named)) {
+      expect(readme.filter((line) => line.startsWith(`${name} `) && line.length > 30)).toHaveLength(
+        1,
+      );
+    }
+  });
+
   it("the archive is never stored by anything on the way", async () => {
     const { app } = buildApp();
     const ok = await counterValue(CIRE_METRICS.weddingArchiveDownloads, { result: "ok" });
@@ -391,6 +409,19 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
       `INSERT INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) SELECT 'stb_${W}', 'spl_${W}', 'evt_${W}', id, 0 FROM guests WHERE id LIKE 'gb_%' OR id LIKE 'gc_%'`,
     );
 
+    bulk(
+      `INSERT INTO rsvps (id, guest_id, event_id, status, dietary_consent_at, dietary_consent_version, created_at) SELECT 'rs_' || id, id, 'evt_${W}', 'attending', 0, '${GUEST_RSVP_CONSENT.version}', 0 FROM guests WHERE id LIKE 'gb_%' OR id LIKE 'gc_%'`,
+    );
+    bulk(
+      `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) SELECT 'rq_${W}', 'evt_${W}', id, 'rqo_${W}', 'guest', 0 FROM guests WHERE id LIKE 'gb_%' OR id LIKE 'gc_%'`,
+    );
+    bulk(
+      `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gu_1', 'fb_1', 'Uninvited', 0, 0)`,
+    );
+    bulk(
+      `INSERT INTO rsvps (id, guest_id, event_id, status, created_at) VALUES ('rs_gu_1', 'gu_1', 'evt_${W}', 'attending', 0)`,
+    );
+
     const { manifest } = await archiveOf(db, { assets, sheets });
     const cut = (path: string, ceiling: number, inWedding: number) => ({
       path,
@@ -401,6 +432,8 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     const capped = manifest.data.filter((d) => !d.complete);
     expect(capped).toEqual([
       cut("households.csv", MAX_HOUSEHOLD_EXPORT_ROWS, MAX_HOUSEHOLD_EXPORT_ROWS + 1),
+      cut("rsvp-question-answers.csv", MAX_RSVP_ANSWER_ROWS, MAX_RSVP_ANSWER_ROWS + 2),
+      cut("catering.csv", MAX_CATERING_EXPORT_ROWS, MAX_CATERING_EXPORT_ROWS + 1),
       cut("seating.csv", MAX_SEATING_EXPORT_ROWS, MAX_SEATING_EXPORT_ROWS + 1),
       cut("seating-plans.csv", MAX_SEATING_EXPORT_ROWS, MAX_SEATING_EXPORT_ROWS + 1),
       cut("registry.csv", MAX_REGISTRY_EXPORT_ROWS, MAX_REGISTRY_EXPORT_ROWS + 1),
@@ -412,7 +445,7 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     ]);
   });
 
-  it("a file exactly at its ceiling is whole, and the host's preview household is not counted", async () => {
+  it("a file exactly at its ceiling is whole, counting neither the host's preview household nor a declined guest, and one row more cuts the answers or the catering file alone", async () => {
     const { db, assets, sheets } = seedWedding();
     const n = (count: number) =>
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count}) SELECT i FROM n`;
@@ -425,8 +458,45 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     db.$client.run(
       `INSERT INTO families (id, wedding_id, public_id, family_name, kind, created_at, updated_at) VALUES ('fam_host', '${W}', 'HOST-W1', 'Host', 'host', 0, 0)`,
     );
-    const { manifest } = await archiveOf(db, { assets, sheets });
-    expect(manifest.data.every((d) => d.complete)).toBe(true);
+    db.$client.run(
+      `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) SELECT 'ga_' || i, 'fb_1', 'Guest', 0, 0 FROM (${n(MAX_CATERING_EXPORT_ROWS - 1)}) UNION ALL VALUES ('no_1', 'fb_2', 'Guest', 0, 0), ('no_2', 'fam_host', 'Host', 0, 0)`,
+    );
+    db.$client.run(
+      `INSERT INTO guest_events (guest_id, event_id) SELECT id, 'evt_${W}' FROM guests WHERE id LIKE 'ga_%' OR id LIKE 'no_%'`,
+    );
+    db.$client.run(
+      `INSERT INTO rsvps (id, guest_id, event_id, status, dietary_consent_at, dietary_consent_version, created_at) SELECT 'rs_' || id, id, 'evt_${W}', iif(id = 'no_1', 'declined', 'attending'), 0, '${GUEST_RSVP_CONSENT.version}', 0 FROM guests WHERE id LIKE 'ga_%' OR id LIKE 'no_%'`,
+    );
+    db.$client.run(
+      `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) SELECT 'rq_${W}', 'evt_${W}', id, 'rqo_${W}', 'guest', 0 FROM guests WHERE (id LIKE 'ga_%' AND id <> 'ga_1') OR id LIKE 'no_%'`,
+    );
+    const cutFiles = async () =>
+      (await archiveOf(db, { assets, sheets })).manifest.data.filter((d) => !d.complete);
+    expect(await cutFiles()).toEqual([]);
+
+    db.$client.run(
+      `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) VALUES ('rq_${W}', 'evt_${W}', 'ga_1', 'rqo_${W}', 'guest', 0)`,
+    );
+    expect(await cutFiles()).toEqual([
+      {
+        path: "rsvp-question-answers.csv",
+        complete: false,
+        rowsInWedding: MAX_RSVP_ANSWER_ROWS + 1,
+        rowsInFile: MAX_RSVP_ANSWER_ROWS,
+      },
+    ]);
+
+    db.$client.run(`DELETE FROM rsvp_answers WHERE guest_id = 'ga_1'`);
+    db.$client.run(`UPDATE rsvps SET status = 'attending' WHERE guest_id = 'no_1'`);
+    db.$client.run(`DELETE FROM rsvp_answers WHERE guest_id = 'no_1'`);
+    expect(await cutFiles()).toEqual([
+      {
+        path: "catering.csv",
+        complete: false,
+        rowsInWedding: MAX_CATERING_EXPORT_ROWS + 1,
+        rowsInFile: MAX_CATERING_EXPORT_ROWS,
+      },
+    ]);
   });
 
   it("a name from the wedding can never leave its folder or take another's place", async () => {

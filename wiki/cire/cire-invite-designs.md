@@ -13,7 +13,8 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-10
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # Cire invite design selector
 
@@ -147,6 +148,8 @@ section.
 - The RSVP sheet renders outside the themed section, so the pack sets the section's theme variables again on the modal panel.
 
 `noteClaimed` sets the restore hint before it dispatches `CLAIM_SESSION_EVENT`, so a listener that checks the hint still re-reads after a fresh claim. The claim-code input's `pattern` escapes its hyphen: Chrome compiles `pattern` with the `v` flag, where a trailing unescaped `-` is a syntax error that voids the whole pattern.
+
+**The claim carries questions the invite does not show.** On a Gold wedding each event may hold `questions`, and the payload the household's `answers` ([[cire-rsvp-questions]]); the guest site reads neither yet.
 
 **New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
 
@@ -669,6 +672,7 @@ trip in each pack, ending with focus on Event details).
 - **The badge and rail refs are named functions**, not arrows in JSX. Solid drops a component `ref` written as any other expression, and the mutation run's instrumenter wraps every arrow.
 - **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size to 17px at 1024px, so a rem-based `max-w-*` would draw the panel 6.25% wider.
 - **`handleSubmit` alone decides whether a save may run** (`RsvpPanel.tsx`). It refuses while a save is in flight and while the saved state holds, because `form.requestSubmit()` or a dispatched `submit` reaches it whatever the button's state, and a second POST would orphan the first `AbortController`.
+- **Save is `Button`'s `cta`**, so it looks and presses as the site's other form saves do. It dims to 40% while a save is in flight and while a member has yet to be chosen. "Saved" is the one locked `cta` at full strength, by a class at the call site (the lint rule against restyling a `Button` is off on that line, with the reason): it is a confirmation to read for its dwell.
 - **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
 - **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized so a screen reader finishes the spoken `role="status"` confirmation; do not lower it. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
 - **A focused control is locked with `aria-disabled`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.

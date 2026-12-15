@@ -1,6 +1,8 @@
 import {
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
@@ -8,15 +10,23 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { runCire } from "../observability";
-import { OrganiserRsvpBody } from "../schemas/rsvp";
+import { MAX_RSVP_BYTES, OrganiserRsvpBody } from "../schemas/rsvp";
 import { organiserRsvpService } from "../services/organiser-rsvp";
 
 const manualParse = { parse: () => ({}) };
+
+const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
+  ORGANISER_DIETARY_ATTESTATION.version,
+  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+  ORGANISER_RSVP_ATTESTATION.version,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+]);
 
 /**
  * Organiser-recorded RSVPs (platform Phase 0, [[platform-plan]] §3.3):
@@ -49,8 +59,22 @@ const manualParse = { parse: () => ({}) };
  * change never re-attests data nobody re-confirmed.
  *
  * Dietary data on a plus-one's reply needs the organiser's plus-one
- * attestation (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION`) for the name the row
- * carries now; on anyone else's, the guest attestation.
+ * attestation (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION` or its RSVP copy) for
+ * the name the row carries now; on anyone else's, the guest attestation.
+ *
+ * `answers` records the guest's answers to the couple's questions of this
+ * event and their household's, written with the reply in one D1 batch; absent
+ * keeps every stored answer, and clearing one needs no tick and no tier. An
+ * answer given needs a gold wedding (402), the organiser's RSVP attestation
+ * ticked (422 `consent_required`), to be one the guest may give (422
+ * `answer_invalid`) and the wording the portal showed (409
+ * `question_changed`). A plus-one's answers, cleared ones included, need the
+ * name the row carries now (409 `plus_one_changed`).
+ *
+ * Dietary data attested under a dietary-only copy is refused (422
+ * `dietary_attestation_outdated`) while the reply holds answers on a record
+ * another kind of writer made, since that copy would replace the only consent
+ * the answers have.
  *
  * The wedding's RSVP DEADLINE does not gate this route. It closes the GUEST
  * invite (`POST /api/rsvp` → 403 `rsvp_closed`) so late self-service replies
@@ -76,10 +100,14 @@ export const createOrganiserRsvpRoutes = (
               set.status = 500;
               return { error: "Internal error" };
             }
-            const raw: unknown = await request.json().catch(() => null);
+            const raw = await readBoundedJson(request, MAX_RSVP_BYTES);
+            if (raw === null) {
+              set.status = 413;
+              return PAYLOAD_TOO_LARGE;
+            }
             return runCire(
               Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw);
+                const body = yield* Schema.decodeUnknownEffect(OrganiserRsvpBody)(raw.value);
 
                 const dietaryEdit = body.dietary !== undefined || body.dietaryPresets !== undefined;
                 const dietary = body.dietary ?? "";
@@ -90,11 +118,7 @@ export const createOrganiserRsvpRoutes = (
                   set.status = 422;
                   return { error: "Dietary requirements need the guest's consent to store" };
                 }
-                if (
-                  hasDietaryData &&
-                  body.dietaryAttestation !== ORGANISER_DIETARY_ATTESTATION.version &&
-                  body.dietaryAttestation !== ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version
-                ) {
+                if (hasDietaryData && !ORGANISER_ATTESTATIONS.has(body.dietaryAttestation)) {
                   set.status = 422;
                   yield* Effect.logWarning("organiser rsvp: dietary attestation version refused");
                   return { error: "dietary_attestation_outdated" };
@@ -115,6 +139,7 @@ export const createOrganiserRsvpRoutes = (
                   dietaryConsent: body.dietaryConsent,
                   dietaryAttestation: body.dietaryAttestation,
                   dietaryAttestedName: body.dietaryAttestedName,
+                  answers: body.answers,
                 });
                 return { rsvp };
               }).pipe(
@@ -156,6 +181,14 @@ export const createOrganiserRsvpRoutes = (
                       );
                       return { error: "plus_one_changed" };
                     }),
+                  ConsentOutdated: () =>
+                    Effect.gen(function* () {
+                      set.status = 422;
+                      yield* Effect.logWarning(
+                        "organiser rsvp: dietary-only attestation over a record that covers answers",
+                      );
+                      return { error: "dietary_attestation_outdated" };
+                    }),
                   DietaryAttestationMismatch: () =>
                     Effect.gen(function* () {
                       set.status = 422;
@@ -163,6 +196,27 @@ export const createOrganiserRsvpRoutes = (
                         "organiser rsvp: dietary attestation names another person",
                       );
                       return { error: "dietary_attestation_mismatch" };
+                    }),
+                  AnswersNeedGold: () =>
+                    Effect.sync(() => {
+                      set.status = 402;
+                      return { error: "payment_required", tier: "gold" };
+                    }),
+                  AnswerInvalid: () =>
+                    Effect.sync(() => {
+                      set.status = 422;
+                      return { error: "answer_invalid" };
+                    }),
+                  AnswerConsentRequired: () =>
+                    Effect.sync(() => {
+                      set.status = 422;
+                      return { error: "consent_required" };
+                    }),
+                  QuestionChanged: () =>
+                    Effect.gen(function* () {
+                      set.status = 409;
+                      yield* Effect.logWarning("organiser rsvp: an answer's question changed");
+                      return { error: "question_changed" };
                     }),
                 }),
                 Effect.catchDefect(() =>

@@ -66,6 +66,7 @@ import {
 } from "./guest-event-validation";
 import type { HeldEventField } from "./guest-event-validation";
 import { resolvePinUrl } from "./pinterest-resolve";
+import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
 import {
@@ -1039,7 +1040,18 @@ export function diffAgainstDb(
 
     if (options.warnings ?? true) {
       const guestsBeingLost = guestRemoves.map((g) => ({ id: g.id, firstName: g.firstName }));
-      const [rsvpRows, loss] = yield* Effect.all(
+      const familyOfGuest = new Map([
+        ...existingGuestRows.map((g) => [g.id, g.familyId] as const),
+        ...guestCreates.map((g) => [g.id, g.familyId] as const),
+      ]);
+      const stillInvited = manageGuests
+        ? [...desiredLinks].flatMap((link) => {
+            const [guestId = "", eventId = ""] = link.split("::");
+            const familyId = familyOfGuest.get(guestId);
+            return familyId === undefined ? [] : [{ familyId, eventId }];
+          })
+        : null;
+      const [rsvpRows, loss, lostAnswers] = yield* Effect.all(
         [
           guestsBeingLost.length > 0
             ? dbQuery(() =>
@@ -1055,6 +1067,12 @@ export function diffAgainstDb(
             eventIds: eventRemoves.map((e) => e.id),
             links: eventLinkRemoves,
           }),
+          answersLoss(weddingId, {
+            guestIds: guestRemoves.map((g) => g.id),
+            eventIds: eventRemoves.map((e) => e.id),
+            links: eventLinkRemoves,
+            stillInvited,
+          }),
         ],
         { concurrency: "unbounded" },
       );
@@ -1067,6 +1085,8 @@ export function diffAgainstDb(
       }
       const seatingWarning = seatingLossWarning(loss);
       if (seatingWarning) warnings.push(seatingWarning);
+      const answersWarning = answersLossWarning(lostAnswers);
+      if (answersWarning) warnings.push(answersWarning);
     }
 
     let derivedCap: number | undefined;
@@ -1596,6 +1616,7 @@ export function applyImport(
           .onConflictDoNothing(),
       );
     }
+    addGroup(settleUninvited(db, weddingId));
 
     if (finalize.length > 0) addGroup(finalize);
 

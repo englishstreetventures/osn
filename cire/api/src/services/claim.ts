@@ -13,7 +13,7 @@ import { isSafeCssColor } from "@cire/theme";
 import { jsonEachIn } from "@shared/db-utils";
 import { eq, and, asc, count, getTableColumns, inArray, ne, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Data } from "effect";
+import { Effect, Data, type Types } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
 import { memberStepOn } from "../lib/account-linking";
@@ -32,6 +32,7 @@ import type {
   OrganiserGuestRow,
   OrganiserHouseholdRow,
   DressSwatch,
+  EventQuestion,
 } from "../schemas/claim";
 import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
@@ -41,6 +42,12 @@ import { eventImagePath, versionFromKey } from "./event-image";
 import { inviteFaqService } from "./invite-faq";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
 import { isDietaryConsentCurrent, withoutSubmitter } from "./rsvp";
+import {
+  decodeGuestAnswers,
+  decodeGuestQuestions,
+  guestAnswersJson,
+  guestQuestionsJson,
+} from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
 
 export class InvalidCredentials extends Data.TaggedError("InvalidCredentials") {}
@@ -277,6 +284,11 @@ function buildInvite(family: FamilyRow): Effect.Effect<
     const db = yield* DbService;
 
     const submitter = alias(guests, "submitter");
+    const household = {
+      familyId: sql`${family.id}`,
+      weddingId: outerColumn(weddings.id),
+      tier: outerColumn(weddings.tier),
+    };
     const {
       wedding: [wedding],
       closingRow: [closing],
@@ -291,6 +303,8 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               slug: weddings.slug,
               rsvpDeadline: weddings.rsvpDeadline,
               rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+              questions: guestQuestionsJson(household).as("asked_questions"),
+              answers: guestAnswersJson(household).as("asked_answers"),
             })
             .from(weddings)
             .where(eq(weddings.id, family.weddingId))
@@ -355,6 +369,14 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       { concurrency: "unbounded" },
     );
     const slug = wedding?.slug ?? family.weddingId;
+    const questions = decodeGuestQuestions(wedding?.questions ?? null);
+    const answers = decodeGuestAnswers(wedding?.answers ?? null);
+    const questionsByEvent = new Map<string, EventQuestion[]>();
+    for (const { eventId, ...question } of questions ?? []) {
+      const ofEvent = questionsByEvent.get(eventId) ?? [];
+      ofEvent.push(question);
+      questionsByEvent.set(eventId, ofEvent);
+    }
 
     const memberMap = new Map<
       string,
@@ -418,7 +440,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       if (malformed) {
         yield* Effect.logWarning(`malformed dress_code_palette`, { eventId: e.id });
       }
-      eventList.push({
+      const summary: Types.Mutable<ClaimResponse["events"][number]> = {
         id: e.id,
         name: e.name,
         description: e.description,
@@ -442,7 +464,9 @@ function buildInvite(family: FamilyRow): Effect.Effect<
         sortOrder: e.sortOrder ?? 0,
         imageUrl: eventImageUrl(slug, e.id, e.eventImageKey),
         imageCrop: eventImageCrop(e.eventImageKey, e.eventImageCrop),
-      });
+      };
+      if (questions !== undefined) summary.questions = questionsByEvent.get(e.id) ?? [];
+      eventList.push(summary);
     }
     eventList.sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -496,7 +520,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
         entries: faqEntries,
       },
     };
-    return { invite, emails };
+    return { invite: answers === undefined ? invite : { ...invite, answers }, emails };
   });
 }
 

@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-15
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -37,7 +37,7 @@ everything a lower one does.
 | Tier | Price | Opens | Guest cap | People limit |
 |---|---|---|---|---|
 | `ivory` | free | The invite and its design, events, the guest list, RSVPs, import, settings, co-hosts | 100 | 6 |
-| `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry and the seating chart | 500 | 15 |
+| `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry, the seating chart and the couple's own RSVP questions | 500 | 15 |
 | `crimson` | paid | Everything in Gold, plus vendors (the CRM, the directory and enquiries) and every premium invite design | 1,000 | 40 |
 
 `cire/api/src/services/tiers.ts` is the authority (`TIERS`, `tierAtLeast`,
@@ -161,6 +161,7 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/run-sheet.ts` | 1 | The day-of run sheet, behind `weddingRunSheet()`, so a helper below Gold is refused 402 too ([[cire-run-sheet]]) |
 | Gold | `routes/registry-stripe.ts` | 1 | Connect onboarding for gift payouts |
 | Gold | `routes/seating.ts` | 3 | The seating chart's read, plan and write groups ([[cire-seating]]) |
+| Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]) |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
 | Crimson | `routes/organiser-enquiries.ts` | 2 | The couple's side of enquiries |
@@ -177,6 +178,13 @@ resolves the wedding from its slug (`services/registry.ts`). A wedding below
 Gold gets the same 404 as an unknown slug or an unpublished registry, so the
 guest surface never tells a caller which of those it is.
 
+The RSVP questions check Gold the same way, inside the claim's own statement: a
+guest of a wedding below Gold sees no question, only the answers their household
+has already given, and a save that gives an answer gets 409 `question_changed`.
+A save that only clears answers passes at any tier, so a household can take back
+what it gave. The organiser's reply route checks the tier only when the body
+gives an answer, and answers 402.
+
 ### Ungated on purpose
 
 | Route | Why |
@@ -186,6 +194,7 @@ guest surface never tells a caller which of those it is.
 | `GET …/gifts.csv` | The couple's own record of gifts; they can take it away whatever tier the wedding is on ([[cire-registry]]) |
 | `GET …/budget.csv`, `GET …/tasks.csv` | The budget lines, payments and tasks the couple entered; they can take them away whatever tier the wedding is on ([[cire-budget]], [[cire-checklist-tasks]]) |
 | `GET …/seating.csv` | The seating plans the couple set out: each event's plan in use, or every plan with `?plans=all` (the archive's `seating-plans.csv`), the file the locked card offers; they can take them away whatever tier the wedding is on ([[cire-seating]]) |
+| `GET …/rsvp-questions`, `GET …/rsvp-answers`, `GET …/rsvp-answers.csv`, `GET …/catering.csv`, `GET …/catering-totals.csv` | What the couple asked and what their guests answered; a wedding that leaves Gold keeps both, and its owners can take them away ([[cire-rsvp-questions#Leaving Gold]]) |
 | `GET …/module-rows` | How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and `seating.csv?plans=all` would carry (`{ budgetLines, tasks, gifts, seats }`; `seats` counts a row for each seat in every plan, so a guest seated in two plans is two, and one for each table nobody sits at), so a locked card offers a download only when there is something in it |
 | `POST …/archive` | The whole wedding as one ZIP, the gift, budget, checklist, seating, vendor and registry rows included: how an owner takes the wedding away, at any tier, before deleting it or their account ([[cire-development#CSV exports]]). `cire/api/tests/routes/wedding-archive.test.ts` downloads it for an Ivory wedding |
 | `PUT …/settings` with `budgetTotalMinor` | A single number written by onboarding, not the budget module ([[cire-budget]]) |
@@ -414,17 +423,24 @@ validates its arguments and prints the SQL rather than running it:
 bun run cire/api/scripts/grant-tier.ts <weddingId> <gold|crimson> <operator>
 # Set outright — how a refund takes a wedding back down:
 bun run cire/api/scripts/grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> --lower
+# The same, for a wedding whose guests have already answered its RSVP questions:
+bun run cire/api/scripts/grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> --lower --allow-answers
 ```
 
 Every change records `tier_source = 'comp'` and
 `tier_granted_by = 'script:<operator>'`.
 
-`--lower` prints two statements, one per line, and both must be applied in the
-same `--command`. The first marks the wedding's `succeeded` purchases of
-anything above the new tier `refunded`; the second lowers the tier. The
-webhook grants nothing for a `refunded` purchase, so the refund holds when
+`--lower` to Gold or Ivory prints three statements, one per line, and all must
+be applied in the same `--command`. The first is a guard: a wedding that holds
+answers to its RSVP questions gets no refund, so the statement fails with
+`refused: this wedding holds <n> RSVP answers; lower it anyway with
+--allow-answers`, and D1 rolls the whole command back. `--allow-answers` leaves
+the guard out, for a refund the law requires; the answers stay stored either
+way ([[cire-rsvp-questions#Leaving Gold]]). The second marks the wedding's
+`succeeded` purchases of anything above the new tier `refunded`; the third
+lowers the tier. The webhook grants nothing for a `refunded` purchase, so the refund holds when
 Stripe redelivers the original payment or an operator resends it from the
-dashboard, and marking first means a delivery landing between the two
+dashboard, and marking first means a delivery landing between the last two
 statements already finds the purchase refunded. Setting Crimson, or raising
 without `--lower`, prints one statement and refunds nothing.
 

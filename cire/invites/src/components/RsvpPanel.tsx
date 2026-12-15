@@ -1,4 +1,4 @@
-import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresets from "@cire/ui/dietary-presets";
 import Reveal from "@cire/ui/reveal";
@@ -440,12 +440,14 @@ export function RsvpPanel(props: RsvpPanelProps) {
         } else {
           setError("Something went wrong. Please try again.");
         }
-      } else if (
-        res.status === 422 &&
-        (await failureCode(res)) === "plus_one_dietary_unavailable"
-      ) {
+      } else if (res.status === 422) {
+        const code = await failureCode(res);
         setError(
-          "Your guest's dietary requirements couldn't be saved. Please reload the page and try again.",
+          code === "plus_one_dietary_unavailable"
+            ? "Your guest's dietary requirements couldn't be saved. Please reload the page and try again."
+            : code === "dietary_consent_outdated"
+              ? "Your dietary requirements couldn't be saved. Please reload the page and try again."
+              : "Something went wrong. Please try again.",
         );
       } else if (res.status === 429) {
         setError("Too many requests. Please try again in a moment.");
@@ -618,9 +620,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
             aria-invalid={refuses("consent") ? "true" : undefined}
             label={
               <>
-                I agree to the dietary requirements above — for{" "}
-                {formatNames(ownWithDietaryData().map((m) => m.firstName))} — being stored and
-                shared with the caterers for this wedding. See our{" "}
+                {GUEST_DIETARY_CONSENT.text(
+                  formatNames(ownWithDietaryData().map((m) => m.firstName)),
+                )}{" "}
+                See our{" "}
                 <a
                   href="/privacy/"
                   target="_blank"
@@ -698,22 +701,21 @@ export function RsvpPanel(props: RsvpPanelProps) {
             {props.closed ? "Close" : "Cancel"}
           </Button>
           <Show when={!props.closed}>
-            <button
+            <Button
               type="submit"
-              class={[
-                `border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`,
-                {
-                  "opacity-40": loading() || blockedByMember(),
-                  "cursor-pointer": !saved(),
-                  "cursor-default": saved(),
-                },
-              ]}
+              variant="cta"
+              class={
+                saved()
+                  ? // oxlint-disable-next-line shadcn/no-restyle -- "Saved" is a confirmation to read for its dwell, so it stays at full strength while it is locked; every other locked `cta` fades.
+                    `${ANSWER_CLASS} aria-disabled:cursor-default aria-disabled:opacity-100`
+                  : ANSWER_CLASS
+              }
               disabled={loading()}
               aria-describedby={blockedByMember() ? "rsvp-member-required" : undefined}
               aria-disabled={saved() || blockedByMember() ? "true" : undefined}
             >
               {saved() ? "Saved" : loading() ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </Show>
         </div>
       </form>

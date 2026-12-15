@@ -1,11 +1,14 @@
-import { DIETARY_PRESETS } from "@cire/dietary";
+import { DIETARY_PRESETS, MAX_ANSWERS_PER_SUBMIT, MAX_TEXT_ANSWER_CHARS } from "@cire/dietary";
 import { Effect, Schema } from "effect";
+
+import { RsvpId, rsvpWording } from "./rsvp-questions";
+
+/** The most bytes a body that records replies may be, a guest's or an
+ *  organiser's. */
+export const MAX_RSVP_BYTES = 256 * 1024;
 
 const MAX_DIETARY_CHARS = 500;
 const MAX_RSVP_BATCH = 200;
-
-// WARNING: change this in one commit with cire/db/seed/data/rsvps.ts, the generated cire/db/seed/dev-seed.sql and wiki/compliance/data-map.md.
-export const DIETARY_CONSENT_VERSION = "2026-09-17";
 
 const DietaryText = Schema.String.check(Schema.isMaxLength(MAX_DIETARY_CHARS));
 
@@ -28,12 +31,75 @@ const RsvpItem = Schema.Struct({
   ),
 });
 
+const answerValues = {
+  rev: Schema.optionalKey(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))),
+  optionId: Schema.optionalKey(RsvpId),
+  textValue: Schema.optionalKey(rsvpWording(MAX_TEXT_ANSWER_CHARS)),
+  boolValue: Schema.optionalKey(Schema.Boolean),
+  clear: Schema.optionalKey(Schema.Literal(true)),
+};
+
+const oneValue = Schema.makeFilter(
+  (answer: {
+    rev?: number;
+    optionId?: string;
+    textValue?: string;
+    boolValue?: boolean;
+    clear?: true;
+  }) => {
+    const values = [answer.optionId, answer.textValue, answer.boolValue, answer.clear];
+    if (values.filter((value) => value !== undefined).length !== 1) {
+      return "An answer holds exactly one of optionId, textValue, boolValue or clear";
+    }
+    if (answer.clear === undefined && answer.rev === undefined) {
+      return "An answer names the rev of the question it answers";
+    }
+    return undefined;
+  },
+);
+
+/**
+ * One answer a household gives: to a person question, for `guestId`, whose
+ * reply to that question's event rides in the same save; to a household
+ * question, with no `guestId`. `rev` is the question's rev the page showed.
+ * Exactly one of a chosen option, a text, a yes or no, or `clear: true` to
+ * remove the stored answer. An answer the save does not name keeps whatever is
+ * stored.
+ */
+export const RsvpAnswerItem = Schema.Struct({
+  questionId: RsvpId,
+  guestId: Schema.optionalKey(RsvpId),
+  ...answerValues,
+}).check(oneValue);
+export type RsvpAnswerItem = Schema.Schema.Type<typeof RsvpAnswerItem>;
+
+/**
+ * One answer an organiser records with a guest's reply: to a person question
+ * of the reply's event, for that guest, or to a household question of it, for
+ * their household. The route's path names the guest, so a `guestId` key is
+ * refused. See {@link RsvpAnswerItem}.
+ */
+export const OrganiserAnswerItem = Schema.Struct({
+  questionId: RsvpId,
+  guestId: Schema.optionalKey(Schema.Never),
+  ...answerValues,
+}).check(oneValue);
+export type OrganiserAnswerItem = Schema.Schema.Type<typeof OrganiserAnswerItem>;
+
+const Answers = <S extends Schema.Top>(item: S) =>
+  Schema.Array(item).check(Schema.isMaxLength(MAX_ANSWERS_PER_SUBMIT));
+
 export const RsvpBody = RsvpItem;
 export type RsvpBody = Schema.Schema.Type<typeof RsvpBody>;
 
 export const BulkRsvpBody = Schema.Struct({
   rsvps: Schema.Array(RsvpItem).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_RSVP_BATCH)),
   memberGuestId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  /** The version of the RSVP consent wording the page showed beside the box.
+   *  Only the current guest RSVP copy covers answers; without it a ticked box
+   *  stamps the dietary-only wording. */
+  consentVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  answers: Schema.optionalKey(Answers(RsvpAnswerItem)),
 });
 export type BulkRsvpBody = Schema.Schema.Type<typeof BulkRsvpBody>;
 
@@ -48,6 +114,7 @@ export const OrganiserRsvpBody = Schema.Struct({
   dietaryAttestedName: Schema.String.check(Schema.isMaxLength(256)).pipe(
     Schema.withDecodingDefaultType(Effect.succeed("")),
   ),
+  answers: Schema.optionalKey(Answers(OrganiserAnswerItem)),
 });
 export type OrganiserRsvpBody = Schema.Schema.Type<typeof OrganiserRsvpBody>;
 
@@ -73,3 +140,26 @@ export const RsvpRecord = Schema.Struct({
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
 export type RsvpRecord = Schema.Schema.Type<typeof RsvpRecord>;
+
+/**
+ * A stored answer as the household reads it back: on the claim, and after a
+ * save. `guestId` is null for a household question. `optionRetired` marks a
+ * choice of an option the couple has since taken off the list. `asked` is
+ * false once the question is retired or the wedding is below gold: the answer
+ * can then be cleared and not changed. `prompt` carries the question's wording
+ * only then, and `retiredLabel` the chosen option's wording only then or with
+ * `optionRetired`, since the event's `questions` hold neither.
+ */
+export const GuestAnswer = Schema.Struct({
+  questionId: Schema.String,
+  eventId: Schema.String,
+  guestId: Schema.NullOr(Schema.String),
+  optionId: Schema.NullOr(Schema.String),
+  textValue: Schema.NullOr(Schema.String),
+  boolValue: Schema.NullOr(Schema.Boolean),
+  optionRetired: Schema.Boolean,
+  retiredLabel: Schema.optional(Schema.String),
+  asked: Schema.Boolean,
+  prompt: Schema.optional(Schema.String),
+});
+export type GuestAnswer = Schema.Schema.Type<typeof GuestAnswer>;

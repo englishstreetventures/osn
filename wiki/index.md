@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-15
 ---
 
 # OSN Wiki
@@ -133,6 +133,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-rsvp-deadline]] — the "respond by" date and how the invite locks past it
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
+- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, one consent tick, who reads an answer, the caterer's files
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate that sends an enquiry by email or into a thread, what the couple is told first, and the launch order

@@ -363,6 +363,34 @@ describe("SeatingView in Chromium", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("says under the download what the file holds, at phone and desktop width", async () => {
+    const measure = async (width: number) => {
+      await page.viewport(width, 900);
+      await renderChart();
+      const box = (el: HTMLElement) => el.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(screen.getByText("The file includes meals and dietary needs."));
+      const boxes = {
+        line: words.getBoundingClientRect(),
+        download: box(screen.getByRole("button", { name: "Download seating CSV" })),
+        print: box(screen.getByRole("button", { name: "Print" })),
+        event: box(screen.getByLabelText("Event")),
+      };
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+      const gap = boxes.line.top - boxes.download.bottom;
+      expect(gap).toBeGreaterThanOrEqual(8);
+      expect(gap).toBeLessThan(14);
+      await page.screenshot({ path: `${ARTIFACTS}/download-line-${width}.png` });
+      cleanup();
+      return boxes;
+    };
+    const phone = await measure(390);
+    expect(phone.line.left).toBeCloseTo(phone.print.left, 0);
+    const desktop = await measure(1280);
+    expect(desktop.line.right).toBeCloseTo(desktop.download.right, 0);
+    expect(desktop.event.bottom).toBeCloseTo(desktop.download.bottom, 0);
+  });
+
   it("prints the chart and nothing of the page around it", async () => {
     await page.viewport(1280, 900);
     await renderChart();
