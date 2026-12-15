@@ -236,7 +236,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 242685 B | 242700 B *(raised for Solid 2, then for guest email and the RSVP form's questions — see below)* |
+| cire/invites | worker | 244444 B | 244500 B *(raised for Solid 2, then for guest email and the RSVP form's questions — see below)* |
 | cire/host | static | 604202 B | 604202 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
@@ -1023,15 +1023,15 @@ build` on `origin/main` at `9eeced131`, then
 ### `cire/invites` went up for the RSVP form's questions
 
 The couple's questions and the meal choice on the RSVP form
-([[cire-rsvp-questions#The form on the invite]]) took the guest Worker from
-**232921 B** to **240384 B**, **+7463 B**, before guest email was merged in. No dependency was added; the bytes are the feature's own
-code:
+([[cire-rsvp-questions#The form on the invite]]) take the guest Worker from
+**235318 B** to **244444 B**, **+9126 B**. No dependency was added; the bytes
+are the feature's own code:
 
 | Chunk | Change |
 |---|---:|
-| `EventSheet`: the form, its controls and the shared radio group | +4107 B |
-| `rsvp-answers`: what the form shows, covers and sends | +2334 B |
-| `PlusOnePrompt`, and the chunks every page shares | +1022 B |
+| `EventSheet`: the form, its controls, the action bar that says why a save was refused, and the shared radio group | +4982 B |
+| `rsvp-answers`: what the form shows, covers and sends | +2556 B |
+| `PlusOnePrompt`, and the chunks every page shares | +1588 B |
 
 `rsvp-answers` is a chunk of its own because only the event sheet and the
 plus-one prompt import it, both of them lazy. `claim-session.ts`, which every
@@ -1040,11 +1040,10 @@ them there put the whole module, 2951 B gzip, in the first load of every visit.
 The threshold is the measured total rounded up to the next 100 B.
 
 *Measured 2026-12-16 — `rm -rf cire/invites/dist && CLAUDECODE= bun run --cwd
-cire/invites build` twice on `feat/cire-invites-rsvp-questions-meals` (240385 B
-and 240383 B), and once with `cire/invites/src` and `cire/ui/src` taken from
-`a0831dda8`, reading the total the guard prints; each chunk by `gzip -nc` over
-`dist/server`. The table's total, 242685 B, is one build of the same branch with
-`main`'s guest email merged in: +7436 B over `main`'s 235249 B.*
+cire/invites build` three times on `feat/cire-invites-rsvp-questions-meals`
+(244444 B, then 244443 B twice), and once with `cire/invites/src` and
+`cire/ui/src` taken from `c0fac26aa`, reading the total the guard prints; each
+chunk by `gzip -nc` over `dist/server`.*
 
 ### `cire/invites` went up for the household member step
 

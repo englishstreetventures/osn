@@ -55,10 +55,10 @@
 # cire/invites is then raised by 2445 B for guest email (2026-12-16), on main's 232804 from the same machine: the
 # questions and the notice the musubi link box shows before it links (+1799 B) and the states the "Wedding emails"
 # box tells, with the address rules the two boxes share in a chunk of their own (+545 B).
-# Then +7436 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
-# englishstreetventures/osn#1405): the form and its controls +4107 B, the rules for what it shows and sends
-# +2334 B. No dependency was added.
-cire/invites   worker  242700   # measured 242685
+# Then +9126 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
+# englishstreetventures/osn#1405): the form, its controls and its action bar +4982 B, the rules for what it
+# shows and sends +2556 B. No dependency was added.
+cire/invites   worker  244500   # measured 244444
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
