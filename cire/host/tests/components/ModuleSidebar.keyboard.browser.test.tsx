@@ -70,6 +70,11 @@ async function tabTo(target: Element, limit = 12): Promise<void> {
   expect(document.activeElement).toBe(target);
 }
 
+const TRAP_FOCUSABLE =
+  'a[href]:not([tabindex="-1"]), button:not([tabindex="-1"]), input:not([tabindex="-1"]), ' +
+  'textarea:not([tabindex="-1"]), select:not([tabindex="-1"]), details:not([tabindex="-1"]), ' +
+  '[tabindex]:not([tabindex="-1"])';
+
 const focused = () => document.activeElement;
 const upgradeButton = () => screen.queryByRole("button", { name: "Upgrade to Gold" });
 const cardOf = (button: Element) => button.closest<HTMLElement>('[role="dialog"]')!;
@@ -471,6 +476,9 @@ describe("in the sheet", () => {
   it("moves on from the card's last button to the next row in the sheet", async () => {
     await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    const trapStops = sheet().querySelectorAll(TRAP_FOCUSABLE);
+    expect(trapStops[trapStops.length - 1]).not.toBe(upgradeButton());
 
     await userEvent.tab();
 

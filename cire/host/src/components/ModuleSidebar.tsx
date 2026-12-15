@@ -189,7 +189,7 @@ function LockedRow(props: {
         if (next) setLeaving(false);
         setOpen(next);
       }}
-      container={row?.closest('[role="dialog"]')}
+      container={row?.closest('[role="dialog"]') ? row.parentElement : undefined}
     >
       <RailTip
         enabled={props.tip ?? false}
