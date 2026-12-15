@@ -1,7 +1,7 @@
 import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -46,5 +46,26 @@ describe("Modal's backdrop in the portal", () => {
     cleanup();
     const light = await backdropIn("light");
     expect(light).not.toBe(dark);
+  });
+});
+
+describe("Modal under reduced motion in the portal", () => {
+  afterEach(async () => {
+    await commands.emulateMedia({ reducedMotion: "no-preference" });
+  });
+
+  it("fades the panel on Modal's own entry time, which the page's clamp leaves alone", async () => {
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    render(() => (
+      <Modal open onClose={() => {}} label="Remove guest">
+        <p>Inside</p>
+      </Modal>
+    ));
+    const dialog = await screen.findByRole("dialog", { name: "Remove guest" });
+    const style = getComputedStyle(dialog);
+
+    expect(style.transitionProperty).toBe("opacity");
+    expect(Number.parseFloat(style.transitionDuration)).toBeGreaterThan(0.05);
+    expect(style.transform).toBe("none");
   });
 });

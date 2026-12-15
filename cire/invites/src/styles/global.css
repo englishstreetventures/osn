@@ -1072,7 +1072,8 @@
   fire and no state machine stalls waiting for one.
 */
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* A `Modal` panel keeps its own reduced-motion fade, which moves nothing. */
+  *:not(.ui-modal),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;

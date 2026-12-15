@@ -441,8 +441,8 @@ from and goes to, reads in place of its own height below the edge at full
 opacity. The scrim's fade is unchanged. The fade out, a transition like the
 slide, keeps a closing sheet drawn until it has ended. The accent menu's pop
 is its own `animation` shorthand, so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
-utilities: its own stylesheet drops every duration to 1ms
-([[component-library]] §Overlays: `Modal`).
+utilities: its own stylesheet keeps the fade and drops the movement, as a sheet
+does here ([[component-library]] §Overlays: `Modal`).
 `overlay-motion.browser.test.tsx` holds each of these in Chromium
 ([[browser-tests]]).
 

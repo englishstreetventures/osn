@@ -179,13 +179,14 @@
 
   /* Honour reduced-motion globally: the smooth-scroll above and every CSS
      transition and animation snap off. Motion on this site is CSS alone; the
-     demo sheet's modal (`@shared/ui`) reads the same media query itself. */
+     demo sheet's modal (`@shared/ui`) reads the same media query itself and
+     keeps a fade that moves nothing, which the clamp leaves alone. */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
     }
 
-    *,
+    *:not(.ui-modal),
     *::before,
     *::after {
       animation-duration: 0.001ms !important;

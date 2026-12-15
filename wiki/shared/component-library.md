@@ -2034,9 +2034,11 @@ rather than vanishing when `close()` runs. Cire sets both durations on a desk
 only, from its own ladder (`cire/host/DESIGN.md` §Motion); on touch it runs
 these. The motion tokens are in [[design-tokens]] §Motion.
 
-`prefers-reduced-motion` drops every one of them to 1ms rather than `none`:
-the exit is _awaited_, and a transition that never started is one there is
-nothing to wait for.
+Under `prefers-reduced-motion` the panel and its backdrop still fade, on the
+same times, but the panel neither rises nor sinks: its `transform` stays `none`
+and only `opacity` transitions (the owner's choice on #2804, 2026-12-15). The
+exit is still a transition, so `Modal` still waits for it. cire's three apps
+leave `.ui-modal` out of their reduced-motion clamp, so it reaches them too.
 
 `Modal`'s backdrop paints `--ui-scrim`, the contract's scrim role, which `Dialog`'s
 overlay reads too; unmapped it is black at 50%, and cire maps it onto its deep

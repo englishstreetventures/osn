@@ -494,22 +494,31 @@ describe("Modal under prefers-reduced-motion", () => {
       options,
     );
 
-  it("collapses the choreography to 1ms rather than removing it", async () => {
+  it("fades in on its own entry time, and does not rise", async () => {
     await emulate({ reducedMotion: "reduce" });
     const { dialog } = mount();
+    const runs = transitions(dialog()).filter((t) => !onBackdrop(t));
 
-    expect(getComputedStyle(dialog()).transitionDuration).toBe("0.001s");
+    expect(runs.map((t) => t.transitionProperty)).toEqual(["opacity"]);
+    expect(duration(runs[0]!)).toBe(250);
+    expect(getComputedStyle(dialog()).transform).toBe("none");
   });
 
-  it("fades its backdrop out in 1ms too", async () => {
+  it("fades out, its backdrop with it, on its own exit time, and does not sink", async () => {
     await emulate({ reducedMotion: "reduce" });
     const { dialog, setOpen } = mount();
     await Promise.all(transitions(dialog()).map((t) => t.finished));
     setOpen(false);
     flush();
-    const backdrop = transitions(dialog()).find(onBackdrop);
+    const runs = transitions(dialog());
+    const panel = runs.filter((t) => !onBackdrop(t));
+    const backdrop = runs.find(onBackdrop);
+
+    expect(panel.map((t) => t.transitionProperty)).toEqual(["opacity"]);
+    expect(duration(panel[0]!)).toBe(150);
     expect(backdrop).toBeDefined();
-    expect(duration(backdrop!)).toBe(1);
+    expect(duration(backdrop!)).toBe(150);
+    expect(getComputedStyle(dialog()).transform).toBe("none");
     await vi.waitFor(() => expect(dialog().open).toBe(false));
   });
 

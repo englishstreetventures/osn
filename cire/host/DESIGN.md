@@ -721,10 +721,10 @@ is a change to `@shared/ui`.
 The event drawer moves as every `Modal` does, centred card or not: it fades in
 and rises 24px from 0.98 as it opens, and on Done, ✕ or Escape it fades and
 sinks 8px to 0.98 on `ease-in`. Both scale from its centre, so while it moves
-its right edge stands about 1% clear of the window's. It stays so until the
-owner chooses otherwise (englishstreetventures/osn#2804): a drawer that slides
-from the edge it sits on is motion of its own for `Modal`'s `drawer`
-presentation, which every `Modal` drawer would then take.
+its right edge stands about 1% clear of the window's. The owner kept this on
+englishstreetventures/osn#2804 (2026-12-15) over a drawer that slides from the
+edge it sits on, which would be motion of its own for `Modal`'s `drawer`
+presentation.
 
 `--ease-spring` is a damped spring (damping ratio 0.62) sampled into `linear()`:
 it overshoots by 8% at about 40% of the run and settles. The browser floor
@@ -862,7 +862,10 @@ reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing in
 `prefers-reduced-motion: reduce` is a global kill switch in `@layer base`, not a
 per-component branch. It sets `transition-duration` and `animation-duration` with
 `!important`, which beats an inline style — so a hook that writes a duration
-inline still stops, and no hook needs a `matchMedia` check of its own. A view
+inline still stops, and no hook needs a `matchMedia` check of its own. A `Modal`
+panel is left out (`*:not(.ui-modal)`): under reduced motion `Modal` keeps its
+own fade, on its usual times, with no rise or sink, the owner's choice on #2804
+(2026-12-15). A view
 transition is the exception: the switch reaches none of its pseudo-elements, so
 the script that starts one checks `matchMedia` itself (the theme cross-fade,
 below, and the Gilded wave above).

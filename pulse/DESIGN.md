@@ -361,9 +361,9 @@ These rules govern `pulse/web`. The landing site's motion is in
   such as the onboarding step, and the share sheet leaving; `--ui-dur-slow`
   (320ms) for something crossing the screen, such as the share sheet rising;
   `--ui-dur-exit` for an overlay closing, other than the share sheet below
-  `md`. `--ui-ease-out` is for an arrival, `--ui-ease-in-out` for a move
-  between two places, `--ui-ease-exit` for an overlay closing, other than the
-  share sheet below `md`, and `--ui-ease-sheet` for that sheet rising and
+  `md` and a `Modal`. `--ui-ease-out` is for an arrival, `--ui-ease-in-out` for
+  a move between two places, `--ui-ease-exit` for an overlay closing, other
+  than the share sheet below `md` and a `Modal`, and `--ui-ease-sheet` for that sheet rising and
   leaving. A literal duration,
   delay or curve fails `house/no-literal-motion` unless it carries a
   `motion-literal:` comment giving its reason. Loops and choreographed
@@ -405,10 +405,11 @@ These rules govern `pulse/web`. The landing site's motion is in
   (`--ui-distance-enter`) from 0.98 over 350ms on `--ui-ease-out`, and leave
   by sinking 8px to 0.98 as they fade, over 150ms on `ease-in`, with their
   scrim. Escape, the scrim, the × and Apply or Clear all play that exit. The
-  owner took the entry on #2804 ("Animate Escape, take entry", 2026-12-15).
-  The exit is `Modal`'s, not `--ui-dur-exit` on `--ui-ease-exit` as the first
-  rule here says, until the owner chooses between the two. Under reduced
-  motion both run in 1ms (`wiki/shared/component-library.md` §Overlays).
+  owner took the entry on #2804 ("Animate Escape, take entry") and kept
+  `Modal`'s exit over `--ui-dur-exit` on `--ui-ease-exit` (2026-12-15), so a
+  dialog leaves the same way in every product. Under reduced motion they still
+  fade in and out on the same times, with their scrim, but neither rise nor
+  sink (`wiki/shared/component-library.md` §Overlays).
 - **The share sheet slides.** Up to 640px the share dialog is a `Dialog`
   sheet, and below `md` `@shared/ui` slides every sheet: up from its own
   height below the bottom edge over `--ui-dur-slow` (320ms), back down over

@@ -171,18 +171,17 @@ const MODAL_STYLE = `
   transition: opacity var(--ui-modal-exit, 150ms) ease-in;
 }
 
-/* Near-zero rather than \`none\`: the exit is awaited, and a transition that was
-   never started is one there is nothing to wait for. 1ms keeps the code path
-   identical and the motion imperceptible. Every rule above that sets a
-   transition is named here, and this block stays last, so none outranks it. */
+/* Under reduced motion the panel and its backdrop still fade, on the same
+   times, but the panel neither rises nor sinks. Every rule above that moves the
+   panel is named here, and this block stays last, so none outranks it. */
 @media (prefers-reduced-motion: reduce) {
   .ui-modal,
-  .ui-modal[open],
-  .ui-modal[data-closing],
-  .ui-modal::backdrop,
-  .ui-modal[open]::backdrop,
-  .ui-modal[data-closing]::backdrop {
-    transition-duration: 1ms;
+  .ui-modal[data-closing] {
+    transform: none;
+    transition-property: opacity;
+  }
+  @starting-style {
+    .ui-modal[open] { transform: none; }
   }
 }
 `;
