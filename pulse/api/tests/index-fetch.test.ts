@@ -1,6 +1,6 @@
 import type { ExecutionContext } from "@cloudflare/workers-types";
 import { Compiled } from "elysia";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Env } from "../src/worker-app";
 
@@ -41,6 +41,10 @@ async function captureLogs(run: (lines: readonly string[]) => Promise<unknown>):
 }
 
 const keptAppLines = (logs: string) => logs.split(KEPT_APP).length - 1;
+
+beforeAll(async () => {
+  await import("../src/index");
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -1,5 +1,5 @@
 import { Compiled } from "elysia";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Env } from "../src/worker-app";
 
@@ -49,6 +49,10 @@ async function captureLogs(run: () => Promise<unknown>): Promise<string> {
   }
   return lines.join("\n");
 }
+
+beforeAll(async () => {
+  await import("../src/index");
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
