@@ -193,13 +193,18 @@ describe.each([
   });
 
   it("takes only the questions, the answers and who still agrees from the invite it reads again", async () => {
+    const boReply = { ...adaReply, guestId: "bo" };
     const fresh = invite({
       member: { guestId: "bo" },
       members: [person("ada", "Adaeze"), person("bo", "Bo")],
-      rsvps: [{ ...adaReply, status: "declined", consentCurrent: false }],
+      rsvps: [
+        { ...adaReply, eventId: "evt-2" },
+        boReply,
+        { ...adaReply, status: "declined", consentCurrent: false },
+      ],
     });
     const calls = serve(
-      [json(200, invite()), json(200, fresh)],
+      [json(200, invite({ rsvps: [adaReply, boReply] })), json(200, fresh)],
       [json(409, { error: "question_changed" }), json(200, { rsvps: [adaReply], answers: [] })],
     );
     await openForm();
@@ -211,6 +216,9 @@ describe.each([
     expect(tick().checked).toBe(false);
     expect(card("Ada").querySelector("legend")?.textContent).not.toContain("Adaeze");
     expect(document.querySelector("[data-event-card]")!.firstElementChild).toBe(eventCard);
+    expect(
+      within(eventCard as HTMLElement).getByRole("button", { name: /^RSVP given/ }),
+    ).toBeTruthy();
     save();
     await waitFor(() => expect(alertText()).toMatch(/Please tick the box/));
     fireEvent.click(tick());
@@ -218,7 +226,10 @@ describe.each([
     await waitFor(() => expect(calls.saves).toHaveLength(2));
     expect(calls.saves[1]).toMatchObject({
       memberGuestId: "ada",
-      rsvps: [{ guestId: "ada", status: "attending", dietaryConsent: true }],
+      rsvps: [
+        { guestId: "ada", status: "attending", dietaryConsent: true },
+        { guestId: "bo", status: "attending", dietaryConsent: false },
+      ],
     });
   });
 

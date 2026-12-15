@@ -161,7 +161,14 @@ describe("reading the payload", () => {
   });
 
   it("drops a malformed or repeated option and keeps its question", () => {
-    const options = [null, { id: "x" }, { id: "y", label: " " }, ...meal.options, meal.options[0]];
+    const options = [
+      null,
+      { id: "x" },
+      { id: "y", label: " " },
+      { id: 7, label: "Duck" },
+      ...meal.options,
+      { id: "lamb", label: "Lamb again" },
+    ];
     expect(readQuestions({ questions: [{ ...meal, options }] })).toEqual([meal]);
   });
 
@@ -169,10 +176,13 @@ describe("reading the payload", () => {
     const answers = [
       null,
       { ...adaLamb, questionId: 1 },
+      { ...adaLamb, eventId: 2 },
       { ...adaLamb, guestId: 4 },
       { ...adaLamb, optionId: null },
+      { ...adaLamb, optionId: 5 },
+      { ...adaLamb, optionId: null, textValue: 5 },
       { ...adaLamb, textValue: "Two values" },
-      { ...adaLamb, boolValue: "yes" },
+      { ...busYes, boolValue: "yes" },
       { ...adaRetired, retiredLabel: undefined },
       { ...adaUnasked, prompt: undefined },
       { ...adaUnasked, textValue: null, optionId: "lamb" },
@@ -294,6 +304,7 @@ describe("whom the tick covers", () => {
       "Ada",
     ]);
     expect(signer({ choices: { bo: "attending" }, answeringAs: "ada" })).toEqual(["Bo"]);
+    expect(signer({ choices: { ada: "attending" }, dietary: ["ada"] })).toEqual(["Ada"]);
   });
 
   it("asks nobody for a household answer left as it was", () => {
@@ -344,18 +355,23 @@ describe("whom the tick covers", () => {
 
 describe("what a save sends", () => {
   it("sends every answer on show for an attending guest, changed or not, with its rev", () => {
+    const dessert: RsvpQuestion = { ...meal, id: "dessert", kind: "single_choice", rev: 5 };
     const f = form({
+      questions: [meal, song, dessert],
       choices: { ada: "attending", bo: "attending" },
-      answers: [adaLamb],
+      answers: [adaLamb, stored("dessert", "ada", { optionId: "fish" })],
       drafts: [
         ["song", "ada", say("  Ｄａｎｃｅ  ")],
         ["meal", "bo", pick("fish")],
+        ["dessert", "bo", { kind: "single_choice", value: "lamb" }],
       ],
     });
     expect(sent(f)).toEqual([
       { questionId: "meal", guestId: "ada", rev: 3, optionId: "lamb" },
       { questionId: "song", guestId: "ada", rev: 1, textValue: "Dance" },
+      { questionId: "dessert", guestId: "ada", rev: 5, optionId: "fish" },
       { questionId: "meal", guestId: "bo", rev: 3, optionId: "fish" },
+      { questionId: "dessert", guestId: "bo", rev: 5, optionId: "lamb" },
     ]);
   });
 
@@ -396,6 +412,11 @@ describe("what a save sends", () => {
     expect(sent(form({ answers, choices, dietary: ["ada"] }))).toEqual([
       { questionId: "bus", rev: 2, boolValue: true },
     ]);
+    const busNo = { ...busYes, boolValue: false };
+    expect(sent(form({ answers: [busNo], choices, dietary: ["ada"] }))).toEqual([
+      { questionId: "bus", rev: 2, boolValue: false },
+    ]);
+    expect(householdRows(form({ answers: [busNo], choices }))).toMatchObject([{ value: "no" }]);
     expect(sent(form({ answers, choices, drafts: [["bus", null, yesNo("no")]] }))).toEqual([
       { questionId: "bus", rev: 2, boolValue: false },
     ]);
@@ -406,10 +427,10 @@ describe("what a save sends", () => {
       members: [ada, pat],
       answers: [busYes],
       choices: { ada: "declined", pat: "attending" },
-      dietary: ["pat"],
+      drafts: [["meal", "pat", pick("fish")]],
     });
     expect(names(f)).toEqual({ own: [], plusOnes: ["Pat"] });
-    expect(sent(f)).toEqual([]);
+    expect(sent(f)).toEqual([{ questionId: "meal", guestId: "pat", rev: 3, optionId: "fish" }]);
   });
 
   it("only ever clears an answer to a question no longer asked", () => {
@@ -492,6 +513,20 @@ describe("an answer to a question no longer asked", () => {
       choices: { ada: "attending" },
     });
     expect(personRows(f, "ada")).toMatchObject([{ value: "", held: false, stored: null }]);
+    const swapped = form({
+      answers: [
+        { ...adaLamb, questionId: "song" },
+        { ...busYes, boolValue: null, textValue: "Yes" },
+      ],
+      questions: [meal, song, bus],
+      choices: { ada: "attending" },
+      drafts: [["meal", "ada", say("lamb")]],
+    });
+    expect(shownRows(swapped).map((r) => [r.questionId, r.held])).toEqual([
+      ["meal", false],
+      ["song", false],
+      ["bus", false],
+    ]);
   });
 });
 
@@ -527,7 +562,7 @@ describe("a no", () => {
     expect(removes({ choices: { ...all, pat: "declined" }, onFile: { pat: "attending" } })).toBe(
       true,
     );
-    expect(removes({ choices: all, answers: [] })).toBe(false);
+    expect(removes({ choices: all, answers: [adaLamb] })).toBe(false);
   });
 
   it("leaves a household answer nobody can change now on show, with its Clear", () => {
@@ -542,14 +577,14 @@ describe("a no", () => {
 });
 
 describe("text that may not be stored", () => {
-  const fault = (value: string, members = [ada]) =>
+  const fault = (value: string, members = [ada], by = "ada", choices: Choices = {}) =>
     textFault(
       shownRows(
         form({
           members,
           questions: [song],
-          choices: { ada: "attending", bo: "attending" },
-          drafts: [["song", "ada", say(value)]],
+          choices: { ada: "attending", bo: "attending", ...choices },
+          drafts: [["song", by, say(value)]],
         }),
       ),
     );
@@ -577,8 +612,11 @@ describe("text that may not be stored", () => {
   });
 
   it("says whose answer it is when two people are asked", () => {
-    expect(fault("a".repeat(301), [ada, bo])?.words).toBe(
-      "Which song gets you dancing? (Ada): please keep this answer to 300 characters.",
+    expect(fault("a".repeat(301), [ada, bo], "bo")?.words).toBe(
+      "Which song gets you dancing? (Bo): please keep this answer to 300 characters.",
+    );
+    expect(fault("a".repeat(301), [ada, bo], "bo", { ada: "declined" })?.words).toBe(
+      "Which song gets you dancing?: please keep this answer to 300 characters.",
     );
   });
 });

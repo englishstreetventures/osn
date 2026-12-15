@@ -205,9 +205,10 @@ describe("withPlusOneRemoved", () => {
   });
 
   it("takes their answers too, and the household's where nobody else may come", () => {
+    const cy = { ...bo, guestId: "g-cy", firstName: "Cy", eventIds: ["e2"] };
     const before = {
       ...household(
-        [bo, sam],
+        [bo, cy, sam],
         [
           reply("g-bo", "e1", { status: "declined" }),
           reply("g-bo", "e2", { status: "maybe" }),
@@ -216,6 +217,7 @@ describe("withPlusOneRemoved", () => {
       ),
       answers: [
         answer("meal", "g-sam"),
+        answer("meal", "g-sam", "e2"),
         answer("bus", null),
         answer("seat", "g-bo", "e2"),
         answer("hotel", null, "e2"),

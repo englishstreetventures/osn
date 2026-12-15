@@ -224,7 +224,7 @@ describe("PlusOnePrompt — naming a guest", () => {
     await waitFor(() => expect(screen.getByText(/already added/)).toBeTruthy());
     const notice = screen.getByText(/already added/).textContent ?? "";
     expect(notice).toMatch(/changed to Sam Park/);
-    expect(notice).toMatch(/were cleared/);
+    expect(notice).toMatch(/The dietary requirements given for them were cleared/);
   });
 
   it("explains a refusal and keeps what was typed", async () => {
