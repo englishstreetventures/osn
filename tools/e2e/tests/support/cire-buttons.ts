@@ -139,6 +139,66 @@ export async function replyKey(flow: Flow, page: Page): Promise<void> {
   });
 }
 
+/**
+ * The RSVP table's first badge in a reply's meta line, reached by Tab from the
+ * control before it. A reply the host records first gives its guest the
+ * Host-entered badge, since the flow's wedding has no reply of its own. The
+ * badge takes the focus, shows its explanation at once in a tooltip, and has
+ * the same words as its description. Escape closes the
+ * tooltip and leaves the focus on the badge. Shot open, at a desktop width.
+ */
+export async function badgeTip(flow: Flow, page: Page): Promise<void> {
+  await page.setViewportSize(DESKTOP);
+  await page.emulateMedia({ colorScheme: "light" });
+  await flow.step("buttons: record a reply, which marks its guest Host-entered", async () => {
+    await page
+      .getByRole("button", { name: /^Record reply for / })
+      .first()
+      .click();
+    await page.getByLabel("Status").selectOption("attending");
+    await page.getByRole("button", { name: "Save reply" }).click();
+    await expect(page.getByRole("button", { name: "Save reply" })).toHaveCount(0);
+  });
+  const badge = page.locator("tbody [data-meta] button").first();
+  await expect(badge).toBeVisible();
+  await flow.step("buttons: Tab onto the first RSVP badge", async () => {
+    await badge.evaluate((el) => {
+      const tabbable = [
+        ...document.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]",
+        ),
+      ].filter((node) => node.tabIndex >= 0 && node.checkVisibility());
+      tabbable[tabbable.indexOf(el as HTMLElement) - 1]?.focus();
+    });
+    await page.keyboard.press("Tab");
+    await expect(badge).toBeFocused();
+  });
+  const tip = page.locator('[role="tooltip"]:visible');
+  await expect(tip).toBeVisible();
+  const said = (await tip.textContent()) ?? "";
+  flow.check("buttons: the focused RSVP badge's tooltip says something", true, said.length > 0);
+  await expect(badge).toHaveAccessibleDescription(said);
+  flow.check(
+    "buttons: the focused RSVP badge draws its ring inside its own box",
+    "solid -2px",
+    await badge.evaluate((el) => {
+      const style = getComputedStyle(el.firstElementChild!);
+      return `${style.outlineStyle} ${style.outlineOffset}`;
+    }),
+  );
+  await flow.step("buttons: shoot the RSVP badge's tooltip", () =>
+    shoot(page, "host-rsvp-badge-tip", DESKTOP, async () => {
+      await expect(badge).toBeFocused();
+      await expect(tip).toBeVisible();
+    }),
+  );
+  await flow.step("buttons: Escape closes the RSVP badge's tooltip", async () => {
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    await expect(badge).toBeFocused();
+  });
+}
+
 /** The consent prompt's "Privacy notice", underlined while nothing points at it. */
 export async function consentLink(flow: Flow, prompt: Locator): Promise<void> {
   const link = prompt.getByRole("link", { name: "Privacy notice" });

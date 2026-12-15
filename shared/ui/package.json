@@ -50,6 +50,7 @@
     "./ui/tabs": "./src/ui/tabs.tsx",
     "./ui/textarea": "./src/ui/textarea.tsx",
     "./ui/tooltip": "./src/ui/tooltip.tsx",
+    "./ui/tooltip-classes": "./src/ui/tooltip-classes.ts",
     "./ui/username-input": "./src/ui/username-input.tsx"
   },
   "scripts": {

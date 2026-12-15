@@ -147,6 +147,78 @@ const badgeOf = (word: string): HTMLElement => {
   return named.closest<HTMLElement>("[data-provenance]") ?? named;
 };
 
+const triggerOf = (word: string): HTMLButtonElement => badgeOf(word).closest("button")!;
+
+type Rgb = [number, number, number];
+
+function rgbOf(color: string): Rgb {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const d = ctx.getImageData(0, 0, 1, 1).data;
+  return [d[0]!, d[1]!, d[2]!];
+}
+
+async function pixels(base64: string) {
+  const image = new Image();
+  image.src = `data:image/png;base64,${base64}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, image.width, image.height).data;
+  const at = (x: number, y: number): Rgb => {
+    const i = (y * image.width + x) * 4;
+    return [data[i]!, data[i + 1]!, data[i + 2]!];
+  };
+  return { width: image.width, height: image.height, at };
+}
+
+const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+async function ringSides(trigger: HTMLElement) {
+  const badge = trigger.firstElementChild as HTMLElement;
+  const line = trigger.closest<HTMLElement>("[data-meta]")!;
+  const shot: unknown = await page.screenshot({ element: line, save: false, base64: true });
+  const img = await pixels(typeof shot === "string" ? shot : (shot as { base64: string }).base64);
+  const clip = line.getBoundingClientRect();
+  const own = badge.getBoundingClientRect();
+  const scale = img.width / clip.width;
+  const ring = rgbOf(getComputedStyle(badge).outlineColor);
+  const left = Math.round((own.left - clip.left) * scale);
+  const right = Math.round((own.right - clip.left) * scale) - 1;
+  const top = Math.round((own.top - clip.top) * scale);
+  const bottom = Math.round((own.bottom - clip.top) * scale) - 1;
+  const inside = left >= 0 && top >= 0 && right < img.width && bottom < img.height;
+  const painted = (x: number, y: number) => distance(img.at(x, y), ring) < 48;
+  const share = (points: [number, number][], across: [number, number]) =>
+    points.filter(([x, y]) => painted(x, y) || painted(x + across[0], y + across[1])).length /
+    points.length;
+  const span = (from: number, to: number) =>
+    Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+  return {
+    inside,
+    top: share(
+      span(left + 2, right - 2).map((x) => [x, Math.max(top, 0)]),
+      [0, 1],
+    ),
+    bottom: share(
+      span(left + 2, right - 2).map((x) => [x, Math.min(bottom, img.height - 1)]),
+      [0, -1],
+    ),
+    left: share(
+      span(top + 2, bottom - 2).map((y) => [Math.max(left, 0), y]),
+      [1, 0],
+    ),
+    right: share(
+      span(top + 2, bottom - 2).map((y) => [Math.min(right, img.width - 1), y]),
+      [-1, 0],
+    ),
+  };
+}
+
 async function hoverBadge(word: string): Promise<HTMLElement> {
   await userEvent.hover(badgeOf(word));
   const open = await vi.waitFor(
@@ -183,11 +255,11 @@ describe("the RSVP table's badge explanations", () => {
     }
   });
 
-  it("hands each one to a screen reader once, in the case it was written", async () => {
+  it("hands each one to a screen reader once, as its badge's description, in the case it was written", async () => {
     await renderTable();
     const nodes = await accessibilityTree();
     for (const [, explanation] of BADGES) {
-      expect(handedOver(nodes, explanation)).toEqual([explanation, 1, 0]);
+      expect(handedOver(nodes, explanation)).toEqual([explanation, 0, 1]);
     }
   });
 
@@ -199,7 +271,7 @@ describe("the RSVP table's badge explanations", () => {
       expect(panel()).toBeNull();
       for (const [word, explanation] of BADGES) {
         const badge = badgeOf(word);
-        expect([word, badge.closest("td button, td a, td [tabindex]")]).toEqual([word, null]);
+        expect([word, triggerOf(word).tabIndex]).toEqual([word, 0]);
 
         const open = await hoverBadge(word);
         expect([word, open.textContent]).toEqual([word, explanation]);
@@ -248,10 +320,77 @@ describe("the RSVP table's badge explanations", () => {
       const nodes = await accessibilityTree();
       const panels = nodes.filter((node) => !node.ignored && node.role?.value === "tooltip");
       expect([word, panels.length]).toEqual([word, 0]);
-      expect(handedOver(nodes, explanation)).toEqual([explanation, 1, 0]);
+      expect(handedOver(nodes, explanation)).toEqual([explanation, 0, 1]);
       await moveAway();
     }
   });
+});
+
+describe("the RSVP table's badges from the keyboard", () => {
+  it("reaches every badge by Tab, in the order of the rows, and shows its explanation at once", async () => {
+    await renderTable();
+    const triggers = [...document.querySelectorAll<HTMLElement>("tbody [data-meta] button")];
+    expect(triggers.map((t) => t.firstElementChild!.textContent?.trim())).toHaveLength(
+      BADGES.length,
+    );
+    const explained = new Map<string, string>(BADGES);
+    const reached: [string, string | null][] = [];
+    document.body.focus();
+    for (let n = 0; n < 120 && reached.length < triggers.length; n++) {
+      await userEvent.tab();
+      const at = document.activeElement as HTMLElement | null;
+      if (!at || !triggers.includes(at)) continue;
+      const word = BADGES.find(([w]) => at.contains(badgeOf(w)))![0];
+      const open = await vi.waitFor(
+        () => {
+          const found = panel();
+          if (!found) throw new Error(`no panel on ${word}`);
+          return found;
+        },
+        { timeout: 1000 },
+      );
+      expect([word, open.getAnimations().length]).toEqual([word, 0]);
+      reached.push([word, open.textContent]);
+    }
+    expect(reached.map(([w]) => w)).toEqual(
+      triggers.map((t) => BADGES.find(([w]) => t.contains(badgeOf(w)))![0]),
+    );
+    for (const [word, text] of reached) expect([word, text]).toEqual([word, explained.get(word)]);
+    (document.activeElement as HTMLElement).blur();
+  });
+
+  it.each(["light", "dark"] as const)(
+    "rings a focused badge on all four sides, inside the line that clips it, in the %s theme",
+    async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      await renderTable();
+      for (const [word] of BADGES) {
+        const trigger = triggerOf(word);
+        const line = trigger.closest<HTMLElement>("[data-meta]")!;
+        expect(getComputedStyle(line).overflow).toBe("hidden");
+        trigger.previousElementSibling?.closest("button")?.focus();
+        document.body.focus();
+        trigger.focus({ focusVisible: true } as FocusOptions);
+        expect([word, trigger.matches(":focus-visible")]).toEqual([word, true]);
+        await new Promise(requestAnimationFrame);
+        expect([word, await ringSides(trigger)]).toEqual([
+          word,
+          {
+            inside: true,
+            top: expect.toSatisfy((n: number) => n >= 0.9),
+            bottom: expect.toSatisfy((n: number) => n >= 0.9),
+            left: expect.toSatisfy((n: number) => n >= 0.9),
+            right: expect.toSatisfy((n: number) => n >= 0.9),
+          },
+        ]);
+        await page.screenshot({
+          path: `__screenshots__/RsvpView.badges.browser.test.tsx/focus-${theme}-${word.toLowerCase().replace(/\W+/g, "-")}.png`,
+          element: trigger.closest("tr")!,
+        });
+        trigger.blur();
+      }
+    },
+  );
 });
 
 describe("the reply key's panel", () => {

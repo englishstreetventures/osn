@@ -1015,7 +1015,8 @@ a checklist row.
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
 scales up from 0.96 (`tip-pop`, on the menus' `menu-pop-in` keyframes) from the
 middle of its edge nearest the control it opened on (from the `data-side` UI
-SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does. Keyboard focus, and the next tip in a
+SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does
+from its badge. Keyboard focus, and the next tip in a
 run (one already showing, or one closed less than 300ms before), show the panel
 at once: a tooltip the keyboard opens is never animated, and icons read one
 after another show each name in place. No exit: the panel leaves as it closes.
@@ -1265,7 +1266,12 @@ has, and setting one would square off pill-shaped controls for as long as they
 hold focus. A region that takes focus from a script and spans the window —
 the invite builder's narrow preview, once it has taken over — draws the same
 ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
-does, since the window would clip it outside. A colour hover on anything that takes focus takes
+does, since the window would clip it outside. A badge inside `@shared/ui`'s
+`Tooltip` draws the ring inside its own edge too, on the badge itself, since
+the RSVP meta line that holds most of them clips what passes its box: on a
+14px icon or a word with no padding the ring covers the badge's outer 2px,
+which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
+`TipNote` draws its ring the same way. A colour hover on anything that takes focus takes
 `transition-ui-colors`, which names `color`, `background-color`, `border-color`
 and `text-decoration-color` and is defined in each cire app's stylesheet, never
 `transition-colors`: that one also fades `outline-color`, so the ring would
@@ -1380,8 +1386,12 @@ Each choice, and what it was weighed against:
   `aria-hidden`, and nothing points at it. A collapsed row's name is still its
   label and its description still its hint — a hidden copy it points at, where
   the expanded row uses `title` — so a screen reader hears the same in both
-  states. `@shared/ui`'s `Tooltip` does not fit: its trigger is a span that
-  takes no focus.
+  states. `@shared/ui`'s `Tooltip` does not fit: it draws its own button
+  around the label and describes it with one string, where a rail row is
+  already a button with its name and hint (inside it, the row would be a
+  second tab stop and be heard twice), and its panel goes above the label with
+  one line of text, not right of the rail with a label and a hint, on its own
+  300ms timing and `rail-tip` motion.
 - **On the collapsed rail a locked card opens on a press and closes on the
   next** — the owner's choice. On the expanded rail, a pointer resting three
   seconds on a locked row also opens its card. Collapsed, the tooltip names the
@@ -1599,8 +1609,9 @@ pressed to choose, drawn by the same base rule.
 **The colour picker and the command palette** are this package's own parts on
 UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
 The date picker, a checklist row's two droplet popovers, the rail's module
-card and the RSVP table's reply key are `@shared/ui`'s `Popover`, which runs
-on UI SDK's; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
+card and the RSVP table's reply key are `@shared/ui`'s `Popover`, and the
+RSVP badges, the run sheet's "Event removed" flag and the top bar's role chip
+`@shared/ui`'s `Tooltip`, both of which run on UI SDK's popover; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
 popover and tooltip directly, so `cire/host` imports no Kobalte of its own; every other overlay still reaches Kobalte through `@shared/ui`, and moves
 to UI SDK in later phases (englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
@@ -2306,30 +2317,40 @@ turns every move of the design into a test edit.
 
 ### A badge that explains itself
 
-A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. A
-screen reader hears the explanation once, as hidden text; a mouse user sees it
-on hover, in a panel on `--surface-raised` at `text-ui-xs`. The badge stays out
-of the tab order. An explanation a host needs in order to act goes in visible
-text instead. Never a `title`: Chrome would hand a screen reader the words a
+A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. The
+badge becomes a button, a tab stop, and a screen reader hears the explanation
+once, as its description; a mouse user sees it on hover and a keyboard user on
+focus, in a panel on `--surface-raised` at `text-ui-xs`, the focused badge
+ringed inside its own edge (§4, Focus). Pressing it does nothing but close the
+panel. The owner chose the tab stop for every `Tooltip` badge (2026-12-14,
+englishstreetventures/osn#2803). An explanation a host needs in order to act
+goes in visible text instead. Never a `title`: Chrome would hand a screen reader the words a
 second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 
 Where a badge repeats once per household or row inside the module shell — a
-household's Opened, Sent or Deactivated — it is a `TipNote` (`ActionTip.tsx`)
-instead: the same hidden text, and the shell's one panel on hover, so a list of
-300 builds no tooltip of its own per row.
+household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
+(`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
+panel of its own. It takes `Tooltip`'s label classes (`tooltipLabelClass`, from
+`@shared/ui/ui/tooltip-classes`) and
+behaves as `Tooltip` does: a button and a tab stop,
+described once by its explanation, the panel at once on keyboard focus, the
+ring inside the badge's own edge, a press that only closes the panel, and an
+Escape that closes the panel alone when the keyboard opened it or a dialog or
+popover holds it (the owner, 2026-12-15, englishstreetventures/osn#2803).
 
-A badge stays out of the tab order, so a host on a phone or at the keyboard
-cannot hover it. Where the badges are icons with nothing written beside them —
+A host on a phone cannot hover a badge, and a host at the keyboard has to
+reach each one. Where the badges are icons with nothing written beside them —
 the RSVP meta line's provenance — one button in the view bar opens a key that
 names every one, with what it says: "What the reply icons mean", a 28px
 `info` glyph on the bar's icon button (`bar` at `icon`), the last control in
 the bar's second row (on a phone, in the search row, the owner's download
 after it), on the raised surface while the key is open, its panel the marks' own words on the floating depth (§4,
-Depth). One stop for the page, not one per row.
+Depth). One stop for the page that names them all.
 
 On a guest's meta line (§Names and meta lines) a provenance badge is an icon
 with nothing written beside it, at `--text-muted`, 14px, stroke 1.75: its name
-is hidden text inside it, its explanation the tooltip. Host-entered is
+is hidden text inside it, its explanation the tooltip, which a Tab onto it
+shows. Host-entered is
 `user-round-pen`, Host-updated `pencil-line`, Household-entered `users-round`,
 a linked musubi `link-2`. "New" stays a word — gold-ink, tiny caps, no box —
 because it says what to look at, and a dot would leave colour alone to say it.

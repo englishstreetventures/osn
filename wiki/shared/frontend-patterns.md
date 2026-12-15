@@ -518,16 +518,20 @@ Three facts decide how a short badge explains itself:
   repeats text inside the element hands a screen reader the same words twice,
   once as text and once as the description. So put the explanation in `sr-only`
   text beside the badge's word and drop the `title`.
-- `aria-describedby` does the same. Kobalte's tooltip trigger points it at the
-  open panel, and Chrome exposes a node referenced that way as a description
-  even when the node is `aria-hidden`. So a panel that repeats the hidden text
-  must be `aria-hidden` *and* unreferenced. `@shared/ui`'s `Tooltip` is both,
-  and builds the hidden text and the panel from one string
-  ([[component-library]] §`Tooltip`). It shows the panel on mouse hover only:
-  sighted keyboard and touch users still see only the badge's word, so an
+- `aria-describedby` does the same, and Chrome exposes a node referenced that
+  way as a description even when the node is `hidden` or `aria-hidden`. So the
+  explanation is read once when exactly one copy reaches the tree: either
+  `sr-only` text beside the word, or a `hidden` copy the badge's
+  `aria-describedby` names, with any visible panel that repeats it
+  `aria-hidden` and unreferenced. `@shared/ui`'s `Tooltip` takes the second
+  way: its badge is a button, so it has a name to describe and is a tab stop,
+  and it builds the hidden copy and the panel from one string
+  ([[component-library]] §`Tooltip`). It shows the panel on hover and on
+  keyboard focus; touch users still see only the badge's word, so an
   explanation they need has to be visible text.
 - Chrome carries `text-transform` into the text it exposes, so `sr-only` text
-  inside an `uppercase` badge reaches a screen reader in capitals. Some screen
+  inside an `uppercase` badge, and a name a button takes from such text, reach a
+  screen reader in capitals. A `hidden` copy has no layout and stays as written. Some screen
   readers can be set to announce capitals, or read a word in capitals letter by
   letter, and a sentence is meant to be read as written. A one-word label can
   stay `uppercase`, as the badges' own words do; give a hidden sentence
@@ -540,11 +544,12 @@ Three facts decide how a short badge explains itself:
   *Unverified — no screen reader was run; what was measured is the text in
   Chrome's accessibility tree.*
 
-The hidden text is not focusable, so the focus scroll in the section above
-cannot fire, and the badge needs no `relative`.
+`sr-only` text is not focusable, so the focus scroll in the section above
+cannot fire, and the badge needs no `relative`. `Tooltip`'s badge is focusable,
+but its hidden copy is `display: none` and its button is the badge's own box.
 
 The fast tier sees the `title` half: a unit test can assert no `[title]` and
-find the explanation in the cell's accessible name
+find the badge by its name and description
 (`cire/host/tests/components/RsvpView.dom.test.tsx`). Only the browser tier sees the
 description Chrome builds and the case it exposes.
 

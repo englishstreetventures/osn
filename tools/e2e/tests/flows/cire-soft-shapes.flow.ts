@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_GUEST, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { consentLink, demoPair, guestSheet, replyKey } from "../support/cire-buttons";
+import { badgeTip, consentLink, demoPair, guestSheet, replyKey } from "../support/cire-buttons";
 import { eyebrowOver } from "../support/cire-eyebrows";
 import { builderFeedback, landingFeedback } from "../support/cire-feedback";
 import { builderForms, claimForms, demoForms, hostForms, sheetForms } from "../support/cire-forms";
@@ -404,6 +404,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   });
   await flow.step("shoot the RSVP table", () => shootAll(page, "host-rsvps", hostTheme(page)));
   await replyKey(flow, page);
+  await badgeTip(flow, page);
 
   await hostSurfaces(flow, page);
   await hostForms(flow, page, HOST);

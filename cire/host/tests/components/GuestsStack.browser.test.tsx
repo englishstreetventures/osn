@@ -368,6 +368,45 @@ describe("one popup for the page, not one per control", () => {
       rect(tipPanel()!).bottom <= rect(opened).top + 1,
     );
   });
+
+  it("at 1280: reaches a household's mark from the keyboard, ringed inside its edge, its explanation at once", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const opens = (g: Element) =>
+      [...g.querySelectorAll<HTMLElement>("[data-household-bar] [data-tip]")].find((el) =>
+        el.textContent?.includes("Opened"),
+      );
+    const mark = opens(await revealWhere((g) => opens(g) !== undefined, "[role=group]"))!;
+    const stops = [
+      ...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea"),
+    ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    stops[stops.indexOf(mark) - 1]!.focus();
+    await userEvent.tab();
+    expectPass("mark keyboard: Tab reaches the mark", document.activeElement === mark);
+    await vi.waitFor(() =>
+      expect(tipPanel()?.textContent?.startsWith("A guest opened this invite")).toBe(true),
+    );
+    expectPass(
+      "mark keyboard: the panel shows at once, not after the pointer's delay",
+      !tipPanel()!.hasAttribute("data-delayed"),
+    );
+    const ring = getComputedStyle(mark.firstElementChild!);
+    expectPass(
+      "mark keyboard: the ring is drawn inside the mark's own edge",
+      ring.outlineStyle === "solid" && ring.outlineWidth === "2px" && ring.outlineOffset === "-2px",
+      `${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset}`,
+    );
+    onTestFinished(() => {
+      delete document.documentElement.dataset.theme;
+    });
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      await frames();
+      await screenshotWindow(`mark-keyboard-1280-${theme}`);
+    }
+    mark.blur();
+  });
 });
 
 describe("the Guests views' bar icon buttons", () => {

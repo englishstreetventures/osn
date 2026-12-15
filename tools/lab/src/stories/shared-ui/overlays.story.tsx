@@ -1,5 +1,6 @@
 import { Button } from "@shared/ui/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   Dialog,
   DialogClose,
@@ -515,24 +516,25 @@ export const InfoPopoverStory = () => (
 );
 
 /**
- * A short label that explains itself on hover. The panel is for the eye only:
- * a screen reader gets the same words once, as hidden text inside the trigger,
- * and the panel is `aria-hidden`. Hover only — the badge adds no tab stop, so
- * keyboard and touch users see the label alone. The second badge wraps, which
- * is why the trigger is `inline-block`: the panel sits above both lines.
+ * A short label that explains itself on hover and on keyboard focus. The panel
+ * is for the eye only: each badge is a tab stop, a screen reader hears the same
+ * words once as its description, and the panel is `aria-hidden`. Tab onto a
+ * badge to see its ring, drawn inside the badge's own edge. Touch users see the
+ * label alone. The second badge wraps, which is why the trigger is
+ * `inline-block`: the panel sits above both lines.
  */
 export const TooltipStory = () => (
   <div class="text-body flex max-w-xs flex-wrap items-center gap-3">
     Ada Lovelace
     <Tooltip text="Recorded by a host (phone/paper RSVP)">
-      <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral">
         Host-entered
-      </span>
+      </Chip>
     </Tooltip>
     <Tooltip text="Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.">
-      <span class="border-border text-meta inline-block w-24 rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral" treatment="tag" class="w-24">
         Household-entered
-      </span>
+      </Chip>
     </Tooltip>
   </div>
 );

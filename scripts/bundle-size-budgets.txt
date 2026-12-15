@@ -101,12 +101,21 @@ cire/invites   worker  232900   # measured 232864
 # leave UI SDK's raw popover for the wrapper. The bundler moves the wrapper's chunk under a new name (+108 B),
 # the two pickers' chunks grow 104 B for the wrapper's props, and the portal's first chunk and the tooltip's
 # shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
-# cire/host is then raised by 24 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
-# accent look (englishstreetventures/osn#2839, 2026-12-15). The threshold is the measured total.
+# cire/host is then lowered by 1953 B for @shared/ui's Tooltip on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-15): the RSVP badges, the run sheet's flag and the top bar's chip leave Kobalte's tooltip. Two chunks go
+# (-18888 B) and two grow (+17672 B) as the bundler regroups the Kobalte code the other overlays still share; the
+# tooltip chunk shrinks 851 B and the stylesheet grows 200 B for the focus ring and panel rules; 86 B less is
+# spread over the other files. ActionTip's TipNote then becomes a keyboard stop the same way, on the label's
+# classes from @shared/ui's tooltip-classes.ts (+314 B: that module's chunk 232 B, TipNote's chunk +167 B, the
+# tooltip chunk -106 B, 21 B more elsewhere), so the branch lowers cire/host by 1639 B in all. The base measured
+# 605609 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 26 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
+# accent look (englishstreetventures/osn#2839, 2026-12-15), 24 B on the branch below this one. The threshold is the measured total.
 # cire/host is then raised by 7 B once main's fix for the sheet card's Tab (englishstreetventures/osn#2849) is
-# merged in: the rail's card renders in place and the sheet's into its row's <li> (2026-12-15). The threshold is the
-# measured total.
-cire/host      static  605582   # measured 605582
+# merged in: the rail's card renders in place and the sheet's into its row's <li> (2026-12-15). The fix reaches this
+# branch through the branch below and raises both by 7 B; here the total is 604003 B across 110 files. The threshold
+# is the measured total.
+cire/host      static  604003   # measured 604003
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

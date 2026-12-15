@@ -736,8 +736,8 @@ describe("GuestTable", () => {
       await waitFor(() => expect(screen.getByText("Sharma")).toBeTruthy());
       expect(screen.getByText(/Deactivated — code disabled/i)).toBeTruthy();
       expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(2);
-      expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
-      expect(screen.queryByRole("button", { name: /reactivate/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^deactivat(e|ing…)$/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^reactivat(e|ing…)$/i })).toBeNull();
     });
   });
 
