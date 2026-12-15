@@ -232,9 +232,7 @@ describe("Escape, after a press", () => {
           Open
         </button>
         <Modal open={open()} onClose={() => setOpen(false)} label="Confirm test">
-          <p onPointerDown={touched} onMouseDown={touched}>
-            Some words to press on.
-          </p>
+          <p>Some words to press on.</p>
           <button type="button" onClick={pressed} onKeyDown={keyed}>
             Confirm
           </button>
@@ -246,6 +244,9 @@ describe("Escape, after a press", () => {
     await userEvent.click(getByText("Open"));
     await entered(dialog);
     const confirm = getByText("Confirm");
+    const words = getByText("Some words to press on.");
+    words.addEventListener("pointerdown", touched);
+    words.addEventListener("mousedown", touched);
     confirm.focus();
 
     await userEvent.keyboard("{Escape}");
@@ -256,7 +257,7 @@ describe("Escape, after a press", () => {
     await userEvent.keyboard("{Enter}");
     await userEvent.keyboard(" ");
     await userEvent.keyboard("{Tab}");
-    await userEvent.click(getByText("Some words to press on."), { force: true });
+    await userEvent.click(words, { force: true });
     await userEvent.click(confirm, { force: true });
     confirm.click();
 
