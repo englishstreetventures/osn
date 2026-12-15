@@ -145,9 +145,9 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 
 ### Kobalte 2.1
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 - **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
-- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** A non-modal popover that should take focus as it opens and give it back as it closes uses `cire/host`'s `createPanelFocus` (`src/lib/popover-open.ts`).
+- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** `@shared/ui`'s `Popover` is UI SDK's, which moves focus in with `initialFocus` and back with `finalFocus` ([[component-library#`Popover` — a house wrapper over UI SDK's]]).
 - **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
 
 ### The toolchain
@@ -597,10 +597,10 @@ active reads that option as chosen. Where nothing should look picked on
 opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
 `Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
 (`musubi/social`'s `AuthDialogs`). Kobalte moves no focus into a non-modal
-popover and fires no `onOpenAutoFocus` for one; `createPanelFocus` in
-`cire/host`'s `lib/popover-open.ts` focuses its panel a frame after it opens.
-UI SDK's popover does the same for either kind with `initialFocus="content"`
-on `PopoverContent` (`cire/host`'s droplet popovers). Then
+popover and fires no `onOpenAutoFocus` for one. UI SDK's popover, and
+`@shared/ui`'s `Popover` over it, focuses the panel with
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
@@ -1003,7 +1003,7 @@ exactly, and end the curve where a fast release would pass its target.
 `settleCurve` in [`spring.ts`](../../shared/ui/src/lib/spring.ts) does this, with `rubberBand`
 and `bandSlope` beside it; the cire guest site's event sheet settles its swipe
 on it ([[cire-invite-designs#The event sheet]]), and `@shared/ui`'s `Dialog`
-sheet its drag down ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+sheet its drag down ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 Because it is a transition, the
 stylesheet's reduced-motion clamp reaches it with no `matchMedia` check, and a
 catch reads the moving thing's place off its computed `transform`. `linear()`

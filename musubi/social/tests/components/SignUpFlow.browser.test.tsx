@@ -705,6 +705,59 @@ function frame() {
   };
 }
 
+describe("what the email address is used for", () => {
+  let showPopover: PropertyDescriptor | undefined;
+  let unstyled: HTMLStyleElement | undefined;
+
+  afterEach(() => {
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+    showPopover = undefined;
+    unstyled?.remove();
+    unstyled = undefined;
+  });
+
+  for (const api of ["with", "without"] as const) {
+    it(`opens over the sign-up sheet, takes a press, stays readable and gives the focus back, ${api} the Popover API`, async () => {
+      if (api === "without") {
+        showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+        Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+        unstyled = document.createElement("style");
+        unstyled.textContent = "[popover]:not(:popover-open) { display: block; }";
+        document.head.append(unstyled);
+      }
+      const { open } = mount("register");
+      const dialog = await sheet(REGISTER);
+      await settle();
+      const trigger = within(dialog).getByRole("button", {
+        name: "What this address is used for",
+      });
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+      const panel = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+        if (!found) throw new Error("no panel");
+        return found;
+      });
+      await settle();
+      expect(dialog.contains(panel)).toBe(false);
+      const box = panel.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      expect(hit !== null && panel.contains(hit)).toBe(true);
+      for (let node: HTMLElement | null = panel; node; node = node.parentElement) {
+        expect(node.getAttribute("aria-hidden")).not.toBe("true");
+      }
+      await userEvent.click(panel);
+      await settle();
+      expect(open()).toBe("register");
+      expect(panel.isConnected).toBe(true);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(panel.isConnected).toBe(false));
+      expect(open()).toBe("register");
+      expect(document.activeElement).toBe(trigger);
+    });
+  }
+});
+
 describe("sign-in and create-account", () => {
   it("link to each other", async () => {
     mount("signIn");

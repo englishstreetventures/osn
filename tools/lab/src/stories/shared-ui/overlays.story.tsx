@@ -427,7 +427,7 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
 
 export const PopoverStory = () => (
   <Popover>
-    <PopoverTrigger as={Button} variant="ghost">
+    <PopoverTrigger render={(attrs) => <Button {...attrs} variant="ghost" />}>
       What is a handle?
     </PopoverTrigger>
     <PopoverContent>
@@ -439,7 +439,7 @@ export const PopoverStory = () => (
 
 /**
  * The same Popover packaged as a form-field affordance: a circled glyph
- * beside a label. `placement` matters here — the default opens the panel over
+ * beside a label. `side` matters here — the default opens the panel over
  * whatever sits below the trigger, which is usually the field itself.
  */
 export const InfoPopoverStory = () => (
@@ -450,7 +450,7 @@ export const InfoPopoverStory = () => (
         <InfoPopover
           label="What this address is used for"
           glyph="i"
-          placement="top"
+          side="top"
           body="We send a six-digit code here to confirm the address — your account is not created until you enter it. It is also how you get back in if you lose every device with a passkey on it. Security notices come here too."
         />
       </div>

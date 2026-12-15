@@ -112,6 +112,35 @@ const hostTheme = (page: Page) => async (scheme: Scheme) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
 };
 
+async function eventNamePopover(flow: Flow, page: Page): Promise<void> {
+  const head = page
+    .locator("[data-edit-card] [data-head-strip] button[aria-label^='Event: ']")
+    .first();
+  const panel = page.locator('[data-slot="popover-content"]');
+  await page.setViewportSize(WIDTHS[1]);
+  await flow.step("guest editor: open a cut-short event name", async () => {
+    await head.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toBeVisible();
+    await expect(panel).toBeFocused();
+  });
+  flow.check(
+    "guest editor: the event name's panel holds the whole name",
+    (await head.getAttribute("aria-label")) ?? "no head",
+    `Event: ${(await panel.textContent()) ?? ""}`,
+  );
+  flow.check(
+    "guest editor: the cut-short head says it is open",
+    "true",
+    (await head.getAttribute("aria-expanded")) ?? "missing",
+  );
+  await flow.step("guest editor: close the event name with Escape", async () => {
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(head).toBeFocused();
+  });
+}
+
 async function atEachWidth(page: Page, measure: (width: number) => Promise<void>): Promise<void> {
   for (const size of WIDTHS) {
     await page.setViewportSize(size);
@@ -357,6 +386,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   await flow.step("shoot the guest editor", () =>
     shootAll(page, "host-guest-editor", hostTheme(page)),
   );
+  await eventNamePopover(flow, page);
 
   const rsvpSearch = page.getByRole("searchbox", { name: /^Search .+ guests$/ });
   await flow.step("open the RSVP table", async () => {

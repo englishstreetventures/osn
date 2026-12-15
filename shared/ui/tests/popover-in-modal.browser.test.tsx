@@ -63,14 +63,14 @@ describe("Popover inside Modal", () => {
     }
   });
 
-  it("is still clipped inside a `frame` modal", async () => {
+  it("is not clipped inside a `frame` modal", async () => {
     mount({ frame: true });
     await openPanel();
 
     const action = screen.getByTestId("panel-action");
     const rect = action.getBoundingClientRect();
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    expect(action.contains(hit) || action === hit).toBe(false);
+    expect(action.contains(hit) || action === hit).toBe(true);
   });
 
   it("still closes when the trigger is pressed again", async () => {

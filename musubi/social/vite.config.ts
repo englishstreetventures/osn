@@ -277,6 +277,7 @@ export default defineConfig(async () => ({
     webauthnBarrelHasNoSideEffects(),
     contentSecurityPolicy(),
   ],
+  optimizeDeps: { exclude: ["@ui-sdk/core"] },
 
   clearScreen: false,
   server: {

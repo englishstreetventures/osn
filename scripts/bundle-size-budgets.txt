@@ -92,7 +92,11 @@ cire/invites   worker  232900   # measured 232864
 # the portal's first chunk, which holds the sidebar and the RSVP view, grows by their code (the card's foot
 # alignment, the tip's return on Escape), and the bundler regroups the UI SDK code the palette's chunk shared.
 # No headroom: the threshold is the measured total.
-cire/host      static  606356   # measured 606356
+# cire/host is then lowered by 921 B for @shared/ui's Popover on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-14): the guest editor's cut-short event names leave Kobalte's popover, whose chunk shrinks 1086 B,
+# and lib/popover-open goes (the editor's chunk −159 B); the stylesheet grows 314 B for the panel's corner,
+# exit, focus-ring and word-wrap rules. The threshold is the measured total.
+cire/host      static  605435   # measured 605435
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

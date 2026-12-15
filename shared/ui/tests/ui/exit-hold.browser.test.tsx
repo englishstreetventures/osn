@@ -2,7 +2,12 @@ import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { Popover, PopoverContent, PopoverTrigger } from "../../src/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../src/ui/dropdown-menu";
 
 import "../test-support/tailwind.css";
 
@@ -22,10 +27,12 @@ afterEach(() => {
 
 async function openWith(options: KeyframeAnimationOptions) {
   render(() => (
-    <Popover>
-      <PopoverTrigger>Open the panel</PopoverTrigger>
-      <PopoverContent data-testid="panel">Inside the panel</PopoverContent>
-    </Popover>
+    <DropdownMenu>
+      <DropdownMenuTrigger>Open the panel</DropdownMenuTrigger>
+      <DropdownMenuContent data-testid="panel">
+        <DropdownMenuItem>Inside the panel</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   ));
   await userEvent.click(screen.getByRole("button", { name: "Open the panel" }));
   const panel = await vi.waitFor(() => screen.getByTestId("panel"));

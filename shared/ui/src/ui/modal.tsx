@@ -51,9 +51,9 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
    *
    * The frame panel clips rather than hides. `overflow: clip` is not a scroll
    * container, so nothing inside it can scroll the dialog itself — which a
-   * `hidden` panel accepts from `scrollIntoView` and from focus. A popover that
-   * mounts its panel into the open dialog is clipped by it either way; see
-   * englishstreetventures/osn#1089.
+   * `hidden` panel accepts from `scrollIntoView` and from focus. A
+   * `PopoverContent` inside it paints in the top layer and is not clipped
+   * where the browser has the Popover API; a `DropdownMenuContent` is.
    */
   frame?: boolean;
   /**
