@@ -342,6 +342,8 @@ describe("redact", () => {
       dietary: "coeliac, no nuts",
       dietaryPresets: "gluten,nuts",
       dietary_presets: "halal,shellfish",
+      textValue: "I have a nut allergy",
+      text_value: "I have a nut allergy",
     };
     const out = redact(input) as Record<string, unknown>;
     expect(out.weddingId).toBe("wed_123");
@@ -534,6 +536,8 @@ describe("redact", () => {
       "dietary",
       "dietary_presets",
       "dietarypresets",
+      "textvalue",
+      "text_value",
       "osnaccountid",
       "osn_account_id",
       "secretkey",

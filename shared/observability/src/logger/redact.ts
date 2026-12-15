@@ -176,6 +176,8 @@ export const REDACT_KEYS: ReadonlySet<string> = new Set(
     "dietary",
     "dietaryPresets",
     "dietary_presets",
+    "textValue",
+    "text_value",
     "osnAccountId",
     "osn_account_id",
 
