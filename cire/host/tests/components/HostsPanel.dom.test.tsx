@@ -1816,6 +1816,9 @@ describe("HostsPanel", () => {
       await waitFor(() =>
         expect(screen.getByText(/reached its plan's limit of 6 people/i)).toBeTruthy(),
       );
+      expect(screen.getByText(/reached its plan's limit of 6 people/i).textContent).toBe(
+        "This wedding has reached its plan's limit of 6 people. Remove someone, or upgrade to Gold.",
+      );
       expect(screen.queryByRole("combobox", { name: /OSN handle/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /Add host/i })).toBeNull();
 
