@@ -590,6 +590,15 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
     expect(missing.status).toBe(403);
     expect(await missing.json()).toEqual({ error: "step_up_required" });
 
+    const garbled = await app.handle(
+      new Request("http://localhost/account/restore", {
+        method: "POST",
+        headers: { ...authed, "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(garbled.status).toBe(400);
+
     const wrongPurpose = await restore(app, authed, {
       step_up_token: await stepUpFor(auth, profile.accountId, "account_delete", layer),
     });
