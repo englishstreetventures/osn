@@ -1,4 +1,4 @@
-import { families, guestEvents, guests, rsvps, weddings } from "@cire/db";
+import { families, guestEvents, guests, rsvpAnswers, rsvps, weddings } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
 import { and, eq, exists, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -240,6 +240,11 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
                 Number,
               )
             : sql<number>`0`.mapWith(Number),
+          plusOneHasAnswers: options.dietary
+            ? sql<number>`EXISTS (SELECT 1 FROM ${rsvpAnswers} WHERE ${rsvpAnswers.guestId} = ${plusOneRow.id})`.mapWith(
+                Number,
+              )
+            : sql<number>`0`.mapWith(Number),
           tier: weddings.tier,
         })
         .from(families)
@@ -277,6 +282,7 @@ function readGuestContext(familyId: string, inviterGuestId: string, options: { d
     return {
       weddingId: household.weddingId,
       plusOneHasDietary: Boolean(household.plusOneHasDietary),
+      plusOneHasAnswers: Boolean(household.plusOneHasAnswers),
       inviter: {
         sortOrder: household.inviterSortOrder ?? 0,
         plusOneAllowed: household.inviterAllowed === true,
@@ -292,18 +298,23 @@ function writeName(
   scope: SQL | undefined,
   clean: PlusOneName,
   clear:
-    | { dietary: true; sawDietary: boolean; record: (when: SQL) => BatchItem<"sqlite"> }
+    | {
+        dietary: true;
+        sawDietary: boolean;
+        sawAnswers: boolean;
+        record: (when: SQL) => BatchItem<"sqlite">;
+      }
     | {
         dietary: false;
       },
 ): Effect.Effect<
-  { plusOne: PlusOneRecord; changed: boolean; dietaryCleared: boolean },
+  { plusOne: PlusOneRecord; changed: boolean; dietaryCleared: boolean; answersCleared: boolean },
   PlusOneNotFound,
   DbService
 > {
   return Effect.gen(function* () {
     if (plusOne.firstName === clean.firstName && plusOne.lastName === clean.lastName) {
-      return { plusOne, changed: false, dietaryCleared: false };
+      return { plusOne, changed: false, dietaryCleared: false, answersCleared: false };
     }
     const db = yield* DbService;
     const rename = db
@@ -314,10 +325,15 @@ function writeName(
     if (!clear.dietary) {
       const result = yield* dbQuery(() => rename.run());
       if (rowsChanged(result) === 0) return yield* Effect.fail(new PlusOneNotFound());
-      return { plusOne: { ...plusOne, ...clean }, changed: true, dietaryCleared: false };
+      return {
+        plusOne: { ...plusOne, ...clean },
+        changed: true,
+        dietaryCleared: false,
+        answersCleared: false,
+      };
     }
 
-    const clearAnswers = db
+    const clearDietary = db
       .update(rsvps)
       .set({
         dietary: "",
@@ -347,15 +363,21 @@ function writeName(
         ),
       ),
     );
+    const clearAnswers = db.delete(rsvpAnswers).where(eq(rsvpAnswers.guestId, plusOne.guestId));
     const rows = yield* dbQuery(() =>
       commitGroupedBatchesReturning<{ id: string }>(
         db,
-        [[clearAnswers, record]],
+        [[clearDietary, clearAnswers, record]],
         rename.returning({ id: guests.id }) as ReturningTail<{ id: string }>,
       ),
     );
     if (rows.length === 0) return yield* Effect.fail(new PlusOneNotFound());
-    return { plusOne: { ...plusOne, ...clean }, changed: true, dietaryCleared: clear.sawDietary };
+    return {
+      plusOne: { ...plusOne, ...clean },
+      changed: true,
+      dietaryCleared: clear.sawDietary,
+      answersCleared: clear.sawAnswers,
+    };
   });
 }
 
@@ -463,12 +485,13 @@ export const plusOneService = {
    * `created` says which. A new plus-one takes a place under the wedding's
    * guest cap, and is invited to the inviter's events.
    *
-   * A rename that changes the name clears the plus-one's dietary answers and
-   * their consent record: the household may be naming someone else (or a
-   * second device, showing no plus-one yet, "adds" one over whoever is there),
-   * and the answers and the household's attestation were about the person
-   * before. `dietaryCleared` says whether anything was cleared, so the invite
-   * can drop its own copy.
+   * A rename that changes the name clears the plus-one's dietary answers,
+   * their consent record and their answers to the couple's questions: the
+   * household may be naming someone else (or a second device, showing no
+   * plus-one yet, "adds" one over whoever is there), and the answers and the
+   * household's attestation were about the person before. `dietaryCleared` and
+   * `answersCleared` say whether anything was cleared, so the invite can drop
+   * its own copy.
    *
    * `actorFor` names the household member the change log records, given the
    * household's wedding (the member step can be off for one); none by default.
@@ -479,7 +502,12 @@ export const plusOneService = {
     name: PlusOneName,
     actorFor: (weddingId: string) => string | null = () => null,
   ): Effect.Effect<
-    { plusOne: PlusOneRecord; created: boolean; dietaryCleared: boolean },
+    {
+      plusOne: PlusOneRecord;
+      created: boolean;
+      dietaryCleared: boolean;
+      answersCleared: boolean;
+    },
     | PlusOneHouseholdGone
     | PlusOnePreview
     | PlusOneRsvpClosed
@@ -504,10 +532,16 @@ export const plusOneService = {
         const renamed = yield* writeName(context.plusOne, eq(guests.familyId, familyId), clean, {
           dietary: true,
           sawDietary: context.plusOneHasDietary,
+          sawAnswers: context.plusOneHasAnswers,
           record: (when) => recordPlusOneChange(db, change, "plus_one_renamed", when),
         }).pipe(Effect.catchTag("PlusOneNotFound", () => Effect.fail(new PlusOneGuestNotFound())));
         if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "guest"));
-        return { plusOne: renamed.plusOne, created: false, dietaryCleared: renamed.dietaryCleared };
+        return {
+          plusOne: renamed.plusOne,
+          created: false,
+          dietaryCleared: renamed.dietaryCleared,
+          answersCleared: renamed.answersCleared,
+        };
       }
 
       const newId = crypto.randomUUID();
@@ -533,7 +567,7 @@ export const plusOneService = {
       if (!plusOne) return yield* refusedInsideTheWrite(familyId, inviterGuestId);
       const created = plusOne.guestId === newId;
       if (created) yield* Effect.sync(() => metricPlusOneChanged("added", "guest"));
-      return { plusOne, created, dietaryCleared: false };
+      return { plusOne, created, dietaryCleared: false, answersCleared: false };
     }).pipe(Effect.withSpan("cire.plus_one.save"));
   },
 

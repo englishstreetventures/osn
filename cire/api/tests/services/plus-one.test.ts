@@ -1227,7 +1227,7 @@ describe("plusOneService — the host-preview household", () => {
 });
 
 describe("plusOneService — statements per write", () => {
-  it("names in five statements, renames in four, removes in three, and a repeat remove in one", async () => {
+  it("names in five statements, renames in five, removes in three, and a repeat remove in one", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
     const recorded = recordStatements(db);
@@ -1241,7 +1241,7 @@ describe("plusOneService — statements per write", () => {
     ).toBe(5);
     expect(
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Samira", lastName: "" })),
-    ).toBe(4);
+    ).toBe(5);
     expect(
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Samira", lastName: "" })),
     ).toBe(1);
