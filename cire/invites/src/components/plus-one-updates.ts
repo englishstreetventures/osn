@@ -1,3 +1,4 @@
+import { nobodyMayCome, readAnswers, type StoredAnswer } from "./rsvp-answers";
 import type { ClaimResult, FamilyMember, PlusOneSaved, RsvpSummary } from "./types";
 
 /** The plus-one `inviterId` brought, if one is named. */
@@ -22,15 +23,23 @@ export function hasUnansweredEvents(
   );
 }
 
+function withAnswers(
+  result: ClaimResult,
+  keep: (answer: StoredAnswer) => boolean,
+): Pick<ClaimResult, "answers"> {
+  return result.answers === undefined ? {} : { answers: readAnswers(result.answers).filter(keep) };
+}
+
 /**
  * The household after a plus-one was named or renamed.
  *
  * A new plus-one sits straight after the member who brought them, as the claim
  * payload lists them. A rename keeps their place. If the server's plus-one is
  * not the one this page shows — another device removed ours and named someone
- * else — ours goes, with their replies, and the server's takes the place. When
- * the server cleared a rename's dietary answers, the page drops its copy too,
- * so the sheet cannot send them back; each reply's status stays.
+ * else — ours goes, with their replies and answers, and the server's takes the
+ * place. When the server cleared a rename's dietary requirements, or its meal
+ * choice and answers, the page drops its copy too, so the sheet cannot send
+ * them back for the new person; each reply's status stays.
  */
 export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): ClaimResult {
   const { plusOne } = saved;
@@ -57,32 +66,46 @@ export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): Clai
   const gone = shown && shown.guestId !== plusOne.guestId ? shown.guestId : null;
   const rsvps = result.rsvps
     .filter((r) => r.guestId !== gone)
-    .map((r): RsvpSummary =>
-      saved.dietaryCleared === true && r.guestId === plusOne.guestId
-        ? {
-            guestId: r.guestId,
-            eventId: r.eventId,
-            status: r.status,
-            dietary: "",
-            dietaryPresets: [],
-            consentCurrent: false,
-          }
-        : r,
-    );
+    .map((r): RsvpSummary => {
+      if (r.guestId !== plusOne.guestId) return r;
+      if (saved.dietaryCleared === true) {
+        return {
+          guestId: r.guestId,
+          eventId: r.eventId,
+          status: r.status,
+          dietary: "",
+          dietaryPresets: [],
+          consentCurrent: false,
+        };
+      }
+      return saved.answersCleared === true ? { ...r, consentCurrent: false } : r;
+    });
 
-  return { ...result, members, rsvps };
+  const cleared = saved.answersCleared === true ? plusOne.guestId : gone;
+  if (cleared === null) return { ...result, members, rsvps };
+  const answers = withAnswers(result, (a) => a.guestId !== cleared);
+  return { ...result, members, rsvps, ...answers };
 }
 
-/** The household after the plus-one `inviterId` brought was removed: they go,
- *  with their replies, as the server's cascade takes them. */
+/**
+ * The household after the plus-one `inviterId` brought was removed: they go,
+ * with their replies and answers, as the server's cascade takes them. So does
+ * an answer the household gave for an event nobody of it may come to now
+ * (`settleHousehold` in `cire/api/src/services/rsvp-answers.ts`).
+ */
 export function withPlusOneRemoved(result: ClaimResult, inviterId: string): ClaimResult {
   const gone = plusOneOf(result.members, inviterId);
   if (!gone) return result;
-  return {
-    ...result,
-    members: result.members.filter((m) => m !== gone),
-    rsvps: result.rsvps.filter((r) => r.guestId !== gone.guestId),
-  };
+  const members = result.members.filter((m) => m !== gone);
+  const rsvps = result.rsvps.filter((r) => r.guestId !== gone.guestId);
+  const answers = withAnswers(result, (a) => {
+    if (a.guestId !== null) return a.guestId !== gone.guestId;
+    const invited = members.filter((m) => m.eventIds.includes(a.eventId));
+    const status = (guestId: string) =>
+      rsvps.find((r) => r.guestId === guestId && r.eventId === a.eventId)?.status;
+    return !nobodyMayCome(invited, status);
+  });
+  return { ...result, members, rsvps, ...answers };
 }
 
 /**
@@ -128,6 +151,7 @@ export function isValidPlusOneSaveResponse(data: unknown): data is PlusOneSaved 
   if (typeof data !== "object" || data === null) return false;
   if (!("created" in data) || typeof data.created !== "boolean") return false;
   if ("dietaryCleared" in data && typeof data.dietaryCleared !== "boolean") return false;
+  if ("answersCleared" in data && typeof data.answersCleared !== "boolean") return false;
   if (!("plusOne" in data)) return false;
   const p = data.plusOne;
   if (typeof p !== "object" || p === null) return false;

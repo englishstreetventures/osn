@@ -61,6 +61,7 @@ function renderPrompt(initial: ClaimResult, closed = false) {
       apiUrl={API}
       members={result().members}
       rsvps={result().rsvps}
+      answers={result().answers}
       closed={closed}
       onChange={(update) => setResult(update(result()))}
     />
@@ -318,6 +319,60 @@ describe("PlusOnePrompt — a named guest", () => {
 
     await waitFor(() => expect(screen.getByText(/were cleared/)).toBeTruthy());
     expect(result().rsvps[0]).toMatchObject({ dietaryPresets: [], consentCurrent: false });
+  });
+
+  it.each([
+    [
+      "their meal choice and answers alone",
+      [],
+      { answersCleared: true },
+      "meal choice and answers",
+    ],
+    [
+      "everything on file",
+      ["nuts"],
+      { answersCleared: true, dietaryCleared: true },
+      "dietary requirements, meal choice and answers",
+    ],
+  ])("warns that a new name clears %s, and says so after", async (_, presets, cleared, what) => {
+    fetchMock.mockResolvedValue(
+      json(
+        200,
+        savedSam({
+          created: false,
+          ...cleared,
+          plusOne: { ...savedSam().plusOne, firstName: "Alex", lastName: "" },
+        }),
+      ),
+    );
+    const lamb = {
+      questionId: "meal",
+      eventId: "e1",
+      guestId: "g-sam",
+      optionId: "lamb",
+      textValue: null,
+      boolValue: null,
+      optionRetired: false,
+      asked: true,
+    };
+    const { result } = renderPrompt({
+      ...household([bo, sam], [reply("g-sam", "e1", { dietaryPresets: presets })]),
+      answers: [lamb, { ...lamb, guestId: "g-bo" }],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    expect(screen.getByText(`Changing the name clears the ${what} you gave for Sam.`)).toBeTruthy();
+    fireEvent.input(firstName(), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(`The ${what} given for them were cleared. Add them again under Respond.`),
+      ).toBeTruthy(),
+    );
+    expect(result().answers).toMatchObject([{ guestId: "g-bo" }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    expect(screen.queryByText(/Changing the name clears/)).toBeNull();
   });
 
   it("leaves the name alone when the change is cancelled", () => {

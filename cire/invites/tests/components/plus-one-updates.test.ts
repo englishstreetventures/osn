@@ -61,6 +61,22 @@ function household(members: FamilyMember[], rsvps: RsvpSummary[] = []): ClaimRes
   return { publicId: "LEE-OAK-AB12", familyName: "Lee", members, events: [], rsvps };
 }
 
+const answer = (questionId: string, guestId: string | null, eventId = "e1") => ({
+  questionId,
+  eventId,
+  guestId,
+  optionId: null,
+  textValue: "Yes please",
+  boolValue: null,
+  optionRetired: false,
+  asked: true,
+});
+
+const answersOf = (result: ClaimResult) =>
+  (result.answers as { questionId: string; guestId: string | null }[]).map(
+    (a) => `${a.questionId}:${a.guestId ?? "household"}`,
+  );
+
 const saved = (
   overrides: Partial<PlusOneSaved["plusOne"]> = {},
   extra: Partial<PlusOneSaved> = {},
@@ -128,6 +144,35 @@ describe("withPlusOneSaved", () => {
     ]);
   });
 
+  it("drops the answers the server cleared, with the consent behind them, and nobody else's", () => {
+    const rows = [
+      reply("g-sam", "e1", { consentCurrent: true }),
+      reply("g-bo", "e1", { consentCurrent: true }),
+    ];
+    const before = {
+      ...household([bo, sam], rows),
+      answers: [answer("meal", "g-sam"), answer("meal", "g-bo"), answer("bus", null)],
+    };
+    const next = withPlusOneSaved(
+      before,
+      saved({ firstName: "Alex" }, { created: false, answersCleared: true }),
+    );
+    expect(answersOf(next)).toEqual(["meal:g-bo", "bus:household"]);
+    expect(next.rsvps.map((r) => r.consentCurrent)).toEqual([false, true]);
+
+    const kept = withPlusOneSaved(before, saved({ firstName: "Samuel" }, { created: false }));
+    expect(kept.answers).toBe(before.answers);
+  });
+
+  it("drops the answers of a plus-one the server replaced with somebody else", () => {
+    const before = { ...household([bo, sam]), answers: [answer("meal", "g-sam")] };
+    const next = withPlusOneSaved(
+      before,
+      saved({ guestId: "g-alex", firstName: "Alex", lastName: "" }, { created: false }),
+    );
+    expect(next.answers).toEqual([]);
+  });
+
   it("replaces a stale plus-one the server no longer has, with their replies", () => {
     const next = withPlusOneSaved(
       household([bo, sam], [reply("g-sam", "e1")]),
@@ -158,6 +203,27 @@ describe("withPlusOneRemoved", () => {
     expect(next.members.map((m) => m.guestId)).toEqual(["g-bo", "g-cleo"]);
     expect(next.rsvps.map((r) => r.guestId)).toEqual(["g-bo"]);
   });
+
+  it("takes their answers too, and the household's where nobody else may come", () => {
+    const before = {
+      ...household(
+        [bo, sam],
+        [
+          reply("g-bo", "e1", { status: "declined" }),
+          reply("g-bo", "e2", { status: "maybe" }),
+          reply("g-sam", "e1"),
+        ],
+      ),
+      answers: [
+        answer("meal", "g-sam"),
+        answer("bus", null),
+        answer("seat", "g-bo", "e2"),
+        answer("hotel", null, "e2"),
+      ],
+    };
+    const next = withPlusOneRemoved(before, "g-bo");
+    expect(answersOf(next)).toEqual(["seat:g-bo", "hotel:household"]);
+  });
 });
 
 describe("hasUnansweredEvents", () => {
@@ -168,6 +234,13 @@ describe("hasUnansweredEvents", () => {
 
   it("is false for someone invited to nothing", () => {
     expect(hasUnansweredEvents({ ...sam, eventIds: [] }, [])).toBe(false);
+  });
+});
+
+describe("isValidPlusOneSaveResponse, answersCleared", () => {
+  it("takes it as a boolean or not at all", () => {
+    expect(isValidPlusOneSaveResponse(saved({}, { answersCleared: true }))).toBe(true);
+    expect(isValidPlusOneSaveResponse({ ...saved(), answersCleared: "yes" })).toBe(false);
   });
 });
 
