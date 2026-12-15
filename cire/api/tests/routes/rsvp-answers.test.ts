@@ -265,7 +265,7 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
     CER,
   ]);
   addGuest(db, { id: "g_bo", familyId: "fam_a", firstName: "Bo", sortOrder: 1 }, [REC]);
-  addReply(db, "g_ada", REC, "attending", { dietary: "No onion", presets: "vegan,nuts,other" });
+  addReply(db, "g_ada", REC, "attending", { dietary: " No onion ", presets: "vegan,nuts,other" });
   addReply(db, "g_ada", CER, "attending", { consent: null });
   addReply(db, "g_bo", REC, "attending");
   answer(db, MEAL, "g_ada", { optionId: LAMB });
@@ -658,6 +658,24 @@ describe("what the readers show", () => {
     expect(catering[2]).toBe("Reception,,Alpha,Ada A,,Vegan; Nuts; Other,No onion");
   });
 
+  it("names no dish while the meal question offers none, and counts everyone as having no choice", async () => {
+    const db = buildDb();
+    addQuestion(db, "rq_bare", CER, "meal", "person", "Canapes");
+    const app = appOn(db);
+    expect((await view(app, CER)).meal).toMatchObject({
+      questionId: "rq_bare",
+      attending: 1,
+      confirmed: [],
+      needsReview: [],
+      noChoice: [{ guestId: "g_ada" }],
+    });
+    expect((await linesOf(app, "catering-totals.csv")).slice(1, 4)).toEqual([
+      "Ceremony,Attending,,1",
+      "Ceremony,No choice,,1",
+      "Reception,Attending,,6",
+    ]);
+  });
+
   it("counts a guest's dish under the question asked now, and not one of a question it replaced", async () => {
     const db = buildDb();
     db.update(rsvpQuestions).set({ retiredAt: new Date() }).where(eq(rsvpQuestions.id, MEAL)).run();
@@ -784,6 +802,7 @@ describe("the ceilings", () => {
     expect(lines.some((line) => line.startsWith("Reception,First dance?"))).toBe(false);
     expect(logs).toContain("rsvp-answers.csv exceeds the export ceiling; cut");
     expect(logs).toContain(`exportCap: ${MAX_RSVP_ANSWER_ROWS}`);
+    expect(logs).toContain(W);
     for (const secret of ["Zed", "Zulu", "Waterloo", "Main course", "Lamb"]) {
       expect(logs).not.toContain(secret);
     }
@@ -796,6 +815,8 @@ describe("the ceilings", () => {
     expect(cut?.answers).toHaveLength(MAX_RSVP_ANSWER_ROWS);
     expect(cut?.answers.some((a) => a.questionId === OLD)).toBe(false);
     expect(viewLogs).toContain("rsvp answers view exceeds its ceiling; cut");
+    expect(viewLogs).toContain(W);
+    expect(viewLogs).toContain(`rowCap: ${MAX_RSVP_ANSWER_ROWS}`);
     expect(viewLogs).not.toContain("Zed");
   });
 
@@ -829,6 +850,8 @@ describe("the ceilings", () => {
     expect(read.map((s) => s.rowCounts)).toEqual([[MAX_CATERING_EXPORT_ROWS + 1]]);
     expect(lines).toHaveLength(1 + MAX_CATERING_EXPORT_ROWS);
     expect(logs).toContain("catering.csv exceeds the export ceiling; cut");
+    expect(logs).toContain(W);
+    expect(logs).toContain(`exportCap: ${MAX_CATERING_EXPORT_ROWS}`);
     expect(logs).not.toContain("Zed");
     expect(logs).not.toContain("No onion");
     expect(await linesOf(app, "catering-totals.csv")).toContain(

@@ -262,6 +262,21 @@ describe("who may download a wedding (refusals)", () => {
     expect(texts.get(`${FOLDER}registry.csv`)).toContain("Vase");
   });
 
+  it("the README says what every file and folder in the archive is", async () => {
+    const { db, assets, sheets } = seedWedding();
+    const { texts } = await archiveOf(db, { assets, sheets });
+    const readme = texts.get(`${FOLDER}README.txt`)?.split("\r\n") ?? [];
+    const named = [...texts.keys()]
+      .map((path) => path.slice(FOLDER.length).replace(/\/.*/, "/"))
+      .filter((name) => name !== "README.txt" && name !== "manifest.json");
+    expect(new Set(named).size).toBeGreaterThan(15);
+    for (const name of new Set(named)) {
+      expect(readme.filter((line) => line.startsWith(`${name} `) && line.length > 30)).toHaveLength(
+        1,
+      );
+    }
+  });
+
   it("the archive is never stored by anything on the way", async () => {
     const { app } = buildApp();
     const ok = await counterValue(CIRE_METRICS.weddingArchiveDownloads, { result: "ok" });
