@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.66.8
+
+### Patch Changes
+
+- e30d416: Tab from a locked module's card in the phone menu now reaches the next module instead of jumping back to the menu's close button.
+
 ## 0.66.7
 
 ### Patch Changes

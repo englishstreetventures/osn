@@ -561,6 +561,15 @@ measured total.
 cire/host build`, which ends with `guard-bundle-size.sh .`, on
 `refactor/shared-ui-sdk-host-popovers`.*
 
+With `main`'s fix for Tab from the sheet's locked card
+(englishstreetventures/osn#2849) merged in, the rail's card renders where it is
+written and the sheet's into its row's `<li>`. The total grows by 7 B more, to
+605582 B across 111 files, and the threshold is that total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers` with `main` at `3caca193a` merged in.*
+
 ### `cire/host` went **up** on a change that made the first load smaller
 
 Worth recording, because it is the one way this guard's number can move in the

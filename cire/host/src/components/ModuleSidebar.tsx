@@ -218,7 +218,7 @@ function LockedRow(props: {
         motion="menu-pop"
         variant="accent"
         padding="loose"
-        container={row?.closest('[role="dialog"]') ?? null}
+        container={row?.closest('[role="dialog"]') ? row.parentElement : null}
         onFocusIn={() => setPreview(false)}
         onPointerEnter={(event: PointerEvent) => {
           if (props.dwell) dwell.enterCard(event);

@@ -103,7 +103,10 @@ cire/invites   worker  232900   # measured 232864
 # shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
 # cire/host is then raised by 24 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
 # accent look (englishstreetventures/osn#2839, 2026-12-15). The threshold is the measured total.
-cire/host      static  605575   # measured 605575
+# cire/host is then raised by 7 B once main's fix for the sheet card's Tab (englishstreetventures/osn#2849) is
+# merged in: the rail's card renders in place and the sheet's into its row's <li> (2026-12-15). The threshold is the
+# measured total.
+cire/host      static  605582   # measured 605582
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
