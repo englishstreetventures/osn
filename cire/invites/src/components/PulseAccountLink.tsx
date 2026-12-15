@@ -1,11 +1,19 @@
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { createAuthFetch, isAuthExpired, startSignIn } from "@shared/rp-auth";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, createUniqueId, Match, Show, Switch } from "solid-js";
 
-import type { AccountLinkState, FamilyMember, SignedInAccount } from "./types";
+import { moveFocus, pressedByPointer } from "./quiet-focus";
+import type { AccountLinkState, FamilyMember, MailDelivery, SignedInAccount } from "./types";
+import { readMail } from "./utils";
+
+type NamedGuest = Pick<FamilyMember, "guestId" | "firstName" | "lastName" | "nickname">;
+
+type Question =
+  | { kind: "suggest"; guest: NamedGuest; name: string; picked: NamedGuest; pickedName: string }
+  | { kind: "confirm"; picked: NamedGuest; pickedName: string };
 
 /**
  * Guest-facing "Link your musubi account" box, shown in the claim and welcome
@@ -24,10 +32,34 @@ import type { AccountLinkState, FamilyMember, SignedInAccount } from "./types";
  * | Member linked? | Signed in? | Account matches? | Shows |
  * |---|---|---|---|
  * | no | no | — | "Sign in with musubi" |
- * | no | yes | — | picture, name and `@handle`: "Link {name} to @handle?", and where the wedding's emails go once linked |
- * | yes | yes | yes | picture, name and `@handle` |
+ * | no | yes | — | picture, name and `@handle`, where the wedding's emails go once linked, and one of the three questions below |
+ * | yes | yes | yes | picture, name and `@handle`, with "Unlink" |
  * | yes | yes | no | "{name} is linked to a different musubi account" — no account shown |
  * | yes | no | — | "{name} · linked to musubi", and "Sign in to manage" |
+ *
+ * A linked member's box also says that wedding emails go to the linked
+ * account, when the API says they do (`delivery`).
+ *
+ * The questions, each on the press before it:
+ *
+ * 1. "Link {name} to @handle?" — Link.
+ * 2. cire-api answers 422 `other_guest_matches` when the account's name is
+ *    another guest's: "Are you {other}?". Yes makes that guest the household's
+ *    chosen member (`onChoose`, the "Who are you?" step) and links them; no
+ *    links the guest already chosen, and says so with `confirmedGuestId`.
+ * 3. It answers 422 `confirmation_required` when the name is nobody's: "Are you
+ *    {name}?". Yes links with `confirmedGuestId`; no goes back to "Who are
+ *    you?".
+ *
+ * A question keeps the names it was asked with: yes to the second changes the
+ * chosen member while the link is still on its way.
+ *
+ * The account and the email notice stay in view through all three, and every
+ * button that links is described by the notice. One press runs at a time: the
+ * pressed button says so and keeps focus, and the others are `aria-disabled`.
+ * Focus moves to the question when it changes, and to the heading when the
+ * buttons go away (linked, unlinked, sign-in expired), where one status region,
+ * mounted for the box's whole life, says what happened.
  *
  * Every sign-in sends `prompt=select_account`, so musubi always shows which
  * account is signed in, with "Use another account", and never re-grants
@@ -51,12 +83,19 @@ interface PulseAccountLinkProps {
   member: FamilyMember;
   /** The household's link state, as the page holds it. */
   state: AccountLinkState;
-  /** The member is now linked (201, or 409 — linked either way). */
+  /** Where the member's wedding emails go, as the page holds it. */
+  delivery: MailDelivery | null;
+  /** This guest is now linked, with the email notice shown. */
   onLinked: (guestId: string) => void;
-  /** The member's link is gone. */
-  onUnlinked: (guestId: string) => void;
-  /** "Not you?" — clear the member and end the musubi sign-in. */
-  onNotYou: () => void;
+  /** The member's link is gone, and this is where their emails go now. */
+  onUnlinked: (guestId: string, delivery: MailDelivery | null) => void;
+  /**
+   * Make this guest the household's chosen member and read their link state
+   * again, as "Who are you?" does. Answers whether that guest is linked.
+   */
+  onChoose: (guestId: string) => Promise<"linked" | "unlinked" | "failed">;
+  /** "Not you?" — clear the member and end the musubi sign-in. `quiet` when a pointer pressed it. */
+  onNotYou: (quiet: boolean) => void;
   /**
    * Placement on the panel that hosts it — width, centring, spacing and the
    * corner, which depends on whether that panel is itself a card. The
@@ -94,12 +133,30 @@ function AccountCard(props: { account: SignedInAccount }) {
   );
 }
 
+const fullName = (guest: NamedGuest) =>
+  [guest.firstName, guest.lastName].filter((part) => part.trim() !== "").join(" ");
+
+function tellApart(guest: NamedGuest, other: NamedGuest): string {
+  if (guest.firstName !== other.firstName) return guest.firstName;
+  const full = fullName(guest);
+  return full === fullName(other) && guest.nickname ? `${full} (${guest.nickname})` : full;
+}
+
+const LINK_FAILED = "Couldn’t link your account. Please try again.";
+const UNLINK_FAILED = "Couldn’t unlink. Please try again.";
+const NAMED_ANSWER = "max-w-full wrap-anywhere whitespace-normal";
+
 export function PulseAccountLink(props: PulseAccountLinkProps) {
   const authFetch = createAuthFetch({ apiBase: props.apiUrl });
+  const noticeId = createUniqueId();
 
-  const [linking, setLinking] = createSignal(false);
+  const [question, setQuestion] = createSignal<Question | null>(null);
+  const [busy, setBusy] = createSignal<"link" | "other" | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const [status, setStatus] = createSignal("");
   const [expired, setExpired] = createSignal(false);
+  let heading: HTMLHeadingElement | undefined;
+  let asked: HTMLParagraphElement | undefined;
 
   const linked = () => props.state.linkedGuestIds.includes(props.member.guestId);
   const signedIn = () => props.state.signedIn && !expired();
@@ -108,76 +165,182 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
     const handle = account()?.handle;
     return handle ? `@${handle}` : "this account";
   };
+  const suggestion = () => {
+    const q = question();
+    return q?.kind === "suggest" ? q : undefined;
+  };
+  const confirmation = () => {
+    const q = question();
+    return q?.kind === "confirm" ? q : undefined;
+  };
+  const asks = () => {
+    const q = question();
+    if (q === null) return `Link ${props.member.firstName} to ${handleLabel()}?`;
+    return q.kind === "suggest"
+      ? `This account’s name matches ${q.name} on your invitation, not ${q.pickedName}. Are you ${q.name}?`
+      : `This account’s name doesn’t match ${q.pickedName}’s on the invitation. Are you ${q.pickedName}?`;
+  };
 
   function signIn() {
     startSignIn({ apiBase: props.apiUrl }, window.location.href, { prompt: "select_account" });
   }
 
-  async function link() {
+  async function press(
+    which: "link" | "other",
+    e: MouseEvent,
+    work: () => Promise<"heading" | "question" | "stay">,
+  ) {
+    if (busy() !== null) return;
+    const quiet = pressedByPointer(e);
     setError(null);
-    setLinking(true);
+    setStatus("");
+    setBusy(which);
+    const next = await work();
+    setBusy(null);
+    if (next === "stay") return;
+    queueMicrotask(() => moveFocus(next === "heading" ? heading : asked, quiet));
+  }
+
+  function ask(next: Question | null) {
+    setQuestion(next);
+    return "question" as const;
+  }
+
+  async function link(guest: NamedGuest, confirmed: boolean) {
+    const accountLabel = handleLabel();
+    const failed = (message: string) => {
+      setError(message);
+      return "stay" as const;
+    };
     try {
       const res = await authFetch(`${props.apiUrl}/api/account/link`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version }),
+        body: JSON.stringify({
+          emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+          confirmedGuestId: confirmed ? guest.guestId : undefined,
+        }),
       });
-      if (res.status === 201 || res.status === 409) {
-        const code = res.status === 409 ? await failureCode(res) : undefined;
-        if (code === "member_required") {
-          props.onNotYou();
-          return;
+      if (res.status === 201) {
+        setQuestion(null);
+        setStatus(`${guest.firstName} is linked to ${accountLabel}.`);
+        props.onLinked(guest.guestId);
+        return "heading";
+      }
+      const body: unknown = await res.json().catch(() => null);
+      const code = refusalCode(body);
+      if (res.status === 409 && code === "member_required") {
+        props.onNotYou(false);
+        return "stay";
+      }
+      if (res.status === 409) {
+        const now = await props.onChoose(guest.guestId);
+        if (now === "failed") return failed(LINK_FAILED);
+        if (now === "unlinked") {
+          return failed(
+            "This musubi account is already linked to someone else on your invitation.",
+          );
         }
-        props.onLinked(props.member.guestId);
-        return;
+        setQuestion(null);
+        setStatus(`${guest.firstName} is already linked to musubi.`);
+        return "heading";
       }
-      if (res.status === 503) {
-        setError("Account linking isn't available right now.");
-        return;
+      if (res.status === 422) {
+        const other = code === "other_guest_matches" ? suggestedGuest(body) : null;
+        if (other) {
+          return ask({
+            kind: "suggest",
+            guest: other,
+            name: tellApart(other, guest),
+            picked: guest,
+            pickedName: tellApart(guest, other),
+          });
+        }
+        if (code === "other_guest_matches" || code === "confirmation_required") {
+          return ask({ kind: "confirm", picked: guest, pickedName: guest.firstName });
+        }
       }
-      if (res.status === 400 && (await failureCode(res)) === "email_notice_outdated") {
-        setError("This page is out of date. Reload it and try again.");
-        return;
+      if (res.status === 503) return failed("Account linking isn’t available right now.");
+      if (res.status === 400 && code === "email_notice_outdated") {
+        return failed("This page is out of date. Please reload it and try again.");
       }
-      setError("Couldn't link your account. Please try again.");
+      return failed(LINK_FAILED);
     } catch (err) {
-      if (isAuthExpired(err)) {
-        setExpired(true);
-        setError("Your sign-in expired. Please sign in again.");
-        return;
-      }
-      setError("Couldn't link your account. Please try again.");
-    } finally {
-      setLinking(false);
+      if (!isAuthExpired(err)) return failed(LINK_FAILED);
+      setExpired(true);
+      setQuestion(null);
+      setError("Your sign-in expired. Please sign in again.");
+      return "heading";
     }
   }
 
+  async function switchAndLink(guest: NamedGuest, name: string) {
+    const now = await props.onChoose(guest.guestId);
+    if (now === "failed") {
+      setError(`Couldn’t switch to ${name}. Please try again.`);
+      return "stay";
+    }
+    if (now === "linked") {
+      setQuestion(null);
+      setStatus(`${guest.firstName} is already linked to musubi.`);
+      return "heading";
+    }
+    const next = await link(guest, false);
+    return next === "stay" ? ask(null) : next;
+  }
+
   async function unlink() {
-    setError(null);
-    const guestId = props.member.guestId;
+    const { guestId, firstName } = props.member;
+    const failed = (message: string) => {
+      setError(message);
+      return "stay" as const;
+    };
     try {
       const res = await fetch(`${props.apiUrl}/api/account/link/${encodeURIComponent(guestId)}`, {
         method: "DELETE",
         credentials: "include",
       });
       if (res.ok || res.status === 404) {
-        props.onUnlinked(guestId);
-        return;
+        const { delivery } = readMail(await res.json().catch(() => null));
+        setStatus(`${firstName} is no longer linked to musubi.`);
+        props.onUnlinked(guestId, delivery);
+        return "heading";
       }
-      setError(
+      return failed(
         res.status === 403
           ? "Only the musubi account this seat is linked to can unlink it."
-          : "Couldn't unlink. Please try again.",
+          : UNLINK_FAILED,
       );
     } catch {
-      setError("Couldn't unlink. Please try again.");
+      return failed(UNLINK_FAILED);
     }
   }
 
+  const inert = () => (busy() === null ? undefined : "true");
+
   const notYouButton = () => (
-    <Button variant="subtle" size="sm" type="button" onClick={() => props.onNotYou()}>
+    <Button
+      variant="subtle"
+      size="sm"
+      type="button"
+      aria-disabled={inert()}
+      onClick={(e) => props.onNotYou(pressedByPointer(e))}
+    >
       Not you?
+    </Button>
+  );
+
+  const linkButton = (label: () => string, onPress: () => ReturnType<typeof link>) => (
+    <Button
+      variant="cta"
+      type="button"
+      aria-disabled={inert()}
+      aria-describedby={noticeId}
+      class={NAMED_ANSWER}
+      onClick={(e) => void press("link", e, onPress)}
+    >
+      {busy() === "link" ? "Linking…" : label()}
     </Button>
   );
 
@@ -188,6 +351,8 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
     >
       <h3
         id="pulse-link-heading"
+        ref={(el) => (heading = el)}
+        tabindex={-1}
         class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
       >
         Link your musubi account
@@ -196,6 +361,7 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         Connect your musubi account so this invitation appears in Pulse. Optional — your invite
         works either way.
       </p>
+      <output class="sr-only">{status()}</output>
 
       <Switch>
         <Match when={linked() && account()}>
@@ -203,11 +369,17 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
             <div class="flex flex-wrap items-center justify-between gap-3">
               <AccountCard account={acct()} />
               <span class="flex items-center gap-2">
-                <output class="text-gold-ink font-body text-ui-xs tracking-ui-wider uppercase">
+                <span class="text-gold-ink font-body text-ui-xs tracking-ui-wider uppercase">
                   ✓ Linked
-                </output>
-                <Button variant="subtle" size="sm" type="button" onClick={() => void unlink()}>
-                  Unlink
+                </span>
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  type="button"
+                  aria-disabled={inert()}
+                  onClick={(e) => void press("other", e, unlink)}
+                >
+                  {busy() === "other" ? "Unlinking…" : "Unlink"}
                 </Button>
                 {notYouButton()}
               </span>
@@ -235,23 +407,75 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
           {(acct) => (
             <div class="flex flex-col gap-3">
               <AccountCard account={acct()} />
-              <p class="text-text text-ui-sm font-light">
-                Link {props.member.firstName} to {handleLabel()}?
+              <p
+                ref={(el) => (asked = el)}
+                tabindex={-1}
+                class="text-text text-ui-sm leading-ui-normal font-light"
+              >
+                {asks()}
               </p>
-              <p id="pulse-link-email-notice" class="text-text-muted text-ui-sm font-light">
-                {ACCOUNT_EMAIL_NOTICE.text}
+              <p class="text-text-muted text-ui-sm leading-ui-normal font-light">
+                <span id={noticeId}>{ACCOUNT_EMAIL_NOTICE.text}</span> See our{" "}
+                <a
+                  href="/privacy/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class={proseLinkClass()}
+                >
+                  privacy notice
+                  <span class="sr-only"> (opens in a new tab)</span>
+                </a>
+                .
               </p>
               <span class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="cta"
-                  type="button"
-                  onClick={() => void link()}
-                  disabled={linking()}
-                  aria-describedby="pulse-link-email-notice"
-                >
-                  {linking() ? "Linking…" : "Link"}
-                </Button>
-                {notYouButton()}
+                <Switch>
+                  <Match when={question() === null}>
+                    {linkButton(
+                      () => "Link",
+                      () => link(props.member, false),
+                    )}
+                    {notYouButton()}
+                  </Match>
+                  <Match when={suggestion()}>
+                    {(q) => (
+                      <>
+                        {linkButton(
+                          () => `Yes, I’m ${q().name}`,
+                          () => switchAndLink(q().guest, q().name),
+                        )}
+                        <Button
+                          variant="touchLink"
+                          type="button"
+                          class={NAMED_ANSWER}
+                          aria-disabled={inert()}
+                          aria-describedby={noticeId}
+                          onClick={(e) => void press("other", e, () => link(q().picked, true))}
+                        >
+                          {busy() === "other" ? "Linking…" : `No, I’m ${q().pickedName}`}
+                        </Button>
+                      </>
+                    )}
+                  </Match>
+                  <Match when={confirmation()}>
+                    {(q) => (
+                      <>
+                        {linkButton(
+                          () => `Yes, I’m ${q().pickedName}`,
+                          () => link(q().picked, true),
+                        )}
+                        <Button
+                          variant="touchLink"
+                          type="button"
+                          class={NAMED_ANSWER}
+                          aria-disabled={inert()}
+                          onClick={(e) => props.onNotYou(pressedByPointer(e))}
+                        >
+                          No, I’m not {q().pickedName}
+                        </Button>
+                      </>
+                    )}
+                  </Match>
+                </Switch>
               </span>
             </div>
           )}
@@ -263,6 +487,11 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
         </Match>
       </Switch>
 
+      <Show when={linked() && props.delivery === "account"}>
+        <p class="text-text-muted text-ui-sm leading-ui-normal mt-3 font-light">
+          Any wedding emails go to the linked account’s email address.
+        </p>
+      </Show>
       <Show when={error()}>
         <Notice size="inline" tone="danger" alert class="mt-3">
           {error()}
@@ -272,7 +501,21 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
   );
 }
 
-async function failureCode(res: Response): Promise<string | undefined> {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  return typeof body?.error === "string" ? body.error : undefined;
+function refusalCode(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("error" in body)) return undefined;
+  return typeof body.error === "string" ? body.error : undefined;
+}
+
+function suggestedGuest(body: unknown): NamedGuest | null {
+  if (typeof body !== "object" || body === null || !("guest" in body)) return null;
+  const guest = body.guest;
+  if (typeof guest !== "object" || guest === null) return null;
+  if (!("guestId" in guest) || typeof guest.guestId !== "string") return null;
+  if (!("firstName" in guest) || typeof guest.firstName !== "string") return null;
+  return {
+    guestId: guest.guestId,
+    firstName: guest.firstName,
+    lastName: "lastName" in guest && typeof guest.lastName === "string" ? guest.lastName : "",
+    nickname: "nickname" in guest && typeof guest.nickname === "string" ? guest.nickname : null,
+  };
 }

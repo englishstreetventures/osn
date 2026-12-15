@@ -1,8 +1,15 @@
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AccountLinkState, FamilyMember, SignedInAccount } from "../../src/components/types";
+import type {
+  AccountLinkState,
+  FamilyMember,
+  MailDelivery,
+  SignedInAccount,
+} from "../../src/components/types";
+import { description } from "../test-support/described";
 
 const authFetchMock = vi.fn();
 const signInMock = vi.fn();
@@ -25,6 +32,7 @@ const ADA: FamilyMember = {
   nickname: null,
   eventIds: [],
 };
+const BOB: FamilyMember = { ...ADA, guestId: "g-bob", firstName: "Bob" };
 const ACCOUNT: SignedInAccount = {
   displayName: "Ada Okafor",
   handle: "ada",
@@ -51,23 +59,58 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function renderBox(state: AccountLinkState) {
-  const onLinked = vi.fn();
-  const onUnlinked = vi.fn();
+function renderBox(
+  initial: AccountLinkState,
+  options: {
+    delivery?: MailDelivery | null;
+    chooses?: (guestId: string) => AccountLinkState | null;
+  } = {},
+) {
+  const [member, setMember] = createSignal(ADA);
+  const [state, setState] = createSignal(initial);
+  const [delivery, setDelivery] = createSignal<MailDelivery | null>(options.delivery ?? null);
+  const onLinked = vi.fn((guestId: string) => {
+    setState((s) => ({ ...s, linkedGuestIds: [...s.linkedGuestIds, guestId] }));
+    setDelivery("account");
+  });
+  const onUnlinked = vi.fn((guestId: string, next: MailDelivery | null) => {
+    setState((s) => ({ ...s, linkedGuestIds: s.linkedGuestIds.filter((id) => id !== guestId) }));
+    setDelivery(next);
+  });
+  const onChoose = vi.fn(async (guestId: string) => {
+    const answer = options.chooses ? options.chooses(guestId) : state();
+    if (answer === null) return "failed" as const;
+    setMember(guestId === BOB.guestId ? BOB : ADA);
+    setState(answer);
+    return answer.linkedGuestIds.includes(guestId) ? ("linked" as const) : ("unlinked" as const);
+  });
   const onNotYou = vi.fn();
   const view = render(() => (
     <PulseAccountLink
       apiUrl={API}
-      member={ADA}
-      state={state}
+      member={member()}
+      state={state()}
+      delivery={delivery()}
       onLinked={onLinked}
       onUnlinked={onUnlinked}
+      onChoose={onChoose}
       onNotYou={onNotYou}
       class="mb-8"
     />
   ));
-  return { view, onLinked, onUnlinked, onNotYou };
+  return { view, onLinked, onUnlinked, onChoose, onNotYou };
 }
+
+const unlinked: AccountLinkState = { signedIn: true, linkedGuestIds: [], account: ACCOUNT };
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const heading = () => screen.getByRole("heading", { name: "Link your musubi account" });
+const sentBody = (call: number): unknown =>
+  JSON.parse((authFetchMock.mock.calls[call]![1] as RequestInit).body as string);
+const otherGuest = (guest: Partial<FamilyMember> = {}) =>
+  jsonResponse(422, {
+    error: "other_guest_matches",
+    guest: { guestId: "g-bob", firstName: "Bob", lastName: "Okafor", nickname: null, ...guest },
+  });
 
 describe("PulseAccountLink", () => {
   it("draws at once from the state, with no request of its own", () => {
@@ -111,7 +154,9 @@ describe("PulseAccountLink", () => {
     const { onLinked } = renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
     await fireEvent.click(screen.getByRole("button", { name: "Link" }));
     await waitFor(() =>
-      expect(screen.getByText("This page is out of date. Reload it and try again.")).toBeTruthy(),
+      expect(
+        screen.getByText("This page is out of date. Please reload it and try again."),
+      ).toBeTruthy(),
     );
     expect(onLinked).not.toHaveBeenCalled();
   });
@@ -124,9 +169,11 @@ describe("PulseAccountLink", () => {
     renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
     await fireEvent.click(screen.getByRole("button", { name: "Link" }));
     await waitFor(() =>
-      expect(screen.getByText("Couldn't link your account. Please try again.")).toBeTruthy(),
+      expect(screen.getByText("Couldn’t link your account. Please try again.")).toBeTruthy(),
     );
-    expect(screen.queryByText("This page is out of date. Reload it and try again.")).toBeNull();
+    expect(
+      screen.queryByText("This page is out of date. Please reload it and try again."),
+    ).toBeNull();
   });
 
   it("falls back to the account's initial when the picture will not load", async () => {
@@ -178,11 +225,42 @@ describe("PulseAccountLink", () => {
     );
   });
 
-  it("treats a 409 already_linked as linked", async () => {
-    authFetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "already_linked" }));
-    const { onLinked } = renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
-    await fireEvent.click(screen.getByRole("button", { name: "Link" }));
-    await waitFor(() => expect(onLinked).toHaveBeenCalledWith("g-ada"));
+  describe("on 409 already_linked, which does not say who is linked to whom", () => {
+    it("asks the API and shows the member's link when it was theirs", async () => {
+      authFetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "already_linked" }));
+      const { onChoose, onLinked } = renderBox(unlinked, {
+        chooses: () => ({ signedIn: true, linkedGuestIds: ["g-ada"] }),
+      });
+      await press("Link");
+      await screen.findByText("Ada is linked to a different musubi account.");
+      expect(onChoose).toHaveBeenCalledExactlyOnceWith("g-ada");
+      expect(onLinked).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("status").textContent).toBe("Ada is already linked to musubi.");
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
+
+    it("says the account is someone else's when the member is still unlinked", async () => {
+      authFetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "already_linked" }));
+      const { onLinked } = renderBox(unlinked, {
+        chooses: () => ({ ...unlinked, linkedGuestIds: ["g-bob"] }),
+      });
+      await press("Link");
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "This musubi account is already linked to someone else on your invitation.",
+      );
+      expect(onLinked).not.toHaveBeenCalled();
+      expect(screen.queryByText("✓ Linked")).toBeNull();
+    });
+
+    it("asks for another try when the API cannot be asked", async () => {
+      authFetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "already_linked" }));
+      renderBox(unlinked, { chooses: () => null });
+      await press("Link");
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Couldn’t link your account. Please try again.",
+      );
+    });
   });
 
   it("sends the household back to 'Who are you?' on 409 member_required", async () => {
@@ -203,10 +281,13 @@ describe("PulseAccountLink", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Link" }));
     await screen.findByRole("button", { name: "Sign in with musubi" });
     expect(screen.getByRole("alert").textContent).toContain("sign-in expired");
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
 
   it("shows the account for a member linked to it, with Unlink", async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(200, { linked: false, guestId: "g-ada" }));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { linked: false, guestId: "g-ada", delivery: "stopped" }),
+    );
     const { onUnlinked } = renderBox({
       signedIn: true,
       linkedGuestIds: ["g-ada"],
@@ -215,8 +296,11 @@ describe("PulseAccountLink", () => {
     expect(screen.getByText("@ada")).toBeTruthy();
     expect(screen.getByText("✓ Linked")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Unlink" }));
-    await waitFor(() => expect(onUnlinked).toHaveBeenCalledWith("g-ada"));
+    await waitFor(() => expect(onUnlinked).toHaveBeenCalledWith("g-ada", "stopped"));
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${API}/api/account/link/g-ada`);
+    await screen.findByText("Link Ada to @ada?");
+    expect(screen.getByRole("status").textContent).toBe("Ada is no longer linked to musubi.");
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
 
   it("names neither account when the member is linked to a different one", () => {
@@ -240,5 +324,257 @@ describe("PulseAccountLink", () => {
     const { onNotYou } = renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
     await fireEvent.click(screen.getByRole("button", { name: "Not you?" }));
     expect(onNotYou).toHaveBeenCalled();
+  });
+
+  it("links to the privacy notice beside where the mail will go", () => {
+    renderBox(unlinked);
+    const link = screen.getByRole("link", {
+      name: /^privacy notice ?\(opens in a new tab\)$/,
+    });
+    expect(link.getAttribute("href")).toBe("/privacy/");
+    expect(description(screen.getByRole("button", { name: "Link" }))).toContain(
+      ACCOUNT_EMAIL_NOTICE.text,
+    );
+  });
+
+  it("says it is linked, moves focus to the heading, and keeps saying where mail goes", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-ada" }));
+    renderBox(unlinked);
+    expect(screen.getByRole("status").textContent).toBe("");
+    await press("Link");
+    await screen.findByText("✓ Linked");
+    expect(screen.getByRole("status").textContent).toBe("Ada is linked to @ada.");
+    expect(
+      screen.getByText("Any wedding emails go to the linked account’s email address."),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
+  it("says nothing of mail for a link that is not mailed", () => {
+    renderBox({ ...unlinked, linkedGuestIds: ["g-ada"] });
+    expect(screen.getByText("✓ Linked")).toBeTruthy();
+    expect(screen.queryByText(/wedding emails/)).toBeNull();
+  });
+
+  it("holds one press at a time, and keeps focus on the one pressed", async () => {
+    let answer: (res: Response) => void = () => {};
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    const { onNotYou } = renderBox(unlinked);
+    const button = screen.getByRole("button", { name: "Link" });
+    button.focus();
+    await fireEvent.click(button);
+    await waitFor(() => expect(button.textContent).toBe("Linking…"));
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    await fireEvent.click(button);
+    await press("Not you?");
+    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(onNotYou).not.toHaveBeenCalled();
+    answer(jsonResponse(500, {}));
+    await screen.findByRole("alert");
+    expect(button.textContent).toBe("Link");
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it.each([
+    [
+      "a refusal of another account's unlink",
+      403,
+      "Only the musubi account this seat is linked to",
+    ],
+    ["a failed unlink", 500, "Couldn’t unlink. Please try again."],
+  ])("keeps the link on %s", async (_, status, message) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(status, {}));
+    const { onUnlinked } = renderBox({ ...unlinked, linkedGuestIds: ["g-ada"] });
+    await press("Unlink");
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
+    expect(onUnlinked).not.toHaveBeenCalled();
+    expect(screen.getByText("✓ Linked")).toBeTruthy();
+  });
+
+  describe("when the account's name is another guest's", () => {
+    const question = "This account’s name matches Bob on your invitation, not Ada. Are you Bob?";
+
+    async function asked(
+      options: Parameters<typeof renderBox>[1] = {},
+      guest: Partial<FamilyMember> = {},
+    ) {
+      authFetchMock.mockResolvedValueOnce(otherGuest(guest));
+      const box = renderBox(unlinked, options);
+      await press("Link");
+      await screen.findByText(/Are you /);
+      return box;
+    }
+
+    it("suggests that guest, links nobody, and keeps the mail notice on both answers", async () => {
+      const { onLinked, onChoose } = await asked();
+      const asks = screen.getByText(question);
+      await waitFor(() => expect(document.activeElement).toBe(asks));
+      for (const name of ["Yes, I’m Bob", "No, I’m Ada"]) {
+        expect(description(screen.getByRole("button", { name }))).toContain(
+          ACCOUNT_EMAIL_NOTICE.text,
+        );
+      }
+      expect(screen.queryByRole("button", { name: "Link" })).toBeNull();
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(onLinked).not.toHaveBeenCalled();
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("switches to that guest on a yes, then links them", async () => {
+      const { onLinked, onChoose } = await asked();
+      authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-bob" }));
+      await press("Yes, I’m Bob");
+      await waitFor(() => expect(onLinked).toHaveBeenCalledWith("g-bob"));
+      expect(onChoose).toHaveBeenCalledExactlyOnceWith("g-bob");
+      expect(sentBody(1)).toEqual({ emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version });
+      expect(screen.getByRole("status").textContent).toBe("Bob is linked to @ada.");
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
+
+    it("links nobody again when that guest turns out to be linked already", async () => {
+      const { onLinked } = await asked({
+        chooses: () => ({ ...unlinked, linkedGuestIds: ["g-bob"] }),
+      });
+      await press("Yes, I’m Bob");
+      await screen.findByText("✓ Linked");
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+      expect(onLinked).not.toHaveBeenCalled();
+      expect(screen.getByRole("status").textContent).toBe("Bob is already linked to musubi.");
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
+
+    it("links the guest they picked on a no, confirmed by that guest's id", async () => {
+      const { onLinked, onChoose } = await asked();
+      authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-ada" }));
+      await press("No, I’m Ada");
+      await waitFor(() => expect(onLinked).toHaveBeenCalledWith("g-ada"));
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(sentBody(1)).toEqual({
+        emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+        confirmedGuestId: "g-ada",
+      });
+    });
+
+    it("keeps asking, and links nobody, when the switch is not saved", async () => {
+      await asked({ chooses: () => null });
+      const yes = screen.getByRole("button", { name: "Yes, I’m Bob" });
+      yes.focus();
+      await fireEvent.click(yes);
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Couldn’t switch to Bob. Please try again.",
+      );
+      expect(screen.getByText(question)).toBeTruthy();
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(yes);
+    });
+
+    it("names the question as it was asked while the switch and the link run", async () => {
+      await asked();
+      let answer: (res: Response) => void = () => {};
+      authFetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+      await press("Yes, I’m Bob");
+      await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+      expect(screen.getByText(question)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Linking…" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "No, I’m Ada" }).getAttribute("aria-disabled"),
+      ).toBe("true");
+      answer(jsonResponse(500, {}));
+      await screen.findByText("Link Bob to @ada?");
+      expect(screen.getByRole("alert").textContent).toContain("Couldn’t link your account.");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByText("Link Bob to @ada?")),
+      );
+    });
+
+    it("keeps the question when saying no fails", async () => {
+      await asked();
+      authFetchMock.mockResolvedValueOnce(jsonResponse(502, {}));
+      await press("No, I’m Ada");
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Couldn’t link your account.",
+      );
+      expect(screen.getByText(question)).toBeTruthy();
+    });
+
+    it("tells two guests of one first name apart", async () => {
+      await asked({}, { firstName: "Ada", lastName: "Mensah" });
+      expect(
+        screen.getByText(
+          "This account’s name matches Ada Mensah on your invitation, not Ada Okafor. Are you Ada Mensah?",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Yes, I’m Ada Mensah" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "No, I’m Ada Okafor" })).toBeTruthy();
+    });
+
+    it("adds a nickname where the full names are the same", async () => {
+      await asked({}, { firstName: "Ada", nickname: "Junior" });
+      expect(screen.getByRole("button", { name: "Yes, I’m Ada Okafor (Junior)" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "No, I’m Ada Okafor" })).toBeTruthy();
+    });
+
+    it.each([
+      ["no guest", undefined],
+      ["a guest with no id", { firstName: "Bob" }],
+      ["a guest with no name", { guestId: "g-bob", firstName: 7 }],
+    ])("asks whether they are the guest they picked when it names %s", async (_, guest) => {
+      authFetchMock.mockResolvedValueOnce(
+        jsonResponse(422, { error: "other_guest_matches", guest }),
+      );
+      renderBox(unlinked);
+      await press("Link");
+      expect(await screen.findByText(/Are you Ada\?/)).toBeTruthy();
+    });
+  });
+
+  describe("when the account's name is nobody's", () => {
+    const question = "This account’s name doesn’t match Ada’s on the invitation. Are you Ada?";
+
+    async function asked() {
+      authFetchMock.mockResolvedValueOnce(jsonResponse(422, { error: "confirmation_required" }));
+      const box = renderBox(unlinked);
+      await press("Link");
+      await screen.findByText(question);
+      return box;
+    }
+
+    it("asks, with the mail notice on the yes, and links only after it", async () => {
+      const { onLinked } = await asked();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByText(question)));
+      const yes = screen.getByRole("button", { name: "Yes, I’m Ada" });
+      expect(description(yes)).toContain(ACCOUNT_EMAIL_NOTICE.text);
+      expect(onLinked).not.toHaveBeenCalled();
+      authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-ada" }));
+      await fireEvent.click(yes);
+      await waitFor(() => expect(onLinked).toHaveBeenCalledWith("g-ada"));
+      expect(sentBody(1)).toEqual({
+        emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+        confirmedGuestId: "g-ada",
+      });
+    });
+
+    it("asks who they are again on a no, and links nobody", async () => {
+      const { onLinked, onNotYou } = await asked();
+      await press("No, I’m not Ada");
+      expect(onNotYou).toHaveBeenCalledOnce();
+      expect(authFetchMock).toHaveBeenCalledTimes(1);
+      expect(onLinked).not.toHaveBeenCalled();
+    });
+
+    it("asks again, with focus kept, when the yes fails", async () => {
+      await asked();
+      authFetchMock.mockRejectedValueOnce(new TypeError("offline"));
+      const yes = screen.getByRole("button", { name: "Yes, I’m Ada" });
+      yes.focus();
+      await fireEvent.click(yes);
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Couldn’t link your account.",
+      );
+      expect(screen.getByText(question)).toBeTruthy();
+      expect(document.activeElement).toBe(yes);
+    });
   });
 });

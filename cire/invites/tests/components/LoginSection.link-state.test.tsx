@@ -89,3 +89,78 @@ it("hands a new link to the page, which keeps it through a later copy of the pay
   setResult({ ...result(), rsvps: [] });
   expect(view.getByText("✓ Linked")).toBeTruthy();
 });
+
+it("switches the household to the guest it suggests, then links them", async () => {
+  const requests: [string, unknown][] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(typeof input === "string" ? input : input.toString()).pathname;
+      requests.push([path, init?.body ? JSON.parse(init.body as string) : undefined]);
+      if (path === "/api/claim/member") {
+        return Response.json({
+          member: { guestId: "g-ada" },
+          accountLink: household.accountLink,
+        });
+      }
+      return requests.filter(([p]) => p === "/api/account/link").length === 1
+        ? Response.json(
+            {
+              error: "other_guest_matches",
+              guest: { guestId: "g-ada", firstName: "Ada", lastName: "Okafor", nickname: null },
+            },
+            { status: 422 },
+          )
+        : Response.json({ linked: true, guestId: "g-ada" }, { status: 201 });
+    }),
+  );
+  const [result, setResult] = createSignal<ClaimResult>(household);
+  const view = render(() => (
+    <LoginSection
+      apiUrl="https://api.test"
+      result={result()}
+      onClaimed={() => {}}
+      onMemberChange={(update) => setResult(update(result()))}
+    />
+  ));
+  fireEvent.click(await view.findByRole("button", { name: "Link" }, { timeout: 3000 }));
+  fireEvent.click(await view.findByRole("button", { name: "Yes, I’m Ada" }));
+
+  await waitFor(() => expect(view.getByText("✓ Linked")).toBeTruthy());
+  expect(requests.map(([path]) => path)).toEqual([
+    "/api/account/link",
+    "/api/claim/member",
+    "/api/account/link",
+  ]);
+  expect(requests[1]?.[1]).toEqual({ guestId: "g-ada" });
+  expect(requests[2]?.[1]).not.toHaveProperty("confirmedGuestId");
+  expect(view.getByText(/^Answering as Ada/)).toBeTruthy();
+  expect(result().member).toEqual({ guestId: "g-ada", delivery: "account" });
+  expect(result().accountLink).toMatchObject({ linkedGuestIds: ["g-ada"] });
+  expect(await view.findByText(/any wedding emails go to its email address/)).toBeTruthy();
+});
+
+it("asks who they are, with focus there, when they are neither guest", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) =>
+      (typeof input === "string" ? input : input.toString()).endsWith("/api/account/link")
+        ? Response.json({ error: "confirmation_required" }, { status: 422 })
+        : new Response(null, { status: 204 }),
+    ),
+  );
+  const [result, setResult] = createSignal<ClaimResult>(household);
+  const view = render(() => (
+    <LoginSection
+      apiUrl="https://api.test"
+      result={result()}
+      onClaimed={() => {}}
+      onMemberChange={(update) => setResult(update(result()))}
+    />
+  ));
+  fireEvent.click(await view.findByRole("button", { name: "Link" }, { timeout: 3000 }));
+  fireEvent.click(await view.findByRole("button", { name: "No, I’m not Chidi" }));
+  const asks = await view.findByText("Who are you?");
+  expect(result().member).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(asks));
+});
