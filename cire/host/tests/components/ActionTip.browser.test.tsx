@@ -1,10 +1,12 @@
 /// <reference types="@testing-library/jest-dom/vitest" />
+import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+
+import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import { IconButton, TipLayer, TipNote } from "../../src/components/ActionTip";
 import DatePicker from "../../src/components/DatePicker";
@@ -740,6 +742,38 @@ describe("a note, from the keyboard", () => {
     await closed();
     await wait(100);
     expect(dialog.open).toBe(true);
+  });
+
+  it("closes a tip the pointer opened inside a popover and leaves the popover open for a second Escape", async () => {
+    await page.viewport(800, 600);
+    render(() => (
+      <div class="p-6">
+        <Popover>
+          <PopoverTrigger>Open the panel</PopoverTrigger>
+          <PopoverContent>
+            <TipNote text={NOTE}>
+              <span class="rounded-full border px-2">Opened</span>
+            </TipNote>
+          </PopoverContent>
+        </Popover>
+        <TipLayer />
+      </div>
+    ));
+    screen.getByRole("button", { name: "Open the panel" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const popover = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+      if (!found) throw new Error("no popover");
+      return found;
+    });
+    await userEvent.hover(screen.getByText("Opened"));
+    await opened();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+    await wait(100);
+    expect(popover.isConnected).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(popover.isConnected).toBe(false), { timeout: 2000 });
   });
 
   it("rings the note itself when its child is bare text", async () => {

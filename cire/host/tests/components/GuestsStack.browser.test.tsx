@@ -378,12 +378,18 @@ describe("one popup for the page, not one per control", () => {
         el.textContent?.includes("Opened"),
       );
     const mark = opens(await revealWhere((g) => opens(g) !== undefined, "[role=group]"))!;
-    mark.scrollIntoView({ block: "center" });
-    await frames();
-    mark.focus({ focusVisible: true } as FocusOptions);
-    expectPass("mark keyboard: the mark takes focus", document.activeElement === mark);
+    const stops = [
+      ...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea"),
+    ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    stops[stops.indexOf(mark) - 1]!.focus();
+    await userEvent.tab();
+    expectPass("mark keyboard: Tab reaches the mark", document.activeElement === mark);
     await vi.waitFor(() =>
       expect(tipPanel()?.textContent?.startsWith("A guest opened this invite")).toBe(true),
+    );
+    expectPass(
+      "mark keyboard: the panel shows at once, not after the pointer's delay",
+      !tipPanel()!.hasAttribute("data-delayed"),
     );
     const ring = getComputedStyle(mark.firstElementChild!);
     expectPass(
@@ -391,7 +397,14 @@ describe("one popup for the page, not one per control", () => {
       ring.outlineStyle === "solid" && ring.outlineWidth === "2px" && ring.outlineOffset === "-2px",
       `${ring.outlineStyle} ${ring.outlineWidth} ${ring.outlineOffset}`,
     );
-    await screenshotWindow("mark-keyboard-1280");
+    onTestFinished(() => {
+      delete document.documentElement.dataset.theme;
+    });
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      await frames();
+      await screenshotWindow(`mark-keyboard-1280-${theme}`);
+    }
     mark.blur();
   });
 });

@@ -1,4 +1,5 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
+import { tooltipLabelClass } from "@shared/ui/ui/tooltip-classes";
 import type { JSX } from "@solidjs/web";
 import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
 import { createSignal, createUniqueId, onSettled, Show, omit } from "solid-js";
@@ -7,11 +8,6 @@ const PANEL =
   "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
 
 type Tip = { el: HTMLElement; text: string; delayed: boolean };
-
-const NOTE =
-  "inline-block [cursor:inherit] [text-align:inherit] [text-indent:inherit] [text-shadow:inherit] [text-transform:inherit] [word-spacing:inherit] [-webkit-tap-highlight-color:transparent] outline-none " +
-  "focus-visible:*:outline-2 focus-visible:*:outline-solid focus-visible:*:-outline-offset-2 focus-visible:*:outline-focus " +
-  "focus-visible:not-has-[>:not([hidden])]:outline-2 focus-visible:not-has-[>:not([hidden])]:outline-solid focus-visible:not-has-[>:not([hidden])]:-outline-offset-2 focus-visible:not-has-[>:not([hidden])]:outline-focus";
 
 const LAYER = 'dialog, [role="dialog"], [role="alertdialog"], [data-slot="popover-content"]';
 
@@ -48,7 +44,13 @@ export function IconButton(
 export function TipNote(props: { text: string; children: JSX.Element }) {
   const id = createUniqueId();
   return (
-    <button type="button" data-tip={props.text} data-tip-note aria-describedby={id} class={NOTE}>
+    <button
+      type="button"
+      data-tip={props.text}
+      data-tip-note
+      aria-describedby={id}
+      class={tooltipLabelClass}
+    >
       {props.children}
       <span id={id} hidden>
         {props.text}

@@ -3,15 +3,11 @@ import { Popover as SdkPopover, PopoverContent as SdkPopoverContent } from "@ui-
 import { createSignal, createUniqueId, omit, onCleanup, Show } from "solid-js";
 
 import { portalMount } from "./portal-mount";
+import { tooltipLabelClass } from "./tooltip-classes";
 
 const OPEN_DELAY = 400;
 
 const SKIP_DELAY = 300;
-
-const TRIGGER =
-  "base:inline-block base:[cursor:inherit] base:[text-align:inherit] base:[text-indent:inherit] base:[text-shadow:inherit] base:[text-transform:inherit] base:[word-spacing:inherit] base:[-webkit-tap-highlight-color:transparent] base:outline-none " +
-  "base:focus-visible:*:outline-2 base:focus-visible:*:outline-solid base:focus-visible:*:-outline-offset-2 base:focus-visible:*:outline-ui-focus " +
-  "base:focus-visible:not-has-[>:not([hidden])]:outline-2 base:focus-visible:not-has-[>:not([hidden])]:outline-solid base:focus-visible:not-has-[>:not([hidden])]:-outline-offset-2 base:focus-visible:not-has-[>:not([hidden])]:outline-ui-focus";
 
 const LAYER = 'dialog, [role="dialog"], [role="alertdialog"], [data-slot="popover-content"]';
 
@@ -215,7 +211,7 @@ export function Tooltip(props: TooltipProps) {
         ref={trigger}
         type="button"
         aria-describedby={id}
-        class={TRIGGER}
+        class={tooltipLabelClass}
         onPointerEnter={(event) => {
           track(event);
           if (via === null && timer === undefined) show("pointer", false);

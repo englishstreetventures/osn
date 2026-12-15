@@ -124,6 +124,7 @@ shared/ui/src/
     ├── tabs.tsx            ← Tabs, TabsList, TabsTrigger (Kobalte)
     ├── textarea.tsx        ← Textarea
     ├── tooltip.tsx         ← Tooltip — a label that explains itself on hover and keyboard focus (UI SDK)
+    ├── tooltip-classes.ts  ← tooltipLabelClass, Tooltip's label, which cire's TipNote draws too — no UI SDK
     └── username-input.tsx  ← UsernameInput ("@" prefix + availability status)
 
 shared/ui/vendor/
@@ -476,7 +477,9 @@ focus, which no screen reader reads. Its callers are cire's RSVP table badges,
 the run sheet's "Event removed" flag and the top bar's role chip
 (`cire/host`). It takes no `class`; the label's look stays on the caller's own
 element inside it, which must be one element, never a control and never inside
-one, since the label is a button.
+one, since the label is a button. The label's classes are exported as
+`tooltipLabelClass` from `@shared/ui/ui/tooltip-classes`, for a component that draws the same label for another
+panel: cire's `TipNote` takes them, so the two cannot drift apart.
 
 What a screen reader gets — the label once as a button, the words once as its
 description. Taking any one of these out turns a browser test red:

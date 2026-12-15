@@ -2329,7 +2329,9 @@ second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 Where a badge repeats once per household or row inside the module shell — a
 household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
 (`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
-panel of its own. It behaves as `Tooltip` does: a button and a tab stop,
+panel of its own. It takes `Tooltip`'s label classes (`tooltipLabelClass`, from
+`@shared/ui/ui/tooltip-classes`) and
+behaves as `Tooltip` does: a button and a tab stop,
 described once by its explanation, the panel at once on keyboard focus, the
 ring inside the badge's own edge, a press that only closes the panel, and an
 Escape that closes the panel alone when the keyboard opened it or a dialog or
