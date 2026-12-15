@@ -341,10 +341,28 @@ owners, each with an `owner` seat. Two consequences:
   requests to an owner and assist as processor. An owner meets a guest's
   access request from the wedding's archive download, which holds every row
   about the guest the portal shows (their guest row, household, invitations,
-  replies, meals and answers to the couple's questions, seats and gifts). One
-  thing is stored that no screen or file shows: the answers of a guest who
-  has since declined or turned to maybe ([[cire-rsvp-questions]]). Those come
-  from cire as processor, by guest id from `rsvp_answers`.
+  replies, meals and answers to the couple's questions, seats and gifts). Some
+  answers are stored that no screen or file shows
+  ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
+  **guest id**, and the household's in `rsvp_household_answers`, read by
+  **family id** (`guests.family_id`), which no guest id finds. They are hidden
+  in four cases:
+  1. the guest has since declined or turned to maybe;
+  2. it is a household answer, and no invited member now attends, or no
+     member's own reply (a plus-one's does not count) holds consent that covers
+     answers;
+  3. the household's invite was withdrawn (`families.deactivated_at`);
+  4. the guest's reply holds no consent that covers answers.
+
+  Cire supplies those as processor: read both tables for every access request,
+  by both ids, whatever the replies say. To erase one answer and keep the rest
+  of the reply, the household's invite session sends the clear until the RSVP
+  deadline (`POST /api/rsvp`), or an editor's session records the same status
+  with `answers: [{ questionId, clear: true }]`
+  (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
+  `dietaryAttestedName`. Both pass at any plan tier, and no screen offers
+  either yet. The last answer of a reply with no dietary needs takes the
+  consent record with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the

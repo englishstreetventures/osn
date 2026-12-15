@@ -95,9 +95,17 @@ final sign-off now turns only on the residual retention gaps below.
   special-category data is: **one tick, worded to cover dietary needs, meal
   choices and answers together, stands behind all of them**, and an answer is
   stored only under a consent version that names answers (422
-  `consent_required`). No answer is read by anyone but the household, the
-  wedding's owners and its editor and viewer co-hosts, and only while the
-  guest's reply says they are coming and holds that record. An owner may
+  `consent_required`). The four wordings name one list of recipients: the
+  couple, their caterers and the venue. No answer is read by anyone but the
+  household, the wedding's owners and its editor and viewer co-hosts, and only
+  while the guest's reply says they are coming and holds that record: every
+  reader asks the same test of the record as the writers do (`consentCovers`).
+  A dietary-only tick by another kind of writer is refused over it (422), so
+  the record always names what its own writer agreed to. **Withdrawing is as
+  easy as giving** (Art. 7(3)): the household sees its own answers whether or
+  not the question is still asked, and clears them at any plan tier until the
+  RSVP deadline. The consent record goes with the last answer or dietary need
+  it stood for. An owner may
   download the answers, and catering lists with meals and dietary needs, for
   the caterer. Answers go with the guest's invitation and with the 1-year
   guest-data sweep ([[retention]]). No screen asks a question yet, and
@@ -427,9 +435,10 @@ final sign-off now turns only on the residual retention gaps below.
     opened before a rename cannot attest for the person named since. The name
     is tested inside the write itself, so a rename that commits while the save
     is in flight is refused too. **A
-    household rename of a plus-one clears their dietary answers and consent
-    record** in the same write, on every rename, since a new name may be a
-    different person (Art. 5(1)(d)). **An organiser may record a plus-one's
+    household rename of a plus-one to another name clears their dietary
+    answers, their answers to the couple's questions and the consent record**
+    in the same write, since a new name may be a different person
+    (Art. 5(1)(d)). **An organiser may record a plus-one's
     dietary data only under the organiser's plus-one attestation** (the
     organiser-attested variant above). **An organiser's status-only recording
     for a plus-one keeps the household's dietary answer, its consent record and
@@ -558,8 +567,8 @@ final sign-off now turns only on the residual retention gaps below.
   only when the reply names the attestation version it stamps and the name
   the plus-one carries now. The organiser's route takes it only under the
   organiser's own plus-one attestation, on the same two checks. A
-  household rename clears the plus-one's dietary answers and consent record.
-  Turning a guest's permission off
+  household rename to another name clears the plus-one's dietary answers, their
+  answers to the couple's questions and the consent record. Turning a guest's permission off
   where a plus-one is named is refused unless the organiser also asks for the
   plus-one to be removed, so a plus-one's data is never deleted — or kept past
   its permission — without an explicit choice.

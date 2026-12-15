@@ -504,8 +504,10 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  invited to or not attending, a value of the wrong kind, or a person or
  *  reply not in the save; `question_changed` = an answer to wording, an option
  *  or a question the couple has changed or retired since the page loaded, or
- *  any answer while the wedding is below gold; `consent_required` = answers
+ *  an answer given while the wedding is below gold; `consent_required` = answers
  *  without a tick on the RSVP consent wording that names them;
+ *  `consent_outdated` = a member's dietary-only tick over an answered reply
+ *  whose consent another kind of writer recorded;
  *  `too_many_answers` = a save whose answers and the replies they ride with
  *  cannot commit in one D1 batch. */
 type RsvpBlockedReason =

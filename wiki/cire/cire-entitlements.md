@@ -179,9 +179,11 @@ Gold gets the same 404 as an unknown slug or an unpublished registry, so the
 guest surface never tells a caller which of those it is.
 
 The RSVP questions check Gold the same way, inside the claim's own statement: a
-guest of a wedding below Gold sees no question and no answer, and a save that
-carries answers gets 409 `question_changed`. The organiser's reply route checks
-it only when the body carries `answers`, and answers 402.
+guest of a wedding below Gold sees no question, only the answers their household
+has already given, and a save that gives an answer gets 409 `question_changed`.
+A save that only clears answers passes at any tier, so a household can take back
+what it gave. The organiser's reply route checks the tier only when the body
+gives an answer, and answers 402.
 
 ### Ungated on purpose
 
