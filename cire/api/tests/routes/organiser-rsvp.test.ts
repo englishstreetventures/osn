@@ -760,6 +760,37 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
+  it("stores the attestation whole on a first status-only reply that brings an answer", async () => {
+    const { app, path, stored } = setUp();
+    const res = await put(app, path, EDITOR, {
+      status: "attending",
+      ...ATTESTED_RSVP,
+      answers: [mealAnswer],
+    });
+    expect(res.status).toBe(200);
+    expect(stored().replies).toEqual([
+      expect.objectContaining({
+        dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
+        consentSource: "organiser_attested",
+        dietaryAttestedByOsnProfileId: EDITOR,
+        dietaryConsentAt: expect.any(Date),
+      }),
+    ]);
+  });
+
+  it("takes a household answer on a guest who declines while another member is stored as attending", async () => {
+    const { db, app, path, stored } = setUp();
+    const cleo = rsvpPath(db, "Cleo", "reception");
+    expect((await put(app, cleo, EDITOR, OK_BODY)).status).toBe(200);
+    const res = await put(app, path, EDITOR, {
+      status: "declined",
+      ...ATTESTED_RSVP,
+      answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+    });
+    expect(res.status).toBe(200);
+    expect(stored().household.map((a) => a.boolValue)).toEqual([true]);
+  });
+
   it("keeps a guest's own covering consent when a status-only body adds an answer, and replaces one that does not cover it", async () => {
     const { db, app, path, stored } = setUp();
     const givenAt = new Date("2026-12-01T10:00:00Z");

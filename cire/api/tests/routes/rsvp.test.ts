@@ -1576,6 +1576,48 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     ]);
   });
 
+  it("saves a changed answer over the stored one, and logs it on the guest it is for or the member who sent it", async () => {
+    const { qDb, bo, cleo, send, stored } = await setUp();
+    const song = (textValue: string) => ({ questionId: SONG, guestId: cleo.id, rev: 1, textValue });
+    const bus = (boolValue: boolean) => ({ questionId: BUS, rev: 1, boolValue });
+    const body = {
+      rsvps: [reply(cleo.id), reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+    };
+    const first = await send({ ...body, answers: [meal(cleo.id), song("Waterloo"), bus(true)] });
+    expect(first.status).toBe(200);
+    const edits: { answers: unknown[]; loggedOn: string[] }[] = [
+      { answers: [meal(cleo.id), song("Waterloo"), bus(true)], loggedOn: [] },
+      { answers: [meal(cleo.id, FISH)], loggedOn: [cleo.id] },
+      { answers: [song("Fernando")], loggedOn: [cleo.id] },
+      { answers: [bus(false)], loggedOn: [bo.id] },
+    ];
+    for (const { answers, loggedOn } of edits) {
+      qDb.delete(rsvpChanges).run();
+      expect((await send({ ...body, answers })).status).toBe(200);
+      const logged = qDb.select().from(rsvpChanges).all();
+      expect(logged.map((c) => [c.kind, c.guestId])).toEqual(
+        loggedOn.map((guestId) => ["reply_edited", guestId]),
+      );
+    }
+    const person = new Map(stored().person.map((a) => [a.questionId, a]));
+    expect(person.get(MEAL)?.optionId).toBe(FISH);
+    expect(person.get(SONG)?.textValue).toBe("Fernando");
+    expect(stored().household.map((a) => a.boolValue)).toEqual([false]);
+  });
+
+  it("takes a household answer from a member who declines while another is stored as attending", async () => {
+    const { bo, cleo, send, stored } = await setUp();
+    expect((await send({ rsvps: [reply(cleo.id)] })).status).toBe(200);
+    const res = await send({
+      rsvps: [reply(bo.id, "declined")],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+    });
+    expect(res.status).toBe(200);
+    expect(stored().household.map((a) => a.boolValue)).toEqual([true]);
+  });
+
   it("clears the answers named and no one else's, and returns what is left", async () => {
     const { qDb, bo, cleo, ada, send, stored } = await setUp();
     const song = { questionId: SONG, guestId: bo.id, rev: 1, textValue: "Waterloo" };
