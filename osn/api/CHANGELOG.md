@@ -1,5 +1,14 @@
 # @osn/osn
 
+## 3.66.1
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+  - @shared/crypto@0.18.10
+  - @shared/email@0.26.3
+
 ## 3.66.0
 
 ### Minor Changes

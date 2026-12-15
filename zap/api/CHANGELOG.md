@@ -1,5 +1,14 @@
 # @zap/api
 
+## 0.15.1
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+  - @shared/crypto@0.18.10
+  - @shared/osn-auth-client@0.8.28
+
 ## 0.15.0
 
 ### Minor Changes

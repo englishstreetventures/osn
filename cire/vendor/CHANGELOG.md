@@ -1,5 +1,11 @@
 # @cire/vendor
 
+## 0.4.4
+
+### Patch Changes
+
+- @cire/ui@0.7.4
+
 ## 0.4.3
 
 ### Patch Changes
