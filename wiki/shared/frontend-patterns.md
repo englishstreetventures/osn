@@ -613,7 +613,7 @@ so only the browser tier sees the ring
 
 ### UI SDK's focus hand-back on close, and the tooltip it does not open
 
-Three things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
+Four things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
 around:
 
 - **A close gives the focus back from `<body>` too.** A popover counts focus
@@ -630,8 +630,16 @@ around:
 - **A tooltip's content stays in the page while closed.** A query by text
   finds a closed tooltip's words beside the card's; `RailTip` renders its
   words only while it shows.
+- **A popup given a Kobalte dialog as its `container` lands at the dialog's
+  end.** Kobalte's trap (`createFocusTrap` from `@solid-primitives/focus`)
+  rescans the dialog two frames after any change and puts its Tab-wraps-to-first
+  handler on the last control it finds. Once the popup mounts, that is the
+  popup's own last button, so Tab from it goes to the dialog's first control
+  instead of the row after the trigger. The sheet's locked tile passes its own
+  `<li>` as `container`, which keeps the card's controls right after their row.
 
-`ModuleSidebar.keyboard.browser.test.tsx` holds the first,
+`ModuleSidebar.keyboard.browser.test.tsx` holds the first and the fourth (it
+waits three frames before the sheet card's Tab, so the trap has rescanned),
 `ModuleSidebar.collapse.browser.test.tsx` the second, and
 `ModuleSidebar.dom.test.tsx` the third: it finds each card's "Included with"
 line by text.

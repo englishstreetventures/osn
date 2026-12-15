@@ -596,6 +596,24 @@ across 111 files, and by 26 B on top of it, from 603970 B to 603996 B across
 cire/host build`, which ends with `guard-bundle-size.sh .`, on
 `refactor/shared-ui-sdk-host-popovers`.*
 
+With `main`'s fix for Tab from the sheet's locked card
+(englishstreetventures/osn#2849) merged in, the rail's card renders where it is
+written and the sheet's into its row's `<li>`. The total grows by 7 B more, to
+605582 B across 111 files, and the threshold is that total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers` with `main` at `3caca193a` merged in.*
+
+The fix reaches the tooltip move through the branch below, and raises it by the
+same 7 B, from 603996 B to 604003 B across 110 files. The threshold is that
+total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build` twice, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-tooltip` with `refactor/shared-ui-sdk-host-popovers` at
+`b28cf2be2` merged in.*
+
 ### `cire/host` went **up** on a change that made the first load smaller
 
 Worth recording, because it is the one way this guard's number can move in the
