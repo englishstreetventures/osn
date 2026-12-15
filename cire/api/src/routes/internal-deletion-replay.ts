@@ -7,7 +7,7 @@ import {
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Option, Schema } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, type HTTPHeaders } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
@@ -59,7 +59,7 @@ export interface DeletionReplayRouteOptions {
   readonly limiter: RateLimiterBackend;
 }
 
-type SetStatus = { status?: number | string; headers: Record<string, string | number> };
+type SetStatus = { status?: number | string; headers: HTTPHeaders };
 
 const refuse = <A>(set: SetStatus, status: number, body: A): A => {
   set.status = status;
@@ -112,6 +112,7 @@ export const createInternalDeletionReplayRoutes = (
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/replay",
+    { parse: () => ({}) },
     async ({ request, set }) => {
       set.headers["cache-control"] = "no-store";
 
@@ -220,5 +221,4 @@ export const createInternalDeletionReplayRoutes = (
         ),
       );
     },
-    { parse: () => ({}) },
   );

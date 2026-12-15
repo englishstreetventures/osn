@@ -486,7 +486,9 @@ export const maintenanceSweeps = {
                   ),
                 oldestHold: sql<
                   number | null
-                >`min((SELECT min(${weddingReplayHolds.placedAt}) FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${replayHoldStands()}))`.mapWith(Number),
+                >`min((SELECT min(${weddingReplayHolds.placedAt}) FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${replayHoldStands()}))`.mapWith(
+                  Number,
+                ),
               })
               .from(weddings)
               .where(pastWindow),
