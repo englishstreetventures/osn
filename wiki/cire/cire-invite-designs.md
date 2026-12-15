@@ -488,7 +488,10 @@ event and the panel to open on.
     variant's hairline: the invite is read on a phone.
 - **One height.** The sheet keeps one height whichever panel shows: 70% of a
   phone's screen (`70dvh`), and from `md` 85% of the window (`85vh`, the
-  presentation's own cap) up to 640px (`AnimatedModal`). Its edge does not move on a press of the
+  presentation's own cap) up to 640px (`AnimatedModal`). On a screen too short
+  for 70% to come to 16rem it is 16rem tall, or 85% of the screen where that is
+  less, so a page zoomed to 400% still shows some of the form between the two
+  bars. Its edge does not move on a press of the
   badge or a swipe, in either direction, nor when the form grows as the guest answers: a
   panel taller than the sheet scrolls inside it. Nothing is measured, so
   neither panel loads anything for the other's sake. A sparse event leaves
@@ -605,17 +608,44 @@ event and the panel to open on.
   the sliding form's full-bleed action bar would otherwise cause. Outside a
   switch nothing is clipped. Under reduced motion the global clamp makes the
   switch instant.
+- **The action bar says why a save was refused.** Cancel and Save sit in a bar
+  stuck to the sheet's bottom edge. The refusal, and the lines saying what
+  changed on another device, show inside it above the two buttons, so they are
+  on screen wherever the guest was when they pressed Save. The message is a
+  `Notice` with `role="alert"`, and the control it is about points to it.
+  - **A long one scrolls.** Its box is at most 6rem tall, or 12% of the screen
+    where that is less, so Save stays in reach at 320×256 under a question of
+    200 characters. The box takes focus, or a keyboard could not scroll it.
+  - **Nothing takes focus behind the bar.** The bar's height goes to
+    `--sheet-foot` on the form (`trackHeight`, which measures the top bar too),
+    and every control above it has that height and 0.5rem more as its
+    `scroll-margin-bottom`. A browser counts a control behind a stuck bar as in
+    view and does not scroll it clear by itself (WCAG 2.4.11).
+
+  *Measured 2026-12-16 — temporary probe in Chromium at 390×844, a household of three asked four questions each, Tab from the top of the form to its end: without the margin 5 controls took focus wholly behind the bar (77px), and 37 under a two-line refusal (126px); with it, none*
 - **The couple's questions** open under a guest's dietary requirements, below a
   hairline, once that guest is coming; the household's own come after the last
   guest, in one more box like theirs
   ([[cire-rsvp-questions#The form on the invite]]). Each is its words in body ink at `base`, then one line holding
   "Optional" at its start and "Clear" at its end, then the control: radios at
-  the 44px touch pitch, or the ink field. That line keeps its height with or
-  without "Clear", so nothing moves when an answer is given. "Clear" reaches
-  44px through a pseudo-element, not padding, so its focus ring stays whole
-  inside `Reveal`'s clip. Every prompt, label and answer breaks anywhere, so an
-  80-character label holds at 320px
-  (`tests/components/RsvpPanel.questions.browser.test.tsx`).
+  the 44px touch pitch, or the ink field. An answer shown in words is at `base`
+  too, in the open form and the closed one.
+  - **Nothing moves when an answer is given, cleared or chosen again.** The line
+    under the question keeps its height with or without "Clear". The line saying
+    a choice is no longer on offer keeps its room until the save: once the guest
+    chooses or clears it is `invisible`, and the group stops naming it as its
+    description. An answer in words keeps its room under "Cleared".
+  - **Every target is 44px.** "Clear" and "Undo" reach it through a
+    pseudo-element, not padding, so the focus ring stays whole inside `Reveal`'s
+    clip. It reaches further up than down, over the question's words and never
+    over the first radio. A guest's questions end on 0.5rem of padding, because
+    the clip would otherwise cut the last radio's row.
+  - **Long words break and right-to-left words keep their order.** Every prompt,
+    label and answer, a guest's name, the box's words and the refusal break
+    anywhere, so an 80-character label holds at 320px. Prompts, labels and
+    answers are `dir="auto"`; one quoted inside the form's own sentence is
+    wrapped in Unicode isolates when it holds right-to-left letters (`quoted` in
+    `rsvp-answers.ts`).
 - **The answer pair**, Attending and Not attending, is `Button` `choice` at
   `md` with the 44px floor (`min-h-11`), as `aria-pressed` toggles. The chosen
   answer wears the accent edge, the readable gold and a 2px ring at 60% of the
@@ -667,7 +697,14 @@ open, and its width the same throughout; no comma left alone on a line of
 the title, and the title a type step down below 380px; the quiet focus after a swipe or a click
 and the ring after a key press; with screenshots of each panel, of the bar
 at both sizes for each label and name and scrolled on each scheme, and of the
-badge mid-swipe under `__screenshots__/`), `AnimatedModal.browser.test.tsx`
+badge mid-swipe under `__screenshots__/`),
+`RsvpPanel.questions.browser.test.tsx` (the couple's questions and the action
+bar: long words at 320px, nothing moving through an answer, a clear and a new
+choice, 44px targets at 320px and 390px, the refusal on screen from the top of
+a three-guest form, no control focused behind the bar with and without a
+refusal, right-to-left words, Save in reach at 320×568 and 320×256 under the
+longest messages, and text contrast on every preset, with screenshots),
+`AnimatedModal.browser.test.tsx`
 (the root lock and its `overscroll-behavior`; first focus on the scrollport
 with and without a toolbar), the `cire-rsvp` end-to-end flow (a phone-sized
 round trip by swipe and badge, a drag on the bar and the backdrop that leaves

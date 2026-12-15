@@ -90,6 +90,11 @@ an already-loaded face or a system stack, so no choice adds a font download.
   weight and style — reach the pack's headings and the body; a modal's title
   and an event card's name keep the pack's look.
 
+On the RSVP form the couple's questions and choices, and the guest's answers,
+each take the direction of their own words (`dir="auto"`), so one in Hebrew or
+Arabic ends on the correct side. Every one of them breaks inside a word too
+long for its line.
+
 Labels are sentence case at normal tracking; small caps are for what is not a
 label (`wiki/cire/cire-invite-designs.md` §Corners, labels and motion).
 
@@ -114,6 +119,13 @@ point at a fault. A cropped image is a CSS background, which reports no
 failure, so a hidden lazy copy of its request does (`BackgroundProbe`).
 `tests/components/failed-image.browser.test.tsx` holds both at 390px and
 1280px.
+
+**The RSVP form says why it refused a save in its action bar, above Cancel and
+Save.** The bar stays on screen, so the reason shows wherever the guest was
+when they pressed. A long one scrolls inside a box of at most 6rem, or 12% of
+the screen, and never pushes Save out of reach. What the bar covers, it must
+not hide from the keyboard: a control that takes focus stops clear of it
+(`wiki/cire/cire-invite-designs.md` §The event sheet).
 
 ---
 
@@ -260,9 +272,11 @@ blocks' rung, and where focus goes when the reserve form closes, are in
   ring never fades. The email box's form opens over its address the same way.
 - **The event sheet keeps one height** through a panel switch, a swipe and a
   growing form.
-- **Answering one of the couple's questions moves nothing.** "Clear" appears at
-  the end of a line that already holds "Optional", and that line keeps its
-  height without it.
+- **Answering one of the couple's questions moves nothing**, and nor does
+  clearing it or choosing again. "Clear" appears at the end of a line that
+  already holds "Optional", and that line keeps its height without it. The line
+  saying a choice is no longer on offer keeps its room, unseen, until the save;
+  so do the words of an answer that "Cleared" stands in for.
 - **Nothing that starts by itself moves for more than five seconds** without a
   way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion.
 

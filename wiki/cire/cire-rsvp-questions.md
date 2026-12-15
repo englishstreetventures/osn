@@ -162,7 +162,7 @@ The organiser's route reads the answers in its guest read, so they add no read. 
 | The answer on file | The form shows |
 |---|---|
 | To a question still asked | The control, holding the answer |
-| A choice the couple took off | "Fish is no longer on offer. Please choose again.", and no choice chosen. Left alone, the old choice stays on file |
+| A choice the couple took off | "Fish is no longer on offer. Please choose again.", and no choice chosen. Left alone, the old choice stays on file. Once the guest chooses or clears, the line goes from sight and keeps its room until the save |
 | To a question no longer asked | The question and the answer in words, with Clear and then Undo |
 | The household's, while nobody is coming yet | The same: words, Clear and Undo |
 
@@ -176,7 +176,7 @@ One box covers dietary needs, meals and answers for everyone with something to b
 - **A tick made here belongs to the people it named.** It stands for whatever they go on to change. When somebody who needs one joins them, the box unticks. It never ticks itself again.
 - **A tick that came from a record stands for what is on file, and nothing new.** It drops at the first value given or changed for a person it covers, dietary requirements included. A clear is not a new value.
 - **It opens ticked only when every person it names has a current record** (`consentCurrent`) and nothing new is held for them.
-- **No save leaves with something held and the box unticked.** The form stays open and says whom the tick is for.
+- **No save leaves with something held and the box unticked.** The form stays open and says whom the tick is for, in the action bar above Save ([[cire-invite-designs#The event sheet]]).
 - **What the save removes asks for no tick**: a no, or an answer cleared. Nor does a household answer the guest left as it was.
 - A household answer given or changed here needs one member's agreement: the member answering, else one the box already names, else the first who is coming, else the first who has answered.
 
@@ -191,7 +191,7 @@ One box covers dietary needs, meals and answers for everyone with something to b
 
 ### When the page is behind
 
-After every save the form compares the replies and answers that came back with what it had on show. If anything differs, the sheet stays open, shows what is on file, and says so in one sentence for each person and thing: "Bo's reply was changed to Attending while this page was open. Please check it." A household answer that went because nobody is coming says that, and does not ask for it again.
+After every save the form compares the replies and answers that came back with what it had on show. If anything differs, the sheet stays open, shows what is on file, and says so above Save in one sentence for each person and thing: "Bo's reply was changed to Attending while this page was open. Please check it." A household answer that went because nobody is coming says that, and does not ask for it again.
 
 | What happened | What the form does |
 |---|---|
