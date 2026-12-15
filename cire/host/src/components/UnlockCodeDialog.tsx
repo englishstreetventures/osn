@@ -37,6 +37,9 @@ export default function UnlockCodeDialog(props: {
   function close() {
     if (busy()) return;
     setOpen(false);
+  }
+
+  function reset() {
     setCode("");
     setError(null);
   }
@@ -49,7 +52,6 @@ export default function UnlockCodeDialog(props: {
       const outcome = await redeemUnlockCode(authFetch, props.weddingId, code());
       if (outcome.ok) {
         setOpen(false);
-        setCode("");
         props.onRedeemed(outcome.tier);
         return;
       }
@@ -71,7 +73,13 @@ export default function UnlockCodeDialog(props: {
         Have a code?
       </Button>
 
-      <Modal open={open()} onClose={close} label="Use a code" class="w-full max-w-md">
+      <Modal
+        open={open()}
+        onClose={close}
+        afterClose={reset}
+        label="Use a code"
+        class="w-full max-w-md"
+      >
         <form
           class="flex flex-col gap-4"
           onSubmit={(e) => {
