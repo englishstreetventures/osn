@@ -57,6 +57,7 @@ import type {
 } from "../schemas/import";
 import {
   forgetConfirmationsStatement,
+  forgetUnseatedConfirmationsStatement,
   hashGuestEmail,
   sha256Hex,
   suppressedAmong,
@@ -1255,6 +1256,9 @@ function removedSeatsGroup(
     );
   }
   if (removed.guests.length > 0) group.push(db.delete(guests).where(seats(removed.guests)));
+  if (removed.families.length + removed.guests.length > 0) {
+    group.push(forgetUnseatedConfirmationsStatement(db, weddingId, removed.readdressed));
+  }
   return group;
 }
 

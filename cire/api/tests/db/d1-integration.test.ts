@@ -1147,7 +1147,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ links: 0, confirmAfresh: [GUEST_1] });
   });
 
-  it("a guest with an account link is deleted together with the confirmation of their address, or neither is, on D1", async () => {
+  it("a guest with an account link is deleted together with the confirmations of their address and of one no guest has, or none is, on D1", async () => {
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone@example.test");
     await db.insert(guests).values({
@@ -1171,16 +1171,19 @@ describe("cire/api over real D1 (Miniflare)", () => {
       linkedAt: now,
       updatedAt: now,
     });
-    await db
-      .insert(emailConfirmations)
-      .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash, confirmedAt: now });
+    const earlier = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone.before@example.test");
+    for (const hash of [emailHash, earlier]) {
+      await db
+        .insert(emailConfirmations)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash: hash, confirmedAt: now });
+    }
     const state = async () => ({
       guests: (await db.select().from(guests).where(eq(guests.id, "gst_d1_gone"))).length,
       confirmed: (
         await db
           .select()
           .from(emailConfirmations)
-          .where(eq(emailConfirmations.emailHash, emailHash))
+          .where(inArray(emailConfirmations.emailHash, [emailHash, earlier]))
       ).length,
     });
     const plan: ImportPlan = {
@@ -1206,7 +1209,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       .run();
     try {
       expect(Exit.isFailure(await run(Effect.exit(removal)))).toBe(true);
-      expect(await state()).toEqual({ guests: 1, confirmed: 1 });
+      expect(await state()).toEqual({ guests: 1, confirmed: 2 });
     } finally {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_guest_delete").run();
     }

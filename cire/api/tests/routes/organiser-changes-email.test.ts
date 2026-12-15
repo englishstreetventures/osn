@@ -28,13 +28,14 @@ import { hashGuestEmail } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { createR2Stub } from "../../src/services/r2-imports";
-import { appRequest, jsonBody } from "../test-helpers";
+import { appRequest, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { sendSaveTheDate } from "../test-helpers/guest-comms-send";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { insertWedding } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
 const BASE = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
@@ -1312,7 +1313,7 @@ describe("an address swapped around a host's removal of the seat's account", () 
   );
 });
 
-describe("a guest with an account link deleted and added again at the same address", () => {
+describe("a guest deleted and added again at an address they had", () => {
   const FIRST = "ada@example.test";
   const OTHER = "other@example.test";
   const CONFIRMED_AT = new Date("2026-11-01T00:00:00Z");
@@ -1328,6 +1329,10 @@ describe("a guest with an account link deleted and added again at the same addre
     home.guests = guestList;
     return state;
   };
+  const boIn = (state: ReturnType<typeof adaOnly>) =>
+    state.desiredState.families
+      .flatMap((f) => f.guests as { firstName: string; email?: string | null }[])
+      .find((g) => g.firstName === "Bo")!;
   const edit = async (app: App, body: object): Promise<string> => {
     const { revision } = (await (await get(app, `${CHANGES}/head`)).json()) as { revision: string };
     return change(app, { ...body, baseRevision: revision });
@@ -1368,6 +1373,15 @@ describe("a guest with an account link deleted and added again at the same addre
     ],
   ];
 
+  const linkAda = (db: TestDb, ada: string, mailStoppedAt: Date | null) =>
+    insertGuestAccountLink(db, {
+      guestId: ada,
+      osnAccountId: "acc_ada",
+      osnProfileId: "usr_ada",
+      accountEmail: "account@example.test",
+      mailStoppedAt,
+    });
+
   async function arranged(link: "stopped" | "not stopped" | "none" = "stopped", email = FIRST) {
     const { db, app } = buildApp();
     await seeded(app, email);
@@ -1379,15 +1393,7 @@ describe("a guest with an account link deleted and added again at the same addre
         confirmedAt: CONFIRMED_AT,
       })
       .run();
-    if (link !== "none") {
-      insertGuestAccountLink(db, {
-        guestId: before,
-        osnAccountId: "acc_ada",
-        osnProfileId: "usr_ada",
-        accountEmail: "account@example.test",
-        mailStoppedAt: link === "stopped" ? STOPPED_AT : null,
-      });
-    }
+    if (link !== "none") linkAda(db, before, link === "stopped" ? STOPPED_AT : null);
     return { db, app, before };
   }
 
@@ -1430,11 +1436,11 @@ describe("a guest with an account link deleted and added again at the same addre
     },
   );
 
-  it.each(ways)("by %s: mails an address with no account link as before", async (_, way) => {
+  it.each(ways)("by %s: asks the address of a guest with no account link too", async (_, way) => {
     const { db, app, before } = await arranged("none");
     await way(app, db);
     const { mailed } = await sendSaveTheDate(db, addedAgain(db, before).familyId);
-    expect(mailed).toEqual([{ to: FIRST, asks: false }]);
+    expect(mailed).toEqual([{ to: FIRST, asks: true }]);
   });
 
   it.each(ways)(
@@ -1493,14 +1499,79 @@ describe("a guest with an account link deleted and added again at the same addre
     },
   );
 
+  describe.each([["a sheet"], ["a revert"]])("given back by %s", (by) => {
+    it("asks an address she had before the account was linked", async () => {
+      const { db, app, before } = await arranged("none");
+      const older = await change(app, { guestsCsv: guestsCsv(OTHER, "") });
+      linkAda(db, before, STOPPED_AT);
+      if (by === "a sheet") await rename(app, db);
+      else {
+        await edit(app, adaOnly(db, []));
+        await revert(app, older);
+      }
+      const { mailed } = await sendSaveTheDate(db, addedAgain(db, before).familyId);
+      expect(mailed).toEqual([{ to: FIRST, asks: true }]);
+    });
+
+    it("asks an address she swapped for another while Bo had it, once he has it no more", async () => {
+      const { db, app, before } = await arranged();
+      guestGave(db, "Ada", FIRST);
+      const older = await change(app, { guestsCsv: guestsCsv(FIRST, FIRST) });
+      expect((await (await guestSession(app, db, "Ada")).give(OTHER)).status).toBe(200);
+      expect(db.select().from(emailConfirmations).all()).toHaveLength(1);
+      if (by === "a sheet") await rename(app, db);
+      else {
+        const state = adaOnly(db, []);
+        boIn(state).email = null;
+        await edit(app, state);
+        await revert(app, older);
+      }
+      expect(record(db, "Bo")?.email).toBeNull();
+      const { mailed } = await sendSaveTheDate(db, addedAgain(db, before).familyId);
+      expect(mailed).toEqual([{ to: FIRST, asks: true }]);
+    });
+  });
+
+  it("asks no guest who keeps their address again, in this wedding or another", async () => {
+    const { db, app } = await arranged("none");
+    await change(app, { guestsCsv: guestsCsv(FIRST, OTHER) });
+    insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
+    const confirmedIn = async (weddingId: string, email: string) => {
+      const row = { weddingId, emailHash: await hashGuestEmail(weddingId, email) };
+      db.insert(emailConfirmations)
+        .values({ ...row, confirmedAt: CONFIRMED_AT })
+        .run();
+      return { ...row, confirmedAt: CONFIRMED_AT };
+    };
+    const kept = [
+      await confirmedIn(BOOTSTRAP_WEDDING_ID, OTHER),
+      await confirmedIn("wed_other", FIRST),
+    ];
+    await edit(app, adaOnly(db, []));
+    const left = db.select().from(emailConfirmations).all();
+    expect(left).toHaveLength(2);
+    for (const row of kept) expect(left).toContainEqual(row);
+  });
+
+  it("finds the confirmations to forget by index, reading no other wedding's guests", async () => {
+    const { db, app } = await arranged();
+    const statements = recordStatements(db);
+    await edit(app, adaOnly(db, []));
+    const forgets = statements.filter((s) => s.sql.startsWith('delete from "email_confirmations"'));
+    expect(forgets).toHaveLength(2);
+    for (const { sql: text } of forgets) {
+      const plan = db.$client.prepare<{ detail: string }, []>(`explain query plan ${text}`).all();
+      const steps = plan.map((step) => step.detail).join("\n");
+      expect(steps).not.toMatch(/SCAN (guests|families|email_confirmations)/);
+      expect(steps).not.toContain("CORRELATED LIST");
+    }
+  });
+
   it("deletes one guest and changes another's address in one change", async () => {
     const { db, app } = await arranged("stopped");
     await change(app, { guestsCsv: guestsCsv(FIRST, FIRST) });
     const state = adaOnly(db, []);
-    const bo = state.desiredState.families
-      .flatMap((f) => f.guests as { firstName: string; email?: string }[])
-      .find((g) => g.firstName === "Bo")!;
-    bo.email = OTHER;
+    boIn(state).email = OTHER;
     await edit(app, state);
     const left = db.select({ name: guests.firstName, email: guests.email }).from(guests).all();
     expect(left).toEqual([{ name: "Bo", email: OTHER }]);

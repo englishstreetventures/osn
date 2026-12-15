@@ -17,6 +17,7 @@ import {
   isNull,
   ne,
   notExists,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -205,6 +206,42 @@ export function forgetConfirmationsStatement(
               ofGiven,
               inArray(emailConfirmations.emailHash, withdrawnBy(db, weddingId, seats.deleted)),
             ),
+      ),
+    );
+}
+
+/**
+ * Forget every confirmation of the wedding whose address no seat has, in the
+ * batch that deletes seats and after that write. A deleted guest may have had
+ * an address before the one on their seat, which nothing ties to them once the
+ * seat is gone, so when it is given to a seat again, whoever reads the mailbox
+ * confirms it first. Seats of `readdressed` are about to give up the address
+ * they hold, so they do not count as having it. Runs after
+ * {@link forgetConfirmationsStatement}, which forgets what a deleted seat held
+ * even where another seat has it too.
+ */
+export function forgetUnseatedConfirmationsStatement(
+  db: Db,
+  weddingId: string,
+  readdressed: readonly string[],
+): BatchItem<"sqlite"> {
+  const held = db
+    .select({ hash: guests.emailHash })
+    .from(families)
+    .innerJoin(guests, eq(guests.familyId, families.id))
+    .where(
+      and(
+        eq(families.weddingId, weddingId),
+        isNotNull(guests.emailHash),
+        notInArray(guests.id, jsonEachIn(readdressed)),
+      ),
+    );
+  return db
+    .delete(emailConfirmations)
+    .where(
+      and(
+        eq(emailConfirmations.weddingId, weddingId),
+        notInArray(emailConfirmations.emailHash, held),
       ),
     );
 }
