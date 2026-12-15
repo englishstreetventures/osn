@@ -2295,6 +2295,113 @@ describe("a change's warnings are read for its preview only", () => {
     expect(warningReads()).toBe(4);
   });
 
+  it("warns of the answers an un-invite and a removed event lose, and deletes those and no others", async () => {
+    const { app, db } = buildApp();
+    const preview = async (eventsCsv: string, guestsCsv: string) => {
+      const res = await ownerPost(app, `${CHANGES_BASE}/preview`, { eventsCsv, guestsCsv });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { changeId: string; warnings: string[] };
+    };
+    const apply = async (changeId: string) =>
+      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+    await apply((await preview(EVENTS_CSV, GUESTS_CSV)).changeId);
+
+    const guest = (name: string) =>
+      db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+    const eventId = (name: string) =>
+      db.select().from(events).where(eq(events.name, name)).get()!.id;
+    const [ada, bo] = [guest("Ada"), guest("Bo")];
+    const [mehndi, reception] = [eventId("Mehndi"), eventId("Reception")];
+    const now = new Date();
+    const question = { weddingId: BOOTSTRAP_WEDDING_ID, createdAt: now, updatedAt: now };
+    db.insert(rsvpQuestions)
+      .values([
+        {
+          ...question,
+          id: "rq_dance",
+          eventId: mehndi,
+          kind: "text",
+          scope: "person",
+          prompt: "?",
+        },
+        {
+          ...question,
+          id: "rq_song",
+          eventId: reception,
+          kind: "text",
+          scope: "person",
+          prompt: "?",
+        },
+        {
+          ...question,
+          id: "rq_bus",
+          eventId: reception,
+          kind: "yes_no",
+          scope: "household",
+          prompt: "?",
+        },
+      ])
+      .run();
+    const answer = { textValue: "Yes", answeredBy: "guest" as const, updatedAt: now };
+    db.insert(rsvpAnswers)
+      .values([
+        { ...answer, questionId: "rq_dance", eventId: mehndi, guestId: ada.id },
+        { ...answer, questionId: "rq_song", eventId: reception, guestId: ada.id },
+        { ...answer, questionId: "rq_song", eventId: reception, guestId: bo.id },
+      ])
+      .run();
+    db.insert(rsvpHouseholdAnswers)
+      .values(
+        [ada.familyId, bo.familyId].map((familyId) => ({
+          questionId: "rq_bus",
+          eventId: reception,
+          familyId,
+          boolValue: true,
+          answeredBy: "household" as const,
+          updatedAt: now,
+        })),
+      )
+      .run();
+    const answers = () => [
+      ...db
+        .select()
+        .from(rsvpAnswers)
+        .all()
+        .map((a) => `${a.questionId} ${a.guestId}`),
+      ...db
+        .select()
+        .from(rsvpHouseholdAnswers)
+        .all()
+        .map((a) => `${a.questionId} ${a.familyId}`),
+    ];
+    const ofAnswers = (warnings: string[]) => warnings.filter((w) => w.includes("RSVP questions"));
+
+    const uninvited = GUESTS_CSV.replace("Ada,Testfamily,yes,yes", "Ada,Testfamily,yes,no");
+    const uninvite = await preview(EVENTS_CSV, uninvited);
+    expect(ofAnswers(uninvite.warnings)).toEqual([
+      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
+    ]);
+    expect(answers()).toHaveLength(5);
+    await apply(uninvite.changeId);
+    expect(new Set(answers())).toEqual(
+      new Set([`rq_dance ${ada.id}`, `rq_song ${bo.id}`, `rq_bus ${bo.familyId}`]),
+    );
+
+    const withoutMehndi = await preview(
+      EVENTS_CSV.split("\n").toSpliced(1, 1).join("\n"),
+      [
+        "Family ID,Family Name,Guest First Name,Guest Last Name,Reception",
+        "1,Testfamily,Ada,Testfamily,no",
+        "2,Sampleton,Bo,Sampleton,yes",
+      ].join("\n"),
+    );
+    expect(ofAnswers(withoutMehndi.warnings)).toEqual([
+      "This change deletes 1 answer to your RSVP questions. Reverting it does not bring them back.",
+    ]);
+    await apply(withoutMehndi.changeId);
+    expect(new Set(answers())).toEqual(new Set([`rq_song ${bo.id}`, `rq_bus ${bo.familyId}`]));
+  });
+
   it("reads no warning to revert a change, by any of the revert's paths", async () => {
     const { app, db } = buildApp();
     const change = async (body: object) => {
