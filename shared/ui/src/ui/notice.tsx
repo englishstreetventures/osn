@@ -85,9 +85,12 @@ import { Show } from "solid-js";
  * `undefined` when the control comes and goes, so the line keeps one shape
  * and its words are not drawn again when the control appears. An open `Dialog`
  * leaves every live region on the page readable and operable, so a control
- * inside one would stay pressable behind it; outside it, the dialog makes it
- * inert with the rest of the page. `house/no-control-in-live-region` refuses
- * a control written inside a live region.
+ * inside one would stay pressable behind it. The action is drawn in an element
+ * of its own beside the words, there whenever `action` is passed even while it
+ * holds nothing, so a dialog that opens makes it inert, and a control that
+ * appears in it while the dialog is open is inert too.
+ * `house/no-control-in-live-region` refuses a control written inside a live
+ * region.
  */
 
 export type NoticeTone = "danger" | "warn" | "success" | "info" | "accent";
@@ -269,7 +272,7 @@ export function Notice(props: NoticeProps) {
             {word()}
             {props.children}
           </span>{" "}
-          {props.action}
+          <span class="base:contents">{props.action}</span>
         </div>
       ) : (
         <>

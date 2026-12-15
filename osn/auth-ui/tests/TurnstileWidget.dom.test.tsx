@@ -128,7 +128,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     const alert = await screen.findByRole("alert");
     expect(lineText(alert)).toBe(CAUSES);
     expect(alert.contains(tryAgain())).toBe(false);
-    expect(alert.parentElement?.lastElementChild).toBe(tryAgain());
+    expect(alert.nextElementSibling?.contains(tryAgain())).toBe(true);
     expect(onToken).toHaveBeenCalledWith(null);
   });
 

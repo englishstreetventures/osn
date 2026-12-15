@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Component Library (Zaidan)
@@ -352,12 +352,15 @@ draws it after the words, on their line, and outside the live region: with
 box. A line whose control comes and goes passes `action={undefined}` while it is
 absent, so its shape stays one and its words are not drawn again. An open
 `Dialog` leaves every live region on the page readable and operable ([[#Overlay components (Dialog, Popover, Tooltip, Tabs)]]
-below), so a control inside one would stay pressable behind the dialog; outside
-it, the dialog makes it `inert` with the rest of the page.
+below), so a control inside one would stay pressable behind the dialog. The
+action sits in an element of its own beside the words, there whenever `action`
+is passed even while it holds nothing, so the dialog makes it `inert` as it
+opens, and a control that appears in it while the dialog is open is `inert` too.
 `house/no-control-in-live-region` refuses a control written inside any live
 region ([[house-lint-rules#Controls in live regions]]), and
 `musubi/social/tests/components/LoadFailedBehindDialog.browser.test.tsx` checks
-the sessions view's failed list behind its own sheet.
+the sessions view's failed list behind its own sheet, and a Try again that
+appears while a dialog is open.
 
 #### `NoticeAction` — the button that ends a notice's line
 
