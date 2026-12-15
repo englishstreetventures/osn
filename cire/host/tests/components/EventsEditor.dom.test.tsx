@@ -36,6 +36,9 @@ vi.mock("../../src/lib/households-store", async (importOriginal) => ({
 const scheduleChangedMock = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/schedule-changed", () => ({ scheduleChanged: scheduleChangedMock }));
 
+const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
+
 import EventsEditor from "../../src/components/EventsEditor";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
@@ -185,6 +188,20 @@ describe("EventsEditor", () => {
     render(() => <EventsEditor weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText("Ceremony")).toBeTruthy());
     expect(screen.getByText("Reception")).toBeTruthy();
+  });
+
+  it.each(["Done", "Close"])("buzzes dismiss once when the drawer closes on %s", async (name) => {
+    primeLoad();
+    render(() => <EventsEditor weddingId="wed_a" />);
+    await waitFor(() => expect(screen.getByText("Ceremony")).toBeTruthy());
+    fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]!);
+    await waitFor(() => expect(screen.getByLabelText("Venue name")).toBeTruthy());
+    haptic.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name }));
+    await drawerGone();
+
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
   });
 
   it("mounting reads the change head, then /events only — not /guests or /households", async () => {
