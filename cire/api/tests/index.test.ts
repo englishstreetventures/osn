@@ -5,7 +5,7 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Compiled } from "elysia";
+import { Compiled, Elysia } from "elysia";
 import { Miniflare } from "miniflare";
 
 import { probeRequests, type ProbeRequest } from "../scripts/d1-latency-probe";
@@ -2453,7 +2453,7 @@ describe("one app per isolate, however requests arrive", () => {
     let statuses: number[] = [];
     const logs = await captureLogs(async () => {
       const first = await fresh.fetch!(request(), envOn(bindingOn()), ctx);
-      hasProgram.mockReturnValue(true);
+      hasProgram.mockImplementation((id) => id instanceof Elysia);
       statuses = [
         first.status,
         (await fresh.fetch!(request(), moved, ctx)).status,

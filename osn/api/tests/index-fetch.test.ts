@@ -191,7 +191,8 @@ describe("handler.fetch builds one app per isolate, however requests arrive", ()
   it("keeps an app that holds a precompiled program across a changed binding, building once and saying so once", async () => {
     const { fetch, builds } = await freshEntry();
     expect((await fetch(envOn())).status).toBe(200);
-    vi.spyOn(Compiled, "hasProgram").mockReturnValue(true);
+    const program = (await builds.mock.results[0]?.value)?.app["~programId"];
+    vi.spyOn(Compiled, "hasProgram").mockImplementation((id) => id === program);
     const moved = envOn();
     let statuses: number[] = [];
     const logs = await captureLogs(async (lines) => {

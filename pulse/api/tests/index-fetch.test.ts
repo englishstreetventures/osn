@@ -50,7 +50,8 @@ describe("pulse-api's Worker entry across a changed binding", () => {
   it("keeps an app that holds a precompiled program, building once and saying so once", async () => {
     const { fetch, builds } = await freshEntry();
     expect((await fetch(local())).status).toBe(200);
-    vi.spyOn(Compiled, "hasProgram").mockReturnValue(true);
+    const program = builds.mock.results[0]?.value["~programId"];
+    vi.spyOn(Compiled, "hasProgram").mockImplementation((id) => id === program);
     const moved = local();
     let statuses: number[] = [];
     const logs = await captureLogs(async (lines) => {
