@@ -319,10 +319,13 @@ describe("`afterClose`", () => {
   function held() {
     const [mounted, setMounted] = createSignal(true);
     const [open, setOpen] = createSignal(true);
-    const gone = Promise.withResolvers<void>();
+    let left = () => {};
+    const gone = new Promise<void>((resolve) => {
+      left = resolve;
+    });
     const afterClose = vi.fn(() => {
       setMounted(false);
-      gone.resolve();
+      left();
     });
     const result = render(() => (
       <Show when={mounted()}>
@@ -334,7 +337,7 @@ describe("`afterClose`", () => {
       </Show>
     ));
     const dialog = result.container.querySelector("dialog")!;
-    return { ...result, dialog, afterClose, gone: gone.promise, setOpen, setMounted };
+    return { ...result, dialog, afterClose, gone, setOpen, setMounted };
   }
 
   it("lets a caller that mounts the modal only while wanted play the exit on Escape", async () => {
