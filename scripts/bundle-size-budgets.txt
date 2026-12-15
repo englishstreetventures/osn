@@ -59,8 +59,8 @@
 # itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing dialog's
 # input and focus, and gains afterClose and useModalClose; the guest site's animated modal and consent preferences
 # leave their parent from afterClose. Its base, main at ab4d3fc48, measured 233036 B on this machine, and the
-# branch adds 104 B. Rounded up to the next 100 B, as above.
-cire/invites   worker  233200   # measured 233140
+# branch adds 62 B. Rounded up to the next 100 B, as above.
+cire/invites   worker  233200   # measured 233098
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -128,12 +128,12 @@ cire/invites   worker  233200   # measured 233140
 # cire/host is then raised by 52 B for the guest editor's check on stray dots in an address, its check of only an
 # address the organiser changed, and the import error that names stray dots (2026-12-16), on main's 604150 from the
 # same machine. The threshold is the measured total.
-# cire/host is then raised by 915 B for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes
+# cire/host is then raised by 882 B for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes
 # Escape itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing
 # dialog's input and focus, and gains afterClose and useModalClose; the event drawer and the image crop hold their
 # own open state and leave from afterClose, and the delete-wedding and unlock-code dialogs clear their field from
 # it. Its base, main at ab4d3fc48, measured 604003 B on this machine. The threshold is the measured total.
-cire/host      static  604918   # measured 604918
+cire/host      static  604885   # measured 604885
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -153,8 +153,8 @@ cire/vendor    static  155398   # measured 155398
 # cire/landing is then raised for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes Escape
 # itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing dialog's
 # input and focus, and gains afterClose and useModalClose. Its base, main at ab4d3fc48, measured 72159 B on this
-# machine, and the branch adds 808 B. The threshold is the measured total.
-cire/landing   static  72967    # measured 72967
+# machine, and the branch adds 776 B. The threshold is the measured total.
+cire/landing   static  72935    # measured 72935
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
