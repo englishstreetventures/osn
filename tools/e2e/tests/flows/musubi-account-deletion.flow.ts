@@ -469,6 +469,9 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     ) ?? false,
   );
 
+  await flow.step("cire has ended the person's sessions, in a second now past", () =>
+    expect.poll(cireTakesSignInsAgain, { timeout: 10_000 }).toBe(true),
+  );
   await flow.step("cire: start a sign-in while signed in to Musubi", async () => {
     await page.goto(`${ORIGINS.cireHost}/login/`);
     await page.getByRole("button", { name: "Continue with musubi" }).click();
@@ -852,6 +855,17 @@ function sessionsHeldByCire(): string {
     CIRE_SESSIONS.side,
   );
   return `${row?.kept ?? "missing"} ${row?.side ?? "missing"}`;
+}
+
+function cireTakesSignInsAgain(): boolean {
+  const asked = deletedAt();
+  const ended = queryOne<{ at: number }>(
+    DB_FILES.cire,
+    "SELECT created_at AS at FROM organiser_sessions WHERE id = ?",
+    `osr_${P.profileId}`,
+  )?.at;
+  if (asked === null || ended === undefined) return false;
+  return ended >= asked && Math.floor(suiteNow() / 1000) > ended;
 }
 
 function leaverOrganiserSessions(): number {
