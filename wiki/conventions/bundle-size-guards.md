@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Guards with a threshold
@@ -522,6 +522,53 @@ on `refactor/shared-ui-sdk-popover`. By file: `gzip -n` of each
 the hash. First load: Node's `gzipSync`, default level, summed over the `.js`
 of `OrganiserApp`'s chunk, the renderer chunk and every chunk they import
 statically.*
+
+### `cire/host` raised for six popovers on `@shared/ui`'s Popover
+
+The date and colour pickers, the checklist row's assign and time popovers, the
+rail's locked-module card and the RSVP table's reply key move from UI SDK's
+raw popover onto `@shared/ui`'s `Popover` (englishstreetventures/osn#2803).
+The total grows by 116 B. By file, with the guard's `gzip -n`: the wrapper's
+code moves out of the popover chunk (−15248 B) into a chunk the bundler now
+names after `windowed-rows` (+15356 B), since more of the first load imports
+it; `ColorPicker`'s chunk grows 67 B and `DatePicker`'s 37 B for the wrapper's
+props; `OrganiserApp`'s chunk shrinks 59 B and the tooltip chunk 60 B;
+`GuestsEditor`'s grows 16 B; the other files, the stylesheet among them, add
+7 B between them. UI SDK's popup chunk is unchanged. The threshold is the
+measured total, by the owner's rule for the move.
+
+| Build | Total (guard) | First load (JS) |
+|---|---:|---:|
+| `bd4dcd3d2`, raw UI SDK | 605435 B, 111 files | 332302 B, 78 chunks |
+| the branch, `@shared/ui` | **605551 B**, 111 files (+116) | 332334 B, 78 chunks (+32) |
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `bd4dcd3d2` and
+on `refactor/shared-ui-sdk-host-popovers`. By file: `gzip -n` of each `.js`
+and `.css` file in `dist/_astro`, matched across builds by name without the
+hash. First load: Node's `gzipSync`, default level, summed over the `.js` of
+`OrganiserApp`'s chunk, the renderer chunk and every chunk they import
+statically.*
+
+### `cire/host` raised for two popovers on the accent look
+
+The guest editor's cut-short event name and an RSVP's dietary picker take
+`variant="accent"` and set their text size and wrapping on a child. The total
+grows by 24 B, from 605551 B to 605575 B across 111 files. The threshold is the
+measured total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers`.*
+
+With `main`'s fix for Tab from the sheet's locked card
+(englishstreetventures/osn#2849) merged in, the rail's card renders where it is
+written and the sheet's into its row's `<li>`. The total grows by 7 B more, to
+605582 B across 111 files, and the threshold is that total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers` with `main` at `3caca193a` merged in.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

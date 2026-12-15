@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 # Host Portal Layout System
 
@@ -182,7 +182,7 @@ component was previously reading a container it did not live in.
   rail, collapsed holds the design and its trade-offs.
   A row for a module the wedding's tier does not include stays on both the rail
   and the phone's module menu, faded to `text-text-faint` and inert: it navigates nowhere, and
-  a press — click, tap, Enter or Space — opens a card (a UI SDK popover)
+  a press — click, tap, Enter or Space — opens a card (`@shared/ui`'s `Popover`)
   naming the tier that includes it — "Included with Gold", in `gold-ink` because
   it is small text that has to be read — with an **Upgrade to Gold** button.
   The row's accessible name carries the same words, so the lock is heard while

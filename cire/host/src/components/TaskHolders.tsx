@@ -1,8 +1,9 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { Notice } from "@shared/ui/ui/notice";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@shared/ui/ui/popover";
+import type { SafeProps } from "@shared/ui/ui/props";
 import type { JSX } from "@solidjs/web";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { createDroplet } from "../lib/droplet";
@@ -138,10 +139,27 @@ export default function TaskHolders(props: TaskHoldersProps) {
   );
 }
 
+function AssignTrigger(props: SafeProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...props}
+      class="group flex items-center -space-x-2 rounded-full outline-offset-2"
+    />
+  );
+}
+
+function AssignHeading(props: SafeProps<"h2">) {
+  return (
+    <h2 {...props} class={`${eyebrowClass({ tone: "muted" })} px-4 pt-3 pb-2`}>
+      {props.children}
+    </h2>
+  );
+}
+
 function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) => JSX.Element }) {
   const [open, setOpen] = createSignal(false);
   const droplet = createDroplet();
-  let trigger: HTMLButtonElement | undefined;
   let fromPanel: ((e: KeyboardEvent) => void) | undefined;
 
   return (
@@ -154,9 +172,8 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
       }}
     >
       <PopoverTrigger
-        ref={trigger}
         aria-label={`Assign people to ${props.title}`}
-        class="group flex items-center -space-x-2 rounded-full outline-offset-2"
+        render={(attrs) => <AssignTrigger {...attrs} />}
       >
         {props.stack(true)}
         <span
@@ -178,12 +195,16 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
-        align={droplet.align(trigger)}
+        align="end"
         sideOffset={6}
         initialFocus="content"
+        motion="droplet-popover"
+        padding="none"
+        variant="accent"
+        container={null}
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-solid"
+        class="flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
         onKeyDown={(e: KeyboardEvent) => {
           if (e.target === e.currentTarget && !(e.key === "Tab" && e.shiftKey)) {
             fromPanel?.(e);
@@ -194,7 +215,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         }}
       >
         <div class="droplet-popover-body flex min-h-0 flex-col">
-          <PopoverTitle class={`${eyebrowClass({ tone: "muted" })} px-4 pt-3 pb-2`}>
+          <PopoverTitle render={(attrs) => <AssignHeading {...attrs} />}>
             Assign people
           </PopoverTitle>
           <PeopleList {...props} answerPanel={(answer) => (fromPanel = answer)} />

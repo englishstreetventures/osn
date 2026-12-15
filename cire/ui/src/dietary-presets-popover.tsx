@@ -60,9 +60,10 @@ export default function DietaryPresetsPopover<K extends string = DietaryPreset>(
           align="start"
           sideOffset={6}
           padding="none"
+          variant="accent"
           class="w-auto max-w-xs"
         >
-          <div class="p-4">
+          <div class="text-ui-sm p-4 wrap-break-word">
             <DietaryPresets {...props} wrap />
           </div>
         </PopoverContent>

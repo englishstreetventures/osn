@@ -505,6 +505,34 @@ describe("the popover, from the keyboard", () => {
   });
 });
 
+describe("where the popover sits", () => {
+  it("hangs from the trigger's end where there is room, in the task list right after its trigger", async () => {
+    await page.viewport(1280, 800);
+    setCachedTasks("wed_1", readTaskList("wed_1", { tasks: TASKS, viewerHostId: "whost_ana" }));
+    render(() => (
+      <div style={{ width: "700px", "margin-left": "200px", padding: "16px" }}>
+        <ChecklistView weddingId="wed_1" canEdit={true} />
+      </div>
+    ));
+    const list = await screen.findByTestId("tasks-day_of");
+    const trigger = triggerFor("Bring the rings");
+    const { left, right } = trigger.getBoundingClientRect();
+    expect(right - 320).toBeGreaterThan(8);
+    expect(left + 320).toBeLessThan(1280 - 8);
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Set task time" });
+    await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
+
+    expect(dialog.getAttribute("data-align")).toBe("end");
+    expect(dialog.getBoundingClientRect().right).toBeCloseTo(
+      trigger.getBoundingClientRect().right,
+      0,
+    );
+    expect(list.contains(dialog)).toBe(true);
+    expect(trigger.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe("a viewer's checklist", () => {
   for (const theme of THEMES) {
     it(`shows each time as words, with nothing to press — 390px, ${theme}`, async () => {

@@ -271,7 +271,7 @@
         "allow": ["layout"],
         "contracts": [
           {
-            "pattern": "^(Card|CardContent|CardFooter|CardHeader|Modal|DialogFooter|DialogHeader|PopoverTrigger|DropdownMenuTrigger)$",
+            "pattern": "^(Card|CardContent|CardFooter|CardHeader|Modal|DialogFooter|DialogHeader|PopoverContent|PopoverTrigger|DropdownMenuTrigger)$",
             // The two `max-w-*` families have to be named: the rule classifies
             // a class with `cn`'s own grammar, and that grammar models `max-w-*`
             // only on Tailwind's built-in steps. A `max-w-*` built from any
