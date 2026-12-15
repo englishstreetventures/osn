@@ -1,5 +1,6 @@
 import { rsvps, guests } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   parsePresets,
@@ -23,7 +24,6 @@ import {
 } from "../db";
 import { metricRsvpUpserted } from "../metrics";
 import type { RsvpWriter } from "../metrics";
-import { DIETARY_CONSENT_VERSION } from "../schemas/rsvp";
 import type { RsvpRecord } from "../schemas/rsvp";
 import {
   buildHostStatusStatement,
@@ -79,7 +79,7 @@ export function dietaryConsentVersionFor(source: ConsentSource, isPlusOne = fals
         ? ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version
         : ORGANISER_DIETARY_ATTESTATION.version;
     case "guest":
-      return DIETARY_CONSENT_VERSION;
+      return GUEST_DIETARY_CONSENT.version;
   }
 }
 
@@ -104,7 +104,7 @@ export function isDietaryConsentCurrent(row: {
       row.source === "inviter_attested" && row.version === PLUS_ONE_DIETARY_ATTESTATION.version
     );
   }
-  return row.source === "guest" && row.version === DIETARY_CONSENT_VERSION;
+  return row.source === "guest" && row.version === GUEST_DIETARY_CONSENT.version;
 }
 
 function writerOf(source: ConsentSource): RsvpWriter {

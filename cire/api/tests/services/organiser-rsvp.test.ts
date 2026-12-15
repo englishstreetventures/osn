@@ -10,6 +10,7 @@ import {
   rsvps,
 } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
@@ -20,7 +21,6 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { dietaryConsentVersionFor, rsvpService } from "../../src/services/rsvp";
 import { seedPlusOne } from "../test-helpers/plus-one";
@@ -525,7 +525,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "Coeliac",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: DIETARY_CONSENT_VERSION,
+        dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
         consentSource: "guest",
         createdAt: consentAt,
       })
@@ -551,7 +551,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         dietary: "Coeliac",
         presets: "",
         at: consentAt,
-        version: DIETARY_CONSENT_VERSION,
+        version: GUEST_DIETARY_CONSENT.version,
         source: "guest",
       },
     ]);

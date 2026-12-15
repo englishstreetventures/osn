@@ -2,14 +2,13 @@ import { describe, it, expect } from "bun:test";
 
 import { guests, rsvps as rsvpsTable } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import { isAttestedNameRefusal, rsvpService } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
@@ -132,7 +131,7 @@ describe("rsvpService.submitRsvp", () => {
               .all(),
           ),
         );
-        expect(row?.version).toBe(DIETARY_CONSENT_VERSION);
+        expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
         expect(row?.at).toBeInstanceOf(Date);
         expect(row!.at!.getTime()).toBeGreaterThanOrEqual(before);
       }),
@@ -178,7 +177,7 @@ describe("rsvpService.submitRsvp", () => {
           dietaryPresets: [],
           dietaryConsent: true,
         });
-        expect((yield* read())?.version).toBe(DIETARY_CONSENT_VERSION);
+        expect((yield* read())?.version).toBe(GUEST_DIETARY_CONSENT.version);
 
         yield* rsvpService.submitRsvp({
           guestId: priya.id,
@@ -363,7 +362,7 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
             ).then((rows) => rows[0]),
           );
 
-        expect((yield* consentFor(HINDU_ID))?.version).toBe(DIETARY_CONSENT_VERSION);
+        expect((yield* consentFor(HINDU_ID))?.version).toBe(GUEST_DIETARY_CONSENT.version);
         expect((yield* consentFor(HINDU_ID))?.at).toBeInstanceOf(Date);
         expect((yield* consentFor(RECEPTION_ID))?.at).toBeNull();
         expect((yield* consentFor(RECEPTION_ID))?.version).toBeNull();

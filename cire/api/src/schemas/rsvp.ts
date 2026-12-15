@@ -4,9 +4,6 @@ import { Effect, Schema } from "effect";
 const MAX_DIETARY_CHARS = 500;
 const MAX_RSVP_BATCH = 200;
 
-// WARNING: change this in one commit with cire/db/seed/data/rsvps.ts, the generated cire/db/seed/dev-seed.sql and wiki/compliance/data-map.md.
-export const DIETARY_CONSENT_VERSION = "2026-09-17";
-
 const DietaryText = Schema.String.check(Schema.isMaxLength(MAX_DIETARY_CHARS));
 
 const DietaryPresets = Schema.Array(Schema.Literals(DIETARY_PRESETS)).check(

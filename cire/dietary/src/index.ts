@@ -218,7 +218,27 @@ export function formatDietaryCell(keys: readonly string[], freeText: string): st
 }
 
 export {
+  consentCoversAnswers,
+  type ConsentSource,
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+  rsvpConsentVersionFor,
 } from "./attestation";
+export {
+  hasHiddenCharacter,
+  MAX_ANSWERS_PER_SUBMIT,
+  MAX_LIVE_OPTIONS_PER_QUESTION,
+  MAX_LIVE_QUESTIONS_PER_EVENT,
+  MAX_OPTION_LABEL_CHARS,
+  MAX_OPTIONS_PER_QUESTION,
+  MAX_QUESTION_PROMPT_CHARS,
+  MAX_QUESTIONS_PER_EVENT,
+  MAX_TEXT_ANSWER_CHARS,
+  normaliseRsvpText,
+} from "./questions";

@@ -1,8 +1,25 @@
 /**
+ * What a guest agrees to when they give their own dietary requirements, and
+ * the version that names those words: the invite renders `text` beside the box,
+ * and the API stamps `version` onto a guest's own reply.
+ *
+ * Changing `text` means changing `version` in the same commit (the test beside
+ * this file pins the two together), and with it the seed's copy in
+ * `cire/db/seed/data/rsvps.ts`, the generated `cire/db/seed/dev-seed.sql` and
+ * the consent-record row of `wiki/compliance/data-map.md`. A bare date, so it
+ * can never equal an attestation's prefixed version.
+ */
+export const GUEST_DIETARY_CONSENT = {
+  version: "2026-09-17",
+  /** The sentence beside the box. `names` is every member it covers, already
+   *  joined ("Ada", "Ada and Bo"). */
+  text: (names: string): string =>
+    `I agree to the dietary requirements above — for ${names} — being stored and shared with the caterers for this wedding.`,
+} as const;
+
+/**
  * The attestation wordings for dietary requirements given on someone else's
- * behalf, each with the version that names it. A guest's own consent is
- * versioned by the API (`DIETARY_CONSENT_VERSION` in
- * `cire/api/src/schemas/rsvp.ts`); these are the other three.
+ * behalf, each with the version that names it.
  *
  * What a household confirms when it gives a plus-one's dietary requirements,
  * and the version that names those words.
@@ -93,3 +110,82 @@ export const ORGANISER_PLUS_ONE_DIETARY_ATTESTATION = {
   /** The sentence beside the box. */
   text: "I confirm the plus-one consented to their dietary requirements being stored and shared with the caterers for this wedding.",
 } as const;
+
+/**
+ * Who made a consent record: the guest about themself, the household about its
+ * plus-one, or an organiser recording a phone or paper reply. The values of
+ * `rsvps.consent_source`.
+ */
+export type ConsentSource = "guest" | "inviter_attested" | "organiser_attested";
+
+/**
+ * The RSVP consent copies: each widens its dietary copy above to cover meal
+ * choices and the answers to the couple's questions, so one tick covers
+ * everything a reply holds. A reply's answers are stored only under one of
+ * these versions ({@link consentCoversAnswers}); the dietary-only versions above
+ * stay accepted for dietary data alone until every writer sends these.
+ *
+ * Changing a copy's `text` means changing its `version` in the same commit (the
+ * test beside this file pins each pair), and `wiki/compliance/data-map.md` with
+ * them.
+ */
+export const GUEST_RSVP_CONSENT = {
+  version: "2026-12-15",
+  /** The sentence beside the box. `names` is every member it covers, already
+   *  joined. */
+  text: (names: string): string =>
+    `I agree to the dietary requirements, meal choices and answers above — for ${names} — being stored for this wedding and shared with the couple and their caterers.`,
+} as const;
+
+/** The household's RSVP attestation for its plus-ones. See {@link GUEST_RSVP_CONSENT}. */
+export const PLUS_ONE_RSVP_ATTESTATION = {
+  version: "inviter-2026-12-15",
+  /** The sentence the box adds when a plus-one is named. `names` is every
+   *  plus-one it covers, already joined. */
+  text: (names: string): string =>
+    `I confirm that ${names} agreed to their dietary requirements, meal choices and answers above being stored for this wedding and shared with the couple and their caterers.`,
+} as const;
+
+/** The organiser's RSVP attestation for a guest. See {@link GUEST_RSVP_CONSENT}. */
+export const ORGANISER_RSVP_ATTESTATION = {
+  version: "organiser-2026-12-15",
+  text: "I confirm the guest consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+} as const;
+
+/** The organiser's RSVP attestation for a plus-one. See {@link GUEST_RSVP_CONSENT}. */
+export const ORGANISER_PLUS_ONE_RSVP_ATTESTATION = {
+  version: "organiser-plus-one-2026-12-15",
+  text: "I confirm the plus-one consented to their dietary requirements, meal choices and answers being stored for this wedding and shared with the caterers.",
+} as const;
+
+/**
+ * The RSVP consent version a writer ticks for a reply about one person: the
+ * guest's own copy, the household's attestation for its plus-one, or the
+ * organiser's attestation, which speaks of the guest or, on a plus-one's reply,
+ * of the plus-one.
+ */
+export function rsvpConsentVersionFor(source: ConsentSource, isPlusOne: boolean): string {
+  switch (source) {
+    case "inviter_attested":
+      return PLUS_ONE_RSVP_ATTESTATION.version;
+    case "organiser_attested":
+      return isPlusOne
+        ? ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version
+        : ORGANISER_RSVP_ATTESTATION.version;
+    case "guest":
+      return GUEST_RSVP_CONSENT.version;
+  }
+}
+
+/**
+ * Whether a reply's consent record covers its answers and meal choice: the
+ * version stored must be the RSVP copy its writer ticks for that person. A
+ * dietary-only version never does, since those words named no answers.
+ */
+export function consentCoversAnswers(
+  version: string | null,
+  source: ConsentSource,
+  isPlusOne: boolean,
+): boolean {
+  return version === rsvpConsentVersionFor(source, isPlusOne);
+}

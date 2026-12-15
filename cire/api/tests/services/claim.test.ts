@@ -13,7 +13,11 @@ import {
   weddings,
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { ORGANISER_DIETARY_ATTESTATION, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  ORGANISER_DIETARY_ATTESTATION,
+  PLUS_ONE_DIETARY_ATTESTATION,
+} from "@cire/dietary";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -21,7 +25,6 @@ import { TestClock } from "effect/testing";
 import type { Db } from "../../src/db";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import {
   type AccountLinkGate,
   claimService,
@@ -174,7 +177,7 @@ describe("claimService.lookup", () => {
             ),
           );
 
-        yield* insertRsvp(HINDU_ID, DIETARY_CONSENT_VERSION);
+        yield* insertRsvp(HINDU_ID, GUEST_DIETARY_CONSENT.version);
         yield* insertRsvp(RECEPTION_ID, "2000-01-01");
 
         const result = yield* claimService.lookup("TESTONE-IVY-AA11");
@@ -941,10 +944,10 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
           createdAt: new Date(),
         })
         .run();
-    reply(bo.id, first, "guest", DIETARY_CONSENT_VERSION);
+    reply(bo.id, first, "guest", GUEST_DIETARY_CONSENT.version);
     reply(bo.id, second, "organiser_attested", ORGANISER_DIETARY_ATTESTATION.version);
     reply(samId, first, "inviter_attested", PLUS_ONE_DIETARY_ATTESTATION.version);
-    reply(samId, second, "inviter_attested", DIETARY_CONSENT_VERSION);
+    reply(samId, second, "inviter_attested", GUEST_DIETARY_CONSENT.version);
 
     const claim = await run(claimService.lookup("TESTTWO-OAK-BB22"));
     const current = (guestId: string, eventId: string) =>

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, guests, rsvps, weddings, weddingHosts } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
@@ -13,7 +14,6 @@ import { and, eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import { appRequest, recordStatements } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -340,7 +340,7 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
         dietary: "Coeliac",
         dietaryPresets: "gluten,other",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: DIETARY_CONSENT_VERSION,
+        dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
         consentSource: "guest",
         createdAt: consentAt,
       })
@@ -365,7 +365,7 @@ describe("PUT …/rsvps/:eventId — a status-only reply over a guest's own answ
       dietary: "Coeliac",
       presets: "gluten,other",
       at: consentAt,
-      version: DIETARY_CONSENT_VERSION,
+      version: GUEST_DIETARY_CONSENT.version,
       source: "guest",
     });
   });

@@ -1,4 +1,4 @@
-import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresets from "@cire/ui/dietary-presets";
 import Reveal from "@cire/ui/reveal";
@@ -618,9 +618,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
             aria-invalid={refuses("consent") ? "true" : undefined}
             label={
               <>
-                I agree to the dietary requirements above — for{" "}
-                {formatNames(ownWithDietaryData().map((m) => m.firstName))} — being stored and
-                shared with the caterers for this wedding. See our{" "}
+                {GUEST_DIETARY_CONSENT.text(
+                  formatNames(ownWithDietaryData().map((m) => m.firstName)),
+                )}{" "}
+                See our{" "}
                 <a
                   href="/privacy/"
                   target="_blank"

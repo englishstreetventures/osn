@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, guests, rsvpChanges, rsvps, weddings } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -13,7 +13,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { CIRE_METRICS } from "../../src/metrics";
-import { DIETARY_CONSENT_VERSION } from "../../src/schemas/rsvp";
 import { hostCodeService } from "../../src/services/host-code";
 import { eff } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -642,7 +641,7 @@ describe("POST /api/rsvp", () => {
           .all();
         expect(row?.dietary).toBe("Coeliac");
         expect(row?.at).toBeInstanceOf(Date);
-        expect(row?.version).toBe(DIETARY_CONSENT_VERSION);
+        expect(row?.version).toBe(GUEST_DIETARY_CONSENT.version);
       }),
     ),
   );
@@ -887,7 +886,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       {
         dietaryPresets: ["halal"],
         dietaryConsent: true,
-        dietaryAttestation: DIETARY_CONSENT_VERSION,
+        dietaryAttestation: GUEST_DIETARY_CONSENT.version,
       },
     ]) {
       const res = await send({
@@ -972,7 +971,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       presets: "halal,other",
     });
     expect(sam?.at).toBeInstanceOf(Date);
-    expect(boRow).toMatchObject({ source: "guest", version: DIETARY_CONSENT_VERSION });
+    expect(boRow).toMatchObject({ source: "guest", version: GUEST_DIETARY_CONSENT.version });
 
     const body = (await res.json()) as {
       rsvps: Array<Record<string, unknown> & { guestId: string }>;
