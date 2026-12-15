@@ -676,9 +676,8 @@ export async function routeOidcLegsFrom(
   address: string,
 ): Promise<{ readonly sent: () => number }> {
   let sent = 0;
-  const leg = (url: URL) =>
-    url.origin === apiOrigin &&
-    (url.pathname === "/api/auth/oidc/start" || url.pathname === "/api/auth/oidc/callback");
+  const origin = apiOrigin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const leg = new RegExp(`^${origin}/api/auth/oidc/(?:start|callback)(?:[?#]|$)`);
   await context.route(leg, async (route: Route) => {
     sent += 1;
     await route.continue({
@@ -988,7 +987,7 @@ export async function declineCireHostSignIn(
   const context = page.context();
   const legs = await routeOidcLegsFrom(context, ORIGINS.cireApi, CIRE_DECLINE_ADDRESS);
   await callOsnApiFrom(context, CIRE_DECLINE_ADDRESS);
-  const sessionsBefore = organiserSessions();
+  const sessionsBefore = allOrganiserSessions();
 
   const returnTo = await flow.step("organiser, signed out, opens the portal root", async () => {
     await page.goto(`${ORIGINS.cireHost}/`);
@@ -1043,7 +1042,11 @@ export async function declineCireHostSignIn(
   flow.check("decline: cire-api's two legs went from the decline address", 2, legs.sent());
   const cookie = await cookieNamed(context, ORIGINS.cireApi, "cire_org_session");
   flow.check("decline: no cire_org_session set", false, cookie !== undefined);
-  flow.check("decline: no organiser_sessions row added", 0, organiserSessions() - sessionsBefore);
+  flow.check(
+    "decline: no organiser_sessions row added",
+    0,
+    allOrganiserSessions() - sessionsBefore,
+  );
   return legs;
 }
 
@@ -1124,6 +1127,14 @@ async function devLogin(flow: Flow, page: Page): Promise<void> {
     flow.recordRequest("POST", url, response.status());
     expect(response.status(), "dev login").toBe(200);
   });
+}
+
+function allOrganiserSessions(): number {
+  const row = queryOne<{ n: number }>(
+    DB_FILES.cire,
+    "SELECT count(*) AS n FROM organiser_sessions",
+  );
+  return row?.n ?? 0;
 }
 
 function organiserSessions(): number {
