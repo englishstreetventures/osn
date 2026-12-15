@@ -43,6 +43,15 @@ export interface PlusOneRecord {
   eventIds: string[];
 }
 
+/** What a rename did: whether the name moved, and what of the plus-one's went
+ *  with it. */
+export interface PlusOneRename {
+  plusOne: PlusOneRecord;
+  changed: boolean;
+  dietaryCleared: boolean;
+  answersCleared: boolean;
+}
+
 interface PlusOneName {
   firstName: string;
   lastName: string;
@@ -307,11 +316,7 @@ function writeName(
     | {
         dietary: false;
       },
-): Effect.Effect<
-  { plusOne: PlusOneRecord; changed: boolean; dietaryCleared: boolean; answersCleared: boolean },
-  PlusOneNotFound,
-  DbService
-> {
+): Effect.Effect<PlusOneRename, PlusOneNotFound, DbService> {
   return Effect.gen(function* () {
     if (plusOne.firstName === clean.firstName && plusOne.lastName === clean.lastName) {
       return { plusOne, changed: false, dietaryCleared: false, answersCleared: false };
@@ -625,13 +630,14 @@ export const plusOneService = {
    * Correct the name of the plus-one `inviterGuestId` brought, as an editor.
    * Not gated by the RSVP deadline or the permission: after the deadline the
    * household can no longer rename them, and a controller must still be able
-   * to correct a name (Art. 16).
+   * to correct a name (Art. 16). A correction keeps the plus-one's dietary
+   * answer and their answers to the couple's questions, and the result says so.
    */
   renameAsOrganiser(input: {
     weddingId: string;
     inviterGuestId: string;
     name: PlusOneName;
-  }): Effect.Effect<{ plusOne: PlusOneRecord }, PlusOneNotFound, DbService> {
+  }): Effect.Effect<PlusOneRename, PlusOneNotFound, DbService> {
     const { weddingId, inviterGuestId } = input;
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -661,7 +667,7 @@ export const plusOneService = {
       if (!current) return yield* Effect.fail(new PlusOneNotFound());
       const renamed = yield* writeName(current, undefined, clean, { dietary: false });
       if (renamed.changed) yield* Effect.sync(() => metricPlusOneChanged("renamed", "organiser"));
-      return { plusOne: renamed.plusOne };
+      return renamed;
     }).pipe(Effect.withSpan("cire.plus_one.renameAsOrganiser"));
   },
 

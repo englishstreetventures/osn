@@ -830,6 +830,48 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     expect(stored().replies[0]?.dietaryConsentAt?.getTime()).toBeGreaterThan(givenAt.getTime());
   });
 
+  it("drops the consent record with the last answer it stood for on a status-only reply, and keeps one that stands for anything else", async () => {
+    const clearMeal = { status: "attending", answers: [{ questionId: MEAL, clear: true }] };
+    const none = {
+      dietaryConsentVersion: null,
+      dietaryConsentAt: null,
+      consentSource: "organiser_attested",
+      dietaryAttestedByOsnProfileId: null,
+    };
+    const record = {
+      dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
+      dietaryConsentAt: expect.any(Date),
+      consentSource: "organiser_attested",
+      dietaryAttestedByOsnProfileId: OWNER,
+    };
+    const alsoHeld: [string, object, object][] = [
+      ["nothing else", {}, none],
+      ["a note", { dietary: "Halal" }, record],
+      ["a preset", { dietaryPresets: ["halal"] }, record],
+      ["a second answer", { more: [{ questionId: SONG, rev: 1, textValue: "Waterloo" }] }, record],
+      ["the household's answer", { more: [{ questionId: BUS, rev: 1, boolValue: true }] }, record],
+    ];
+    for (const [held, { more = [], ...dietary }, left] of alsoHeld as [
+      string,
+      { more?: unknown[] },
+      object,
+    ][]) {
+      const { app, path, stored } = setUp();
+      const first = await put(app, path, OWNER, {
+        status: "attending",
+        ...dietary,
+        ...ATTESTED_RSVP,
+        answers: [mealAnswer, ...more],
+      });
+      expect({ held, status: first.status }).toEqual({ held, status: 200 });
+      expect(stored().replies).toEqual([expect.objectContaining(record)]);
+      expect((await put(app, path, EDITOR, clearMeal)).status).toBe(200);
+      const { person, replies } = stored();
+      expect(person.some((a) => a.questionId === MEAL)).toBe(false);
+      expect({ held, reply: replies[0] }).toEqual({ held, reply: expect.objectContaining(left) });
+    }
+  });
+
   it("takes a plus-one's own answer under their attestation, and refuses it for the household's", async () => {
     for (const dietaryEdit of [{}, { dietary: "" }]) {
       const { db, app, stored } = setUp();

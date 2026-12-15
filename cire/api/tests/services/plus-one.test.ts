@@ -324,13 +324,18 @@ describe("plusOneService.save — a household rename", () => {
     const save = (firstName: string) =>
       run(plusOneService.save(bo.familyId, bo.id, { firstName, lastName: "" }));
 
-    await run(
-      plusOneService.renameAsOrganiser({
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        inviterGuestId: bo.id,
-        name: { firstName: "Samuel", lastName: "" },
-      }),
-    );
+    const renamed = () =>
+      run(
+        plusOneService.renameAsOrganiser({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          inviterGuestId: bo.id,
+          name: { firstName: "Samuel", lastName: "" },
+        }),
+      );
+    const plusOne = expect.objectContaining({ guestId: samId, firstName: "Samuel" });
+    const kept = { dietaryCleared: false, answersCleared: false };
+    expect(await renamed()).toEqual({ plusOne, changed: true, ...kept });
+    expect(await renamed()).toEqual({ plusOne, changed: false, ...kept });
     expect(answered()).toEqual([bo.id, samId].toSorted());
     expect((await save("Samuel")).answersCleared).toBe(false);
     expect(answered()).toEqual([bo.id, samId].toSorted());

@@ -1170,7 +1170,10 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
   const FISH = "rqo_fish";
   const GONE = "rqo_gone";
 
-  const setUp = async (tier: "ivory" | "gold" = "gold") => {
+  const setUp = async (
+    tier: "ivory" | "gold" = "gold",
+    memberStepExcludedWeddings?: ReadonlySet<string>,
+  ) => {
     const qDb = createDb(":memory:");
     seedDb(qDb);
     setTier(qDb, BOOTSTRAP_WEDDING_ID, tier);
@@ -1209,6 +1212,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       ])
       .run();
     const qApp = createApp(qDb, {
+      memberStepExcludedWeddings,
       claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
       claimSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
       rsvpLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
@@ -1233,7 +1237,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       if (memberId !== null) await chooseMember(qApp, cookie, memberId);
       return cookie;
     };
-    const cookie = await sessionFor("TESTTWO-OAK-BB22", bo.id);
+    const asked = !memberStepExcludedWeddings?.has(BOOTSTRAP_WEDDING_ID);
+    const cookie = await sessionFor("TESTTWO-OAK-BB22", asked ? bo.id : null);
     const sendAs = (sessionCookie: string, rsvpBody: unknown) =>
       qApp.fetch(
         new Request("http://localhost/api/rsvp", {
@@ -1604,6 +1609,43 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect(person.get(MEAL)?.optionId).toBe(FISH);
     expect(person.get(SONG)?.textValue).toBe("Fernando");
     expect(stored().household.map((a) => a.boolValue)).toEqual([false]);
+  });
+
+  it("logs no edit for clearing an answer nobody gave, and one for clearing an answer that stood", async () => {
+    const { qDb, bo, cleo, send, stored } = await setUp();
+    const body = {
+      rsvps: [reply(cleo.id), reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+    };
+    expect((await send({ ...body, answers: [meal(cleo.id)] })).status).toBe(200);
+    const clears: { answer: object; loggedOn: string[] }[] = [
+      { answer: { questionId: SONG, guestId: cleo.id }, loggedOn: [] },
+      { answer: { questionId: BUS }, loggedOn: [] },
+      { answer: { questionId: MEAL, guestId: cleo.id }, loggedOn: [cleo.id] },
+    ];
+    for (const { answer, loggedOn } of clears) {
+      qDb.delete(rsvpChanges).run();
+      const res = await send({ ...body, answers: [{ ...answer, clear: true }] });
+      expect(res.status).toBe(200);
+      const logged = qDb.select().from(rsvpChanges).all();
+      expect(logged.map((c) => [c.kind, c.guestId])).toEqual(
+        loggedOn.map((guestId) => ["reply_edited", guestId]),
+      );
+    }
+    expect(stored().person).toEqual([]);
+  });
+
+  it("labels every answer the household's on a wedding whose guests never say who is replying", async () => {
+    const { bo, send, stored } = await setUp("gold", new Set([BOOTSTRAP_WEDDING_ID]));
+    const res = await send({
+      rsvps: [reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(bo.id), { questionId: BUS, rev: 1, boolValue: true }],
+    });
+    expect(res.status).toBe(200);
+    expect(stored().replies.map((r) => r.submittedByGuestId)).toEqual([null]);
+    expect(stored().household.map((a) => a.answeredBy)).toEqual(["household"]);
+    expect(stored().person.map((a) => a.answeredBy)).toEqual(["household"]);
   });
 
   it("takes a household answer from a member who declines while another is stored as attending", async () => {

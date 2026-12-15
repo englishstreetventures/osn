@@ -532,7 +532,7 @@ export const rsvpService = {
    * `consent_source` while the row holds any dietary data or consent record
    * (that column is then the data's consent basis, given by whoever wrote it);
    * a row holding none is repointed to `organiser_attested`, the writer of
-   * what it now holds. The dietary and consent columns are never written.
+   * what it now holds. The dietary columns are never written.
    * `recorded_by_osn_profile_id` always names this organiser; the attester of
    * a kept consent record stays, and a row holding no record names none.
    *
@@ -546,8 +546,11 @@ export const rsvpService = {
    * {@link QuestionChanged} when its own checks fail. When they write an
    * answer, `consentVersion` names the organiser's attestation: the reply keeps
    * a stored consent record that already covers answers, and otherwise takes
-   * the attestation, made now by this organiser. `attestedName` guards a
-   * plus-one's write as `RsvpInput.attestedName` does, refusing the batch with
+   * the attestation, made now by this organiser. When they only clear, the
+   * reply's consent record goes with the last thing it stood for: it stays
+   * while the reply holds dietary data or {@link holdsAnswers} finds another
+   * answer. `attestedName` guards a plus-one's write as
+   * `RsvpInput.attestedName` does, refusing the batch with
    * {@link PlusOneChanged}.
    */
   recordStatus(input: {
@@ -575,13 +578,25 @@ export const rsvpService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const holdsDietary = sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL`;
       const now = new Date();
+      const { clears, upserts } = input.answers
+        ? answerStatements(db, input.answers.writes, now)
+        : { clears: [], upserts: [] };
+      const recordStands =
+        clears.length === 0
+          ? sql`${rsvps.dietaryConsentVersion} IS NOT NULL`
+          : holdsAnswers(input.guestId, input.eventId);
+      const holds = sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${recordStands}`;
       const attest = input.answers?.consentVersion ?? null;
       const covered = storedConsentCovers(input.answers?.plusOne ?? false);
-      const attested =
+      const consentRecord =
         attest === null
-          ? {}
+          ? clears.length === 0
+            ? {}
+            : {
+                dietaryConsentAt: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryConsentAt} END`,
+                dietaryConsentVersion: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryConsentVersion} END`,
+              }
           : {
               dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${rsvps.dietaryConsentAt.mapToDriverValue(now)} END`,
               dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${attest} END`,
@@ -615,10 +630,10 @@ export const rsvpService = {
             status: input.status,
             submittedByGuestId: null,
             submittedViaLink: false,
-            consentSource: sql`CASE WHEN ${holdsDietary} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
+            consentSource: sql`CASE WHEN ${holds} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
             recordedByOsnProfileId: input.recordedByOsnProfileId,
-            dietaryAttestedByOsnProfileId: sql`CASE WHEN ${holdsDietary} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE NULL END`,
-            ...attested,
+            dietaryAttestedByOsnProfileId: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE NULL END`,
+            ...consentRecord,
           },
         })
         .returning({
@@ -638,9 +653,6 @@ export const rsvpService = {
         },
         now,
       );
-      const { clears, upserts } = input.answers
-        ? answerStatements(db, input.answers.writes, now)
-        : { clears: [], upserts: [] };
       const results = yield* Effect.tryPromise({
         try: () => commitBatchResults(db, [...clears, upsert, ...upserts, record]),
         catch: (error) => error,
