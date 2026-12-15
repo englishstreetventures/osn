@@ -990,9 +990,9 @@ export const hostRsvpNotices = sqliteTable(
  * Emails counted against a key on one UTC day, shared by every Worker isolate,
  * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
  * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
- * address confirmations count on `asks:<osn profile id>`, the host who sends,
+ * address confirmations count on `asks:<osn profile id>`, the profile that sends,
  * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
- * `asks-by:<osn profile id>:<tag>`, that host's asks of that mailbox. The tag is
+ * `asks-by:<osn profile id>:<tag>`, that profile's asks of that mailbox. The tag is
  * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
  * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
  * address can be tested against it. Rows older than the current day are deleted

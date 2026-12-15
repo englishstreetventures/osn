@@ -198,13 +198,14 @@ export type WrittenRow = Pick<LogRow, "id" | "result" | "reason">;
 /**
  * Claim an ask for each of `rows` that names a mailbox, for `claimId`: only
  * while its seat stands, the address is neither confirmed nor suppressed, the
- * mailbox is not {@link askBlocked}, and the host has asks left that day, for
- * anyone and for this mailbox ({@link ASKS_PER_HOST_AND_MAILBOX_PER_DAY}). None
- * for no mailbox.
+ * mailbox is not {@link askBlocked}, and the host's profile has asks left that
+ * day, for anyone and for this mailbox
+ * ({@link ASKS_PER_HOST_AND_MAILBOX_PER_DAY}). None for no mailbox.
  *
  * A mailbox that has had {@link ASKS_PER_MAILBOX_PER_DAY} that day from every
  * wedding together is claimed all the same, so its ask counts for the wedding
- * and the host like any other. {@link insertLogStatement} then holds it back.
+ * and the host's profile like any other. {@link insertLogStatement} then holds
+ * it back.
  */
 export function claimAsksStatements(
   db: Db,
@@ -235,9 +236,10 @@ export function claimAsksStatements(
 
 /**
  * Count the asks of `rows` that `claimId` holds for the day: each against the
- * host, the host and the mailbox, and, unless it is held back, the mailbox. A
- * past day's counts go first. Run it after {@link insertLogStatement}, which
- * reads the mailbox's count as it was. None for no mailbox.
+ * host's profile, the profile and the mailbox, and, unless it is held back, the
+ * mailbox. A past day's counts go first. Run it after
+ * {@link insertLogStatement}, which reads the mailbox's count as it was. None
+ * for no mailbox.
  */
 export function countAsksStatements(
   db: Db,
@@ -267,9 +269,9 @@ export function countAsksStatements(
 /**
  * Give back asks of `claimId` whose batch or email did not go: those `made`
  * and those `held` back to each mailbox's count for the wedding and to the
- * host's counts for the day, and those `made` to each mailbox's count for the
- * day, which a held one never joined. An ask another send has made since
- * stays. None for no mailbox.
+ * host profile's counts for the day, and those `made` to each mailbox's count
+ * for the day, which a held one never joined. An ask another send has made
+ * since stays. None for no mailbox.
  */
 export function releaseAsksStatements(
   db: Db,

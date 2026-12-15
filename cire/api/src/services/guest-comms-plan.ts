@@ -52,15 +52,15 @@ export const REPEAT_WINDOW_S = 10 * 60;
 const MAX_ASKS_PER_MAILBOX = 3;
 const ASK_SPACING_S = 7 * 24 * 60 * 60;
 
-/** Confirmation emails one host may cause in a UTC day, over all their weddings. */
+/** Confirmation emails one host profile may cause in a UTC day, over all its weddings. */
 export const ASKS_PER_HOST_PER_DAY = 1000;
 
 /** Confirmation emails one mailbox gets in a UTC day, over every wedding. */
 export const ASKS_PER_MAILBOX_PER_DAY = 5;
 
 /**
- * Asks one host may make of one mailbox in a UTC day, over all their weddings,
- * so that no host uses up {@link ASKS_PER_MAILBOX_PER_DAY} alone.
+ * Asks one host profile may make of one mailbox in a UTC day, over all its
+ * weddings. Counted by OSN profile, not by account.
  */
 export const ASKS_PER_HOST_AND_MAILBOX_PER_DAY = 2;
 
@@ -281,14 +281,14 @@ async function seatsUsedUp(
 
 /**
  * Read the seats of `request`'s households, the mailboxes the wedding may not
- * ask again yet, what is left of the host's asks for the day and the mailboxes
- * they have asked as often as they may, in one D1 call, and decide what a send
+ * ask again yet, what is left of the host profile's asks for the day and the
+ * mailboxes it has asked as often as it may, in one D1 call, and decide what a send
  * at `now` does with each seat. Writes nothing. A linked account's address is
  * read only for a send that can deliver.
  *
- * A mailbox's day over every wedding ({@link ASKS_PER_MAILBOX_PER_DAY}) is left
- * out: the plan is what a host's preview counts, and nothing a host sees may
- * turn on another wedding's asks.
+ * A mailbox's day over every wedding ({@link ASKS_PER_MAILBOX_PER_DAY}) is not
+ * read: the plan is what a host's preview counts, and a preview must not say
+ * what other weddings have asked.
  */
 export function planGuestMail(
   request: {

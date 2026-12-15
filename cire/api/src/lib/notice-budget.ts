@@ -12,13 +12,13 @@ export const noticeBudgetKey = {
   refund: (weddingId: string): string => `refund:${weddingId}`,
   /** Payout-account notices about one wedding. */
   retire: (weddingId: string): string => `retire:${weddingId}`,
-  /** Owner notices one host caused. */
+  /** Owner notices one OSN profile caused. */
   actor: (osnProfileId: string): string => `${PROFILE_PREFIXES.actor}${osnProfileId}`,
-  /** Confirmation emails one host's sends asked for. */
+  /** Confirmation emails one host profile's sends asked for. */
   asks: (osnProfileId: string): string => `${PROFILE_PREFIXES.asks}${osnProfileId}`,
   /** Confirmation emails sent to one mailbox, for any wedding, by its `mailboxTag`. */
   asksTo: (mailboxTag: string): string => `asks-to:${mailboxTag}`,
-  /** Confirmation emails one host's sends asked for at one mailbox, by its `mailboxTag`. */
+  /** Confirmation emails one host profile's sends asked for at one mailbox, by its `mailboxTag`. */
   asksBy: (osnProfileId: string, mailboxTag: string): string =>
     `${ASKS_BY_PREFIX}${osnProfileId}:${mailboxTag}`,
 } as const;
@@ -27,7 +27,7 @@ export const noticeBudgetKey = {
 export const noticeBudgetDay = (at: Date): string => at.toISOString().slice(0, 10);
 
 /**
- * True for an `owner_notice_budget` row that counts one host's asks at one
+ * True for an `owner_notice_budget` row that counts one host profile's asks at one
  * mailbox, whichever: a range on the key, since `;` is the character after `:`
  * and no profile id holds either.
  */
