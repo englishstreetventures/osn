@@ -25,6 +25,7 @@
         "!**/*.md",
         "!e2e-artifacts/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
         "$TURBO_ROOT$/zap/api/src/**",

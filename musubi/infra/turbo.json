@@ -28,12 +28,12 @@
         "!**/*.md",
         "!e2e-artifacts/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
         "$TURBO_ROOT$/osn/api/src/**",
         "$TURBO_ROOT$/osn/db/src/**",
         "$TURBO_ROOT$/osn/db/drizzle/**",
-        "$TURBO_ROOT$/musubi/billing-api/src/**",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
       ],
