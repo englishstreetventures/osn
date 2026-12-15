@@ -2552,4 +2552,72 @@ describe("one app per isolate, however requests arrive", () => {
     expect(logs.split(KEPT_APP).length - 1).toBe(1);
     expect(logs).toContain('{"binding":"DB"}');
   });
+
+  it("sees each per-run bearer put, changed and deleted while it keeps its app", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("run-secrets");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const FIRST = "first-run-bearer-".repeat(3);
+    const SECOND = "second-run-bearer-".repeat(3);
+    const now = Date.now();
+    const routes = {
+      CIRE_DELETION_REPLAY_SECRET: {
+        path: "/internal/deletion-records/replay",
+        body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
+      },
+      CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
+    };
+    let calls = 0;
+    const call = async (
+      name: keyof typeof routes,
+      held: string | undefined,
+      presented: string,
+    ): Promise<string> => {
+      calls += 1;
+      const { path, body } = routes[name];
+      const sent = new Request(`https://api.example.com${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${presented}`,
+          "cf-connecting-ip": `203.0.113.${100 + calls}`,
+        },
+        body: JSON.stringify(body),
+      }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [name]: held }), ctx);
+      return `${response.status} ${((await response.json()) as { error: string }).error}`;
+    };
+    const run = async (name: keyof typeof routes) => [
+      await call(name, undefined, FIRST),
+      await call(name, FIRST, FIRST),
+      await call(name, SECOND, FIRST),
+      await call(name, SECOND, SECOND),
+      await call(name, undefined, SECOND),
+    ];
+    const answers: Record<string, string[]> = {};
+    const logs = await captureLogs(async () => {
+      await fresh.fetch!(request(), envOn(bindingOn()), ctx);
+      hasProgram.mockImplementation((id) => id instanceof Elysia);
+      answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
+      answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
+    }).finally(() => hasProgram.mockRestore());
+    expect(answers).toEqual({
+      replay: [
+        "501 The deletion replay is off on this instance",
+        "501 no_bucket",
+        "401 Unauthorized",
+        "501 no_bucket",
+        "501 The deletion replay is off on this instance",
+      ],
+      erasure: [
+        "503 unavailable",
+        "400 invalid_request",
+        "401 unauthorised",
+        "400 invalid_request",
+        "503 unavailable",
+      ],
+    });
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
+  });
 });

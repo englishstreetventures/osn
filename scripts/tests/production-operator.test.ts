@@ -2494,7 +2494,9 @@ describe("check-replay and replay-deletions", () => {
         `binding = "DELETION_RECORDS"\\nbucket_name = "${REPLAY.products.cire.bucket}"\\n`,
       ),
     );
-    expect(readRepo("cire/api/src/index.ts")).toContain(`${REPLAY.products.cire.secret}?: string;`);
+    expect(readRepo("cire/api/src/worker-app.ts")).toContain(
+      `${REPLAY.products.cire.secret}?: string;`,
+    );
     expect(readRepo("shared/infra/src/secrets/inventory.ts")).toContain(
       `"${REPLAY.products.cire.secret}"`,
     );

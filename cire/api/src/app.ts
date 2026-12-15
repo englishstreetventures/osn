@@ -24,6 +24,7 @@ import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import type { RunSecret } from "./lib/run-secret";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -311,7 +312,7 @@ export interface AppOptions {
    * run and deletes after. Absent, or shorter than 32 characters ⇒ the route
    * answers 501.
    */
-  deletionReplaySecret?: string | null;
+  deletionReplaySecret?: RunSecret;
   /** Override the deletion replay's rate limiter (useful for testing). */
   deletionReplayLimiter?: RateLimiterBackend;
   /**
@@ -385,7 +386,7 @@ export interface AppOptions {
    * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
    * route answers 503.
    */
-  operatorErasureSecret?: string | null;
+  operatorErasureSecret?: RunSecret;
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**

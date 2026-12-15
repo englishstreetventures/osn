@@ -13,7 +13,7 @@ related:
   - "[[account-deletion]]"
   - "[[cire-auth]]"
   - "[[dsar]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 
 # Backup + Disaster Recovery

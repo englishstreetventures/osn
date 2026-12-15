@@ -16,6 +16,7 @@ import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { resendEmailConfig } from "./lib/resend-email";
+import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { assetReconcileService } from "./services/asset-reconcile";
@@ -135,6 +136,7 @@ const handler: ExportedHandler<Env> = {
     const { app, realtime } = await workerFor(env, env.DB);
 
     setExecutionCtx(request, ctx);
+    setRunSecrets(request, env);
     const response = await runInD1Session(env.DB, () => realtime(request) ?? app.fetch(request));
 
     return response;

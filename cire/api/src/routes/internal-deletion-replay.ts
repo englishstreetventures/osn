@@ -12,6 +12,7 @@ import { Elysia, type HTTPHeaders } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
+import { type RunSecret, runSecretFor } from "../lib/run-secret";
 import { metricDeletionReplayBearerRefused } from "../metrics";
 import { runCire } from "../observability";
 import {
@@ -52,7 +53,7 @@ const decodeBody = Schema.decodeUnknownOption(Schema.Union([ReplayBody, ReleaseB
 
 export interface DeletionReplayRouteOptions {
   /** The bearer the operator presents; absent, or too short, every call answers 501. */
-  readonly secret: string | null;
+  readonly secret: RunSecret;
   /** The `DELETION_RECORDS` bucket; null where none is bound, and every call answers 501. */
   readonly bucket: DeletionRecordBucket | null;
   /** Per-IP limiter a refused bearer spends (fail-closed on an unresolved IP). */
@@ -76,9 +77,10 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  * in constant time with the whole `Authorization` header. The operator puts a
  * fresh one on the Worker for a run and deletes it after; absent, or shorter
  * than {@link MIN_DELETION_REPLAY_SECRET_LENGTH} characters, the route answers
- * 501, never opens. Only a refused caller spends the per-IP limiter, as on
- * the operator's erasure. Mounted before the CSRF origin guard: the call
- * comes from a terminal, with no browser `Origin`.
+ * 501, never opens. It is read from each request's `env`, because an isolate
+ * keeps its app across a secret put or deleted. Only a refused caller spends
+ * the per-IP limiter, as on the operator's erasure. Mounted before the CSRF
+ * origin guard: the call comes from a terminal, with no browser `Origin`.
  *
  * **What it takes.** One of two JSON bodies, decoded with Effect Schema and
  * refusing a field neither names. A replay call: `since` (the restore point,
@@ -108,7 +110,7 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  */
 export const createInternalDeletionReplayRoutes = (
   db: Db,
-  { secret, bucket, limiter }: DeletionReplayRouteOptions,
+  { secret: runSecret, bucket, limiter }: DeletionReplayRouteOptions,
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/replay",
@@ -121,6 +123,7 @@ export const createInternalDeletionReplayRoutes = (
       if (Option.isNone(decoded)) return refuse(set, 422, { error: "invalid_request" });
       const body = decoded.value;
 
+      const secret = runSecretFor(runSecret, request);
       if (!secret || secret.length < MIN_DELETION_REPLAY_SECRET_LENGTH) {
         return refuse(set, 501, { error: "The deletion replay is off on this instance" });
       }

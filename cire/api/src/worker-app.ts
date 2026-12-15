@@ -20,6 +20,7 @@ import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
+import { runSecretOf } from "./lib/run-secret";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -260,8 +261,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     osnAudience: env.OSN_AUDIENCE,
     oidc,
     internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
-    operatorErasureSecret: env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
-    deletionReplaySecret: env.CIRE_DELETION_REPLAY_SECRET ?? null,
+    operatorErasureSecret: runSecretOf("CIRE_OPERATOR_ERASURE_SECRET"),
+    deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     resolveOsnAccountId,
