@@ -106,7 +106,7 @@ curl https://api.cireweddings.com/api/auth/session
 
 ### 5. Verify Data in Grafana
 
-Applies to Bun services with `OTEL_EXPORTER_OTLP_ENDPOINT` configured. For a Worker's logs and traces, use **Workers & Pages → osn-api / cire-api → Observability** in the Cloudflare dashboard.
+Applies to Bun services with `OTEL_EXPORTER_OTLP_ENDPOINT` configured. For a Worker's logs and traces, open **Workers & Pages**, then **osn-api** or **cire-api**, then **Observability** in the Cloudflare dashboard.
 
 1. Open Grafana Cloud explore view
 2. Check **Traces** -- look for spans matching your service name

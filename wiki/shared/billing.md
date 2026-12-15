@@ -62,7 +62,7 @@ Cire's own Connect calls), and the webhook refuses any event naming an account.
 | `@shared/billing/storage/sqlite-schema` | `createBillingSqliteSchema({ prefix })` — drizzle only, so drizzle-kit can load it | yes |
 | `@shared/billing/storage/sqlite` | `createSqliteBillingStorage({ db, schema })` | yes |
 | `@shared/billing/webhook-body` | `readBoundedText`, `MAX_EVENT_BYTES` (64 KB) | yes |
-| `@shared/billing/webhook` | `billingWebhookHandler(billing, { run })`, a plain `Request → Promise<Response>` | yes |
+| `@shared/billing/webhook` | `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>` | yes |
 | `@shared/billing/sync` | `syncPlans` — script only, never at request time | yes (unused there) |
 
 The Stripe request helper, the verifier and `readBoundedText` are copies of
