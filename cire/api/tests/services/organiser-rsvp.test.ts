@@ -10,10 +10,11 @@ import {
   rsvps,
 } from "@cire/db";
 import {
-  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -292,7 +293,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         dietary: "No sesame",
         dietaryPresets: "halal,other",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: PLUS_ONE_DIETARY_ATTESTATION.version,
+        dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
         consentSource: "inviter_attested",
         createdAt: consentAt,
       })
@@ -339,7 +340,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       dietary: "No sesame",
       presets: "halal,other",
       at: consentAt,
-      version: PLUS_ONE_DIETARY_ATTESTATION.version,
+      version: PLUS_ONE_RSVP_ATTESTATION.version,
       source: "inviter_attested",
     });
     expect(result).toEqual({
@@ -359,7 +360,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
     if (!famId) throw new Error("no family");
     const family = await run(rsvpService.getRsvpsForFamily(famId));
     const sams = family.find((r) => r.guestId === samId && r.eventId === hindu);
-    expect(sams?.dietaryConsentCurrent).toBe(true);
+    expect(sams?.consentCurrent).toBe(true);
   });
 
   it("a status-only recording over a household reply with no dietary data repoints the source to the organiser", async () => {
@@ -525,7 +526,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         status: "attending",
         dietary: "Coeliac",
         dietaryConsentAt: consentAt,
-        dietaryConsentVersion: GUEST_DIETARY_CONSENT.version,
+        dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         consentSource: "guest",
         createdAt: consentAt,
       })
@@ -551,7 +552,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         dietary: "Coeliac",
         presets: "",
         at: consentAt,
-        version: GUEST_DIETARY_CONSENT.version,
+        version: GUEST_RSVP_CONSENT.version,
         source: "guest",
       },
     ]);
@@ -562,9 +563,9 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       .get()?.familyId;
     if (!famId) throw new Error("no family");
     const family = await run(rsvpService.getRsvpsForFamily(famId));
-    expect(
-      family.find((r) => r.guestId === adaId && r.eventId === hindu)?.dietaryConsentCurrent,
-    ).toBe(true);
+    expect(family.find((r) => r.guestId === adaId && r.eventId === hindu)?.consentCurrent).toBe(
+      true,
+    );
   });
 
   it("a dietary edit for a member stamps the organiser's attestation over the guest's own answer", async () => {
@@ -635,9 +636,9 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
       .get()?.familyId;
     if (!famId) throw new Error("no family");
     const family = await run(rsvpService.getRsvpsForFamily(famId));
-    expect(
-      family.find((r) => r.guestId === samId && r.eventId === hindu)?.dietaryConsentCurrent,
-    ).toBe(false);
+    expect(family.find((r) => r.guestId === samId && r.eventId === hindu)?.consentCurrent).toBe(
+      false,
+    );
   });
 
   it("a plus-one's dietary edit attested for a name the row no longer carries is refused", async () => {

@@ -101,7 +101,7 @@ const claim: ClaimResult = {
       status: "attending",
       dietary: "Vegetarian",
       dietaryPresets: [],
-      dietaryConsentCurrent: true,
+      consentCurrent: true,
     },
   ],
 };
@@ -533,7 +533,7 @@ describe("gala InvitePage", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     (props.onSubmitted as (r: RsvpSummary[]) => void)(updated);
@@ -955,7 +955,7 @@ describe("gala InvitePage", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ]);
 
@@ -1479,7 +1479,7 @@ describe("gala InvitePage", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]);
 
@@ -1565,7 +1565,7 @@ describe("gala InvitePage", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(recorded);

@@ -220,7 +220,7 @@ describe("a stored key this build does not know", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan", "a_future_key"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"

@@ -24,7 +24,7 @@ function isRsvpSummary(r: unknown): r is RsvpSummary {
     if (!Array.isArray(r.dietaryPresets)) return false;
     if (!r.dietaryPresets.every((preset: unknown) => typeof preset === "string")) return false;
   }
-  if ("dietaryConsentCurrent" in r && typeof r.dietaryConsentCurrent !== "boolean") return false;
+  if ("consentCurrent" in r && typeof r.consentCurrent !== "boolean") return false;
   if ("submittedBy" in r && r.submittedBy !== null) {
     const by = r.submittedBy;
     if (typeof by !== "object" || by === null) return false;

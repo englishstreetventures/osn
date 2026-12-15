@@ -65,7 +65,7 @@ export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): Clai
             status: r.status,
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           }
         : r,
     );

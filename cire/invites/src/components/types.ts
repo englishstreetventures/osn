@@ -131,7 +131,10 @@ export interface RsvpSummary {
    */
   dietaryPresets?: readonly string[];
   /**
-   * Whether this row's Art. 9(2)(a) consent was given against the copy shown now.
+   * Whether this row's Art. 9(2)(a) consent was given by this person, or for a
+   * plus-one by the household, against the copy that names dietary
+   * requirements, meal choices and answers. The older dietary-only wording is
+   * not current.
    *
    * The sheet asks for consent once per submission rather than once per guest,
    * so it has to know which members are already covered: one person's prior
@@ -140,7 +143,7 @@ export interface RsvpSummary {
    * asked afresh. The server computes it, because the server owns the version.
    * Optional on the wire; absent reads as not covered, so the box opens unticked.
    */
-  dietaryConsentCurrent?: boolean;
+  consentCurrent?: boolean;
   /**
    * The household member whose session sent this reply, for "Answered by".
    * Present only while the member step is on; null when no member sent it (an

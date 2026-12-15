@@ -1,5 +1,6 @@
 import { families, rsvps, guests, weddings } from "@cire/db";
 import {
+  consentCoversAnswers,
   GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
@@ -160,25 +161,24 @@ export function dietaryConsentVersionFor(source: ConsentSource, isPlusOne = fals
 /**
  * Whether a stored consent record may open the invite's box for this person
  * already ticked: it must have been made by the writer that box speaks for,
- * against the words the box shows now. A member's box is their own consent
- * (`guest`, the own-consent version); a plus-one's is the household's
- * attestation (`inviter_attested`, the attestation version). A record anyone
- * else made — an organiser's phone reply — never pre-ticks either box: a
- * pre-ticked box is not consent (Art. 4(11)), and the person ticking it did not
- * make that record. The claim payload and the RSVP read-back both answer
- * through this, so the two cannot disagree.
+ * against the words the box shows now, the RSVP copy that names dietary needs,
+ * meals and answers. A member's box is their own consent (`guest`); a
+ * plus-one's is the household's attestation (`inviter_attested`). A record of
+ * the older dietary-only wording is not current, since it agreed to less than
+ * the box now says. A record anyone else made — an organiser's phone reply —
+ * never pre-ticks either box: a pre-ticked box is not consent (Art. 4(11)), and
+ * the person ticking it did not make that record. The claim payload and the
+ * RSVP read-back both answer through this, so the two cannot disagree.
  */
-export function isDietaryConsentCurrent(row: {
+export function isConsentCurrent(row: {
   version: string | null;
   source: ConsentSource;
   isPlusOne: boolean;
 }): boolean {
-  if (row.isPlusOne) {
-    return (
-      row.source === "inviter_attested" && row.version === PLUS_ONE_DIETARY_ATTESTATION.version
-    );
-  }
-  return row.source === "guest" && row.version === GUEST_DIETARY_CONSENT.version;
+  return (
+    row.source === (row.isPlusOne ? "inviter_attested" : "guest") &&
+    consentCoversAnswers(row.version, row.source, row.isPlusOne)
+  );
 }
 
 function writerOf(source: ConsentSource): RsvpWriter {
@@ -317,7 +317,7 @@ export function withoutSubmitter<T extends { submittedBy?: unknown }>(
   return rest;
 }
 
-type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "dietaryConsentCurrent" | "submittedBy"> & {
+type RsvpRow = Omit<RsvpRecord, "dietaryPresets" | "consentCurrent" | "submittedBy"> & {
   dietaryPresets: string;
   dietaryConsentVersion: string | null;
   consentSource: ConsentSource;
@@ -342,7 +342,7 @@ function toRsvpRecord(row: RsvpRow): RsvpRecord {
         ? { guestId: submittedByGuestId, firstName: submittedByFirstName }
         : null,
     dietaryPresets: parsePresets(row.dietaryPresets),
-    dietaryConsentCurrent: isDietaryConsentCurrent({
+    consentCurrent: isConsentCurrent({
       version: dietaryConsentVersion,
       source: consentSource,
       isPlusOne: plusOneOf !== null,

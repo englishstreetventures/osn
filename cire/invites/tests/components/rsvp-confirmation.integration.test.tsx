@@ -49,7 +49,7 @@ const savedRow: RsvpSummary = {
   status: "attending",
   dietary: "",
   dietaryPresets: [],
-  dietaryConsentCurrent: false,
+  consentCurrent: false,
 };
 
 function respondButton(): HTMLButtonElement {
@@ -226,7 +226,7 @@ describe("RSVP confirmation — RsvpPanel ↔ EventCard", () => {
       status: "declined",
       dietary: "",
       dietaryPresets: [],
-      dietaryConsentCurrent: false,
+      consentCurrent: false,
     };
     let call = 0;
     vi.stubGlobal(

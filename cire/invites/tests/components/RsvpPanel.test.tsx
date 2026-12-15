@@ -180,7 +180,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "Coeliac — strictly gluten free.",
             dietaryPresets: [],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -228,7 +228,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     const fetchSpy = vi.fn().mockResolvedValue(
@@ -324,7 +324,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegetarian",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
       {
         guestId: "guest-raj",
@@ -332,7 +332,7 @@ describe("RsvpPanel", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     const fetchSpy = vi.fn().mockResolvedValue(
@@ -414,7 +414,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
       {
         guestId: "guest-raj",
@@ -422,7 +422,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     vi.stubGlobal(
@@ -466,7 +466,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
       {
         guestId: "guest-raj",
@@ -474,7 +474,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     vi.stubGlobal(
@@ -620,7 +620,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegan",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
       {
         guestId: "guest-raj",
@@ -628,7 +628,7 @@ describe("RsvpPanel", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
 
@@ -659,7 +659,7 @@ describe("RsvpPanel", () => {
         status: "maybe",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
 
@@ -732,7 +732,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -764,7 +764,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -795,7 +795,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -845,7 +845,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan", "a_future_key"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -882,7 +882,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["a_future_key"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -928,7 +928,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["a_future_key"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -960,7 +960,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1036,7 +1036,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegan",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
     ];
     render(() => (
@@ -1226,7 +1226,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "Vegan",
             dietaryPresets: [],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1264,7 +1264,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "No nuts",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-sam",
@@ -1272,7 +1272,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1304,7 +1304,7 @@ describe("RsvpPanel", () => {
       status: "attending" as const,
       dietary,
       dietaryPresets: [],
-      dietaryConsentCurrent: true,
+      consentCurrent: true,
     });
     render(() => (
       <RsvpPanel
@@ -1333,7 +1333,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1356,7 +1356,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
           {
             guestId: "guest-sam",
@@ -1364,7 +1364,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "No shellfish",
             dietaryPresets: ["other"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1407,7 +1407,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-raj",
@@ -1415,7 +1415,7 @@ describe("RsvpPanel", () => {
             status: "declined",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1443,7 +1443,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1475,7 +1475,7 @@ describe("RsvpPanel", () => {
             status: "declined",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1575,7 +1575,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-raj",
@@ -1583,7 +1583,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1613,7 +1613,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1641,7 +1641,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1747,7 +1747,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       const fetchSpy = vi.fn().mockResolvedValue(
@@ -1806,7 +1806,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -1868,7 +1868,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       return () =>
@@ -1940,7 +1940,7 @@ describe("RsvpPanel", () => {
                 status: "attending",
                 dietary: "",
                 dietaryPresets: [],
-                dietaryConsentCurrent: false,
+                consentCurrent: false,
               },
             ],
           }),
@@ -1964,7 +1964,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2098,7 +2098,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2149,7 +2149,7 @@ describe("RsvpPanel", () => {
                   status: "attending",
                   dietary: "",
                   dietaryPresets: [],
-                  dietaryConsentCurrent: false,
+                  consentCurrent: false,
                 },
               ],
             }),
@@ -2193,7 +2193,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2454,7 +2454,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: ["vegan"],
-          dietaryConsentCurrent: boCurrent,
+          consentCurrent: boCurrent,
         },
         {
           guestId: "guest-sam",
@@ -2462,7 +2462,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: ["nuts"],
-          dietaryConsentCurrent: samCurrent,
+          consentCurrent: samCurrent,
         },
       ];
 
@@ -2506,7 +2506,7 @@ describe("RsvpPanel", () => {
               status: "attending",
               dietary: "",
               dietaryPresets: ["nuts"],
-              dietaryConsentCurrent: true,
+              consentCurrent: true,
             },
           ]}
           apiUrl="https://api.test"

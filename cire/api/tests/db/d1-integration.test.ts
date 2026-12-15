@@ -49,7 +49,11 @@ import {
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
-import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
+import {
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
@@ -3683,6 +3687,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "inviter_attested",
+              consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
             },
             {
               guestId: GUEST_2,
@@ -3690,18 +3695,19 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "organiser_attested",
+              consentVersion: ORGANISER_RSVP_ATTESTATION.version,
             },
           ],
           FAMILY_ID,
         ),
       );
       const sam = rows.find((r) => r.guestId === samId);
-      expect(sam?.dietaryConsentCurrent).toBe(true);
-      expect(rows.find((r) => r.guestId === GUEST_2)?.dietaryConsentCurrent).toBe(false);
+      expect(sam?.consentCurrent).toBe(true);
+      expect(rows.find((r) => r.guestId === GUEST_2)?.consentCurrent).toBe(false);
       expect(Object.keys(sam ?? {}).toSorted()).toEqual(
         [
+          "consentCurrent",
           "dietary",
-          "dietaryConsentCurrent",
           "dietaryPresets",
           "eventId",
           "guestId",

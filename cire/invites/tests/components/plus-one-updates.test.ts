@@ -53,7 +53,7 @@ const reply = (
   status: "attending",
   dietary: "",
   dietaryPresets: [],
-  dietaryConsentCurrent: false,
+  consentCurrent: false,
   ...extra,
 });
 
@@ -100,7 +100,7 @@ describe("withPlusOneSaved", () => {
   });
 
   it("renames in place and keeps the replies when nothing was cleared", () => {
-    const rows = [reply("g-sam", "e1", { dietaryPresets: ["nuts"], dietaryConsentCurrent: true })];
+    const rows = [reply("g-sam", "e1", { dietaryPresets: ["nuts"], consentCurrent: true })];
     const next = withPlusOneSaved(
       household([bo, sam, cleo], rows),
       saved({ firstName: "Samuel" }, { created: false }),
@@ -114,16 +114,16 @@ describe("withPlusOneSaved", () => {
       reply("g-sam", "e1", {
         dietary: "No sesame",
         dietaryPresets: ["nuts", "other"],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       }),
-      reply("g-bo", "e1", { dietaryPresets: ["vegan"], dietaryConsentCurrent: true }),
+      reply("g-bo", "e1", { dietaryPresets: ["vegan"], consentCurrent: true }),
     ];
     const next = withPlusOneSaved(
       household([bo, sam], rows),
       saved({ firstName: "Alex" }, { created: false, dietaryCleared: true }),
     );
     expect(next.rsvps).toEqual([
-      reply("g-sam", "e1", { dietary: "", dietaryPresets: [], dietaryConsentCurrent: false }),
+      reply("g-sam", "e1", { dietary: "", dietaryPresets: [], consentCurrent: false }),
       rows[1],
     ]);
   });

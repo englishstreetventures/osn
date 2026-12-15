@@ -136,7 +136,7 @@ export const RsvpRecord = Schema.Struct({
   status: Schema.String,
   dietary: Schema.String,
   dietaryPresets: Schema.Array(Schema.Literals(DIETARY_PRESETS)),
-  dietaryConsentCurrent: Schema.Boolean,
+  consentCurrent: Schema.Boolean,
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
 export type RsvpRecord = Schema.Schema.Type<typeof RsvpRecord>;

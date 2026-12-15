@@ -41,7 +41,7 @@ import { bindsSeat } from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
 import { inviteFaqService } from "./invite-faq";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
-import { isDietaryConsentCurrent, withoutSubmitter } from "./rsvp";
+import { isConsentCurrent, withoutSubmitter } from "./rsvp";
 import {
   decodeGuestAnswers,
   decodeGuestQuestions,
@@ -497,7 +497,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               ? { guestId: submittedByGuestId, firstName: submittedByFirstName }
               : null,
           dietaryPresets: parsePresets(row.dietaryPresets),
-          dietaryConsentCurrent: isDietaryConsentCurrent({
+          consentCurrent: isConsentCurrent({
             version: dietaryConsentVersion,
             source: consentSource,
             isPlusOne: (memberMap.get(row.guestId)?.plusOneOf ?? null) !== null,

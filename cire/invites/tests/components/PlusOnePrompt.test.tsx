@@ -46,7 +46,7 @@ const reply = (
   status: "attending",
   dietary: "",
   dietaryPresets: [],
-  dietaryConsentCurrent: false,
+  consentCurrent: false,
   ...extra,
 });
 
@@ -306,7 +306,7 @@ describe("PlusOnePrompt — a named guest", () => {
     const { result } = renderPrompt(
       household(
         [bo, sam],
-        [reply("g-sam", "e1", { dietaryPresets: ["nuts"], dietaryConsentCurrent: true })],
+        [reply("g-sam", "e1", { dietaryPresets: ["nuts"], consentCurrent: true })],
       ),
     );
 
@@ -317,7 +317,7 @@ describe("PlusOnePrompt — a named guest", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
 
     await waitFor(() => expect(screen.getByText(/were cleared/)).toBeTruthy());
-    expect(result().rsvps[0]).toMatchObject({ dietaryPresets: [], dietaryConsentCurrent: false });
+    expect(result().rsvps[0]).toMatchObject({ dietaryPresets: [], consentCurrent: false });
   });
 
   it("leaves the name alone when the change is cancelled", () => {

@@ -199,7 +199,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
         attending,
         dietary: existing?.dietary ?? "",
         dietaryPresets: existing?.dietaryPresets ?? [],
-        hadConsent: existing?.dietaryConsentCurrent === true,
+        hadConsent: existing?.consentCurrent === true,
       };
     }
     return map;

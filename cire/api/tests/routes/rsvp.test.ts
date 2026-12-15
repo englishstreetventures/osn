@@ -1068,12 +1068,12 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       rsvps: Array<Record<string, unknown> & { guestId: string }>;
     };
     const samBack = body.rsvps.find((r) => r.guestId === samId);
-    expect(samBack?.dietaryConsentCurrent).toBe(true);
-    expect(body.rsvps.find((r) => r.guestId === bo.id)?.dietaryConsentCurrent).toBe(true);
+    expect(samBack?.consentCurrent).toBe(false);
+    expect(body.rsvps.find((r) => r.guestId === bo.id)?.consentCurrent).toBe(false);
     expect(Object.keys(samBack ?? {}).toSorted()).toEqual(
       [
+        "consentCurrent",
         "dietary",
-        "dietaryConsentCurrent",
         "dietaryPresets",
         "eventId",
         "guestId",
