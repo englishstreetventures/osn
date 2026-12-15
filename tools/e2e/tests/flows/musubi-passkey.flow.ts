@@ -1476,6 +1476,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const refusedGrantsBefore = flow.count("POST osn-api /token 400");
   const sentBefore = sum(securityGets());
   const signedOutNotice = page.getByRole("alert").filter({ hasText: "You've been signed out." });
+  const signedOutLine = signedOutNotice.locator("..");
   await flow.step("a refused refresh signs the page out", async () => {
     await context.clearCookies({ name: "osn_session" });
     await pastExpiry();
@@ -1509,10 +1510,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await flow.step("on a phone, the notice and the top bar open their dialogs", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     try {
-      noticeSignInHeight = await signedOutNotice
+      noticeSignInHeight = await signedOutLine
         .getByRole("button", { name: "Sign in" })
         .evaluate((el) => getComputedStyle(el).height);
-      await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
+      await signedOutLine.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       phoneSignIn = true;
       await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
@@ -1555,7 +1556,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let placeholdersAfterSignIn = 0;
   try {
     await flow.step("signing in from the notice clears it", async () => {
-      await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
+      await signedOutLine.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       await identifierField.fill(`@${ada.handle}`);
       const sent = page.waitForRequest(
