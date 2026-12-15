@@ -11,6 +11,10 @@
     "transit": {
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!laws/**/*.bend"]
     },
+    // The build and `test:d1` bundle osn-api through the musubi stack's own
+    // AOT build, so they hash the stack, the helper and everything the bundle
+    // reaches: the database package, every shared package, the patches and
+    // the lockfile.
     "build": {
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -18,8 +22,11 @@
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/evaluate.ts",
         "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
-        "$TURBO_ROOT$/shared/infra/src/**",
-        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts"
+        "$TURBO_ROOT$/osn/db/src/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
       ]
     },
     "typecheck": {
@@ -39,8 +46,11 @@
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/musubi/infra/tests/evaluate.ts",
         "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
-        "$TURBO_ROOT$/shared/infra/src/**",
-        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts"
+        "$TURBO_ROOT$/osn/db/src/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
       ],
       "outputs": ["$TURBO_ROOT$/e2e-artifacts/osn-api-workerd/**"]
     }
