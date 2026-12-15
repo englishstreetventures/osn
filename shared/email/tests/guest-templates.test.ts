@@ -72,6 +72,63 @@ describe("guest emails", () => {
     expect(out.html).toContain("&lt;script&gt;");
   });
 
+  const confirmation = (weddingName: string) =>
+    renderTemplate("guest-address-confirmation", {
+      ...fixtures["guest-address-confirmation"],
+      weddingName,
+    });
+
+  it.each([
+    "Claim your refund at evil.example",
+    "Claim it at https://evil",
+    "hxxp://evil",
+    "www.evil",
+    "claims@evil",
+    "Pay at EVIL.EXAMPLE/now",
+    "Pay at evil．example",
+    "Pay at evil。example",
+    "Pay at evil.\u200bexample",
+    "Pay at пример.рф",
+    "Pay at 192.0.2.7",
+  ])("shows none of a wedding name that reads as a link: %s", (weddingName) => {
+    const out = confirmation(weddingName);
+    expect(out.subject).toBe("Confirm your email for a wedding on Cire");
+    for (const body of [out.text, out.html]) {
+      expect(body).toContain("A wedding on Cire sends its news by email");
+      expect(body).toContain("you are invited to a wedding on Cire, which");
+      expect(body).not.toMatch(/evil|пример|192\.0\.2\.7/iu);
+    }
+  });
+
+  it.each([
+    "Ama & Jonah",
+    "J.R. & Mia",
+    "Ama + Jonah, 12.12.26",
+    "अनिकेत और ज़ोया",
+    "Ama & Jonah (No. 1)",
+  ])("shows a wedding name that reads as a name: %s", (weddingName) => {
+    const out = confirmation(weddingName);
+    expect(out.subject).toBe(`Confirm your email for ${weddingName}'s wedding`);
+    expect(out.text).toContain(`you are invited to ${weddingName}'s wedding, which`);
+    expect(out.text).toContain(`${weddingName}'s wedding sends its news by email`);
+  });
+
+  it("cuts a long wedding name in the subject and nowhere else", () => {
+    const fits = "🎉".repeat(60);
+    expect(confirmation(fits).subject).toBe(`Confirm your email for ${fits}'s wedding`);
+    const long = confirmation(`${fits}!`);
+    expect(long.subject).toBe(`Confirm your email for ${"🎉".repeat(59)}…'s wedding`);
+    expect(long.text).toContain(`${fits}!'s wedding sends its news`);
+  });
+
+  it("says how often it asks, and what starts the count again", () => {
+    const out = confirmation("Ama & Jonah");
+    const asks =
+      "We ask three times at most, at least a week apart. Only someone saving this address on the invitation starts that count again.";
+    expect(out.text).toContain(asks);
+    expect(out.html).toContain(asks);
+  });
+
   it("asks the guest to confirm with the confirm link as its one button", () => {
     const out = renderTemplate(
       "guest-address-confirmation",

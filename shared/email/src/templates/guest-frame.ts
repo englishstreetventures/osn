@@ -34,6 +34,26 @@ export const GUEST_FRAME_FIELDS = [
 /** `text` with every line break turned into a space. */
 export const oneLine = (text: string): string => text.replaceAll(/[\r\n]+/g, " ");
 
+const LINK_LIKE =
+  /:\/\/|@|www\.|[\p{L}\p{M}\p{N}-]\.\p{L}[\p{L}\p{M}\p{N}-]|\d{1,3}(?:\.\d{1,3}){3}/iu;
+
+/**
+ * Whether a mail client could turn part of `text` into a link, or a reader
+ * could take it for one: it holds `://`, `@`, `www.`, a dot between a label and
+ * two more letters, or an IPv4 address. Wide forms of those characters count,
+ * and invisible ones between them do not hide them.
+ */
+export const readsAsLink = (text: string): boolean =>
+  LINK_LIKE.test(
+    text
+      .normalize("NFKC")
+      .replaceAll("\u3002", ".")
+      .replaceAll(/\p{Cf}/gu, ""),
+  );
+
+/** The wedding an email is about, in the words of its sentences. */
+export const weddingPhrase = (weddingName: string): string => `${oneLine(weddingName)}'s wedding`;
+
 const MUTED = "color:#666;font-size:14px";
 
 /** The footer every guest email ends with, and its unsubscribe headers. */
@@ -49,12 +69,15 @@ export interface GuestFooter {
 /**
  * The footer every guest email ends with, as text lines and HTML, and the
  * unsubscribe headers. URLs lose any line break first, so no value can start
- * a new header.
+ * a new header. `wedding` is the wedding in words, its couple's name by default.
  */
-export function guestFooter(frame: GuestMailFrame): GuestFooter {
+export function guestFooter(
+  frame: GuestMailFrame,
+  wedding: string = weddingPhrase(frame.weddingName),
+): GuestFooter {
   const unsubscribeUrl = frame.unsubscribeUrl.replaceAll(/[\r\n]+/g, "");
   const privacyNoticeUrl = frame.privacyNoticeUrl.replaceAll(/[\r\n]+/g, "");
-  const why = `You are getting this because you are invited to ${oneLine(frame.weddingName)}'s wedding, which sends its news through Cire Weddings.`;
+  const why = `You are getting this because you are invited to ${wedding}, which sends its news through Cire Weddings.`;
   const added = "The hosts added this address for you.";
   const text = [
     "--",
