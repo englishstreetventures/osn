@@ -47,18 +47,18 @@ An address is asked to confirm on the hosts' first send to it. The limits count 
 | Asks to one mailbox, per wedding | 3, at least 7 days apart |
 | Asks to one mailbox, per send | 1, through the first seat with it |
 | Asks to one mailbox, over every wedding | 5 a UTC day (`ASKS_PER_MAILBOX_PER_DAY`), counted in `owner_notice_budget` under `asks-to:<tag>` |
-| Asks one host may make of one mailbox, over all their weddings | 2 a UTC day (`ASKS_PER_HOST_AND_MAILBOX_PER_DAY`), counted in `owner_notice_budget` under `asks-by:<OSN profile id>:<tag>` |
-| Asks one host may cause, over all their weddings | 1,000 a UTC day (`ASKS_PER_HOST_PER_DAY`), counted in `owner_notice_budget` under `asks:<OSN profile id>` |
+| Asks one host profile may make of one mailbox, over all its weddings | 2 a UTC day (`ASKS_PER_HOST_AND_MAILBOX_PER_DAY`), counted in `owner_notice_budget` under `asks-by:<OSN profile id>:<tag>` |
+| Asks one host profile may cause, over all its weddings | 1,000 a UTC day (`ASKS_PER_HOST_PER_DAY`), counted in `owner_notice_budget` under `asks:<OSN profile id>` |
 
 The tag is an HMAC-SHA-256 of the mailbox under a key of its own from `CIRE_GUEST_LINK_SECRET` (`mailboxTag` in [guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)), since no wedding keys these counts and a plain hash could be tested against a guessed address. An ask is counted in the batch that claims it and given back when its email does not go.
 
-A seat past a limit of its own wedding or of the host is `skipped` / `unconfirmed` with no ask, in the preview and in the send. The 5 a day over every wedding works differently, because what a host sees comes from their own wedding and their own asks alone:
+A seat past a limit of its own wedding or of the host's profile is `skipped` / `unconfirmed` with no ask, in the preview and in the send. The 5 a day over every wedding works differently, so that a send does not tell its host when a mailbox has reached it:
 
 - The preview does not read that count.
-- An ask past it counts for the wedding and the host exactly as one that was made: one of the wedding's 3, the 7-day wait from now, and one of each of the host's two limits. It does not count against the mailbox's 5. The next ask can go a week later, or sooner when the guest saves the address on the invitation.
-- No email is written for it, and its log row is `address_confirmation` / `skipped`, with the reason `mailbox_full/<result>` or `mailbox_full/<result>/<reason>`. What follows `mailbox_full/` is how its batch ended (`sent` when nothing else was in it), and is what the send's result gives the host. When the batch does not go, the ask is given back with the others.
+- An ask past it counts for the wedding and the host's profile exactly as one that was made: one of the wedding's 3, the 7-day wait from now, and one of each of the profile's two limits. It does not count against the mailbox's 5. The next ask comes a week later.
+- No email is written for it, and its log row is `address_confirmation`, `skipped` / `mailbox_full`. When the batch does not go, the ask is given back with the others.
 
-A guest who saves the address on the invitation starts the count of 3 again; the 7-day wait stays. The guest privacy notice says so; the email, which promises no number, does not. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
+After 3 asks, made or held back, the wedding asks the mailbox no more until a guest saves the address on the invitation. That starts the count of 3 again and leaves the 7-day wait as it is: the next ask still comes no sooner than a week after the last. The guest privacy notice says so; the email, which promises no number, does not. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
 
 ### The wedding's name in the confirmation email
 
@@ -120,7 +120,7 @@ A guest who links their seat to a Musubi account is told, before the Link button
 
 | Column on `guest_account_links` | Written by |
 |---|---|
-| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account; cleared when a sign-in brings no proven address, and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, erasure) |
+| `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account; cleared when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, erasure) |
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | the unsubscribe link in an email sent to the account's address |
 
@@ -144,7 +144,11 @@ The time and the link both go with the guest row, so the batch that deletes gues
 - the address of each seat that has a link, stopped or not, or a time of its own;
 - an address a deleted guest had withdrawn for their own seat alone.
 
-A guest who is deleted and added again, as when a sheet corrects their name or a revert undoes a delete, is therefore asked to confirm before any other email, and a host sees the same whether or not there was a stop. The same happens to the address a host takes off such a seat, and to the one its guest replaces when no other seat has it. Any other seat with a forgotten address confirms it once more too. A wedding-wide opt-out is never touched, and still holds for a guest added later.
+The same batch ends by deleting every confirmation of the wedding whose address no guest has any more (`forgetUnseatedConfirmationsStatement`), such as one the deleted guest had before they linked, or swapped for another. A guest whose address the same change replaces or takes off does not count as having it.
+
+A guest who is deleted and added again, as when a sheet corrects their name or a revert undoes a delete, is therefore asked to confirm before any other email, linked or not, and a host sees the same whether or not there was a stop. The one exception is an address that another guest of the wedding still has and that is not in the list above: it stays confirmed. Forgetting a confirmation forgets no ask, so the limits in [[#Confirmation]] hold: an address asked in the last 7 days waits, and one asked 3 times waits until it is saved on the invitation.
+
+A host who takes the address off a seat that has a link or a time of its own has it forgotten too, and so does that seat's guest on replacing it when no other seat has it. Any other seat with a forgotten address confirms it once more. A wedding-wide opt-out is never touched, and still holds for a guest added later.
 
 ### What the household sees
 
@@ -164,9 +168,9 @@ So a household member never learns a linked account's address, that cire holds n
 
 The counts and outcomes a host gets from a preview or a send never turn on a linked account's address or show a stop: a preview counts seats mailed there or stopped as `linkedAccount`, and a send reports them as `linked_account`. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account".
 
-Nor do they turn on what other weddings have asked a mailbox ([[#Confirmation]]). A host-facing read or count of the log must show a row whose reason starts `mailbox_full/` as an ordinary ask, with the result and the reason that follow.
+A send reports every confirmation ask as `asked`, with no reason, whether it was sent, held back, refused, not sent or never answered ([[#Confirmation]]). With delivery off it does so too, and `delivery` says that nothing went. The comms log keeps what came of each ask. Any host-facing read or count of the log must show every `address_confirmation` row as `asked`, whatever its result and reason, and say of none that it failed.
 
-The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its own response time says nothing either.
+The time `send` takes grows with the emails it sends. A host-facing route therefore answers before the emails go, not after, so its response time does not show how many went.
 
 An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
 
@@ -177,7 +181,7 @@ An OSN email change reaches cire only at the guest's next sign-in to cire or the
 | `guest_comms_log` | one row per seat each time a send reaches it: kind, result, reason, `via_account`, time; no address, hash or body | with the guest, the wedding, and the guest-data sweep |
 | `email_confirmations` | per wedding and address hash: the confirmation time | with the wedding and the guest-data sweep, or when it is forgotten (above) |
 | `email_confirmation_asks` | per wedding and mailbox hash: asks, last ask, the batch that claimed it | with the wedding and the guest-data sweep |
-| `owner_notice_budget`, `asks:`, `asks-to:` and `asks-by:` rows | per host profile, per mailbox tag, or per both, and UTC day: confirmation emails asked for or sent | with the next ask or owner notice after the day; the two that name a host also with their account's erasure |
+| `owner_notice_budget`, `asks:`, `asks-to:` and `asks-by:` rows | per host profile, per mailbox tag, or per both, and UTC day: confirmation emails asked for or sent | with the next ask or owner notice after the day; the two that name a profile also with its account's erasure |
 
 The database refuses a `result`, `kind` or suppression reason outside its set, and an `account_email` with no notice version (CHECKs and triggers in the `guest_comms` migration). [[retention]] and [[data-map]] carry all four.
 

@@ -163,8 +163,8 @@ final sign-off now turns only on the residual retention gaps below.
   apart, counted by mailbox; the guest saving the address on the invitation
   starts the 3 again), and nothing else goes until they do: that is the double
   opt-in the address record leaves to sending. One mailbox gets at most 5 of these a day from every
-  wedding together, at most 2 of them from one host. One host's sends ask at
-  most 1,000 mailboxes a day, over all their weddings. The email shows the
+  wedding together, at most 2 of them from one host profile. One profile's sends
+  ask at most 1,000 mailboxes a day, over all its weddings. The email shows the
   wedding's name only when it is a plain name, so it carries no link, address
   or number a host typed. Every email carries a one-click unsubscribe, which
   writes a wedding-wide `unsubscribed` row to the suppression list; the seat
@@ -182,8 +182,9 @@ final sign-off now turns only on the residual retention gaps below.
   nothing tells a host the account's address or lets anyone test a guess at it.
   When the link goes, the stop stays with the seat's own address, and any other
   address the seat is given must be confirmed afresh. After a host takes a link
-  off, stopped or not, and after a linked guest is deleted and added again, the
-  guest must confirm their own address again before any other email. A log (`guest_comms_log`) records what came of each email per
+  off, stopped or not, the guest must confirm their own address again before any
+  other email. So must a guest who is deleted and added again, unless another
+  guest of the wedding still has the address confirmed. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
