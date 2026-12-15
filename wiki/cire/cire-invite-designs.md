@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 # Cire invite design selector
 
@@ -114,7 +114,8 @@ household's controls in this order:
    core inside its chunk. The panel draws it only when the claim payload's
    `accountLink` offers linking (`cire.account-linking`, [[feature-flags]];
    never in host preview) and a member is chosen, and hands it that state. It
-   offers no plus-one's seat, and the API refuses one.
+   offers no plus-one's seat, and the API refuses one. Its questions, and where
+   focus goes after each, are in [[cire-auth#Guest account linking (the one deliberate dual-credential route)]].
 4. **Sign-out** — "Not {name}? Sign out". The panel itself revokes
    `cire_session` (`POST /api/claim/signout`, see [[cire-auth]]), drops the
    restore hint, resets its form and clears the inline styles the unlock

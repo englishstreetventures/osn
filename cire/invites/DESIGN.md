@@ -255,6 +255,9 @@ blocks' rung, and where focus goes when the reserve form closes, are in
 - **No gold fill eases its opacity under a label.** A translucent gold under
   words is a pair no derivation measures; Respond's hover underlines its label
   instead.
+- **A question that replaces another in place swaps at once**, as the musubi
+  link box's do: focus moves to the new question in the same moment, and its
+  ring never fades. The email box's form opens over its address the same way.
 - **The event sheet keeps one height** through a panel switch, a swipe and a
   growing form.
 - **Nothing that starts by itself moves for more than five seconds** without a

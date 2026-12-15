@@ -155,7 +155,10 @@ otherwise.
 ### How a message looks
 
 Each template draws its own HTML in inline styles, inside the same `wrap`
-frame: the system font stack, `#0a0a0a` ink, 480px wide. A message that asks
+frame: the system font stack, `#0a0a0a` ink, 480px wide. Every document says
+`<html lang="en">`. `emailFrame`, which the guest and organisation-invite
+templates draw that frame through, also breaks a long name or link inside it. A
+message that asks
 the reader to open one link draws it as a button, and every button is the same
 one: `display:inline-block;padding:12px 24px;background:#0a0a0a;color:#fff;text-decoration:none;border-radius:6px`,
 at the text's own weight. Every template draws it through `emailButton`

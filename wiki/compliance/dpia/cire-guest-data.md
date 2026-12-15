@@ -129,7 +129,8 @@ final sign-off now turns only on the residual retention gaps below.
   passing on the guest notice, which the portal links under the box, and the
   invite shows the guest "Your hosts added this" with Change and Remove, and
   with Remove alone once the RSVP deadline has passed. The
-  household sees only the chosen member's own address, never a list, but
+  household sees only the chosen member's own address, and whether someone in
+  the household stopped emails to it, never a list, but
   anyone holding the code who picks that member sees it — the household trust
   model that already shows every member's dietary answers. `guest` therefore
   means "given on a household session for this seat"; nothing verifies the

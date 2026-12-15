@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-15
 ---
 
 # Cire Landing
@@ -332,7 +332,8 @@ each page is its own URL and prints on its own, with the row left out.
   and the four parts of the vendors' notice's "Your vendor account" section, are
   `h3`, drawn as the guest site draws its `h3`, in the readable gold
   (`@cire/ui`'s `legal-layout.astro`, which both sites' legal pages render
-  through their own `layouts/LegalPage.astro`).
+  through their own `layouts/LegalPage.astro`). Paragraphs in a row stand 1rem
+  apart, as a list stands from the paragraph after it.
 - One dark palette, like the rest of the site: a light-scheme visit renders the
   same page.
 

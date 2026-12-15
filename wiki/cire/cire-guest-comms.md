@@ -48,7 +48,7 @@ An address is asked to confirm on the hosts' first send to it. The limits count 
 | Asks to one mailbox, per send | 1, through the first seat with it |
 | Asks one host may cause, over all their weddings | 1,000 a UTC day (`ASKS_PER_HOST_PER_DAY`), counted in `owner_notice_budget` under `asks:<OSN profile id>` |
 
-A guest who saves the address on the invitation starts the count of 3 again; the 7-day wait stays. The confirmation email says so. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
+A guest who saves the address on the invitation starts the count of 3 again; the 7-day wait stays. The guest privacy notice says so; the email, which promises no number, does not. `send` takes the profile id of the host it is for, and a scheduled send names the host who scheduled it.
 
 ### The wedding's name in the confirmation email
 
@@ -91,9 +91,18 @@ The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_
 | The seat's own address | Writes the seat's `unsubscribed` suppression row, which binds the whole wedding; when the seat is gone, one row with no seat. A repeat moves the row's time on |
 | A linked account's address | Stops every link of that account in the wedding, at every seat. When no link is left, the seat the email was for keeps the stop itself: an `account_stopped` row for its own address, which binds that seat alone |
 
-The page says "Done" only when the emails are stopped. When nothing was there to stop, as after the wedding is deleted, it says the link no longer applies and names the other ways. The confirm page says when the seat is still opted out at the address it has just confirmed, and does not say so of a stop on the seat's account link.
+Each link has its own pages ([guest-comms-links.ts](../../cire/api/src/routes/guest-comms-links.ts)), because one reader wants the emails and the other does not. They share a shell with the reply digest's stop page ([link-page.ts](../../cire/api/src/lib/link-page.ts)).
 
-The seat saving its address again on the invitation deletes the seat's own suppression rows, so it undoes an unsubscribe.
+| | Unsubscribe | Confirm |
+|---|---|---|
+| GET | asks, with one button | asks, with one button |
+| Done | "Emails stopped", and how to start again: "Start emails again" on the invitation for the seat's own address; unlink and link again for an account. The account's page says that an email for another guest has its own stop link | "Thank you", or "Email confirmed, but emails are stopped" when the seat is opted out at that address. A stop on the seat's account link is not told |
+| Nothing was there to change, as after the wedding is deleted | "This link no longer applies", and the other ways to stop | "This link no longer applies" |
+| A token that does not open | the other ways to stop: remove the address, unlink the Musubi account, write to us | go back to the email, or copy the whole link |
+| No key (503), or the write failed (500) | the same other ways | try again; nothing is sent until they confirm |
+| Over the limit (429) | a page: nothing was changed, try again in a minute | the same page |
+
+The seat saving its address again on the invitation deletes the seat's own suppression rows, so it undoes an unsubscribe ([[#What the household sees]]).
 
 ## Linked Musubi accounts
 
@@ -111,12 +120,26 @@ A stopped link ends every email to its seat, at the account's address and at the
 
 Whatever deletes a stopped link (the guest's unlink, "Remove my Cire data", an account's erasure, a host's removal) carries the stop to the seat first, in the same batch: an `account_stopped` row for the address on the seat, for that seat alone, and a fresh confirmation for any other address the seat is given. The address is never compared with the account's. Hosts then see the seat as opted out, as they do after any guest removes their address.
 
-- To start the emails again at the seat's own address, the guest saves it on the invitation and confirms it.
+- To start the emails again at the seat's own address, the guest presses "Start emails again" on the invitation, which saves the address once more, and confirms it.
 - Linking again starts them again at the account's address, as a fresh agreement.
 
 ### A fresh confirmation
 
 `guests.email_confirm_after` is the time a seat has to be confirmed from. A host's removal of a link sets it whether or not the link was stopped, so the two look the same to a host; so does every stop carried to a seat. It belongs to the seat and not to an address, so it holds when the address is changed and changed back by the host editor, a sheet or the guest, and another seat with the same address keeps its confirmation. It goes with the guest row.
+
+### What the household sees
+
+The chosen member's payload carries `member.delivery` beside their address ([`guest-email.ts`](../../cire/api/src/services/guest-email.ts)), and the "Wedding emails" box on the invitation words itself from it. Anyone with the household's code reads it, so it says no more than this:
+
+| `delivery` | When | The box |
+|---|---|---|
+| `account` | the seat's link was made with the link box's notice, whatever the state of the account's address or a stop on the link | any wedding emails go to the linked account's address; the address here is used only when cire holds none for the account |
+| `stopped` | someone in the household stopped emails to the seat's own address | "Wedding emails to it are stopped", with "Start emails again" |
+| absent | nothing to say | who gave the address and what it is for, with no promise that emails will come |
+
+So a household member never learns a linked account's address, that cire holds none for it, or that its owner stopped the emails. A stop made in another household is left out too: a member may save any address on their seat, and the answer would say who else had stopped theirs.
+
+"Start emails again" saves the same address with the consent box ticked afresh, before the RSVP deadline and after it. It undoes the seat's own stop only. When the stop was another member's, the box says that someone else on the invitation stopped them and can start them again.
 
 ### What a host sees
 
