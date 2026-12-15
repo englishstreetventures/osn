@@ -111,7 +111,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.66.8",
+      "version": "0.66.9",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -182,7 +182,7 @@
     },
     "cire/invites": {
       "name": "@cire/invites",
-      "version": "0.36.1",
+      "version": "0.36.2",
       "dependencies": {
         "@astrojs/cloudflare": "14.4.9",
         "@astrojs/solid-js": "8.0.0",
@@ -223,7 +223,7 @@
     },
     "cire/landing": {
       "name": "@cire/landing",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -260,7 +260,7 @@
     },
     "cire/ui": {
       "name": "@cire/ui",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "dependencies": {
         "@cire/dietary": "workspace:*",
         "@kobalte/core": "^2.1.0",
@@ -295,7 +295,7 @@
     },
     "cire/vendor": {
       "name": "@cire/vendor",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/theme": "workspace:*",
@@ -407,7 +407,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.37.2",
+      "version": "0.37.3",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -472,7 +472,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.8.4",
+      "version": "7.8.5",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -621,7 +621,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.25.5",
+      "version": "0.25.6",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -725,7 +725,7 @@
     },
     "shared/design-tokens": {
       "name": "@shared/design-tokens",
-      "version": "0.12.4",
+      "version": "0.12.5",
       "dependencies": {
         "@shared/color": "workspace:*",
       },
@@ -911,7 +911,7 @@
     },
     "shared/toast": {
       "name": "@shared/toast",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "@solidjs/vite-plugin": "^3.0.1",
@@ -941,7 +941,7 @@
     },
     "shared/ui": {
       "name": "@shared/ui",
-      "version": "0.25.1",
+      "version": "0.26.0",
       "dependencies": {
         "@kobalte/core": "^2.1.0",
         "@ui-sdk/core": "0.1.0-beta.25",
@@ -972,7 +972,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -989,7 +989,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.4.4",
+      "version": "0.4.5",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
@@ -1016,7 +1016,7 @@
     },
     "tools/metrics": {
       "name": "@tools/metrics",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@observablehq/plot": "^0.6.17",
         "@shared/ui": "workspace:*",
