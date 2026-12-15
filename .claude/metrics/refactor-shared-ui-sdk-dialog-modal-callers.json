@@ -1,0 +1,215 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "refactor/shared-ui-sdk-dialog-modal-callers",
+    "base_sha": "ab4d3fc48dfbce99d897949490288cfdc5b699e3",
+    "head_sha": "a7f52289a8fcd351444f4d0da397f2c4baa56606",
+    "generated_at": "2026-12-15T08:17:27.753Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2804,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 2,
+    "first_ts": "2026-12-15T03:36:39.323Z",
+    "last_ts": "2026-12-15T08:17:21.302Z",
+    "span_seconds": 16842,
+    "active_seconds": 11525,
+    "compactions": 4
+  },
+  "spend": {
+    "usd_equivalent": 143.2999957999999,
+    "tokens": {
+      "input": 2796,
+      "output": 1171833,
+      "thinking": 659047,
+      "cache_write_5m": 3906173,
+      "cache_write_1h": 0,
+      "cache_read": 253096829
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 2746,
+          "output": 1152127,
+          "thinking": 654791,
+          "cache_write_5m": 3791271,
+          "cache_write_1h": 0,
+          "cache_read": 250931680
+        },
+        "usd_equivalent": 142.38255099999986,
+        "messages": 1349
+      },
+      "claude-sonnet-5-5": {
+        "tokens": {
+          "input": 50,
+          "output": 19706,
+          "thinking": 4256,
+          "cache_write_5m": 114902,
+          "cache_write_1h": 0,
+          "cache_read": 2165149
+        },
+        "usd_equivalent": 0.9174448,
+        "messages": 25
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 2796,
+          "output": 1171833,
+          "thinking": 659047,
+          "cache_write_5m": 3906173,
+          "cache_write_1h": 0,
+          "cache_read": 253096829
+        },
+        "usd_equivalent": 143.2999957999999,
+        "messages": 1374
+      }
+    },
+    "effort": {
+      "xhigh": 715,
+      "high": 634,
+      "medium": 25
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 34,
+      "docs": 9,
+      "config": 1,
+      "source": 22
+    },
+    "loc": {
+      "generated": {
+        "added": 14,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1559,
+        "deleted": 49
+      },
+      "docs": {
+        "added": 325,
+        "deleted": 78
+      },
+      "config": {
+        "added": 1,
+        "deleted": 0
+      },
+      "source": {
+        "added": 724,
+        "deleted": 329
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/landing",
+      "cire/vendor",
+      "musubi/social",
+      "pulse/web",
+      "shared/design-tokens",
+      "shared/ui",
+      "tools/e2e",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 23
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 1300,
+      "Read": 59,
+      "Skill": 19,
+      "SubagentHandback": 10,
+      "Write": 10,
+      "Agent": 7,
+      "ToolSearch": 4,
+      "Monitor": 3,
+      "Edit": 2,
+      "TaskStop": 2,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 2
+    },
+    "skills": {
+      "design-system": 1,
+      "new-feat": 1,
+      "stress-plan": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "find-animation-opportunities": 1,
+      "animation-vocabulary": 1,
+      "animate": 1,
+      "web-design-guidelines": 1,
+      "prep-pr": 1,
+      "write-pr": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "review-design": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 2,
+      "reviewer": 4,
+      "mechanic": 1
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 1374,
+      "with_tools": 1366,
+      "with_one_tool": 1317,
+      "context_median": 175606,
+      "context_p90": 324724
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 10,
+    "located": 4,
+    "acted_on": 2,
+    "paired": 4,
+    "acted_on_paired": 2,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}
