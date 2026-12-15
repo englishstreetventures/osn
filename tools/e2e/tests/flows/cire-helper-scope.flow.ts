@@ -3,7 +3,16 @@ import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, queryOne, signInToCireHost, test, type Flow } from "../support/fixtures";
+import {
+  declineCireHostSignIn,
+  expect,
+  queryOne,
+  signInToCireHost,
+  test,
+  type Flow,
+} from "../support/fixtures";
+
+test.use({ turnstile: true });
 
 const { weddingId, helper } = CIRE_ORGANISER.scope;
 const RS = CIRE_ORGANISER.runSheet;
@@ -141,7 +150,14 @@ async function widen(flow: Flow, page: Page, name: string): Promise<number> {
 }
 
 test("cire-helper-scope", async ({ page, flow }) => {
-  await signInToCireHost(flow, page);
+  const legs = await declineCireHostSignIn(flow, page);
+  await shot(page, "declined");
+  await signInToCireHost(flow, page, "login-page");
+  flow.check(
+    "the sign-in after the decline routed its start leg from the decline address",
+    3,
+    legs.sent(),
+  );
 
   const topic = `cire:wedding:${weddingId}`;
   const socket = await flow.step("open the wedding's co-hosts", async () => {
