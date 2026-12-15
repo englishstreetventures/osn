@@ -54,6 +54,9 @@ type Question =
  * A question keeps the names it was asked with: yes to the second changes the
  * chosen member while the link is still on its way.
  *
+ * The API links the session's member, who is another guest when another tab
+ * chose one since: the box then shows the guest it linked.
+ *
  * The account and the email notice stay in view through all three, and every
  * button that links is described by the notice. One press runs at a time: the
  * pressed button says so and keeps focus, and the others are `aria-disabled`.
@@ -222,13 +225,19 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
           confirmedGuestId: confirmed ? guest.guestId : undefined,
         }),
       });
+      const body: unknown = await res.json().catch(() => null);
       if (res.status === 201) {
+        const seat = linkedSeat(body) ?? guest.guestId;
+        if (seat === guest.guestId) props.onLinked(seat);
+        else if ((await props.onChoose(seat)) === "failed") return failed(LINK_FAILED);
         setQuestion(null);
-        setStatus(`${guest.firstName} is linked to ${accountLabel}.`);
-        props.onLinked(guest.guestId);
+        setStatus(
+          seat === guest.guestId
+            ? `${guest.firstName} is linked to ${accountLabel}.`
+            : "This account is linked to your invitation.",
+        );
         return "heading";
       }
-      const body: unknown = await res.json().catch(() => null);
       const code = refusalCode(body);
       if (res.status === 409 && code === "member_required") {
         props.onNotYou(false);
@@ -504,6 +513,11 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
 function refusalCode(body: unknown): string | undefined {
   if (typeof body !== "object" || body === null || !("error" in body)) return undefined;
   return typeof body.error === "string" ? body.error : undefined;
+}
+
+function linkedSeat(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("guestId" in body)) return undefined;
+  return typeof body.guestId === "string" ? body.guestId : undefined;
 }
 
 function suggestedGuest(body: unknown): NamedGuest | null {

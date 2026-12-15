@@ -350,6 +350,21 @@ describe("PulseAccountLink", () => {
     await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
 
+  it("shows the guest the API linked when another tab had chosen them", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-bob" }));
+    const { onChoose, onLinked } = renderBox(unlinked, {
+      chooses: () => ({ ...unlinked, linkedGuestIds: ["g-bob"] }),
+    });
+    await press("Link");
+    await screen.findByText("✓ Linked");
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith("g-bob");
+    expect(onLinked).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe(
+      "This account is linked to your invitation.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+  });
+
   it("says nothing of mail for a link that is not mailed", () => {
     renderBox({ ...unlinked, linkedGuestIds: ["g-ada"] });
     expect(screen.getByText("✓ Linked")).toBeTruthy();
