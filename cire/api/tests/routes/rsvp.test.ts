@@ -1690,7 +1690,10 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     };
     const keeping: unknown[] = [
       {
-        rsvps: [reply(bo.id, "attending", {}), reply(samId, "attending", {})],
+        rsvps: [
+          reply(bo.id, "attending", {}),
+          reply(samId, "attending", { dietaryAttestedName: "Sam" }),
+        ],
         consentVersion: GUEST_RSVP_CONSENT.version,
       },
       {
@@ -2517,6 +2520,16 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         answers: [meal(bo.id, FISH)],
       }),
     ).toEqual({ all: 11, deletes: 2 });
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    expect(
+      await statements({
+        rsvps: [
+          reply(bo.id, "declined", {}),
+          reply(cleo.id, "declined", {}),
+          reply(samId, "declined", { dietaryAttestedName: "Sam" }),
+        ],
+      }),
+    ).toEqual({ all: 11, deletes: 2 });
   });
 
   it("refuses a plus-one's no under a name they no longer have, or under none while they hold answers, with 409, deleting nothing", async () => {
@@ -2541,10 +2554,175 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     expect((await no({})).status).toBe(200);
   });
 
-  it("refuses a plus-one's no, named or not, when they are renamed between the read and the write, and no other status", async () => {
+  it("holds a plus-one's plain yes to the name it was sent under, and refuses it under none over what they hold, keeping all of it", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Alex", lastName: "Lee" });
+    const yes = (name: object) => send({ rsvps: [reply(samId, "attending", name)] });
+    expect((await yes({})).status).toBe(200);
+    const held = [
+      () => storeReply(qDb, samId, "attending", { ...coveringSam, dietary: "Coeliac" }),
+      () => storeReply(qDb, samId, "attending", { ...coveringSam, dietaryPresets: "gluten" }),
+      () => {
+        storeReply(qDb, samId, "attending", coveringSam);
+        storeMeal(qDb, samId);
+      },
+    ];
+    for (const hold of held) {
+      qDb.delete(rsvps).run();
+      qDb.delete(rsvpAnswers).run();
+      hold();
+      const before = stored();
+      for (const name of [{ dietaryAttestedName: "Sam Lee" }, {}]) {
+        await expectRefused(await yes(name), 409, "plus_one_changed");
+        expect(stored()).toEqual(before);
+      }
+    }
+    expect((await yes({ dietaryAttestedName: "Alex Lee" })).status).toBe(200);
+  });
+
+  it("refuses with 409 reply_changed, writing nothing, a reply a part of which the page left alone and somebody has changed", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const onFile = { ...covering, dietary: "No garlic", dietaryPresets: "nuts,other" };
+    const left = {
+      status: "attending",
+      dietary: "No garlic",
+      dietaryPresets: ["other", "nuts"],
+    } as const;
+    const yes = (unchanged: object) =>
+      send({
+        rsvps: [
+          {
+            ...reply(bo.id),
+            dietary: "No garlic",
+            dietaryPresets: ["nuts", "other"],
+            unchanged,
+          },
+        ],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+      });
+    const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "reply_changed" });
+    await expectRefused(await yes({ status: "attending" }), 409, "reply_changed");
+    await expectRefused(await yes({ dietary: "No garlic" }), 409, "reply_changed");
+    nothingWritten(stored());
+    expect((await yes({ dietary: "", dietaryPresets: [] })).status).toBe(200);
+
+    qDb.delete(rsvps).run();
+    storeReply(qDb, bo.id, "attending", onFile);
+    const before = stored();
+    const moved = [{ status: "declined" }, { dietary: "" }, { dietaryPresets: ["nuts"] }];
+    for (const part of moved) {
+      await expectRefused(await yes({ ...left, ...part }), 409, "reply_changed");
+      await expectRefused(await yes(part), 409, "reply_changed");
+      expect(stored()).toEqual(before);
+    }
+    expect(
+      (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "reply_changed" })) - blocked,
+    ).toBe(8);
+    expect((await yes(left)).status).toBe(200);
+    expect((await yes({})).status).toBe(200);
+  });
+
+  it("refuses the same inside the write when the change lands after the read, and only over a part left alone", async () => {
+    const changes = [
+      [{ status: "declined" }, { status: "attending" }],
+      [{ dietary: "Coeliac" }, { dietary: "" }],
+      [{ dietaryPresets: "gluten" }, { dietaryPresets: [] }],
+    ] as const;
+    for (const [change, part] of changes) {
+      for (const unchanged of [part, {}]) {
+        const { qDb, bo, send, stored } = await setUp();
+        storeReply(qDb, bo.id, "attending", covering);
+        beforeStatement(qDb, /^insert into "rsvps"/, () => {
+          qDb.update(rsvps).set(change).where(eq(rsvps.guestId, bo.id)).run();
+        });
+        const res = await send({
+          rsvps: [{ ...reply(bo.id), unchanged }],
+          consentVersion: GUEST_RSVP_CONSENT.version,
+          answers: [meal(bo.id)],
+        });
+        if (unchanged === part) {
+          await expectRefused(res, 409, "reply_changed");
+          expect(stored().person).toEqual([]);
+          expect(stored().replies).toMatchObject([change]);
+        } else {
+          expect(res.status).toBe(200);
+        }
+      }
+    }
+  });
+
+  it("the last plus-one coming turned to undecided takes the household's answers and the records they stood on", async () => {
+    const { qDb, bo, cleo, send, stored, recordOf } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    for (const id of [bo.id, cleo.id]) storeReply(qDb, id, "declined", covering);
+    storeReply(qDb, samId, "attending", coveringSam);
+    storeMeal(qDb, samId);
+    storeBus(qDb, bo.familyId);
+    const maybe = reply(samId, "maybe", { dietaryAttestedName: "Sam" });
+    expect((await send({ rsvps: [maybe] })).status).toBe(200);
+    expect(stored().household).toEqual([]);
+    expect(stored().person.map((a) => a.guestId)).toEqual([samId]);
+    for (const id of [bo.id, cleo.id]) expect(recordOf(id).version).toBeNull();
+    expect(recordOf(samId).version).toBe(PLUS_ONE_RSVP_ATTESTATION.version);
+  });
+
+  it("a no that takes the household's answers takes the record they stood on from a member no longer invited", async () => {
+    const { qDb, bo, cleo, send, stored, recordOf } = await setUp();
+    storeReply(qDb, bo.id, "attending", covering);
+    storeBus(qDb, bo.familyId);
+    qDb
+      .delete(guestEvents)
+      .where(sql`${guestEvents.guestId} = ${bo.id} AND ${guestEvents.eventId} = ${RECEPTION_ID}`)
+      .run();
+    expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
+    expect(stored().household).toEqual([]);
+    expect(recordOf(bo.id)).toEqual({ version: null, source: "guest", at: false });
+  });
+
+  it("a record that goes leaves each reply under the name of who wrote it, whichever no comes last", async () => {
+    const organisers = {
+      ...covering,
+      dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
+      consentSource: "organiser_attested",
+    } as const;
+    const cases = [
+      { of: "the guest's no", consent: organisers, recordedBy: null, writer: "guest" },
+      {
+        of: "a host's no",
+        consent: covering,
+        recordedBy: "usr_host",
+        writer: "organiser_attested",
+      },
+    ] as const;
+    for (const { of, consent, recordedBy, writer } of cases) {
+      const { qDb, bo, cleo, send, recordOf } = await setUp();
+      storeReply(qDb, bo.id, "declined", { ...consent, recordedByOsnProfileId: recordedBy });
+      storeReply(qDb, cleo.id, "attending", covering);
+      storeBus(qDb, bo.familyId);
+      expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
+      expect([of, recordOf(bo.id), recordOf(cleo.id)]).toEqual([
+        of,
+        { version: null, source: writer, at: false },
+        { version: null, source: "guest", at: false },
+      ]);
+    }
+
+    const { qDb, bo, cleo, send, recordOf } = await setUp();
+    storeReply(qDb, bo.id, "declined", {
+      dietaryConsentVersion: "organiser-2026-10-01",
+      dietaryConsentAt: new Date(),
+      consentSource: "organiser_attested",
+    });
+    storeReply(qDb, cleo.id, "attending");
+    expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
+    expect(recordOf(bo.id)).toEqual({ version: null, source: "organiser_attested", at: false });
+  });
+
+  it("refuses a plus-one's reply, named or not, when they are renamed between the read and the write", async () => {
     for (const [status, name] of [
       ["declined", { dietaryAttestedName: "Sam" }],
       ["declined", {}],
+      ["attending", { dietaryAttestedName: "Sam" }],
       ["maybe", {}],
     ] as const) {
       const { qDb, bo, send, stored } = await setUp();
@@ -2554,11 +2732,8 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         qDb.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
       });
       const res = await send({ rsvps: [reply(samId, status, name)] });
-      if (status === "declined") await expectRefused(res, 409, "plus_one_changed");
-      else expect(res.status).toBe(200);
-      expect(stored().replies.map((r) => r.status)).toEqual([
-        status === "declined" ? "attending" : status,
-      ]);
+      await expectRefused(res, 409, "plus_one_changed");
+      expect(stored().replies.map((r) => r.status)).toEqual(["attending"]);
     }
   });
 
@@ -2569,19 +2744,19 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     storeReply(qDb, samId, "attending", coveringSam);
     for (const id of [bo.id, samId]) storeMeal(qDb, id);
     storeBus(qDb, bo.familyId);
-    const twice = async (first: string, last: string, name: object) =>
+    const twice = async (first: string, last: string) =>
       (
         await send({
           rsvps: [bo.id, samId].flatMap((id) => [
             reply(id, first, {}),
-            reply(id, last, id === samId ? name : {}),
+            reply(id, last, id === samId ? { dietaryAttestedName: "Sam" } : {}),
           ]),
         })
       ).status;
-    expect(await twice("declined", "attending", {})).toBe(200);
+    expect(await twice("declined", "attending")).toBe(200);
     expect(stored().person).toHaveLength(2);
     expect(stored().household).toHaveLength(1);
-    expect(await twice("attending", "declined", { dietaryAttestedName: "Sam" })).toBe(200);
+    expect(await twice("attending", "declined")).toBe(200);
     expect(stored().person).toEqual([]);
   });
 });

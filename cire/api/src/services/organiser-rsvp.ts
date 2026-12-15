@@ -82,10 +82,10 @@ interface OrganiserRsvpInput {
    *  when there is dietary data; the route has already refused any version
    *  that is neither organiser attestation's. */
   dietaryAttestation: string;
-  /** The full name the portal showed a plus-one under. Checked only on a
-   *  plus-one's dietary data or answers, cleared ones included, and on a no
-   *  that gives one, since a no takes their answers away: on the read, and
-   *  again inside the write. */
+  /** The full name the portal showed a plus-one under. Required with a
+   *  plus-one's dietary data or answers, cleared ones included, and checked on
+   *  any reply of theirs that gives one: on the read, and again inside the
+   *  write. */
   dietaryAttestedName: string;
   /** Answers to the couple's questions of this event: the guest's own, and
    *  their household's. Absent or empty keeps every stored answer. */
@@ -240,9 +240,9 @@ export const organiserRsvpService = {
       const carries = plan?.carrying.has(pairKey(guestId, eventId)) === true;
       const clears = plan?.clearing.has(pairKey(guestId, eventId)) === true;
       const writes = plan?.writes;
-      const namedNo = status === "declined" && input.dietaryAttestedName !== "";
+      const speaksFor = isPlusOne && (hasDietaryData || carries || clears);
       const attestedName =
-        isPlusOne && (hasDietaryData || carries || clears || namedNo)
+        speaksFor || (isPlusOne && input.dietaryAttestedName !== "")
           ? input.dietaryAttestedName
           : undefined;
       if (
@@ -260,13 +260,13 @@ export const organiserRsvpService = {
           eventId,
           status,
           recordedByOsnProfileId: actorOsnProfileId,
+          plusOne: isPlusOne,
           attestedName,
           answers:
             writes === undefined
               ? undefined
               : {
                   writes,
-                  plusOne: isPlusOne,
                   consentVersion: carries ? rsvpConsentVersionFor(consentSource, isPlusOne) : null,
                 },
         });
@@ -282,7 +282,7 @@ export const organiserRsvpService = {
         dietaryConsent: input.dietaryConsent && (hasDietaryData || carries),
         consentSource,
         consentVersion: covered ? rsvpConsentVersionFor(consentSource, isPlusOne) : undefined,
-        answersConsent: covered && (attestedName !== undefined || !isPlusOne) ? "stamp" : "keep",
+        answersConsent: covered && (speaksFor || !isPlusOne) ? "stamp" : "keep",
         plusOne: isPlusOne,
         recordedByOsnProfileId: actorOsnProfileId,
         attestedName,

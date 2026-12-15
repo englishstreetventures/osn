@@ -3491,6 +3491,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           eventId: EVENT_A,
           status: "declined",
           recordedByOsnProfileId: "usr_test",
+          plusOne: false,
         });
 
       await d1
@@ -7538,11 +7539,11 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
               eventId: EVENT_A,
               status: "attending",
               recordedByOsnProfileId: "usr_host",
+              plusOne: false,
               attestedName,
               answers: {
                 writes: writes("rqo_d1_beef", rev),
                 consentVersion: ORGANISER_RSVP_ATTESTATION.version,
-                plusOne: false,
               },
             })
           : rsvpService.recordReply(
@@ -7570,6 +7571,29 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
       expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
     });
   }
+
+  it("a reply over a row that moved since it was read leaves nothing of the save, and one over the row as read lands", async () => {
+    await seedQuestions();
+    const over = (onFile: NonNullable<RsvpInput["onFile"]>) =>
+      rsvpService.submitRsvpsAndList(
+        [{ ...reply(GUEST_1), onFile }, reply(GUEST_2)],
+        FAMILY_ID,
+        undefined,
+        writes("rqo_d1_beef"),
+      );
+    await run(over({ status: "attending", dietary: "", dietaryPresets: "" }));
+    await db.delete(rsvpAnswers);
+    await db.update(rsvps).set({ status: "declined" }).where(eq(rsvps.guestId, GUEST_1));
+    const before = await db.select().from(rsvps).orderBy(asc(rsvps.guestId));
+    const moved = { status: "attending", dietary: "", dietaryPresets: "" };
+    for (const onFile of [moved, { dietary: "Halal" }, { dietaryPresets: "halal" }]) {
+      expect((await run(Effect.flip(over(onFile))))._tag).toBe("ReplyChanged");
+      expect(await db.select().from(rsvps).orderBy(asc(rsvps.guestId))).toEqual(before);
+      expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    }
+    await run(over({ dietary: "", dietaryPresets: "" }));
+    expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
+  });
 
   it("a clear or a tick refused inside the write leaves the answer and its record stored, by every path", async () => {
     await seedQuestions();
@@ -7606,8 +7630,9 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
           eventId: EVENT_A,
           status: "attending",
           recordedByOsnProfileId: "usr_host",
+          plusOne: false,
           attestedName: renamed.attestedName,
-          answers: { writes: clears, consentVersion: null, plusOne: false },
+          answers: { writes: clears, consentVersion: null },
         }),
       ],
       ["ConsentOutdated", rsvpService.recordReply(dietaryOnly)],
@@ -7654,6 +7679,7 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
           eventId: EVENT_A,
           status: "declined",
           recordedByOsnProfileId: "usr_host",
+          plusOne: false,
           attestedName: name,
         }),
     ];

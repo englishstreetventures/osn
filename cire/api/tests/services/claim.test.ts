@@ -1029,6 +1029,7 @@ describe("householdReplied in the claim payload", () => {
           eventId,
           status: "declined",
           recordedByOsnProfileId: "osn-profile-host",
+          plusOne: false,
         }),
       );
     return { db, bo, first, second, run, lookup, reply, organiserReply, statusOnly };

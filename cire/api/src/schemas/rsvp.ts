@@ -16,10 +16,12 @@ const DietaryPresets = Schema.Array(Schema.Literals(DIETARY_PRESETS)).check(
   Schema.isMaxLength(DIETARY_PRESETS.length),
 );
 
+const RsvpStatus = Schema.Literals(["attending", "declined", "maybe"]);
+
 const RsvpItem = Schema.Struct({
   guestId: Schema.NonEmptyString,
   eventId: Schema.NonEmptyString,
-  status: Schema.Literals(["attending", "declined", "maybe"]),
+  status: RsvpStatus,
   dietary: DietaryText.pipe(Schema.withDecodingDefaultType(Effect.succeed(""))),
   dietaryPresets: DietaryPresets.pipe(Schema.withDecodingDefaultType(Effect.succeed([]))),
   dietaryConsent: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(false))),
@@ -28,6 +30,13 @@ const RsvpItem = Schema.Struct({
   ),
   dietaryAttestedName: Schema.String.check(Schema.isMaxLength(256)).pipe(
     Schema.withDecodingDefaultType(Effect.succeed("")),
+  ),
+  unchanged: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.optionalKey(RsvpStatus),
+      dietary: Schema.optionalKey(DietaryText),
+      dietaryPresets: Schema.optionalKey(DietaryPresets),
+    }),
   ),
 });
 
@@ -93,6 +102,11 @@ export const RsvpBody = RsvpItem;
 export type RsvpBody = Schema.Schema.Type<typeof RsvpBody>;
 
 export const BulkRsvpBody = Schema.Struct({
+  /** One reply per guest and event. `unchanged` is what the page has on file for
+   *  each part of that reply the household left alone: the save is refused with
+   *  409 `reply_changed` when a part sent there is no longer what is stored, so
+   *  a page that is behind cannot put an old value back. A part the household
+   *  changed is left out, and the last write of it wins. */
   rsvps: Schema.Array(RsvpItem).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_RSVP_BATCH)),
   memberGuestId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   /** The version of the RSVP consent wording the page showed beside the box.
@@ -104,7 +118,7 @@ export const BulkRsvpBody = Schema.Struct({
 export type BulkRsvpBody = Schema.Schema.Type<typeof BulkRsvpBody>;
 
 export const OrganiserRsvpBody = Schema.Struct({
-  status: Schema.Literals(["attending", "declined", "maybe"]),
+  status: RsvpStatus,
   dietary: Schema.optionalKey(DietaryText),
   dietaryPresets: Schema.optionalKey(DietaryPresets),
   dietaryConsent: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(false))),

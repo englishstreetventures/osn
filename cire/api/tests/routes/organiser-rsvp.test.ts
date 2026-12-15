@@ -1034,7 +1034,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       reply?.dietaryAttestedByOsnProfileId,
     ];
     for (const dietaryEdit of [{}, { dietary: "" }]) {
-      for (const dietaryAttestedName of ["Alex Lee", "Sam Lee"]) {
+      for (const dietaryAttestedName of ["Alex Lee", "", "Sam Lee"]) {
         const { db, app, stored } = setUp();
         const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
         guestAnswered(db, samId, true);
@@ -1046,7 +1046,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
           dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName,
         });
-        expect(res.status).toBe(200);
+        expect(res.status).toBe(dietaryAttestedName === "Alex Lee" ? 409 : 200);
         const after = stored();
         expect(after.person).toEqual(before.person);
         expect(consentOf(after.replies[0])).toEqual(consentOf(before.replies[0]));
@@ -1292,6 +1292,47 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       status: "declined",
       recordedByOsnProfileId: EDITOR,
     });
+  });
+
+  it("a plus-one's maybe takes the household's answers when nobody else there is coming, by either write path, and leaves their own", async () => {
+    for (const dietaryEdit of WRITE_PATHS) {
+      const { db, app, stored } = setUp();
+      const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+      const samId = seedPlusOne(db, bo, { firstName: "Sam" });
+      for (const id of [bo, cleo]) heldFor(db, id, { status: "declined" });
+      heldFor(db, samId, {
+        dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+        consentSource: "inviter_attested",
+      });
+      mealFor(db, samId);
+      busFor(db, bo);
+      const maybe = { status: "maybe", ...dietaryEdit };
+      expect((await put(app, samPath(db, samId), EDITOR, maybe)).status).toBe(200);
+      expect(stored().household).toEqual([]);
+      expect(stored().person.map((a) => a.guestId)).toEqual([samId]);
+      const versions = Object.fromEntries(
+        stored().replies.map((r) => [r.guestId, r.dietaryConsentVersion]),
+      );
+      expect(versions).toEqual({
+        [bo]: null,
+        [cleo]: null,
+        [samId]: PLUS_ONE_RSVP_ATTESTATION.version,
+      });
+    }
+  });
+
+  it("holds any reply of a plus-one's to the name the body gives, by either write path, and asks for none", async () => {
+    for (const dietaryEdit of WRITE_PATHS) {
+      const { db, app, stored } = setUp();
+      const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
+      const yes = (name: object) =>
+        put(app, samPath(db, samId), EDITOR, { status: "attending", ...dietaryEdit, ...name });
+      await expectRefused(await yes({ dietaryAttestedName: "Alex Lee" }), 409, "plus_one_changed");
+      expect(stored().replies).toEqual([]);
+      for (const name of [{ dietaryAttestedName: "Sam Lee" }, {}]) {
+        expect((await yes(name)).status).toBe(200);
+      }
+    }
   });
 
   it("holds a plus-one's no to the name the body gives, by either write path, and asks for none", async () => {

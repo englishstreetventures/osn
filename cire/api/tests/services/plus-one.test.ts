@@ -820,6 +820,52 @@ describe("plusOneService.remove", () => {
     }
   });
 
+  it("takes a household's answer no member's reply holds consent for, though a member is coming", async () => {
+    const bo = guestNamed(db, "Bo");
+    const now = new Date();
+    const reception = eventsData.reception.id;
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_bus",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: reception,
+        kind: "yes_no",
+        scope: "household",
+        prompt: "Bus?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    for (const version of [null, GUEST_RSVP_CONSENT.version]) {
+      seedPlusOne(db, bo.id, { firstName: "Sam" });
+      db.delete(rsvps).run();
+      db.delete(rsvpHouseholdAnswers).run();
+      db.insert(rsvps)
+        .values({
+          id: "r_bo",
+          guestId: bo.id,
+          eventId: reception,
+          status: "attending",
+          dietaryConsentVersion: version,
+          dietaryConsentAt: version === null ? null : now,
+          createdAt: now,
+        })
+        .run();
+      db.insert(rsvpHouseholdAnswers)
+        .values({
+          questionId: "rq_bus",
+          eventId: reception,
+          familyId: bo.familyId,
+          boolValue: true,
+          answeredBy: "household",
+          updatedAt: now,
+        })
+        .run();
+      await run(plusOneService.remove(bo.familyId, bo.id));
+      expect(db.select().from(rsvpHouseholdAnswers).all()).toHaveLength(version === null ? 0 : 1);
+    }
+  });
+
   it("refuses once the RSVP deadline has passed", async () => {
     const bo = guestNamed(db, "Bo");
     seedPlusOne(db, bo.id, { firstName: "Sam" });

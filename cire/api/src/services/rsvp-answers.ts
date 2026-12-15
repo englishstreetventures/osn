@@ -553,16 +553,30 @@ export const storedConsentCovers = {
   plusOne: fixedText(consentCovers(rsvps, true)),
 } as const;
 
+function replyWriter(): SQL {
+  const versions = [false, true].flatMap((plusOne) =>
+    CONSENT_SOURCES.map((source) => rsvpConsentVersionFor(source, plusOne)),
+  );
+  const self = alias(guests, "written_guest");
+  return sql`CASE WHEN ${inArray(rsvps.dietaryConsentVersion, jsonEachIn([...new Set(versions)]))} THEN CASE WHEN ${rsvps.recordedByOsnProfileId} IS NOT NULL THEN 'organiser_attested' WHEN EXISTS (SELECT 1 FROM ${aliased(guests, self)} WHERE ${self.id} = ${rsvps.guestId} AND ${self.plusOneOfGuestId} IS NOT NULL) THEN 'inviter_attested' ELSE 'guest' END ELSE ${rsvps.consentSource} END`;
+}
+
+const WRITER_OF_REPLY: SQL = fixedText(replyWriter());
+
 /**
  * Null the consent record of every reply in `scope` with nothing left under it:
  * no dietary need and no answer. A record is proof of what someone agreed to
  * have stored, so it goes with the last thing it stood for. `consent_source`
- * stays, as the writer of the reply.
+ * then names who wrote the reply: while a record that covers answers stands, it
+ * names whoever made the record, and a later reply by somebody else keeps it.
+ * A record of a dietary-only copy keeps the source it has, since those go back
+ * to before a reply said who recorded it.
  */
 export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sqlite"> {
   return db
     .update(rsvps)
     .set({
+      consentSource: WRITER_OF_REPLY,
       dietaryConsentAt: null,
       dietaryConsentVersion: null,
       dietaryAttestedByOsnProfileId: null,
@@ -578,34 +592,60 @@ export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sql
     );
 }
 
-/** A reply of a save, as the removal of its noes' answers reads it. */
+/** A reply of a save, as the removal of answers nobody is coming for reads
+ *  it. `plusOne` says it is a plus-one's. */
 export interface SavedReply {
   guestId: string;
   eventId: string;
   status: "attending" | "declined" | "maybe";
+  plusOne?: boolean;
 }
+
+const mayCome = (reply: SavedReply): boolean =>
+  reply.plusOne === true ? reply.status === "attending" : reply.status !== "declined";
+
+/** Whether `reply` can leave an event with nobody of its household who may come:
+ *  a no, or a plus-one's reply that is not a yes. */
+export const leavesEvent = (reply: SavedReply): boolean => !mayCome(reply);
 
 function householdMayCome(saved: readonly SavedReply[]): SQL {
   const member = alias(guests, "coming_member");
   const invite = alias(guestEvents, "coming_invite");
   const reply = alias(rsvps, "coming_reply");
-  const rows = JSON.stringify(
-    saved.map(({ guestId, eventId, status }) => ({ g: guestId, e: eventId, s: status })),
-  );
-  const now = (name: string): SQL => sql.raw(`json_extract(saved_reply.value, '$.${name}')`);
-  const status = sql`coalesce(${now("s")}, ${reply.status})`;
-  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} LEFT JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} AND ${reply.eventId} = ${invite.eventId} LEFT JOIN json_each(${rows}) AS saved_reply ON ${now("g")} = ${member.id} AND ${now("e")} = ${invite.eventId} WHERE ${member.familyId} = ${outerColumn(rsvpHouseholdAnswers.familyId)} AND ${invite.eventId} = ${outerColumn(rsvpHouseholdAnswers.eventId)} AND CASE WHEN ${member.plusOneOfGuestId} IS NULL THEN ${status} IS NOT 'declined' ELSE ${status} = 'attending' END)`;
+  const key = sql`${member.id} || char(31) || ${invite.eventId}`;
+  const said = (coming: boolean): SQL =>
+    inArray(
+      key,
+      jsonEachIn(
+        saved
+          .filter((r) => mayCome(r) === coming)
+          .map(({ guestId, eventId }) => `${guestId}\u001f${eventId}`),
+      ),
+    );
+  const onFile = sql`CASE WHEN ${member.plusOneOfGuestId} IS NULL THEN ${reply.status} IS NOT 'declined' ELSE ${reply.status} = 'attending' END`;
+  const comes =
+    saved.length === 0
+      ? onFile
+      : sql`CASE WHEN ${said(true)} THEN 1 WHEN ${said(false)} THEN 0 ELSE ${onFile} END`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} LEFT JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} AND ${reply.eventId} = ${invite.eventId} WHERE ${member.familyId} = ${outerColumn(rsvpHouseholdAnswers.familyId)} AND ${invite.eventId} = ${outerColumn(rsvpHouseholdAnswers.eventId)} AND ${comes})`;
 }
 
-function deleteUnattended(
-  db: Db,
-  scope: SQL | undefined,
-  saved: readonly SavedReply[],
-): BatchItem<"sqlite"> {
-  return db.delete(rsvpHouseholdAnswers).where(and(scope, not(householdMayCome(saved))));
+function settleAnswers(db: Db, scope: SQL | undefined): BatchItem<"sqlite"> {
+  const answer = {
+    familyId: outerColumn(rsvpHouseholdAnswers.familyId),
+    eventId: outerColumn(rsvpHouseholdAnswers.eventId),
+  };
+  return db
+    .delete(rsvpHouseholdAnswers)
+    .where(and(scope, or(not(householdMayCome([])), not(householdConsents(answer)))));
 }
 
-function dropSpentByNoes(
+function cannotCome(): SQL {
+  const invite = alias(guestEvents, "left_invite");
+  return sql`(${rsvps.status} = 'declined' OR NOT EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${outerColumn(rsvps.guestId)} AND ${invite.eventId} = ${outerColumn(rsvps.eventId)}))`;
+}
+
+function dropSpentByLeavers(
   db: Db,
   familyId: SQL | string,
   scope: SQL | undefined,
@@ -618,7 +658,7 @@ function dropSpentByNoes(
         db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, familyId)),
       ),
       scope,
-      eq(rsvps.status, "declined"),
+      cannotCome(),
     ),
   );
 }
@@ -627,16 +667,18 @@ function dropSpentByNoes(
 export const DECLINE_STATEMENTS = 3;
 
 /**
- * The statements that take a no's answers away, for the batch that stores the
- * no. Before the replies' upserts: the answers each of `declined` holds at its
- * event, and the answers the household holds at each event of `settles` once
- * nobody of it may come there. After them: the consent record of any of its
- * noes there with nothing left under it ({@link dropSpentConsent}), which may
- * be on a reply the save does not write.
+ * The statements that take away the answers of a household leaving an event,
+ * for the batch that stores the replies it leaves by. Before the replies'
+ * upserts: the answers each of `declined` holds at its event, and the answers
+ * the household holds at each event of `settles` once nobody of it may come
+ * there. After them: the consent record with nothing left under it
+ * ({@link dropSpentConsent}) of any of its replies there that is a no, or is by
+ * a guest no longer invited. It may be on a reply the save does not write.
  *
  * Nobody may come once every member invited has said no and no plus-one
  * invited is coming. A member who is undecided, or has not answered, keeps the
- * household's answers; a plus-one does only by coming. The test counts `saved`,
+ * household's answers; a plus-one does only by coming, so `settles` names each
+ * event {@link leavesEvent} holds for a reply to. The test counts `saved`,
  * every reply of the save to those events, over what is stored, so it can run
  * ahead of the upserts: each of them then finds no answer held, and writes its
  * consent record and source by its ordinary rule.
@@ -671,16 +713,17 @@ export function declineStatements(
   if (settles.length > 0) {
     const events = jsonEachIn(settles);
     before.push(
-      deleteUnattended(
-        db,
-        and(
-          eq(rsvpHouseholdAnswers.familyId, familyId),
-          inArray(rsvpHouseholdAnswers.eventId, events),
+      db
+        .delete(rsvpHouseholdAnswers)
+        .where(
+          and(
+            eq(rsvpHouseholdAnswers.familyId, familyId),
+            inArray(rsvpHouseholdAnswers.eventId, events),
+            not(householdMayCome(saved.filter((r) => settles.includes(r.eventId)))),
+          ),
         ),
-        saved.filter((r) => settles.includes(r.eventId)),
-      ),
     );
-    after.push(dropSpentByNoes(db, familyId, inArray(rsvps.eventId, events)));
+    after.push(dropSpentByLeavers(db, familyId, inArray(rsvps.eventId, events)));
   }
   return { before, after };
 }
@@ -688,13 +731,14 @@ export function declineStatements(
 /**
  * What removing a household's plus-one leaves behind, as two statements for
  * the batch that removes them, after it: the household's answers at every event
- * nobody of it may come to now, and the consent record of its noes with
- * nothing left under it, by the rule of {@link declineStatements}.
+ * nobody of it may come to now, by the rule of {@link declineStatements}, or
+ * where no member's reply holds consent that covers them; then the consent
+ * records that rule leaves with nothing under them.
  */
 export function settleHousehold(db: Db, familyId: SQL | string): BatchItem<"sqlite">[] {
   return [
-    deleteUnattended(db, eq(rsvpHouseholdAnswers.familyId, familyId), []),
-    dropSpentByNoes(db, familyId, undefined),
+    settleAnswers(db, eq(rsvpHouseholdAnswers.familyId, familyId)),
+    dropSpentByLeavers(db, familyId, undefined),
   ];
 }
 
@@ -708,7 +752,10 @@ function personReply(
   return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${answer.guestId} AND ${reply.eventId} = ${answer.eventId}${attends} AND ${consentCovers(reply, sql`${guest.plusOneOfGuestId} IS NOT NULL`)})`;
 }
 
-function householdConsents(answer: { familyId: AnySQLiteColumn; eventId: AnySQLiteColumn }): SQL {
+function householdConsents(answer: {
+  familyId: AnySQLiteColumn | SQL;
+  eventId: AnySQLiteColumn | SQL;
+}): SQL {
   const reply = alias(rsvps, "seen_consent_reply");
   const member = alias(guests, "seen_consent_member");
   return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} WHERE ${member.familyId} = ${answer.familyId} AND ${reply.eventId} = ${answer.eventId} AND ${member.plusOneOfGuestId} IS NULL AND ${consentCovers(reply, false)})`;
@@ -1031,10 +1078,12 @@ export function planAnswers(
 }
 
 /**
- * What un-inviting guests leaves behind, as two statements for one batch after
- * the invitations are written: the household answers at every event nobody of
- * the household may come to now, by the rule of {@link declineStatements}, which
- * a household with no guest invited there meets; then the consent record of
+ * What un-inviting or removing guests leaves behind, as two statements for one
+ * batch after the invitations are written: the household answers at every event
+ * nobody of the household may come to now, by the rule of
+ * {@link declineStatements}, which a household with no guest invited there
+ * meets, or where no member's reply holds consent that covers them, as when the
+ * guest who gave it is taken off the list; then the consent record of
  * every reply with nothing left under it ({@link dropSpentConsent}) that is a no
  * or is by a guest not invited to its event. A person answer goes with its
  * guest's invitation by the schema's cascade; these two have no such key.
@@ -1044,16 +1093,14 @@ export function planAnswers(
  * A wedding that asks no question reads none of its replies here.
  */
 export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[] {
-  const invite = alias(guestEvents, "sweep_invite");
   const asked = eq(rsvpQuestions.weddingId, weddingId);
   return [
-    deleteUnattended(
+    settleAnswers(
       db,
       inArray(
         rsvpHouseholdAnswers.questionId,
         db.select({ id: rsvpQuestions.id }).from(rsvpQuestions).where(asked),
       ),
-      [],
     ),
     dropSpentConsent(
       db,
@@ -1062,10 +1109,7 @@ export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[
           rsvps.eventId,
           db.select({ id: rsvpQuestions.eventId }).from(rsvpQuestions).where(asked),
         ),
-        or(
-          eq(rsvps.status, "declined"),
-          sql`NOT EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${outerColumn(rsvps.guestId)} AND ${invite.eventId} = ${outerColumn(rsvps.eventId)})`,
-        ),
+        cannotCome(),
       ),
     ),
   ];
@@ -1081,8 +1125,9 @@ export function settleUninvited(db: Db, weddingId: string): BatchItem<"sqlite">[
  * invitations, which has no bound, is never sent. `stillInvited` is every
  * (family, event) with a guest invited after the change, or `null` for a
  * change that leaves the guest list as it is. The answers of a household the
- * change leaves with only noes at an event go too ({@link settleUninvited}) and
- * are not counted: no reader shows them to the couple.
+ * change leaves with only noes at an event, or with no consent behind them, go
+ * too ({@link settleUninvited}) and are not counted: no reader shows them to the
+ * couple.
  */
 export function answersLoss(
   weddingId: string,
