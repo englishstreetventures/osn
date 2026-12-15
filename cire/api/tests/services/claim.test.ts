@@ -1108,7 +1108,7 @@ describe("what the claim payload hides of the couple's questions and the answers
     const meal = { ...question, kind: "meal", scope: "person", prompt: "Dinner?" } as const;
     db.insert(rsvpQuestions)
       .values([
-        { ...meal, id: "rq_meal", eventId: RECEPTION_ID, sortOrder: 1 },
+        { ...meal, id: "rq_meal", eventId: RECEPTION_ID, sortOrder: 1, rev: 7 },
         {
           ...question,
           id: "rq_bus",
@@ -1117,6 +1117,7 @@ describe("what the claim payload hides of the couple's questions and the answers
           scope: "household",
           prompt: "Bus?",
           sortOrder: 0,
+          rev: 3,
         },
         { ...meal, id: "rq_other_event", eventId: KITCHEN_TEA_ID },
       ])
@@ -1185,7 +1186,7 @@ describe("what the claim payload hides of the couple's questions and the answers
             kind: "yes_no",
             scope: "household",
             prompt: "Bus?",
-            rev: expect.any(Number),
+            rev: 3,
             options: [],
           },
           {
@@ -1193,7 +1194,7 @@ describe("what the claim payload hides of the couple's questions and the answers
             kind: "meal",
             scope: "person",
             prompt: "Dinner?",
-            rev: expect.any(Number),
+            rev: 7,
             options: [
               { id: "rqo_beef", label: "Beef" },
               { id: "rqo_fish", label: "Fish" },

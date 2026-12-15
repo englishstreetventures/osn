@@ -534,20 +534,42 @@ async function readMeals(page: Page): Promise<string> {
 }
 
 async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
-  const asked = await flow.step("ask a meal and a household question", async () => {
-    const ask = (body: object) =>
-      callApi<{ question: AskedQuestion }>(page, "POST", `${WEDDING_API}/rsvp-questions`, {
-        eventId,
-        ...body,
+  const asked = await flow.step(
+    "ask a meal and a household question, then reword both",
+    async () => {
+      const ask = (body: object) =>
+        callApi<{ question: AskedQuestion }>(page, "POST", `${WEDDING_API}/rsvp-questions`, {
+          eventId,
+          ...body,
+        });
+      const [lastDish, ...dishes] = questions.meal.options.toReversed();
+      const meal = await ask({
+        kind: "meal",
+        scope: "person",
+        prompt: "Dinner?",
+        options: dishes.toReversed(),
       });
-    const meal = await ask({ kind: "meal", scope: "person", ...questions.meal });
-    const bus = await ask({ kind: "yes_no", scope: "household", ...questions.bus });
-    const allowed = await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
-      allowed: true,
-    });
-    expect([meal.status, bus.status, allowed.status]).toEqual([200, 200, 200]);
-    return { meal: meal.json().question, bus: bus.json().question };
-  });
+      const bus = await ask({ kind: "yes_no", scope: "household", prompt: "Bus?" });
+      const change = (method: string, path: string, body: object) =>
+        callApi<{ question: AskedQuestion }>(
+          page,
+          method,
+          `${WEDDING_API}/rsvp-questions/${path}`,
+          body,
+        );
+      const mealId = meal.json().question.id;
+      const dish = await change("POST", `${mealId}/options`, { label: lastDish });
+      const mealNow = await change("PATCH", mealId, { prompt: questions.meal.prompt });
+      const busNow = await change("PATCH", bus.json().question.id, questions.bus);
+      const allowed = await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
+        allowed: true,
+      });
+      expect([meal, bus, dish, mealNow, busNow, allowed].map((call) => call.status)).toEqual(
+        Array.from({ length: 6 }, () => 200),
+      );
+      return { meal: mealNow.json().question, bus: busNow.json().question };
+    },
+  );
   const [lamb, barramundi] = asked.meal.options;
 
   const guestContext = await context.browser()!.newContext();
@@ -569,8 +591,13 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${questions.householdCode}`,
       );
       const body = (await (await claim).json()) as {
-        events: { id: string; questions?: { prompt: string }[] }[];
+        events: { id: string; questions?: (AskedQuestion & { prompt: string })[] }[];
       };
+      const shown = body.events.find((e) => e.id === eventId)?.questions ?? [];
+      const questionNow = (prompt: string) => shown.find((q) => q.prompt === prompt);
+      const mealShown = questionNow(questions.meal.prompt);
+      const busShown = questionNow(questions.bus.prompt);
+      const [lambShown, barramundiShown] = mealShown?.options ?? [];
       const chosen = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/claim/member`, {
         guestId: ada.guestId,
       });
@@ -585,8 +612,8 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
       const plusOneId = named.json().plusOne.guestId;
       const attending = { eventId, status: "attending", dietaryConsent: true };
       const chooses = (guestId: string, option?: { id: string }) => ({
-        questionId: asked.meal.id,
-        rev: asked.meal.rev,
+        questionId: mealShown?.id,
+        rev: mealShown?.rev,
         guestId,
         optionId: option?.id,
       });
@@ -604,14 +631,13 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         ],
         consentVersion: questions.guestConsent,
         answers: [
-          chooses(ada.guestId, lamb),
-          chooses(bo.guestId, lamb),
-          chooses(plusOneId, barramundi),
-          { questionId: asked.bus.id, rev: asked.bus.rev, boolValue: true },
+          chooses(ada.guestId, lambShown),
+          chooses(bo.guestId, lambShown),
+          chooses(plusOneId, barramundiShown),
+          { questionId: busShown?.id, rev: busShown?.rev, boolValue: true },
         ],
       });
-      const prompts = body.events.find((e) => e.id === eventId)?.questions?.map((q) => q.prompt);
-      return { status: saved.status, prompts: prompts?.join(" | ") ?? "missing" };
+      return { status: saved.status, prompts: shown.map((q) => q.prompt).join(" | ") };
     },
   );
   flow.check(
