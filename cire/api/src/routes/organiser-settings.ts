@@ -70,73 +70,75 @@ export const createOrganiserSettingsRoutes = (
       }),
     )
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingEditor(db)).put(
-        "/settings",
-        async ({ weddingId, weddingIsOwner, osnProfileId, request, set }) => {
-          if (!weddingId || !osnProfileId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          const raw: unknown = await request.json().catch(() => null);
-          return runCire(
-            Effect.gen(function* () {
-              const patch = yield* Schema.decodeUnknownEffect(UpdateSettingsBody)(raw);
-              const ownerOnly = weddingIsOwner ? [] : ownerOnlySettingsIn(patch);
-              if (ownerOnly.length > 0) {
-                yield* Effect.logWarning("settings owner-only fields refused", {
+      group
+        .use(weddingEditor(db))
+        .put(
+          "/settings",
+          manualParse,
+          async ({ weddingId, weddingIsOwner, osnProfileId, request, set }) => {
+            if (!weddingId || !osnProfileId) {
+              set.status = 500;
+              return { error: "Internal error" };
+            }
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const patch = yield* Schema.decodeUnknownEffect(UpdateSettingsBody)(raw);
+                const ownerOnly = weddingIsOwner ? [] : ownerOnlySettingsIn(patch);
+                if (ownerOnly.length > 0) {
+                  yield* Effect.logWarning("settings owner-only fields refused", {
+                    weddingId,
+                    fields: ownerOnly,
+                  });
+                  metricSettingsOwnerOnlyRefused();
+                  set.status = 403;
+                  return { error: "owner_only_fields", fields: ownerOnly };
+                }
+                const { wedding, tasksRedated } = yield* weddingSettingsService.save(
                   weddingId,
-                  fields: ownerOnly,
-                });
-                metricSettingsOwnerOnlyRefused();
-                set.status = 403;
-                return { error: "owner_only_fields", fields: ownerOnly };
-              }
-              const { wedding, tasksRedated } = yield* weddingSettingsService.save(
-                weddingId,
-                patch,
-                osnProfileId,
-              );
-              if (tasksRedated > 0) yield* signals.tasksChanged(weddingId, request);
-              return { wedding };
-            }).pipe(
-              Effect.provideService(DbService, db),
-              Effect.catchTags({
-                SchemaError: () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                WeddingNotFound: () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "wedding_not_found" };
-                  }),
-                RsvpDeadlineInPast: () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "rsvp_deadline_in_past" };
-                  }),
-                CurrencyLockedByCashGifts: () =>
-                  Effect.sync(() => {
-                    set.status = 409;
-                    return { error: "currency_locked_by_cash_gifts" };
-                  }),
-                SettingsWriteError: () =>
+                  patch,
+                  osnProfileId,
+                );
+                if (tasksRedated > 0) yield* signals.tasksChanged(weddingId, request);
+                return { wedding };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "Missing or invalid fields" };
+                    }),
+                  WeddingNotFound: () =>
+                    Effect.sync(() => {
+                      set.status = 404;
+                      return { error: "wedding_not_found" };
+                    }),
+                  RsvpDeadlineInPast: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "rsvp_deadline_in_past" };
+                    }),
+                  CurrencyLockedByCashGifts: () =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "currency_locked_by_cash_gifts" };
+                    }),
+                  SettingsWriteError: () =>
+                    Effect.sync(() => {
+                      set.status = 500;
+                      return { error: "Could not save settings" };
+                    }),
+                }),
+                Effect.catchDefect(() =>
                   Effect.sync(() => {
                     set.status = 500;
-                    return { error: "Could not save settings" };
+                    return { error: "Internal error" };
                   }),
-              }),
-              Effect.catchDefect(() =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Internal error" };
-                }),
+                ),
               ),
-            ),
-          );
-        },
-        manualParse,
-      ),
+            );
+          },
+        ),
     );
 };

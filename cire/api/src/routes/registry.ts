@@ -271,6 +271,7 @@ export const createRegistryWriteRoutes = (
         .use(weddingTier(db, "gold"))
         .put(
           "/registry/settings",
+          manualParse,
           async ({ weddingId, weddingRole, request, set }) => {
             if (!weddingId || !weddingRole) return internalSync(set);
             const reader = readerOf(weddingRole);
@@ -308,61 +309,53 @@ export const createRegistryWriteRoutes = (
               ),
             );
           },
-          manualParse,
         )
-        .post(
-          "/registry/items",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateRegistryItemBody)(raw);
-                const item = yield* registryService.createItem({ weddingId, ...body });
-                yield* Effect.sync(() => metricRegistryItemWrite("create", itemKindAttr(item)));
-                return { item };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchTag("InvalidQuantity", () => badRequest(set)),
-                Effect.catchTag("RegistryItemFieldsInvalid", () =>
-                  badRequestCode(set, "invalid_item_fields"),
-                ),
-                Effect.catchTag("ImageKeyNotInWedding", () =>
-                  badRequestCode(set, "image_key_not_in_wedding"),
-                ),
-                Effect.catchTag("RegistryItemLimitReached", () =>
-                  conflict(set, "registry_item_limit_reached"),
-                ),
-                Effect.tapDefect(logDefect(weddingId)),
-                Effect.catchDefect(() => internal(set)),
+        .post("/registry/items", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(CreateRegistryItemBody)(raw);
+              const item = yield* registryService.createItem({ weddingId, ...body });
+              yield* Effect.sync(() => metricRegistryItemWrite("create", itemKindAttr(item)));
+              return { item };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchTag("InvalidQuantity", () => badRequest(set)),
+              Effect.catchTag("RegistryItemFieldsInvalid", () =>
+                badRequestCode(set, "invalid_item_fields"),
               ),
-            );
-          },
-          manualParse,
-        )
-        .patch(
-          "/registry/items/reorder",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(ReorderRegistryItemsBody)(raw);
-                yield* registryService.reorderItems(weddingId, body.orderedIds);
-                return { ok: true as const };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.tapDefect(logDefect(weddingId)),
-                Effect.catchDefect(() => internal(set)),
+              Effect.catchTag("ImageKeyNotInWedding", () =>
+                badRequestCode(set, "image_key_not_in_wedding"),
               ),
-            );
-          },
-          manualParse,
-        )
+              Effect.catchTag("RegistryItemLimitReached", () =>
+                conflict(set, "registry_item_limit_reached"),
+              ),
+              Effect.tapDefect(logDefect(weddingId)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
+        .patch("/registry/items/reorder", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(ReorderRegistryItemsBody)(raw);
+              yield* registryService.reorderItems(weddingId, body.orderedIds);
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.tapDefect(logDefect(weddingId)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        })
         .patch(
           "/registry/items/:itemId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -392,7 +385,6 @@ export const createRegistryWriteRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .delete("/registry/items/:itemId", async ({ weddingId, params, request, set }) => {
           if (!weddingId) return internalSync(set);
@@ -414,6 +406,7 @@ export const createRegistryWriteRoutes = (
         })
         .post(
           "/registry/gifts/:kind/:giftId/thanked",
+          manualParse,
           async ({ weddingId, params, request, osnProfileId, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -441,10 +434,10 @@ export const createRegistryWriteRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .post(
           "/registry/gifts/:kind/:giftId/note-hidden",
+          manualParse,
           async ({ weddingId, params, request, osnProfileId, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -472,7 +465,6 @@ export const createRegistryWriteRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );
 
@@ -527,68 +519,61 @@ export const createRegistryLinkPreviewRoutes = (
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
         .use(rateLimitMiddlewareByUser(deps.limiter))
-        .post(
-          "/registry/link-preview",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(RegistryLinkPreviewBody)(raw);
-                const preview = yield* linkPreviewService.preview(
-                  body.url,
-                  deps.linkPreviewOptions,
-                );
-                yield* Effect.sync(() => metricRegistryLinkPreview("ok"));
-                return {
-                  title: preview.title,
-                  siteName: preview.siteName,
-                  images: preview.imageUrls,
-                };
-              }).pipe(
-                Effect.catchTag("SchemaError", () => badRequest(set)),
-                Effect.catchTag("LinkPreviewBlocked", () =>
-                  Effect.sync(() => metricRegistryLinkPreview("blocked")).pipe(
-                    Effect.andThen(badRequestCode(set, "blocked_url")),
-                  ),
+        .post("/registry/link-preview", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(RegistryLinkPreviewBody)(raw);
+              const preview = yield* linkPreviewService.preview(body.url, deps.linkPreviewOptions);
+              yield* Effect.sync(() => metricRegistryLinkPreview("ok"));
+              return {
+                title: preview.title,
+                siteName: preview.siteName,
+                images: preview.imageUrls,
+              };
+            }).pipe(
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              Effect.catchTag("LinkPreviewBlocked", () =>
+                Effect.sync(() => metricRegistryLinkPreview("blocked")).pipe(
+                  Effect.andThen(badRequestCode(set, "blocked_url")),
                 ),
-                Effect.catchTag("LinkPreviewFetchFailed", () =>
-                  Effect.sync(() => metricRegistryLinkPreview("fetch_failed")).pipe(
-                    Effect.andThen(
-                      Effect.sync(() => {
-                        set.status = 502;
-                        return { error: "preview_fetch_failed" };
-                      }),
-                    ),
-                  ),
-                ),
-                Effect.catchTag("LinkPreviewUnusableContent", () =>
-                  Effect.sync(() => metricRegistryLinkPreview("unusable_content")).pipe(
-                    Effect.andThen(
-                      Effect.sync(() => {
-                        set.status = 415;
-                        return { error: "unsupported_content_type" };
-                      }),
-                    ),
-                  ),
-                ),
-                Effect.catchTag("LinkPreviewNoImages", () =>
-                  Effect.sync(() => metricRegistryLinkPreview("no_images")).pipe(
-                    Effect.andThen(
-                      Effect.sync(() => {
-                        set.status = 422;
-                        return { error: "no_images_found" };
-                      }),
-                    ),
-                  ),
-                ),
-                Effect.tapDefect(logDefect(weddingId)),
-                Effect.catchDefect(() => internal(set)),
               ),
-            );
-          },
-          manualParse,
-        ),
+              Effect.catchTag("LinkPreviewFetchFailed", () =>
+                Effect.sync(() => metricRegistryLinkPreview("fetch_failed")).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      set.status = 502;
+                      return { error: "preview_fetch_failed" };
+                    }),
+                  ),
+                ),
+              ),
+              Effect.catchTag("LinkPreviewUnusableContent", () =>
+                Effect.sync(() => metricRegistryLinkPreview("unusable_content")).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      set.status = 415;
+                      return { error: "unsupported_content_type" };
+                    }),
+                  ),
+                ),
+              ),
+              Effect.catchTag("LinkPreviewNoImages", () =>
+                Effect.sync(() => metricRegistryLinkPreview("no_images")).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      set.status = 422;
+                      return { error: "no_images_found" };
+                    }),
+                  ),
+                ),
+              ),
+              Effect.tapDefect(logDefect(weddingId)),
+              Effect.catchDefect(() => internal(set)),
+            ),
+          );
+        }),
     );
 
 /** Options for {@link createRegistryLinkThumbRoutes}. */
@@ -652,6 +637,7 @@ export const createRegistryLinkThumbRoutes = (
         .use(rateLimitMiddlewareByUser(deps.limiter))
         .post(
           "/registry/link-preview/image",
+          manualParse,
           async ({ weddingId, request, osnProfileId, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -694,7 +680,6 @@ export const createRegistryLinkThumbRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );
 };
@@ -754,56 +739,48 @@ export const createRegistryImageRoutes = (
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
         .use(rateLimitMiddlewareByUser(deps.limiter))
-        .post(
-          "/registry/image",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const declared = request.headers.get("content-length");
-            if (declared) {
-              const n = Number.parseInt(declared, 10);
-              if (Number.isFinite(n) && n > MAX_IMAGE_BYTES) {
-                set.status = 413;
-                return { error: "image_too_large" };
-              }
+        .post("/registry/image", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const declared = request.headers.get("content-length");
+          if (declared) {
+            const n = Number.parseInt(declared, 10);
+            if (Number.isFinite(n) && n > MAX_IMAGE_BYTES) {
+              set.status = 413;
+              return { error: "image_too_large" };
             }
-            const bytes = await request.arrayBuffer().catch(() => null);
-            if (!bytes || bytes.byteLength === 0) {
-              set.status = 400;
-              return { error: "Missing or invalid fields" };
-            }
-            return runCire(
-              registryImageService
-                .storeUpload(weddingId, bytes, request.headers.get("content-type") ?? undefined)
-                .pipe(
-                  Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
-                  registryImageErrors(set, weddingId),
-                ),
-            );
-          },
-          manualParse,
-        )
-        .post(
-          "/registry/image/from-url",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) return internalSync(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(RegistrySaveImageFromUrlBody)(raw);
-                return yield* registryImageService.storeFromUrl(
-                  weddingId,
-                  body.url,
-                  deps.imageOptions,
-                );
-              }).pipe(
+          }
+          const bytes = await request.arrayBuffer().catch(() => null);
+          if (!bytes || bytes.byteLength === 0) {
+            set.status = 400;
+            return { error: "Missing or invalid fields" };
+          }
+          return runCire(
+            registryImageService
+              .storeUpload(weddingId, bytes, request.headers.get("content-type") ?? undefined)
+              .pipe(
                 Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
-                Effect.catchTag("SchemaError", () => badRequest(set)),
                 registryImageErrors(set, weddingId),
               ),
-            );
-          },
-          manualParse,
-        ),
+          );
+        })
+        .post("/registry/image/from-url", manualParse, async ({ weddingId, request, set }) => {
+          if (!weddingId) return internalSync(set);
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(RegistrySaveImageFromUrlBody)(raw);
+              return yield* registryImageService.storeFromUrl(
+                weddingId,
+                body.url,
+                deps.imageOptions,
+              );
+            }).pipe(
+              Effect.provideService(AssetsR2Service, deps.assets as AssetsBucket),
+              Effect.catchTag("SchemaError", () => badRequest(set)),
+              registryImageErrors(set, weddingId),
+            ),
+          );
+        }),
     );
 
 function registryImageErrors(set: { status?: number | string }, weddingId: string) {

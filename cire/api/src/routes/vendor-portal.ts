@@ -113,6 +113,7 @@ export function createVendorPortalRoutes(
     .use(osnAuth(osnAuthOptions))
     .post(
       "/claims/:token/consume",
+      manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
         if (!profileId) return unauthorisedSync(set);
 
@@ -137,7 +138,6 @@ export function createVendorPortalRoutes(
           ),
         );
       },
-      manualParse,
     )
     .get("/orgs", async ({ set, osnProfileId: profileId }) => {
       if (!profileId) return unauthorisedSync(set);
@@ -161,6 +161,7 @@ export function createVendorPortalRoutes(
     })
     .put(
       "/orgs/:orgId/listing",
+      manualParse,
       async ({ params, request, set, osnProfileId: profileId }) => {
         if (!profileId) return unauthorisedSync(set);
 
@@ -194,6 +195,5 @@ export function createVendorPortalRoutes(
           ),
         );
       },
-      manualParse,
     );
 }

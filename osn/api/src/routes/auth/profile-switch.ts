@@ -9,6 +9,16 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
   return new Elysia()
     .get(
       "/profiles/list",
+      {
+        response: {
+          200: t.Object({ profiles: t.Array(publicProfile), maxProfiles: t.Integer() }),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listAccountProfiles", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set, server, request }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -40,19 +50,27 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
           return errBody;
         }
       },
-      {
-        response: {
-          200: t.Object({ profiles: t.Array(publicProfile), maxProfiles: t.Integer() }),
-          400: errorResponse,
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listAccountProfiles", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/profiles/switch",
+      {
+        body: t.Object({
+          profile_id: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
+        }),
+        response: {
+          200: t.Object({
+            access_token: t.String(),
+            expires_in: t.Number(),
+            profile: publicProfile,
+          }),
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "switchProfile", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set, server, request }) => {
         const rlErr = await rateLimit(
           headers,
@@ -98,24 +116,6 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({
-          profile_id: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
-        }),
-        response: {
-          200: t.Object({
-            access_token: t.String(),
-            expires_in: t.Number(),
-            profile: publicProfile,
-          }),
-          400: errorResponse,
-          401: errorResponse,
-          409: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "switchProfile", security: [{ bearerAuth: [] }] },
       },
     );
 }

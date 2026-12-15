@@ -127,6 +127,18 @@ export function createGraphRoutes(
   return new Elysia({ prefix: "/graph" })
     .post(
       "/connections/:handle",
+      {
+        params: HandleParam,
+        response: {
+          201: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "sendConnectionRequest", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -144,21 +156,22 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .patch(
+      "/connections/:handle",
       {
         params: HandleParam,
+        body: t.Object({ action: t.Union([t.Literal("accept"), t.Literal("reject")]) }),
         response: {
-          201: okResponse,
+          200: okResponse,
           400: errorResponse,
           401: errorResponse,
           404: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "sendConnectionRequest", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "respondToConnectionRequest", security: [{ bearerAuth: [] }] },
       },
-    )
-    .patch(
-      "/connections/:handle",
       async ({ params, body, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -179,9 +192,11 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .delete(
+      "/connections/:handle",
       {
         params: HandleParam,
-        body: t.Object({ action: t.Union([t.Literal("accept"), t.Literal("reject")]) }),
         response: {
           200: okResponse,
           400: errorResponse,
@@ -190,11 +205,8 @@ export function createGraphRoutes(
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "respondToConnectionRequest", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "removeConnection", security: [{ bearerAuth: [] }] },
       },
-    )
-    .delete(
-      "/connections/:handle",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -211,21 +223,18 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        response: {
-          200: okResponse,
-          400: errorResponse,
-          401: errorResponse,
-          404: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "removeConnection", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/connections",
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ connections: t.Array(graphConnectionSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listConnections", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -245,18 +254,18 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ connections: t.Array(graphConnectionSummary) }),
-          401: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listConnections", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/connections/pending",
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ pending: t.Array(graphRequestSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listPendingConnectionRequests", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -278,18 +287,18 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ pending: t.Array(graphRequestSummary) }),
-          401: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listPendingConnectionRequests", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/connections/sent",
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ sent: t.Array(graphRequestSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listSentConnectionRequests", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -311,18 +320,19 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ sent: t.Array(graphRequestSummary) }),
-          401: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listSentConnectionRequests", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/connections/:handle",
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({ status: graphConnectionStatus }),
+          401: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getConnectionStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -338,19 +348,21 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        response: {
-          200: t.Object({ status: graphConnectionStatus }),
-          401: errorResponse,
-          404: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "getConnectionStatus", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/blocks/:handle",
+      {
+        params: HandleParam,
+        response: {
+          201: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "blockProfile", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -368,21 +380,21 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
+    )
+    .delete(
+      "/blocks/:handle",
       {
         params: HandleParam,
         response: {
-          201: okResponse,
+          200: okResponse,
           400: errorResponse,
           401: errorResponse,
           404: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "blockProfile", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "unblockProfile", security: [{ bearerAuth: [] }] },
       },
-    )
-    .delete(
-      "/blocks/:handle",
       async ({ params, headers, set }) => {
         const caller = await requireAuth(headers.authorization, set);
         if (!caller) return { error: "Unauthorized" };
@@ -399,21 +411,18 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        params: HandleParam,
-        response: {
-          200: okResponse,
-          400: errorResponse,
-          401: errorResponse,
-          404: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "unblockProfile", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/blocks",
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ blocks: t.Array(graphProfileSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listBlocks", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -427,18 +436,19 @@ export function createGraphRoutes(
           return { error: safeError(e) };
         }
       },
-      {
-        query: PaginationQuery,
-        response: {
-          200: t.Object({ blocks: t.Array(graphProfileSummary) }),
-          401: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "listBlocks", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/is-blocked/:handle",
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({ blocked: t.Boolean() }),
+          401: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "isProfileBlocked", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -453,16 +463,6 @@ export function createGraphRoutes(
           set.status = 500;
           return { error: safeError(e) };
         }
-      },
-      {
-        params: HandleParam,
-        response: {
-          200: t.Object({ blocked: t.Boolean() }),
-          401: errorResponse,
-          404: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "isProfileBlocked", security: [{ bearerAuth: [] }] },
       },
     );
 }

@@ -126,7 +126,7 @@ Storage on production is adopted, and an adopted resource is changed to match it
 |---|---|
 | `prod` | The production D1 databases include `osn-db-prod`, `billing-db-prod` and `zap-db-prod`, so a stage `prod` derives a live production name |
 | `staging` | `osn-db-staging` exists, and `osn/api/wrangler.toml` declares `[env.staging]` |
-| `local` | It is the `OSN_ENV` posture of `wrangler dev` (`osn/api/wrangler.toml` `[vars]`) |
+| `local` | It is the `OSN_ENV` posture of `osn/api/wrangler.toml` `[vars]` and of the Bun dev servers |
 
 `dev` and `production` are the long-lived stages, and `physicalName()` gives each resource today's name on them: production by adoption, dev by creating the dev account's resources under the `-dev` names (`osn-api-dev`, `cire-db-dev`, …). Any other stage is an investigation stage and derives `<base>-<stage>` (`cire-db-pr-7`); `physicalName()` refuses a derived name equal to a dev or production name, or longer than 63 characters, Cloudflare's limit for Worker script and R2 bucket names.
 

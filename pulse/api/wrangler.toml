@@ -7,13 +7,15 @@ compatibility_date = "2025-03-01"
 # flag `process.env.INTERNAL_SERVICE_SECRET` is undefined on the Worker: neither
 # outbound ARC key registers with osn-api, and `/internal/*` cannot check the
 # kids osn-api signs with. The declaration that deploys this Worker sets its own
-# flags and must carry this one too.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
+# flags and must carry this one too. enable_weak_ref: Elysia 2 needs `WeakRef`,
+# which workerd hides before 2025-05-05.
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "enable_weak_ref"]
 
 # No top-level binding on purpose: the `local` environment runs on bun:sqlite via
 # `bun run dev` (src/local.ts), not on Workers. The D1-backed environments are
-# named below. `dev` is runnable BOTH locally (`wrangler dev --env dev`, miniflare
-# local D1) and deployed (`wrangler deploy --env dev`).
+# named below. Nothing deploys this Worker yet, and Wrangler's own build has no
+# Elysia AOT plugin: the workerd tests bundle it through
+# shared/infra/scripts/bundle-worker.ts with pulse/infra/tests/workerd/bundle-source.ts.
 
 # ── dev ────────────────────────────────────────────────────────────────────
 [[env.dev.d1_databases]]
@@ -24,10 +26,10 @@ migrations_dir = "../db/drizzle"
 
 [env.dev.vars]
 # OSN_ENV is deliberately unset here. Every var below still points at localhost,
-# so this env is the `wrangler dev --env dev` config, and `OSN_ENV = "dev"` would
-# flip `secure` on in src/index.ts — which refuses a plaintext JWKS URL and
-# fail-closes CORS, breaking the local run. Unset reads as `local`: http cookies
-# allowed, and /openapi served (the docs gate is on for `local` and `dev` alike).
+# and `OSN_ENV = "dev"` would flip `secure` on in src/worker-app.ts — which
+# refuses a plaintext JWKS URL and fail-closes CORS. Unset reads as `local`:
+# http cookies allowed, and /openapi served (the docs gate is on for `local` and
+# `dev` alike, so the dev capture mounts the same routes a dev Worker serves).
 # Set it to "dev" in the same commit that gives this env real https origins.
 OSN_JWKS_URL = "http://localhost:4000/.well-known/jwks.json"
 OSN_ISSUER_URL = "http://localhost:4000"

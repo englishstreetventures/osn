@@ -13,6 +13,7 @@
     "typecheck": "bun check --no-script",
     "test": "bunx --bun vitest",
     "test:run": "bunx --bun vitest run",
+    "test:d1": "ZAP_WORKERD_TIER=1 bunx --bun vitest run",
     "plan:dev": "CI=true DO_NOT_TRACK=1 bun alchemy plan --stage dev",
     "deploy:dev": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes",
     "plan:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --dry-run",
@@ -30,7 +31,10 @@
     "effect": "4.1.7"
   },
   "devDependencies": {
+    "@shared/crypto": "workspace:*",
     "@shared/typescript-config": "workspace:*",
+    "@zap/db": "workspace:*",
+    "miniflare": "^4.20260730.0",
     "vitest": "5.1.2"
   }
 }

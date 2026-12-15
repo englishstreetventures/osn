@@ -38,8 +38,8 @@ function buildDb(): Db {
 
 function buildApp(profileId?: string) {
   const db = buildDb();
-  return new Elysia({ aot: false })
-    .resolve(() => ({ osnProfileId: profileId }))
+  return new Elysia()
+    .derive(() => ({ osnProfileId: profileId }))
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
@@ -74,8 +74,8 @@ describe("weddingMember", () => {
         createdAt: new Date(),
       })
       .run();
-    const app = new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: "usr_viewer" }))
+    const app = new Elysia()
+      .derive(() => ({ osnProfileId: "usr_viewer" }))
       .group("/weddings/:weddingId", (group) =>
         group.use(weddingMember(db)).get("/probe", ({ weddingRole }) => ({ weddingRole })),
       );
@@ -96,8 +96,8 @@ describe("weddingMember", () => {
         createdAt: new Date(),
       })
       .run();
-    const app = new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: "usr_helper" }))
+    const app = new Elysia()
+      .derive(() => ({ osnProfileId: "usr_helper" }))
       .group("/weddings/:weddingId", (group) =>
         group.use(weddingMember(db)).get("/probe", ({ weddingRole }) => ({ weddingRole })),
       );
@@ -138,8 +138,8 @@ describe("weddingMember", () => {
         createdAt: new Date(),
       })
       .run();
-    const app = new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: "usr_coowner" }))
+    const app = new Elysia()
+      .derive(() => ({ osnProfileId: "usr_coowner" }))
       .group("/weddings/:weddingId", (group) =>
         group
           .use(weddingMember(db))
@@ -153,8 +153,8 @@ describe("weddingMember", () => {
   it("derives the wedding's slug for the owner and a co-host alike", async () => {
     const db = buildDb();
     const slugApp = (profileId: string) =>
-      new Elysia({ aot: false })
-        .resolve(() => ({ osnProfileId: profileId }))
+      new Elysia()
+        .derive(() => ({ osnProfileId: profileId }))
         .group("/weddings/:weddingId", (group) =>
           group.use(weddingMember(db)).get("/probe", ({ weddingSlug }) => ({ weddingSlug })),
         );

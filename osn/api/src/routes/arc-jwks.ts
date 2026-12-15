@@ -234,6 +234,11 @@ export function createArcJwksRoutes(
 
   return new Elysia().get(
     "/.well-known/arc-jwks.json",
+    {
+      query: keyAsk,
+      response: { 200: arcJwkSet, 429: errorResponse, 500: errorResponse },
+      detail: { operationId: "getArcJwks" },
+    },
     async ({ headers, set, server, request, query }) => {
       set.headers["cache-control"] = "no-store";
       const zone = appZone(headers, clientIpConfig.trustCloudflare === true, appHosts);
@@ -272,11 +277,6 @@ export function createArcJwksRoutes(
         set.status = status;
         return body;
       }
-    },
-    {
-      query: keyAsk,
-      response: { 200: arcJwkSet, 429: errorResponse, 500: errorResponse },
-      detail: { operationId: "getArcJwks" },
     },
   );
 }

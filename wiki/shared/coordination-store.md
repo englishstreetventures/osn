@@ -20,7 +20,7 @@ related:
 packages:
   - "@shared/coordination"
   - "@osn/api"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-14
 ---
 # Coordination store
 
@@ -223,8 +223,8 @@ mints is a wrong token, answered with that route's uniform 202.
 
 | Runtime | Bundle | Built by |
 |---|---|---|
-| Deployed Worker (dev, staging, production) | `createDurableCoordination(env.COORDINATION, onError)` | `buildAll` in `osn/api/src/index.ts`, once per isolate |
-| `wrangler dev` (local tier) | The same, on Miniflare's local Durable Objects | The same |
+| Deployed Worker (dev, staging, production) | `createDurableCoordination(env.COORDINATION, onError)` | `buildAll` in `osn/api/src/worker-app.ts`, once per isolate |
+| osn's workerd tests (`test:d1`) | The same, on Miniflare's local Durable Objects | The same |
 | Bun dev server, OpenAPI generator, tests | `createInMemoryCoordination()` — the same interfaces, in this process's memory, reset on restart | `osn/api/src/local.ts`, `scripts/generate-openapi.ts` |
 
 - **The Worker's module is `osn/api/src/entry.ts`.** It exports the
@@ -244,8 +244,7 @@ mints is a wrong token, answered with that route's uniform 202.
   declared binding names ([[infrastructure-as-code#Production API Workers and storage]]).
 - **`osn/api/wrangler.toml`** declares the binding at the top level and in each
   named environment (named environments inherit no binding), with one
-  migration, `tag = "v1"`, `new_sqlite_classes = ["CoordinationStore"]`, which
-  `wrangler dev` reads. Its `[env.production]` block mirrors the musubi stack's
+  migration, `tag = "v1"`, `new_sqlite_classes = ["CoordinationStore"]`. Its `[env.production]` block mirrors the musubi stack's
   declaration (`musubi/infra/tests/parity.test.ts`). Never edit `v1`.
 - **Failed calls are logged once**, through the app runtime `buildAppDeps`
   builds, by the reporter it passes to the bundle builder.

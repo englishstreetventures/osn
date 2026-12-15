@@ -534,51 +534,47 @@ export const createOrganiserWeddingCreateRoute = (
   new Elysia({ prefix: "/api/organiser" })
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
-    .post(
-      "/weddings",
-      async ({ osnProfileId, request, set }) => {
-        if (!osnProfileId) {
-          set.status = 401;
-          return { error: "unauthorised" };
-        }
+    .post("/weddings", manualParse, async ({ osnProfileId, request, set }) => {
+      if (!osnProfileId) {
+        set.status = 401;
+        return { error: "unauthorised" };
+      }
 
-        const raw: unknown = await request.json().catch(() => null);
+      const raw: unknown = await request.json().catch(() => null);
 
-        return runCire(
-          Effect.gen(function* () {
-            const body = yield* Schema.decodeUnknownEffect(CreateWeddingBody)(raw);
-            const wedding = yield* weddingsService.createForOwner(
-              osnProfileId,
-              body.displayName,
-              body.codeStyle,
-            );
-            set.status = 201;
-            return { wedding };
-          }).pipe(
-            Effect.provideService(DbService, db),
-            Effect.catchTag("SchemaError", () =>
-              Effect.sync(() => {
-                set.status = 400;
-                return { error: "Missing or invalid fields" };
-              }),
-            ),
-            Effect.catchTag("WeddingCreateError", () =>
-              Effect.sync(() => {
-                set.status = 500;
-                return { error: "Could not create wedding" };
-              }),
-            ),
-            Effect.catchDefect(() =>
-              Effect.sync(() => {
-                set.status = 500;
-                return { error: "Internal error" };
-              }),
-            ),
+      return runCire(
+        Effect.gen(function* () {
+          const body = yield* Schema.decodeUnknownEffect(CreateWeddingBody)(raw);
+          const wedding = yield* weddingsService.createForOwner(
+            osnProfileId,
+            body.displayName,
+            body.codeStyle,
+          );
+          set.status = 201;
+          return { wedding };
+        }).pipe(
+          Effect.provideService(DbService, db),
+          Effect.catchTag("SchemaError", () =>
+            Effect.sync(() => {
+              set.status = 400;
+              return { error: "Missing or invalid fields" };
+            }),
           ),
-        );
-      },
-      manualParse,
-    );
+          Effect.catchTag("WeddingCreateError", () =>
+            Effect.sync(() => {
+              set.status = 500;
+              return { error: "Could not create wedding" };
+            }),
+          ),
+          Effect.catchDefect(() =>
+            Effect.sync(() => {
+              set.status = 500;
+              return { error: "Internal error" };
+            }),
+          ),
+        ),
+      );
+    });
 
 /**
  * Host preview-code provisioning, split into its own instance so the per-IP
@@ -652,9 +648,9 @@ export const createOrganiserRemintRoutes = (
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingOwner(db)).post(
-        "/remint",
-        async ({ weddingId, request, set }) => {
+      group
+        .use(weddingOwner(db))
+        .post("/remint", manualParse, async ({ weddingId, request, set }) => {
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -693,9 +689,7 @@ export const createOrganiserRemintRoutes = (
               ),
             ),
           );
-        },
-        manualParse,
-      ),
+        }),
     )
     .group("/weddings/:weddingId", (group) =>
       group

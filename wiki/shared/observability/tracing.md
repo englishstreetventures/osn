@@ -10,7 +10,7 @@ related:
   - "[[arc-tokens]]"
   - "[[free-tier-limits]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 # Tracing
 
@@ -165,7 +165,7 @@ On Bun, `initObservability()` (osn, pulse and zap `src/local.ts`) builds `makeTr
 - A root trace is sampled at `OSN_TRACE_SAMPLE_RATIO` (0.1 by default in production, 1.0 elsewhere), and a child follows its parent.
 - `makeTracingLayer` ([layer.ts](../../../shared/observability/src/tracing/layer.ts)) imports `NodeSdk` from `@effect/opentelemetry/NodeSdk`, never the package root: the root re-exports `WebSdk`, which pulls in `@opentelemetry/sdk-trace-web`, a peer nothing installs. The sampler goes in `tracerConfig`. `NodeSdk.layer` builds the tracer provider from `spanProcessor` and `tracerConfig` alone, so it ignores a top-level `sampler` key, and the type check does not flag one.
 
-cire-api's Bun dev server builds no NodeSdk layer, so it exports nothing; run `bunx wrangler dev` and read wrangler's local explorer to see its traces. See [[overview]] and [[observability-setup]] for the env list.
+cire-api's Bun dev server builds no NodeSdk layer, so it exports nothing; read its traces on the dev Worker in the Cloudflare dashboard (Wrangler's own build cannot serve cire-api, [[backend-patterns#Elysia AOT build on Workers]]). See [[overview]] and [[observability-setup]] for the env list.
 
 ## WebSocket spans
 

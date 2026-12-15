@@ -167,11 +167,11 @@ describe("cire on dev against Wrangler's production config", () => {
     });
   });
 
-  test("K3: cire-api's compatibility equals Wrangler's plus legacy_module_registry and its crons production's; cire-invites' equals its own config verbatim", () => {
+  test("K3: cire-api's compatibility equals Wrangler's plus legacy_module_registry and enable_weak_ref, and its crons production's; cire-invites' equals its own config verbatim", () => {
     const resources = resourcesOf(dev);
     expect(resources.CireApi?.Props.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(resources.CireApi?.Props.crons).toEqual(wrangler.env.production.triggers.crons);
 
@@ -249,14 +249,14 @@ describe("PA: cire on production against Wrangler's production config", () => {
     );
   });
 
-  test("PA3: cire-api's domain, crons, compatibility and observability are [env.production]'s, plus legacy_module_registry", () => {
+  test("PA3: cire-api's domain, crons, compatibility and observability are [env.production]'s, plus legacy_module_registry and enable_weak_ref", () => {
     const props = resourcesOf(production).CireApi?.Props;
     const production_ = wrangler.env.production;
     expect(production_.routes).toEqual([{ pattern: props?.domain, custom_domain: true }]);
     expect(props?.crons).toEqual(production_.triggers.crons);
     expect(props?.compatibility).toEqual({
       date: wrangler.compatibility_date,
-      flags: [...wrangler.compatibility_flags, "legacy_module_registry"],
+      flags: [...wrangler.compatibility_flags, "legacy_module_registry", "enable_weak_ref"],
     });
     expect(props?.observability).toEqual({
       enabled: production_.observability.enabled,

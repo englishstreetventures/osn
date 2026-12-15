@@ -99,6 +99,38 @@ export const createSeriesRoutes = (
     .model({ Event: eventResponseSchema, Series: seriesResponseSchema })
     .post(
       "/",
+      {
+        parse: "application/json",
+        body: t.Object({
+          title: t.String({ minLength: 1, maxLength: 200 }),
+          description: t.Optional(t.String({ maxLength: 5000 })),
+          location: t.Optional(t.String({ maxLength: 500 })),
+          venue: t.Optional(t.String({ maxLength: 500 })),
+          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
+          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
+          category: t.Optional(t.String({ maxLength: 100 })),
+          imageUrl: t.Optional(t.String()),
+          durationMinutes: t.Optional(t.Number({ minimum: 1, maximum: 60 * 24 * 14 })),
+          visibility: visibilityEnum,
+          guestListVisibility: guestListVisibilityEnum,
+          joinPolicy: joinPolicyEnum,
+          allowInterested: t.Optional(t.Boolean()),
+          commsChannels: commsChannelsSchema,
+          rrule: t.String({ minLength: 1, maxLength: 500 }),
+          dtstart: t.String({ format: "date-time" }),
+          timezone: t.Optional(t.String({ maxLength: 100 })),
+        }),
+        response: {
+          201: t.Object({ series: t.Ref("Series"), instances: t.Array(t.Ref("Event")) }),
+          401: messageResponse,
+          422: t.Union([
+            errorResponse,
+            t.Object({ error: t.String(), reason: rruleInvalidReasonEnum }),
+          ]),
+          429: errorResponse,
+        },
+        detail: { operationId: "createSeries", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -133,41 +165,17 @@ export const createSeriesRoutes = (
           instances: result.instances.map(serializeEvent),
         };
       },
-      {
-        parse: "application/json",
-        body: t.Object({
-          title: t.String({ minLength: 1, maxLength: 200 }),
-          description: t.Optional(t.String({ maxLength: 5000 })),
-          location: t.Optional(t.String({ maxLength: 500 })),
-          venue: t.Optional(t.String({ maxLength: 500 })),
-          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
-          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
-          category: t.Optional(t.String({ maxLength: 100 })),
-          imageUrl: t.Optional(t.String()),
-          durationMinutes: t.Optional(t.Number({ minimum: 1, maximum: 60 * 24 * 14 })),
-          visibility: visibilityEnum,
-          guestListVisibility: guestListVisibilityEnum,
-          joinPolicy: joinPolicyEnum,
-          allowInterested: t.Optional(t.Boolean()),
-          commsChannels: commsChannelsSchema,
-          rrule: t.String({ minLength: 1, maxLength: 500 }),
-          dtstart: t.String({ format: "date-time" }),
-          timezone: t.Optional(t.String({ maxLength: 100 })),
-        }),
-        response: {
-          201: t.Object({ series: t.Ref("Series"), instances: t.Array(t.Ref("Event")) }),
-          401: messageResponse,
-          422: t.Union([
-            errorResponse,
-            t.Object({ error: t.String(), reason: rruleInvalidReasonEnum }),
-          ]),
-          429: errorResponse,
-        },
-        detail: { operationId: "createSeries", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:id",
+      {
+        params: t.Object({ id: t.String() }),
+        response: {
+          200: t.Object({ series: t.Ref("Series") }),
+          404: messageResponse,
+        },
+        detail: { operationId: "getSeries" },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         const viewerId = claims?.profileId ?? null;
@@ -201,17 +209,21 @@ export const createSeriesRoutes = (
 
         return { series: serializeSeries(series) };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        response: {
-          200: t.Object({ series: t.Ref("Series") }),
-          404: messageResponse,
-        },
-        detail: { operationId: "getSeries" },
-      },
     )
     .get(
       "/:id/instances",
+      {
+        params: t.Object({ id: t.String() }),
+        query: t.Object({
+          scope: t.Optional(t.Union([t.Literal("past"), t.Literal("upcoming"), t.Literal("all")])),
+          limit: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({ instances: t.Array(t.Ref("Event")) }),
+          404: messageResponse,
+        },
+        detail: { operationId: "listSeriesInstances" },
+      },
       async ({ params, query, headers, set }) => {
         const claims = await resolveCaller(headers);
         const result = await runtime.runPromise(
@@ -227,21 +239,40 @@ export const createSeriesRoutes = (
         }
         return { instances: result.map(serializeEvent) };
       },
-      {
-        params: t.Object({ id: t.String() }),
-        query: t.Object({
-          scope: t.Optional(t.Union([t.Literal("past"), t.Literal("upcoming"), t.Literal("all")])),
-          limit: t.Optional(t.String()),
-        }),
-        response: {
-          200: t.Object({ instances: t.Array(t.Ref("Event")) }),
-          404: messageResponse,
-        },
-        detail: { operationId: "listSeriesInstances" },
-      },
     )
     .patch(
       "/:id",
+      {
+        parse: "application/json",
+        params: t.Object({ id: t.String() }),
+        body: t.Object({
+          title: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+          description: t.Optional(t.String({ maxLength: 5000 })),
+          location: t.Optional(t.String({ maxLength: 500 })),
+          venue: t.Optional(t.String({ maxLength: 500 })),
+          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
+          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
+          category: t.Optional(t.String({ maxLength: 100 })),
+          imageUrl: t.Optional(t.String()),
+          durationMinutes: t.Optional(t.Number({ minimum: 1, maximum: 60 * 24 * 14 })),
+          visibility: visibilityEnum,
+          guestListVisibility: guestListVisibilityEnum,
+          joinPolicy: joinPolicyEnum,
+          allowInterested: t.Optional(t.Boolean()),
+          commsChannels: commsChannelsSchema,
+          scope: t.Optional(t.Union([t.Literal("this_and_following"), t.Literal("all_future")])),
+          from: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({ series: t.Ref("Series"), updated: t.Number() }),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+          422: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "updateSeries", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -276,40 +307,19 @@ export const createSeriesRoutes = (
         if ("error" in result || "message" in result) return result;
         return { series: serializeSeries(result.series), updated: result.updated };
       },
-      {
-        parse: "application/json",
-        params: t.Object({ id: t.String() }),
-        body: t.Object({
-          title: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
-          description: t.Optional(t.String({ maxLength: 5000 })),
-          location: t.Optional(t.String({ maxLength: 500 })),
-          venue: t.Optional(t.String({ maxLength: 500 })),
-          latitude: t.Optional(t.Number({ minimum: -90, maximum: 90 })),
-          longitude: t.Optional(t.Number({ minimum: -180, maximum: 180 })),
-          category: t.Optional(t.String({ maxLength: 100 })),
-          imageUrl: t.Optional(t.String()),
-          durationMinutes: t.Optional(t.Number({ minimum: 1, maximum: 60 * 24 * 14 })),
-          visibility: visibilityEnum,
-          guestListVisibility: guestListVisibilityEnum,
-          joinPolicy: joinPolicyEnum,
-          allowInterested: t.Optional(t.Boolean()),
-          commsChannels: commsChannelsSchema,
-          scope: t.Optional(t.Union([t.Literal("this_and_following"), t.Literal("all_future")])),
-          from: t.Optional(t.String()),
-        }),
-        response: {
-          200: t.Object({ series: t.Ref("Series"), updated: t.Number() }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-          422: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "updateSeries", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/:id",
+      {
+        params: t.Object({ id: t.String() }),
+        response: {
+          200: t.Object({ cancelled: t.Number() }),
+          401: messageResponse,
+          403: messageResponse,
+          404: messageResponse,
+        },
+        detail: { operationId: "cancelSeries", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -333,16 +343,6 @@ export const createSeriesRoutes = (
         }
         if ("message" in result) return result;
         return result;
-      },
-      {
-        params: t.Object({ id: t.String() }),
-        response: {
-          200: t.Object({ cancelled: t.Number() }),
-          401: messageResponse,
-          403: messageResponse,
-          404: messageResponse,
-        },
-        detail: { operationId: "cancelSeries", security: [{ bearerAuth: [] }] },
       },
     );
 };

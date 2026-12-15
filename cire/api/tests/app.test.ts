@@ -256,6 +256,7 @@ describe("unhandled errors", () => {
     expect(out).toContain("unhandled request error");
     expect(out).toContain("name");
     expect(out).toContain("DrizzleQueryError");
+    expect(out).toContain('"code":"unknown"');
     expect(out).not.toContain("no such table");
   });
 });

@@ -1409,6 +1409,7 @@ export const REPLAY_ERRORS: ReadonlySet<string> = new Set([
   "bad_hold_requests_before",
   "bad_cursor",
   "bad_release",
+  "replay_or_release",
   "window_too_large",
   "sweeps_not_stopped",
   "window_changed",

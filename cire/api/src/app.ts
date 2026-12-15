@@ -1,5 +1,5 @@
 import type { DesignMeta } from "@cire/invite-designs";
-import { cors } from "@elysiajs/cors";
+import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { EmailService, makeLogEmailLive } from "@shared/email";
@@ -12,7 +12,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, HTTPError, NotFound } from "elysia";
 import type { AnyElysia } from "elysia";
 
 import type { Db } from "./db";
@@ -850,7 +850,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
 
   const weddingSignals = createWeddingSignals(realtimeHub);
 
-  const app = new Elysia({ aot: false })
+  const app = new Elysia()
     .headers({ "x-content-type-options": "nosniff" })
     .decorate("flags", flags)
     .use(
@@ -861,8 +861,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         credentials: true,
       }),
     )
-    .onError(({ code, error, set }) => {
-      if (code === "NOT_FOUND") {
+    .onError(({ error, set }) => {
+      if (error instanceof NotFound) {
         set.status = 404;
         return { error: "Not found" };
       }
@@ -871,7 +871,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         typeof error === "object" && error !== null && "_tag" in error
           ? String((error as { _tag: unknown })._tag)
           : undefined;
-      const errorFields = { code, name: errorName };
+      const errorFields = {
+        code: error instanceof HTTPError ? (error.code ?? "unknown") : "unknown",
+        name: errorName,
+      };
       runCireSync(
         Effect.logError(
           "unhandled request error",

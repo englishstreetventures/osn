@@ -93,10 +93,10 @@ export async function resolveOsnProfileId(
  */
 export function osnAuth(options: OsnAuthOptions) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async ({ request }) => ({
+    .derive("plugin", async ({ request }) => ({
       osnProfileId: await resolveOsnProfileId(request, options),
     }))
-    .onBeforeHandle({ as: "scoped" }, ({ osnProfileId, set }) => {
+    .onBeforeHandle("plugin", ({ osnProfileId, set }) => {
       if (!osnProfileId) {
         set.status = 401;
         return { error: "unauthorised" };

@@ -91,6 +91,21 @@ export function createRecommendationRoutes(
   return new Elysia({ prefix: "/recommendations" })
     .get(
       "/connections",
+      {
+        query: t.Object({
+          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+        }),
+        response: {
+          200: t.Object({
+            suggestions: t.Array(suggestionSummary),
+            generatedAt: t.String({ format: "date-time" }),
+          }),
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "suggestConnections", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -110,24 +125,26 @@ export function createRecommendationRoutes(
           return { error: "Request failed" };
         }
       },
+    )
+    .get(
+      "/search",
       {
         query: t.Object({
-          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+          q: t.String({ maxLength: 64 }),
+          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
+          orgLimit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
         }),
         response: {
           200: t.Object({
-            suggestions: t.Array(suggestionSummary),
-            generatedAt: t.String({ format: "date-time" }),
+            people: t.Array(profileSearchResult),
+            organisations: t.Array(organisationSearchResult),
           }),
           401: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
-        detail: { operationId: "suggestConnections", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "searchProfilesAndOrganisations", security: [{ bearerAuth: [] }] },
       },
-    )
-    .get(
-      "/search",
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -148,23 +165,6 @@ export function createRecommendationRoutes(
           set.status = 500;
           return { error: "Request failed" };
         }
-      },
-      {
-        query: t.Object({
-          q: t.String({ maxLength: 64 }),
-          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
-          orgLimit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
-        }),
-        response: {
-          200: t.Object({
-            people: t.Array(profileSearchResult),
-            organisations: t.Array(organisationSearchResult),
-          }),
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "searchProfilesAndOrganisations", security: [{ bearerAuth: [] }] },
       },
     );
 }

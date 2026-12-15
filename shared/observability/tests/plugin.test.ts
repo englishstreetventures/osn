@@ -183,6 +183,15 @@ describe("observabilityPlugin", () => {
       expect(await activeRequests("_OTHER")).toBe(0);
     });
 
+    it("never records a percent-encoded path as a static route", async () => {
+      await send(makeApp(), "http://localhost/p%69ng");
+      await send(makeApp(), "http://localhost/ping");
+      const routes = (await collectPoints("http.server.requests")).map(
+        (p) => p.attributes["http.route"],
+      );
+      for (const route of routes) expect(String(route)).not.toContain("%");
+    });
+
     it("records the matched route template for a matched request", async () => {
       await send(makeApp(), "http://localhost/ping");
       const points = await collectPoints("http.server.requests");

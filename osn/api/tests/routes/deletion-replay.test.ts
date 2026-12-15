@@ -1619,6 +1619,10 @@ describe("the window", () => {
     }
     expect((await r.call({ ...body, cursor: "acc_x.1" })).status).toBe(422);
     expect((await r.call({ ...body, release: ["a".repeat(32)] })).status).toBe(422);
+    expect(
+      (await r.call({ since: body.since, restoredAt: body.restoredAt, dryRun: true })).status,
+    ).toBe(422);
+    expect((await r.call({ dryRun: true })).status).toBe(422);
     expect(r.statements).toEqual([]);
   });
 });
@@ -1665,6 +1669,9 @@ describe("who may call it", () => {
       expect(off.statements).toEqual([]);
     }
     expect((await on.call({ since: "soon" })).status).toBe(422);
+    expect(
+      (await on.call({ release: ["a".repeat(32)], since: snap.at, dryRun: false }, null)).status,
+    ).toBe(422);
     expect((await on.call({ release: ["a".repeat(32)], dryRun: false }, null)).status).toBe(401);
     expect(bucketCalls).toBe(0);
     expect(on.statements).toEqual([]);
