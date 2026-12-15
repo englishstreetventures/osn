@@ -1,6 +1,6 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
 import { GUEST_EMAIL_CONSENT, guestMailbox } from "@cire/guest-email";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, ne, notExists, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -11,6 +11,7 @@ import type { MailDelivery, MemberEmail } from "../schemas/claim";
 import {
   hashGuestEmail,
   bindsSeat,
+  forgetConfirmationsStatement,
   holdsOwnOptOut,
   suppressCurrentStatement,
   suppressReplacedStatement,
@@ -74,6 +75,26 @@ export interface MemberMail {
 }
 
 const stopper = alias(guests, "stopper");
+const sharer = alias(guests, "sharer");
+
+const givesUpAnAddress = (
+  db: Db,
+  seat: { readonly guestId: string; readonly weddingId: string },
+  replacementHash: string,
+): SQL =>
+  sql`(${guests.id} = ${seat.guestId} and ${guests.emailHash} <> ${replacementHash} and ${notExists(
+    db
+      .select({ one: sql`1` })
+      .from(families)
+      .innerJoin(sharer, eq(sharer.familyId, families.id))
+      .where(
+        and(
+          eq(families.weddingId, seat.weddingId),
+          eq(sharer.emailHash, guests.emailHash),
+          ne(sharer.id, guests.id),
+        ),
+      ),
+  )})`;
 
 const stoppedInHousehold = sql`exists (select 1 from ${emailSuppressions} join ${guests} as ${sql.identifier("stopper")} on ${stopper.id} = ${emailSuppressions.guestId} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))} and ${stopper.familyId} = ${outerColumn(guests.familyId)})`;
 
@@ -217,8 +238,11 @@ export const guestEmailService = {
   /**
    * Store `address` (already normalised and valid) as the seat's own, under
    * the guest's consent, in one batch: record an address the hosts added that
-   * this one replaces as the seat's opt-out (`guest_corrected`), write the
-   * address, and clear the opt-out this seat made for the same address.
+   * this one replaces as the seat's opt-out (`guest_corrected`), forget that
+   * the one it replaces was confirmed when the seat has or had an account link
+   * ({@link forgetConfirmationsStatement}), write the address, and clear the
+   * opt-out this seat made for the same address. A guest may type any address,
+   * so one that another seat has stays confirmed.
    * Another seat's opt-out stays. Once the seat holds
    * {@link MAX_OPT_OUTS_PER_SEAT} opt-outs it may give back only an address it
    * withdrew itself, which takes one away. Answers with what the seat's mail
@@ -253,6 +277,9 @@ export const guestEmailService = {
               guestId: seat.guestId,
               replacementHash: emailHash,
               now,
+            }),
+            forgetConfirmationsStatement(db, seat.weddingId, {
+              leaving: givesUpAnAddress(db, seat, emailHash),
             }),
             db
               .update(guests)

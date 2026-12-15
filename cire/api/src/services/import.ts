@@ -55,7 +55,12 @@ import type {
   Provenance,
   RunOfShowItem,
 } from "../schemas/import";
-import { hashGuestEmail, sha256Hex, suppressedAmong } from "./email-suppression";
+import {
+  forgetConfirmationsStatement,
+  hashGuestEmail,
+  sha256Hex,
+  suppressedAmong,
+} from "./email-suppression";
 import { generateFamilyCode } from "./family-code";
 import type { CodeStyle } from "./family-code";
 import {
@@ -1217,6 +1222,42 @@ function removedEventsGroup(
   return group;
 }
 
+function removedSeatsGroup(
+  db: Db,
+  weddingId: string,
+  removed: {
+    readonly families: readonly string[];
+    readonly guests: readonly string[];
+    readonly readdressed: readonly string[];
+  },
+): BatchItem<"sqlite">[] {
+  if (removed.families.length + removed.guests.length + removed.readdressed.length === 0) return [];
+  const household = householdOf(db, weddingId, outerColumn(guests.familyId));
+  const seats = (ids: readonly string[]): SQL =>
+    sql`(${inArray(guests.id, jsonEachIn(ids))} and ${household})`;
+  const gone = sql`(${seats(removed.guests)} or (${inArray(guests.familyId, jsonEachIn(removed.families))} and ${household}))`;
+  const group: BatchItem<"sqlite">[] = [
+    forgetConfirmationsStatement(db, weddingId, {
+      leaving: sql`(${gone} or ${seats(removed.readdressed)})`,
+      deleted: gone,
+    }),
+  ];
+  if (removed.families.length > 0) {
+    group.push(
+      db
+        .delete(families)
+        .where(
+          and(
+            inArray(families.id, jsonEachIn(removed.families)),
+            eq(families.weddingId, weddingId),
+          ),
+        ),
+    );
+  }
+  if (removed.guests.length > 0) group.push(db.delete(guests).where(seats(removed.guests)));
+  return group;
+}
+
 function writeSet() {
   const groups: BatchItem<"sqlite">[][] = [];
   let fill = 0;
@@ -1448,11 +1489,16 @@ export function applyImport(
       ),
     );
 
-    for (const fr of plan.familyRemoves) {
-      statements.push(
-        db.delete(families).where(and(eq(families.id, fr.id), eq(families.weddingId, weddingId))),
-      );
-    }
+    const emailWrites = plan.emailWrites ?? [];
+    const createdIds = new Set(plan.guestCreates.map((gc) => gc.id));
+    const removals = removedSeatsGroup(db, weddingId, {
+      families: plan.familyRemoves.map((fr) => fr.id),
+      guests: plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id),
+      readdressed: emailWrites
+        .filter((w) => !createdIds.has(w.guestId) && w.email !== w.emailWas)
+        .map((w) => w.guestId),
+    });
+    if (removals.length > 0) addGroup(removals);
 
     for (const fc of plan.familyCreates) {
       statements.push(
@@ -1477,12 +1523,6 @@ export function applyImport(
       );
     }
 
-    for (const gr of plan.guestRemoves) {
-      if (gr.cascaded === true) continue;
-      statements.push(db.delete(guests).where(and(eq(guests.id, gr.id), guestsHousehold)));
-    }
-
-    const emailWrites = plan.emailWrites ?? [];
     const emailStamp = options.emailStamp;
     if (emailsNeedingAttestation(plan) > 0 && emailStamp === undefined) {
       return yield* Effect.fail(
@@ -1516,7 +1556,6 @@ export function applyImport(
               emailConsentVersion: emailStamp?.version ?? null,
               emailAttestedByOsnProfileId: emailStamp?.osnProfileId ?? null,
             };
-    const createdIds = new Set(plan.guestCreates.map((gc) => gc.id));
     const emailOfCreate = new Map(
       emailWrites.filter((w) => createdIds.has(w.guestId)).map((w) => [w.guestId, w]),
     );

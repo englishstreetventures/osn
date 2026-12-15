@@ -1,4 +1,5 @@
 import {
+  emailConfirmations,
   emailSuppressions,
   families,
   guestAccountLinks,
@@ -7,7 +8,19 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, eq, inArray, isNotNull, isNull, ne, notExists, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect } from "effect";
 
@@ -130,6 +143,70 @@ export function suppressReplacedStatement(
  */
 export function confirmAfreshStatement(db: Db, seats: SQL, now: Date): BatchItem<"sqlite"> {
   return db.update(guests).set({ emailConfirmAfter: now }).where(seats);
+}
+
+const withdrawnBy = (db: Db, weddingId: string, seats: SQL) =>
+  db
+    .select({ hash: emailSuppressions.emailHash })
+    .from(emailSuppressions)
+    .where(
+      and(
+        eq(emailSuppressions.weddingId, weddingId),
+        seatOnly(sql`${emailSuppressions.reason}`),
+        inArray(emailSuppressions.guestId, db.select({ id: guests.id }).from(guests).where(seats)),
+      ),
+    );
+
+/**
+ * Forget that addresses were confirmed for the wedding, in the batch that takes
+ * them off their seats and ahead of that write. Two kinds are forgotten: the
+ * address of each seat `leaving` picks that has an account link or a time it
+ * must be confirmed from ({@link confirmAfreshStatement}), and each address a
+ * seat `deleted` picks had withdrawn for itself alone. What held mail back
+ * from them goes with the seat, so when one is given to a seat again, whoever
+ * reads the mailbox confirms it first. Any other seat with the address
+ * confirms it once more too.
+ *
+ * Asks whether there is a link, never whether it is stopped, so a host sees the
+ * same either way. No opt-out is touched.
+ */
+export function forgetConfirmationsStatement(
+  db: Db,
+  weddingId: string,
+  seats: { readonly leaving: SQL; readonly deleted?: SQL },
+): BatchItem<"sqlite"> {
+  const given = db
+    .select({ hash: guests.emailHash })
+    .from(guests)
+    .where(
+      and(
+        seats.leaving,
+        isNotNull(guests.emailHash),
+        or(
+          isNotNull(guests.emailConfirmAfter),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(guestAccountLinks)
+              .where(eq(guestAccountLinks.guestId, guests.id)),
+          ),
+        ),
+      ),
+    );
+  const ofGiven = inArray(emailConfirmations.emailHash, given);
+  return db
+    .delete(emailConfirmations)
+    .where(
+      and(
+        eq(emailConfirmations.weddingId, weddingId),
+        seats.deleted === undefined
+          ? ofGiven
+          : or(
+              ofGiven,
+              inArray(emailConfirmations.emailHash, withdrawnBy(db, weddingId, seats.deleted)),
+            ),
+      ),
+    );
 }
 
 /**

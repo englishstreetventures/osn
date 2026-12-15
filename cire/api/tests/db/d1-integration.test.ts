@@ -1147,6 +1147,74 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ links: 0, confirmAfresh: [GUEST_1] });
   });
 
+  it("a guest with an account link is deleted together with the confirmation of their address, or neither is, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone@example.test");
+    await db.insert(guests).values({
+      id: "gst_d1_gone",
+      familyId: FAMILY_ID,
+      firstName: "Gone",
+      email: "gone@example.test",
+      emailHash,
+      emailSource: "guest",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_gone",
+      guestId: "gst_d1_gone",
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_gone",
+      osnProfileId: "usr_d1_gone",
+      mailStoppedAt: now,
+      linkedAt: now,
+      updatedAt: now,
+    });
+    await db
+      .insert(emailConfirmations)
+      .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash, confirmedAt: now });
+    const state = async () => ({
+      guests: (await db.select().from(guests).where(eq(guests.id, "gst_d1_gone"))).length,
+      confirmed: (
+        await db
+          .select()
+          .from(emailConfirmations)
+          .where(eq(emailConfirmations.emailHash, emailHash))
+      ).length,
+    });
+    const plan: ImportPlan = {
+      eventCreates: [],
+      eventUpdates: [],
+      eventRemoves: [],
+      familyCreates: [],
+      familyUpdates: [],
+      familyRemoves: [],
+      guestCreates: [],
+      guestUpdates: [],
+      guestRemoves: [{ id: "gst_d1_gone", firstName: "Gone" }],
+      eventLinkCreates: [],
+      eventLinkRemoves: [],
+      warnings: [],
+    };
+    const removal = applyImport("imp_gone", plan, BOOTSTRAP_WEDDING_ID);
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_guest_delete BEFORE DELETE ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      expect(Exit.isFailure(await run(Effect.exit(removal)))).toBe(true);
+      expect(await state()).toEqual({ guests: 1, confirmed: 1 });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_guest_delete").run();
+    }
+
+    await run(removal);
+    expect(await state()).toEqual({ guests: 0, confirmed: 0 });
+  });
+
   it(
     "guest email save is atomic — a failed opt-out delete keeps the old address and records no correction",
     async () => {
