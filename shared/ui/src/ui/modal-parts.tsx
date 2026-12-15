@@ -48,6 +48,22 @@ export const SCROLL_EDGE =
   "supports-[animation-timeline:scroll()]:base:after:scroll-edge-fade";
 
 /**
+ * A title row's frame, the part `ModalHeader` and `DialogHeader` share: stuck
+ * to the top of the box that scrolls, ends spread apart, a hairline below. Each
+ * adds its own fill.
+ */
+export const HEADER_ROW =
+  "base:sticky base:top-0 base:z-1 " +
+  "base:flex base:items-center base:justify-between base:border-b base:border-ui-hairline base:p-4";
+
+/** A title's type, which `ModalTitle` and `DialogTitle` share. */
+export const TITLE_TYPE = "base:text-ui-ink base:text-ui-md base:font-ui-title";
+
+/** An action row's look, which `ModalFooter` and `DialogFooter` share. */
+export const FOOTER_ROW =
+  "base:flex base:items-center base:justify-end base:gap-2 base:border-t base:border-ui-hairline base:p-4";
+
+/**
  * A `Modal`'s title row: it stays at the top of the box that scrolls while the
  * body scrolls under it, with a 16px fade below it once the body has passed
  * under, as `DialogHeader` does in a `Dialog`.
@@ -91,12 +107,7 @@ export const ModalHeader: Component<SafeProps<"div">> = (props) => {
         if (typeof props.ref === "function") props.ref(el);
       }}
       data-modal-header=""
-      class={clsx(
-        "base:sticky base:top-0 base:z-1 base:bg-inherit",
-        "base:flex base:shrink-0 base:items-center base:justify-between base:border-b base:border-ui-hairline base:p-4",
-        SCROLL_EDGE,
-        props.class,
-      )}
+      class={clsx(HEADER_ROW, "base:shrink-0 base:bg-inherit", SCROLL_EDGE, props.class)}
       {...others}
     />
   );
@@ -110,10 +121,7 @@ export const ModalHeader: Component<SafeProps<"div">> = (props) => {
 export const ModalTitle: Component<SafeProps<"h2">> = (props) => {
   const others = omit(props, "class", "children");
   return (
-    <h2
-      class={clsx("base:text-ui-ink base:text-ui-md base:font-ui-title", props.class)}
-      {...others}
-    >
+    <h2 class={clsx(TITLE_TYPE, props.class)} {...others}>
       {props.children}
     </h2>
   );
@@ -158,13 +166,5 @@ export const ModalClose: Component<
 /** A `Modal`'s action row, in `DialogFooter`'s look: ends aligned, a hairline above. */
 export const ModalFooter: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class");
-  return (
-    <div
-      class={clsx(
-        "base:flex base:items-center base:justify-end base:gap-2 base:border-t base:border-ui-hairline base:p-4",
-        props.class,
-      )}
-      {...others}
-    />
-  );
+  return <div class={clsx(FOOTER_ROW, props.class)} {...others} />;
 };

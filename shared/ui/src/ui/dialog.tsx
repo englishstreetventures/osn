@@ -24,7 +24,14 @@ import {
 
 import { readsLinearEasing, settleCurve } from "../lib/spring";
 import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
-import { CLOSE_GLYPH, SCROLL_EDGE, stickyHeader } from "./modal-parts";
+import {
+  CLOSE_GLYPH,
+  FOOTER_ROW,
+  HEADER_ROW,
+  SCROLL_EDGE,
+  stickyHeader,
+  TITLE_TYPE,
+} from "./modal-parts";
 import type { PartProps } from "./props";
 import {
   CLOSE_ENDS_WITHIN_PX,
@@ -704,8 +711,8 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
       }}
       data-dialog-header=""
       class={clsx(
-        "base:sticky base:top-0 base:z-1 base:bg-ui-surface",
-        "base:flex base:items-center base:justify-between base:border-b base:border-ui-hairline base:p-4",
+        HEADER_ROW,
+        "base:bg-ui-surface",
         SCROLL_EDGE,
         sheet && (sheet.always ? BOTTOM_HANDLE : SHEET_HANDLE),
         sheet &&
@@ -725,15 +732,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
 
 const DialogFooter: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class");
-  return (
-    <div
-      class={clsx(
-        "base:flex base:items-center base:justify-end base:gap-2 base:border-t base:border-ui-hairline base:p-4",
-        props.class,
-      )}
-      {...others}
-    />
-  );
+  return <div class={clsx(FOOTER_ROW, props.class)} {...others} />;
 };
 
 /**
@@ -743,12 +742,7 @@ const DialogFooter: Component<ComponentProps<"div">> = (props) => {
  */
 const DialogTitle: Component<PartProps<ComponentProps<"h2">>> = (props) => {
   const others = omit(props, "class");
-  return (
-    <KobalteDialog.Title
-      class={clsx("base:text-ui-ink base:text-ui-md base:font-ui-title", props.class)}
-      {...others}
-    />
-  );
+  return <KobalteDialog.Title class={clsx(TITLE_TYPE, props.class)} {...others} />;
 };
 
 const DialogDescription: Component<PartProps<ComponentProps<"p">>> = (props) => {
