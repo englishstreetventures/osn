@@ -291,11 +291,12 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   `cire/api/tests/services/import.test.ts`, and test-only support code sits
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
   Cire's Miniflare-backed D1 tier is `cire/api/tests/db/d1-integration.test.ts`
-  and `migrate-wrapper.test.ts`, run on their own with
+  and `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests
+  under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
-  the first out with `--path-ignore-patterns`, as the vitest packages exclude
-  theirs by path, but workerd still boots there for the index, D1 session, query
-  error, R2 reconcile and Worker entry tests.
+  out the first and the `workerd` folder with `--path-ignore-patterns`, as the
+  vitest packages exclude theirs by path, but workerd still boots there for the
+  index, D1 session, query error and R2 reconcile tests.
 - **Exercising the upgrade checkout locally** needs TWO `stripe listen`
   forwarders, because there are two endpoints: `--forward-connect-to` for gift
   events (which happen on a couple's connected account) and `--forward-to` for

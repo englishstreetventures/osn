@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { guests } from "@cire/db";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 
 import { createApp } from "../../src/app";
@@ -59,6 +60,11 @@ describe("a linked account's address, to anyone but its own sign-in", () => {
         expect({ path, server: res.status >= 500 }).toEqual({ path, server: false });
         bodies.set(path.slice(PREFIX.length), await res.text());
       }
+      for (const path of ["/rsvp-questions", "/rsvp-answers"]) {
+        const res = await read("GET", `${PREFIX.replace(":weddingId", W)}${path}?event=evt_${W}`);
+        expect({ path, status: res.status }).toEqual({ path, status: 200 });
+        bodies.set(path, await res.text());
+      }
       const full = await read(
         "GET",
         `${PREFIX.replace(":weddingId", W)}/export/guests.csv?fidelity=full`,
@@ -74,6 +80,10 @@ describe("a linked account's address, to anyone but its own sign-in", () => {
       "/guests.csv",
       "/rsvps",
       "/rsvps.csv",
+      "/rsvp-answers",
+      "/rsvp-answers.csv",
+      "/catering.csv",
+      "/seating.csv",
       "/export/guests.csv",
       "/export/guests.csv full",
       "/archive",
@@ -86,7 +96,7 @@ describe("a linked account's address, to anyone but its own sign-in", () => {
     expect(lines).not.toMatch(LINKED_ACCOUNT);
   });
 
-  it("is in no body the household gets when it opens its invitation", async () => {
+  it("is in no body the household gets when it opens its invitation or answers a question", async () => {
     const app = buildApp();
     const claim = await appRequest(app, "/api/claim", {
       method: "POST",
@@ -103,5 +113,25 @@ describe("a linked account's address, to anyone but its own sign-in", () => {
       expect(text).toContain(GUEST);
       expect(text).not.toMatch(LINKED_ACCOUNT);
     }
+    const saved = await appRequest(app, "/api/rsvp", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        rsvps: [
+          {
+            guestId: `gst_${W}`,
+            eventId: `evt_${W}`,
+            status: "attending",
+            dietaryConsent: true,
+          },
+        ],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [{ questionId: `rq_${W}`, guestId: `gst_${W}`, rev: 0, optionId: `rqo_${W}` }],
+      }),
+    });
+    expect(saved.status).toBe(200);
+    const answered = await saved.text();
+    expect(answered).toContain(`rqo_${W}`);
+    expect(answered).not.toMatch(LINKED_ACCOUNT);
   });
 });

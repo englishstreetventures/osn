@@ -10,7 +10,7 @@ related:
   - "[[retention]]"
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Cire guest comms pipeline
@@ -189,3 +189,4 @@ The database refuses a `result`, `kind` or suppression reason outside its set, a
 - `cire/api/tests/services/guest-comms.test.ts` holds the rules above, two sends at once and a send cut off between batches among them.
 - `cire/api/tests/db/d1-integration.test.ts` runs the batches on Miniflare's D1, where each is one transaction.
 - `cire/api/tests/workerd/guest-comms-send.test.ts` runs a whole send on workerd; `guest-comms-send.measure.ts` beside it measures one.
+- `cire/api/tests/workerd/entry.test.ts` opens both links on the built Worker, with its compiled routes: a one-click POST, each link's own pages and headers, and the 429 page.
