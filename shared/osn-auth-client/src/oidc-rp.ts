@@ -16,6 +16,7 @@ export interface OsnIdentity {
   osnProfileId: string;
   /** The pairwise `sub`. Kept for audit; never a foreign key. */
   osnSub: string;
+  /** The account's address, or null when the token has none its issuer says is proven. */
   email: string | null;
   handle: string | null;
   displayName: string | null;
@@ -340,7 +341,7 @@ export async function completeLogin(
     identity: {
       osnProfileId: claims.osnProfileId,
       osnSub: claims.sub,
-      email: claims.email,
+      email: claims.emailVerified ? claims.email : null,
       handle: claims.handle,
       displayName: claims.displayName,
       avatarUrl: claims.avatarUrl,

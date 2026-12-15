@@ -520,13 +520,21 @@ describe("GET /api/auth/oidc/callback", () => {
         [d]: "else@example.test",
       });
 
-      await signIn(db, { email: "not an address" });
-      expect(accountEmails(db)).toEqual({
-        [a]: null,
-        [b]: null,
-        [c]: null,
-        [d]: "else@example.test",
-      });
+      for (const unkept of [
+        { email: "not an address" },
+        { email: null },
+        { email: "new@example.test", emailVerified: false },
+      ]) {
+        await signIn(db, { email: "new@example.test" });
+        expect(accountEmails(db)[a]).toBe("new@example.test");
+        await signIn(db, unkept);
+        expect(accountEmails(db)).toEqual({
+          [a]: null,
+          [b]: null,
+          [c]: null,
+          [d]: "else@example.test",
+        });
+      }
     });
 
     it("signs the guest in even when the address cannot be kept", async () => {

@@ -43,6 +43,11 @@ export type IdTokenClaims = {
    */
   osnProfileId: string | null;
   email: string | null;
+  /**
+   * Whether the issuer says the person proved `email` is theirs: true only for
+   * an `email_verified` of exactly `true`.
+   */
+  emailVerified: boolean;
   handle: string | null;
   displayName: string | null;
   avatarUrl: string | null;
@@ -97,6 +102,7 @@ async function verifyWithKey(
         sub,
         osnProfileId: stringOrNull(payload["osn_profile_id"]),
         email: stringOrNull(payload["email"]),
+        emailVerified: payload["email_verified"] === true,
         handle: stringOrNull(payload["preferred_username"]),
         displayName: stringOrNull(payload["name"]),
         avatarUrl: stringOrNull(payload["picture"]),

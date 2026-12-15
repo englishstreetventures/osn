@@ -1462,6 +1462,30 @@ describe("POST /oidc/token", () => {
     expect(claims.osn_profile_id).toBeUndefined();
   });
 
+  it("says the address it sends is proven, which the relying parties ask for before they keep it", async () => {
+    const h = setup();
+    h.seedClient({ firstParty: true });
+    const cookie = await signIn(h, "proven@example.com", "proven_user");
+    const authRes = await h.app.handle(
+      new Request(authorizeUrl({ ...goodParams, scope: "openid profile email" }), {
+        headers: { cookie },
+      }),
+    );
+    const code = new URL(authRes.headers.get("location")!).searchParams.get("code")!;
+    const res = await h.app.handle(
+      tokenRequest({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT_URI,
+        code_verifier: VERIFIER,
+        client_id: "cid_rp",
+      }),
+    );
+    const { id_token } = (await res.json()) as { id_token: string };
+    const claims = JSON.parse(Buffer.from(id_token.split(".")[1], "base64url").toString("utf8"));
+    expect(claims).toMatchObject({ email: "proven@example.com", email_verified: true });
+  });
+
   it("carries the real profile id to a first-party client alongside the pairwise sub", async () => {
     const h = setup();
     h.seedClient({ firstParty: true });
