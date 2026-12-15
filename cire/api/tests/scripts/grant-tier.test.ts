@@ -28,6 +28,7 @@ describe("buildTierChange", () => {
       tier: "crimson",
       grantedBy: "script:ops_ana",
       lower: false,
+      allowAnswers: false,
     });
   });
 
@@ -182,6 +183,68 @@ describe("--lower and the wedding's purchases", () => {
   });
 });
 
+describe("--lower and the guests' RSVP answers", () => {
+  function answered(kind: "person" | "household", weddingId = "wed_a"): Database {
+    const db = weddingOn("crimson");
+    db.exec(`
+      INSERT INTO weddings (id, slug, display_name, tier, created_at, updated_at) VALUES ('wed_b', 'b', 'B', 'crimson', 0, 0);
+      INSERT INTO wedding_upgrade_purchases (id, wedding_id, entitlement, status, created_by_osn_profile_id, created_at, updated_at) VALUES ('upg_1', 'wed_a', 'crimson', 'succeeded', 'usr_owner', 0, 0);
+      INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone) VALUES ('evt_1', '${weddingId}', 'r', 'Reception', '2027-01-01T10:00', '', 'UTC');
+      INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_1', '${weddingId}', 'CODE', 'Alpha', 0, 0);
+      INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('g_1', 'fam_1', 'Ada', 0, 0);
+      INSERT INTO guest_events (guest_id, event_id) VALUES ('g_1', 'evt_1');
+      INSERT INTO rsvp_questions (id, wedding_id, event_id, kind, scope, prompt, created_at, updated_at) VALUES ('rq_1', '${weddingId}', 'evt_1', 'text', '${kind}', 'Song?', 0, 0);
+    `);
+    db.exec(
+      kind === "person"
+        ? "INSERT INTO rsvp_answers (question_id, event_id, guest_id, text_value, answered_by, updated_at) VALUES ('rq_1', 'evt_1', 'g_1', 'Waterloo', 'guest', 0)"
+        : "INSERT INTO rsvp_household_answers (question_id, event_id, family_id, text_value, answered_by, updated_at) VALUES ('rq_1', 'evt_1', 'fam_1', 'Waterloo', 'household', 0)",
+    );
+    return db;
+  }
+
+  const purchase = (db: Database) =>
+    db.query("SELECT status FROM wedding_upgrade_purchases WHERE id = 'upg_1'").get();
+
+  it("stops before it refunds or lowers anything when the wedding holds an answer", () => {
+    for (const kind of ["person", "household"] as const) {
+      for (const tier of ["ivory", "gold"] as const) {
+        const db = answered(kind);
+        const sql = tierChangeToSql(buildTierChange("wed_a", tier, "ops", true));
+        expect(() => db.exec(sql)).toThrow(
+          /refused: this wedding holds 1 RSVP answer.*--allow-answers/,
+        );
+        expect(tierOf(db)).toMatchObject({ tier: "crimson" });
+        expect(purchase(db)).toEqual({ status: "succeeded" });
+      }
+    }
+  });
+
+  it("lowers it with --allow-answers, and keeps the answers", () => {
+    const db = answered("person");
+    db.exec(tierChangeToSql(buildTierChange("wed_a", "ivory", "ops", true, true)));
+    expect(tierOf(db)).toMatchObject({ tier: "ivory" });
+    expect(purchase(db)).toEqual({ status: "refunded" });
+    expect(db.query("SELECT count(*) AS n FROM rsvp_answers").get()).toEqual({ n: 1 });
+  });
+
+  it("is not stopped by another wedding's answers", () => {
+    const db = answered("person", "wed_b");
+    db.exec(tierChangeToSql(buildTierChange("wed_a", "ivory", "ops", true)));
+    expect(tierOf(db)).toMatchObject({ tier: "ivory" });
+  });
+
+  it("checks nothing when setting Crimson or raising, and takes --allow-answers only with --lower", () => {
+    for (const change of [
+      buildTierChange("wed_a", "crimson", "ops", true),
+      buildTierChange("wed_a", "gold", "ops"),
+    ]) {
+      expect(tierChangeToSql(change)).not.toContain("rsvp_");
+    }
+    expect(() => buildTierChange("wed_a", "gold", "ops", false, true)).toThrow("--lower");
+  });
+});
+
 describe("the command line", () => {
   const SCRIPT = join(import.meta.dir, "..", "..", "scripts", "grant-tier.ts");
   const runScript = (...args: string[]) => {
@@ -210,6 +273,16 @@ describe("the command line", () => {
     );
   });
 
+  it("reads --allow-answers wherever it stands, and refuses it without --lower", () => {
+    const allowed = `${tierChangeToSql(buildTierChange("wed_x", "ivory", "alice", true, true))}\n`;
+    expect(runScript("wed_x", "ivory", "alice", "--lower", "--allow-answers").stdout).toBe(allowed);
+    expect(runScript("--allow-answers", "wed_x", "ivory", "--lower", "alice").stdout).toBe(allowed);
+    expect(allowed).not.toContain("rsvp_");
+    const refused = runScript("wed_x", "gold", "alice", "--allow-answers");
+    expect(refused.code).not.toBe(0);
+    expect(refused.stdout).toBe("");
+  });
+
   it("prints the raise-only statement without --lower", () => {
     const out = runScript("wed_x", "gold", "alice");
     expect(out.code).toBe(0);
@@ -222,7 +295,7 @@ describe("the command line", () => {
     expect(out.code).toBe(1);
     expect(out.stdout).toBe("");
     expect(out.stderr).toContain(
-      "usage: grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> [--lower]",
+      "usage: grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> [--lower [--allow-answers]]",
     );
   });
 
