@@ -515,9 +515,9 @@ function sheetDrag(
       refused,
       cancelled,
     });
-    const leaving = sheetSpeed(speed, p.raw, p.height, refused);
-    if (closes && dismiss(p, leaving, event)) return;
-    springBack(p, leaving);
+    const pace = sheetSpeed(speed, p.raw, p.height, refused);
+    if (closes && dismiss(p, pace, event)) return;
+    springBack(p, pace);
   }
 
   function dismiss(p: Press, speed: number, event?: Event): boolean {

@@ -402,8 +402,8 @@ describe("a new set asked for and then not confirmed", () => {
   it("puts the focus back on Generate once the step-up is cancelled", async () => {
     fixture.status = { active: 10, total: 10, generatedAt: 1_780_000_000 };
     mount();
-    const generate = await generateButton();
-    await userEvent.click(generate);
+    const opener = await generateButton();
+    await userEvent.click(opener);
     const confirm = await waitFor(() =>
       screen.getByRole("dialog", { name: "Generate a new set?" }),
     );
@@ -412,7 +412,7 @@ describe("a new set asked for and then not confirmed", () => {
     await settle();
     await userEvent.click(within(stepUp).getByRole("button", { name: "Cancel" }));
     await sheetGone();
-    await waitFor(() => expect(document.activeElement).toBe(generate));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
 
