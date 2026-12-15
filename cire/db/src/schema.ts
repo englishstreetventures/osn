@@ -203,9 +203,10 @@ export type GuestMailKind = (typeof GUEST_MAIL_KINDS)[number];
 /**
  * One row per guest address the guest comms pipeline was asked to mail, per
  * kind of email: what happened to it. Holds no address, no hash and no body.
- * `via_account` marks a seat mailed at its linked Musubi account's address;
- * a host-facing read reports such a row as "linked account" and no more, so
- * its result cannot tell a host anything about that address.
+ * `via_account` marks a seat mailed at its linked Musubi account's address or
+ * stopped from it; a host-facing read reports such a row as "linked account"
+ * and no more, so its result tells a host nothing about that address or the
+ * stop.
  */
 export const guestCommsLog = sqliteTable(
   "guest_comms_log",

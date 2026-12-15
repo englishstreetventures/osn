@@ -25,13 +25,14 @@ One read takes every seat of the households asked for, in a live wedding, with i
 |---|---|
 | The hosts' preview household | `skipped` / `host_preview` |
 | A withdrawn household | `skipped` / `withdrawn` |
-| A seat linked to a Musubi account, with an address kept (below) | stopped from its own link: `skipped` / `suppressed`; else mailed there, unasked |
+| A seat linked to a Musubi account and stopped from its link (below), whether or not an address is kept | `skipped` / `suppressed` |
+| A seat linked to a Musubi account, with an address kept (below) | mailed there, unasked |
 | The address is suppressed for this seat | `skipped` / `suppressed` |
 | An earlier seat of the same household has the same address | `skipped` / `same_address` |
 | The address is not confirmed | `skipped` / `unconfirmed`, and an `address_confirmation` email in its place when its asks allow |
 | Otherwise | mailed |
 
-A seat with no address is counted (`noAddress`) and never logged. A linked seat never joins `same_address` with an unlinked one.
+A seat with no address of its own, no account address kept and no stop on its link is counted (`noAddress`) and never logged. A linked seat never joins `same_address` with an unlinked one.
 
 ## Confirmation
 
@@ -63,7 +64,9 @@ The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_
 
 ## Linked Musubi accounts
 
-A guest who links their seat to a Musubi account is told, before the Link button, that the wedding's emails then go to the account's email address (`ACCOUNT_EMAIL_NOTICE` in `@cire/guest-email`), and the link stores that wording's version. Only a link with a version is mailed at the account's address, which needs no confirmation; any other falls back to the seat's own address.
+A guest who links their seat to a Musubi account is told, before the Link button, that the wedding's emails then go to the account's email address (`ACCOUNT_EMAIL_NOTICE` in `@cire/guest-email`), and the link stores that wording's version. Only a link with a version is mailed at the account's address, which needs no confirmation; a link with no version, or with no address kept, falls back to the seat's own address unless it is stopped.
+
+A stopped link (`mail_stopped_at` set) ends every email to its seat, at the account's address and at the seat's own, and holds when a revoke clears `account_email`. The stop goes with the link row: linking again starts the emails again, and a seat left unlinked is mailed at its own address under the rules above.
 
 | Column on `guest_account_links` | Written by |
 |---|---|
@@ -71,7 +74,7 @@ A guest who links their seat to a Musubi account is told, before the Link button
 | `email_notice_version` | the link route |
 | `mail_stopped_at` | the unsubscribe link in an email sent to the account's address |
 
-Nothing a host sees turns on that address: a preview counts such seats as `linkedAccount`, a send reports them as `linked_account`, and they never read `email_suppressions`, so no row keyed by the address's hash exists to test a guess against. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account". An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
+Nothing a host sees turns on that address or shows a stop: a preview counts seats mailed there or stopped as `linkedAccount`, a send reports them as `linked_account`, and they never read `email_suppressions`, so no row keyed by the address's hash exists to test a guess against. The comms log keeps the true result with `via_account = 1`; a host-facing read of the log must show those rows as "linked account". An OSN email change reaches cire only at the guest's next sign-in to cire or the next revoke.
 
 ## Tables
 

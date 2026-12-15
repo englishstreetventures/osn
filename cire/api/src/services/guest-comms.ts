@@ -84,8 +84,9 @@ export type GuestCommsSkipReason =
 
 /**
  * What came of one email to one seat, as its comms log row says, except for
- * a seat mailed at its linked musubi account's address: that reads
- * `linked_account` and no more, so nothing a host sees turns on that address.
+ * a seat mailed at its linked musubi account's address, or stopped from it
+ * (kept or since cleared): that reads `linked_account` and no more, so nothing
+ * a host sees turns on that address or shows the stop.
  */
 export interface GuestCommsAddressOutcome {
   readonly guestId: string;
@@ -97,7 +98,7 @@ export interface GuestCommsAddressOutcome {
 export interface GuestCommsSendResult {
   readonly delivery: GuestCommsDelivery;
   readonly outcomes: readonly GuestCommsAddressOutcome[];
-  /** Seats with no address and no kept account address: not logged. */
+  /** Seats with no address, no kept account address and no stop on their link: not logged. */
   readonly noAddress: number;
 }
 
@@ -110,7 +111,7 @@ export interface GuestCommsPreview {
   readonly confirmationsToSend: number;
   readonly skipped: Readonly<Record<GuestCommsSkipReason, number>>;
   readonly noAddress: number;
-  /** Seats mailed at their linked musubi account's address, whatever would happen. */
+  /** Seats mailed at their linked musubi account's address or stopped from it, whatever would happen. */
   readonly linkedAccount: number;
 }
 
@@ -220,7 +221,7 @@ function plan(rows: readonly SeatRow[], nowS: number): Planned {
   const asked = new Set<string>();
   let noAddress = 0;
   for (const row of rows) {
-    const via = row.linkId !== null && row.accountKept === 1;
+    const via = row.accountKept === 1 || row.mailStopped === 1;
     if (!via && row.emailHash === null) {
       noAddress += 1;
       continue;
@@ -764,8 +765,9 @@ export const guestCommsService = {
    * Stop the email a link came in: for the seat's own address, a suppression
    * row (see {@link unsubscribeSeatStatement}); for a linked account's
    * address, `mail_stopped_at` on that link alone, so no row keyed by that
-   * address's hash exists for anyone to test a guess against. Writes nothing
-   * for a wedding that is gone.
+   * address's hash exists for anyone to test a guess against. A stopped link
+   * stops every email to its seat, at the seat's own address too, until the
+   * link goes. Writes nothing for a wedding that is gone.
    */
   unsubscribe(
     target: GuestLinkTarget,

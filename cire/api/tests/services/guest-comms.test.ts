@@ -8,6 +8,7 @@ import {
   guests,
   weddings,
 } from "@cire/db";
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { EmailError, renderTemplate, type EmailService, type SendEmailInput } from "@shared/email";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit, type Layer, Option } from "effect";
@@ -16,6 +17,7 @@ import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { guestLinkKeysFor, openGuestLink } from "../../src/lib/guest-comms-links";
+import { accountLinkService } from "../../src/services/account-link";
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import {
   guestCommsService,
@@ -24,6 +26,7 @@ import {
   type GuestCommsRequest,
 } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
+import { organiserSessionService } from "../../src/services/organiser-session";
 import {
   beforeStatement,
   boundParameterCount,
@@ -31,7 +34,7 @@ import {
   recordStatements,
 } from "../test-helpers";
 import { fakeKeyedEmail, unkeyedEmail } from "../test-helpers/fake-keyed-email";
-import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "wed_comms";
@@ -864,10 +867,12 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       emailNoticeVersion?: string | null;
       mailStoppedAt?: Date | null;
     } = {},
+    own: { email?: string | null; withdrawn?: boolean } = {},
   ) => {
     const db = freshDb();
-    const home = household(db);
-    const linked = await seat(db, home, "seat@example.test", { hostAdded: true });
+    const home = household(db, { withdrawn: own.withdrawn });
+    const email = own.email === undefined ? "seat@example.test" : own.email;
+    const linked = await seat(db, home, email, { hostAdded: true });
     const linkId = insertGuestAccountLink(db, {
       guestId: linked,
       osnAccountId: "acc_ada",
@@ -877,6 +882,19 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     });
     return { db, home, linked, linkId };
   };
+
+  const stopFromLink = (db: TestDb, guestId: string, linkId: string) =>
+    Effect.runPromise(
+      guestCommsService
+        .unsubscribe({ weddingId: W, guestId, to: { link: linkId } }, NOW)
+        .pipe(Effect.provideService(DbService, db)),
+    );
+  const revoke = (db: TestDb) =>
+    Effect.runPromise(
+      organiserSessionService
+        .revokeAllForProfile("usr_ada")
+        .pipe(Effect.provideService(DbService, db)),
+    );
 
   it("K4 mails the account's address alone, unasked, with an unsubscribe link naming the link", async () => {
     const { db, linked, linkId } = await linkedWorld();
@@ -950,5 +968,89 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
       expect(logFor(db, linked)[0]).toMatchObject({ result: "sent", via: false });
       expect(result.outcomes[0]).toMatchObject({ result: "sent" });
     }
+  });
+
+  it.each([
+    ["the account's address, confirmed", "account@example.test", true],
+    ["another address, confirmed", "seat@example.test", true],
+    ["another address, never confirmed", "seat@example.test", false],
+    ["no address", null, false],
+  ])(
+    "K10 a stop from the link holds once a revoke clears the account's address: a seat with %s",
+    async (_, email, isConfirmed) => {
+      const world = async () => {
+        const made = await linkedWorld({}, { email });
+        if (email !== null && isConfirmed) await confirmed(made.db, email);
+        return made;
+      };
+      const kept = await world();
+      const { layer } = fakeKeyedEmail();
+      const keptSeen = await preview(kept.db, layer);
+      const keptResult = await send(kept.db, layer);
+
+      const { db, linked, linkId } = await world();
+      await stopFromLink(db, linked, linkId);
+      await revoke(db);
+      expect(accountEmails(db)).toEqual({ [linked]: null });
+      const stopped = fakeKeyedEmail();
+      expect(await preview(db, stopped.layer)).toEqual(keptSeen);
+      const result = await send(db, stopped.layer);
+      expect(stopped.calls).toEqual([]);
+      expect(result).toEqual({
+        ...keptResult,
+        outcomes: [
+          { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+        ],
+      });
+      expect(keptSeen).toMatchObject({ linkedAccount: 1, noAddress: 0 });
+      expect(result.noAddress).toBe(0);
+      expect(logFor(db, linked)).toEqual([
+        { kind: "save_the_date", result: "skipped", reason: "suppressed", via: true },
+      ]);
+    },
+  );
+
+  it("K11 a withdrawn household's linked seat reads the same to the hosts, stopped or not", async () => {
+    const kept = await linkedWorld({}, { withdrawn: true });
+    const stopped = await linkedWorld(
+      { accountEmail: null, mailStoppedAt: NOW },
+      { withdrawn: true },
+    );
+    for (const { db, linked } of [kept, stopped]) {
+      const { calls, layer } = fakeKeyedEmail();
+      expect(await preview(db, layer)).toMatchObject({ linkedAccount: 1, noAddress: 0 });
+      const result = await send(db, layer);
+      expect(calls).toEqual([]);
+      expect(logFor(db, linked)).toEqual([
+        { kind: "save_the_date", result: "skipped", reason: "withdrawn", via: true },
+      ]);
+      expect(result.outcomes).toEqual([
+        { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+      ]);
+    }
+  });
+
+  it("K12 unlinking and linking again undoes a stop made from the link", async () => {
+    const { db, home, linked, linkId } = await linkedWorld();
+    await stopFromLink(db, linked, linkId);
+    await revoke(db);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const seatLink = { familyId: home, guestId: linked, osnAccountId: "acc_ada" };
+        yield* accountLinkService.unlink(seatLink);
+        yield* accountLinkService.link({
+          ...seatLink,
+          osnProfileId: "usr_ada",
+          emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+          accountEmail: "account@example.test",
+        });
+      }).pipe(Effect.provideService(DbService, db)),
+    );
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    expect(sentTo(calls)).toEqual(["account@example.test"]);
+    expect(logFor(db, linked)).toEqual([
+      { kind: "save_the_date", result: "sent", reason: null, via: true },
+    ]);
   });
 });
