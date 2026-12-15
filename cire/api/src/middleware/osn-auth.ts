@@ -96,12 +96,12 @@ export async function resolveOsnProfileId(
  * state-changing method and the cookie is `SameSite=Lax`; that pair is the
  * whole defence and both have to stay.
  *
- * **Order.** The lookup is an Elysia `resolve`, so it runs in the before-handle
+ * **Order.** The lookup is an Elysia `derive`, so it runs in the before-handle
  * phase in `.use` order, like `sessionAuth()`. A per-IP `rateLimitMiddleware`
  * mounted before this plugin answers a refused request with 429 before the
  * organiser session query or the token verify runs. Everything that reads
  * `osnProfileId` mounts after it: the role gates (`weddingMember()` and the
- * rest, resolves too) and `rateLimitMiddlewareByUser`.
+ * rest, derives too) and `rateLimitMiddlewareByUser`.
  *
  * Unnamed: Elysia deduplicates a named plugin, and this one carries no state
  * worth sharing.
