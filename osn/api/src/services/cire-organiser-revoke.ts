@@ -1,6 +1,6 @@
-import { oauthConsents, users } from "@osn/db/schema";
-import { Db } from "@osn/db/service";
-import { and, eq, exists } from "drizzle-orm";
+import { accounts, oauthConsents, users } from "@osn/db/schema";
+import { Db, type DbService } from "@osn/db/service";
+import { and, eq, exists, type SQL } from "drizzle-orm";
 import { Effect, Schedule } from "effect";
 
 import {
@@ -20,7 +20,9 @@ import {
  * `POST /internal/revoke-organiser-sessions` (`cire/api/src/routes/internal-revoke.ts`):
  * one request per live profile of the account, each naming one profile id and
  * the account id, by which cire finds the account's guest links whichever
- * profile made them, authenticated by a shared bearer secret. An account that has never signed in
+ * profile made them, authenticated by a shared bearer secret. Deleting one
+ * profile of an account that lives on sends one request, naming that profile
+ * alone ({@link revokeCireSessionsOfProfile}). An account that has never signed in
  * to cire holds no cire session, so nothing about it is sent.
  *
  * Best effort and never in the user's way: callers fork this with
@@ -55,6 +57,11 @@ const REVOKE_PATH = "/internal/revoke-organiser-sessions";
 const REQUEST_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 5;
 const RETRY = { times: 2, schedule: Schedule.exponential("500 millis", 4) };
+
+interface Ask {
+  readonly osnProfileId: string;
+  readonly osnAccountId?: string;
+}
 
 class CireServerError extends Error {
   constructor(readonly status: number) {
@@ -122,8 +129,7 @@ const rejected = (trigger: CireSessionRevokeTrigger, status: number): Effect.Eff
 const revokeOne = (
   url: string,
   secret: string,
-  osnProfileId: string,
-  osnAccountId: string,
+  ask: Ask,
   trigger: CireSessionRevokeTrigger,
 ): Effect.Effect<void> =>
   Effect.tryPromise({
@@ -131,7 +137,7 @@ const revokeOne = (
       const res = await fetch(`${url}${REVOKE_PATH}`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
-        body: JSON.stringify({ osnProfileId, osnAccountId }),
+        body: JSON.stringify(ask),
         redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -157,15 +163,11 @@ const revokeOne = (
     }),
   );
 
-/**
- * Asks cire-api to end the organiser sessions of every live profile of
- * `accountId`, when the account has ever signed in to cire. Never fails. Logs
- * neither the secret, the account id nor any profile id.
- */
-export const revokeCireOrganiserSessions = (
+const revokeEach = (
   config: CireOrganiserRevokeConfig,
   accountId: string,
   trigger: CireSessionRevokeTrigger,
+  asksOf: (db: DbService["db"], signedInToCire: SQL) => Promise<readonly Ask[]>,
 ): Effect.Effect<void, never, Db> => {
   const { url, secret, clientId } = config;
   if (url === null || secret === null || clientId === null) {
@@ -191,22 +193,14 @@ export const revokeCireOrganiserSessions = (
         .from(oauthConsents)
         .where(and(eq(oauthConsents.accountId, accountId), eq(oauthConsents.clientId, clientId))),
     );
-    const profiles = yield* Effect.tryPromise({
-      try: () =>
-        db
-          .select({ id: users.id })
-          .from(users)
-          .where(and(eq(users.accountId, accountId), signedInToCire)),
+    const asks = yield* Effect.tryPromise({
+      try: () => asksOf(db, signedInToCire),
       catch: (cause) => cause,
     });
-    yield* Effect.forEach(
-      profiles,
-      (profile) => revokeOne(url, secret, profile.id, accountId, trigger),
-      {
-        concurrency: CONCURRENCY,
-        discard: true,
-      },
-    );
+    yield* Effect.forEach(asks, (ask) => revokeOne(url, secret, ask, trigger), {
+      concurrency: CONCURRENCY,
+      discard: true,
+    });
   }).pipe(
     Effect.catch((cause) =>
       Effect.logError("cire organiser sessions not revoked: profile lookup failed").pipe(
@@ -217,3 +211,40 @@ export const revokeCireOrganiserSessions = (
     Effect.withSpan("auth.cire_session.revoke", { attributes: { trigger } }),
   );
 };
+
+/**
+ * Asks cire-api to end the organiser sessions of every live profile of
+ * `accountId`, when the account has ever signed in to cire. Never fails. Logs
+ * neither the secret, the account id nor any profile id.
+ */
+export const revokeCireOrganiserSessions = (
+  config: CireOrganiserRevokeConfig,
+  accountId: string,
+  trigger: CireSessionRevokeTrigger,
+): Effect.Effect<void, never, Db> =>
+  revokeEach(config, accountId, trigger, (db, signedInToCire) =>
+    db
+      .select({ osnProfileId: users.id, osnAccountId: users.accountId })
+      .from(users)
+      .where(and(eq(users.accountId, accountId), signedInToCire)),
+  );
+
+/**
+ * Asks cire-api to end the organiser sessions of one profile that `accountId`
+ * has just deleted, when the account has ever signed in to cire. Takes the
+ * profile's id, since its row is gone, and leaves the account's id out: the
+ * account's other profiles and its address stand. Never fails, and logs no id.
+ */
+export const revokeCireSessionsOfProfile = (
+  config: CireOrganiserRevokeConfig,
+  accountId: string,
+  osnProfileId: string,
+  trigger: CireSessionRevokeTrigger,
+): Effect.Effect<void, never, Db> =>
+  revokeEach(config, accountId, trigger, async (db, signedInToCire) => {
+    const accountRows = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.id, accountId), signedInToCire));
+    return accountRows.map(() => ({ osnProfileId }));
+  });

@@ -702,13 +702,17 @@ const authSessionPasskeylessRefused = createCounter<PasskeylessRefusedAttrs>({
 export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader): void =>
   authSessionPasskeylessRefused.inc({ reader });
 
-/** What made osn-api end the account's cire organiser sessions. */
+/**
+ * What made osn-api end cire organiser sessions: those of the whole account,
+ * or, for `profile_deleted`, those of the profile deleted from it.
+ */
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
   | "connection_revoked"
   | "account_deletion"
   | "recovery_disowned"
-  | "email_changed";
+  | "email_changed"
+  | "profile_deleted";
 /**
  * One profile's outcome, after any retry: `ok` (cire answered 2xx), `rejected`
  * (any other status, a redirect included), `timeout`, `error` (unreachable, or the

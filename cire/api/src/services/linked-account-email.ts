@@ -19,8 +19,8 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
  * linked, and every one `osnAccountId` did when it is known, whichever of its
  * profiles made the link. Runs in the batch that ends the profile's organiser
  * sessions when osn-api revokes them (connection revoked, sign out everywhere,
- * recovery disowned, email changed, account erasure); the next sign-in on cire
- * fills it again.
+ * recovery disowned, email changed, profile deleted, account erasure); the next
+ * sign-in on cire fills it again.
  */
 export function clearLinkedAccountEmailsStatement(
   db: Db,

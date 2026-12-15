@@ -2,6 +2,7 @@ import { Logger } from "effect";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
+import * as metrics from "../../src/metrics";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import {
   cireOrganiserRevokeConfig,
@@ -11,7 +12,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { recoveredResponse } from "../helpers/recovery-link";
 import { registerThroughRoutes } from "../helpers/registration";
-import { createAuthRoutes } from "../helpers/routes";
+import { createAuthRoutes, createProfileRoutes } from "../helpers/routes";
 import {
   beginEmailChangeThroughRoutes,
   confirmLinkThroughRoutes,
@@ -104,15 +105,38 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     null,
     cire,
   );
+  const profiles = createProfileRoutes(
+    config,
+    layer,
+    loggerLayer,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    cire,
+  );
 
-  async function send(request: Request): Promise<Response> {
+  async function send(
+    request: Request,
+    to: { handle: (request: Request) => Promise<Response> } = app,
+  ): Promise<Response> {
     const handed: Promise<unknown>[] = [];
     const response = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
-      app.handle(request),
+      to.handle(request),
     );
     await settled(handed);
     return response;
   }
+
+  const deleteProfile = (accessToken: string, profileId: string) =>
+    send(
+      new Request("http://localhost/profiles/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ profile_id: profileId }),
+      }),
+      profiles,
+    );
 
   async function register(emailAddress: string, handle: string) {
     const done = await registerThroughRoutes(app, () => email.recorded(), emailAddress, handle);
@@ -167,7 +191,19 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
       .all()
       .map((row) => row.id);
 
-  return { app, sqlite, email, logs, send, register, addProfile, grantConsent, mintCode, codeIds };
+  return {
+    app,
+    sqlite,
+    email,
+    logs,
+    send,
+    deleteProfile,
+    register,
+    addProfile,
+    grantConsent,
+    mintCode,
+    codeIds,
+  };
 }
 
 const signOutEverywhereElse = (cookie: string, accessToken: string) =>
@@ -589,6 +625,100 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
 
     expect(res.status).toBe(404);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("POST /profiles/delete ends that profile's cire organiser sessions", () => {
+  const SECOND = "usr_ada0000000b2";
+  const THIRD = "usr_ada0000000c3";
+
+  async function ready() {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.addProfile(ada.accountId, SECOND, "ada_second");
+    const remaining = () =>
+      h.sqlite
+        .query<{ id: string }, [string]>("SELECT id FROM users WHERE account_id = ? ORDER BY id")
+        .all(ada.accountId)
+        .map((row) => row.id);
+    return { h, ada, remaining };
+  }
+
+  it("names the deleted profile alone, and not the account", async () => {
+    const { h, ada } = await ready();
+    h.addProfile(ada.accountId, THIRD, "ada_third");
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
+    const calls = fakeCire();
+
+    const res = await h.deleteProfile(ada.accessToken, SECOND);
+
+    expect(res.status).toBe(200);
+    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND }]);
+    expect(counted.mock.calls).toEqual([["profile_deleted", "ok"]]);
+  });
+
+  it("sends nothing for an account that has never signed in to cire", async () => {
+    const { h, ada, remaining } = await ready();
+    h.grantConsent(ada.accountId, ada.profileId, "cid_other_app");
+    const calls = fakeCire();
+
+    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(200);
+    expect(remaining()).toEqual([ada.profileId]);
+    expect(calls).toEqual([]);
+  });
+
+  it("sends nothing when the delete is refused", async () => {
+    const { h, ada, remaining } = await ready();
+    h.sqlite.run("DELETE FROM users WHERE id = ?", [SECOND]);
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const calls = fakeCire();
+
+    expect((await h.deleteProfile(ada.accessToken, ada.profileId)).status).toBe(400);
+    expect(remaining()).toEqual([ada.profileId]);
+    expect(calls).toEqual([]);
+  });
+
+  it("sends nothing when the delete stores nothing", async () => {
+    const { h, ada, remaining } = await ready();
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.sqlite.run(
+      `CREATE TRIGGER refuse_delete BEFORE DELETE ON users
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+    );
+    const calls = fakeCire();
+
+    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
+    expect(remaining()).toEqual([ada.profileId, SECOND].toSorted());
+    expect(calls).toEqual([]);
+  });
+
+  it("names the profile when the delete fails after its row is gone", async () => {
+    const { h, ada, remaining } = await ready();
+    h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [ada.profileId]);
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.sqlite.run(
+      `CREATE TRIGGER fail_default BEFORE UPDATE OF is_default ON users
+       BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+    );
+    const calls = fakeCire();
+
+    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
+    expect(remaining()).toEqual([ada.profileId]);
+    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND }]);
+  });
+
+  it("deletes the profile, and logs which event failed, when cire refuses", async () => {
+    const { h, ada, remaining } = await ready();
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    fakeCire(async () => Response.json({ error: "unauthorised" }, { status: 401 }));
+
+    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(200);
+    expect(remaining()).toEqual([ada.profileId]);
+    expect(errorLogs(h.logs).map((l) => l.annotations)).toEqual([
+      expect.objectContaining({ trigger: "profile_deleted", status: 401 }),
+    ]);
+    expectRedacted(h.logs, ada.accountId, SECOND);
   });
 });
 

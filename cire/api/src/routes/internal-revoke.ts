@@ -20,14 +20,15 @@ const PREFIX = "/internal";
  * its full TTL whatever happens on the OSN side. osn-api calls this endpoint,
  * once per profile of the account, when the account signs out everywhere else,
  * revokes cire's connection, changes its email, disowns a recovery or asks for
- * its deletion (`osn/api/src/services/cire-organiser-revoke.ts`),
+ * its deletion, and once for a profile the account deletes
+ * (`osn/api/src/services/cire-organiser-revoke.ts`),
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
  * The body is `{ osnProfileId, osnAccountId? }`. With the account id, the
  * address kept for the account's guest links goes whichever profile made them,
  * one that has since been deleted included; without it, only where this profile
- * made one. Optional because the two Workers deploy apart.
+ * made one. osn-api leaves it out for a deleted profile, whose account lives on.
  *
  * **Auth.** cire-api is otherwise only an ARC *client* (it signs tokens to call
  * osn-api) and has no inbound ARC verifier — standing up osn-api key

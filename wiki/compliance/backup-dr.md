@@ -11,7 +11,7 @@ related:
   - "[[production-deploy]]"
   - "[[billing-api]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-16
 ---
 
 # Backup + Disaster Recovery
@@ -130,7 +130,7 @@ Dev buckets take a `-dev` suffix. Each is declared by its product's Alchemy stac
   |---|---|
   | `account_deletion_requested` | Schedules the deletion job again with its time, its answers and its hard-delete time. The hard delete then applies its rules to the rows as they stand at that time, as it would have; it removes an organisation only when no member of another account is left in it. |
   | `account_deletion_withdrawn` | Cancels that job alone, inside its window as at the record's time, and not once the restored job's purge has started. |
-  | `profile_deleted` | Deletes that profile alone, with its organisation invites. Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
+  | `profile_deleted` | Deletes that profile alone, with its organisation invites, and asks cire-api to end that profile's sign-ins there ([[sessions#Sign out everywhere else reaches cire]]). Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
   | `wedding_deleted`, `wedding_restored` | Deletes or restores that wedding alone, with its rules checked as at the record's time. |
   | `guest_email_removed` | Removes that guest's address and opts them out, whatever address the restored row holds. |
   | `guest_links_removed` | Deletes the guest account links naming the record's account id or one of its profile ids, and first clears `submitted_via_link` on the replies those links' seats sent. Nothing else: a link the restored rows hold for another account stays. |

@@ -19,8 +19,9 @@ import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer, Logger } from "effect";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { withBackgroundSink } from "../../src/lib/background";
 import type { AccountErasureRateLimiters } from "../../src/routes/account-erasure";
 import { createDeletionReplayRoutes } from "../../src/routes/deletion-replay";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
@@ -44,7 +45,16 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const SECRET = "replay-secret-for-tests-0123456789abcdef";
+const CIRE = {
+  url: "https://cire-api.test",
+  secret: "r".repeat(32),
+  clientId: "cid_cire",
+};
 const AHEAD_MS = 60_000;
 const HOLD_STATEMENTS = 3;
 const IP = { "x-forwarded-for": "1.2.3.4" };
@@ -151,6 +161,14 @@ async function world() {
     },
     addProfile: (handle: string) =>
       runOn(layer, profiles.createProfile(eraser.profile.accountId, handle)),
+    signedInToCire: () => {
+      const { accountId, id } = eraser.profile;
+      base.sqlite.run(
+        `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
+         VALUES ('ocs_eraser', ?, ?, ?, 'openid', 1000)`,
+        [accountId, CIRE.clientId, id],
+      );
+    },
     snapshot: () => ({ bytes: base.sqlite.serialize(), at: Date.now() }),
     record: (record: DeletionRecord) => Effect.runPromise(store.write(record)),
   };
@@ -187,6 +205,7 @@ function restore(
       secret: "secret" in options ? options.secret : SECRET,
       bucket: options.bucket === undefined ? w.bucket : options.bucket,
       authConfig: config,
+      cireOrganiserRevoke: CIRE,
     },
     Layer.succeed(Db, { db: held.db }),
     logged,
@@ -787,6 +806,35 @@ describe("a profile deletion", () => {
     expect(r.accountRows(w.bystander.profile.accountId)).toBe(bystanderBefore);
   });
 
+  it("asks cire to end that profile's sessions when it is deleted again, and not on a dry run or a second run", async () => {
+    const w = await world();
+    w.signedInToCire();
+    const second = await w.addProfile("erasertwo");
+    const snap = w.snapshot();
+    await w.deleteProfile(second.id);
+    const r = restore(w, snap);
+    const asked: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      asked.push(JSON.parse(String(init?.body)));
+      return Response.json({ ok: true });
+    });
+    const handed: Promise<unknown>[] = [];
+    const run = async (extra?: Record<string, unknown>) => {
+      const result = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, () =>
+        r.replay(snap.at, extra),
+      );
+      await Promise.all(handed);
+      return result.counts.profile_deleted;
+    };
+
+    expect(await run({ dryRun: true })).toMatchObject({ applied: 1 });
+    expect(asked).toEqual([]);
+    expect(await run()).toMatchObject({ applied: 1 });
+    expect(asked).toEqual([expect.objectContaining({ osnProfileId: second.id })]);
+    expect(await run()).toMatchObject({ unchanged: 1 });
+    expect(asked).toHaveLength(1);
+  });
+
   it("is refused for the account's last profile and an organisation's owner, and left to the operator on a pending account", async () => {
     const w = await world();
     const second = await w.addProfile("erasertwo");
@@ -968,7 +1016,9 @@ describe("a run", () => {
   });
 
   it("stays inside its statement budget, each step costing no more than planned", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
     const w = await world();
+    w.signedInToCire();
     const extra = [];
     for (const handle of ["erasera", "eraserb", "eraserc", "eraserd"]) {
       // oxlint-disable-next-line no-await-in-loop -- in order
