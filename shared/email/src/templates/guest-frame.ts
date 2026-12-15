@@ -34,23 +34,6 @@ export const GUEST_FRAME_FIELDS = [
 /** `text` with every line break turned into a space. */
 export const oneLine = (text: string): string => text.replaceAll(/[\r\n]+/g, " ");
 
-const LINK_LIKE =
-  /:\/\/|@|www\.|[\p{L}\p{M}\p{N}-]\.\p{L}[\p{L}\p{M}\p{N}-]|\d{1,3}(?:\.\d{1,3}){3}/iu;
-
-/**
- * Whether a mail client could turn part of `text` into a link, or a reader
- * could take it for one: it holds `://`, `@`, `www.`, a dot between a label and
- * two more letters, or an IPv4 address. Wide forms of those characters count,
- * and invisible ones between them do not hide them.
- */
-export const readsAsLink = (text: string): boolean =>
-  LINK_LIKE.test(
-    text
-      .normalize("NFKC")
-      .replaceAll("\u3002", ".")
-      .replaceAll(/\p{Cf}/gu, ""),
-  );
-
 /** The wedding an email is about, in the words of its sentences. */
 export const weddingPhrase = (weddingName: string): string => `${oneLine(weddingName)}'s wedding`;
 

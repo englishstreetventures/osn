@@ -6,6 +6,7 @@ import {
   type EmailTemplateData,
   type GuestTemplate,
 } from "../src/templates";
+import { guestFooter } from "../src/templates/guest-frame";
 
 const frame = {
   weddingName: "Ama & Jonah",
@@ -64,12 +65,9 @@ describe("guest emails", () => {
   });
 
   it("escapes the wedding name in the HTML", () => {
-    const out = renderTemplate("guest-address-confirmation", {
-      ...fixtures["guest-address-confirmation"],
-      weddingName: `<script>"x"</script>`,
-    });
-    expect(out.html).not.toContain("<script>");
-    expect(out.html).toContain("&lt;script&gt;");
+    const { html } = guestFooter({ ...frame, weddingName: `<script>"x"</script>` });
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
   });
 
   const confirmation = (weddingName: string) =>
@@ -79,46 +77,69 @@ describe("guest emails", () => {
     });
 
   it.each([
-    "Claim your refund at evil.example",
-    "Claim it at https://evil",
-    "hxxp://evil",
-    "www.evil",
-    "claims@evil",
-    "Pay at EVIL.EXAMPLE/now",
-    "Pay at evil．example",
-    "Pay at evil。example",
-    "Pay at evil.\u200bexample",
-    "Pay at пример.рф",
-    "Pay at 192.0.2.7",
-  ])("shows none of a wedding name that reads as a link: %s", (weddingName) => {
+    ["a domain", "Claim your refund at evil.example"],
+    ["a domain in capitals, with a path", "Pay at EVIL.EXAMPLE/now"],
+    ["a domain with a variation selector before its dot", "Pay at evil\ufe0f.example"],
+    ["a domain with a variation selector after its dot", "Pay at evil.\ufe0fexample"],
+    ["a domain with a grapheme joiner in it", "Pay at evil.\u034fexample"],
+    ["a domain with a zero-width space in it", "Pay at evil.\u200bexample"],
+    ["a domain with a Hangul filler in it", "Pay at evil.\u3164example"],
+    ["a domain with an emoji in it", "Pay at evil.💍example"],
+    ["an emoji domain", "evil 💍.ws"],
+    ["a domain with a wide dot", "Pay at evil．example"],
+    ["a domain with an ideographic dot", "Pay at evil。example"],
+    ["a domain in another script", "evil пример.рф"],
+    ["a URL", "Claim it at https://evil"],
+    ["a URL broken on purpose", "hxxp://evil"],
+    ["a bare www", "www.evil"],
+    ["an email address", "claims@evil"],
+    ["a phone number with spaces", "Call evil +61 491 570 156"],
+    ["a phone number with dots", "Call evil 491.570.156"],
+    ["a phone number with stops and spaces", "Call evil 491. 570. 156"],
+    ["a phone number with hyphens", "Call evil 0491-570-156"],
+    ["a phone number in Devanagari digits", "Call evil ०४९१ ५७० १५६"],
+    ["a phone number in wide digits", "Call evil ０４９１ ５７０ １５６"],
+    ["a phone number in circled and keycap digits", "Call evil ①②③ 4\ufe0f\u20e35\ufe0f\u20e3"],
+    ["a sign outside the list", "Ama ¦ evil"],
+    ["a name one character over the cap", `evil ${"a".repeat(56)}`],
+    ["no letter", "2027"],
+    ["nothing once its emoji go", "💍💍"],
+  ])("shows none of a wedding name with %s", (_, weddingName) => {
     const out = confirmation(weddingName);
     expect(out.subject).toBe("Confirm your email for a wedding on Cire");
     for (const body of [out.text, out.html]) {
       expect(body).toContain("A wedding on Cire sends its news by email");
       expect(body).toContain("you are invited to a wedding on Cire, which");
-      expect(body).not.toMatch(/evil|пример|192\.0\.2\.7/iu);
+      expect(body).not.toMatch(/evil|2027|💍/iu);
     }
   });
 
   it.each([
-    "Ama & Jonah",
-    "J.R. & Mia",
-    "Ama + Jonah, 12.12.26",
-    "अनिकेत और ज़ोया",
-    "Ama & Jonah (No. 1)",
-  ])("shows a wedding name that reads as a name: %s", (weddingName) => {
+    ["Priya & Sam", "Priya & Sam"],
+    ["Zoë and José", "Zoë and José"],
+    ["प्रिया & सैम", "प्रिया & सैम"],
+    ["O’Brien–Smith", "O’Brien–Smith"],
+    ["Priya & Sam 2027", "Priya & Sam 2027"],
+    ["Priya & Sam 💍", "Priya & Sam"],
+    ["👩🏽‍❤️‍👨🏾 Priya ❤️ Sam 🇦🇺", "Priya Sam"],
+    [" Priya \r\n &\u00a0\u2003Sam ", "Priya & Sam"],
+    ["Zoe\u0308 + Ｓａｍ, Jr. (St. Ives)", "Zoë + Sam, Jr. (St. Ives)"],
+    ["a".repeat(60), "a".repeat(60)],
+  ])("shows %s as %s in every place it names the wedding", (weddingName, shown) => {
     const out = confirmation(weddingName);
-    expect(out.subject).toBe(`Confirm your email for ${weddingName}'s wedding`);
-    expect(out.text).toContain(`you are invited to ${weddingName}'s wedding, which`);
-    expect(out.text).toContain(`${weddingName}'s wedding sends its news by email`);
+    expect(out.subject).toBe(`Confirm your email for ${shown}'s wedding`);
+    expect(out.text).toContain(`you are invited to ${shown}'s wedding, which`);
+    expect(out.text).toContain(`\n${shown}'s wedding sends its news by email`);
+    expect(out.html).toContain(
+      `<p>${shown.replaceAll("&", "&amp;")}&#39;s wedding sends its news by email`,
+    );
   });
 
-  it("cuts a long wedding name in the subject and nowhere else", () => {
-    const fits = "🎉".repeat(60);
-    expect(confirmation(fits).subject).toBe(`Confirm your email for ${fits}'s wedding`);
-    const long = confirmation(`${fits}!`);
-    expect(long.subject).toBe(`Confirm your email for ${"🎉".repeat(59)}…'s wedding`);
-    expect(long.text).toContain(`${fits}!'s wedding sends its news`);
+  it("leaves every other guest email the name as the couple typed it", () => {
+    const typed = "Ama & Jonah 💍 at ama.example";
+    expect(guestFooter({ ...frame, weddingName: typed }).text.join("\n")).toContain(
+      `you are invited to ${typed}'s wedding, which`,
+    );
   });
 
   it("says how often it asks, and what starts the count again", () => {
