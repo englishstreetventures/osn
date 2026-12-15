@@ -1764,6 +1764,8 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     expect(askIn(bo)).toMatchObject({ result: "sent", reason: null });
     expect(askIn(cy)).toMatchObject({ result: "failed", reason: "refused" });
     expect(outcomes).toEqual([...askOf(ada), ...askOf(bo), ...askOf(cy)]);
+    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
+    expect(await askRow(db, "cy@example.test")).toMatchObject({ requests: 0, requestedAt: null });
   });
 
   it.each<[string, KeyedAnswer | "held", GuestCommsResult, string | null]>([

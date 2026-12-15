@@ -1373,9 +1373,9 @@ describe("a guest deleted and added again at an address they had", () => {
     ],
   ];
 
-  const linkAda = (db: TestDb, ada: string, mailStoppedAt: Date | null) =>
+  const linkAda = (db: TestDb, seatId: string, mailStoppedAt: Date | null) =>
     insertGuestAccountLink(db, {
-      guestId: ada,
+      guestId: seatId,
       osnAccountId: "acc_ada",
       osnProfileId: "usr_ada",
       accountEmail: "account@example.test",
@@ -1551,6 +1551,13 @@ describe("a guest deleted and added again at an address they had", () => {
     const left = db.select().from(emailConfirmations).all();
     expect(left).toHaveLength(2);
     for (const row of kept) expect(left).toContainEqual(row);
+  });
+
+  it("asks no one again when the hosts change an address and change it back, with no guest deleted", async () => {
+    const { db, app, before } = await arranged("none");
+    for (const email of [OTHER, FIRST]) await change(app, { guestsCsv: guestsCsv(email, "") });
+    const { familyId } = db.select().from(guests).where(eq(guests.id, before)).get()!;
+    expect((await sendSaveTheDate(db, familyId)).mailed).toEqual([{ to: FIRST, asks: false }]);
   });
 
   it("finds the confirmations to forget by index, reading no other wedding's guests", async () => {

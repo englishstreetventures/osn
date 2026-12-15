@@ -1570,8 +1570,10 @@ describe("guest addresses in the draft", () => {
     const store = makeDraft();
     store.load(EVENTS, WITH_EMAILS, [], REVISION);
     store.updateGuest(guestKey(store, "Ben"), { email: "   " });
-    store.updateGuest(guestKey(store, "Ada"), { email: "Ada@Example.test " });
-    expect(validateDraft(store.draft)).toEqual([]);
+    for (const email of ["Ada@Example.test ", "Ada.New@Example.test "]) {
+      store.updateGuest(guestKey(store, "Ada"), { email });
+      expect(validateDraft(store.draft)).toEqual([]);
+    }
   });
 
   it("holds back no save for a stored address the check refuses, until the organiser changes it", () => {
