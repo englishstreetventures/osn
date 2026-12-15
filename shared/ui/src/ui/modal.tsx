@@ -215,6 +215,8 @@ const EXIT_SLACK_MS = 50;
 
 const OPEN_MODALS: HTMLDialogElement[] = [];
 
+const HELD_INPUT = ["keydown", "pointerdown", "click"] as const;
+
 function leave(dialog: HTMLDialogElement): void {
   const at = OPEN_MODALS.indexOf(dialog);
   if (at !== -1) OPEN_MODALS.splice(at, 1);
@@ -305,7 +307,6 @@ export function Modal(props: ModalProps) {
         announced = false;
         setRendered(true);
         dialog.removeAttribute("data-closing");
-        dialog.inert = false;
         if (!dialog.open) open(dialog);
       } else if (dialog.open) {
         announced = asking;
@@ -344,7 +345,6 @@ export function Modal(props: ModalProps) {
   async function closeWhenAnimationsFinish(dialog: HTMLDialogElement): Promise<void> {
     const token = ++closingToken;
     dialog.setAttribute("data-closing", "");
-    dialog.inert = true;
 
     void dialog.offsetHeight;
 
@@ -353,7 +353,6 @@ export function Modal(props: ModalProps) {
     if (token !== closingToken || !dialog.isConnected) return;
 
     dialog.removeAttribute("data-closing");
-    dialog.inert = false;
     if (dialog.open) {
       quiet = announced;
       close(dialog);
@@ -394,6 +393,12 @@ export function Modal(props: ModalProps) {
       request(dialog);
     };
 
+    const hold = (event: Event) => {
+      if (!dialog.hasAttribute("data-closing")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
     const arm = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !dialog.open) return;
       view.removeEventListener("keydown", decide);
@@ -402,10 +407,12 @@ export function Modal(props: ModalProps) {
 
     dialog.addEventListener("close", handleClose);
     dialog.addEventListener("cancel", handleCancel);
+    for (const type of HELD_INPUT) dialog.addEventListener(type, hold, { capture: true });
     view.addEventListener("keydown", arm, { capture: true });
     return () => {
       dialog.removeEventListener("close", handleClose);
       dialog.removeEventListener("cancel", handleCancel);
+      for (const type of HELD_INPUT) dialog.removeEventListener(type, hold, { capture: true });
       view.removeEventListener("keydown", arm, { capture: true });
       view.removeEventListener("keydown", decide);
     };

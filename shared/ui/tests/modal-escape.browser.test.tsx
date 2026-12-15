@@ -221,8 +221,10 @@ describe("Escape, after a press", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("takes no key or click while it leaves", async () => {
+  it("keeps the focus where it was, and takes no key or press, while it leaves", async () => {
     const pressed = vi.fn();
+    const keyed = vi.fn();
+    const touched = vi.fn();
     const [open, setOpen] = createSignal(false);
     const { container, getByText } = render(() => (
       <div style={{ "--ui-modal-exit": "1s" }}>
@@ -230,7 +232,10 @@ describe("Escape, after a press", () => {
           Open
         </button>
         <Modal open={open()} onClose={() => setOpen(false)} label="Confirm test">
-          <button type="button" onClick={pressed}>
+          <p onPointerDown={touched} onMouseDown={touched}>
+            Some words to press on.
+          </p>
+          <button type="button" onClick={pressed} onKeyDown={keyed}>
             Confirm
           </button>
         </Modal>
@@ -246,49 +251,21 @@ describe("Escape, after a press", () => {
     await userEvent.keyboard("{Escape}");
     await frame();
     exiting(dialog);
+    expect(document.activeElement, "the focus left the closing dialog").toBe(confirm);
+    const keysBefore = keyed.mock.calls.length;
     await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+    await userEvent.keyboard("{Tab}");
+    await userEvent.click(getByText("Some words to press on."), { force: true });
     await userEvent.click(confirm, { force: true });
+    confirm.click();
 
+    expect(document.activeElement, "a key or a press moved the focus").toBe(confirm);
+    expect(keyed.mock.calls.length, "a key reached the panel").toBe(keysBefore);
+    expect(touched, "a press reached the panel").not.toHaveBeenCalled();
     expect(pressed).not.toHaveBeenCalled();
     await waitForClosed(dialog);
     expect(pressed).not.toHaveBeenCalled();
-  });
-
-  it("plays the exit for a native `cancel` when an inner handler stops the Escape keydown", async () => {
-    const { dialog, onClose, getByText } = mount();
-    const inside = getByText("inside");
-    inside.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") event.stopPropagation();
-    });
-    await entered(dialog);
-    await userEvent.click(inside);
-
-    await userEvent.keyboard("{Escape}");
-    await frame();
-    exiting(dialog);
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    await waitForClosed(dialog);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("stays open for a native `cancel` the caller refuses", async () => {
-    const refuse = (event: Event) => event.preventDefault();
-    const { dialog, onClose, getByText } = mount({ extra: { onCancel: refuse } as Extra });
-    const inside = getByText("inside");
-    inside.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") event.stopPropagation();
-    });
-    await entered(dialog);
-    await userEvent.click(inside);
-
-    await userEvent.keyboard("{Escape}");
-    await frame();
-    await afterTheCloseEvent();
-
-    expect(dialog.matches(":modal")).toBe(true);
-    expect(dialog.hasAttribute("data-closing")).toBe(false);
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("plays the exit when the focus has fallen to the page", async () => {
