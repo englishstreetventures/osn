@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 235302 B | 235400 B *(raised for Solid 2 — see below — then for the link box's questions and the email box's states)* |
-| cire/host | static | 603250 B | 603250 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, then the checklist row's popovers on UI SDK — see below)* |
+| cire/host | static | 606413 B | 606413 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers, the rail and the RSVP key on UI SDK — see below — then the guest editor's address check)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -249,7 +249,9 @@ each app's gzip total. Each row now mirrors its `# measured` comment in
 `scripts/bundle-size-budgets.txt`, which moves with the threshold: every row
 but cire/host's and cire/invites' was last raised on the Solid 2 branch, whose
 section below carries its measurements, and cire/host's for UI SDK beta.25,
-whose section follows the pilot's. cire/invites' was raised on 2026-12-15 for
+whose section follows the pilot's, then for the raises that file's comments list,
+the last on 2026-12-15 for the guest editor's address check: 606356 B to
+606413 B, built with and without it. cire/invites' was raised on 2026-12-15 for
 the musubi link box's questions and the "Wedding emails" box's states: 233439 B
 to 235302 B, built with and without them.
 That file is still the one the guard reads; this table only mirrors it.*
