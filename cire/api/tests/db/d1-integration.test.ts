@@ -5234,6 +5234,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
           "sessions",
           "payments",
           "seating_assignments",
+          "rsvp_question_options",
+          "rsvp_answers",
+          "rsvp_household_answers",
         ].includes(table);
         if (direct) continue;
         const [row] = await db.all<{ n: number }>(
