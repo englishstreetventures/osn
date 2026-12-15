@@ -28,6 +28,8 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -262,17 +264,64 @@ function personAnswer(
     .run();
 }
 
-function householdAnswer(db: TestDb, questionId: string, familyId: string, boolValue: boolean) {
+function householdAnswer(
+  db: TestDb,
+  questionId: string,
+  familyId: string,
+  value: { optionId: string } | { boolValue: boolean },
+) {
   db.insert(rsvpHouseholdAnswers)
     .values({
       questionId,
       eventId: REC,
       familyId,
-      boolValue,
       answeredBy: "household",
       updatedAt: new Date(),
+      ...value,
     })
     .run();
+}
+
+const REASONS = [
+  "question_limit",
+  "question_history_limit",
+  "option_limit",
+  "option_history_limit",
+  "meal_exists",
+  "question_answered",
+  "option_answered",
+  "options_not_allowed",
+] as const;
+
+async function refusalCounts(): Promise<Record<string, number>> {
+  return Object.fromEntries(
+    await Promise.all(
+      REASONS.map(
+        async (reason) =>
+          [reason, await counterValue(CIRE_METRICS.rsvpQuestionRefused, { reason })] as const,
+      ),
+    ),
+  );
+}
+
+function grew(before: Record<string, number>, after: Record<string, number>) {
+  return Object.fromEntries(
+    Object.entries(after)
+      .filter(([key, value]) => value !== before[key])
+      .map(([key, value]) => [key, value - (before[key] ?? 0)]),
+  );
+}
+
+function breakQuestionTables(db: TestDb) {
+  const client = db.$client;
+  const query = client.query.bind(client);
+  Object.defineProperty(client, "query", {
+    configurable: true,
+    value: (text: string) => {
+      if (text.includes("rsvp_question")) throw new Error("disk I/O error");
+      return query(text);
+    },
+  });
 }
 
 describe("rsvp questions — who may read and write", () => {
@@ -419,9 +468,7 @@ describe("rsvp questions — who may read and write", () => {
 describe("rsvp questions — limits", () => {
   it("refuses a question past the event's live cap, and past its cap with retired ones counted", async () => {
     const { app, db } = setup();
-    const refusedBefore = await counterValue(CIRE_METRICS.rsvpQuestionRefused, {
-      reason: "question_limit",
-    });
+    const refusedBefore = await refusalCounts();
     const live: QuestionDto[] = [];
     for (let i = 0; i < MAX_LIVE_QUESTIONS_PER_EVENT; i += 1) {
       live.push(await create(app, { kind: "text", prompt: `Question ${i}` }));
@@ -433,9 +480,6 @@ describe("rsvp questions — limits", () => {
       prompt: "One more?",
     });
     expect(await refused(over)).toEqual({ status: 409, error: "question_limit" });
-    expect(await counterValue(CIRE_METRICS.rsvpQuestionRefused, { reason: "question_limit" })).toBe(
-      refusedBefore + 1,
-    );
 
     await create(app, { eventId: CER, kind: "text", prompt: "Another event has room" });
 
@@ -470,10 +514,44 @@ describe("rsvp questions — limits", () => {
     expect(await refused(full)).toEqual({ status: 409, error: "question_history_limit" });
     expect((await req(app, "DELETE", questionPath("rq_old_0"), EDITOR)).status).toBe(200);
     await create(app, { kind: "text", prompt: "Room again" });
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({
+      question_limit: 2,
+      question_history_limit: 1,
+    });
+  });
+
+  it("names the live cap when the live cap and the total cap are both full", async () => {
+    const { app, db } = setup();
+    seedQuestions(db, REC, MAX_QUESTIONS_PER_EVENT - MAX_LIVE_QUESTIONS_PER_EVENT, {
+      retired: true,
+      prefix: "old",
+    });
+    for (let i = 0; i < MAX_LIVE_QUESTIONS_PER_EVENT; i += 1) {
+      await create(app, { kind: "text", prompt: `Question ${i}` });
+    }
+    const over = await req(app, "POST", questionsPath(), EDITOR, {
+      eventId: REC,
+      kind: "text",
+      scope: "person",
+      prompt: "One more?",
+    });
+    expect(await refused(over)).toEqual({ status: 409, error: "question_limit" });
+
+    const labels = Array.from({ length: MAX_LIVE_OPTIONS_PER_QUESTION }, (_, i) => `Dish ${i}`);
+    const meal = await create(app, {
+      eventId: CER,
+      kind: "meal",
+      prompt: "Mains",
+      options: labels,
+    });
+    seedOptions(db, meal.id, MAX_OPTIONS_PER_QUESTION - MAX_LIVE_OPTIONS_PER_QUESTION, "old");
+    const ninth = await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "Ninth" });
+    expect(await refused(ninth)).toEqual({ status: 409, error: "option_limit" });
   });
 
   it("refuses an option past the question's live cap, and past its cap with retired ones counted", async () => {
     const { app, db } = setup();
+    const refusedBefore = await refusalCounts();
     const labels = Array.from({ length: MAX_LIVE_OPTIONS_PER_QUESTION }, (_, i) => `Dish ${i}`);
     const tooMany = await req(app, "POST", questionsPath(), EDITOR, {
       eventId: REC,
@@ -520,10 +598,15 @@ describe("rsvp questions — limits", () => {
     expect((await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "Room" })).status).toBe(
       200,
     );
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({
+      option_limit: 2,
+      option_history_limit: 1,
+    });
   });
 
   it("refuses a second live meal question at an event, by adding one or by bringing one back", async () => {
     const { app } = setup();
+    const refusedBefore = await refusalCounts();
     const first = await create(app, { kind: "meal", prompt: "Main course", options: ["Lamb"] });
     const second = await req(app, "POST", questionsPath(), EDITOR, {
       eventId: REC,
@@ -551,17 +634,19 @@ describe("rsvp questions — limits", () => {
       [first.id, true],
       [replacement.id, false],
     ]);
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({ meal_exists: 2 });
   });
 });
 
 describe("rsvp questions — answered wording", () => {
   it("refuses editing or deleting a question once anyone has answered it, for a person or a household", async () => {
     const { app, db } = setup();
+    const refusedBefore = await refusalCounts();
     const song = await create(app, { kind: "text", prompt: "Song request?" });
     const bus = await create(app, { kind: "yes_no", scope: "household", prompt: "Need the bus?" });
     const fresh = await create(app, { kind: "text", prompt: "Anything else?" });
     personAnswer(db, song.id, "g_ada", { textValue: "Dancing Queen" });
-    householdAnswer(db, bus.id, "fam_a", true);
+    householdAnswer(db, bus.id, "fam_a", { boolValue: true });
     const before = snapshot(db);
 
     for (const question of [song, bus]) {
@@ -579,6 +664,7 @@ describe("rsvp questions — answered wording", () => {
       });
     }
     expect(snapshot(db)).toEqual(before);
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({ question_answered: 4 });
     expect((await list(app)).map((q) => [q.id, q.answerCount])).toEqual([
       [song.id, 1],
       [bus.id, 1],
@@ -607,12 +693,14 @@ describe("rsvp questions — answered wording", () => {
     const [lamb, fish] = meal.options as [OptionDto, OptionDto];
     personAnswer(db, meal.id, "g_ada", { optionId: lamb.id });
     const before = snapshot(db);
+    const refusedBefore = await refusalCounts();
 
     const edit = await req(app, "PATCH", optionPath(meal.id, lamb.id), EDITOR, { label: "Beef" });
     expect(await refused(edit)).toEqual({ status: 409, error: "option_answered" });
     const remove = await req(app, "DELETE", optionPath(meal.id, lamb.id), EDITOR);
     expect(await refused(remove)).toEqual({ status: 409, error: "option_answered" });
     expect(snapshot(db)).toEqual(before);
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({ option_answered: 2 });
 
     const renamed = await req(app, "PATCH", optionPath(meal.id, fish.id), EDITOR, {
       label: "Salmon",
@@ -628,7 +716,247 @@ describe("rsvp questions — answered wording", () => {
       ["Lamb", true, 1],
       ["Salmon", false, 0],
     ]);
-    expect((await req(app, "DELETE", optionPath(meal.id, fish.id), EDITOR)).status).toBe(200);
+    const removed = await req(app, "DELETE", optionPath(meal.id, fish.id), EDITOR);
+    expect(removed.status).toBe(200);
+    const after = ((await removed.json()) as { question: QuestionDto }).question;
+    expect(after.options.map((o) => o.label)).toEqual(["Lamb"]);
+  });
+
+  it("counts a household's choice against that option alone", async () => {
+    const { app, db } = setup();
+    const bus = await create(app, {
+      kind: "single_choice",
+      scope: "household",
+      prompt: "Which bus?",
+      options: ["Early", "Late"],
+    });
+    const [early, late] = bus.options as [OptionDto, OptionDto];
+    householdAnswer(db, bus.id, "fam_a", { optionId: early.id });
+    const [read] = await list(app);
+    expect(read!.options.map((o) => [o.label, o.answerCount])).toEqual([
+      ["Early", 1],
+      ["Late", 0],
+    ]);
+    const relabel = await req(app, "PATCH", optionPath(bus.id, early.id), EDITOR, {
+      label: "Dawn",
+    });
+    expect(await refused(relabel)).toEqual({ status: 409, error: "option_answered" });
+    const renamed = await req(app, "PATCH", optionPath(bus.id, late.id), EDITOR, {
+      label: "Night",
+    });
+    expect(renamed.status).toBe(200);
+    expect(
+      ((await renamed.json()) as { question: QuestionDto }).question.options.map((o) => o.label),
+    ).toEqual(["Early", "Night"]);
+    const added = await req(app, "POST", optionsPath(bus.id), EDITOR, { label: "Midnight" });
+    expect(added.status).toBe(200);
+    expect(
+      ((await added.json()) as { question: QuestionDto }).question.options.map((o) => o.label),
+    ).toEqual(["Early", "Night", "Midnight"]);
+  });
+});
+
+describe("rsvp questions — order and retirement", () => {
+  it("puts an event's questions in the order given, leaving other events' questions alone", async () => {
+    const { app } = setup();
+    const a = await create(app, { kind: "text", prompt: "A" });
+    const b = await create(app, { kind: "text", prompt: "B" });
+    const c = await create(app, { kind: "text", prompt: "C" });
+    const elsewhere = await create(app, { eventId: CER, kind: "text", prompt: "Elsewhere" });
+
+    const res = await req(app, "PUT", `${questionsPath()}/order`, EDITOR, {
+      eventId: REC,
+      orderedIds: [c.id, a.id, elsewhere.id, b.id],
+    });
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect((await list(app)).map((q) => q.prompt)).toEqual(["C", "A", "B"]);
+    expect((await list(app, CER)).map((q) => [q.prompt, q.sortOrder])).toEqual([
+      ["Elsewhere", elsewhere.sortOrder],
+    ]);
+    const reordered = { action: "reorder", kind: "mixed" };
+    const reorders = await counterValue(CIRE_METRICS.rsvpQuestionChanged, reordered);
+    const nothing = await req(app, "PUT", `${questionsPath()}/order`, EDITOR, {
+      eventId: REC,
+      orderedIds: [],
+    });
+    expect(nothing.status).toBe(200);
+    expect((await list(app)).map((q) => q.prompt)).toEqual(["C", "A", "B"]);
+    expect(await counterValue(CIRE_METRICS.rsvpQuestionChanged, reordered)).toBe(reorders);
+  });
+
+  it("retires a question or option already retired without refusing, and answers with it", async () => {
+    const { app } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb", "Fish"] });
+    const lamb = meal.options[0]!.id;
+    for (let i = 0; i < 2; i += 1) {
+      const question = await req(app, "PUT", `${questionPath(meal.id)}/retired`, EDITOR, {
+        retired: true,
+      });
+      expect(question.status).toBe(200);
+      expect(((await question.json()) as { question: QuestionDto }).question.retired).toBe(true);
+      const option = await req(app, "PUT", `${optionPath(meal.id, lamb)}/retired`, EDITOR, {
+        retired: true,
+      });
+      expect(option.status).toBe(200);
+      expect(
+        ((await option.json()) as { question: QuestionDto }).question.options.map((o) => o.retired),
+      ).toEqual([true, false]);
+    }
+    const removed = await req(app, "DELETE", questionPath(meal.id), EDITOR);
+    expect({ status: removed.status, body: await jsonBody(removed) }).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+  });
+});
+
+describe("rsvp questions — what the routes report", () => {
+  it("counts each change by action and kind, each refusal by reason, and opens a span for each", async () => {
+    const { app, db } = setup();
+    const changes = [
+      ["create", "meal"],
+      ["create", "text"],
+      ["update", "text"],
+      ["retire", "text"],
+      ["unretire", "text"],
+      ["reorder", "mixed"],
+      ["option_add", "meal"],
+      ["option_update", "meal"],
+      ["option_retire", "meal"],
+      ["option_unretire", "meal"],
+      ["option_remove", "meal"],
+      ["remove", "text"],
+    ] as const;
+    const changed = async () =>
+      Promise.all(
+        changes.map(([action, kind]) =>
+          counterValue(CIRE_METRICS.rsvpQuestionChanged, { action, kind }),
+        ),
+      );
+    const changedBefore = await changed();
+    const refusedBefore = await refusalCounts();
+
+    const spans = await captureSpans(async () => {
+      const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb"] });
+      const text = await create(app, { kind: "text", prompt: "Song?" });
+      await req(app, "PATCH", questionPath(text.id), EDITOR, { prompt: "Song request?" });
+      await req(app, "PUT", `${questionPath(text.id)}/retired`, EDITOR, { retired: true });
+      await req(app, "PUT", `${questionPath(text.id)}/retired`, EDITOR, { retired: false });
+      await req(app, "PUT", `${questionsPath()}/order`, EDITOR, {
+        eventId: REC,
+        orderedIds: [text.id, meal.id],
+      });
+      const added = await req(app, "POST", optionsPath(meal.id), EDITOR, { label: "Fish" });
+      const fish = ((await added.json()) as { question: QuestionDto }).question.options[1]!.id;
+      await req(app, "PATCH", optionPath(meal.id, fish), EDITOR, { label: "Salmon" });
+      await req(app, "PUT", `${optionPath(meal.id, fish)}/retired`, EDITOR, { retired: true });
+      await req(app, "PUT", `${optionPath(meal.id, fish)}/retired`, EDITOR, { retired: false });
+      await req(app, "DELETE", optionPath(meal.id, fish), EDITOR);
+      await req(app, "DELETE", questionPath(text.id), EDITOR);
+      await list(app);
+
+      const other = await create(app, { kind: "text", prompt: "Anything else?" });
+      await req(app, "POST", optionsPath(other.id), EDITOR, { label: "Yes" });
+      await req(app, "POST", questionsPath(), EDITOR, {
+        eventId: REC,
+        kind: "meal",
+        scope: "person",
+        prompt: "Dessert",
+      });
+      personAnswer(db, other.id, "g_ada", { textValue: "No" });
+      personAnswer(db, meal.id, "g_ada", { optionId: meal.options[0]!.id });
+      await req(app, "PATCH", questionPath(other.id), EDITOR, { prompt: "More?" });
+      await req(app, "PATCH", optionPath(meal.id, meal.options[0]!.id), EDITOR, { label: "Beef" });
+    });
+
+    const changedAfter = await changed();
+    expect(
+      Object.fromEntries(
+        changes.map(([action, kind], i) => [
+          `${action}/${kind}`,
+          changedAfter[i]! - changedBefore[i]!,
+        ]),
+      ),
+    ).toEqual({
+      "create/meal": 1,
+      "create/text": 2,
+      "update/text": 1,
+      "retire/text": 1,
+      "unretire/text": 1,
+      "reorder/mixed": 1,
+      "option_add/meal": 1,
+      "option_update/meal": 1,
+      "option_retire/meal": 1,
+      "option_unretire/meal": 1,
+      "option_remove/meal": 1,
+      "remove/text": 1,
+    });
+    expect(grew(refusedBefore, await refusalCounts())).toEqual({
+      options_not_allowed: 1,
+      meal_exists: 1,
+      question_answered: 1,
+      option_answered: 1,
+    });
+    expect(
+      [...new Set(spans.map((span) => span.name))]
+        .filter((name) => name.startsWith("cire.rsvp_question."))
+        .toSorted(),
+    ).toEqual([
+      "cire.rsvp_question.create",
+      "cire.rsvp_question.list",
+      "cire.rsvp_question.option.add",
+      "cire.rsvp_question.option.remove",
+      "cire.rsvp_question.option.setRetired",
+      "cire.rsvp_question.option.update",
+      "cire.rsvp_question.remove",
+      "cire.rsvp_question.reorder",
+      "cire.rsvp_question.setRetired",
+      "cire.rsvp_question.update",
+    ]);
+  });
+
+  it("answers 500 on a database failure, logging the wedding and operation but no wording", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Secret menu", options: ["Hidden"] });
+    const option = meal.options[0]!.id;
+    const list200 = await req(app, "GET", listPath(REC), EDITOR);
+    expect(list200.headers.get("cache-control")).toBe("no-store");
+    breakQuestionTables(db);
+    for (const [operation, method, path, body] of [
+      ["list", "GET", listPath(REC), undefined],
+      [
+        "create",
+        "POST",
+        questionsPath(),
+        { eventId: REC, kind: "text", scope: "person", prompt: "Secret song" },
+      ],
+      ["update", "PATCH", questionPath(meal.id), { prompt: "Secret mains" }],
+      ["setRetired", "PUT", `${questionPath(meal.id)}/retired`, { retired: true }],
+      ["remove", "DELETE", questionPath(meal.id), undefined],
+      ["reorder", "PUT", `${questionsPath()}/order`, { eventId: REC, orderedIds: [meal.id] }],
+      ["addOption", "POST", optionsPath(meal.id), { label: "Secret dish" }],
+      ["updateOption", "PATCH", optionPath(meal.id, option), { label: "Secret dish" }],
+      ["setOptionRetired", "PUT", `${optionPath(meal.id, option)}/retired`, { retired: true }],
+      ["removeOption", "DELETE", optionPath(meal.id, option), undefined],
+    ] as const) {
+      let res: Response | undefined;
+      const logs = await captureLogs(async () => {
+        res = await req(app, method, path, EDITOR, body);
+      });
+      expect({ operation, status: res!.status, body: await jsonBody(res!) }).toEqual({
+        operation,
+        status: 500,
+        body: { error: "Internal error" },
+      });
+      expect(logs).toContain("rsvp question request failed");
+      expect(logs).toContain(W);
+      expect(logs).toMatch(new RegExp(`operation\\W+${operation}\\b`));
+      expect(logs).not.toContain("Secret");
+      expect(logs).not.toContain("Hidden");
+    }
   });
 });
 
@@ -644,10 +972,41 @@ describe("rsvp questions — what a body may hold", () => {
       const res = await req(app, "POST", questionsPath(), EDITOR, { eventId: REC, ...body });
       expect({ body, status: res.status }).toEqual({ body, status: 400 });
     }
-    const text = await create(app, { kind: "text", prompt: "Song?" });
+    const text = await create(app, { kind: "text", prompt: "Song?", options: [] });
+    expect(text.options).toEqual([]);
+    const bus = await create(app, { kind: "yes_no", scope: "household", prompt: "Bus?" });
+    expect(bus.options).toEqual([]);
     const option = await req(app, "POST", optionsPath(text.id), EDITOR, { label: "Any" });
     expect(await refused(option)).toEqual({ status: 409, error: "options_not_allowed" });
     expect(snapshot(db).options).toEqual([]);
+  });
+
+  it("refuses a malformed body or query on every route, and changes nothing", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb"] });
+    const option = meal.options[0]!.id;
+    const before = snapshot(db);
+    for (const [method, path, body] of [
+      ["GET", questionsPath(), undefined],
+      ["GET", listPath("!x"), undefined],
+      ["GET", listPath("x!"), undefined],
+      ["PATCH", questionPath(meal.id), { prompt: "" }],
+      ["PUT", `${questionPath(meal.id)}/retired`, { retired: "yes" }],
+      ["PUT", `${questionsPath()}/order`, { eventId: "x!", orderedIds: [] }],
+      ["PUT", `${questionsPath()}/order`, { eventId: REC, orderedIds: ["!x"] }],
+      ["PATCH", optionPath(meal.id, option), { label: "" }],
+      ["PUT", `${optionPath(meal.id, option)}/retired`, { retired: "yes" }],
+    ] as const) {
+      const res = await req(app, method, path, EDITOR, body);
+      expect({ method, path, body, ...(await refused(res)) }).toEqual({
+        method,
+        path,
+        body,
+        status: 400,
+        error: "Missing or invalid fields",
+      });
+    }
+    expect(snapshot(db)).toEqual(before);
   });
 
   it("refuses wording that is blank, too long or hides characters, and folds lookalikes", async () => {
@@ -679,5 +1038,14 @@ describe("rsvp questions — what a body may hold", () => {
       expect({ label, status: res.status }).toEqual({ label, status: 400 });
     }
     expect(snapshot(db).options).toHaveLength(1);
+    const longest = await create(app, {
+      kind: "single_choice",
+      prompt: "p".repeat(MAX_QUESTION_PROMPT_CHARS),
+      options: ["l".repeat(MAX_OPTION_LABEL_CHARS)],
+    });
+    expect([longest.prompt.length, longest.options[0]!.label.length]).toEqual([
+      MAX_QUESTION_PROMPT_CHARS,
+      MAX_OPTION_LABEL_CHARS,
+    ]);
   });
 });
