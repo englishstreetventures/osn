@@ -2081,7 +2081,7 @@ describe("EventSheet — a full event inside the sheet", () => {
       expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
       scroller().scrollTop = scroller().scrollHeight;
       await new Promise(requestAnimationFrame);
-      const guests = wrapperOf("rsvp").querySelectorAll("form > fieldset");
+      const guests = wrapperOf("rsvp").querySelectorAll("form fieldset");
       const actionBar = button("Save").parentElement!.getBoundingClientRect();
       expect(guests[guests.length - 1]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         actionBar.top,
