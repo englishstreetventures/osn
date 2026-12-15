@@ -626,21 +626,49 @@ describe("guest comms links", () => {
     expect(stops(db).gst_x).toEqual(first);
   });
 
-  it("K9b an email from before the account was unlinked still stops the one linked again, whoever's seat it named", async () => {
-    const { db, app } = await build();
-    insertGuestAccountLink(db, {
-      guestId: "gst_y",
-      osnAccountId: "acc_x",
-      osnProfileId: "usr_x",
-      accountEmail: "account@example.test",
-    });
-    const t = await token("unsubscribe", { guestId: "gst_x", to: { account: "acc_x" } });
-    expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain(
-      "<h1>Emails stopped</h1>",
-    );
-    expect(stops(db).gst_y).toBeInstanceOf(Date);
-    expect(suppressions(db)).toEqual([]);
-  });
+  it.each([
+    ["has no link", null],
+    ["is linked to another account since", "acc_new"],
+  ] as const)(
+    "K9b an old email's unsubscribe stops the account's other seat and the seat it names, which %s",
+    async (_, linkedTo) => {
+      const { db, app, hash } = await build();
+      db.insert(emailConfirmations)
+        .values({ weddingId: W, emailHash: hash, confirmedAt: new Date("2026-12-01T00:00:00Z") })
+        .run();
+      insertGuestAccountLink(db, {
+        guestId: "gst_y",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: "account@example.test",
+      });
+      if (linkedTo !== null) {
+        insertGuestAccountLink(db, {
+          guestId: "gst_x",
+          osnAccountId: linkedTo,
+          osnProfileId: "usr_new",
+          accountEmail: "new@example.test",
+        });
+      }
+      const t = await token("unsubscribe", { guestId: "gst_x", to: { account: "acc_x" } });
+      expect(await (await call(app, "POST", "unsubscribe", t)).text()).toContain(
+        "<h1>Emails stopped</h1>",
+      );
+      expect(stops(db).gst_y).toBeInstanceOf(Date);
+      expect(suppressions(db)).toEqual([{ guestId: "gst_x", reason: "account_stopped" }]);
+      const mailedTo = async () =>
+        (await sendOnce(db, new Date())).calls.flatMap((c) => c.inputs.map((m) => m.to));
+      expect(await mailedTo()).toEqual(linkedTo === null ? [] : ["new@example.test"]);
+
+      db.delete(guestAccountLinks).where(eq(guestAccountLinks.guestId, "gst_x")).run();
+      db.delete(emailSuppressions).run();
+      const { result } = await sendOnce(db, new Date());
+      expect(result.outcomes.filter((o) => o.guestId === "gst_x")).toEqual([
+        { guestId: "gst_x", kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+        { guestId: "gst_x", kind: "address_confirmation", result: "sent", reason: null },
+      ]);
+    },
+  );
 
   it("K9c with the account unlinked, its unsubscribe stops the seat's own address for that seat alone", async () => {
     const { db, app, hash } = await build();

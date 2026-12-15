@@ -175,8 +175,9 @@ export function carryAccountStopStatements(
 /**
  * The stop an email to a linked account's address asks for, for one batch:
  * every link of that account in the wedding is stopped, the first stop's time
- * kept. With no such link left, the seat the email was for keeps the stop
- * itself, as {@link carryAccountStopStatements} would have left it.
+ * kept. When the seat the email was for has no link of that account any more,
+ * it keeps the stop itself, as {@link carryAccountStopStatements} would have
+ * left it, whatever other seats the account is still linked to.
  * The last statement answers one row when the emails are stopped, and none
  * when nothing was there to stop.
  */
@@ -193,6 +194,12 @@ export function stopAccountMailStatements(
     .select({ one: sql`1` })
     .from(guestAccountLinks)
     .where(linksOfAccount);
+  const seatUnlinked = notExists(
+    db
+      .select({ one: sql`1` })
+      .from(guestAccountLinks)
+      .where(and(linksOfAccount, eq(guestAccountLinks.guestId, target.guestId))),
+  );
   return [
     db
       .update(guestAccountLinks)
@@ -204,13 +211,9 @@ export function stopAccountMailStatements(
       db,
       { weddingId: target.weddingId, guestId: target.guestId, now },
       sql`${"account_stopped"}`,
-      notExists(anyLink),
+      seatUnlinked,
     ),
-    confirmAfreshStatement(
-      db,
-      sql`(${eq(guests.id, target.guestId)} and ${notExists(anyLink)})`,
-      now,
-    ),
+    confirmAfreshStatement(db, sql`(${eq(guests.id, target.guestId)} and ${seatUnlinked})`, now),
     db
       .select({ stopped: sql<number>`1`.mapWith(Number) })
       .from(weddings)
