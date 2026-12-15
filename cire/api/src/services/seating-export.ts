@@ -2,6 +2,9 @@ import {
   events,
   families,
   guests,
+  rsvpAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
   rsvps,
   seatingAssignments,
   seatingPlans,
@@ -10,8 +13,16 @@ import {
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { outerColumn } from "../db";
 import { EffectDbService } from "../db/effect-handle";
 import { serialiseCsv } from "../lib/csv";
+import {
+  authorisedDietary,
+  dietaryCellsFor,
+  liveMealOf,
+  mealCell,
+  shownMealAnswer,
+} from "./meal-choices";
 
 /**
  * Row ceiling on one seating export.
@@ -20,12 +31,11 @@ import { serialiseCsv } from "../lib/csv";
  * chart: 1,000 guests seated at four events is 4,000 rows. The number comes
  * from the CPU budget, as the gift export's does (`MAX_GIFT_EXPORT_ROWS` in
  * `gift-export.ts`, whose comment carries the Workers measurement: about 6 ms
- * for 2,000 fourteen-cell rows against the 10 ms Workers Free allows). A
- * seating row is six short cells. Measured side by side with `serialiseCsv`,
- * 2,000 seating rows took half the time of 2,000 gift-shaped rows, so twice the
- * gift ceiling costs about what it does. The every-plan file's rows are eight
- * cells: 4,000 of them took 1.2 times as long as 2,000 gift rows (bun, median
- * of 50 runs), so about 7 ms against the 10 ms.
+ * for 2,000 fourteen-cell rows against the 10 ms Workers Free allows). Built
+ * side by side with 2,000 gift rows, 4,000 rows of the venue file, nine cells
+ * with the meal and the dietary needs, took 1.4 times as long, and 4,000 of the
+ * every-plan file, eight cells, 1.3 times (bun, median of 50 runs): about
+ * 8.5 ms and 8 ms against the 10 ms.
  *
  * The ceiling bounds the read as well as the file: the query orders and cuts
  * in the database at one row past it, so the Worker never receives a row it
@@ -49,7 +59,17 @@ export const allPlansRowCount = (weddingId: string) =>
     Number,
   );
 
-const HEADER = ["Event", "Table", "Capacity", "Guest", "Household", "RSVP"];
+const HEADER = [
+  "Event",
+  "Table",
+  "Capacity",
+  "Guest",
+  "Household",
+  "RSVP",
+  "Meal",
+  "Dietary",
+  "Dietary Notes",
+];
 
 const PLANS_HEADER = ["Event", "Plan", "In Use", "Table", "Capacity", "Guest", "Household", "RSVP"];
 
@@ -91,6 +111,11 @@ interface SeatRow {
   familyName: string;
   status: keyof typeof RSVP_LABEL | null;
   deactivatedAt: Date | null;
+  mealQuestionId: string | null;
+  mealLabel: string | null;
+  mealRetiredAt: Date | null;
+  dietary: string;
+  dietaryPresets: string;
 }
 
 export const seatingExportService = {
@@ -102,12 +127,17 @@ export const seatingExportService = {
    * guest whose household was
    * withdrawn after being seated prints with the reply `Invite withdrawn`, so
    * the file says what the chart shows. The host-preview household can never
-   * be seated, and is filtered here as well. No dietary column: dietary
-   * answers are special-category data and stay in the RSVP export.
+   * be seated, and is filtered here as well.
+   *
+   * The venue serves the tables, so each row ends with the guest's meal and
+   * dietary needs, as `catering.csv` prints them: the meal of a guest who is
+   * attending, and needs only where the reply holds a consent record and is not
+   * a no. A withdrawn guest's row holds neither.
    */
   seatingCsv(weddingId: string): Effect.Effect<string, never, EffectDbService> {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
+      const dietaryCells = dietaryCellsFor();
       const rows = (yield* db
         .select({
           eventName: events.name,
@@ -118,6 +148,10 @@ export const seatingExportService = {
           familyName: families.familyName,
           status: rsvps.status,
           deactivatedAt: families.deactivatedAt,
+          mealQuestionId: rsvpQuestions.id,
+          mealLabel: rsvpQuestionOptions.label,
+          mealRetiredAt: rsvpQuestionOptions.retiredAt,
+          ...authorisedDietary,
         })
         .from(events)
         .innerJoin(
@@ -141,6 +175,9 @@ export const seatingExportService = {
             eq(rsvps.eventId, seatingAssignments.eventId),
           ),
         )
+        .leftJoin(rsvpQuestions, liveMealOf(outerColumn(events.id)))
+        .leftJoin(rsvpAnswers, shownMealAnswer)
+        .leftJoin(rsvpQuestionOptions, eq(rsvpQuestionOptions.id, rsvpAnswers.optionId))
         .where(eq(events.weddingId, weddingId))
         .orderBy(
           asc(events.sortOrder),
@@ -163,16 +200,19 @@ export const seatingExportService = {
       }
       return serialiseCsv(
         HEADER,
-        rows
-          .slice(0, MAX_SEATING_EXPORT_ROWS)
-          .map((row) => [
-            row.eventName,
-            row.tableName,
-            String(row.capacity),
-            `${row.firstName} ${row.lastName}`.trim(),
-            row.familyName,
-            replyLabel(row),
-          ]),
+        rows.slice(0, MAX_SEATING_EXPORT_ROWS).map((row) => [
+          row.eventName,
+          row.tableName,
+          String(row.capacity),
+          `${row.firstName} ${row.lastName}`.trim(),
+          row.familyName,
+          replyLabel(row),
+          mealCell({
+            ...row,
+            attending: row.status === "attending" && row.deactivatedAt === null,
+          }),
+          ...dietaryCells(row),
+        ]),
       );
     }).pipe(Effect.withSpan("cire.seating.exportCsv"));
   },

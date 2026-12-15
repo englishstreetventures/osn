@@ -101,6 +101,7 @@ export function unguardCsvCell(value: string): string {
  * tool will ever open may turn it off.
  */
 export function csvField(value: string, guard = true): string {
+  if (value === "") return "";
   const safe = guard ? sanitiseCsvCell(value) : value;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;

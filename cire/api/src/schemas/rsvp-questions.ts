@@ -87,6 +87,6 @@ export type ReorderQuestionsBody = Schema.Schema.Type<typeof ReorderQuestionsBod
 export const OptionBody = Schema.Struct({ label: Label });
 export type OptionBody = Schema.Schema.Type<typeof OptionBody>;
 
-/** The questions read's query: the event to read. */
+/** The query of the questions read and of the answers read: the event. */
 export const QuestionsQuery = Schema.Struct({ event: RsvpId });
 export type QuestionsQuery = Schema.Schema.Type<typeof QuestionsQuery>;

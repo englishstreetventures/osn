@@ -41,7 +41,8 @@ import {
 import { metricRsvpQuestionChanged, metricRsvpQuestionRefused } from "../metrics";
 import { takesOptions } from "../schemas/rsvp-questions";
 
-class RsvpEventNotFound extends Data.TaggedError("RsvpEventNotFound") {}
+/** The event is not one of the wedding's. */
+export class RsvpEventNotFound extends Data.TaggedError("RsvpEventNotFound") {}
 class RsvpQuestionNotFound extends Data.TaggedError("RsvpQuestionNotFound") {}
 class RsvpOptionNotFound extends Data.TaggedError("RsvpOptionNotFound") {}
 class RsvpQuestionLimit extends Data.TaggedError("RsvpQuestionLimit") {}

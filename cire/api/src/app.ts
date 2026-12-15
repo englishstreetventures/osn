@@ -1148,7 +1148,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
-    .use(createRsvpQuestionRoutes(db, osnAuthOptions, rsvpQuestionLimiter))
+    .use(createRsvpQuestionRoutes(db, osnAuthOptions, rsvpQuestionLimiter, options.effectDb))
     .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
     .use(
       createOrganiserWeddingDeleteRoute(

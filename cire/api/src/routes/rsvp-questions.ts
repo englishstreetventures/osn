@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -19,6 +20,7 @@ import {
   SetRetiredBody,
   UpdateQuestionBody,
 } from "../schemas/rsvp-questions";
+import { rsvpAnswersViewService } from "../services/rsvp-answers-view";
 import { rsvpQuestionsService } from "../services/rsvp-questions";
 
 const manualParse = { parse: () => ({}) };
@@ -73,25 +75,53 @@ const answer =
       ),
     );
 
-const createRsvpQuestionReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
+const createRsvpQuestionReadRoutes = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  effectDb: EffectD1Db | undefined,
+) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group.use(weddingMember(db)).get("/rsvp-questions", ({ weddingId, query, set }) => {
-        if (!weddingId) return noWedding(set);
-        set.headers["cache-control"] = "no-store";
-        return answer(
-          db,
-          set,
-          weddingId,
-          "list",
-        )(
-          Effect.gen(function* () {
-            const { event } = yield* Schema.decodeUnknownEffect(QuestionsQuery)(query);
-            return { questions: yield* rsvpQuestionsService.list(weddingId, event) };
-          }),
-        );
-      }),
+      group
+        .use(weddingMember(db))
+        .get("/rsvp-questions", ({ weddingId, query, set }) => {
+          if (!weddingId) return noWedding(set);
+          set.headers["cache-control"] = "no-store";
+          return answer(
+            db,
+            set,
+            weddingId,
+            "list",
+          )(
+            Effect.gen(function* () {
+              const { event } = yield* Schema.decodeUnknownEffect(QuestionsQuery)(query);
+              return { questions: yield* rsvpQuestionsService.list(weddingId, event) };
+            }),
+          );
+        })
+        .get("/rsvp-answers", ({ weddingId, query, set }) => {
+          if (!weddingId) return noWedding(set);
+          set.headers["cache-control"] = "no-store";
+          return answer(
+            db,
+            set,
+            weddingId,
+            "answers",
+          )(
+            Effect.gen(function* () {
+              const { event } = yield* Schema.decodeUnknownEffect(QuestionsQuery)(query);
+              if (effectDb === undefined) {
+                return yield* Effect.die(
+                  new Error("rsvp answers: no EffectDbService was provided"),
+                );
+              }
+              return yield* rsvpAnswersViewService
+                .view(weddingId, event)
+                .pipe(Effect.provideService(EffectDbService, effectDb));
+            }),
+          );
+        }),
     );
 
 const createRsvpQuestionWriteRoutes = (
@@ -312,18 +342,20 @@ const createRsvpQuestionWriteRoutes = (
     );
 
 /**
- * The RSVP questions module router, `/api/organiser/weddings/:weddingId/rsvp-questions`.
- * Two sibling instances so the read gate (`weddingMember`) and the write gate
+ * The RSVP questions module router: `rsvp-questions` and the read of their
+ * answers, `rsvp-answers`, under `/api/organiser/weddings/:weddingId`. Two
+ * sibling instances so the read gate (`weddingMember`) and the write gate
  * (`weddingEditor`, the per-organiser limiter, then Gold) never apply to each
- * other's routes. The read answers at any tier, so a wedding whose tier was
- * lowered still shows the questions its stored answers name; every write
+ * other's routes. Both reads answer at any tier, so a wedding whose tier was
+ * lowered still shows the questions and the answers it holds; every write
  * needs Gold and answers 402 `payment_required` below it.
  */
 export const createRsvpQuestionRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
+  effectDb: EffectD1Db | undefined,
 ) =>
   new Elysia()
-    .use(createRsvpQuestionReadRoutes(db, osnAuthOptions))
+    .use(createRsvpQuestionReadRoutes(db, osnAuthOptions, effectDb))
     .use(createRsvpQuestionWriteRoutes(db, osnAuthOptions, limiter));

@@ -1,4 +1,5 @@
 import { weddingInviteCustomisations } from "@cire/db";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -144,7 +145,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO seating_tables (id, wedding_id, event_id, plan_id, name, capacity, created_at, updated_at) VALUES (${`stb_${id}`}, ${id}, ${event}, ${`spl_${id}`}, 'Table 1', 8, ${s}, ${s})`,
     sql`INSERT INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES (${`stb_${id}`}, ${`spl_${id}`}, ${event}, ${guest}, ${s})`,
     sql`INSERT INTO seating_copy_budget (wedding_id, day, copied) VALUES (${id}, '2027-01-01', 2)`,
-    sql`INSERT INTO rsvps (id, guest_id, event_id, status, created_at) VALUES (${`rsvp_${id}`}, ${guest}, ${event}, 'attending', ${s})`,
+    sql`INSERT INTO rsvps (id, guest_id, event_id, status, dietary_consent_at, dietary_consent_version, created_at) VALUES (${`rsvp_${id}`}, ${guest}, ${event}, 'attending', ${s}, ${GUEST_RSVP_CONSENT.version}, ${s})`,
     sql`INSERT INTO rsvp_questions (id, wedding_id, event_id, kind, scope, prompt, created_at, updated_at) VALUES (${`rq_${id}`}, ${id}, ${event}, 'meal', 'person', 'Main course', ${s}, ${s})`,
     sql`INSERT INTO rsvp_question_options (id, question_id, label, created_at) VALUES (${`rqo_${id}`}, ${`rq_${id}`}, 'Lamb', ${s})`,
     sql`INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) VALUES (${`rq_${id}`}, ${event}, ${guest}, ${`rqo_${id}`}, 'guest', ${s})`,

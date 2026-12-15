@@ -298,14 +298,14 @@ function consentCovers(
 function memberConsentCovers(familyId: string, eventId: SQL): SQL {
   const reply = alias(rsvps, "guard_member_reply");
   const member = alias(guests, "guard_member");
-  return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${reply.guestId} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${member.plusOneOfGuestId} IS NULL AND ${consentCovers(reply, sql`0`)})`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${member.plusOneOfGuestId} IS NULL AND ${consentCovers(reply, sql`0`)})`;
 }
 
 function householdAttends(familyId: string, eventId: SQL): SQL {
   const reply = alias(rsvps, "guard_attending_reply");
   const member = alias(guests, "guard_attending_member");
   const invite = alias(guestEvents, "guard_attending_invite");
-  return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${reply.guestId} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${reply.guestId} AND ${invite.eventId} = ${reply.eventId} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${reply.status} = 'attending')`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${reply.guestId} AND ${invite.eventId} = ${reply.eventId} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${reply.status} = 'attending')`;
 }
 
 /** See {@link answerStatements}. */
@@ -469,11 +469,43 @@ export function storedConsentCovers(isPlusOne: boolean): SQL {
 }
 
 /**
+ * Whether a person answer of the outer query shows: the reply behind it
+ * attends and holds a consent record. Every reader of answers, the household's
+ * own invite and the couple's alike, goes through this and
+ * {@link householdAnswerShows}.
+ */
+export function personAnswerShows(answer: {
+  guestId: AnySQLiteColumn;
+  eventId: AnySQLiteColumn;
+}): SQL {
+  const reply = alias(rsvps, "seen_reply");
+  return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${answer.guestId} AND ${reply.eventId} = ${answer.eventId} AND ${reply.status} = 'attending' AND ${reply.dietaryConsentVersion} IS NOT NULL)`;
+}
+
+/**
+ * Whether a household answer of the outer query shows: someone of the
+ * household still invited to the event attends it, and a member's own reply to
+ * it, not only a plus-one's, holds a consent record. `CROSS JOIN` makes SQLite
+ * start from the household's few guests; left to choose, it reads every reply
+ * to the event once per answer.
+ */
+export function householdAnswerShows(answer: {
+  familyId: AnySQLiteColumn;
+  eventId: AnySQLiteColumn;
+}): SQL {
+  const attendingReply = alias(rsvps, "seen_attending_reply");
+  const attendingMember = alias(guests, "seen_attending_member");
+  const attendingInvite = alias(guestEvents, "seen_attending_invite");
+  const consentReply = alias(rsvps, "seen_consent_reply");
+  const consentMember = alias(guests, "seen_consent_member");
+  return sql`(EXISTS (SELECT 1 FROM ${aliased(guests, attendingMember)} CROSS JOIN ${aliased(rsvps, attendingReply)} ON ${attendingReply.guestId} = ${attendingMember.id} INNER JOIN ${aliased(guestEvents, attendingInvite)} ON ${attendingInvite.guestId} = ${attendingReply.guestId} AND ${attendingInvite.eventId} = ${attendingReply.eventId} WHERE ${attendingMember.familyId} = ${answer.familyId} AND ${attendingReply.eventId} = ${answer.eventId} AND ${attendingReply.status} = 'attending') AND EXISTS (SELECT 1 FROM ${aliased(guests, consentMember)} CROSS JOIN ${aliased(rsvps, consentReply)} ON ${consentReply.guestId} = ${consentMember.id} WHERE ${consentMember.familyId} = ${answer.familyId} AND ${consentReply.eventId} = ${answer.eventId} AND ${consentMember.plusOneOfGuestId} IS NULL AND ${consentReply.dietaryConsentVersion} IS NOT NULL))`;
+}
+
+/**
  * The household's answers as it may see them, as one JSON array, or NULL
  * while its wedding is below gold. An answer shows only while its question is
- * live, the reply behind it attends and holds a consent record — for a
- * household answer, while some reply of the household attends and a member's
- * reply holds one. `familyId` is a column of the outer select.
+ * live and the replies behind it let it ({@link personAnswerShows},
+ * {@link householdAnswerShows}). `familyId` is a column of the outer select.
  */
 export function guestAnswersJson(familyId: SQL): SQL<string | null> {
   const person = alias(rsvpAnswers, "seen_person");
@@ -481,16 +513,10 @@ export function guestAnswersJson(familyId: SQL): SQL<string | null> {
   const question = alias(rsvpQuestions, "seen_question");
   const option = alias(rsvpQuestionOptions, "seen_option");
   const member = alias(guests, "seen_member");
-  const reply = alias(rsvps, "seen_reply");
-  const attendingReply = alias(rsvps, "seen_attending_reply");
-  const attendingMember = alias(guests, "seen_attending_member");
-  const attendingInvite = alias(guestEvents, "seen_attending_invite");
-  const consentReply = alias(rsvps, "seen_consent_reply");
-  const consentMember = alias(guests, "seen_consent_member");
   const answerJson = (row: AnswerColumns, guestId: SQL) =>
     sql`json_object('questionId', ${row.questionId}, 'eventId', ${row.eventId}, 'guestId', ${guestId}, 'optionId', ${row.optionId}, 'textValue', ${row.textValue}, 'boolValue', ${row.boolValue}, 'optionRetired', ${option.retiredAt} IS NOT NULL, 'retiredLabel', CASE WHEN ${option.retiredAt} IS NOT NULL THEN ${option.label} END)`;
-  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} INNER JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${person.guestId} AND ${reply.eventId} = ${person.eventId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${reply.status} = 'attending' AND ${reply.dietaryConsentVersion} IS NOT NULL`;
-  const householdRows = sql`SELECT ${answerJson(household, sql`NULL`)} AS answer FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${household.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${household.optionId} WHERE ${household.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND EXISTS (SELECT 1 FROM ${aliased(rsvps, attendingReply)} INNER JOIN ${aliased(guests, attendingMember)} ON ${attendingMember.id} = ${attendingReply.guestId} INNER JOIN ${aliased(guestEvents, attendingInvite)} ON ${attendingInvite.guestId} = ${attendingReply.guestId} AND ${attendingInvite.eventId} = ${attendingReply.eventId} WHERE ${attendingMember.familyId} = ${household.familyId} AND ${attendingReply.eventId} = ${household.eventId} AND ${attendingReply.status} = 'attending') AND EXISTS (SELECT 1 FROM ${aliased(rsvps, consentReply)} INNER JOIN ${aliased(guests, consentMember)} ON ${consentMember.id} = ${consentReply.guestId} WHERE ${consentMember.familyId} = ${household.familyId} AND ${consentReply.eventId} = ${household.eventId} AND ${consentMember.plusOneOfGuestId} IS NULL AND ${consentReply.dietaryConsentVersion} IS NOT NULL)`;
+  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${personAnswerShows(person)}`;
+  const householdRows = sql`SELECT ${answerJson(household, sql`NULL`)} AS answer FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${household.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${household.optionId} WHERE ${household.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${householdAnswerShows(household)}`;
   return sql<
     string | null
   >`CASE WHEN ${goldFor(familyId)} THEN (SELECT json_group_array(json(answer)) FROM (${personRows} UNION ALL ${householdRows})) END`;
