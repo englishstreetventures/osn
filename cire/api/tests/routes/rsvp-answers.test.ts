@@ -278,7 +278,7 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   addGuest(db, { id: "g_pat", familyId: "fam_p", firstName: "Pat", sortOrder: 0 }, [REC]);
   addGuest(
     db,
-    { id: "g_gus", familyId: "fam_p", firstName: "Gus", plusOneOf: "g_pat", sortOrder: 1 },
+    { id: "g_gus", familyId: "fam_p", firstName: "Gus", plusOneOf: "g_pat", sortOrder: 0 },
     [REC],
   );
   addReply(db, "g_pat", REC, "attending");
@@ -610,6 +610,34 @@ describe("what the readers show", () => {
       [OLD, false, null],
     ]);
     expect(answers[5]).toMatchObject({ guestId: null, firstName: null, lastName: null });
+  });
+
+  it("puts a plus-one straight after the guest who brought them, though both hold one place in the household", async () => {
+    const db = buildDb();
+    const seat = seatAll(db);
+    addGuest(db, { id: "g_aba", familyId: "fam_p", firstName: "Aba", sortOrder: 1 }, [REC]);
+    addReply(db, "g_aba", REC, "attending");
+    answer(db, MEAL, "g_gus", { optionId: LAMB }, { by: "household" });
+    answer(db, MEAL, "g_aba", { optionId: LAMB });
+    db.insert(seatingAssignments)
+      .values(["g_gus", "g_pat", "g_aba"].map((g) => seat("stb_1", "spl_used", g)))
+      .run();
+    const app = appOn(db);
+    const papas = async (file: string) =>
+      (await linesOf(app, file))
+        .map((line) => /\b(?:Pat|Gus|Aba)\b/.exec(line)?.[0])
+        .filter((name) => name !== undefined);
+    for (const file of [
+      "rsvp-answers.csv",
+      "catering.csv",
+      "seating.csv",
+      "seating.csv?plans=all",
+    ]) {
+      expect({ file, order: await papas(file) }).toEqual({ file, order: ["Pat", "Gus", "Aba"] });
+    }
+    db.delete(rsvpAnswers).where(eq(rsvpAnswers.questionId, MEAL)).run();
+    const { meal } = await view(app);
+    expect(meal?.noChoice.map((g) => g.guestId).slice(-3)).toEqual(["g_pat", "g_gus", "g_aba"]);
   });
 
   it("has no meal buckets for an event that asks no meal, or whose meal question is retired", async () => {

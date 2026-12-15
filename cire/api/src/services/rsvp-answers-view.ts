@@ -17,7 +17,13 @@ import { Effect } from "effect";
 import { outerColumn } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
 import { serialiseCsv } from "../lib/csv";
-import { attendingGuest, liveMealOf, optionCell, shownMealAnswer } from "./meal-choices";
+import {
+  attendingGuest,
+  guestOrder,
+  liveMealOf,
+  optionCell,
+  shownMealAnswer,
+} from "./meal-choices";
 import { aliased, householdAnswerShows, personAnswerShows } from "./rsvp-answers";
 import { RsvpEventNotFound } from "./rsvp-questions";
 
@@ -108,8 +114,7 @@ const readShown = (db: EffectD1Db, scope: Scope) =>
       asc(rsvpQuestions.id),
       asc(families.familyName),
       asc(families.id),
-      asc(guests.sortOrder),
-      asc(guests.id),
+      ...guestOrder(),
     )
     .limit(MAX_RSVP_ANSWER_ROWS + 1)
     .all()
@@ -280,12 +285,7 @@ export const rsvpAnswersViewService = {
             .where(
               and(eq(rsvps.eventId, eventId), eq(families.weddingId, weddingId), attendingGuest),
             )
-            .orderBy(
-              asc(families.familyName),
-              asc(families.id),
-              asc(guests.sortOrder),
-              asc(guests.id),
-            )
+            .orderBy(asc(families.familyName), asc(families.id), ...guestOrder())
             .all()
             .pipe(Effect.orDie),
         ],

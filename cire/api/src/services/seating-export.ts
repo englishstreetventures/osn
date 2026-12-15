@@ -19,6 +19,7 @@ import { serialiseCsv } from "../lib/csv";
 import {
   authorisedDietary,
   dietaryCellsFor,
+  guestOrder,
   liveMealOf,
   mealCell,
   shownMealAnswer,
@@ -187,8 +188,7 @@ export const seatingExportService = {
           asc(seatingTables.id),
           asc(families.familyName),
           asc(guests.familyId),
-          asc(guests.sortOrder),
-          asc(guests.id),
+          ...guestOrder(),
         )
         .limit(MAX_SEATING_EXPORT_ROWS + 1)
         .all()
@@ -274,8 +274,7 @@ export const seatingExportService = {
           asc(seatingTables.id),
           asc(families.familyName),
           asc(guests.familyId),
-          asc(guests.sortOrder),
-          asc(guests.id),
+          ...guestOrder(),
         )
         .limit(MAX_SEATING_EXPORT_ROWS + 1)
         .all()

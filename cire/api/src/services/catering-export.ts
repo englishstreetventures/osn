@@ -21,6 +21,7 @@ import {
   attendingGuest,
   authorisedDietary,
   dietaryCellsFor,
+  guestOrder,
   liveMealOf,
   mealCell,
   optionCell,
@@ -133,8 +134,7 @@ export const cateringExportService = {
           asc(events.id),
           asc(families.familyName),
           asc(guests.familyId),
-          asc(guests.sortOrder),
-          asc(guests.id),
+          ...guestOrder(),
         )
         .limit(MAX_CATERING_EXPORT_ROWS + 1)
         .all()

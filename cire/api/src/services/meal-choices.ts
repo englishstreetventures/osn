@@ -1,6 +1,6 @@
-import { families, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
+import { families, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
 import { parsePresets, presetLabels } from "@cire/dietary";
-import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 
 /**
  * Whether a joined `rsvps`, `families` pair is a guest the couple caters for:
@@ -13,6 +13,19 @@ export const attendingGuest = and(
   eq(families.kind, "guest"),
   isNull(families.deactivatedAt),
 )!;
+
+/**
+ * The order of the joined `guests` within a household: the couple's, with each
+ * plus-one straight after the guest who brought them. Both hold the same
+ * `sort_order`, so without the inviter's id between them a file would put
+ * whichever random id sorts first on top.
+ */
+export const guestOrder = (): SQL[] => [
+  asc(guests.sortOrder),
+  asc(sql`coalesce(${guests.plusOneOfGuestId}, ${guests.id})`),
+  asc(sql`${guests.plusOneOfGuestId} IS NOT NULL`),
+  asc(guests.id),
+];
 
 /**
  * The join to the meal question the event `eventId` names asks now. A retired
