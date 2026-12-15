@@ -1254,15 +1254,6 @@ describe("what the claim payload hides of the couple's questions and the answers
     expect(again.events.flatMap((e) => e.questions ?? [])).toHaveLength(2);
   });
 
-  it("hides every answer once no one attends, keeping the rows", async () => {
-    const { db, seen, boReply } = setUp();
-    boReply({ status: "declined" });
-    expect(await seen()).toEqual([]);
-    boReply({ status: "maybe" });
-    expect(await seen()).toEqual([]);
-    expect(db.select().from(rsvpAnswers).all()).toHaveLength(2);
-  });
-
   it("hides every answer while no reply holds consent to the copy that names answers", async () => {
     const { seen, boReply } = setUp();
     boReply({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version });

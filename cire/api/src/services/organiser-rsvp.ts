@@ -83,8 +83,9 @@ interface OrganiserRsvpInput {
    *  that is neither organiser attestation's. */
   dietaryAttestation: string;
   /** The full name the portal showed a plus-one under. Checked only on a
-   *  plus-one's dietary data or answers, cleared ones included: on the read,
-   *  and again inside the write. */
+   *  plus-one's dietary data or answers, cleared ones included, and on a no
+   *  that gives one, since a no takes their answers away: on the read, and
+   *  again inside the write. */
   dietaryAttestedName: string;
   /** Answers to the couple's questions of this event: the guest's own, and
    *  their household's. Absent or empty keeps every stored answer. */
@@ -239,8 +240,11 @@ export const organiserRsvpService = {
       const carries = plan?.carrying.has(pairKey(guestId, eventId)) === true;
       const clears = plan?.clearing.has(pairKey(guestId, eventId)) === true;
       const writes = plan?.writes;
+      const namedNo = status === "declined" && input.dietaryAttestedName !== "";
       const attestedName =
-        isPlusOne && (hasDietaryData || carries || clears) ? input.dietaryAttestedName : undefined;
+        isPlusOne && (hasDietaryData || carries || clears || namedNo)
+          ? input.dietaryAttestedName
+          : undefined;
       if (
         attestedName !== undefined &&
         attestedName.trim() !== `${guestRow.firstName} ${guestRow.lastName}`.trim()

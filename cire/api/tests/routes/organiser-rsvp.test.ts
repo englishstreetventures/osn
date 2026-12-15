@@ -1194,4 +1194,130 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
     nothingWritten(stored());
   });
+
+  const heldFor = (db: TestDb, guestId: string, set: Partial<typeof rsvps.$inferInsert> = {}) => {
+    const at = new Date("2026-12-01T10:00:00Z");
+    db.insert(rsvps)
+      .values({
+        id: `rsvp_${guestId}`,
+        guestId,
+        eventId: eventBySlug(db, "reception"),
+        status: "attending",
+        dietaryConsentAt: at,
+        dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+        consentSource: "guest",
+        createdAt: at,
+        ...set,
+      })
+      .run();
+  };
+  const mealFor = (db: TestDb, guestId: string) =>
+    db
+      .insert(rsvpAnswers)
+      .values({
+        questionId: MEAL,
+        eventId: eventBySlug(db, "reception"),
+        guestId,
+        optionId: BEEF,
+        answeredBy: "guest",
+        updatedAt: new Date(),
+      })
+      .run();
+  const busFor = (db: TestDb, guestId: string) => {
+    const { familyId } = db
+      .select({ familyId: guests.familyId })
+      .from(guests)
+      .where(eq(guests.id, guestId))
+      .get()!;
+    db.insert(rsvpHouseholdAnswers)
+      .values({
+        questionId: BUS,
+        eventId: eventBySlug(db, "reception"),
+        familyId,
+        boolValue: true,
+        answeredBy: "household",
+        updatedAt: new Date(),
+      })
+      .run();
+  };
+  const WRITE_PATHS = [{}, { dietary: "" }];
+
+  it("a no removes the guest's answers and the record they stood on, by either write path, and leaves the household's while another member may come", async () => {
+    for (const dietaryEdit of WRITE_PATHS) {
+      const { db, app, path, stored } = setUp();
+      const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+      for (const id of [bo, cleo]) {
+        heldFor(db, id);
+        mealFor(db, id);
+      }
+      busFor(db, bo);
+      const replyOf = (id: string) => stored().replies.find((r) => r.guestId === id);
+
+      const no = { status: "declined", ...dietaryEdit };
+      expect((await put(app, path, EDITOR, no)).status).toBe(200);
+      expect(stored().person.map((a) => a.guestId)).toEqual([cleo]);
+      expect(stored().household).toHaveLength(1);
+      expect(replyOf(bo)).toMatchObject({
+        status: "declined",
+        consentSource: "guest",
+        dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+      });
+
+      const cleos = rsvpPath(db, "Cleo", "reception");
+      expect((await put(app, cleos, EDITOR, no)).status).toBe(200);
+      expect([...stored().person, ...stored().household]).toEqual([]);
+      const spent = {
+        status: "declined",
+        dietaryConsentVersion: null,
+        dietaryConsentAt: null,
+        dietaryAttestedByOsnProfileId: null,
+      };
+      expect(replyOf(bo)).toMatchObject(spent);
+      expect(replyOf(cleo)).toMatchObject({ ...spent, consentSource: "organiser_attested" });
+    }
+  });
+
+  it("a status-only no keeps a guest's dietary needs, their record and its source while their answers go", async () => {
+    const { db, app, path, stored } = setUp();
+    const bo = guestByName(db, "Bo");
+    heldFor(db, bo, { dietary: "Halal" });
+    mealFor(db, bo);
+    busFor(db, bo);
+    heldFor(db, guestByName(db, "Cleo"), { status: "declined" });
+    const [before] = stored().replies;
+    expect((await put(app, path, EDITOR, { status: "declined" })).status).toBe(200);
+    expect([...stored().person, ...stored().household]).toEqual([]);
+    expect(stored().replies.find((r) => r.guestId === bo)).toEqual({
+      ...before!,
+      status: "declined",
+      recordedByOsnProfileId: EDITOR,
+    });
+  });
+
+  it("holds a plus-one's no to the name the body gives, by either write path, and asks for none", async () => {
+    for (const dietaryEdit of WRITE_PATHS) {
+      const { db, app, stored } = setUp();
+      const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
+      const answered = () => {
+        db.delete(rsvps).run();
+        db.delete(rsvpAnswers).run();
+        heldFor(db, samId, {
+          dietaryConsentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+          consentSource: "inviter_attested",
+        });
+        mealFor(db, samId);
+        return stored();
+      };
+      const no = (name: object) =>
+        put(app, samPath(db, samId), EDITOR, { status: "declined", ...dietaryEdit, ...name });
+      const before = answered();
+      await expectRefused(await no({ dietaryAttestedName: "Alex Lee" }), 409, "plus_one_changed");
+      expect(stored()).toEqual(before);
+      for (const name of [{ dietaryAttestedName: "Sam Lee" }, {}]) {
+        answered();
+        expect((await no(name)).status).toBe(200);
+        expect(stored().person).toEqual([]);
+      }
+    }
+  });
 });

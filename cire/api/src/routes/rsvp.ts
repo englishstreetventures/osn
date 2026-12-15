@@ -38,6 +38,7 @@ import {
   answersOnConsent,
   decodeAnswerContext,
   givesAnswer,
+  heldAnswers,
   NO_ANSWER_CONTEXT,
   planAnswers,
   type AnswerPlan,
@@ -174,6 +175,10 @@ export const createRsvpRoutes = (
                       sql<ConsentSource | null>`CASE WHEN ${guests.plusOneOfGuestId} IS NULL THEN CASE WHEN ${answersOnConsent.guest} THEN ${rsvps.consentSource} END WHEN ${answersOnConsent.plusOne} THEN ${rsvps.consentSource} END`.as(
                         "answers_consent",
                       ),
+                    plusOneAnswers:
+                      sql<number>`(${guests.plusOneOfGuestId} IS NOT NULL AND ${heldAnswers})`
+                        .mapWith(Number)
+                        .as("plus_one_answers"),
                     plusOneOf: guests.plusOneOfGuestId,
                     firstName: guests.firstName,
                     lastName: guests.lastName,
@@ -340,12 +345,26 @@ export const createRsvpRoutes = (
           }
           const carries = (rsvp: { guestId: string; eventId: string }): boolean =>
             plan?.carrying.has(pairKey(rsvp.guestId, rsvp.eventId)) === true;
-          const speaksFor = (rsvp: (typeof body.rsvps)[number]): boolean =>
-            hasDietaryData(rsvp) ||
-            carries(rsvp) ||
-            plan?.clearing.has(pairKey(rsvp.guestId, rsvp.eventId)) === true;
+          const plusOneAnswers = new Set(
+            familyGuestEvents.flatMap((row) =>
+              row.eventId === null || !row.plusOneAnswers
+                ? []
+                : [pairKey(row.guestId, row.eventId)],
+            ),
+          );
+          const speaksFor = (rsvp: (typeof body.rsvps)[number]): boolean => {
+            const pair = pairKey(rsvp.guestId, rsvp.eventId);
+            return (
+              hasDietaryData(rsvp) ||
+              covers(rsvp) ||
+              carries(rsvp) ||
+              plan?.clearing.has(pair) === true ||
+              (rsvp.status === "declined" &&
+                (rsvp.dietaryAttestedName !== "" || plusOneAnswers.has(pair)))
+            );
+          };
 
-          for (const rsvp of body.rsvps) {
+          for (const rsvp of lastByPair.values()) {
             const plusOneName = plusOneNames.get(rsvp.guestId);
             if (plusOneName === undefined || !speaksFor(rsvp)) continue;
             if (
@@ -403,10 +422,14 @@ export const createRsvpRoutes = (
                   ? PLUS_ONE_RSVP_ATTESTATION.version
                   : GUEST_RSVP_CONSENT.version
                 : undefined,
-              answersConsent: covered && (named || !plusOne) ? "stamp" : "keep",
+              answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
               submittedViaLink,
-              attestedName: named ? rsvp.dietaryAttestedName : undefined,
+              attestedName: named
+                ? rsvp.dietaryAttestedName
+                : rsvp.status === "declined"
+                  ? plusOneNames.get(rsvp.guestId)
+                  : undefined,
             };
           });
 

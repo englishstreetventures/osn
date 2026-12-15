@@ -10,7 +10,6 @@ import {
   type DietaryPreset,
 } from "@cire/dietary";
 import { eq, type GetColumnData, sql, type SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -28,12 +27,16 @@ import { metricRsvpAnswerSaved, metricRsvpUpserted } from "../metrics";
 import type { RsvpWriter } from "../metrics";
 import type { GuestAnswer, RsvpRecord } from "../schemas/rsvp";
 import {
+  type AnswerStatements,
   type AnswerWrites,
   answersOnConsent,
   answerStatements,
+  DECLINE_STATEMENTS,
+  declineStatements,
   decodeGuestAnswers,
   guestAnswersJson,
   heldAnswers,
+  type SavedReply,
   storedConsentCovers,
 } from "./rsvp-answers";
 import {
@@ -122,12 +125,50 @@ const commitOrRefuse = <A>(commit: () => Promise<A>): Effect.Effect<A, RefusedIn
     Effect.catch(refusedInsideTheWrite),
   );
 
-const statementsFor = (
+function statementsFor(
   db: Db,
   writes: AnswerWrites | undefined,
   now: Date,
-): ReturnType<typeof answerStatements> =>
-  writes === undefined ? { before: [], after: [] } : answerStatements(db, writes, now);
+  decline: Parameters<typeof declineStatements>[1],
+): AnswerStatements {
+  const answers = writes === undefined ? null : answerStatements(db, writes, now);
+  const noes = declineStatements(db, decline);
+  return {
+    before: [...(answers?.before ?? []), ...noes.before],
+    after: [...(answers?.after ?? []), ...noes.after],
+  };
+}
+
+const declineOf = (
+  familyId: SQL | string,
+  reply: SavedReply,
+): Parameters<typeof declineStatements>[1] => {
+  const declines = reply.status === "declined";
+  return {
+    familyId,
+    declined: declines ? [reply] : [],
+    settles: declines ? [reply.eventId] : [],
+    saved: [reply],
+  };
+};
+
+function packByEvent(replies: readonly RsvpInput[]): RsvpInput[][] {
+  const room = MAX_STATEMENTS_PER_BATCH - DECLINE_STATEMENTS;
+  const byEvent = new Map<string, RsvpInput[]>();
+  for (const reply of replies) {
+    byEvent.set(reply.eventId, [...(byEvent.get(reply.eventId) ?? []), reply]);
+  }
+  const groups: RsvpInput[][] = [];
+  for (const ofEvent of byEvent.values()) {
+    const filling = groups.at(-1);
+    if (filling !== undefined && filling.length + ofEvent.length <= room) {
+      filling.push(...ofEvent);
+      continue;
+    }
+    for (let at = 0; at < ofEvent.length; at += room) groups.push(ofEvent.slice(at, at + room));
+  }
+  return groups;
+}
 
 function countAnswers(writes: AnswerWrites | undefined): Effect.Effect<void> {
   return Effect.sync(() => {
@@ -448,6 +489,12 @@ export const rsvpService = {
    * `recorded_by_osn_profile_id` always names this organiser; the attester of
    * a kept consent record stays, and a row holding no record names none.
    *
+   * A no also takes the guest's answers to the couple's questions there, and
+   * the household's once nobody of it may come, in the same batch
+   * ({@link declineStatements}). The consent record of the reply stays while it
+   * holds dietary data, or the household's answers stand on it, and goes
+   * otherwise.
+   *
    * The same D1 batch writes a `host_status_set` change-log row naming this
    * organiser, after the upsert, so the status and its record commit together
    * or not at all. `familyId` must be the guest's household in `weddingId`.
@@ -491,7 +538,12 @@ export const rsvpService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = new Date();
-      const { before, after } = statementsFor(db, input.answers?.writes, now);
+      const { before, after } = statementsFor(
+        db,
+        input.answers?.writes,
+        now,
+        declineOf(input.familyId, input),
+      );
       const recordStands =
         before.length === 0 ? sql`${rsvps.dietaryConsentVersion} IS NOT NULL` : heldAnswers;
       const holds = sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${recordStands}`;
@@ -592,6 +644,9 @@ export const rsvpService = {
    * {@link QuestionChanged}; dietary data ticked under a copy that names no
    * answers, over another writer's record, with {@link ConsentOutdated}.
    *
+   * A no takes the guest's answers there with it, and the household's once
+   * nobody of it may come ({@link declineStatements}), in that batch too.
+   *
    * The caller has checked that the guest is in the household and invited to
    * the event; this does not check again. Returns the consent source the row
    * holds after the save, which the write decides: a reply that keeps its
@@ -608,7 +663,8 @@ export const rsvpService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = new Date();
-      const { before, after } = statementsFor(db, answers, now);
+      const household = sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${input.guestId})`;
+      const { before, after } = statementsFor(db, answers, now, declineOf(household, input));
       const upsert = rsvpUpsert(db, input, now).returning({ consentSource: rsvps.consentSource });
       const results = yield* commitOrRefuse(() =>
         commitBatchResults(db, [...before, upsert, ...after]),
@@ -649,19 +705,30 @@ export const rsvpService = {
    *
    * `changeLog`, when given, writes the household's RSVP changes as one
    * statement after the upserts and before the read-back, stamped with the
-   * same `now`. Up to 49 pairs that is the replies' own batch; past that the
-   * upserts fill earlier batches and the change row rides the last, so a
-   * failure there loses the log entry, never invents one for a reply that did
-   * not land.
+   * same `now`. Up to 49 pairs, or 46 in a save that holds a no, that is the
+   * replies' own batch; past that the upserts fill earlier batches and the
+   * change row rides the last, so a failure there loses the log entry, never
+   * invents one for a reply that did not land.
+   *
+   * A no takes the guest's answers to the couple's questions at that event, and
+   * the household's there once nobody of it may come, counting the save's own
+   * replies ({@link declineStatements}). Those deletes commit with the noes they
+   * follow from: every reply of the save to an event someone declines is in one
+   * batch with them, so a save that stops part-way leaves no event with its
+   * noes stored and its answers kept, or the reverse. An event with more than
+   * 47 such replies cannot fit one: each batch then takes its own guests'
+   * answers, and the last takes the household's. A plus-one's reply that leads
+   * its attested name commits in the first batch, whatever its event.
    *
    * A body naming one pair twice stores its last reply, so only that one is
-   * written. Replies carrying an `attestedName` are written first, led by one
-   * per guest, so the first D1 batch tests every attested name: a name that
-   * moved before the save began fails that batch before any reply or change
-   * row of the save commits, and the save fails {@link PlusOneChanged}. Only a
-   * rename landing between two batches of one save — a save of more than 49
-   * statements — can still refuse a later batch after earlier ones committed,
-   * leaving the change row unwritten, the ceiling's trade above. bun:sqlite
+   * written, and only that one can be a no. One reply per guest carrying an
+   * `attestedName` is written first, so the first D1 batch tests every attested
+   * name: a name that moved before the save began fails that batch before any
+   * reply or change row of the save commits, and the save fails
+   * {@link PlusOneChanged}. Only a rename landing between two batches of one
+   * save, one of more than 49 statements, can still refuse a later batch after
+   * earlier ones committed, leaving the change row unwritten, the ceiling's
+   * trade above. bun:sqlite
    * runs the statements one at a time with no transaction, so there the
    * refusal undoes nothing already written. The same holds for a tick refused
    * with {@link ConsentOutdated}, which the caller checks on its own read
@@ -669,9 +736,10 @@ export const rsvpService = {
    *
    * `answers`, when given, also commit in that first batch, as one group: their
    * clears, the attested-name leads, the replies of `answers.pairs` that the
-   * answers' checks read, then the answers' writes ({@link answerStatements}). An answer whose own checks
-   * fail refuses the batch with {@link QuestionChanged}, so a refused answer
-   * leaves nothing of the save behind. A group too big for one batch fails
+   * answers' checks read, then the answers' writes ({@link answerStatements}).
+   * An answer whose own checks fail refuses the batch with
+   * {@link QuestionChanged}, so a refused answer leaves nothing of the save
+   * behind. A group too big for one batch fails
    * {@link TooManyAnswers} before anything is sent.
    *
    * Returns the household's replies and, from the same tail statement, its
@@ -707,28 +775,39 @@ export const rsvpService = {
           leads.set(reply.guestId, reply);
         }
       }
-      const leading = new Set(leads.values());
       const first = new Set([
-        ...leading,
+        ...leads.values(),
         ...replies.filter((r) => answers?.pairs.has(pairKey(r.guestId, r.eventId)) === true),
       ]);
-      const rest = [
-        ...replies.filter((r) => r.attestedName !== undefined && !first.has(r)),
-        ...replies.filter((r) => r.attestedName === undefined && !first.has(r)),
-      ];
+      const declinedAt = new Set(
+        replies.filter((r) => r.status === "declined").map((r) => r.eventId),
+      );
+      const rest = replies.filter((r) => !first.has(r));
+      const apart = rest.filter((r) => !declinedAt.has(r.eventId));
 
       const now = new Date();
-      const opening = [...first].map((reply) => rsvpUpsert(db, reply, now));
-      const later = rest.map((reply) => [rsvpUpsert(db, reply, now)]);
-      let groups: BatchItem<"sqlite">[][];
-      if (answers) {
-        const { before, after } = answerStatements(db, answers, now);
-        const group = [...before, ...opening, ...after];
-        if (group.length > MAX_STATEMENTS_PER_BATCH)
-          return yield* Effect.fail(new TooManyAnswers());
-        groups = [group, ...later];
-      } else {
-        groups = [...opening.map((s) => [s]), ...later];
+      const together = [
+        ...(answers === undefined ? packByEvent([...first]) : [[...first]]),
+        ...packByEvent(rest.filter((r) => declinedAt.has(r.eventId))),
+      ];
+      const lastFor = new Map(together.flatMap((g, i) => g.map((r) => [r.eventId, i] as const)));
+      const groups = together.map((group, i) => {
+        const { before, after } = statementsFor(db, i === 0 ? answers : undefined, now, {
+          familyId,
+          declined: group.filter((r) => r.status === "declined"),
+          settles: [...declinedAt].filter((eventId) => lastFor.get(eventId) === i),
+          saved: replies,
+        });
+        return [...before, ...group.map((reply) => rsvpUpsert(db, reply, now)), ...after];
+      });
+      if (answers !== undefined && (groups[0]?.length ?? 0) > MAX_STATEMENTS_PER_BATCH) {
+        return yield* Effect.fail(new TooManyAnswers());
+      }
+      for (const reply of [
+        ...apart.filter((r) => r.attestedName !== undefined),
+        ...apart.filter((r) => r.attestedName === undefined),
+      ]) {
+        groups.push([rsvpUpsert(db, reply, now)]);
       }
       const record = changeLog ? buildRecordStatement(db, { ...changeLog, familyId }, now) : null;
       if (record) groups.push([record]);

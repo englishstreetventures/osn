@@ -7,11 +7,13 @@ import {
   guests,
   rsvpAnswers,
   rsvpChanges,
+  rsvpHouseholdAnswers,
   rsvpQuestions,
   rsvps,
   weddings,
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { GUEST_RSVP_CONSENT } from "@cire/dietary";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -713,6 +715,111 @@ describe("plusOneService.remove", () => {
     expect(guestNamed(db, "Bo").id).toBe(bo.id);
   });
 
+  it("takes the household's answers at an event where the plus-one was the only one coming, by either side's removal, and no others", async () => {
+    const bo = guestNamed(db, "Bo");
+    const cleo = guestNamed(db, "Cleo");
+    const ada = guestNamed(db, "Ada");
+    const [hindu, reception] = [eventsData.hindu.id, eventsData.reception.id];
+    const now = new Date();
+    db.delete(guestEvents)
+      .where(eq(guestEvents.guestId, guestNamed(db, "Dot").id))
+      .run();
+    db.insert(rsvpQuestions)
+      .values(
+        [hindu, reception].map((eventId) => ({
+          id: `rq_${eventId}`,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          eventId,
+          kind: "yes_no" as const,
+          scope: "household" as const,
+          prompt: "Bus?",
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      .run();
+    const consent = {
+      dietaryConsentAt: now,
+      dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+      createdAt: now,
+    };
+    const recordsAt = (eventId: string) =>
+      db
+        .select({ version: rsvps.dietaryConsentVersion })
+        .from(rsvps)
+        .where(eq(rsvps.eventId, eventId))
+        .all()
+        .map((r) => r.version);
+    const removals: (() => Effect.Effect<unknown, unknown, DbService>)[] = [
+      () => plusOneService.remove(bo.familyId, bo.id),
+      () =>
+        plusOneService.setGuestPermission({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          guestId: bo.id,
+          allowed: false,
+          removePlusOnes: confirmedIn(bo.familyId),
+        }),
+      () =>
+        plusOneService.setHouseholdPermission({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          familyId: bo.familyId,
+          allowed: false,
+          removePlusOnes: confirmedIn(bo.familyId),
+        }),
+    ];
+    for (const remove of removals) {
+      const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+      db.delete(rsvps).run();
+      db.delete(rsvpHouseholdAnswers).run();
+      const reply = (guestId: string, eventId: string, status: "attending" | "declined") => ({
+        id: `r_${guestId}_${eventId}`,
+        guestId,
+        eventId,
+        status,
+        ...consent,
+      });
+      db.insert(rsvps)
+        .values([
+          reply(samId, hindu, "attending"),
+          reply(bo.id, hindu, "declined"),
+          reply(cleo.id, hindu, "declined"),
+          reply(samId, reception, "attending"),
+          reply(bo.id, reception, "declined"),
+        ])
+        .run();
+      db.insert(rsvpHouseholdAnswers)
+        .values(
+          [
+            [bo.familyId, hindu],
+            [bo.familyId, reception],
+            [ada.familyId, hindu],
+          ].map(([familyId, eventId]) => ({
+            questionId: `rq_${eventId}`,
+            eventId: eventId!,
+            familyId: familyId!,
+            boolValue: true,
+            answeredBy: "household" as const,
+            updatedAt: now,
+          })),
+        )
+        .run();
+
+      await run(remove());
+
+      expect(plusOnesOf(bo.id)).toEqual([]);
+      expect(
+        db
+          .select()
+          .from(rsvpHouseholdAnswers)
+          .all()
+          .map((a) => `${a.familyId} ${a.eventId}`)
+          .toSorted(),
+      ).toEqual([`${bo.familyId} ${reception}`, `${ada.familyId} ${hindu}`].toSorted());
+      expect(recordsAt(hindu)).toEqual([null, null]);
+      expect(recordsAt(reception)).toEqual([GUEST_RSVP_CONSENT.version]);
+    }
+  });
+
   it("refuses once the RSVP deadline has passed", async () => {
     const bo = guestNamed(db, "Bo");
     seedPlusOne(db, bo.id, { firstName: "Sam" });
@@ -1140,7 +1247,7 @@ describe("plusOneService — the permission-off write is one batch", () => {
     seedPlusOne(db, bo.id, { firstName: "Sam" });
     await runOn(batching, household(false, confirmedIn(bo.familyId)));
     await runOn(batching, household(true, []));
-    expect(calls).toEqual([2, 3]);
+    expect(calls).toEqual([2, 5]);
   });
 });
 
@@ -1336,7 +1443,7 @@ describe("plusOneService — the host-preview household", () => {
 });
 
 describe("plusOneService — statements per write", () => {
-  it("names in five statements, renames in five, removes in three, and a repeat remove in one", async () => {
+  it("names in five statements, renames in five, removes in five, and a repeat remove in one", async () => {
     const bo = guestNamed(db, "Bo");
     allowPlusOne(db, bo.id);
     const recorded = recordStatements(db);
@@ -1354,7 +1461,7 @@ describe("plusOneService — statements per write", () => {
     expect(
       await count(plusOneService.save(bo.familyId, bo.id, { firstName: "Samira", lastName: "" })),
     ).toBe(1);
-    expect(await count(plusOneService.remove(bo.familyId, bo.id))).toBe(3);
+    expect(await count(plusOneService.remove(bo.familyId, bo.id))).toBe(5);
     expect(await count(plusOneService.remove(bo.familyId, bo.id))).toBe(1);
   });
 
@@ -1380,7 +1487,7 @@ describe("plusOneService — statements per write", () => {
     expect(await count(household([]))).toBe(3);
     expect(confirmedIn(bo.familyId)).toHaveLength(1);
     expect(allowedOf(bo.id)).toBe(true);
-    expect(await count(household(confirmedIn(bo.familyId)))).toBe(4);
+    expect(await count(household(confirmedIn(bo.familyId)))).toBe(6);
     expect(confirmedIn(bo.familyId)).toEqual([]);
   });
 

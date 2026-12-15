@@ -7145,6 +7145,243 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     expect(after.replies.map((r) => r.dietaryConsentVersion)).toEqual([null]);
   });
 
+  it("a no refused inside the write deletes no answer and no record, by every path, and the same no taken deletes them all", async () => {
+    await seedQuestions();
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps).orderBy(asc(rsvps.guestId)),
+      changes: await db.select().from(rsvpChanges),
+    });
+    const no = (attestedName: string): RsvpInput => ({
+      ...reply(GUEST_1),
+      status: "declined",
+      dietaryConsent: false,
+      consentVersion: undefined,
+      attestedName,
+    });
+    const organisers = {
+      consentSource: "organiser_attested",
+      recordedByOsnProfileId: "usr_host",
+    } as const;
+    const paths: ((name: string) => Effect.Effect<unknown, { _tag: string }, DbService>)[] = [
+      (name) => rsvpService.submitRsvpsAndList([reply(GUEST_2), no(name)], FAMILY_ID),
+      (name) => rsvpService.recordReply({ ...no(name), ...organisers }),
+      (name) =>
+        rsvpService.recordStatus({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          familyId: FAMILY_ID,
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "declined",
+          recordedByOsnProfileId: "usr_host",
+          attestedName: name,
+        }),
+    ];
+    for (const path of paths) {
+      await db.delete(rsvps);
+      await run(save("rqo_d1_beef"));
+      await db
+        .insert(rsvps)
+        .values({
+          id: "rsvp_d1_g2",
+          guestId: GUEST_2,
+          eventId: EVENT_A,
+          status: "declined",
+          dietaryConsentAt: new Date(),
+          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          createdAt: new Date(),
+        })
+        .onConflictDoNothing();
+      const before = await stored();
+      expect([before.person.length, before.household.length]).toEqual([1, 1]);
+      expect((await run(Effect.flip(path("Somebody Else"))))._tag).toBe("PlusOneChanged");
+      expect(await stored()).toEqual(before);
+
+      await run(path("Alice Test"));
+      const after = await stored();
+      expect(after.person).toEqual([]);
+      expect(after.household).toHaveLength(path === paths[0] ? 1 : 0);
+      expect(after.replies.find((r) => r.guestId === GUEST_1)).toMatchObject({
+        status: "declined",
+        dietaryConsentVersion: path === paths[0] ? GUEST_RSVP_CONSENT.version : null,
+      });
+    }
+  });
+
+  function cutShort(after: number) {
+    const sizes: number[] = [];
+    const real = (db as unknown as { batch: (s: unknown[]) => Promise<unknown[]> }).batch.bind(db);
+    const handle: Db = Object.create(db);
+    Object.defineProperty(handle, "batch", {
+      value: async (statements: unknown[]) => {
+        if (sizes.length === after) throw new Error("the Worker stopped here");
+        sizes.push(statements.length);
+        return real(statements);
+      },
+    });
+    return { handle, sizes };
+  }
+  const declined = (guestId: string, eventId: string): RsvpInput => ({
+    guestId,
+    eventId,
+    status: "declined",
+    dietary: "",
+    dietaryPresets: [],
+    dietaryConsent: false,
+  });
+  const declineOn = (handle: Db, replies: RsvpInput[]) =>
+    Effect.runPromiseExit(
+      rsvpService
+        .submitRsvpsAndList(replies, FAMILY_ID)
+        .pipe(Effect.provideService(DbService, handle)),
+    );
+
+  it("a save of more noes than one batch holds keeps each event's noes and deletes together, wherever it stops", async () => {
+    await db.update(weddings).set({ tier: "gold" });
+    const now = new Date();
+    const eventIds = Array.from({ length: 30 }, (_, i) => `evt_no_${i}`);
+    const eventRow = (i: number) => ({
+      id: `evt_no_${i}`,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      slug: `no-${i}`,
+      name: `No ${i}`,
+      description: "",
+      startAt: "",
+      endAt: "",
+      timezone: "",
+      sortOrder: 30 + i,
+    });
+    const question = (i: number) =>
+      ({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: `evt_no_${i}`,
+        kind: "yes_no",
+        prompt: "?",
+        createdAt: now,
+        updatedAt: now,
+      }) as const;
+    await commitBatch(db, [
+      db.insert(events).values(eventRow(0)),
+      ...eventIds.slice(1).map((_, i) => db.insert(events).values(eventRow(i + 1))),
+      ...eventIds.map((eventId) =>
+        db.insert(guestEvents).values([
+          { guestId: GUEST_1, eventId },
+          { guestId: GUEST_2, eventId },
+        ]),
+      ),
+      ...eventIds.map((_, i) =>
+        db.insert(rsvpQuestions).values([
+          { ...question(i), id: `rq_me_${i}`, scope: "person" },
+          { ...question(i), id: `rq_us_${i}`, scope: "household" },
+        ]),
+      ),
+    ]);
+    const yes = { boolValue: true, answeredBy: "guest", updatedAt: now } as const;
+    const answered = async () => {
+      await commitBatch(db, [
+        db.delete(rsvps),
+        db.delete(rsvpAnswers),
+        db.delete(rsvpHouseholdAnswers),
+        ...eventIds.map((eventId, i) =>
+          db.insert(rsvps).values(
+            [GUEST_1, GUEST_2].map((guestId) => ({
+              id: `rsvp_${guestId}_${i}`,
+              guestId,
+              eventId,
+              status: "attending" as const,
+              dietaryConsentAt: now,
+              dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+              createdAt: now,
+            })),
+          ),
+        ),
+        ...eventIds.map((eventId, i) =>
+          db
+            .insert(rsvpAnswers)
+            .values({ ...yes, eventId, questionId: `rq_me_${i}`, guestId: GUEST_1 }),
+        ),
+        ...eventIds.map((eventId, i) =>
+          db
+            .insert(rsvpHouseholdAnswers)
+            .values({ ...yes, eventId, questionId: `rq_us_${i}`, familyId: FAMILY_ID }),
+        ),
+      ]);
+    };
+    const replies = [GUEST_1, GUEST_2].flatMap((g) => eventIds.map((e) => declined(g, e)));
+    const stateOf = async () => {
+      const rows = await db.select().from(rsvps);
+      const person = new Set(
+        (await db.select({ e: rsvpAnswers.eventId }).from(rsvpAnswers)).map((a) => a.e),
+      );
+      const household = new Set(
+        (await db.select({ e: rsvpHouseholdAnswers.eventId }).from(rsvpHouseholdAnswers)).map(
+          (a) => a.e,
+        ),
+      );
+      return eventIds.map((e) => {
+        const here = rows.filter((r) => r.eventId === e);
+        return [
+          here.filter((r) => r.status === "declined").length,
+          person.has(e),
+          household.has(e),
+          here.filter((r) => r.dietaryConsentVersion !== null).length,
+        ].join(" ");
+      });
+    };
+
+    await answered();
+    const whole = cutShort(Infinity);
+    expect((await declineOn(whole.handle, replies))._tag).toBe("Success");
+    expect(new Set(await stateOf())).toEqual(new Set(["2 false false 0"]));
+    expect(whole.sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...whole.sizes)).toBeLessThanOrEqual(50);
+
+    await answered();
+    const stopped = cutShort(1);
+    expect((await declineOn(stopped.handle, replies))._tag).toBe("Failure");
+    expect(new Set(await stateOf())).toEqual(new Set(["2 false false 0", "0 true true 2"]));
+  });
+
+  it("one event's noes past a batch keep the household's answers until the last of them lands", async () => {
+    await seedQuestions();
+    const now = new Date();
+    const more = Array.from({ length: 57 }, (_, i) => `g_big_${i}`);
+    await commitBatch(db, [
+      db.insert(guests).values({
+        id: "g_big",
+        familyId: FAMILY_ID,
+        firstName: "Big",
+        createdAt: now,
+        updatedAt: now,
+      }),
+      db.insert(guestEvents).values({ guestId: "g_big", eventId: EVENT_A }),
+      ...more.flatMap((id) => [
+        db
+          .insert(guests)
+          .values({ id, familyId: FAMILY_ID, firstName: id, createdAt: now, updatedAt: now }),
+        db.insert(guestEvents).values({ guestId: id, eventId: EVENT_A }),
+      ]),
+    ]);
+    const everyone = [GUEST_1, GUEST_2, "g_big", ...more];
+    const replies = everyone.map((g) => declined(g, EVENT_A));
+    await run(save("rqo_d1_beef"));
+
+    const stopped = cutShort(1);
+    expect((await declineOn(stopped.handle, replies))._tag).toBe("Failure");
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+    expect((await db.select().from(rsvps)).length).toBeLessThan(everyone.length);
+
+    const whole = cutShort(Infinity);
+    expect((await declineOn(whole.handle, replies))._tag).toBe("Success");
+    expect(Math.max(...whole.sizes)).toBeLessThanOrEqual(50);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+    const rows = await db.select().from(rsvps);
+    expect(rows).toHaveLength(everyone.length);
+    expect(rows.filter((r) => r.dietaryConsentVersion !== null)).toEqual([]);
+  });
+
   it("un-inviting a guest drops their answers there through the composite key, and keeps the household's", async () => {
     await seedQuestions();
     await run(save("rqo_d1_beef"));
