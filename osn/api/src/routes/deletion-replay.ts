@@ -8,7 +8,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import { Effect, Layer } from "effect";
-import { Elysia, t } from "elysia";
+import { Elysia, status, t } from "elysia";
 
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
@@ -39,6 +39,40 @@ const badRequest = (set: { status?: number | string }, error: string) => {
   return { error };
 };
 
+interface ReplayBody {
+  readonly since?: number;
+  readonly restoredAt?: number;
+  readonly run?: number;
+  readonly dryRun: boolean;
+  readonly cursor?: string;
+  readonly holdRequestsBefore?: number;
+  readonly release?: ReadonlyArray<string>;
+}
+
+type ReplayCall =
+  | { readonly kind: "release"; readonly keys: ReadonlyArray<string>; readonly dryRun: boolean }
+  | {
+      readonly kind: "replay";
+      readonly since: number;
+      readonly restoredAt: number;
+      readonly run: number;
+      readonly dryRun: boolean;
+      readonly cursor: string | undefined;
+      readonly holdRequestsBefore: number | undefined;
+    };
+
+function replayCallOf(body: ReplayBody): ReplayCall | null {
+  const { since, restoredAt, run, dryRun, cursor, holdRequestsBefore, release } = body;
+  if (release !== undefined) {
+    const replayKeys = [since, restoredAt, run, cursor, holdRequestsBefore];
+    return replayKeys.every((value) => value === undefined)
+      ? { kind: "release", keys: release, dryRun }
+      : null;
+  }
+  if (since === undefined || restoredAt === undefined || run === undefined) return null;
+  return { kind: "replay", since, restoredAt, run, dryRun, cursor, holdRequestsBefore };
+}
+
 /**
  * `POST /internal/deletion-records/replay`: the operator's replay of osn-api's
  * deletion records after a restore of its database, one bounded call at a
@@ -51,7 +85,7 @@ const badRequest = (set: { status?: number | string }, error: string) => {
  * (the hold keys the operator names) and `dryRun`.
  *
  * Refusals, in order, before the bucket or the database is read: Elysia's
- * schema (422); the secret (501 off, 401); no bucket (501); inputs out of
+ * schema, or a body that is neither a replay call nor a release call (422); the secret (501 off, 401); no bucket (501); inputs out of
  * bounds or a malformed cursor (400). A live replay call then needs the
  * sweep stop in the bucket (409 `sweeps_not_stopped`). Every answer holds
  * counts, flags and fixed tokens: never an id or a key.
@@ -71,38 +105,28 @@ export function createDeletionReplayRoutes(
   return new Elysia({ prefix: "/internal/deletion-records" }).post(
     "/replay",
     {
-      body: t.Union([
-        t.Object(
-          {
-            since: MS,
-            restoredAt: MS,
-            run: MS,
-            dryRun: t.Boolean(),
-            cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
-            holdRequestsBefore: t.Optional(MS),
-            release: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-        t.Object(
-          {
-            release: t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
+      body: t.Object(
+        {
+          since: t.Optional(MS),
+          restoredAt: t.Optional(MS),
+          run: t.Optional(MS),
+          dryRun: t.Boolean(),
+          cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
+          holdRequestsBefore: t.Optional(MS),
+          release: t.Optional(
+            t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
               minItems: 1,
               maxItems: REPLAY_RELEASE_MAX,
             }),
-            dryRun: t.Boolean(),
-            since: t.Optional(t.Never()),
-            restoredAt: t.Optional(t.Never()),
-            run: t.Optional(t.Never()),
-            cursor: t.Optional(t.Never()),
-            holdRequestsBefore: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-      ]),
+          ),
+        },
+        { additionalProperties: false },
+      ),
     },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
+      const call = replayCallOf(body);
+      if (call === null) return status(422, { error: "replay_or_release" });
       const refused = refuseWithoutBearerSecret(
         config.secret,
         headers.authorization,
@@ -118,35 +142,35 @@ export function createDeletionReplayRoutes(
       }
       const nowMs = now();
       try {
-        if (body.release !== undefined) {
-          const keys: ReadonlyArray<string> = body.release;
+        if (call.kind === "release") {
+          const keys = call.keys;
           if (new Set(keys).size !== keys.length) return badRequest(set, "bad_release");
-          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: body.dryRun, nowMs }));
-          return { ok: true, dryRun: body.dryRun, ...answer };
+          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: call.dryRun, nowMs }));
+          return { ok: true, dryRun: call.dryRun, ...answer };
         }
         const outOfBounds = checkReplayWindow({
-          since: body.since,
-          restoredAt: body.restoredAt,
+          since: call.since,
+          restoredAt: call.restoredAt,
           nowMs,
         });
         if (outOfBounds === "restore_point") return badRequest(set, "bad_restore_point");
         if (outOfBounds === "restored_at") return badRequest(set, "bad_restored_at");
-        const before = body.holdRequestsBefore;
+        const before = call.holdRequestsBefore;
         if (
           before !== undefined &&
-          (before < body.since - REPLAY_LOOKBACK_MS || before > body.restoredAt)
+          (before < call.since - REPLAY_LOOKBACK_MS || before > call.restoredAt)
         ) {
           return badRequest(set, "bad_hold_requests_before");
         }
-        const cursor = body.cursor === undefined ? null : decodeReplayCursor(body.cursor);
-        if (body.cursor !== undefined && cursor === null) return badRequest(set, "bad_cursor");
+        const cursor = call.cursor === undefined ? null : decodeReplayCursor(call.cursor);
+        if (call.cursor !== undefined && cursor === null) return badRequest(set, "bad_cursor");
         const result = await run(
           replayOsnRecords({
             bucket,
-            sinceMs: body.since,
-            untilMs: body.restoredAt,
-            run: body.run,
-            dryRun: body.dryRun,
+            sinceMs: call.since,
+            untilMs: call.restoredAt,
+            run: call.run,
+            dryRun: call.dryRun,
             cursor,
             holdRequestsBefore: before ?? null,
             heldHandleDigest: auth.heldHandleDigest,
@@ -181,7 +205,7 @@ export function createDeletionReplayRoutes(
         const { answer } = result;
         return {
           ok: true,
-          dryRun: body.dryRun,
+          dryRun: call.dryRun,
           done: answer.done,
           cursor: answer.cursor === null ? null : encodeReplayCursor(answer.cursor),
           records: answer.records,
