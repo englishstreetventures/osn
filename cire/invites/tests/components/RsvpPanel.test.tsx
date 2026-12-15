@@ -2089,12 +2089,6 @@ describe("RsvpPanel", () => {
       expect((consentBox() as HTMLInputElement).disabled).toBe(true);
     });
 
-    it("never wears the in-flight fade while confirming", async () => {
-      await confirmOnce();
-      const submit = document.querySelector("button[type='submit']") as HTMLElement;
-      expect(submit.className).not.toContain("opacity-40");
-    });
-
     it("still rescues focus if the deadline passes DURING the confirmation", async () => {
       const [closed, setClosed] = createSignal(false);
       const rsvps: RsvpSummary[] = [

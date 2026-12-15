@@ -701,22 +701,21 @@ export function RsvpPanel(props: RsvpPanelProps) {
             {props.closed ? "Close" : "Cancel"}
           </Button>
           <Show when={!props.closed}>
-            <button
+            <Button
               type="submit"
-              class={[
-                `border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`,
-                {
-                  "opacity-40": loading() || blockedByMember(),
-                  "cursor-pointer": !saved(),
-                  "cursor-default": saved(),
-                },
-              ]}
+              variant="cta"
+              class={
+                saved()
+                  ? // oxlint-disable-next-line shadcn/no-restyle -- "Saved" is a confirmation to read for its dwell, so it stays at full strength while it is locked; every other locked `cta` fades.
+                    `${ANSWER_CLASS} aria-disabled:cursor-default aria-disabled:opacity-100`
+                  : ANSWER_CLASS
+              }
               disabled={loading()}
               aria-describedby={blockedByMember() ? "rsvp-member-required" : undefined}
               aria-disabled={saved() || blockedByMember() ? "true" : undefined}
             >
               {saved() ? "Saved" : loading() ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </Show>
         </div>
       </form>
