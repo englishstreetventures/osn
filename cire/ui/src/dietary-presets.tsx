@@ -27,7 +27,8 @@ const BANDS = ["diet", "allergy", "other"] as const;
  * every other change, so an edit never shortens a stored answer.
  */
 export interface DietaryPresetsProps<K extends string = DietaryPreset> {
-  /** The current selection. Controlled — this component holds no state. */
+  /** The current selection. Controlled — this component holds no state, so a
+   *  change the caller refuses never shows as made. */
   value: readonly K[];
   onChange: (next: readonly (K | DietaryPreset)[]) => void;
   /** Disables every checkbox and the trigger: submitting, saved, or past the
@@ -99,7 +100,11 @@ function PresetCheckbox(props: {
         class="sr-only"
         checked={props.checked}
         disabled={props.disabled}
-        onChange={(e) => props.onChange(e.currentTarget.checked)}
+        onChange={(e) => {
+          const next = e.currentTarget.checked;
+          e.currentTarget.checked = props.checked;
+          props.onChange(next);
+        }}
       />
       <span aria-hidden="true" class="text-ui-accent text-ui-xs leading-none">
         {props.checked ? "✓" : "+"}
