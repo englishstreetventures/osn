@@ -1,6 +1,6 @@
 import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
-import { and, eq, exists, inArray, isNotNull, or, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
@@ -17,10 +17,11 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
 /**
  * Forget the address kept for every guest seat `osnProfileId`'s account
  * linked, and every one `osnAccountId` did when it is known, whichever of its
- * profiles made the link, where `when` holds. Runs in the batch that ends the profile's organiser
- * sessions when osn-api revokes them (connection revoked, sign out everywhere,
- * recovery disowned, email changed, profile deleted, account erasure); the next
- * sign-in on cire fills it again.
+ * profiles made the link, where `when` holds. Runs in the batch that ends the
+ * profile's organiser sessions when osn-api revokes them (connection revoked,
+ * sign out everywhere, recovery disowned, email changed, profile deleted,
+ * account erasure); the next sign-in on cire fills it again. A link that holds
+ * no address is not written.
  */
 export function clearLinkedAccountEmailsStatement(
   db: Db,
@@ -34,6 +35,7 @@ export function clearLinkedAccountEmailsStatement(
     .set({ accountEmail: null })
     .where(
       and(
+        isNotNull(guestAccountLinks.accountEmail),
         osnAccountId === undefined
           ? ofProfile
           : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
@@ -48,7 +50,8 @@ export function clearLinkedAccountEmailsStatement(
  * when the sign-in has no address cire stores. For the batch that makes the
  * sign-in's session, `sessionId`, and only where that session stands, so the
  * address is there only with a session that vouches for it: a revoke commits
- * before both or after both.
+ * before both or after both. A link that already holds the address is not
+ * written.
  */
 export function keepLinkedAccountEmailsStatement(
   db: Db,
@@ -56,12 +59,14 @@ export function keepLinkedAccountEmailsStatement(
   email: string | null,
   sessionId: string,
 ): BatchItem<"sqlite"> {
+  const accountEmail = email === null ? null : parseGuestEmail(email);
   return db
     .update(guestAccountLinks)
-    .set({ accountEmail: email === null ? null : parseGuestEmail(email) })
+    .set({ accountEmail })
     .where(
       and(
         isNotNull(guestAccountLinks.emailNoticeVersion),
+        sql`${guestAccountLinks.accountEmail} is not ${accountEmail}`,
         linksOfAccountsOf(db, osnProfileId),
         exists(
           db

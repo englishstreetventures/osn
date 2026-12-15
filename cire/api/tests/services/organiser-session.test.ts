@@ -481,6 +481,54 @@ describe("revokes that commit out of order, or twice", () => {
   );
 });
 
+describe("the guest links a revoke and a sign-in write", () => {
+  const OLD = "old@example.test";
+  const NEW = "new@example.test";
+
+  const written = async (
+    stored: string | null,
+    write: Effect.Effect<unknown, unknown, DbService>,
+  ) => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const guestId = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all()[0]!.id;
+    insertGuestAccountLink(db, {
+      guestId,
+      osnAccountId: "acc_organiser",
+      osnProfileId: "usr_organiser",
+      accountEmail: stored,
+    });
+    db.run(sql`CREATE TABLE written (n integer)`);
+    db.run(
+      sql`CREATE TRIGGER count_written AFTER UPDATE ON guest_account_links BEGIN INSERT INTO written VALUES (1); END`,
+    );
+    await Effect.runPromise(write.pipe(Effect.provideService(DbService, db)));
+    return {
+      rows: db.all<{ n: number }>(sql`SELECT count(*) AS n FROM written`)[0]!.n,
+      address: accountEmails(db)[guestId],
+    };
+  };
+  const revoke = organiserSessionService.revokeAllForProfile("usr_organiser", "acc_organiser");
+  const signIn = (email: string | null) =>
+    organiserSessionService.create(identity({ email }), new Date());
+
+  it.each([
+    ["a revoke clears a kept address", OLD, revoke, { rows: 1, address: null }],
+    ["a revoke leaves a link with no address alone", null, revoke, { rows: 0, address: null }],
+    ["a sign-in fills an empty address", null, signIn(NEW), { rows: 1, address: NEW }],
+    ["a sign-in replaces another address", OLD, signIn(NEW), { rows: 1, address: NEW }],
+    ["a sign-in leaves the address it brings alone", NEW, signIn(NEW), { rows: 0, address: NEW }],
+    ["a sign-in with no address clears one", OLD, signIn(null), { rows: 1, address: null }],
+    ["a sign-in with no address leaves none alone", null, signIn(null), { rows: 0, address: null }],
+  ] as const)("%s", async (_, stored, write, expected) => {
+    expect(await written(stored, write)).toEqual(expected);
+  });
+});
+
 describe("organiserSessionService.sweepExpired", () => {
   it(
     "deletes every elapsed row, keeps live ones, and returns the count",
