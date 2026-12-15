@@ -17,6 +17,7 @@ import {
 import { metricOidcLogin } from "../metrics";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
+import { refreshLinkedAccountEmail } from "../services/linked-account-email";
 import { organiserSessionService } from "../services/organiser-session";
 import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 
@@ -227,6 +228,12 @@ export const createAuthOidcRoutes = (
           secureCookies,
         );
       }
+
+      await runCire(
+        refreshLinkedAccountEmail(result.identity.osnProfileId, result.identity.email).pipe(
+          Effect.provideService(DbService, db),
+        ),
+      );
 
       metricOidcLogin("callback_ok");
       return redirect(result.returnTo, [

@@ -201,6 +201,17 @@ export const accountLinkService = {
     guestId: string;
     osnAccountId: string;
     osnProfileId: string;
+    /**
+     * The `ACCOUNT_EMAIL_NOTICE` version the guest saw before linking, or null
+     * when the request named none: then the seat is never mailed at the
+     * account's address.
+     */
+    emailNoticeVersion?: string | null;
+    /**
+     * The signed-in account's verified address, in stored form, from the
+     * guest's own `cire_org_session`. Kept only with a notice version.
+     */
+    accountEmail?: string | null;
   }): Effect.Effect<
     CreatedAccountLink,
     GuestNotInFamily | PlusOneSeatNotLinkable | AccountLinkConflict | AccountLinkWriteError,
@@ -241,6 +252,8 @@ export const accountLinkService = {
                 weddingId: scope.weddingId,
                 osnAccountId: input.osnAccountId,
                 osnProfileId: input.osnProfileId,
+                emailNoticeVersion: input.emailNoticeVersion ?? null,
+                accountEmail: input.emailNoticeVersion ? (input.accountEmail ?? null) : null,
                 linkedAt: now,
                 updatedAt: now,
               })

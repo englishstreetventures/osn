@@ -268,6 +268,13 @@ describe("renderTemplate", () => {
       audience: "owner",
       moneyGiftsUrl: "https://host.example.test/#/w/wed_1/registry/settings",
     },
+    "guest-address-confirmation": {
+      weddingName: "Ama & Jonah",
+      unsubscribeUrl: "https://api.example.test/api/guest-comms/unsubscribe?t=abc",
+      privacyNoticeUrl: "https://invite.example.test/privacy",
+      hostAdded: true,
+      confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
+    },
     "rsvp-change-digest": {
       weddingName: "Ama & Jonah",
       households: 2,

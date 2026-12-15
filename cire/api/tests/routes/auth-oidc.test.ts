@@ -1,14 +1,16 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
-import { organiserSessions } from "@cire/db";
+import { families, guests, organiserSessions } from "@cire/db";
 import { beginLogin } from "@shared/osn-auth-client/oidc-rp";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import { createRateLimiter } from "@shared/rate-limit";
+import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
-import { appRequest, jsonBody } from "../test-helpers";
+import { appRequest, failStatements, jsonBody } from "../test-helpers";
+import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import {
   TEST_ISSUER,
   TEST_PROFILE_ID,
@@ -464,6 +466,84 @@ describe("GET /api/auth/oidc/callback", () => {
       "sign_in_failed",
     );
     expect(setCookie(res, ORGANISER_COOKIE_NAME)).toBeUndefined();
+  });
+
+  describe("the address kept for a linked guest seat", () => {
+    const seats = (db: ReturnType<typeof createDb>) => {
+      const byFamily = new Map<string, string>();
+      for (const g of db
+        .select({ id: guests.id, familyId: guests.familyId })
+        .from(guests)
+        .innerJoin(families, eq(guests.familyId, families.id))
+        .where(eq(families.kind, "guest"))
+        .all()) {
+        if (!byFamily.has(g.familyId)) byFamily.set(g.familyId, g.id);
+      }
+      const [a, b, c, d] = [...byFamily.values()];
+      return { a: a!, b: b!, c: c!, d: d! };
+    };
+
+    it("follows every sign-in onto each noticed link of the account, a link another profile made included", async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const { a, b, c, d } = seats(db);
+      insertGuestAccountLink(db, {
+        guestId: a,
+        osnAccountId: "acc_person",
+        osnProfileId: TEST_PROFILE_ID,
+        accountEmail: "old@example.test",
+      });
+      insertGuestAccountLink(db, {
+        guestId: b,
+        osnAccountId: "acc_person",
+        osnProfileId: "usr_person_second_profile",
+        accountEmail: "old@example.test",
+      });
+      insertGuestAccountLink(db, {
+        guestId: c,
+        osnAccountId: "acc_person",
+        osnProfileId: TEST_PROFILE_ID,
+        emailNoticeVersion: null,
+      });
+      insertGuestAccountLink(db, {
+        guestId: d,
+        osnAccountId: "acc_someone_else",
+        osnProfileId: "usr_someone_else",
+        accountEmail: "else@example.test",
+      });
+
+      await signIn(db, { email: "  New@Example.TEST " });
+      expect(accountEmails(db)).toEqual({
+        [a]: "new@example.test",
+        [b]: "new@example.test",
+        [c]: null,
+        [d]: "else@example.test",
+      });
+
+      await signIn(db, { email: "not an address" });
+      expect(accountEmails(db)).toEqual({
+        [a]: null,
+        [b]: null,
+        [c]: null,
+        [d]: "else@example.test",
+      });
+    });
+
+    it("signs the guest in even when the address cannot be kept", async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const { a } = seats(db);
+      insertGuestAccountLink(db, {
+        guestId: a,
+        osnAccountId: "acc_person",
+        osnProfileId: TEST_PROFILE_ID,
+        accountEmail: "old@example.test",
+      });
+      const failing = failStatements(db, (sql) => /^update "guest_account_links"/i.test(sql));
+      expect(await signIn(db, { email: "new@example.test" })).toBeTruthy();
+      expect(failing.failed()).toBe(1);
+      expect(accountEmails(db)).toEqual({ [a]: "old@example.test" });
+    });
   });
 
   it("sets the session cookie and lands on the remembered destination", async () => {

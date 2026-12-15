@@ -86,6 +86,12 @@ describe("legal pages", () => {
     );
   });
 
+  it("the hosts' notice names Resend as the sender of the wedding's emails to guests", () => {
+    expect(flat(hosts)).toMatch(
+      /<strong>Resend<\/strong> \(United States\) — transactional email delivery[^<]*It also delivers the emails your wedding sends its guests\./,
+    );
+  });
+
   it("the hosts' notice names the gift record the couple keep after the guest data goes", () => {
     expect(hosts).toMatch(/the couple keep a record of their gifts with no guest names in it/);
     expect(hosts).toMatch(/the amount, currency and day of each money gift/);

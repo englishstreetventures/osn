@@ -177,7 +177,7 @@ export const emailSuppressions = sqliteTable(
     emailHash: text("email_hash").notNull(),
     guestId: text("guest_id").references(() => guests.id, { onDelete: "set null" }),
     reason: text("reason", {
-      enum: ["guest_removed", "guest_corrected", "guest_removed_own"],
+      enum: ["guest_removed", "guest_corrected", "guest_removed_own", "unsubscribed"],
     }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },
@@ -187,6 +187,69 @@ export const emailSuppressions = sqliteTable(
       .on(t.guestId)
       .where(sql`guest_id IS NOT NULL`),
   ],
+);
+
+/** The kinds of email a wedding sends its guests. */
+export const GUEST_MAIL_KINDS = [
+  "address_confirmation",
+  "save_the_date",
+  "invite_live",
+  "rsvp_chaser",
+  "rsvp_reminder",
+  "event_update",
+] as const;
+export type GuestMailKind = (typeof GUEST_MAIL_KINDS)[number];
+
+/**
+ * One row per guest address the guest comms pipeline was asked to mail, per
+ * kind of email: what happened to it. Holds no address, no hash and no body.
+ * `via_account` marks a seat mailed at its linked Musubi account's address;
+ * a host-facing read reports such a row as "linked account" and no more, so
+ * its result cannot tell a host anything about that address.
+ */
+export const guestCommsLog = sqliteTable(
+  "guest_comms_log",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    guestId: text("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: GUEST_MAIL_KINDS }).notNull(),
+    result: text("result", {
+      enum: ["sent", "failed", "unknown", "not_sent", "skipped"],
+    }).notNull(),
+    reason: text("reason"),
+    viaAccount: integer("via_account", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("guest_comms_log_wedding_idx").on(t.weddingId, t.createdAt),
+    index("guest_comms_log_guest_idx").on(t.guestId, t.kind),
+  ],
+);
+
+/**
+ * Whether a wedding may mail an address: a guest confirms it from the link in
+ * the confirmation email. Keyed like the suppression list, by the wedding and
+ * the address's hash, so a changed address is unconfirmed by construction.
+ * `requested_at` and `requests` bound the confirmation emails: one every 7
+ * days, 3 in all, until a guest saves the address again.
+ */
+export const emailConfirmations = sqliteTable(
+  "email_confirmations",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    emailHash: text("email_hash").notNull(),
+    requestedAt: integer("requested_at", { mode: "timestamp" }),
+    requests: integer("requests").notNull().default(0),
+    confirmedAt: integer("confirmed_at", { mode: "timestamp" }),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.emailHash] })],
 );
 
 export const events = sqliteTable(
@@ -956,6 +1019,9 @@ export const guestAccountLinks = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     osnAccountId: text("osn_account_id").notNull(),
     osnProfileId: text("osn_profile_id").notNull(),
+    accountEmail: text("account_email"),
+    emailNoticeVersion: text("email_notice_version"),
+    mailStoppedAt: integer("mail_stopped_at", { mode: "timestamp" }),
     linkedAt: integer("linked_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },

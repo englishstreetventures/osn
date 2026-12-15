@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  ACCOUNT_EMAIL_NOTICE,
   GUEST_EMAIL_CONSENT,
   isValidGuestEmail,
   MAX_GUEST_EMAIL_LENGTH,
@@ -142,7 +143,15 @@ describe("the consent wordings", () => {
     );
   });
 
-  it("never lets the two versions be confused", () => {
+  it("pins the account-email notice to its version", () => {
+    expect(ACCOUNT_EMAIL_NOTICE.version).toBe("account-email-2026-12-15");
+    expect(ACCOUNT_EMAIL_NOTICE.text).toBe(
+      "Once linked, this wedding’s emails go to your musubi account’s email address instead of any address saved on this invite.",
+    );
+  });
+
+  it("never lets the versions be confused", () => {
+    expect(ACCOUNT_EMAIL_NOTICE.version.startsWith("account-")).toBe(true);
     expect(GUEST_EMAIL_CONSENT.version).not.toBe(ORGANISER_EMAIL_ATTESTATION.version);
     expect(GUEST_EMAIL_CONSENT.version.startsWith("guest-")).toBe(true);
     expect(ORGANISER_EMAIL_ATTESTATION.version.startsWith("organiser-")).toBe(true);

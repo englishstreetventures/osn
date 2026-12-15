@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, events, families, guestAccountLinks, guests, rsvps } from "@cire/db";
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
@@ -100,7 +101,7 @@ function chooseMember(
 
 async function postLink(
   app: ReturnType<typeof createApp>,
-  opts: { cookie?: string; bearer?: string; guestId?: string },
+  opts: { cookie?: string; bearer?: string; guestId?: string; body?: unknown },
 ): Promise<Response> {
   if (opts.guestId !== undefined) {
     const chosen = await chooseMember(app, opts.cookie, opts.guestId);
@@ -112,7 +113,14 @@ async function postLink(
   };
   if (opts.cookie) headers["Cookie"] = opts.cookie;
   if (opts.bearer) headers["Authorization"] = `Bearer ${opts.bearer}`;
-  return app.fetch(new Request("http://localhost/api/account/link", { method: "POST", headers }));
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  return app.fetch(
+    new Request("http://localhost/api/account/link", {
+      method: "POST",
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    }),
+  );
 }
 
 function rotatedCookie(res: Response, prior: string): string {
@@ -186,6 +194,89 @@ describe("POST /api/account/link", () => {
       }));
       expect(res.status).toBe(201);
       expect(db.select().from(guestAccountLinks).all()[0]?.osnProfileId).toBe("usr_alice");
+    });
+
+    const noticed = { emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version };
+    const linkRow = (db: TestDb) =>
+      db
+        .select({
+          accountEmail: guestAccountLinks.accountEmail,
+          version: guestAccountLinks.emailNoticeVersion,
+        })
+        .from(guestAccountLinks)
+        .all();
+
+    it("keeps the signed-in account's address, normalised, when the notice was shown", async () => {
+      const { db, app } = buildApp();
+      const guestCookie = await claimCookie(app, SAMPLETON);
+      const org = await seedOrganiserSession(db, "usr_Alice");
+      const res = await postLink(app, {
+        cookie: `${guestCookie}; cire_org_session=${org}`,
+        guestId: guestIdByName(db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(db)).toEqual([
+        { accountEmail: "usr_alice@example.test", version: ACCOUNT_EMAIL_NOTICE.version },
+      ]);
+    });
+
+    it("keeps no address when the notice was not shown, or the sign-in is a bearer token", async () => {
+      const shown = buildApp();
+      const shownCookie = await claimCookie(shown.app, SAMPLETON);
+      const org = await seedOrganiserSession(shown.db, "usr_alice");
+      const unshown = await postLink(shown.app, {
+        cookie: `${shownCookie}; cire_org_session=${org}`,
+        guestId: guestIdByName(shown.db, "Bo"),
+      });
+      expect(unshown.status).toBe(201);
+      expect(linkRow(shown.db)).toEqual([{ accountEmail: null, version: null }]);
+
+      const bearer = buildApp();
+      const bearerCookie = await claimCookie(bearer.app, SAMPLETON);
+      const res = await postLink(bearer.app, {
+        cookie: bearerCookie,
+        bearer: await auth.sign("usr_alice"),
+        guestId: guestIdByName(bearer.db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(bearer.db)).toEqual([
+        { accountEmail: null, version: ACCOUNT_EMAIL_NOTICE.version },
+      ]);
+    });
+
+    it("takes no address when a dead organiser cookie falls through to a bearer token", async () => {
+      const { db, app } = buildApp();
+      const guestCookie = await claimCookie(app, SAMPLETON);
+      const res = await postLink(app, {
+        cookie: `${guestCookie}; cire_org_session=not-a-live-session-token`,
+        bearer: await auth.sign("usr_alice"),
+        guestId: guestIdByName(db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(db)[0]?.accountEmail).toBeNull();
+    });
+
+    it("refuses a notice version that is not the current one, or a body it cannot read, and links nothing", async () => {
+      for (const [body, error] of [
+        [{ emailNoticeVersion: "account-email-2020-01-01" }, "email_notice_outdated"],
+        [{ emailNoticeVersion: 7 }, "invalid_request"],
+        ["not an object", "invalid_request"],
+      ] as const) {
+        const { db, app } = buildApp();
+        const guestCookie = await claimCookie(app, SAMPLETON);
+        const org = await seedOrganiserSession(db, "usr_alice");
+        const res = await postLink(app, {
+          cookie: `${guestCookie}; cire_org_session=${org}`,
+          guestId: guestIdByName(db, "Bo"),
+          body,
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error });
+        expect(linkRow(db)).toEqual([]);
+      }
     });
 
     it("falls through a dead organiser cookie to a valid bearer token", async () => {

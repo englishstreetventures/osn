@@ -46,6 +46,22 @@ describe("guest privacy notice", () => {
     }
   });
 
+  it("says how wedding emails are sent, confirmed, stopped and logged, and where a linked account's go", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "<strong>Resend</strong>, in the United States",
+      "asks you to confirm the address",
+      "Every email has a link to stop",
+      "save the address again on your invitation",
+      "a record of each email",
+      "your Musubi account’s email address instead",
+      "when you withdraw Cire’s access",
+      "remove the link and link again",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
   it("claims no personal/household exemption from the Privacy Act", () => {
     expect(body).not.toMatch(/outside the strict reach/i);
     expect(body).not.toMatch(/not as a business/i);

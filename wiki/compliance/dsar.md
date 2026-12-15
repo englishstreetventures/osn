@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 
 # DSAR Runbook
@@ -472,7 +472,17 @@ owners, each with an `owner` seat. Two consequences:
   it in the guest editor; deleting the guest deletes the row. A guest asking never to be
   emailed again keeps their suppression row, which is the record of that
   objection (Art. 21(3)); deleting it as well is erasure of the objection, and
-  an operator does it by hand on request. The same hand delete — by
+  an operator does it by hand on request.
+  The same hash finds the address's `email_confirmations` row (asks and
+  confirmation time). The guest's `guest_comms_log` rows are found by their
+  `guest_id`: which wedding emails went, were skipped or failed, and when; no
+  address is kept there. An unsubscribe from a guest email is the seat's
+  `unsubscribed` suppression row and is treated as the objection above. A
+  guest whose seat is linked to a Musubi account is also mailed at that
+  account's address, kept in `guest_account_links.account_email` with the
+  link-box wording's version (`email_notice_version`) and any stop
+  (`mail_stopped_at`); access finds it by the account id with the rest of the
+  link, and erasure goes with the link. The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household
   made against someone's address the hosts had put on its seat, when the person whose address it is asks. An erasure request from the
   attesting **organiser** replaces their id in the same pass that removes their

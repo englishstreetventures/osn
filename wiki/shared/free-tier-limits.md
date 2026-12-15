@@ -13,7 +13,7 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -360,6 +360,10 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 **An operator's erasure of a payout account's holder is one cire-api invocation a call.** `POST /internal/erase-cire-data` makes 1 read of the weddings the account alone owns (a refusal stops there and erases nothing), then one erasure call in the `all_but_payout` scope: 1 read of the weddings the person owns, 1 statement ending the organiser sessions, 3 statements for each of at most 3 owned weddings and the 22-statement account batch, then the read of the weddings whose seat it kept: 35 of the 50, counting every statement singly. Its outbound calls are one osn-api account lookup per profile named, at most `MAX_OPERATOR_PROFILE_IDS` = 20, four at a time; the deletion record's two R2 writes (three when the outcome's write is tried again) count against the separate limit on calls to Cloudflare's own services. A person who owns more weddings is answered `not_finished` and the operator calls again ([[dsar#Erasing a payout account's holder by email]]).
 
 *Read from the code on 2026-12-08 (`cire/api/src/routes/internal-operator-erasure.ts`, `services/account-erasure.ts`); the erasure's 33 statements counted on 2026-12-08 by `cire/api/tests/services/account-erasure.test.ts` ("an operator's erasure … a call at the cap stays inside the 50 D1 queries"), which records every statement one call runs on bun:sqlite. Not measured on D1.*
+
+**A guest-comms send is one invocation, whatever its size.** `guestCommsService.send` ([[cire-guest-comms]]) makes 1 read of the seats, 1 claim of the confirmation asks, 1 write of the first batch's log rows, and 1 batch for each 100 messages (settling that batch's rows and writing the next one's): 3 + ⌈messages ÷ 100⌉ D1 calls, so 13 for 1,000 addresses, inside both tiers' queries-per-invocation ceilings. Each address writes 2 rows when it is mailed (its log row and the settle) and 4 when it is asked to confirm first (a skip row, the ask's row, its settle and the claim). Each 100 messages is one Resend subrequest, two when it is retried. The CPU time is the risk on dev: sealing two links and rendering one message per address took about 41 ms per 1,000 on Bun, past Workers Free's 10 ms, though dev holds no Resend key and so sends nothing. The log grows by one row per seat a send reaches, so the guest-data sweep and the purge delete that many more rows for each send a wedding made.
+
+*Counted 2026-12-15 — `bun run --cwd cire/api test:d1`, "D1 sends 1,000 unconfirmed addresses in 13 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts`. CPU measured 2026-12-15 on Bun (Apple silicon, warm, 3 runs: 57, 41, 42 ms) with a throwaway timing test around `send`, not on workerd; the rows per address read from `cire/api/src/services/guest-comms.ts`.*
 
 **One replay call after a restore is one invocation.** osn-api's and zap-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`), and osn-api's at most three more for its holds (one to place them and one to read them on a run's first call, one to read them on its last): inside the 50 a Free invocation may make, so a dev drill runs. A step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. Each call reads every record in its window again, at most 700 (`REPLAY_MAX_RECORDS`), with up to two listings, three operator-list reads or writes and one `head` of the sweep stop: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop` ([[backup-dr#Runbook: replay the deletion records after a restore]]).
 

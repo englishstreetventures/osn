@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -84,18 +85,48 @@ describe("PulseAccountLink", () => {
     });
   });
 
-  it("names the signed-in account before linking, and links with no body", async () => {
+  it("names the signed-in account before linking, says where mail will go, and sends that notice's version", async () => {
     authFetchMock.mockResolvedValueOnce(jsonResponse(201, { linked: true, guestId: "g-ada" }));
     const { onLinked } = renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
     expect(screen.getByText("Ada Okafor")).toBeTruthy();
     expect(screen.getByText("@ada")).toBeTruthy();
     expect(screen.getByText("Link Ada to @ada?")).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    const notice = screen.getByText(ACCOUNT_EMAIL_NOTICE.text);
+    const button = screen.getByRole("button", { name: "Link" });
+    expect(button.getAttribute("aria-describedby")).toBe(notice.id);
+    expect(notice.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await fireEvent.click(button);
     await waitFor(() => expect(onLinked).toHaveBeenCalledWith("g-ada"));
     const [url, init] = authFetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API}/api/account/link`);
     expect(init.method).toBe("POST");
-    expect(init.body).toBeUndefined();
+    expect(JSON.parse(init.body as string)).toEqual({
+      emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+    });
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+  });
+
+  it("asks for a reload when the page's notice is out of date, and links nothing", async () => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(400, { error: "email_notice_outdated" }));
+    const { onLinked } = renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
+    await fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(screen.getByText("This page is out of date. Reload it and try again.")).toBeTruthy(),
+    );
+    expect(onLinked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a 400 for another reason", 400, "invalid_request"],
+    ["a 500 that names the notice", 500, "email_notice_outdated"],
+  ])("asks for no reload on %s", async (_name, status, error) => {
+    authFetchMock.mockResolvedValueOnce(jsonResponse(status, { error }));
+    renderBox({ signedIn: true, linkedGuestIds: [], account: ACCOUNT });
+    await fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn't link your account. Please try again.")).toBeTruthy(),
+    );
+    expect(screen.queryByText("This page is out of date. Reload it and try again.")).toBeNull();
   });
 
   it("falls back to the account's initial when the picture will not load", async () => {

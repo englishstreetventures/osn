@@ -1,6 +1,7 @@
+import { ACCOUNT_EMAIL_NOTICE, parseGuestEmail } from "@cire/guest-email";
 import type { FeatureFlags } from "@shared/feature-flags";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { Data, Effect } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
@@ -22,6 +23,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { accountLinkService } from "../services/account-link";
+import { organiserSessionService } from "../services/organiser-session";
 import type { OsnAccountResolver } from "../services/osn-bridge";
 import { sessionService } from "../services/session";
 
@@ -102,11 +104,43 @@ export const createAccountLinkRoutes = (
       );
     });
 
+const LinkBody = Schema.Struct({
+  emailNoticeVersion: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+});
+
+async function readLinkBody(request: Request): Promise<{ emailNoticeVersion?: string } | null> {
+  const text = await request.text().catch(() => "");
+  if (text.trim() === "") return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return Option.getOrNull(Schema.decodeUnknownOption(LinkBody)(raw));
+}
+
+const sessionEmailOf = (request: Request, osnProfileId: string) =>
+  Effect.gen(function* () {
+    const token = parseOrganiserSessionToken(request.headers.get("cookie"));
+    if (!token) return null;
+    const session = yield* organiserSessionService
+      .validate(token)
+      .pipe(Effect.catchTag("OrganiserSessionInvalid", () => Effect.succeed(null)));
+    if (!session || session.osnProfileId !== osnProfileId || !session.email) return null;
+    return parseGuestEmail(session.email);
+  });
+
 /**
  * POST /api/account/link — attach the session's household member to the
- * caller's OSN account. No body: the member is the one this session chose
+ * caller's OSN account. The member is the one this session chose
  * (`POST /api/claim/member`, or the server's choice for a one-member
- * household); with none chosen it answers 409 `member_required`.
+ * household); with none chosen it answers 409 `member_required`. The body is
+ * empty or `{ emailNoticeVersion }`, the version of `ACCOUNT_EMAIL_NOTICE` the
+ * link box showed: 400 `invalid_request` for any other body, 400
+ * `email_notice_outdated` for a version that is not current. With it, the link
+ * keeps the version and the address of this browser's `cire_org_session` when
+ * that session is the linking profile's.
  *
  * The one deliberate dual-credential route: the guest session cookie (gives
  * `familyId`) proves the household; the OSN sign-in (gives `osnProfileId`)
@@ -153,6 +187,18 @@ export const createAccountLinkPostRoute = (
           set.status = 409;
           return { error: "member_required" };
         }
+        const body = await readLinkBody(request);
+        if (body === null) {
+          metricAccountLinkRequest("error");
+          set.status = 400;
+          return { error: "invalid_request" };
+        }
+        const noticeShown = body.emailNoticeVersion !== undefined;
+        if (noticeShown && body.emailNoticeVersion !== ACCOUNT_EMAIL_NOTICE.version) {
+          metricAccountLinkRequest("error");
+          set.status = 400;
+          return { error: "email_notice_outdated" };
+        }
         const guestId = memberGuestId;
         const resolveAccount = resolveOsnAccountId;
         const profileId = osnProfileId;
@@ -169,11 +215,14 @@ export const createAccountLinkPostRoute = (
               return { error: "OSN profile not found" };
             }
 
+            const accountEmail = noticeShown ? yield* sessionEmailOf(request, profileId) : null;
             const link = yield* accountLinkService.link({
               familyId,
               guestId,
               osnAccountId: resolution.accountId,
               osnProfileId: profileId,
+              emailNoticeVersion: noticeShown ? ACCOUNT_EMAIL_NOTICE.version : null,
+              accountEmail,
             });
 
             const oldToken = parseSessionToken(request.headers.get("cookie"));

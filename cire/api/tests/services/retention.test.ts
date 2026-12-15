@@ -2,8 +2,10 @@ import { describe, it, expect } from "bun:test";
 
 import {
   weddings,
+  emailConfirmations,
   emailSuppressions,
   families,
+  guestCommsLog,
   guests,
   guestEvents,
   events,
@@ -493,6 +495,52 @@ describe("retentionService.sweepExpiredGuestData", () => {
       db
         .select({ weddingId: emailSuppressions.weddingId })
         .from(emailSuppressions)
+        .all()
+        .map((r) => r.weddingId),
+    ).toEqual([live.weddingId]);
+  });
+
+  it("S1 S2 deletes an expired wedding's comms log and confirmations, one holding only confirmations included, and keeps a live wedding's", async () => {
+    const db = freshDb();
+    const now = new Date();
+    const comms = (weddingId: string, guestId: string | null) => {
+      db.insert(emailConfirmations)
+        .values({ weddingId, emailHash: `hash-${weddingId}`, confirmedAt: now })
+        .run();
+      if (guestId) {
+        db.insert(guestCommsLog)
+          .values({
+            id: crypto.randomUUID(),
+            weddingId,
+            guestId,
+            kind: "save_the_date",
+            result: "sent",
+            createdAt: now,
+          })
+          .run();
+      }
+    };
+    const expired = await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
+    comms(expired.weddingId, expired.guestId);
+    const onlyConfirmations = await runOn(db, makeWedding({ eventDates: ["2025-04-01"] }));
+    comms(onlyConfirmations.weddingId, null);
+    db.delete(families).where(eq(families.id, onlyConfirmations.familyId)).run();
+    const live = await runOn(db, makeWedding({ eventDates: ["2027-01-10"] }));
+    comms(live.weddingId, live.guestId);
+
+    await runOn(db, retentionService.sweepExpiredGuestData(SWEEP_AT));
+
+    expect(
+      db
+        .select({ weddingId: emailConfirmations.weddingId })
+        .from(emailConfirmations)
+        .all()
+        .map((r) => r.weddingId),
+    ).toEqual([live.weddingId]);
+    expect(
+      db
+        .select({ weddingId: guestCommsLog.weddingId })
+        .from(guestCommsLog)
         .all()
         .map((r) => r.weddingId),
     ).toEqual([live.weddingId]);
@@ -1960,7 +2008,7 @@ describe("the parting gift summary", () => {
       }).pipe(Effect.provideService(DbService, db)),
     );
 
-    expect(statements).toHaveLength(16);
+    expect(statements).toHaveLength(18);
     const eventReads = statements.filter(
       (s) => s.sql.startsWith("select") && s.sql.includes('"events"'),
     );

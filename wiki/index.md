@@ -132,6 +132,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-gift-payout-laws]] — the payout account's rules as a Bend model: the laws proved about it, the test that ties it to the code, and what it does not cover
 - [[cire-rsvp-deadline]] — the "respond by" date and how the invite locks past it
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
+- [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, the confirmation step, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim

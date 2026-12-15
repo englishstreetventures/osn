@@ -103,6 +103,14 @@ ZAP_API_URL = "http://localhost:3002"
 # (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
 # payout-holder email goes to every owner and no mark is read or written.
 #
+# CIRE_GUEST_LINK_SECRET — seals the unsubscribe and confirm links in every
+# email to a wedding's guests (src/lib/guest-comms-links.ts). A SECRET of at
+# least 32 characters, held by cire-api alone: on production
+# `wrangler secret put CIRE_GUEST_LINK_SECRET`, on dev the `dev` Environment
+# secret the cire stack uploads; locally the Bun dev server uses a fixed local
+# key when unset. Optional on every deployed tier. Absent or shorter ⇒
+# the /api/guest-comms/* links answer 503 and no guest email is sent.
+#
 # OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
 # for that alone. A SECRET, the SAME value osn-api holds: locally in
 # `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`
@@ -449,6 +457,9 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # The owner-notice mark key (see the top-level [vars] note), required before
 # any release deploys cire-api:
 #   bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
+# The guest email link key (see the top-level [vars] note). Optional; absent ⇒
+# no guest email is sent:
+#   bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
 # Operator address for the daily vendor-claim reminder (secret, see the
 # top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
 #   bunx wrangler secret put CIRE_OPS_EMAIL --env production

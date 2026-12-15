@@ -1,3 +1,4 @@
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import Button from "@cire/ui/button";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { createAuthFetch, isAuthExpired, startSignIn } from "@shared/rp-auth";
@@ -23,7 +24,7 @@ import type { AccountLinkState, FamilyMember, SignedInAccount } from "./types";
  * | Member linked? | Signed in? | Account matches? | Shows |
  * |---|---|---|---|
  * | no | no | — | "Sign in with musubi" |
- * | no | yes | — | picture, name and `@handle`: "Link {name} to @handle?" |
+ * | no | yes | — | picture, name and `@handle`: "Link {name} to @handle?", and where the wedding's emails go once linked |
  * | yes | yes | yes | picture, name and `@handle` |
  * | yes | yes | no | "{name} is linked to a different musubi account" — no account shown |
  * | yes | no | — | "{name} · linked to musubi", and "Sign in to manage" |
@@ -38,6 +39,10 @@ import type { AccountLinkState, FamilyMember, SignedInAccount } from "./types";
  * avatar URL (the guest site's CSP is report-only and lists no avatar host).
  * When there is none, or it fails to load, the box shows the account's
  * initial.
+ *
+ * The Link button sends the version of {@link ACCOUNT_EMAIL_NOTICE}, the
+ * sentence shown above it, so cire-api mails the account's address only for
+ * a link made with those words on screen.
  */
 interface PulseAccountLinkProps {
   /** cire-api origin (same value the rest of the invite islands fetch from). */
@@ -115,6 +120,8 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
       const res = await authFetch(`${props.apiUrl}/api/account/link`, {
         method: "POST",
         credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version }),
       });
       if (res.status === 201 || res.status === 409) {
         const code = res.status === 409 ? await failureCode(res) : undefined;
@@ -127,6 +134,10 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
       }
       if (res.status === 503) {
         setError("Account linking isn't available right now.");
+        return;
+      }
+      if (res.status === 400 && (await failureCode(res)) === "email_notice_outdated") {
+        setError("This page is out of date. Reload it and try again.");
         return;
       }
       setError("Couldn't link your account. Please try again.");
@@ -227,12 +238,16 @@ export function PulseAccountLink(props: PulseAccountLinkProps) {
               <p class="text-text text-ui-sm font-light">
                 Link {props.member.firstName} to {handleLabel()}?
               </p>
+              <p id="pulse-link-email-notice" class="text-text-muted text-ui-sm font-light">
+                {ACCOUNT_EMAIL_NOTICE.text}
+              </p>
               <span class="flex flex-wrap items-center gap-2">
                 <Button
                   variant="cta"
                   type="button"
                   onClick={() => void link()}
                   disabled={linking()}
+                  aria-describedby="pulse-link-email-notice"
                 >
                   {linking() ? "Linking…" : "Link"}
                 </Button>

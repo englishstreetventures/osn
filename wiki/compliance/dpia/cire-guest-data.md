@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-15
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -154,6 +154,22 @@ final sign-off now turns only on the residual retention gaps below.
   cannot change an address a guest gave themselves, only remove it from the
   editor; a spreadsheet or a revert never touches one, and a revert never
   restores an address a guest withdrew. Plus-ones have none. See [[data-map]].
+- **Sending to guests (2026-12-15).** Every email a wedding sends its guests
+  goes through one service ([[cire-guest-comms]]). Before the first one to an
+  address, the guest is asked to confirm it (at most 3 times, 7 days apart),
+  and nothing else goes until they do: that is the double opt-in the address
+  record leaves to sending. Every email carries a one-click unsubscribe, which
+  writes a wedding-wide `unsubscribed` row to the suppression list; the seat
+  saving the address again undoes it. A seat linked to a Musubi account is
+  mailed at the account's address instead, only when the guest linked after
+  the link box told them so (the link keeps that wording's version), and that
+  address is kept on the link, refreshed at each sign-in, and cleared when
+  Musubi revokes cire's access. Its unsubscribe sets a time on the link
+  rather than a hashed row, and hosts see only "linked account" for such a
+  seat, so nothing tells a host the account's address or lets anyone test a
+  guess at it. A log (`guest_comms_log`) records what came of each email per
+  guest, with no address; it goes with the guest data. No guest email is sent
+  until cire-api holds a `RESEND_API_KEY`.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this
@@ -187,6 +203,9 @@ final sign-off now turns only on the residual retention gaps below.
   status-save row, that organiser's profile id), never the dietary content, and the
   daily digest email through Resend carries counts only — no household or guest
   name — so no guest data reaches the mail provider ([[cire-rsvp-changes]]).
+  Guest email does: Resend (US) receives each guest's address and the
+  wedding's message to them ([[cire-guest-comms]]), named in the guest
+  privacy notice.
 
 ## 2. Necessity and proportionality
 

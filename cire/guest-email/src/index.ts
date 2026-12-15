@@ -63,6 +63,25 @@ export const GUEST_EMAIL_CONSENT = {
 } as const;
 
 /**
+ * What a guest is told, in the "Link your musubi account" box before its Link
+ * button, about where the wedding's emails go once the seat is linked, and the
+ * version that names those words.
+ *
+ * The invite sends `version` with the link; the API refuses a link whose
+ * version is present and not this one, and stores it in
+ * `guest_account_links.email_notice_version`. Only a link holding a version
+ * is ever mailed at the account's address, so a link made without the words
+ * on screen keeps the seat's own address.
+ *
+ * Changing `text` means changing `version` in the same commit.
+ */
+export const ACCOUNT_EMAIL_NOTICE = {
+  /** Prefixed, so the stored value alone says whose words it names. */
+  version: "account-email-2026-12-15",
+  text: "Once linked, this wedding’s emails go to your musubi account’s email address instead of any address saved on this invite.",
+} as const;
+
+/**
  * What an organiser (an owner or editor) confirms when they add or change a
  * guest's address in the portal's guest editor or a spreadsheet, and the
  * version that names those words.

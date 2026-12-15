@@ -5,12 +5,13 @@ import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
 import { and, eq, isNull, lte } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { commitBatch, DbService, dbQuery } from "../db";
 import {
   metricOrganiserSessionCreated,
   metricOrganiserSessionProfileRefreshed,
   metricOrganiserSessionSwept,
 } from "../metrics";
+import { clearLinkedAccountEmailsStatement } from "./linked-account-email";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 
 export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionInvalid")<{
@@ -237,7 +238,9 @@ export const organiserSessionService = {
   /**
    * Sign out everywhere for one OSN profile. Called on `?all=1` sign-out, and
    * the hook an OSN-side account deletion should reach for: cire holds no other
-   * live credential for an organiser.
+   * live credential for an organiser. The same batch forgets the address kept
+   * for every guest seat the profile's account linked; the next sign-in keeps
+   * it again.
    */
   revokeAllForProfile(
     osnProfileId: string,
@@ -246,12 +249,10 @@ export const organiserSessionService = {
       const db = yield* DbService;
       yield* Effect.tryPromise({
         try: () =>
-          Promise.resolve(
-            db
-              .delete(organiserSessions)
-              .where(eq(organiserSessions.osnProfileId, osnProfileId))
-              .run(),
-          ),
+          commitBatch(db, [
+            db.delete(organiserSessions).where(eq(organiserSessions.osnProfileId, osnProfileId)),
+            clearLinkedAccountEmailsStatement(db, osnProfileId),
+          ]),
         catch: (e) =>
           new OrganiserSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),
       }).pipe(

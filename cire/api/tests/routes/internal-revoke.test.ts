@@ -1,6 +1,8 @@
 import { describe, it, expect } from "bun:test";
 
+import { guests } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
@@ -9,6 +11,7 @@ import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody } from "../test-helpers";
+import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 
 const SECRET = "test-internal-revoke-secret-0123456789abcdef";
@@ -95,6 +98,41 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(await isLive(db, browser)).toBe(false);
     expect(await isLive(db, phone)).toBe(false);
     expect(await isLive(db, other)).toBe(true);
+  });
+
+  it("drops the address kept for every guest seat the profile's account linked, and no other", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada, bo, cleo] = ["Ada", "Bo", "Cleo"].map(
+      (name) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id,
+    );
+    insertGuestAccountLink(db, {
+      guestId: ada!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: bo!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target_other_profile",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: cleo!,
+      osnAccountId: "acc_bystander",
+      osnProfileId: "usr_bystander",
+      accountEmail: "bystander@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    expect((await post(app, SECRET, { osnProfileId: "usr_target" })).status).toBe(200);
+    expect(accountEmails(db)).toEqual({
+      [ada!]: null,
+      [bo!]: null,
+      [cleo!]: "bystander@example.test",
+    });
   });
 
   it("is idempotent — a profile with no sessions still succeeds", async () => {

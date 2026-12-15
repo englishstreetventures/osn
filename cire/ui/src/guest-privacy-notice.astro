@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-08'
+const updated = '2026-12-15'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -193,6 +193,16 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       we will not email it to anyone else at the wedding either. Once RSVPs have closed you
       can still remove your address, and put back one you removed, but you can no longer add
       or change one on your invitation.
+      Before the first email about the wedding goes to an address, we send one that asks you
+      to confirm the address, and nothing else is sent to it until you do; we ask no more than
+      three times. Every email has a link to stop this wedding’s emails to that address; to
+      undo that, save the address again on your invitation.
+      If you link your invitation to your Musubi account, the wedding’s emails go to your
+      Musubi account’s email address instead, with nothing to confirm: we copy it from your
+      Musubi sign-in when you link and each time you sign in to Cire, and delete the copy when
+      you remove the link, when you withdraw Cire’s access in Musubi, or with the rest of your
+      information. The link box says so before you link. To undo the stop link in an email
+      sent there, remove the link and link again.
     </li>
     <li>
       <strong>The first-opened timestamp</strong> — so your hosts can tell a delivered
@@ -269,8 +279,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <p>
     On our side, the site and its data are hosted on <strong>Cloudflare</strong>, which
-    provides hosting, the database and security. Beyond that, information is disclosed
-    only where the law requires it.
+    provides hosting, the database and security. Emails about the wedding are sent through
+    <strong>Resend</strong>, in the United States, which receives the address and the message
+    to deliver it. Beyond that, information is disclosed only where the law requires it.
   </p>
   <p>
     If you send money through the registry, the payment is taken by <strong>Stripe</strong>
@@ -381,6 +392,11 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   <p>
     The record of when your household’s replies changed is kept for
     <strong>90 days</strong>, or less if the rest of your information goes first.
+  </p>
+  <p>
+    We keep a record of each email sent to you about the wedding — which email, when, and
+    whether it went — with no address in it, and whether each address was confirmed, and
+    delete both with the rest of the wedding’s guest information.
   </p>
   <p>
     When you remove your email address, or replace one your hosts added, it comes off your guest

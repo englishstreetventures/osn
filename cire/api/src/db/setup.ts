@@ -114,6 +114,28 @@ CREATE TABLE IF NOT EXISTS email_suppressions (
 CREATE UNIQUE INDEX IF NOT EXISTS email_suppressions_seat_uniq ON email_suppressions(wedding_id, email_hash, guest_id);
 CREATE INDEX IF NOT EXISTS email_suppressions_guest_idx ON email_suppressions(guest_id) WHERE guest_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS guest_comms_log (
+  id TEXT PRIMARY KEY,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  result TEXT NOT NULL,
+  reason TEXT,
+  via_account INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
+CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind);
+
+CREATE TABLE IF NOT EXISTS email_confirmations (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  email_hash TEXT NOT NULL,
+  requested_at INTEGER,
+  requests INTEGER NOT NULL DEFAULT 0,
+  confirmed_at INTEGER,
+  PRIMARY KEY (wedding_id, email_hash)
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
@@ -255,6 +277,9 @@ CREATE TABLE IF NOT EXISTS guest_account_links (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   osn_account_id TEXT NOT NULL,
   osn_profile_id TEXT NOT NULL,
+  account_email TEXT,
+  email_notice_version TEXT,
+  mail_stopped_at INTEGER,
   linked_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

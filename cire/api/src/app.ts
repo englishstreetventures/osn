@@ -19,6 +19,7 @@ import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
 import { deriveDigestStopKey } from "./lib/digest-stop";
+import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -35,6 +36,7 @@ import {
   createClaimSignoutRoutes,
 } from "./routes/claim";
 import { createCspReportRoutes } from "./routes/csp-report";
+import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
@@ -186,6 +188,7 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
+const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
 function digestStopKeyOnce(secret: string): () => Promise<CryptoKey> {
   let key: Promise<CryptoKey> | undefined;
@@ -370,6 +373,15 @@ export interface AppOptions {
   digestStopSecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
+  /**
+   * `CIRE_GUEST_LINK_SECRET`, read in `index.ts` (and `local.ts`): the guest
+   * email unsubscribe and confirm links are sealed under keys derived from it
+   * (`lib/guest-comms-links.ts`). Absent or under 32 characters ⇒ the link
+   * routes answer 503 and the guest comms pipeline's delivery is off.
+   */
+  guestLinkSecret?: string | null;
+  /** Override the guest email link routes' rate limiter (useful for testing). */
+  guestCommsLinkLimiter?: RateLimiterBackend;
   /**
    * Resolves an OSN profile id to its account id (server-to-server, ARC) for
    * the optional guest account-linking POST. When omitted, the link endpoint
@@ -702,6 +714,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
+    guestLinkSecret = null,
+    guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -922,6 +936,12 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createRsvpDigestStopRoutes(db, {
         key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
         limiter: digestStopLimiter,
+      }),
+    )
+    .use(
+      createGuestCommsLinkRoutes(db, {
+        keys: guestLinkKeysFor(guestLinkSecret),
+        limiter: guestCommsLinkLimiter,
       }),
     )
     .use(createInviteResolveRoutes(db))

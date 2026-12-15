@@ -14,6 +14,7 @@ import {
   suppressReplacedStatement,
   unsuppressOwnStatement,
 } from "./email-suppression";
+import { resetConfirmationRequestsStatement } from "./guest-comms";
 
 /**
  * The most opt-outs one seat may hold before it may give no new address.
@@ -213,6 +214,7 @@ export const guestEmailService = {
               emailHash,
               guestId: seat.guestId,
             }),
+            resetConfirmationRequestsStatement(db, { weddingId: seat.weddingId, emailHash }),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
       });

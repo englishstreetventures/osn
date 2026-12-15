@@ -10,6 +10,7 @@ import {
   events,
   families,
   guestAccountLinks,
+  guestCommsLog,
   guestEvents,
   guests,
   hostRsvpNotices,
@@ -65,6 +66,7 @@ import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
+import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -89,6 +91,7 @@ import {
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/enquiries";
 import { giftExportService } from "../../src/services/gift-export";
+import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
 import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
@@ -6899,5 +6902,105 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 1 WHERE id = 'enq_email'",
       )
       .run();
+  });
+});
+
+describe("guest comms over real D1 (Miniflare)", () => {
+  it("D1 sends 1,000 unconfirmed addresses in 13 D1 calls and 10 keyed batches, and logs every one", async () => {
+    const weddingId = "wed_comms_d1";
+    const now = new Date("2026-12-15T10:00:00Z");
+    await db.insert(weddings).values({
+      id: weddingId,
+      slug: "comms-d1",
+      displayName: "Comms",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const familyRows = Array.from({ length: 100 }, (_, i) => ({
+      id: `fam_c${i}`,
+      weddingId,
+      publicId: `COMMS-${i}`,
+      familyName: `Family ${i}`,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    await db.run(insertManyViaJsonEach(families, familyRows));
+    const guestRows = await Promise.all(
+      Array.from({ length: 1000 }, async (_, i) => {
+        const email = `guest${i}@example.test`;
+        return {
+          id: `gst_c${String(i).padStart(4, "0")}`,
+          familyId: `fam_c${i % 100}`,
+          firstName: `Guest ${i}`,
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest" as const,
+          createdAt: now,
+          updatedAt: now,
+        };
+      }),
+    );
+    for (let i = 0; i < guestRows.length; i += 250) {
+      await db.run(insertManyViaJsonEach(guests, guestRows.slice(i, i + 250)));
+    }
+
+    let prepared = 0;
+    let batched = 0;
+    let batches = 0;
+    const counted = createD1Db({
+      prepare: (query) => {
+        prepared += 1;
+        return d1.prepare(query);
+      },
+      batch: (statements) => {
+        batches += 1;
+        batched += statements.length;
+        return d1.batch(statements);
+      },
+    });
+    const keyed: number[] = [];
+    const transport = Layer.succeed(EmailService, {
+      send: () => Effect.die(new Error("unexpected single send")),
+      sendKeyedBatch: (inputs: readonly SendEmailInput[]) => {
+        keyed.push(inputs.length);
+        return Effect.succeed({ accepted: inputs.length, refused: 0, refusedIndexes: [] });
+      },
+    });
+    await Effect.runPromise(
+      guestCommsService
+        .send(
+          {
+            weddingId,
+            kind: "save_the_date",
+            households: "all",
+            compose: () => ({
+              template: "guest-address-confirmation",
+              data: { confirmUrl: "https://kind.example.test" },
+            }),
+          },
+          {
+            links: {
+              apiOrigin: "https://api.example.test",
+              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+              privacyNoticeUrl: "https://invite.example.test/privacy",
+            },
+            now,
+          },
+        )
+        .pipe(Effect.provideService(DbService, counted), Effect.provide(transport)),
+    );
+
+    expect(prepared - batched + batches).toBe(13);
+    expect(keyed).toEqual(Array.from({ length: 10 }, () => 100));
+    const logged = await db
+      .select({ kind: guestCommsLog.kind, result: guestCommsLog.result, n: count() })
+      .from(guestCommsLog)
+      .where(eq(guestCommsLog.weddingId, weddingId))
+      .groupBy(guestCommsLog.kind, guestCommsLog.result);
+    expect(logged.toSorted((a, b) => a.kind.localeCompare(b.kind))).toEqual([
+      { kind: "address_confirmation", result: "sent", n: 1000 },
+      { kind: "save_the_date", result: "skipped", n: 1000 },
+    ]);
+    await db.delete(weddings).where(eq(weddings.id, weddingId));
   });
 });

@@ -156,6 +156,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "STRIPE_WEBHOOK_SECRET",
         ],
         optional: [
+          "CIRE_GUEST_LINK_SECRET",
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "STRIPE_CONNECT_CLIENT_ID",
@@ -182,6 +183,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_ARC_KID_SECRET",
         ],
         optional: [
+          "CIRE_GUEST_LINK_SECRET",
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
