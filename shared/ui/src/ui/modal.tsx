@@ -305,6 +305,7 @@ export function Modal(props: ModalProps) {
         announced = false;
         setRendered(true);
         dialog.removeAttribute("data-closing");
+        dialog.inert = false;
         if (!dialog.open) open(dialog);
       } else if (dialog.open) {
         announced = asking;
@@ -343,6 +344,7 @@ export function Modal(props: ModalProps) {
   async function closeWhenAnimationsFinish(dialog: HTMLDialogElement): Promise<void> {
     const token = ++closingToken;
     dialog.setAttribute("data-closing", "");
+    dialog.inert = true;
 
     void dialog.offsetHeight;
 
@@ -351,6 +353,7 @@ export function Modal(props: ModalProps) {
     if (token !== closingToken || !dialog.isConnected) return;
 
     dialog.removeAttribute("data-closing");
+    dialog.inert = false;
     if (dialog.open) {
       quiet = announced;
       close(dialog);

@@ -197,6 +197,39 @@ describe("Escape, after a press", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("takes no key or click while it leaves", async () => {
+    const pressed = vi.fn();
+    const [open, setOpen] = createSignal(false);
+    const { container, getByText } = render(() => (
+      <div style={{ "--ui-modal-exit": "1s" }}>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+        <Modal open={open()} onClose={() => setOpen(false)} label="Confirm test">
+          <button type="button" onClick={pressed}>
+            Confirm
+          </button>
+        </Modal>
+      </div>
+    ));
+    const dialog = container.querySelector("dialog");
+    if (!dialog) throw new Error("no dialog rendered");
+    await userEvent.click(getByText("Open"));
+    await entered(dialog);
+    const confirm = getByText("Confirm");
+    confirm.focus();
+
+    await userEvent.keyboard("{Escape}");
+    await frame();
+    exiting(dialog);
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(confirm, { force: true });
+
+    expect(pressed).not.toHaveBeenCalled();
+    await waitForClosed(dialog);
+    expect(pressed).not.toHaveBeenCalled();
+  });
+
   it("plays the exit when the focus has fallen to the page", async () => {
     const { dialog, onClose, getByText } = mount({ open: false });
     await userEvent.click(getByText("Open"));
