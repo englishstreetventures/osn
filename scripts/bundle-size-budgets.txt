@@ -109,7 +109,9 @@ cire/invites   worker  232900   # measured 232864
 # classes from @shared/ui's tooltip-classes.ts (+314 B: that module's chunk 232 B, TipNote's chunk +167 B, the
 # tooltip chunk -106 B, 21 B more elsewhere), so the branch lowers cire/host by 1639 B in all. The base measured
 # 605609 B on this machine. The threshold is the measured total.
-cire/host      static  603970   # measured 603970
+# cire/host is then raised by 26 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
+# accent look (englishstreetventures/osn#2839, 2026-12-15), 24 B on the branch below this one. The threshold is the measured total.
+cire/host      static  603996   # measured 603996
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

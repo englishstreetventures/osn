@@ -584,6 +584,18 @@ builds by name without the hash. First load: Node's `gzipSync`, default level,
 summed over the `.js` of `OrganiserApp`'s chunk, the renderer chunk and every
 chunk they import statically.*
 
+### `cire/host` raised for two popovers on the accent look
+
+The guest editor's cut-short event name and an RSVP's dietary picker take
+`variant="accent"` and set their text size and wrapping on a child. The total
+grows by 24 B on the branch below the tooltip move, from 605551 B to 605575 B
+across 111 files, and by 26 B on top of it, from 603970 B to 603996 B across
+110 files. The threshold is the measured total.
+
+*Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-host-popovers`.*
+
 ### `cire/host` went **up** on a change that made the first load smaller
 
 Worth recording, because it is the one way this guard's number can move in the

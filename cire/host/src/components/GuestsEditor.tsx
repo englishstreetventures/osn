@@ -768,6 +768,7 @@ export default function GuestsEditor(props: {
         }}
       >
         <PopoverContent
+          variant="accent"
           anchor={shownHead()?.el}
           side="bottom"
           initialFocus="content"
@@ -777,7 +778,7 @@ export default function GuestsEditor(props: {
           }}
           aria-label={`Event: ${shownHead()?.name ?? ""}`}
         >
-          {shownHead()?.name}
+          <div class="text-ui-sm wrap-break-word">{shownHead()?.name}</div>
         </PopoverContent>
       </Popover>
 

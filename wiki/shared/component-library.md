@@ -290,8 +290,10 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
   (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
   shadow, else the contract's `--ui-elev-2`, with no text size or wrapping of
   its own, so it keeps the text of where it is written (`cire/host`'s pickers,
-  module card, reply key and checklist popovers). The default look sets the
-  small text step and `shadow-md`.
+  module card, reply key, checklist popovers, the guest editor's cut-short event
+  name and an RSVP's dietary picker, the last two setting `text-ui-sm
+  wrap-break-word` themselves). The default look sets the small text step,
+  wrapping and `shadow-md`.
 
 > [!important] Why `PopoverContent` carries `data-kb-top-layer` twice
 > Kobalte's `Dialog` defaults to `modal: true` and sets `aria-hidden="true"` on
