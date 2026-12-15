@@ -399,12 +399,21 @@ export function RsvpPanel(props: RsvpPanelProps) {
   let tickOffered = false;
   let agreed: ReadonlySet<string> = new Set();
   createEffect(
-    () => ({ people: coveredIds(), asked: asksAnew(form(), covered()) }),
+    () => ({
+      people: coveredIds(),
+      asked: asksAnew(form(), covered()),
+      names: new Map(eventMembers().map((m) => [m.guestId, `${m.firstName}\n${m.lastName}`])),
+    }),
     (now, was) => {
       if (refused() === TICK && String(now.people) !== String(was?.people)) setError(null);
-      agreed = new Set(now.people.filter((id) => agreed.has(id)));
+      const renamed = [...now.names.keys()].filter(
+        (id) => was?.names.has(id) && was.names.get(id) !== now.names.get(id),
+      );
+      if (renamed.length > 0) dropDraftsOf(renamed);
+      const agrees = (id: string) => agreed.has(id) && !renamed.includes(id);
+      agreed = new Set(now.people.filter(agrees));
       if (tickOffered) {
-        if (now.asked.some((id) => !agreed.has(id))) setTicked(false);
+        if (now.asked.some((id) => !agreed.has(id) && !renamed.includes(id))) setTicked(false);
         return;
       }
       if (now.people.length === 0) return;
@@ -413,27 +422,18 @@ export function RsvpPanel(props: RsvpPanelProps) {
     },
   );
 
+  function dropDraftsOf(guestIds: readonly string[]) {
+    setReplyDrafts((held) => new Map([...held].filter(([id]) => !guestIds.includes(id))));
+    setDrafts(
+      (held) => new Map([...held].filter(([key]) => !guestIds.some((id) => isAnswerOf(key, id)))),
+    );
+  }
+
   function dropDrafts() {
     setReplyDrafts(new Map());
     setDrafts(new Map());
     agreed = new Set();
   }
-
-  createEffect(
-    () => new Map(eventMembers().map((m) => [m.guestId, `${m.firstName}\n${m.lastName}`])),
-    (now, was) => {
-      const renamed = [...now].flatMap(([id, name]) =>
-        was?.has(id) && was.get(id) !== name ? [id] : [],
-      );
-      if (renamed.length === 0) return;
-      const mine = (id: string) => renamed.includes(id);
-      setReplyDrafts((held) => new Map([...held].filter(([id]) => !mine(id))));
-      setDrafts(
-        (held) => new Map([...held].filter(([key]) => !renamed.some((id) => isAnswerOf(key, id)))),
-      );
-      agreed = new Set();
-    },
-  );
 
   const sharedOnFile = () => {
     const attending = eventMembers().filter((m) => rowOnFile(m.guestId)?.status === "attending");

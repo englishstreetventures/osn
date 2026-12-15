@@ -209,7 +209,7 @@ The re-read goes through the session the page already holds (`createInviteSync` 
 - **A newer read stops an older one**, and each ends after 8 seconds. A read is dropped when a save, a plus-one's change or a sign-out happened meanwhile.
 - **Saves from one page go one at a time**, so an older one never lands over a newer one.
 
-A plus-one renamed while their form is open loses what was typed for them there, and the tick is asked for again.
+A plus-one renamed while their form is open drops what was typed and ticked for them there; the tick still stands for the others it named.
 
 ### After RSVPs close
 

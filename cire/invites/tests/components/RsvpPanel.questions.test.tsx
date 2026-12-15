@@ -1065,8 +1065,7 @@ describe("a save, and what another device did", () => {
     fireEvent.click(tick());
     update({ members: [ada, { ...pat, firstName: "Quinn" }] });
     expect(tick().closest("label")?.textContent).not.toContain("Quinn");
-    expect(tick().checked).toBe(false);
-    fireEvent.click(tick());
+    expect(tick().checked).toBe(true);
     says("Quinn", "Attending");
     expect(diet("Quinn", "Vegan").checked).toBe(false);
     expect(choice(card("Quinn"), MEAL, "Lamb").checked).toBe(false);
