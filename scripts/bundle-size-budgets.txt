@@ -91,8 +91,9 @@ cire/invites   worker  233000   # measured 232909
 # Kobalte's Popover and Tooltip stay in the build through @shared/ui. UI SDK's tooltip is new to the build;
 # the portal's first chunk, which holds the sidebar and the RSVP view, grows by their code (the card's foot
 # alignment, the tip's return on Escape), and the bundler regroups the UI SDK code the palette's chunk shared.
-# No headroom: the threshold is the measured total.
-cire/host      static  606356   # measured 606356
+# cire/host is then raised by 145 B for the line under the seating chart's download that says what the file holds
+# (englishstreetventures/osn#1404, 2026-12-15). No headroom: the threshold is the measured total.
+cire/host      static  606501   # measured 606501
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

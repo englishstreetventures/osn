@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 232909 B | 233000 B *(raised for Solid 2 — see below)* |
-| cire/host | static | 603250 B | 603250 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, then the checklist row's popovers on UI SDK — see below)* |
+| cire/host | static | 606501 B | 606501 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 145 B for a line under the seating chart's download — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -246,10 +246,10 @@ the guard's warning regardless of how large or small the app's own baseline is:
 *Measured 2026-09-06 — clean `bun run build` at the worktree root with no
 `PUBLIC_*` vars set, then `scripts/guard-bundle-size.sh --all`, which prints
 each app's gzip total. Each row now mirrors its `# measured` comment in
-`scripts/bundle-size-budgets.txt`, which moves with the threshold: every row
-but cire/host's was last raised on the Solid 2 branch, whose section below
-carries its measurements, and cire/host's for UI SDK beta.25, whose section
-follows the pilot's.
+`scripts/bundle-size-budgets.txt`, which moves with the threshold. Most rows
+were last raised on the Solid 2 branch, whose section below carries their
+measurements; the comments over cire/host's and cire/invites' rows in that
+file say what raised each.
 That file is still the one the guard reads; this table only mirrors it.*
 
 The Solid 2 raises left no headroom: each threshold is its measured total,
