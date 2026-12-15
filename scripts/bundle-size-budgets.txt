@@ -53,8 +53,8 @@
 # The threshold is the measured total rounded up to the next 100 B and no more: Astro writes a random key
 # into each Worker build, which moved the total between 232864 and 232866 over six builds of one tree.
 # It is then raised for the questions the musubi link box asks and the states the "Wedding emails" box
-# tells, +1831 B on 233439.
-cire/invites   worker  235300   # measured 235270
+# tells, +1863 B on 233439.
+cire/invites   worker  235400   # measured 235302
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
