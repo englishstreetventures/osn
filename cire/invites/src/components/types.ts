@@ -68,6 +68,13 @@ export interface EventSummary {
    * payload (older API) or a test fixture without it falls back to no crop.
    */
   imageCrop?: ImageCrop | null;
+  /**
+   * The questions the couple ask about this event, as they arrived. Unproven,
+   * like the run of show: read only through `readQuestions`, which keeps the
+   * ones this build can draw, so a bad one costs the guest that question and
+   * never the invite. Absent below the Gold tier, and from an older API.
+   */
+  questions?: unknown;
 }
 
 export interface FamilyMember {
@@ -116,6 +123,11 @@ export interface PlusOneSaved {
    * which clears nothing — so absent reads as false.
    */
   dietaryCleared?: boolean;
+  /**
+   * The rename cleared the plus-one's meal choice and answers, with the consent
+   * behind them. Absent reads as false, like `dietaryCleared`.
+   */
+  answersCleared?: boolean;
 }
 
 export interface RsvpSummary {
@@ -218,6 +230,19 @@ export interface ClaimResult {
   members: FamilyMember[];
   events: EventSummary[];
   rsvps: RsvpSummary[];
+  /**
+   * The household's meal choices and answers on file, as they arrived: from the
+   * claim, then from each save. Unproven, like an event's `questions`: read only
+   * through `readAnswers`. Absent from a household with none below Gold.
+   */
+  answers?: unknown;
+  /**
+   * Each event's `questions` as the page last read them again, by event id, for
+   * a page whose questions fell behind the couple's (`withQuestionsRead`). Never
+   * on the wire. Kept beside the events rather than written into them, so every
+   * event stays the object its card and its open sheet were drawn from.
+   */
+  questionsRead?: ReadonlyMap<string, unknown>;
   /**
    * The invite's CLOSING SECTION — the couple's sign-off to this household.
    * Delivered here rather than in the public `GET /api/invite/:slug` because it
