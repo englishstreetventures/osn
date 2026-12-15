@@ -395,7 +395,8 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   The Print button and the browser's own print both fire the pair.
 - **The venue file** an owner downloads here is each event's plan in use
   (`SEATING_VENUE_FILE`); the locked card's is every plan
-  (`LOCKED_EXPORTS.seating`).
+  (`LOCKED_EXPORTS.seating`). A line under the button, shown with it, says the
+  file includes meals and dietary needs, so an owner knows what they pass on.
 - State is the view's own, dropped with it: no wedding cache store holds the
   chart.
 
