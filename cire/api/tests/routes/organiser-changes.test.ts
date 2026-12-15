@@ -8,6 +8,9 @@ import {
   guestEvents,
   imports,
   organiserSessions,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
+  rsvpQuestions,
   rsvps,
   runOfShowItems,
   seatingAssignments,
@@ -2164,7 +2167,7 @@ describe("a change's warnings are read for its preview only", () => {
   const isWarningRead = (sql: string) =>
     sql.includes("char(31)") || /^select .* from "rsvps" where "rsvps"\."guest_id" in/.test(sql);
 
-  it("warns of the RSVP and the seat a removal loses, and reads neither to apply or revert it", async () => {
+  it("warns of the RSVP, the seat and the answers a removal loses, and reads none of them to apply or revert it", async () => {
     const { app, db } = buildApp();
     const seed = await ownerPost(app, `${CHANGES_BASE}/preview`, {
       eventsCsv: EVENTS_CSV,
@@ -2218,6 +2221,42 @@ describe("a change's warnings are read for its preview only", () => {
       })
       .run();
 
+    const ada = db.select().from(guests).where(eq(guests.firstName, "Ada")).get()!;
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      eventId: reception.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.insert(rsvpQuestions)
+      .values([
+        { ...question, id: "rq_song", kind: "text", scope: "person", prompt: "Song?" },
+        { ...question, id: "rq_bus", kind: "yes_no", scope: "household", prompt: "Bus?" },
+      ])
+      .run();
+    db.insert(rsvpAnswers)
+      .values({
+        questionId: "rq_song",
+        eventId: reception.id,
+        guestId: bo.id,
+        textValue: "Dancing Queen",
+        answeredBy: "guest",
+        updatedAt: now,
+      })
+      .run();
+    db.insert(rsvpHouseholdAnswers)
+      .values(
+        [bo.familyId, ada.familyId].map((familyId) => ({
+          questionId: "rq_bus",
+          eventId: reception.id,
+          familyId,
+          boolValue: true,
+          answeredBy: "household" as const,
+          updatedAt: now,
+        })),
+      )
+      .run();
+
     const recorded = recordStatements(db);
     const warningReads = () => recorded.map((r) => r.sql).filter(isWarningRead).length;
     const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
@@ -2229,17 +2268,18 @@ describe("a change's warnings are read for its preview only", () => {
     expect(body.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([
       expect.stringMatching(/^Removing guest Bo would lose their RSVP: status=attending/),
       "This change clears 1 seat from the seating chart. Reverting it does not bring them back.",
+      "This change deletes 2 answers to your RSVP questions. Reverting it does not bring them back.",
     ]);
-    expect(warningReads()).toBe(2);
+    expect(warningReads()).toBe(4);
 
     const applied = await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId: body.changeId });
     expect(applied.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeUndefined();
-    expect(warningReads()).toBe(2);
+    expect(warningReads()).toBe(4);
     const reverted = await ownerPost(app, `${CHANGES_BASE}/revert`, { changeId: body.changeId });
     expect(reverted.status).toBe(200);
     expect(db.select().from(guests).where(eq(guests.firstName, "Bo")).get()).toBeTruthy();
-    expect(warningReads()).toBe(2);
+    expect(warningReads()).toBe(4);
     for (const res of [applied, reverted]) {
       const { summary } = (await res.json()) as { summary: Record<string, unknown> };
       expect(summary.guestsRemoved).toBeTypeOf("number");
@@ -2252,7 +2292,7 @@ describe("a change's warnings are read for its preview only", () => {
     });
     const quiet = (await unchanged.json()) as { warnings: string[] };
     expect(quiet.warnings.filter((w) => /RSVP|seating chart/.test(w))).toEqual([]);
-    expect(warningReads()).toBe(2);
+    expect(warningReads()).toBe(4);
   });
 
   it("reads no warning to revert a change, by any of the revert's paths", async () => {

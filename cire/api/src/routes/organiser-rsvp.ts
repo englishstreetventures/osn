@@ -1,6 +1,8 @@
 import {
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
@@ -17,6 +19,13 @@ import { OrganiserRsvpBody } from "../schemas/rsvp";
 import { organiserRsvpService } from "../services/organiser-rsvp";
 
 const manualParse = { parse: () => ({}) };
+
+const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
+  ORGANISER_DIETARY_ATTESTATION.version,
+  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+  ORGANISER_RSVP_ATTESTATION.version,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+]);
 
 /**
  * Organiser-recorded RSVPs (platform Phase 0, [[platform-plan]] §3.3):
@@ -49,8 +58,15 @@ const manualParse = { parse: () => ({}) };
  * change never re-attests data nobody re-confirmed.
  *
  * Dietary data on a plus-one's reply needs the organiser's plus-one
- * attestation (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION`) for the name the row
- * carries now; on anyone else's, the guest attestation.
+ * attestation (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION` or its RSVP copy) for
+ * the name the row carries now; on anyone else's, the guest attestation.
+ *
+ * `answers` records the guest's answers to the couple's questions of this
+ * event and their household's, written with the reply in one D1 batch; absent
+ * keeps every stored answer. Answers need a gold wedding (402), the
+ * organiser's RSVP attestation ticked (422 `consent_required`), answers the
+ * guest may give (422 `answer_invalid`) and the wording the portal showed
+ * (409 `question_changed`).
  *
  * The wedding's RSVP DEADLINE does not gate this route. It closes the GUEST
  * invite (`POST /api/rsvp` → 403 `rsvp_closed`) so late self-service replies
@@ -87,11 +103,7 @@ export const createOrganiserRsvpRoutes = (
                 set.status = 422;
                 return { error: "Dietary requirements need the guest's consent to store" };
               }
-              if (
-                hasDietaryData &&
-                body.dietaryAttestation !== ORGANISER_DIETARY_ATTESTATION.version &&
-                body.dietaryAttestation !== ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version
-              ) {
+              if (hasDietaryData && !ORGANISER_ATTESTATIONS.has(body.dietaryAttestation)) {
                 set.status = 422;
                 yield* Effect.logWarning("organiser rsvp: dietary attestation version refused");
                 return { error: "dietary_attestation_outdated" };
@@ -112,6 +124,7 @@ export const createOrganiserRsvpRoutes = (
                 dietaryConsent: body.dietaryConsent,
                 dietaryAttestation: body.dietaryAttestation,
                 dietaryAttestedName: body.dietaryAttestedName,
+                answers: body.answers,
               });
               return { rsvp };
             }).pipe(
@@ -160,6 +173,27 @@ export const createOrganiserRsvpRoutes = (
                       "organiser rsvp: dietary attestation names another person",
                     );
                     return { error: "dietary_attestation_mismatch" };
+                  }),
+                AnswersNeedGold: () =>
+                  Effect.sync(() => {
+                    set.status = 402;
+                    return { error: "payment_required", tier: "gold" };
+                  }),
+                AnswerInvalid: () =>
+                  Effect.sync(() => {
+                    set.status = 422;
+                    return { error: "answer_invalid" };
+                  }),
+                AnswerConsentRequired: () =>
+                  Effect.sync(() => {
+                    set.status = 422;
+                    return { error: "consent_required" };
+                  }),
+                QuestionChanged: () =>
+                  Effect.gen(function* () {
+                    set.status = 409;
+                    yield* Effect.logWarning("organiser rsvp: an answer's question changed");
+                    return { error: "question_changed" };
                   }),
               }),
               Effect.catchDefect(() =>

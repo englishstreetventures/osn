@@ -1,15 +1,30 @@
-import { events, families, guestEvents, guests } from "@cire/db";
+import { events, families, guestEvents, guests, rsvps, weddings } from "@cire/db";
 import {
+  consentCoversAnswers,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
+  rsvpConsentVersionFor,
   type DietaryPreset,
 } from "@cire/dietary";
 import { and, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
-import type { ConsentSource } from "./rsvp";
-import { PlusOneChanged, rsvpService } from "./rsvp";
+import { DbService, dbQuery, outerColumn } from "../db";
+import type { ConsentSource, RsvpInput } from "./rsvp";
+import { PlusOneChanged, QuestionChanged, rsvpService } from "./rsvp";
+import {
+  type AnswerPlan,
+  type AnswerRequest,
+  aliased,
+  answerContextColumns,
+  decodeAnswerContext,
+  planAnswers,
+} from "./rsvp-answers";
+import { pairKey } from "./rsvp-changes";
+import { tierAtLeast } from "./tiers";
 
 class GuestNotInWedding extends Data.TaggedError("GuestNotInWedding") {}
 
@@ -20,6 +35,22 @@ class GuestNotInvitedToEvent extends Data.TaggedError("GuestNotInvitedToEvent") 
 class PlusOneDietaryUnavailable extends Data.TaggedError("PlusOneDietaryUnavailable") {}
 
 class DietaryAttestationMismatch extends Data.TaggedError("DietaryAttestationMismatch") {}
+
+class AnswersNeedGold extends Data.TaggedError("AnswersNeedGold") {}
+
+class AnswerInvalid extends Data.TaggedError("AnswerInvalid") {}
+
+class AnswerConsentRequired extends Data.TaggedError("AnswerConsentRequired") {}
+
+const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
+  ORGANISER_DIETARY_ATTESTATION.version,
+  ORGANISER_RSVP_ATTESTATION.version,
+]);
+
+const ORGANISER_PLUS_ONE_ATTESTATIONS: ReadonlySet<string> = new Set([
+  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+]);
 
 interface OrganiserRsvpInput {
   weddingId: string;
@@ -44,8 +75,11 @@ interface OrganiserRsvpInput {
    *  that is neither organiser attestation's. */
   dietaryAttestation: string;
   /** The full name the portal showed a plus-one's box for. Checked only on a
-   *  plus-one's dietary data, inside the write. */
+   *  plus-one's dietary data or answers, inside the write. */
   dietaryAttestedName: string;
+  /** Answers to the couple's questions of this event: the guest's own, and
+   *  their household's. Absent or empty keeps every stored answer. */
+  answers?: readonly AnswerRequest[];
 }
 
 export interface OrganiserRsvpResult {
@@ -55,6 +89,21 @@ export interface OrganiserRsvpResult {
   dietary: string;
   dietaryPresets: readonly DietaryPreset[];
   consentSource: ConsentSource;
+}
+
+function answerFacts(guestId: string, eventId: string) {
+  const member = alias(guests, "event_member");
+  const invite = alias(guestEvents, "event_invite");
+  const reply = alias(rsvps, "event_reply");
+  return {
+    ...answerContextColumns(outerColumn(guests.familyId)),
+    tier: weddings.tier,
+    invited:
+      sql<string>`(SELECT json_group_array(json_object('guestId', ${member.id}, 'plusOne', ${member.plusOneOfGuestId} IS NOT NULL, 'status', ${reply.status})) FROM ${aliased(guests, member)} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${member.id} AND ${invite.eventId} = ${eventId} LEFT JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} AND ${reply.eventId} = ${eventId} WHERE ${member.familyId} = ${outerColumn(guests.familyId)})`.as(
+        "event_invited",
+      ),
+    guestId: sql<string>`${guestId}`.as("answer_guest"),
+  };
 }
 
 export const organiserRsvpService = {
@@ -67,7 +116,11 @@ export const organiserRsvpService = {
     | GuestNotInvitedToEvent
     | PlusOneDietaryUnavailable
     | PlusOneChanged
-    | DietaryAttestationMismatch,
+    | DietaryAttestationMismatch
+    | AnswersNeedGold
+    | AnswerInvalid
+    | QuestionChanged
+    | AnswerConsentRequired,
     DbService
   > {
     const { weddingId, guestId, eventId, status, actorOsnProfileId } = input;
@@ -75,35 +128,53 @@ export const organiserRsvpService = {
     const dietaryPresets = input.dietary?.presets ?? [];
     const consentSource: ConsentSource = "organiser_attested";
     const hasDietaryData = dietary.length > 0 || dietaryPresets.length > 0;
-    const dietaryConsent = hasDietaryData && input.dietaryConsent;
+    const requests = input.answers ?? [];
 
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [guestRow] = yield* dbQuery(() =>
-        db
-          .select({
-            familyId: guests.familyId,
-            plusOneOf: guests.plusOneOfGuestId,
-            eventInWedding:
-              sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
-                Number,
-              ),
-            invited:
-              sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
-                Number,
-              ),
-          })
-          .from(guests)
-          .innerJoin(families, eq(guests.familyId, families.id))
-          .where(
-            and(
-              eq(guests.id, guestId),
-              eq(families.weddingId, weddingId),
-              eq(families.kind, "guest"),
-            ),
-          )
-          .all(),
+      const factsRead =
+        requests.length === 0
+          ? Effect.succeed([])
+          : dbQuery(() =>
+              db
+                .select(answerFacts(guestId, eventId))
+                .from(guests)
+                .innerJoin(families, eq(guests.familyId, families.id))
+                .innerJoin(weddings, eq(weddings.id, families.weddingId))
+                .where(and(eq(guests.id, guestId), eq(families.weddingId, weddingId)))
+                .all(),
+            );
+      const [[guestRow], [facts]] = yield* Effect.all(
+        [
+          dbQuery(() =>
+            db
+              .select({
+                familyId: guests.familyId,
+                plusOneOf: guests.plusOneOfGuestId,
+                eventInWedding:
+                  sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
+                    Number,
+                  ),
+                invited:
+                  sql<number>`EXISTS (SELECT 1 FROM ${guestEvents} WHERE ${guestEvents.guestId} = ${guestId} AND ${guestEvents.eventId} = ${eventId})`.mapWith(
+                    Number,
+                  ),
+              })
+              .from(guests)
+              .innerJoin(families, eq(guests.familyId, families.id))
+              .where(
+                and(
+                  eq(guests.id, guestId),
+                  eq(families.weddingId, weddingId),
+                  eq(families.kind, "guest"),
+                ),
+              )
+              .all(),
+          ),
+          factsRead,
+        ],
+        { concurrency: "unbounded" },
       );
       if (!guestRow) return yield* Effect.fail(new GuestNotInWedding());
       if (!guestRow.eventInWedding) return yield* Effect.fail(new EventNotInWedding());
@@ -113,17 +184,51 @@ export const organiserRsvpService = {
       if (
         hasDietaryData &&
         isPlusOne &&
-        input.dietaryAttestation !== ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version
+        !ORGANISER_PLUS_ONE_ATTESTATIONS.has(input.dietaryAttestation)
       ) {
         return yield* Effect.fail(new PlusOneDietaryUnavailable());
       }
-      if (
-        hasDietaryData &&
-        !isPlusOne &&
-        input.dietaryAttestation !== ORGANISER_DIETARY_ATTESTATION.version
-      ) {
+      if (hasDietaryData && !isPlusOne && !ORGANISER_ATTESTATIONS.has(input.dietaryAttestation)) {
         return yield* Effect.fail(new DietaryAttestationMismatch());
       }
+
+      const covered =
+        input.dietaryConsent &&
+        consentCoversAnswers(input.dietaryAttestation, consentSource, isPlusOne);
+      let plan: AnswerPlan | null = null;
+      if (requests.length > 0) {
+        if (!facts || !tierAtLeast(facts.tier, "gold")) {
+          return yield* Effect.fail(new AnswersNeedGold());
+        }
+        const invited = JSON.parse(facts.invited) as Array<{
+          guestId: string;
+          plusOne: number;
+          status: string | null;
+        }>;
+        const planned = yield* Effect.sync(() =>
+          planAnswers({
+            familyId: guestRow.familyId,
+            requests,
+            replies: [{ guestId, eventId, status, covers: covered }],
+            guests: new Map(invited.map((g) => [g.guestId, { plusOne: g.plusOne === 1 }])),
+            storedStatus: new Map(
+              invited.flatMap((g) =>
+                g.status === null ? [] : [[pairKey(g.guestId, eventId), g.status] as const],
+              ),
+            ),
+            context: decodeAnswerContext(facts),
+            answeredBy: () => "organiser",
+            defaultGuestId: guestId,
+          }),
+        ).pipe(Effect.withSpan("cire.rsvp.answers.validate"));
+        if (planned === "answer_invalid") return yield* Effect.fail(new AnswerInvalid());
+        if (planned === "question_changed") return yield* Effect.fail(new QuestionChanged());
+        if (planned === "consent_required") return yield* Effect.fail(new AnswerConsentRequired());
+        plan = planned;
+      }
+      const carries = plan?.carrying.has(pairKey(guestId, eventId)) === true;
+      const writes = plan?.writes;
+      const attestedName = isPlusOne && carries ? input.dietaryAttestedName : undefined;
 
       if (input.dietary === null) {
         const stored = yield* rsvpService.recordStatus({
@@ -133,22 +238,42 @@ export const organiserRsvpService = {
           eventId,
           status,
           recordedByOsnProfileId: actorOsnProfileId,
+          attestedName,
+          answers:
+            writes === undefined
+              ? undefined
+              : {
+                  writes,
+                  plusOne: isPlusOne,
+                  consentVersion: carries ? rsvpConsentVersionFor(consentSource, isPlusOne) : null,
+                },
         });
         return { guestId, eventId, ...stored };
       }
 
-      const reply = {
+      const reply: RsvpInput = {
         guestId,
         eventId,
         status,
         dietary,
         dietaryPresets,
-        dietaryConsent,
+        dietaryConsent: input.dietaryConsent && (hasDietaryData || carries),
         consentSource,
+        consentVersion: covered ? rsvpConsentVersionFor(consentSource, isPlusOne) : undefined,
+        answersConsent: covered ? "stamp" : "keep",
         plusOne: isPlusOne,
         recordedByOsnProfileId: actorOsnProfileId,
       };
-      if (hasDietaryData && isPlusOne) {
+      if (writes !== undefined) {
+        yield* rsvpService.recordReply(
+          {
+            ...reply,
+            attestedName:
+              isPlusOne && (hasDietaryData || carries) ? input.dietaryAttestedName : undefined,
+          },
+          writes,
+        );
+      } else if (hasDietaryData && isPlusOne) {
         const written = yield* rsvpService.submitRsvpIfNamed(reply, input.dietaryAttestedName);
         if (!written) return yield* Effect.fail(new PlusOneChanged());
       } else {

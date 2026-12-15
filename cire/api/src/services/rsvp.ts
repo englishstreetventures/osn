@@ -1,4 +1,4 @@
-import { rsvps, guests } from "@cire/db";
+import { families, rsvps, guests } from "@cire/db";
 import {
   GUEST_DIETARY_CONSENT,
   ORGANISER_DIETARY_ATTESTATION,
@@ -8,9 +8,9 @@ import {
   serialisePresets,
   type DietaryPreset,
 } from "@cire/dietary";
-import { eq, getTableColumns, sql, type SQL } from "drizzle-orm";
+import { eq, type GetColumnData, getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias, type AnySQLiteColumn, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import type { Db, ReturningTail } from "../db";
@@ -21,10 +21,20 @@ import {
   commitGroupedBatches,
   commitGroupedBatchesReturning,
   driverErrorText,
+  MAX_STATEMENTS_PER_BATCH,
+  outerColumn,
 } from "../db";
-import { metricRsvpUpserted } from "../metrics";
+import { metricRsvpAnswerSaved, metricRsvpUpserted } from "../metrics";
 import type { RsvpWriter } from "../metrics";
-import type { RsvpRecord } from "../schemas/rsvp";
+import type { GuestAnswer, RsvpRecord } from "../schemas/rsvp";
+import {
+  type AnswerWrites,
+  answerStatements,
+  decodeGuestAnswers,
+  guestAnswersJson,
+  holdsAnswers,
+  storedConsentCovers,
+} from "./rsvp-answers";
 import {
   buildHostStatusStatement,
   buildRecordStatement,
@@ -48,6 +58,15 @@ export type ConsentSource = (typeof rsvps.$inferSelect)["consentSource"];
  *  household's alike. */
 export class PlusOneChanged extends Data.TaggedError("PlusOneChanged") {}
 
+/** An answer refused inside the write: its question, option, invitation,
+ *  reply or consent changed after the caller's read. 409-class, so the writer
+ *  reloads and answers what the couple asks now. */
+export class QuestionChanged extends Data.TaggedError("QuestionChanged") {}
+
+/** A save whose answers, and the replies they must commit beside, do not fit
+ *  one D1 batch. 400-class: the save is refused whole rather than split. */
+export class TooManyAnswers extends Data.TaggedError("TooManyAnswers") {}
+
 function namedNow(guestId: string, name: string): SQL {
   return sql`EXISTS (SELECT 1 FROM ${guests} WHERE ${guests.id} = ${guestId} AND trim(${guests.firstName} || ' ' || ${guests.lastName}) = ${name.trim()})`;
 }
@@ -60,6 +79,33 @@ function namedNow(guestId: string, name: string): SQL {
  */
 export function isAttestedNameRefusal(error: unknown): boolean {
   return driverErrorText(error).includes("NOT NULL constraint failed: rsvps.status");
+}
+
+/**
+ * Whether a failed write is an answer refused by its own checks (see
+ * `answerStatements`): the guard writes NULL into the NOT NULL `answered_by`
+ * of either answer table, and nothing else ever does.
+ */
+export function isAnswerGuardRefusal(error: unknown): boolean {
+  return /NOT NULL constraint failed: rsvp_(household_)?answers\.answered_by/.test(
+    driverErrorText(error),
+  );
+}
+
+function refusedInsideTheWrite(
+  error: unknown,
+): Effect.Effect<never, PlusOneChanged | QuestionChanged> {
+  if (isAttestedNameRefusal(error)) return Effect.fail(new PlusOneChanged());
+  if (isAnswerGuardRefusal(error)) return Effect.fail(new QuestionChanged());
+  return Effect.die(error);
+}
+
+function countAnswers(writes: AnswerWrites | undefined): Effect.Effect<void> {
+  return Effect.sync(() => {
+    for (const write of [...(writes?.person ?? []), ...(writes?.household ?? [])]) {
+      metricRsvpAnswerSaved(write.kind, write.answeredBy);
+    }
+  });
 }
 
 /**
@@ -125,14 +171,33 @@ export interface RsvpInput {
   submittedViaLink?: boolean;
   recordedByOsnProfileId?: string | null;
   attestedName?: string;
+  /** The consent version a ticked box stamps, when the writer named the words
+   *  it showed; otherwise the dietary-only copy {@link dietaryConsentVersionFor}
+   *  picks. */
+  consentVersion?: string;
+  /**
+   * Without `dietaryConsent`: what a reply that holds answers does with its
+   * consent record — keep it as stored (the default), or stamp it afresh
+   * (`"stamp"`, a box ticked over a reply that brings no new data). A reply
+   * holding no answers clears it either way. With `dietaryConsent` for the
+   * dietary-only copy, such a reply keeps a record its own writer made for the
+   * RSVP copy, which covers the dietary needs too. Decided inside the write, so
+   * an answer written by another save since the caller's read still counts.
+   */
+  answersConsent?: "keep" | "stamp";
+}
+
+function stampedVersion(input: RsvpInput): string {
+  return (
+    input.consentVersion ??
+    dietaryConsentVersionFor(input.consentSource ?? "guest", input.plusOne ?? false)
+  );
 }
 
 function rsvpUpsertRow(input: RsvpInput, now: Date) {
   const consentSource: ConsentSource = input.consentSource ?? "guest";
   const dietaryConsentAt = input.dietaryConsent ? now : null;
-  const dietaryConsentVersion = input.dietaryConsent
-    ? dietaryConsentVersionFor(consentSource, input.plusOne ?? false)
-    : null;
+  const dietaryConsentVersion = input.dietaryConsent ? stampedVersion(input) : null;
   const submittedByGuestId = input.submittedByGuestId ?? null;
   const recordedByOsnProfileId = input.recordedByOsnProfileId ?? null;
   const set = {
@@ -162,13 +227,47 @@ function rsvpUpsertRow(input: RsvpInput, now: Date) {
   };
 }
 
+function upsertSet(input: RsvpInput, row: ReturnType<typeof rsvpUpsertRow>) {
+  const { set, values } = row;
+  const holds = holdsAnswers(input.guestId, input.eventId);
+  if (input.dietaryConsent && input.consentVersion !== undefined) return set;
+  if (input.dietaryConsent) {
+    const covered = sql`${holds} AND ${rsvps.consentSource} = ${set.consentSource} AND ${storedConsentCovers(input.plusOne ?? false)}`;
+    const consentAt = values.dietaryConsentAt;
+    return {
+      ...set,
+      dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${consentAt === null ? null : rsvps.dietaryConsentAt.mapToDriverValue(consentAt)} END`,
+      dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${set.dietaryConsentVersion} END`,
+      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE ${set.dietaryAttestedByOsnProfileId} END`,
+    };
+  }
+  if (input.answersConsent === "stamp") {
+    const attester = set.consentSource === "organiser_attested" ? set.recordedByOsnProfileId : null;
+    return {
+      ...set,
+      dietaryConsentAt: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryConsentAt.mapToDriverValue(values.createdAt)} END`,
+      dietaryConsentVersion: sql`CASE WHEN ${holds} THEN ${stampedVersion(input)} END`,
+      dietaryAttestedByOsnProfileId: sql`CASE WHEN ${holds} THEN ${attester} END`,
+    };
+  }
+  return {
+    ...set,
+    consentSource: sql`CASE WHEN ${holds} THEN ${rsvps.consentSource} ELSE ${set.consentSource} END`,
+    dietaryConsentAt: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryConsentAt} END`,
+    dietaryConsentVersion: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryConsentVersion} END`,
+    dietaryAttestedByOsnProfileId: sql`CASE WHEN ${holds} THEN ${rsvps.dietaryAttestedByOsnProfileId} END`,
+  };
+}
+
 function buildRsvpUpsertStatements(
   db: Db,
   inputs: readonly RsvpInput[],
   now: Date,
 ): BatchItem<"sqlite">[] {
   return inputs.map((input) => {
-    const { values, set } = rsvpUpsertRow(input, now);
+    const row = rsvpUpsertRow(input, now);
+    const { values } = row;
+    const set = upsertSet(input, row);
     const status =
       input.attestedName === undefined
         ? values.status
@@ -246,6 +345,63 @@ function buildFamilyRsvpsQuery(db: Db, familyId: string) {
     .where(eq(guests.familyId, familyId));
 }
 
+type TailRow = { [K in keyof RsvpRow]: RsvpRow[K] | null } & { answers: string | null };
+type ReplyRow = RsvpRow & { answers: string | null };
+
+const isReplyRow = (row: TailRow): row is ReplyRow => row.guestId !== null;
+
+const tailColumn = <C extends AnySQLiteColumn>(column: C) =>
+  sql<GetColumnData<C> | null>`${column}`.as(column.name);
+const noColumn = <C extends AnySQLiteColumn>(column: C) =>
+  sql<GetColumnData<C> | null>`NULL`.as(column.name);
+
+// WARNING: alias both halves by the same names; D1's batch path keys a union's rows by name, and a mismatch drops a column.
+function buildFamilyRepliesAndAnswers(db: Db, familyId: string) {
+  const submitter = alias(guests, "submitter");
+  const replies = db
+    .select({
+      guestId: tailColumn(rsvps.guestId),
+      eventId: tailColumn(rsvps.eventId),
+      status: tailColumn(rsvps.status),
+      dietary: tailColumn(rsvps.dietary),
+      dietaryPresets: tailColumn(rsvps.dietaryPresets),
+      dietaryConsentVersion: tailColumn(rsvps.dietaryConsentVersion),
+      consentSource: tailColumn(rsvps.consentSource),
+      plusOneOf: tailColumn(guests.plusOneOfGuestId),
+      submittedByGuestId: tailColumn(rsvps.submittedByGuestId),
+      submittedByFirstName: tailColumn(submitter.firstName),
+      answers: sql<string | null>`NULL`.as("answers"),
+    })
+    .from(rsvps)
+    .innerJoin(guests, eq(rsvps.guestId, guests.id))
+    .leftJoin(submitter, eq(submitter.id, rsvps.submittedByGuestId))
+    .where(eq(guests.familyId, familyId));
+  const answers = db
+    .select({
+      guestId: noColumn(rsvps.guestId),
+      eventId: noColumn(rsvps.eventId),
+      status: noColumn(rsvps.status),
+      dietary: noColumn(rsvps.dietary),
+      dietaryPresets: noColumn(rsvps.dietaryPresets),
+      dietaryConsentVersion: noColumn(rsvps.dietaryConsentVersion),
+      consentSource: noColumn(rsvps.consentSource),
+      plusOneOf: noColumn(guests.plusOneOfGuestId),
+      submittedByGuestId: noColumn(rsvps.submittedByGuestId),
+      submittedByFirstName: noColumn(guests.firstName),
+      answers: guestAnswersJson(outerColumn(families.id)).as("answers"),
+    })
+    .from(families)
+    .where(eq(families.id, familyId));
+  return unionAll(replies, answers) as ReturningTail<TailRow>;
+}
+
+/** A household's replies after a save, and its answers as it may see them
+ *  (absent while its wedding is below gold). */
+export interface RsvpList {
+  rsvps: RsvpRecord[];
+  answers?: GuestAnswer[];
+}
+
 export const rsvpService = {
   /**
    * Upsert one RSVP. Caller MUST validate `guestId` belongs to the claimed
@@ -321,7 +477,9 @@ export const rsvpService = {
   submitRsvpIfNamed(input: RsvpInput, name: string): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const { values, set } = rsvpUpsertRow(input, new Date());
+      const row = rsvpUpsertRow(input, new Date());
+      const { values } = row;
+      const set = upsertSet(input, row);
       const named = namedNow(input.guestId, name);
 
       const encoded = {
@@ -382,6 +540,15 @@ export const rsvpService = {
    * organiser, after the upsert, so the status and its record commit together
    * or not at all. `familyId` must be the guest's household in `weddingId`.
    * Returns the row as stored.
+   *
+   * `answers`, when given, commit in the same batch: their clears before the
+   * upsert, their writes after it, each refusing the whole batch with
+   * {@link QuestionChanged} when its own checks fail. When they write an
+   * answer, `consentVersion` names the organiser's attestation: the reply keeps
+   * a stored consent record that already covers answers, and otherwise takes
+   * the attestation, made now by this organiser. `attestedName` guards a
+   * plus-one's write as `RsvpInput.attestedName` does, refusing the batch with
+   * {@link PlusOneChanged}.
    */
   recordStatus(input: {
     weddingId: string;
@@ -390,6 +557,12 @@ export const rsvpService = {
     eventId: string;
     status: RsvpInput["status"];
     recordedByOsnProfileId: string;
+    attestedName?: string;
+    answers?: {
+      writes: AnswerWrites;
+      consentVersion: string | null;
+      plusOne: boolean;
+    };
   }): Effect.Effect<
     {
       status: RsvpInput["status"];
@@ -397,29 +570,43 @@ export const rsvpService = {
       dietaryPresets: DietaryPreset[];
       consentSource: ConsentSource;
     },
-    never,
+    QuestionChanged | PlusOneChanged,
     DbService
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const holdsDietary = sql`${rsvps.dietary} <> '' OR ${rsvps.dietaryPresets} <> '' OR ${rsvps.dietaryConsentVersion} IS NOT NULL`;
       const now = new Date();
+      const attest = input.answers?.consentVersion ?? null;
+      const covered = storedConsentCovers(input.answers?.plusOne ?? false);
+      const attested =
+        attest === null
+          ? {}
+          : {
+              dietaryConsentAt: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentAt} ELSE ${rsvps.dietaryConsentAt.mapToDriverValue(now)} END`,
+              dietaryConsentVersion: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryConsentVersion} ELSE ${attest} END`,
+              consentSource: sql`CASE WHEN ${covered} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
+              dietaryAttestedByOsnProfileId: sql`CASE WHEN ${covered} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE ${input.recordedByOsnProfileId} END`,
+            };
       const upsert = db
         .insert(rsvps)
         .values({
           id: crypto.randomUUID(),
           guestId: input.guestId,
           eventId: input.eventId,
-          status: input.status,
+          status:
+            input.attestedName === undefined
+              ? input.status
+              : sql`CASE WHEN ${namedNow(input.guestId, input.attestedName)} THEN ${input.status} END`,
           dietary: "",
           dietaryPresets: "",
-          dietaryConsentAt: null,
-          dietaryConsentVersion: null,
+          dietaryConsentAt: attest === null ? null : now,
+          dietaryConsentVersion: attest,
           consentSource: "organiser_attested",
           submittedByGuestId: null,
           submittedViaLink: false,
           recordedByOsnProfileId: input.recordedByOsnProfileId,
-          dietaryAttestedByOsnProfileId: null,
+          dietaryAttestedByOsnProfileId: attest === null ? null : input.recordedByOsnProfileId,
           createdAt: now,
         })
         .onConflictDoUpdate({
@@ -431,6 +618,7 @@ export const rsvpService = {
             consentSource: sql`CASE WHEN ${holdsDietary} THEN ${rsvps.consentSource} ELSE 'organiser_attested' END`,
             recordedByOsnProfileId: input.recordedByOsnProfileId,
             dietaryAttestedByOsnProfileId: sql`CASE WHEN ${holdsDietary} THEN ${rsvps.dietaryAttestedByOsnProfileId} ELSE NULL END`,
+            ...attested,
           },
         })
         .returning({
@@ -450,8 +638,14 @@ export const rsvpService = {
         },
         now,
       );
-      const results = yield* dbQuery(() => commitBatchResults(db, [upsert, record]));
-      const rows = results[0] as readonly {
+      const { clears, upserts } = input.answers
+        ? answerStatements(db, input.answers.writes, now)
+        : { clears: [], upserts: [] };
+      const results = yield* Effect.tryPromise({
+        try: () => commitBatchResults(db, [...clears, upsert, ...upserts, record]),
+        catch: (error) => error,
+      }).pipe(Effect.catch(refusedInsideTheWrite));
+      const rows = results[clears.length] as readonly {
         status: RsvpInput["status"];
         dietary: string;
         dietaryPresets: string;
@@ -460,6 +654,7 @@ export const rsvpService = {
       const row = rows[0];
       if (!row) return yield* Effect.die(new Error("rsvp upsert returned no row"));
       yield* Effect.sync(() => metricRsvpUpserted(input.status, "organiser", "ok"));
+      yield* countAnswers(input.answers?.writes);
       return {
         status: row.status,
         dietary: row.dietary,
@@ -467,6 +662,37 @@ export const rsvpService = {
         consentSource: row.consentSource,
       };
     }).pipe(Effect.withSpan("cire.rsvp.recordStatus"));
+  },
+
+  /**
+   * An organiser's full reply with answers: the reply's upsert and the
+   * answers' statements in one D1 batch, the clears first, so the reply and
+   * its answers commit together or not at all. A reply carrying an
+   * `attestedName` refuses the batch with {@link PlusOneChanged} when the name
+   * has moved; an answer whose own checks fail, with {@link QuestionChanged}.
+   * Same precondition as {@link submitRsvps}.
+   */
+  recordReply(
+    input: RsvpInput,
+    answers: AnswerWrites,
+  ): Effect.Effect<void, PlusOneChanged | QuestionChanged, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const now = new Date();
+      const { clears, upserts } = answerStatements(db, answers, now);
+      yield* Effect.tryPromise({
+        try: () =>
+          commitBatchResults(db, [
+            ...clears,
+            ...buildRsvpUpsertStatements(db, [input], now),
+            ...upserts,
+          ]),
+        catch: (error) => error,
+      }).pipe(Effect.catch(refusedInsideTheWrite));
+      const writer = writerOf(input.consentSource ?? "guest");
+      yield* Effect.sync(() => metricRsvpUpserted(input.status, writer, "ok"));
+      yield* countAnswers(answers);
+    }).pipe(Effect.withSpan("cire.rsvp.recordReply"));
   },
 
   getRsvpsForFamily(familyId: string): Effect.Effect<RsvpRecord[], never, DbService> {
@@ -509,6 +735,16 @@ export const rsvpService = {
    * leaving the change row unwritten, the ceiling's trade above. bun:sqlite
    * runs the statements one at a time with no transaction, so there the
    * refusal undoes nothing already written.
+   *
+   * `answers`, when given, also commit in that first batch, as one group: their
+   * clears, the attested-name leads, the replies of `answers.pairs` that the
+   * answers' checks read, then the answers' writes. An answer whose own checks
+   * fail refuses the batch with {@link QuestionChanged}, so a refused answer
+   * leaves nothing of the save behind. A group too big for one batch fails
+   * {@link TooManyAnswers} before anything is sent.
+   *
+   * Returns the household's replies and, from the same tail statement, its
+   * answers as it may see them.
    */
   submitRsvpsAndList(
     inputs: readonly RsvpInput[],
@@ -518,7 +754,8 @@ export const rsvpService = {
       changes: readonly RsvpChangeInput[];
       actorGuestId?: string | null;
     },
-  ): Effect.Effect<RsvpRecord[], PlusOneChanged, DbService> {
+    answers?: AnswerWrites,
+  ): Effect.Effect<RsvpList, PlusOneChanged | QuestionChanged | TooManyAnswers, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
@@ -536,33 +773,52 @@ export const rsvpService = {
         }
       }
       const leading = new Set(leads.values());
-      const ordered = [
+      const first = new Set([
         ...leading,
-        ...replies.filter((r) => r.attestedName !== undefined && !leading.has(r)),
-        ...replies.filter((r) => r.attestedName === undefined),
+        ...replies.filter((r) => answers?.pairs.has(pairKey(r.guestId, r.eventId)) === true),
+      ]);
+      const rest = [
+        ...replies.filter((r) => r.attestedName !== undefined && !first.has(r)),
+        ...replies.filter((r) => r.attestedName === undefined && !first.has(r)),
       ];
 
       const now = new Date();
-      const groups = buildRsvpUpsertStatements(db, ordered, now).map((s) => [s]);
+      const opening = buildRsvpUpsertStatements(db, [...first], now);
+      const later = buildRsvpUpsertStatements(db, rest, now).map((s) => [s]);
+      let groups: BatchItem<"sqlite">[][];
+      if (answers) {
+        const { clears, upserts } = answerStatements(db, answers, now);
+        const group = [...clears, ...opening, ...upserts];
+        if (group.length > MAX_STATEMENTS_PER_BATCH)
+          return yield* Effect.fail(new TooManyAnswers());
+        groups = [group, ...later];
+      } else {
+        groups = [...opening.map((s) => [s]), ...later];
+      }
       const record = changeLog ? buildRecordStatement(db, { ...changeLog, familyId }, now) : null;
       if (record) groups.push([record]);
-      const tail = buildFamilyRsvpsQuery(db, familyId) as ReturningTail<RsvpRow>;
 
       const rows = yield* Effect.tryPromise({
-        try: () => commitGroupedBatchesReturning<RsvpRow>(db, groups, tail),
+        try: () =>
+          commitGroupedBatchesReturning<TailRow>(
+            db,
+            groups,
+            buildFamilyRepliesAndAnswers(db, familyId),
+          ),
         catch: (error) => error,
-      }).pipe(
-        Effect.catch((error) =>
-          isAttestedNameRefusal(error) ? Effect.fail(new PlusOneChanged()) : Effect.die(error),
-        ),
-      );
+      }).pipe(Effect.catch(refusedInsideTheWrite));
 
       for (const reply of replies) {
         const writer = writerOf(reply.consentSource ?? "guest");
         yield* Effect.sync(() => metricRsvpUpserted(reply.status, writer, "ok"));
       }
+      yield* countAnswers(answers);
 
-      return rows.map(toRsvpRecord);
+      const seen = decodeGuestAnswers(rows.find((row) => !isReplyRow(row))?.answers ?? null);
+      const listed: RsvpRecord[] = rows
+        .filter(isReplyRow)
+        .map(({ answers: _answers, ...row }) => toRsvpRecord(row));
+      return seen === undefined ? { rsvps: listed } : { rsvps: listed, answers: seen };
     }).pipe(Effect.withSpan("cire.rsvp.submitAndList"));
   },
 };

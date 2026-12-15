@@ -1,4 +1,4 @@
-import type { RsvpChangeKind, RsvpQuestionKind } from "@cire/db";
+import type { RsvpAnswerWriter, RsvpChangeKind, RsvpQuestionKind } from "@cire/db";
 import type { DietaryPreset } from "@cire/dietary";
 import type {
   DeletionRecordKind,
@@ -41,6 +41,7 @@ export const CIRE_METRICS = {
   rsvpUpserted: "cire.rsvp.upserted",
   rsvpBatchSize: "cire.rsvp.batch.size",
   rsvpBlocked: "cire.rsvp.blocked",
+  rsvpAnswerSaved: "cire.rsvp.answer.saved",
   rsvpChangeRecorded: "cire.rsvp_change.recorded",
   rsvpChangeSwept: "cire.rsvp_change.swept",
   rsvpDigestEmails: "cire.rsvp_digest.emails",
@@ -498,16 +499,29 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  name the plus-one no longer has — found by the route's read, or inside the
  *  write when a rename lands between the two. `member_required` = a household
  *  of several that has said nobody is answering; `member_changed` = the page
- *  showed a member the session no longer holds. */
+ *  showed a member the session no longer holds. `answer_invalid` = an answer
+ *  the household may not give: a question of an event the person is not
+ *  invited to or not attending, a value of the wrong kind, or a person or
+ *  reply not in the save; `question_changed` = an answer to wording, an option
+ *  or a question the couple has changed or retired since the page loaded, or
+ *  any answer while the wedding is below gold; `consent_required` = answers
+ *  without a tick on the RSVP consent wording that names them;
+ *  `too_many_answers` = a save whose answers and the replies they ride with
+ *  cannot commit in one D1 batch. */
 type RsvpBlockedReason =
   | "deadline"
   | "preview"
   | "dietary_consent"
   | "plus_one_dietary"
   | "member_required"
-  | "member_changed";
+  | "member_changed"
+  | "answer_invalid"
+  | "question_changed"
+  | "consent_required"
+  | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
 type RsvpChangeRecordedAttrs = { kind: RsvpChangeKind };
+type RsvpAnswerSavedAttrs = { kind: RsvpQuestionKind; writer: RsvpAnswerWriter };
 type RsvpChangeSweptAttrs = { result: "ok" | "error" };
 /**
  * What happened to one digest recipient in one run. `no_address` — osn-api
@@ -1065,6 +1079,12 @@ const rsvpBlocked = createCounter<RsvpBlockedAttrs>({
   unit: "{rsvp}",
 });
 
+const rsvpAnswerSaved = createCounter<RsvpAnswerSavedAttrs>({
+  name: CIRE_METRICS.rsvpAnswerSaved,
+  description: "Answers to RSVP questions written, by question kind and writer",
+  unit: "{answer}",
+});
+
 const rsvpChangeRecorded = createCounter<RsvpChangeRecordedAttrs>({
   name: CIRE_METRICS.rsvpChangeRecorded,
   description: "Guest-side RSVP changes written to the change log, by kind",
@@ -1555,6 +1575,12 @@ export const metricRsvpUpserted = (
 ): void => rsvpUpserted.inc({ status, source, result });
 
 export const metricRsvpBlocked = (reason: RsvpBlockedReason): void => rsvpBlocked.inc({ reason });
+
+/** Answers to RSVP questions written by one save, counted once each, by the
+ *  question's kind and who wrote it: the guest about themself, the household
+ *  about another of its people or for itself, or an organiser. */
+export const metricRsvpAnswerSaved = (kind: RsvpQuestionKind, writer: RsvpAnswerWriter): void =>
+  rsvpAnswerSaved.inc({ kind, writer });
 
 /** One guest-side RSVP change written to the change log. */
 export const metricRsvpChangeRecorded = (kind: RsvpChangeKind): void =>

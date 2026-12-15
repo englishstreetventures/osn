@@ -1,8 +1,27 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, guests, rsvpChanges, rsvps, weddings } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  events,
+  guestEvents,
+  guests,
+  rsvpAnswers,
+  rsvpChanges,
+  rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
+  rsvps,
+  weddings,
+} from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  MAX_ANSWERS_PER_SUBMIT,
+  MAX_TEXT_ANSWER_CHARS,
+  PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -14,7 +33,7 @@ import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { CIRE_METRICS } from "../../src/metrics";
 import { hostCodeService } from "../../src/services/host-code";
-import { eff } from "../test-helpers";
+import { eff, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
@@ -1138,5 +1157,393 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
       error: "Dietary requirements need your consent to store",
     });
     expect(plusDb.select().from(rsvps).all()).toEqual([]);
+  });
+});
+
+describe("POST /api/rsvp — answers to the couple's questions", () => {
+  const MEAL = "rq_meal";
+  const BUS = "rq_bus";
+  const SONG = "rq_song";
+  const HENNA = "rq_henna";
+  const BEEF = "rqo_beef";
+  const FISH = "rqo_fish";
+  const GONE = "rqo_gone";
+
+  const setUp = async (tier: "ivory" | "gold" = "gold") => {
+    const qDb = createDb(":memory:");
+    seedDb(qDb);
+    setTier(qDb, BOOTSTRAP_WEDDING_ID, tier);
+    const now = new Date();
+    const question = (
+      id: string,
+      eventId: string,
+      kind: "text" | "yes_no" | "meal",
+      scope: "person" | "household",
+    ) => ({
+      id,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      eventId,
+      kind,
+      scope,
+      prompt: id,
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    qDb
+      .insert(rsvpQuestions)
+      .values([
+        question(MEAL, RECEPTION_ID, "meal", "person"),
+        question(BUS, RECEPTION_ID, "yes_no", "household"),
+        question(SONG, RECEPTION_ID, "text", "person"),
+        question(HENNA, MEHENDI_ID, "text", "person"),
+      ])
+      .run();
+    qDb
+      .insert(rsvpQuestionOptions)
+      .values([
+        { id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now },
+        { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: now },
+        { id: GONE, questionId: MEAL, label: "Lamb", sortOrder: 2, retiredAt: now, createdAt: now },
+      ])
+      .run();
+    const qApp = createApp(qDb, {
+      claimLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+      claimSessionLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+      rsvpLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
+    });
+    const bo = guestNamed(qDb, "Bo");
+    const cleo = guestNamed(qDb, "Cleo");
+    const ada = guestNamed(qDb, "Ada");
+    const sessionFor = async (publicId: string, memberId: string | null) => {
+      const claimRes = await qApp.fetch(
+        new Request("http://localhost/api/claim", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "cf-connecting-ip": "203.0.113.7",
+            Origin: "http://localhost:4321",
+          },
+          body: JSON.stringify({ publicId }),
+        }),
+      );
+      expect(claimRes.status).toBe(200);
+      const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"))}`;
+      if (memberId !== null) await chooseMember(qApp, cookie, memberId);
+      return cookie;
+    };
+    const cookie = await sessionFor("TESTTWO-OAK-BB22", bo.id);
+    const sendAs = (sessionCookie: string, rsvpBody: unknown) =>
+      qApp.fetch(
+        new Request("http://localhost/api/rsvp", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost:4321",
+            "cf-connecting-ip": "203.0.113.7",
+            Cookie: sessionCookie,
+          },
+          body: JSON.stringify(rsvpBody),
+        }),
+      );
+    const send = (rsvpBody: unknown) => sendAs(cookie, rsvpBody);
+    const stored = () => ({
+      person: qDb.select().from(rsvpAnswers).all(),
+      household: qDb.select().from(rsvpHouseholdAnswers).all(),
+      replies: qDb.select().from(rsvps).all(),
+    });
+    return { qDb, qApp, bo, cleo, ada, send, sendAs, sessionFor, stored };
+  };
+
+  const consented = { dietaryConsent: true } as const;
+  const reply = (guestId: string, status = "attending", extra: object = consented) => ({
+    guestId,
+    eventId: RECEPTION_ID,
+    status,
+    ...extra,
+  });
+  const meal = (guestId: string, optionId = BEEF, rev = 1) => ({
+    questionId: MEAL,
+    guestId,
+    rev,
+    optionId,
+  });
+
+  const expectRefused = async (res: Response, status: number, error: string) => {
+    expect(res.status).toBe(status);
+    expect(((await res.json()) as { error: string }).error).toBe(error);
+  };
+
+  const nothingWritten = (stored: {
+    person: unknown[];
+    household: unknown[];
+    replies: unknown[];
+  }) => {
+    expect(stored.person).toEqual([]);
+    expect(stored.household).toEqual([]);
+    expect(stored.replies).toEqual([]);
+  };
+
+  it("refuses a preview session's answers with 403 and writes nothing", async () => {
+    const { qDb, sendAs, sessionFor, stored } = await setUp();
+    const { publicId } = await Effect.runPromise(
+      hostCodeService
+        .ensureForWedding(BOOTSTRAP_WEDDING_ID, "cire-wedding")
+        .pipe(Effect.provideService(DbService, qDb)),
+    );
+    const hostCookie = await sessionFor(publicId, null);
+    const hostGuestId = guestNamed(qDb, "Wedding").id;
+    const res = await sendAs(hostCookie, {
+      rsvps: [reply(hostGuestId)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(hostGuestId), { questionId: BUS, rev: 1, boolValue: true }],
+    });
+    await expectRefused(res, 403, "Preview sessions cannot submit RSVPs");
+    nothingWritten(stored());
+  });
+
+  it("refuses answers after the RSVP deadline with 403 rsvp_closed and writes nothing", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    qDb
+      .update(weddings)
+      .set({ rsvpDeadline: "2020-01-01", rsvpDeadlineTimezone: "UTC" })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    const res = await send({
+      rsvps: [reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(bo.id)],
+    });
+    await expectRefused(res, 403, "rsvp_closed");
+    nothingWritten(stored());
+  });
+
+  it("refuses with 422 answer_invalid, writing nothing, each answer the household may not give", async () => {
+    const { bo, cleo, ada, send, stored } = await setUp();
+    const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "answer_invalid" });
+    const cases: Array<{ rsvps: unknown[]; answers: unknown[] }> = [
+      {
+        rsvps: [reply(bo.id)],
+        answers: [{ questionId: HENNA, guestId: bo.id, rev: 1, textValue: "hi" }],
+      },
+      { rsvps: [reply(bo.id, "declined")], answers: [meal(bo.id)] },
+      { rsvps: [reply(bo.id, "maybe")], answers: [meal(bo.id)] },
+      { rsvps: [reply(bo.id)], answers: [meal(ada.id)] },
+      { rsvps: [reply(bo.id)], answers: [meal(cleo.id)] },
+      {
+        rsvps: [{ ...reply(bo.id), eventId: HINDU_ID }],
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+      },
+      {
+        rsvps: [reply(bo.id, "declined"), reply(cleo.id, "declined")],
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+      },
+      { rsvps: [reply(bo.id)], answers: [{ questionId: MEAL, rev: 1, optionId: BEEF }] },
+      {
+        rsvps: [reply(bo.id)],
+        answers: [{ questionId: BUS, guestId: bo.id, rev: 1, boolValue: true }],
+      },
+      {
+        rsvps: [reply(bo.id)],
+        answers: [{ questionId: MEAL, guestId: bo.id, rev: 1, textValue: "Beef" }],
+      },
+      {
+        rsvps: [reply(bo.id)],
+        answers: [{ questionId: SONG, guestId: bo.id, rev: 1, boolValue: true }],
+      },
+      { rsvps: [reply(bo.id)], answers: [{ questionId: BUS, rev: 1, optionId: BEEF }] },
+      { rsvps: [reply(bo.id)], answers: [meal(bo.id, "rqo_nope")] },
+      { rsvps: [reply(bo.id)], answers: [{ ...meal(bo.id), questionId: "rq_nope" }] },
+    ];
+    for (const body of cases) {
+      const res = await send({ ...body, consentVersion: GUEST_RSVP_CONSENT.version });
+      await expectRefused(res, 422, "answer_invalid");
+    }
+    nothingWritten(stored());
+    expect(
+      (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "answer_invalid" })) - blocked,
+    ).toBe(cases.length);
+  });
+
+  it("refuses with 409 question_changed, writing nothing, an answer given to wording that has moved on", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    qDb
+      .update(rsvpQuestions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestions.id, SONG))
+      .run();
+    const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "question_changed" });
+    const cases: unknown[][] = [
+      [meal(bo.id, GONE)],
+      [meal(bo.id, BEEF, 0)],
+      [meal(bo.id, BEEF, 2)],
+      [{ questionId: SONG, guestId: bo.id, rev: 1, textValue: "Dancing Queen" }],
+      [{ questionId: BUS, rev: 0, boolValue: true }],
+    ];
+    for (const answers of cases) {
+      const res = await send({
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers,
+      });
+      await expectRefused(res, 409, "question_changed");
+    }
+    nothingWritten(stored());
+    expect(
+      (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "question_changed" })) - blocked,
+    ).toBe(cases.length);
+  });
+
+  it("refuses answers on a wedding below gold with 409 question_changed and writes nothing", async () => {
+    const { bo, send, stored } = await setUp("ivory");
+    const res = await send({
+      rsvps: [reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(bo.id)],
+    });
+    await expectRefused(res, 409, "question_changed");
+    nothingWritten(stored());
+  });
+
+  it("refuses answers without consent to the RSVP wording with 422 consent_required and writes nothing", async () => {
+    const { qDb, bo, cleo, send, stored } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" });
+    const attested = {
+      dietaryConsent: true,
+      dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
+      dietaryAttestedName: "Sam",
+    };
+    const cases: unknown[] = [
+      {
+        rsvps: [reply(bo.id, "attending", {})],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [meal(bo.id)],
+      },
+      { rsvps: [reply(bo.id)], answers: [meal(bo.id)] },
+      {
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_DIETARY_CONSENT.version,
+        answers: [meal(bo.id)],
+      },
+      {
+        rsvps: [reply(bo.id, "attending", {}), reply(cleo.id, "attending", {})],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+      },
+      {
+        rsvps: [
+          reply(samId, "attending", {
+            ...attested,
+            dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+          }),
+        ],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [meal(samId)],
+      },
+      {
+        rsvps: [reply(bo.id, "attending", {}), reply(samId, "attending", attested)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+      },
+    ];
+    for (const body of cases) {
+      await expectRefused(await send(body), 422, "consent_required");
+    }
+    nothingWritten(stored());
+    expect(
+      (await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "consent_required" })) - blocked,
+    ).toBe(cases.length);
+  });
+
+  it("refuses a plus-one's answers attested for a name they no longer have with 409, writing nothing", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+    const res = await send({
+      rsvps: [
+        reply(samId, "attending", {
+          dietaryConsent: true,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
+          dietaryAttestedName: "Alex",
+        }),
+      ],
+      answers: [meal(samId)],
+    });
+    await expectRefused(res, 409, "plus_one_changed");
+    nothingWritten(stored());
+  });
+
+  it("400s an over-long text answer, a body of too many answers, and an answer of two values, writing nothing", async () => {
+    const { bo, send, stored } = await setUp();
+    const song = (textValue: string) => ({ questionId: SONG, guestId: bo.id, rev: 1, textValue });
+    const bodies: unknown[] = [
+      { answers: [song("x".repeat(MAX_TEXT_ANSWER_CHARS + 1))] },
+      { answers: Array.from({ length: MAX_ANSWERS_PER_SUBMIT + 1 }, () => song("hi")) },
+      { answers: [{ ...meal(bo.id), textValue: "Beef" }] },
+      { answers: [{ ...meal(bo.id), clear: true }] },
+      { answers: [{ questionId: MEAL, guestId: bo.id, optionId: BEEF }] },
+      { answers: [{ questionId: MEAL, guestId: bo.id, rev: 1 }] },
+      { answers: [song("   ")] },
+      { answers: [song("line\nbreak")] },
+      { answers: [{ questionId: SONG, guestId: bo.id, rev: 1, clear: false }] },
+    ];
+    for (const body of bodies) {
+      const res = await send({
+        rsvps: [reply(bo.id)],
+        consentVersion: GUEST_RSVP_CONSENT.version,
+        ...(body as object),
+      });
+      expect(res.status).toBe(400);
+    }
+    nothingWritten(stored());
+  });
+
+  it("400s too_many_answers when a save's answers cannot commit in one D1 batch, writing nothing", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const now = new Date();
+    const eventIds = Array.from({ length: 50 }, (_, i) => `evt_many_${i}`);
+    for (const [i, id] of eventIds.entries()) {
+      qDb
+        .insert(events)
+        .values({
+          id,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          slug: `many-${i}`,
+          name: `Many ${i}`,
+          description: "",
+          startAt: "",
+          endAt: "",
+          timezone: "",
+          sortOrder: 40 + i,
+        })
+        .run();
+      qDb.insert(guestEvents).values({ guestId: bo.id, eventId: id }).run();
+      qDb
+        .insert(rsvpQuestions)
+        .values({
+          id: `rq_many_${i}`,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          eventId: id,
+          kind: "yes_no",
+          scope: "person",
+          prompt: "Coming by bus?",
+          rev: 1,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+    const res = await send({
+      rsvps: eventIds.map((eventId) => ({ ...reply(bo.id), eventId })),
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: eventIds.map((_, i) => ({
+        questionId: `rq_many_${i}`,
+        guestId: bo.id,
+        rev: 1,
+        boolValue: true,
+      })),
+    });
+    await expectRefused(res, 400, "too_many_answers");
+    nothingWritten(stored());
   });
 });

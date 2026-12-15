@@ -1,15 +1,27 @@
 import { describe, it, expect } from "bun:test";
 
-import { guests, rsvps as rsvpsTable } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  guests,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
+  rsvpQuestions,
+  rsvps as rsvpsTable,
+} from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
-import { GUEST_DIETARY_CONSENT, PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import {
+  GUEST_DIETARY_CONSENT,
+  GUEST_RSVP_CONSENT,
+  PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
-import { isAttestedNameRefusal, rsvpService } from "../../src/services/rsvp";
+import { isAttestedNameRefusal, rsvpService, type RsvpInput } from "../../src/services/rsvp";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -431,6 +443,110 @@ describe("rsvpService.getRsvpsForFamily", () => {
         "submittedBy",
       ].toSorted(),
     );
+  });
+});
+
+describe("the consent record of a reply that holds answers", () => {
+  const setUp = (scope: "person" | "household") => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const bo = guestNamed(db, "Bo");
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_consent",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: RECEPTION_ID,
+        kind: "text",
+        scope,
+        prompt: "A song?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const reply = (guestId: string, extra: Partial<RsvpInput>): RsvpInput => ({
+      guestId,
+      eventId: RECEPTION_ID,
+      status: "attending",
+      dietary: "",
+      dietaryPresets: [],
+      dietaryConsent: false,
+      ...extra,
+    });
+    const submit = (input: RsvpInput) =>
+      Effect.runPromise(rsvpService.submitRsvp(input).pipe(Effect.provideService(DbService, db)));
+    const answer = {
+      questionId: "rq_consent",
+      eventId: RECEPTION_ID,
+      textValue: "ABBA",
+      updatedAt: now,
+    };
+    const hold = () =>
+      scope === "person"
+        ? db
+            .insert(rsvpAnswers)
+            .values({ ...answer, guestId: bo.id, answeredBy: "guest" })
+            .run()
+        : db
+            .insert(rsvpHouseholdAnswers)
+            .values({ ...answer, familyId: bo.familyId, answeredBy: "household" })
+            .run();
+    const release = () => {
+      db.delete(rsvpAnswers).run();
+      db.delete(rsvpHouseholdAnswers).run();
+    };
+    const recordOf = (guestId: string) =>
+      db
+        .select({
+          version: rsvpsTable.dietaryConsentVersion,
+          at: rsvpsTable.dietaryConsentAt,
+          source: rsvpsTable.consentSource,
+        })
+        .from(rsvpsTable)
+        .where(and(eq(rsvpsTable.guestId, guestId), eq(rsvpsTable.eventId, RECEPTION_ID)))
+        .get();
+    return { db, bo, reply, submit, hold, release, recordOf };
+  };
+
+  const rsvpTick = { dietaryConsent: true, consentVersion: GUEST_RSVP_CONSENT.version };
+
+  for (const scope of ["person", "household"] as const) {
+    it(`keeps the record behind a ${scope} answer when the box arrives unticked, and clears it once the answer is gone`, async () => {
+      const { bo, reply, submit, hold, release, recordOf } = setUp(scope);
+      await submit(reply(bo.id, rsvpTick));
+      const given = recordOf(bo.id);
+      hold();
+      await submit(reply(bo.id, { status: "maybe" }));
+      expect(recordOf(bo.id)).toEqual(given);
+      release();
+      await submit(reply(bo.id, {}));
+      expect(recordOf(bo.id)).toMatchObject({ version: null, at: null });
+    });
+  }
+
+  it("keeps the RSVP record when the same guest ticks the dietary-only copy", async () => {
+    const { bo, reply, submit, hold, recordOf } = setUp("person");
+    await submit(reply(bo.id, rsvpTick));
+    const given = recordOf(bo.id);
+    hold();
+    await submit(reply(bo.id, { dietary: "Halal", dietaryConsent: true }));
+    expect(recordOf(bo.id)).toEqual(given);
+  });
+
+  it("does not keep a plus-one's record for the household's answer", async () => {
+    const { db, bo, reply, submit, hold, recordOf } = setUp("household");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    const sam = { consentSource: "inviter_attested", plusOne: true } as const;
+    await submit(
+      reply(samId, {
+        ...sam,
+        dietaryConsent: true,
+        consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
+      }),
+    );
+    hold();
+    await submit(reply(samId, sam));
+    expect(recordOf(samId)).toMatchObject({ version: null, at: null });
   });
 });
 

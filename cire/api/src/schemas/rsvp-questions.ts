@@ -14,13 +14,20 @@ import { Schema, SchemaTransformation } from "effect";
 export const takesOptions = (kind: RsvpQuestionKind): boolean =>
   kind === "single_choice" || kind === "meal";
 
-const Id = Schema.String.check(
+/** An id the API minted: a question, an option, a guest or an event. */
+export const RsvpId = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(64),
   Schema.isPattern(/^[\w-]+$/),
 );
 
-const wording = (max: number) =>
+/**
+ * Text an organiser or guest types into a question, an option or an answer:
+ * folded and trimmed by `normaliseRsvpText`, then at least one character and at
+ * most `max`, with no hidden character. The raw input is capped at four times
+ * `max` before folding, so a huge body is refused before any work on it.
+ */
+export const rsvpWording = (max: number) =>
   Schema.String.check(Schema.isMaxLength(max * 4)).pipe(
     Schema.decodeTo(
       Schema.String.check(
@@ -36,8 +43,8 @@ const wording = (max: number) =>
     ),
   );
 
-const Prompt = wording(MAX_QUESTION_PROMPT_CHARS);
-const Label = wording(MAX_OPTION_LABEL_CHARS);
+const Prompt = rsvpWording(MAX_QUESTION_PROMPT_CHARS);
+const Label = rsvpWording(MAX_OPTION_LABEL_CHARS);
 
 const fitsKind = Schema.makeFilter(
   (body: { kind: RsvpQuestionKind; scope: string; options?: readonly string[] }) => {
@@ -51,7 +58,7 @@ const fitsKind = Schema.makeFilter(
 
 /** A new question at an event, with the options it starts with. */
 export const CreateQuestionBody = Schema.Struct({
-  eventId: Id,
+  eventId: RsvpId,
   kind: Schema.Literals(RSVP_QUESTION_KINDS),
   scope: Schema.Literals(RSVP_QUESTION_SCOPES),
   prompt: Prompt,
@@ -71,8 +78,8 @@ export type SetRetiredBody = Schema.Schema.Type<typeof SetRetiredBody>;
 
 /** An event's questions in their new order. */
 export const ReorderQuestionsBody = Schema.Struct({
-  eventId: Id,
-  orderedIds: Schema.Array(Id).check(Schema.isMaxLength(MAX_QUESTIONS_PER_EVENT)),
+  eventId: RsvpId,
+  orderedIds: Schema.Array(RsvpId).check(Schema.isMaxLength(MAX_QUESTIONS_PER_EVENT)),
 });
 export type ReorderQuestionsBody = Schema.Schema.Type<typeof ReorderQuestionsBody>;
 
@@ -81,5 +88,5 @@ export const OptionBody = Schema.Struct({ label: Label });
 export type OptionBody = Schema.Schema.Type<typeof OptionBody>;
 
 /** The questions read's query: the event to read. */
-export const QuestionsQuery = Schema.Struct({ event: Id });
+export const QuestionsQuery = Schema.Struct({ event: RsvpId });
 export type QuestionsQuery = Schema.Schema.Type<typeof QuestionsQuery>;

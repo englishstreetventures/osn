@@ -1,10 +1,24 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, guests, rsvps, weddings, weddingHosts } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  events,
+  guests,
+  rsvpAnswers,
+  rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
+  rsvps,
+  weddings,
+  weddingHosts,
+} from "@cire/db";
 import {
   GUEST_DIETARY_CONSENT,
+  MAX_TEXT_ANSWER_CHARS,
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -14,7 +28,7 @@ import { and, eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
-import { appRequest, recordStatements } from "../test-helpers";
+import { appRequest, recordStatements, setTier } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -530,5 +544,175 @@ describe("PUT …/rsvps/:eventId — a plus-one's reply", () => {
       .where(eq(rsvps.guestId, samId))
       .get();
     expect(attestedBy?.by).toBe(OWNER);
+  });
+});
+
+describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
+  const MEAL = "rq_meal";
+  const BUS = "rq_bus";
+  const SONG = "rq_song";
+  const HENNA = "rq_henna";
+  const BEEF = "rqo_beef";
+
+  const setUp = (tier: "ivory" | "gold" = "gold") => {
+    const { db, app } = buildApp();
+    setTier(db, BOOTSTRAP_WEDDING_ID, tier);
+    const now = new Date();
+    const question = (
+      id: string,
+      slug: string,
+      kind: "text" | "yes_no" | "meal",
+      scope: "person" | "household",
+    ) => ({
+      id,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      eventId: eventBySlug(db, slug),
+      kind,
+      scope,
+      prompt: id,
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    db.insert(rsvpQuestions)
+      .values([
+        question(MEAL, "reception", "meal", "person"),
+        question(BUS, "reception", "yes_no", "household"),
+        question(SONG, "reception", "text", "person"),
+        question(HENNA, "hindu", "text", "person"),
+      ])
+      .run();
+    db.insert(rsvpQuestionOptions)
+      .values({ id: BEEF, questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now })
+      .run();
+    const stored = () => ({
+      person: db.select().from(rsvpAnswers).all(),
+      household: db.select().from(rsvpHouseholdAnswers).all(),
+      replies: db.select().from(rsvps).all(),
+    });
+    return { db, app, stored, path: rsvpPath(db, "Bo", "reception") };
+  };
+
+  const ATTESTED_RSVP = {
+    dietaryConsent: true,
+    dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
+  };
+  const mealAnswer = { questionId: MEAL, rev: 1, optionId: BEEF };
+
+  const expectRefused = async (res: Response, status: number, error: string) => {
+    expect(res.status).toBe(status);
+    expect(((await res.json()) as { error: string }).error).toBe(error);
+  };
+
+  const nothingWritten = (stored: {
+    person: unknown[];
+    household: unknown[];
+    replies: unknown[];
+  }) => {
+    expect(stored.person).toEqual([]);
+    expect(stored.household).toEqual([]);
+    expect(stored.replies).toEqual([]);
+  };
+
+  it("refuses answers on a wedding below gold with 402 and writes nothing", async () => {
+    const { app, path, stored } = setUp("ivory");
+    const res = await put(app, path, EDITOR, {
+      status: "attending",
+      ...ATTESTED_RSVP,
+      answers: [mealAnswer],
+    });
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: "payment_required", tier: "gold" });
+    nothingWritten(stored());
+  });
+
+  it("refuses with 422 answer_invalid, writing nothing, an answer the guest may not give", async () => {
+    const { app, path, stored } = setUp();
+    const bodies: unknown[] = [
+      {
+        status: "attending",
+        ...ATTESTED_RSVP,
+        answers: [{ questionId: HENNA, rev: 1, textValue: "hi" }],
+      },
+      { status: "declined", ...ATTESTED_RSVP, answers: [mealAnswer] },
+      { status: "maybe", dietary: "", ...ATTESTED_RSVP, answers: [mealAnswer] },
+      {
+        status: "declined",
+        ...ATTESTED_RSVP,
+        answers: [{ questionId: BUS, rev: 1, boolValue: true }],
+      },
+      {
+        status: "attending",
+        ...ATTESTED_RSVP,
+        answers: [{ questionId: MEAL, rev: 1, textValue: "Beef" }],
+      },
+      {
+        status: "attending",
+        ...ATTESTED_RSVP,
+        answers: [{ questionId: "rq_nope", rev: 1, boolValue: true }],
+      },
+    ];
+    for (const body of bodies) {
+      await expectRefused(await put(app, path, EDITOR, body), 422, "answer_invalid");
+    }
+    nothingWritten(stored());
+  });
+
+  it("refuses with 409 question_changed an answer to wording that has moved on, writing nothing", async () => {
+    const { app, path, stored } = setUp();
+    for (const answers of [
+      [{ ...mealAnswer, rev: 0 }],
+      [{ questionId: BUS, rev: 2, boolValue: true }],
+    ]) {
+      const res = await put(app, path, EDITOR, { status: "attending", ...ATTESTED_RSVP, answers });
+      await expectRefused(res, 409, "question_changed");
+    }
+    nothingWritten(stored());
+  });
+
+  it("refuses answers without the organiser's RSVP attestation with 422 consent_required, writing nothing", async () => {
+    const { app, path, stored } = setUp();
+    const bodies: unknown[] = [
+      { status: "attending", answers: [mealAnswer] },
+      {
+        status: "attending",
+        dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
+        answers: [mealAnswer],
+      },
+      { status: "attending", ...ATTESTED, answers: [mealAnswer] },
+      { status: "attending", dietary: "", ...ATTESTED, answers: [mealAnswer] },
+    ];
+    for (const body of bodies) {
+      await expectRefused(await put(app, path, EDITOR, body), 422, "consent_required");
+    }
+    nothingWritten(stored());
+  });
+
+  it("refuses a plus-one's answers attested for a name they no longer have with 409, writing nothing", async () => {
+    const { db, app, stored } = setUp();
+    const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
+    const path = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/guests/${samId}/rsvps/${eventBySlug(db, "reception")}`;
+    const res = await put(app, path, EDITOR, {
+      status: "attending",
+      dietaryConsent: true,
+      dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+      dietaryAttestedName: "Alex Lee",
+      answers: [mealAnswer],
+    });
+    await expectRefused(res, 409, "plus_one_changed");
+    nothingWritten(stored());
+  });
+
+  it("400s an over-long text answer and an answer of two values, writing nothing", async () => {
+    const { app, path, stored } = setUp();
+    for (const answers of [
+      [{ questionId: SONG, rev: 1, textValue: "x".repeat(MAX_TEXT_ANSWER_CHARS + 1) }],
+      [{ ...mealAnswer, boolValue: true }],
+      [{ ...mealAnswer, guestId: "someone" }],
+    ]) {
+      const res = await put(app, path, EDITOR, { status: "attending", ...ATTESTED_RSVP, answers });
+      expect(res.status).toBe(400);
+    }
+    nothingWritten(stored());
   });
 });

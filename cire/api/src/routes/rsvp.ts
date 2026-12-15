@@ -1,12 +1,18 @@
 import { families, guests, guestEvents, rsvps, weddings } from "@cire/db";
-import { PLUS_ONE_DIETARY_ATTESTATION, type DietaryPreset } from "@cire/dietary";
+import {
+  consentCoversAnswers,
+  GUEST_RSVP_CONSENT,
+  PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+  type DietaryPreset,
+} from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
-import { DbService, dbQuery } from "../db";
+import { DbService, dbQuery, outerColumn } from "../db";
 import type { Db } from "../db";
 import { type AccountLinking, isAccountLinkingOn, memberStepOn } from "../lib/account-linking";
 import { parseOrganiserSessionToken } from "../lib/cookie";
@@ -26,7 +32,14 @@ import { BulkRsvpBody } from "../schemas/rsvp";
 import { accountLinkService } from "../services/account-link";
 import { rsvpService, withoutSubmitter } from "../services/rsvp";
 import type { RsvpInput } from "../services/rsvp";
+import {
+  answerContextColumns,
+  decodeAnswerContext,
+  planAnswers,
+  type AnswerPlan,
+} from "../services/rsvp-answers";
 import { classifyRsvpChanges, pairKey, type PriorReply } from "../services/rsvp-changes";
+import { tierAtLeast } from "../services/tiers";
 
 const MAX_RSVP_BYTES = 256 * 1024;
 
@@ -122,49 +135,63 @@ export const createRsvpRoutes = (
                       accountLinking?.resolveAccountIdFresh,
                     )
                     .pipe(Effect.map((m) => m.result === "match"));
-            const [[family], familyGuestEvents, submittedViaLink] = yield* Effect.all(
-              [
-                dbQuery(() =>
-                  dbService
-                    .select({
-                      kind: families.kind,
-                      weddingId: families.weddingId,
-                      rsvpDeadline: weddings.rsvpDeadline,
-                      rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
-                    })
-                    .from(families)
-                    .innerJoin(weddings, eq(weddings.id, families.weddingId))
-                    .where(eq(families.id, familyId))
-                    .all(),
-                ),
-                dbQuery(() =>
-                  dbService
-                    .select({
-                      guestId: guests.id,
-                      eventId: guestEvents.eventId,
-                      priorStatus: rsvps.status,
-                      priorDietary: rsvps.dietary,
-                      priorDietaryPresets: rsvps.dietaryPresets,
-                      plusOneOf: guests.plusOneOfGuestId,
-                      firstName: guests.firstName,
-                      lastName: guests.lastName,
-                    })
-                    .from(guests)
-                    .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
-                    .leftJoin(
-                      rsvps,
-                      and(
-                        eq(rsvps.guestId, guestEvents.guestId),
-                        eq(rsvps.eventId, guestEvents.eventId),
-                      ),
-                    )
-                    .where(eq(guests.familyId, familyId))
-                    .all(),
-                ),
-                matchRead,
-              ],
-              { concurrency: "unbounded" },
-            );
+            const answerRequests = body.answers ?? [];
+            const contextRead =
+              answerRequests.length === 0
+                ? Effect.succeed(null)
+                : dbQuery(() =>
+                    dbService
+                      .select(answerContextColumns(outerColumn(families.id)))
+                      .from(families)
+                      .where(eq(families.id, familyId))
+                      .all(),
+                  ).pipe(Effect.map(([row]) => (row ? decodeAnswerContext(row) : null)));
+            const [[family], familyGuestEvents, submittedViaLink, answerContext] =
+              yield* Effect.all(
+                [
+                  dbQuery(() =>
+                    dbService
+                      .select({
+                        kind: families.kind,
+                        weddingId: families.weddingId,
+                        tier: weddings.tier,
+                        rsvpDeadline: weddings.rsvpDeadline,
+                        rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+                      })
+                      .from(families)
+                      .innerJoin(weddings, eq(weddings.id, families.weddingId))
+                      .where(eq(families.id, familyId))
+                      .all(),
+                  ),
+                  dbQuery(() =>
+                    dbService
+                      .select({
+                        guestId: guests.id,
+                        eventId: guestEvents.eventId,
+                        priorStatus: rsvps.status,
+                        priorDietary: rsvps.dietary,
+                        priorDietaryPresets: rsvps.dietaryPresets,
+                        plusOneOf: guests.plusOneOfGuestId,
+                        firstName: guests.firstName,
+                        lastName: guests.lastName,
+                      })
+                      .from(guests)
+                      .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
+                      .leftJoin(
+                        rsvps,
+                        and(
+                          eq(rsvps.guestId, guestEvents.guestId),
+                          eq(rsvps.eventId, guestEvents.eventId),
+                        ),
+                      )
+                      .where(eq(guests.familyId, familyId))
+                      .all(),
+                  ),
+                  matchRead,
+                  contextRead,
+                ],
+                { concurrency: "unbounded" },
+              );
 
             // WARNING: refuse a missing family here; optional chaining on it would let a zero-row join pass the preview ban and the deadline.
             if (!family) {
@@ -257,10 +284,69 @@ export const createRsvpRoutes = (
                 .filter((row) => row.plusOneOf !== null)
                 .map((row) => [row.guestId, `${row.firstName} ${row.lastName}`.trim()] as const),
             );
+            const lastByPair = new Map(
+              body.rsvps.map((rsvp) => [pairKey(rsvp.guestId, rsvp.eventId), rsvp]),
+            );
+            const covers = (rsvp: (typeof body.rsvps)[number]): boolean =>
+              rsvp.dietaryConsent &&
+              (plusOneNames.has(rsvp.guestId)
+                ? consentCoversAnswers(rsvp.dietaryAttestation, "inviter_attested", true)
+                : consentCoversAnswers(body.consentVersion ?? "", "guest", false));
+
+            let plan: AnswerPlan | null = null;
+            if (answerRequests.length > 0) {
+              if (!tierAtLeast(family.tier, "gold") || answerContext === null) {
+                set.status = 409;
+                yield* Effect.sync(() => metricRsvpBlocked("question_changed"));
+                return { error: "question_changed" };
+              }
+              const planned = yield* Effect.sync(() =>
+                planAnswers({
+                  familyId,
+                  requests: answerRequests,
+                  replies: [...lastByPair.values()].map((rsvp) => ({
+                    guestId: rsvp.guestId,
+                    eventId: rsvp.eventId,
+                    status: rsvp.status,
+                    covers: covers(rsvp),
+                  })),
+                  guests: new Map(
+                    familyGuestEvents.map((row) => [
+                      row.guestId,
+                      { plusOne: row.plusOneOf !== null },
+                    ]),
+                  ),
+                  storedStatus: new Map(
+                    familyGuestEvents.flatMap((row) =>
+                      row.eventId === null || row.priorStatus === null
+                        ? []
+                        : [[pairKey(row.guestId, row.eventId), row.priorStatus] as const],
+                    ),
+                  ),
+                  context: answerContext,
+                  answeredBy: (guestId) =>
+                    guestId !== null && guestId === submittedByGuestId ? "guest" : "household",
+                  actorGuestId: submittedByGuestId,
+                }),
+              ).pipe(Effect.withSpan("cire.rsvp.answers.validate"));
+              if (typeof planned === "string") {
+                set.status = planned === "question_changed" ? 409 : 422;
+                yield* Effect.sync(() => metricRsvpBlocked(planned));
+                return { error: planned };
+              }
+              plan = planned;
+            }
+            const carries = (rsvp: { guestId: string; eventId: string }): boolean =>
+              plan?.carrying.has(pairKey(rsvp.guestId, rsvp.eventId)) === true;
+
             for (const rsvp of body.rsvps) {
               const plusOneName = plusOneNames.get(rsvp.guestId);
-              if (plusOneName === undefined || !hasDietaryData(rsvp)) continue;
-              if (rsvp.dietaryAttestation !== PLUS_ONE_DIETARY_ATTESTATION.version) {
+              if (plusOneName === undefined || (!hasDietaryData(rsvp) && !carries(rsvp))) continue;
+              if (
+                hasDietaryData(rsvp) &&
+                rsvp.dietaryAttestation !== PLUS_ONE_DIETARY_ATTESTATION.version &&
+                rsvp.dietaryAttestation !== PLUS_ONE_RSVP_ATTESTATION.version
+              ) {
                 set.status = 422;
                 yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
                 return { error: "plus_one_dietary_unavailable" };
@@ -272,21 +358,29 @@ export const createRsvpRoutes = (
               }
             }
 
-            const replies = body.rsvps.map((rsvp): RsvpInput => ({
-              guestId: rsvp.guestId,
-              eventId: rsvp.eventId,
-              status: rsvp.status,
-              dietary: rsvp.dietary,
-              dietaryPresets: withOtherForFreeText(rsvp),
-              dietaryConsent: hasDietaryData(rsvp) && rsvp.dietaryConsent,
-              consentSource: plusOneNames.has(rsvp.guestId) ? "inviter_attested" : "guest",
-              submittedByGuestId,
-              submittedViaLink,
-              attestedName:
-                plusOneNames.has(rsvp.guestId) && hasDietaryData(rsvp)
-                  ? rsvp.dietaryAttestedName
+            const replies = body.rsvps.map((rsvp): RsvpInput => {
+              const plusOne = plusOneNames.has(rsvp.guestId);
+              const named = plusOne && (hasDietaryData(rsvp) || carries(rsvp));
+              const covered = covers(rsvp);
+              return {
+                guestId: rsvp.guestId,
+                eventId: rsvp.eventId,
+                status: rsvp.status,
+                dietary: rsvp.dietary,
+                dietaryPresets: withOtherForFreeText(rsvp),
+                dietaryConsent: rsvp.dietaryConsent && (hasDietaryData(rsvp) || carries(rsvp)),
+                consentSource: plusOne ? "inviter_attested" : "guest",
+                consentVersion: covered
+                  ? plusOne
+                    ? PLUS_ONE_RSVP_ATTESTATION.version
+                    : GUEST_RSVP_CONSENT.version
                   : undefined,
-            }));
+                answersConsent: covered && (named || !plusOne) ? "stamp" : "keep",
+                submittedByGuestId,
+                submittedViaLink,
+                attestedName: named ? rsvp.dietaryAttestedName : undefined,
+              };
+            });
 
             const prior = new Map<string, PriorReply>();
             for (const row of familyGuestEvents) {
@@ -297,13 +391,14 @@ export const createRsvpRoutes = (
                 dietaryPresets: row.priorDietaryPresets ?? "",
               });
             }
-            const changes = classifyRsvpChanges(prior, replies);
+            const changes = classifyRsvpChanges(prior, replies, plan?.changed);
 
-            const updatedRsvps = yield* rsvpService.submitRsvpsAndList(replies, familyId, {
-              weddingId: family.weddingId,
-              changes,
-              actorGuestId: submittedByGuestId,
-            });
+            const saved = yield* rsvpService.submitRsvpsAndList(
+              replies,
+              familyId,
+              { weddingId: family.weddingId, changes, actorGuestId: submittedByGuestId },
+              plan?.writes,
+            );
 
             yield* Effect.sync(() => {
               metricRsvpBatchSize(body.rsvps.length);
@@ -317,7 +412,10 @@ export const createRsvpRoutes = (
               }
             });
 
-            return { rsvps: memberStep ? updatedRsvps : updatedRsvps.map(withoutSubmitter) };
+            const listed = memberStep ? saved.rsvps : saved.rsvps.map(withoutSubmitter);
+            return saved.answers === undefined
+              ? { rsvps: listed }
+              : { rsvps: listed, answers: saved.answers };
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("SchemaError", () =>
@@ -332,6 +430,23 @@ export const createRsvpRoutes = (
                 yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
                 set.status = 409;
                 return { error: "plus_one_changed" };
+              }),
+            ),
+            Effect.catchTag("QuestionChanged", () =>
+              Effect.gen(function* () {
+                yield* Effect.logWarning(
+                  "rsvp refused: an answer's question changed during the write",
+                );
+                yield* Effect.sync(() => metricRsvpBlocked("question_changed"));
+                set.status = 409;
+                return { error: "question_changed" };
+              }),
+            ),
+            Effect.catchTag("TooManyAnswers", () =>
+              Effect.sync(() => {
+                metricRsvpBlocked("too_many_answers");
+                set.status = 400;
+                return { error: "too_many_answers" };
               }),
             ),
           ),
