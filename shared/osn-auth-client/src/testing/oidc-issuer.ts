@@ -37,6 +37,8 @@ export interface IdTokenOverrides {
   /** Replay binding — the test must pass the `nonce` its own tx carries. */
   nonce?: string;
   email?: string | null;
+  /** The `email_verified` claim beside an address; true by default, as OSN sends it. */
+  emailVerified?: boolean;
   handle?: string | null;
   displayName?: string | null;
   avatarUrl?: string | null;
@@ -49,6 +51,7 @@ export interface IdTokenOverrides {
 
 type IdTokenClaims = {
   email: string | null;
+  email_verified: boolean;
   preferred_username: string | null;
   name: string | null;
   picture: string | null;
@@ -87,6 +90,7 @@ export async function makeOidcTestIssuer(
     signIdToken(overrides: IdTokenOverrides = {}): Promise<string> {
       const claims: IdTokenClaims = {
         email: overrides.email === undefined ? "person@example.test" : overrides.email,
+        email_verified: overrides.emailVerified ?? true,
         preferred_username: overrides.handle === undefined ? "person" : overrides.handle,
         name: overrides.displayName === undefined ? "Test Person" : overrides.displayName,
         picture:

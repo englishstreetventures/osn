@@ -164,7 +164,8 @@ final sign-off now turns only on the residual retention gaps below.
   passing on the guest notice, which the portal links under the box, and the
   invite shows the guest "Your hosts added this" with Change and Remove, and
   with Remove alone once the RSVP deadline has passed. The
-  household sees only the chosen member's own address, never a list, but
+  household sees only the chosen member's own address, and whether someone in
+  the household stopped emails to it, never a list, but
   anyone holding the code who picks that member sees it — the household trust
   model that already shows every member's dietary answers. `guest` therefore
   means "given on a household session for this seat"; nothing verifies the
@@ -182,13 +183,46 @@ final sign-off now turns only on the residual retention gaps below.
   one (`guest_corrected`): they have said it is wrong. A wedding-wide opt-out
   stops mail to that address for every seat holding it; only the seat that
   made a row can clear it, by giving the address again, which it may do even
-  at its cap of 10 opt-outs. A host may re-add a withdrawn address — on any
+  at its cap of 10 opt-outs. Once that guest has been deleted, any seat of the
+  wedding that gives the address again clears it, and the address must be
+  confirmed afresh before any other email. A host may re-add a withdrawn address — on any
   seat after a wedding-wide row, on that seat after a seat-only one; the
   preview warns first, and it is stored, shown as opted out, and not mailed
   there. Hosts
   cannot change an address a guest gave themselves, only remove it from the
   editor; a spreadsheet or a revert never touches one, and a revert never
   restores an address a guest withdrew. Plus-ones have none. See [[data-map]].
+- **Sending to guests (2026-12-15).** Every email a wedding sends its guests
+  goes through one service ([[cire-guest-comms]]). Before the first one to an
+  address, the guest is asked to confirm it (at most 3 times, at least 7 days
+  apart, counted by mailbox; the guest saving the address on the invitation
+  starts the 3 again), and nothing else goes until they do: that is the double
+  opt-in the address record leaves to sending. One mailbox gets at most 5 of these a day from every
+  wedding together, at most 2 of them from one host profile. One profile's sends
+  ask at most 1,000 mailboxes a day, over all its weddings. The email shows the
+  wedding's name only when it is a plain name, so it carries no link, address
+  or number a host typed. Every email carries a one-click unsubscribe, which
+  writes a wedding-wide `unsubscribed` row to the suppression list; the seat
+  saving the address again undoes it, as for any other row of its own. A seat linked to a Musubi account is
+  mailed at the account's address instead, only when the guest linked after
+  the link box told them so (the link keeps that wording's version), and that
+  address is kept on the link, refreshed when a profile that made one of
+  the account's links signs in to cire, and cleared when Musubi revokes cire's access. The basis is
+  the hosts' legitimate interest in reaching a guest where they use the account
+  they linked (Art. 6(1)(f)), weighed in §2. An account links only to the guest it names, or after the
+  person confirms the seat is theirs; a host can take a link off a seat, which
+  tells them nothing about the account. The unsubscribe in an email sent there
+  sets a time on every link of the account in the wedding rather than a hashed
+  row of its address, and hosts see only "linked account" for such a seat, so
+  nothing tells a host the account's address or lets anyone test a guess at it.
+  When the link goes, the stop stays with the seat's own address, and any other
+  address the seat is given must be confirmed afresh. After a host takes a link
+  off, stopped or not, the guest must confirm their own address again before any
+  other email. So must a linked guest who is deleted and added again, except at
+  an earlier address another guest of the wedding still has at the delete. A log
+  (`guest_comms_log`) records what came of each email per
+  guest, with no address; it goes with the guest data. No guest email is sent
+  until cire-api holds a `RESEND_API_KEY`.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this
@@ -222,6 +256,9 @@ final sign-off now turns only on the residual retention gaps below.
   status-save row, that organiser's profile id), never the dietary content, and the
   daily digest email through Resend carries counts only — no household or guest
   name — so no guest data reaches the mail provider ([[cire-rsvp-changes]]).
+  Guest email does: Resend (US) receives each guest's address and the
+  wedding's message to them ([[cire-guest-comms]]), named in the guest
+  privacy notice.
 
 ## 2. Necessity and proportionality
 
@@ -322,6 +359,37 @@ final sign-off now turns only on the residual retention gaps below.
   administration) per [[data-map]]. Explicit consent is the appropriate
   Art. 9 condition because no employment/vital-interest/substantial-public-
   interest condition applies to a wedding RSVP.
+  - **Emails at a linked account's address (2026-12-15).** A guest who links
+    their seat to a Musubi account is mailed at the account's address. The
+    link rests on the guest's consent (Art. 6(1)(a)). Using the address rests on
+    Art. 6(1)(f): the hosts' legitimate interest in reaching a guest where they
+    use the account they linked. The owner confirmed this basis on 2026-12-15.
+    The balance:
+    - **Purpose.** Only the wedding's own emails to its guests go there: a save
+      the date, the invitation, reply reminders and changes to an event. No
+      marketing.
+    - **Why it is needed.** The seat may have no address, or one the hosts
+      typed. The account's address is on an account the guest uses, and osn-api
+      gives it to cire only when it is proven ([[cire-auth]]). When cire holds none, the
+      seat's own address is used under its own rules.
+    - **What the guest expects.** The link box says, before the Link button:
+      "Once linked, this wedding’s emails go to your musubi account’s email
+      address instead of any address saved on this invite." A link made
+      without those words is never mailed at the account's address.
+    - **Effect on the guest.** They get emails about a wedding they are invited
+      to, at an address they did not give the hosts. Cire keeps a copy of it
+      for longer than the 7-day sign-in it came from.
+    - **Safeguards.** The notice comes before the link. Every email has a stop
+      link, which ends this wedding's emails at the account's address and at
+      the seat's own, for every seat the account is linked to. The guest can
+      unlink on the invitation or in the portal, and a host can take a wrong
+      link off. Hosts never see the address, and see no stop while the link
+      is there. The copy goes with the link, when Musubi revokes cire's access, and with the guest
+      data ([[retention]]).
+
+    The emails are few, expected and easy to stop, so the guest's interests do
+    not outweigh the hosts'. How to object is in
+    [[dsar#Art. 21 — Right to object]].
   - **One consent per submission (2026-09-17).** The affordance is asked once
     per reply rather than once per guest: a household of four offering dietary
     data ticks one box, not four saying the same thing. Three properties make

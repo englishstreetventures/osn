@@ -478,11 +478,11 @@ export const createClaimMemberRoutes = (
                 : Effect.succeed(LINKING_OFF),
             ),
           );
-          const [written, accountLink, email] = yield* Effect.all(
+          const [written, accountLink, mail] = yield* Effect.all(
             [
               sessionService.chooseMember(token, familyId, guestId, keptOut),
               linkState,
-              guestEmailService.memberEmail(familyId, guestId),
+              guestEmailService.memberMail(familyId, guestId),
             ],
             { concurrency: "unbounded" },
           );
@@ -506,7 +506,7 @@ export const createClaimMemberRoutes = (
             return yield* Effect.fail(new SessionGone());
           }
           yield* Effect.sync(() => metricHouseholdMemberChosen("picked"));
-          return { member: email ? { guestId, email } : { guestId }, accountLink };
+          return { member: { guestId, ...mail }, accountLink };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.withSpan("cire.claim.chooseMember"),
@@ -595,8 +595,7 @@ export const createClaimMemberRoutes = (
             if (body.consentVersion !== GUEST_EMAIL_CONSENT.version) {
               return yield* addressRefusal("consent_outdated", set);
             }
-            const email = yield* guestEmailService.setOwn(seat, address);
-            return { email };
+            return yield* guestEmailService.setOwn(seat, address);
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTags({

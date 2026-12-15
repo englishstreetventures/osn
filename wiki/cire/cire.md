@@ -24,6 +24,7 @@ related:
   - "[[data-map]]"
   - "[[dpia/cire-guest-data]]"
   - "[[cire-rsvp-changes]]"
+  - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
   - "[[cire-rsvp-questions]]"
 last-reviewed: 2026-12-16

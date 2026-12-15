@@ -1,5 +1,12 @@
 # @zap/api
 
+## 0.15.2
+
+### Patch Changes
+
+- Updated dependencies [29ffbe2]
+  - @shared/osn-auth-client@0.9.0
+
 ## 0.15.1
 
 ### Patch Changes

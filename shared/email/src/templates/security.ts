@@ -9,7 +9,7 @@ const esc = (s: string): string =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const wrap = (bodyHtml: string): string =>
-  `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 export function renderRecoveryGenerated({ instanceName: name }: InstanceNameData): RenderedEmail {
   const text = `Somebody generated a new set of recovery codes for your ${name} account. If that was you, no further action is needed — your previous codes are no longer valid.\n\nIf this wasn't you: sign in and sign out any device you don't know in Settings, under Security, then acknowledge the alert.`;

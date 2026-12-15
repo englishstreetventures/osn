@@ -15,6 +15,7 @@ import type { RetireReason } from "../services/registry";
 import type { RefundNotice } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
+import { noticeBudgetDay, noticeBudgetKey } from "./notice-budget";
 import { OwnerNoticeMarkerError, type OwnerNoticeMarkerStore } from "./owner-notice-markers";
 
 const OWNER_NOTICE_EMAILS_PER_DAY = 30;
@@ -84,8 +85,6 @@ function mailsSubject(input: OwnerChangedInput): boolean {
   const now = input.now ?? new Date();
   return now.getTime() - seat.createdAt.getTime() >= FRESH_SEAT_MS;
 }
-
-const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
 
 interface Recipient<A extends string = Audience> {
   readonly osnProfileId: string;
@@ -193,7 +192,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
   const spend = (keys: readonly string[], wanted: number, now: Date) =>
     Effect.gen(function* () {
       const db = yield* DbService;
-      const day = utcDay(now);
+      const day = noticeBudgetDay(now);
       const results = yield* Effect.tryPromise(() =>
         commitBatchResults(db, [
           db.delete(ownerNoticeBudget).where(lt(ownerNoticeBudget.day, day)),
@@ -284,14 +283,14 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
 
       const keys =
         kind === "delete_started"
-          ? [`actor:${actorOsnProfileId}`]
+          ? [noticeBudgetKey.actor(actorOsnProfileId)]
           : kind === "upgrade_refund"
-            ? [`refund:${weddingId}`]
+            ? [noticeBudgetKey.refund(weddingId)]
             : kind === "payout_retired"
-              ? [`retire:${weddingId}`]
+              ? [noticeBudgetKey.retire(weddingId)]
               : kind === "owner_left" || kind === "payout_holder_erased"
-                ? [`wedding:${weddingId}`]
-                : [`wedding:${weddingId}`, `actor:${actorOsnProfileId}`];
+                ? [noticeBudgetKey.wedding(weddingId)]
+                : [noticeBudgetKey.wedding(weddingId), noticeBudgetKey.actor(actorOsnProfileId)];
       const allowed = yield* spend(keys, inputs.length, now);
       const budgeted = [...unbudgeted, ...inputs.slice(0, allowed)];
       if (budgeted.length === 0) return notSent("throttled");

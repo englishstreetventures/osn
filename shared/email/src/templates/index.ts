@@ -44,6 +44,11 @@ import {
   type RegistryGiftSummaryTotal,
 } from "./gift-summary";
 import {
+  type GuestAddressConfirmationData,
+  renderGuestAddressConfirmation,
+} from "./guest-address-confirmation";
+import { GUEST_FRAME_FIELDS, type GuestMailFrame } from "./guest-frame";
+import {
   type LinkData,
   type RecoveryLinkData,
   type RegistrationLinkData,
@@ -114,6 +119,7 @@ export type EmailTemplate =
   | "enquiry-new"
   | "enquiry-reply"
   | "enquiry-quote"
+  | "guest-address-confirmation"
   | "link-email-change"
   | "link-recovery"
   | "link-registration"
@@ -178,6 +184,7 @@ export interface EmailTemplateDataMap {
   "enquiry-new": EnquiryNewData;
   "enquiry-reply": EnquiryReplyData;
   "enquiry-quote": EnquiryQuoteData;
+  "guest-address-confirmation": GuestAddressConfirmationData;
   "link-email-change": LinkData;
   "link-recovery": RecoveryLinkData;
   "link-registration": RegistrationLinkData;
@@ -207,6 +214,26 @@ export interface EmailTemplateDataMap {
 }
 
 export type EmailTemplateData<T extends EmailTemplate> = EmailTemplateDataMap[T];
+
+/**
+ * The emails a wedding sends its guests. Every one goes through cire's guest
+ * comms pipeline, which fills the {@link GuestMailFrame}, and carries an
+ * unsubscribe link and header.
+ */
+export type GuestTemplate = {
+  [T in EmailTemplate]: EmailTemplateDataMap[T] extends GuestMailFrame ? T : never;
+}[EmailTemplate];
+
+/** Every {@link GuestTemplate}, at run time. */
+export const GUEST_TEMPLATES = [
+  "guest-address-confirmation",
+] as const satisfies readonly GuestTemplate[];
+
+/** A guest template's data without the frame the pipeline fills. */
+export type GuestContent<T extends GuestTemplate> = Omit<
+  EmailTemplateDataMap[T],
+  (typeof GUEST_FRAME_FIELDS)[number]
+>;
 
 /** Rendered email — what the transport sends to the provider. */
 export interface RenderedEmail {
@@ -261,6 +288,10 @@ export function renderTemplate<T extends EmailTemplate>(
       return renderEnquiryReply(data as EmailTemplateData<"enquiry-reply">);
     case "enquiry-quote":
       return renderEnquiryQuote(data as EmailTemplateData<"enquiry-quote">);
+    case "guest-address-confirmation":
+      return renderGuestAddressConfirmation(
+        data as EmailTemplateData<"guest-address-confirmation">,
+      );
     case "link-recovery":
       return renderRecoveryLink(data as EmailTemplateData<"link-recovery">);
     case "link-registration":
@@ -316,6 +347,8 @@ export function renderTemplate<T extends EmailTemplate>(
   return _exhaustive;
 }
 
+export { GUEST_FRAME_FIELDS };
+
 export {
   renderAccountDataLink,
   renderAccountDeleted,
@@ -328,6 +361,7 @@ export {
   renderEnquiryNew,
   renderEnquiryReply,
   renderEnquiryQuote,
+  renderGuestAddressConfirmation,
   renderRecoveryLink,
   renderRegistrationLink,
   renderStepUpLink,
@@ -369,6 +403,8 @@ export type {
   EnquiryNewData,
   EnquiryNewEmailOnlyData,
   EnquiryNewThreadData,
+  GuestAddressConfirmationData,
+  GuestMailFrame,
   InstanceNameData,
   LinkData,
   RecoveryLinkData,

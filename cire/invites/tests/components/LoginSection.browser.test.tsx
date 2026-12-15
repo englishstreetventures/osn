@@ -1,4 +1,5 @@
 import { cleanup, render, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -91,6 +92,75 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
       }
 
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    });
+
+    it("asks who the account is for inside the panel, by keyboard, with the ring where focus lands", async () => {
+      await page.viewport(320, 900);
+      const answers = [
+        Response.json(
+          {
+            error: "other_guest_matches",
+            guest: {
+              guestId: "g-bo",
+              firstName: "Maximiliana",
+              lastName: "Featherstonehaugh-Worthingtonsmythe",
+              nickname: null,
+            },
+          },
+          { status: 422 },
+        ),
+        Response.json({ linked: true, guestId: "g-max" }, { status: 201 }),
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(answers.shift() ?? new Response(null, { status: 204 }))),
+      );
+      const [result, setResult] = createSignal<ClaimResult>({
+        ...household,
+        accountLink: { ...(household.accountLink as object), linkedGuestIds: [] },
+      });
+      const view = render(() => (
+        <LoginSection
+          apiUrl="https://api.test"
+          result={result()}
+          onClaimed={() => {}}
+          onMemberChange={(update) => setResult(update(result()))}
+          layout={layout}
+        />
+      ));
+
+      const link = await view.findByRole("button", { name: "Link" }, { timeout: 3000 });
+      link.focus();
+      await userEvent.keyboard("{Enter}");
+      const asks = await view.findByText(/^This account’s name matches/);
+      await expect.poll(() => document.activeElement).toBe(asks);
+      expect(asks.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(asks).outlineStyle).not.toBe("none");
+
+      const box = asks.closest("section") as HTMLElement;
+      const inside = box.getBoundingClientRect();
+      for (const child of box.querySelectorAll<HTMLElement>("button, span:not(.sr-only), p, a")) {
+        const edge = child.getBoundingClientRect();
+        expect(edge.right, `"${child.textContent}" runs past the box`).toBeLessThanOrEqual(
+          inside.right + 0.5,
+        );
+      }
+      for (const button of box.querySelectorAll("button")) {
+        expect(button.scrollWidth, `"${button.textContent}" is cut`).toBeLessThanOrEqual(
+          button.clientWidth,
+        );
+      }
+
+      await userEvent.tab();
+      await userEvent.tab();
+      await userEvent.tab();
+      expect(document.activeElement?.textContent).toMatch(/^No, I’m Maximiliana/);
+      await userEvent.keyboard("{Enter}");
+      const heading = view.getByRole("heading", { name: "Link your musubi account" });
+      await expect.poll(() => document.activeElement).toBe(heading);
+      expect(heading.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(heading).outlineStyle).not.toBe("none");
+      expect(view.getByText("✓ Linked")).toBeTruthy();
     });
   },
 );

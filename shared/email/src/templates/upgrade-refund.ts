@@ -21,7 +21,7 @@ const esc = (s: string): string =>
     .replaceAll('"', "&quot;");
 
 const wrap = (bodyHtml: string): string =>
-  `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 export function renderUpgradeRefund(data: UpgradeRefundData): RenderedEmail {
   const subject = "Your Cire upgrade payment has been refunded";

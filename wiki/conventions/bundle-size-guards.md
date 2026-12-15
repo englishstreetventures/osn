@@ -236,8 +236,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 240384 B | 240400 B *(raised for Solid 2, then for the RSVP form's questions — see below)* |
-| cire/host | static | 604150 B | 604150 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download — see below)* |
+| cire/invites | worker | 242685 B | 242700 B *(raised for Solid 2, then for guest email and the RSVP form's questions — see below)* |
+| cire/host | static | 604202 B | 604202 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -622,6 +622,30 @@ A line under the seating chart's download says what the file holds
 `guard-bundle-size.sh .`, on `feat/cire-rsvp-questions-meals` with `main` at
 `731afb067` merged in.*
 
+The guest editor refuses an address with a stray dot and checks only an
+address the organiser changed, and the import error names stray dots. The total
+grows by 52 B, from 604150 B to 604202 B across 110 files, and the threshold is
+that total.
+
+*Measured 2026-12-16 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on `main` at
+`8048f869b` and on `feat/cire-guest-comms-pipeline` with that commit merged in.*
+
+### `cire/invites` raised for guest email
+
+The musubi link box asks whose account it is and shows the email notice before
+it links, and the "Wedding emails" box tells whether an address is confirmed or
+stopped. The Worker grows by 2445 B, from 232804 B to 235249 B across 39 files,
+and the threshold is that total rounded up to the next 100 B. By file: the link
+box +1799 B, a new chunk of the address rules the two boxes share (`@cire/guest-email`)
++545 B, and 101 B more spread over the rest.
+
+*Measured 2026-12-16 — `rm -rf cire/invites/dist && CLAUDECODE= bun run --cwd
+cire/invites build`, which ends with `guard-bundle-size.sh .`, on `main` at
+`8048f869b` and on `feat/cire-guest-comms-pipeline` with that commit merged in;
+chunk sizes are `gzip -nc <file> | wc -c` of each file in `dist/server`, matched
+between builds by name without the hash.*
+
 ### `cire/host` went **up** on a change that made the first load smaller
 
 Worth recording, because it is the one way this guard's number can move in the
@@ -1000,8 +1024,7 @@ build` on `origin/main` at `9eeced131`, then
 
 The couple's questions and the meal choice on the RSVP form
 ([[cire-rsvp-questions#The form on the invite]]) took the guest Worker from
-**232921 B** to **240384 B**, **+7463 B**, past the 233000 B threshold, which
-had 91 B of headroom. No dependency was added; the bytes are the feature's own
+**232921 B** to **240384 B**, **+7463 B**, before guest email was merged in. No dependency was added; the bytes are the feature's own
 code:
 
 | Chunk | Change |
@@ -1020,7 +1043,8 @@ The threshold is the measured total rounded up to the next 100 B.
 cire/invites build` twice on `feat/cire-invites-rsvp-questions-meals` (240385 B
 and 240383 B), and once with `cire/invites/src` and `cire/ui/src` taken from
 `a0831dda8`, reading the total the guard prints; each chunk by `gzip -nc` over
-`dist/server`.*
+`dist/server`. The table's total, 242685 B, is one build of the same branch with
+`main`'s guest email merged in: +7436 B over `main`'s 235249 B.*
 
 ### `cire/invites` went up for the household member step
 

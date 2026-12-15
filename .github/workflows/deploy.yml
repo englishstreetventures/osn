@@ -840,11 +840,12 @@ jobs:
           CIRE_DEV_OWNER_PROFILE_ID: ${{ vars.CIRE_DEV_OWNER_PROFILE_ID }}
           # cire-api's dev Worker secrets. OSN_ARC_KID_SECRET is shared with
           # osn-api and zap-api; CIRE_INTERNAL_REVOKE_SECRET (shared with
-          # osn-api), CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS and
-          # STRIPE_CONNECT_CLIENT_ID are declared only while they hold a value.
-          # The guest site holds none.
+          # osn-api), CIRE_GUEST_LINK_SECRET, CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS
+          # and STRIPE_CONNECT_CLIENT_ID are declared only while they hold a
+          # value. The guest site holds none.
           CIRE_API_ARC_KEY_ID: ${{ secrets.CIRE_API_ARC_KEY_ID }}
           CIRE_API_ARC_PRIVATE_KEY: ${{ secrets.CIRE_API_ARC_PRIVATE_KEY }}
+          CIRE_GUEST_LINK_SECRET: ${{ secrets.CIRE_GUEST_LINK_SECRET }}
           CIRE_INTERNAL_REVOKE_SECRET: ${{ secrets.CIRE_INTERNAL_REVOKE_SECRET }}
           CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS: ${{ secrets.CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS }}
           CIRE_OIDC_CLIENT_SECRET: ${{ secrets.CIRE_OIDC_CLIENT_SECRET }}

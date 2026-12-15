@@ -1,6 +1,7 @@
 import {
   emailSuppressions,
   families,
+  guestAccountLinks,
   guests,
   events,
   guestEvents,
@@ -28,7 +29,6 @@ import type { AccountLinkMatchResult } from "../metrics";
 import type {
   AccountLinkState,
   ClaimResponse,
-  MemberEmail,
   OrganiserGuestRow,
   OrganiserHouseholdRow,
   DressSwatch,
@@ -39,6 +39,7 @@ import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import { bindsSeat } from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
+import { type MemberMail, memberMailColumns, memberMailFrom } from "./guest-email";
 import { inviteFaqService } from "./invite-faq";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
 import { isConsentCurrent, withoutSubmitter } from "./rsvp";
@@ -221,7 +222,7 @@ function buildClaimResponse(
   return Effect.all([buildInvite(family), accountLinkState(family, gate)], {
     concurrency: "unbounded",
   }).pipe(
-    Effect.flatMap(([{ invite, emails }, { state: linkState, facts }]) =>
+    Effect.flatMap(([{ invite, mail }, { state: linkState, facts }]) =>
       Effect.gen(function* () {
         if (
           family.kind === "host" ||
@@ -248,11 +249,10 @@ function buildClaimResponse(
         }
         if (state.match) metricAccountLinkMatch(state.match);
         const { match: _match, ...accountLink } = state;
-        const email = member === null ? undefined : emails.get(member);
         return {
           ...invite,
           accountLink,
-          member: member === null ? null : email ? { guestId: member, email } : { guestId: member },
+          member: member === null ? null : { guestId: member, ...mail.get(member) },
         };
       }),
     ),
@@ -275,7 +275,7 @@ export function singleChoosableMember(
 function buildInvite(family: FamilyRow): Effect.Effect<
   {
     invite: Omit<ClaimResponse, "accountLink">;
-    emails: ReadonlyMap<string, MemberEmail>;
+    mail: ReadonlyMap<string, MemberMail>;
   },
   never,
   DbService
@@ -335,11 +335,12 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               sortOrder: guests.sortOrder,
               plusOneAllowed: guests.plusOneAllowed,
               plusOneOf: guests.plusOneOfGuestId,
-              email: guests.email,
-              emailSource: guests.emailSource,
+              ...memberMailColumns,
               eventId: guestEvents.eventId,
             })
             .from(guests)
+            .innerJoin(families, eq(families.id, guests.familyId))
+            .leftJoin(guestAccountLinks, eq(guestAccountLinks.guestId, guests.id))
             .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
             .where(eq(guests.familyId, family.id))
             .orderBy(asc(guests.sortOrder))
@@ -391,13 +392,11 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       }
     >();
     const eventIds = new Set<string>();
-    const emails = new Map<string, MemberEmail>();
+    const mail = new Map<string, MemberMail>();
     for (const row of guestRows) {
       let member = memberMap.get(row.guestId);
       if (!member) {
-        if (row.email !== null && row.emailSource !== null) {
-          emails.set(row.guestId, { address: row.email, source: row.emailSource });
-        }
+        mail.set(row.guestId, memberMailFrom(row));
         member = {
           guestId: row.guestId,
           firstName: row.firstName,
@@ -520,7 +519,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
         entries: faqEntries,
       },
     };
-    return { invite: answers === undefined ? invite : { ...invite, answers }, emails };
+    return { invite: answers === undefined ? invite : { ...invite, answers }, mail };
   });
 }
 

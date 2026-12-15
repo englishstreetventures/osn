@@ -52,10 +52,13 @@
 # main's 170533, with Solid's unused server-component runtime kept out (src/lib/stub-solid-server-components.ts).
 # The threshold is the measured total rounded up to the next 100 B and no more: Astro writes a random key
 # into each Worker build, which moved the total between 232864 and 232866 over six builds of one tree.
-# Then +7463 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
+# cire/invites is then raised by 2445 B for guest email (2026-12-16), on main's 232804 from the same machine: the
+# questions and the notice the musubi link box shows before it links (+1799 B) and the states the "Wedding emails"
+# box tells, with the address rules the two boxes share in a chunk of their own (+545 B).
+# Then +7436 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
 # englishstreetventures/osn#1405): the form and its controls +4107 B, the rules for what it shows and sends
 # +2334 B. No dependency was added.
-cire/invites   worker  240400   # measured 240384
+cire/invites   worker  242700   # measured 242685
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -120,7 +123,10 @@ cire/invites   worker  240400   # measured 240384
 # is the measured total.
 # cire/host is then raised by 147 B for the line under the seating chart's download that says what the file holds
 # (englishstreetventures/osn#1404, 2026-12-15). The threshold is the measured total.
-cire/host      static  604150   # measured 604150
+# cire/host is then raised by 52 B for the guest editor's check on stray dots in an address, its check of only an
+# address the organiser changed, and the import error that names stray dots (2026-12-16), on main's 604150 from the
+# same machine. The threshold is the measured total.
+cire/host      static  604202   # measured 604202
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

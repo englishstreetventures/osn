@@ -307,11 +307,28 @@ export interface ClaimResult {
 }
 
 /**
- * The chosen member's own email address, as the claim payload carries it
- * (`member.email`): the stored form, and who gave it — the guest on this
- * invite, or the hosts. Read only through `readMemberEmail`.
+ * A member's own email address as the API answers it: the stored form, and who
+ * gave it — the guest on this invite, or the hosts.
  */
 export interface MemberEmail {
   address: string;
   source: "guest" | "organiser_attested";
+}
+
+/**
+ * Where a member's wedding emails go when not simply to their own address
+ * (cire/api's `MailDelivery`). `account`: to the email address of the musubi
+ * account their seat is linked to. `stopped`: someone in the household stopped
+ * emails to the address.
+ */
+export type MailDelivery = "account" | "stopped";
+
+/**
+ * The chosen member's own address and where their wedding emails go, as the
+ * claim payload carries them beside `member.guestId`. Read only through
+ * `readMemberMail`.
+ */
+export interface MemberMail {
+  email: MemberEmail | null;
+  delivery: MailDelivery | null;
 }

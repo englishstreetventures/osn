@@ -2,6 +2,7 @@ import type {
   AccountLinkState,
   ClaimResult,
   MemberEmail,
+  MemberMail,
   RsvpSummary,
   SignedInAccount,
 } from "./types";
@@ -63,11 +64,7 @@ export function readMember(value: ClaimResult): { guestId: string | null } | nul
   return typeof member.guestId === "string" ? { guestId: member.guestId } : null;
 }
 
-/**
- * A member's address, from anything shaped like `member.email`: the address
- * and who gave it, or null for anything absent or malformed.
- */
-export function readEmail(value: unknown): MemberEmail | null {
+function readEmail(value: unknown): MemberEmail | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("address" in value) || typeof value.address !== "string") return null;
   if (!("source" in value)) return null;
@@ -77,15 +74,27 @@ export function readEmail(value: unknown): MemberEmail | null {
 }
 
 /**
- * The chosen member's own address, or null for none. Optional and unproven:
- * neither the claim guard nor `readMember` looks at it, so a malformed value
- * costs only the email box's saved state, never the member step or the invite.
+ * A member's address and where their wedding emails go, from anything the API
+ * answers that carries `email` and `delivery`: the payload's `member`, a saved
+ * address, an ended link. Each is null when absent, malformed or not one this
+ * build knows.
  */
-export function readMemberEmail(value: ClaimResult): MemberEmail | null {
-  if (!("member" in value)) return null;
-  const member = value.member;
-  if (typeof member !== "object" || member === null || !("email" in member)) return null;
-  return readEmail(member.email);
+export function readMail(value: unknown): MemberMail {
+  if (typeof value !== "object" || value === null) return { email: null, delivery: null };
+  const delivery = "delivery" in value ? value.delivery : null;
+  return {
+    email: "email" in value ? readEmail(value.email) : null,
+    delivery: delivery === "account" || delivery === "stopped" ? delivery : null,
+  };
+}
+
+/**
+ * The chosen member's mail. Optional and unproven: neither the claim guard nor
+ * `readMember` looks at it, so a malformed value costs only what the email box
+ * says, never the member step or the invite.
+ */
+export function readMemberMail(value: ClaimResult | null): MemberMail {
+  return readMail(value?.member);
 }
 
 /**

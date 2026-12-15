@@ -156,6 +156,23 @@ describe("createOwnerNotices", () => {
     const [mail] = transport.batches[0] ?? [];
     expect(mail?.template === "wedding-delete-started" && mail.data.audience).toBe("actor");
   });
+
+  it("holds one owner's deletes to that owner's budget, over every wedding", async () => {
+    const { notices, run, transport } = setup({ emailsPerDay: 1 }, ["usr_a"]);
+    const before = await noticeCount("delete_started", "throttled");
+    for (const weddingId of ["wed_one", "wed_two"]) {
+      await run(
+        notices.deleteStarted({
+          weddingId,
+          actorOsnProfileId: "usr_a",
+          restoreUntil: new Date(),
+          restoreDays: 7,
+        }),
+      );
+    }
+    expect(transport.batches).toHaveLength(1);
+    expect((await noticeCount("delete_started", "throttled")) - before).toBe(1);
+  });
 });
 
 describe("createOwnerNotices — an upgrade refund", () => {
