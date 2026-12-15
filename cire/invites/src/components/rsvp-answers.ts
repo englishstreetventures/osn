@@ -235,6 +235,32 @@ export function sameValue(a: AnswerValue | null, b: AnswerValue | null): boolean
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function sameRow(a: AnswerRow, b: AnswerRow): boolean {
+  const now = new Map<string, unknown>(Object.entries(b));
+  return (
+    sameValue(a.expected, b.expected) &&
+    Object.entries(a).every(([field, value]) => field === "expected" || value === now.get(field))
+  );
+}
+
+/**
+ * The rows to draw now, with every one that says what it said before as the
+ * same object, and the same list when they all do: a letter typed in one answer
+ * then redraws that answer alone.
+ */
+export function keepRows(
+  held: readonly AnswerRow[] | undefined,
+  now: readonly AnswerRow[],
+): readonly AnswerRow[] {
+  if (held === undefined) return now;
+  const before = new Map(held.map((row) => [row.key, row]));
+  const kept = now.map((row) => {
+    const was = before.get(row.key);
+    return was !== undefined && sameRow(was, row) ? was : row;
+  });
+  return kept.length === held.length && kept.every((row, i) => row === held[i]) ? held : kept;
+}
+
 const takesOption = (kind: QuestionKind): boolean => kind === "meal" || kind === "single_choice";
 
 function fits(question: RsvpQuestion, answer: StoredAnswer): boolean {

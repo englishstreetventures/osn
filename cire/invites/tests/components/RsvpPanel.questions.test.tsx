@@ -285,6 +285,33 @@ describe("the couple's questions on the RSVP form", () => {
       dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
     });
   });
+
+  it("redraw nothing around the letter a guest types", () => {
+    const { container } = open({
+      members: [ada, bo],
+      existingRsvps: [{ ...reply("ada"), dietary: "nuts" }, reply("bo")],
+      answers: [adaLamb, busYes, answer("song", "ada", { textValue: "Waterloo" })],
+    });
+    const drawn = new MutationObserver(() => {});
+    drawn.observe(container, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    const redrawnBy = (el: HTMLElement, value: string) => {
+      fireEvent.input(el, { target: { value } });
+      flush();
+      return drawn.takeRecords().map((record) => record.target);
+    };
+    const diet = within(card("Ada")).getByRole("textbox", { name: "Anything else" });
+
+    redrawnBy(songOf("Ada"), "Waterlo");
+    redrawnBy(diet, "nut");
+    expect(redrawnBy(songOf("Ada"), "Waterl")).toEqual([]);
+    expect(redrawnBy(diet, "nu")).toEqual([]);
+    drawn.disconnect();
+  });
 });
 
 describe("the one tick", () => {

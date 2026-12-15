@@ -21,6 +21,7 @@ import {
   consentWords,
   coverage,
   householdRows,
+  keepRows,
   outOfStep,
   personRows,
   readAnswers,
@@ -32,6 +33,7 @@ import {
   textFault,
   isAnswerOf,
   type AnswerForm,
+  type AnswerRow,
   type Dietary,
   type Draft,
   type Drafts,
@@ -372,8 +374,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
     }),
     answeringAs: props.answeringAs ?? null,
   }));
-  const householdAsked = createMemo(() => householdRows(form()));
-  const householdOnFile = createMemo(() => rowsOnFile(form(), null));
+  const householdAsked = createMemo<readonly AnswerRow[]>((held) =>
+    keepRows(held, householdRows(form())),
+  );
+  const householdOnFile = createMemo(() => (props.closed ? rowsOnFile(form(), null) : []));
 
   const covered = createMemo(() => coverage(form()));
   const coveredIds = createMemo(() =>
@@ -680,8 +684,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
             <For each={eventMembers()}>
               {(member) => {
                 const guestId = member.guestId;
-                const asked = createMemo(() => personRows(form(), guestId));
-                const onFile = createMemo(() => rowsOnFile(form(), guestId));
+                const asked = createMemo<readonly AnswerRow[]>((held) =>
+                  keepRows(held, personRows(form(), guestId)),
+                );
+                const onFile = createMemo(() => (props.closed ? rowsOnFile(form(), guestId) : []));
                 return (
                   <fieldset class={CARD}>
                     <legend class={LEGEND}>
