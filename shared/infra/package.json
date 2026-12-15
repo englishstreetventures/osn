@@ -10,7 +10,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./production-sites": "./src/production-sites.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script",

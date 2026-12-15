@@ -22,7 +22,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[backup-dr]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-15
 ---
 
 # Cire's billing Worker
@@ -295,7 +295,7 @@ inventory and the plan guard read secret names, and the smoke check never
 reaches Stripe. The Worker reads its key's prefix for one thing: on production
 it refuses checkout while the key is not live-mode (`sk_live_` or `rk_live_`),
 even with `BILLING_CHECKOUT_ENABLED` on, logging `billing_api: checkout left
-off: no live-mode Stripe key on production` without the key. With checkout off
+off: no live-mode Stripe key outside dev and local` without the key. With checkout off
 as well, no buyer reaches Stripe. `catalogue` still answers, from the test-mode
 prices, for any product that asks.
 

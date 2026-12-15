@@ -1,4 +1,4 @@
-import { origin, PRODUCTION_HOSTS } from "@shared/infra";
+import { PRODUCTION_HOSTS } from "@shared/infra/production-sites";
 import { describe, expect, it } from "vitest";
 
 import { plans, products } from "../src/plans";
@@ -68,7 +68,7 @@ describe("the wedding products", () => {
   });
 
   it("are exported for sync-plans as production sells them, sending buyers back to Cire's host site", () => {
-    expect(PRODUCTION_PURCHASE_ORIGINS).toEqual([origin(PRODUCTION_HOSTS.cireHost)]);
+    expect(PRODUCTION_PURCHASE_ORIGINS).toEqual([`https://${PRODUCTION_HOSTS.cireHost}`]);
     expect(products).toEqual(weddingProducts(PRODUCTION_PURCHASE_ORIGINS));
   });
 });
