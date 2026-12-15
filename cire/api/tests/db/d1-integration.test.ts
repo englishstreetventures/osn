@@ -16,6 +16,7 @@ import {
   guests,
   hostRsvpNotices,
   imports,
+  organiserSessions,
   ownerNoticeBudget,
   registryClaims,
   registryContributions,
@@ -1029,6 +1030,78 @@ describe("cire/api over real D1 (Miniflare)", () => {
       stops: [{ reason: "account_stopped", at: now }],
       confirmAfresh: true,
     });
+  });
+
+  it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_sign_in",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_sign_in",
+      osnProfileId: "usr_d1_sign_in",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    let calls = 0;
+    const counted = createD1Db({
+      prepare: (query) => d1.prepare(query),
+      batch: (statements) => {
+        calls += 1;
+        return d1.batch(statements);
+      },
+    });
+    const signIn = (email: string) =>
+      Effect.runPromise(
+        organiserSessionService
+          .create({
+            osnProfileId: "usr_d1_sign_in",
+            osnSub: "pw_d1_sign_in",
+            email,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          })
+          .pipe(Effect.provideService(DbService, counted)),
+      );
+    const state = async () => ({
+      sessions: (
+        await db
+          .select({ id: organiserSessions.id })
+          .from(organiserSessions)
+          .where(eq(organiserSessions.osnProfileId, "usr_d1_sign_in"))
+      ).length,
+      kept: (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_sign_in"))
+      )[0]?.email,
+    });
+
+    await signIn("first@example.test");
+    expect({ calls, ...(await state()) }).toEqual({
+      calls: 1,
+      sessions: 1,
+      kept: "first@example.test",
+    });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_keep BEFORE UPDATE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      await signIn("second@example.test");
+      expect(await state()).toEqual({ sessions: 2, kept: "first@example.test" });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_keep").run();
+    }
+
+    await run(organiserSessionService.revokeAllForProfile("usr_d1_sign_in"));
+    expect(await state()).toEqual({ sessions: 0, kept: null });
   });
 
   it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {

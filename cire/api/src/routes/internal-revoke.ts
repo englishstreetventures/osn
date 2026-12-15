@@ -23,6 +23,11 @@ const PREFIX = "/internal";
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
+ * The body is `{ osnProfileId, osnAccountId? }`. With the account id, the
+ * address kept for the account's guest links goes whichever profile made them,
+ * one that has since been deleted included; without it, only where this profile
+ * made one. Optional because the two Workers deploy apart.
+ *
  * **Auth.** cire-api is otherwise only an ARC *client* (it signs tokens to call
  * osn-api) and has no inbound ARC verifier — standing up osn-api key
  * distribution + a workerd-safe ARC receiver here is out of proportion to one
@@ -75,6 +80,9 @@ const RevokeBody = Schema.Struct({
     Schema.isMaxLength(64),
     Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
   ),
+  osnAccountId: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(64), Schema.isPattern(/^acc_[A-Za-z0-9_]+$/)),
+  ),
 });
 
 export const createInternalRevokeRoutes = (
@@ -110,10 +118,10 @@ export const createInternalRevokeRoutes = (
         set.status = 400;
         return { error: "invalid_request" };
       }
-      const { osnProfileId } = body.value;
+      const { osnProfileId, osnAccountId } = body.value;
 
       const ok = await runCire(
-        organiserSessionService.revokeAllForProfile(osnProfileId).pipe(
+        organiserSessionService.revokeAllForProfile(osnProfileId, osnAccountId).pipe(
           Effect.as(true),
           Effect.provideService(DbService, db),
           Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),

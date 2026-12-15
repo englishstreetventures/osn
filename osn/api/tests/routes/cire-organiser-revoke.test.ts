@@ -187,7 +187,10 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     ]);
     expect(calls.map((c) => c.authorization)).toEqual([`Bearer ${SECRET}`, `Bearer ${SECRET}`]);
     expect(calls.map((c) => c.body)).toEqual(
-      expect.arrayContaining([{ osnProfileId: ada.profileId }, { osnProfileId: "usr_ada_second" }]),
+      expect.arrayContaining([
+        { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+        { osnProfileId: "usr_ada_second", osnAccountId: ada.accountId },
+      ]),
     );
     expect(calls.map((c) => (c.body as { osnProfileId: string }).osnProfileId)).not.toContain(
       other.profileId,
@@ -220,7 +223,9 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
 
     await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
 
-    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: ada.profileId }]);
+    expect(calls.map((c) => c.body)).toEqual([
+      { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+    ]);
   });
 
   it("deletes the account's authorization codes in flight, and no other account's", async () => {
@@ -460,7 +465,10 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
 
     expect(res.status).toBe(200);
     expect(calls.map((c) => c.body)).toEqual(
-      expect.arrayContaining([{ osnProfileId: ada.profileId }, { osnProfileId: "usr_ada_second" }]),
+      expect.arrayContaining([
+        { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+        { osnProfileId: "usr_ada_second", osnAccountId: ada.accountId },
+      ]),
     );
     expect(calls).toHaveLength(2);
   });
@@ -551,8 +559,8 @@ describe("POST /recovery/disown ends cire organiser sessions", () => {
     expect(validRes.status).toBe(202);
     expect(calls.map((c) => c.body)).toEqual(
       expect.arrayContaining([
-        { osnProfileId: ada.profileId },
-        { osnProfileId: "usr_ada_disown_2" },
+        { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+        { osnProfileId: "usr_ada_disown_2", osnAccountId: ada.accountId },
       ]),
     );
     expect(calls).toHaveLength(2);

@@ -452,7 +452,7 @@ describe("guestCommsService.send — who is mailed", () => {
     const guestId = await seat(db, household(db), "ada@example.test");
     const at = (s: number) => new Date(NOW.getTime() - DAY_MS + s * 1000);
     await confirmed(db, "ada@example.test");
-    const results: string[] = [];
+    const sends: string[] = [];
     for (const [i, s] of [1, 0, -1].entries()) {
       db.update(guests)
         .set({ emailConfirmAfter: at(s) })
@@ -460,9 +460,9 @@ describe("guestCommsService.send — who is mailed", () => {
         .run();
       const { calls, layer } = fakeKeyedEmail();
       await send(db, layer, request(), { now: new Date(NOW.getTime() + i * 8 * DAY_MS) });
-      results.push(calls[0]!.inputs.map((m) => (isKindMail(m) ? "mailed" : "asked")).join());
+      sends.push(calls[0]!.inputs.map((m) => (isKindMail(m) ? "mailed" : "asked")).join());
     }
-    expect(results).toEqual(["asked", "asked", "mailed"]);
+    expect(sends).toEqual(["asked", "asked", "mailed"]);
   });
 
   it("F17 F18 reaches only the named households of a live wedding", async () => {

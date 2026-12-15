@@ -135,6 +135,32 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     });
   });
 
+  it("drops the address kept for every guest seat of the named account, whichever profile made the link", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada, bo] = ["Ada", "Bo"].map(
+      (name) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id,
+    );
+    insertGuestAccountLink(db, {
+      guestId: ada!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target_gone",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: bo!,
+      osnAccountId: "acc_bystander",
+      osnProfileId: "usr_bystander",
+      accountEmail: "bystander@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    const body = { osnProfileId: "usr_target", osnAccountId: "acc_target" };
+    expect((await post(app, SECRET, body)).status).toBe(200);
+    expect(accountEmails(db)).toEqual({ [ada!]: null, [bo!]: "bystander@example.test" });
+  });
+
   it("is idempotent — a profile with no sessions still succeeds", async () => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, { osnProfileId: "usr_nobody" });
@@ -205,6 +231,11 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     ["a character past the id", { osnProfileId: "usr_abc;" }],
     ["an id over 64 characters", { osnProfileId: `usr_${"a".repeat(61)}` }],
     ["an id that is not a string", { osnProfileId: 42 }],
+    ["an account id of another kind", { osnProfileId: "usr_abc", osnAccountId: "usr_abc" }],
+    [
+      "an account id over 64 characters",
+      { osnProfileId: "usr_abc", osnAccountId: `acc_${"a".repeat(61)}` },
+    ],
   ] as const)("answers 400 to a body with %s", async (_, body) => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, body);
