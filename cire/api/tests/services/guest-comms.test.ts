@@ -813,6 +813,7 @@ describe("guestCommsService.send — what every email carries", () => {
         inputs = (await run(db)).flatMap((c) => c.inputs);
       });
       expect(lines).toContain(message);
+      expect(lines.includes("batch refused")).toBe(message.includes("batch refused"));
       const dump = JSON.stringify(db.select().from(guestCommsLog).all());
       for (const secret of [...secrets, ...tokensOf(inputs)]) {
         expect(lines).not.toContain(secret);

@@ -223,6 +223,7 @@ describe("guest comms links", () => {
       weddingId: W,
       osnProfileId: "usr_x",
     });
+    const before = await counted("unsubscribe", "invalid");
     for (const [kind, t] of [
       ["unsubscribe", changed],
       ["unsubscribe", await token("confirm")],
@@ -235,6 +236,7 @@ describe("guest comms links", () => {
       expect(res.status).toBe(400);
       expect(await res.text()).toContain("Remove your email address on your invitation");
     }
+    expect((await counted("unsubscribe", "invalid")) - before).toBe(4);
     expect(suppressions(db)).toEqual([]);
     expect(confirmations(db)).toEqual([]);
   });
@@ -313,6 +315,7 @@ describe("guest comms links", () => {
   });
 
   it("R5 answers 503 with no key, or one under 32 characters", async () => {
+    const before = await counted("unsubscribe", "unavailable");
     for (const secret of [null, "x".repeat(31)]) {
       const { app } = await build({ secret });
       for (const method of ["GET", "POST"] as const) {
@@ -321,6 +324,7 @@ describe("guest comms links", () => {
         );
       }
     }
+    expect((await counted("unsubscribe", "unavailable")) - before).toBe(2);
   });
 
   it("R6 limits each address", async () => {
