@@ -13,8 +13,14 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
-import type { ConsentSource, RsvpInput } from "./rsvp";
-import { PlusOneChanged, QuestionChanged, rsvpService } from "./rsvp";
+import {
+  type ConsentOutdated,
+  type ConsentSource,
+  PlusOneChanged,
+  QuestionChanged,
+  type RsvpInput,
+  rsvpService,
+} from "./rsvp";
 import {
   type AnswerPlan,
   type AnswerRequest,
@@ -74,8 +80,9 @@ interface OrganiserRsvpInput {
    *  when there is dietary data; the route has already refused any version
    *  that is neither organiser attestation's. */
   dietaryAttestation: string;
-  /** The full name the portal showed a plus-one's box for. Checked only on a
-   *  plus-one's dietary data or answers, inside the write. */
+  /** The full name the portal showed a plus-one under. Checked only on a
+   *  plus-one's dietary data or answers, cleared ones included: on the read,
+   *  and again inside the write. */
   dietaryAttestedName: string;
   /** Answers to the couple's questions of this event: the guest's own, and
    *  their household's. Absent or empty keeps every stored answer. */
@@ -120,7 +127,8 @@ export const organiserRsvpService = {
     | AnswersNeedGold
     | AnswerInvalid
     | QuestionChanged
-    | AnswerConsentRequired,
+    | AnswerConsentRequired
+    | ConsentOutdated,
     DbService
   > {
     const { weddingId, guestId, eventId, status, actorOsnProfileId } = input;
@@ -152,6 +160,8 @@ export const organiserRsvpService = {
               .select({
                 familyId: guests.familyId,
                 plusOneOf: guests.plusOneOfGuestId,
+                firstName: guests.firstName,
+                lastName: guests.lastName,
                 eventInWedding:
                   sql<number>`EXISTS (SELECT 1 FROM ${events} WHERE ${events.id} = ${eventId} AND ${events.weddingId} = ${weddingId})`.mapWith(
                     Number,
@@ -227,8 +237,16 @@ export const organiserRsvpService = {
         plan = planned;
       }
       const carries = plan?.carrying.has(pairKey(guestId, eventId)) === true;
+      const clears = plan?.clearing.has(pairKey(guestId, eventId)) === true;
       const writes = plan?.writes;
-      const attestedName = isPlusOne && carries ? input.dietaryAttestedName : undefined;
+      const attestedName =
+        isPlusOne && (hasDietaryData || carries || clears) ? input.dietaryAttestedName : undefined;
+      if (
+        attestedName !== undefined &&
+        attestedName.trim() !== `${guestRow.firstName} ${guestRow.lastName}`.trim()
+      ) {
+        return yield* Effect.fail(new PlusOneChanged());
+      }
 
       if (input.dietary === null) {
         const stored = yield* rsvpService.recordStatus({
@@ -263,24 +281,11 @@ export const organiserRsvpService = {
         answersConsent: covered ? "stamp" : "keep",
         plusOne: isPlusOne,
         recordedByOsnProfileId: actorOsnProfileId,
+        attestedName,
       };
-      if (writes !== undefined) {
-        yield* rsvpService.recordReply(
-          {
-            ...reply,
-            attestedName:
-              isPlusOne && (hasDietaryData || carries) ? input.dietaryAttestedName : undefined,
-          },
-          writes,
-        );
-      } else if (hasDietaryData && isPlusOne) {
-        const written = yield* rsvpService.submitRsvpIfNamed(reply, input.dietaryAttestedName);
-        if (!written) return yield* Effect.fail(new PlusOneChanged());
-      } else {
-        yield* rsvpService.submitRsvp(reply);
-      }
+      const stored = yield* rsvpService.recordReply(reply, writes);
 
-      return { guestId, eventId, status, dietary, dietaryPresets, consentSource };
+      return { guestId, eventId, status, dietary, dietaryPresets, ...stored };
     }).pipe(Effect.withSpan("cire.organiser-rsvp.record"));
   },
 };

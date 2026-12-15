@@ -440,12 +440,14 @@ export function RsvpPanel(props: RsvpPanelProps) {
         } else {
           setError("Something went wrong. Please try again.");
         }
-      } else if (
-        res.status === 422 &&
-        (await failureCode(res)) === "plus_one_dietary_unavailable"
-      ) {
+      } else if (res.status === 422) {
+        const code = await failureCode(res);
         setError(
-          "Your guest's dietary requirements couldn't be saved. Please reload the page and try again.",
+          code === "plus_one_dietary_unavailable"
+            ? "Your guest's dietary requirements couldn't be saved. Please reload the page and try again."
+            : code === "dietary_consent_outdated"
+              ? "Your dietary requirements couldn't be saved. Please reload the page and try again."
+              : "Something went wrong. Please try again.",
         );
       } else if (res.status === 429) {
         setError("Too many requests. Please try again in a moment.");

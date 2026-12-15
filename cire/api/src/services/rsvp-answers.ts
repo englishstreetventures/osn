@@ -20,6 +20,8 @@ import {
   eq,
   getTableName,
   inArray,
+  isNotNull,
+  not,
   notInArray,
   or,
   type SQL,
@@ -27,7 +29,7 @@ import {
   type Table,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { alias, type AnySQLiteColumn, SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { Effect, type Types } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery, outerColumn, type Db } from "../db";
@@ -281,15 +283,35 @@ function liveAt(): SQL {
   return sql`EXISTS (SELECT 1 FROM ${aliased(rsvpQuestions, question)} WHERE ${question.id} = ${field("q")} AND ${question.eventId} = ${field("e")} AND ${question.retiredAt} IS NULL AND ${question.rev} = ${field("rev")}) AND (${field("o")} IS NULL OR EXISTS (SELECT 1 FROM ${aliased(rsvpQuestionOptions, option)} WHERE ${option.id} = ${field("o")} AND ${option.questionId} = ${field("q")} AND ${option.retiredAt} IS NULL))`;
 }
 
-function consentCovers(
+const CONSENT_SOURCES: readonly ConsentSource[] = [
+  "guest",
+  "inviter_attested",
+  "organiser_attested",
+];
+
+/**
+ * Whether `reply` holds consent that covers answers: the RSVP copy its own
+ * writer ticks for the person it is about, a guest or a plus-one. `plusOne` is
+ * the answer where the caller knows it, or the SQL that tells. The SQL twin of
+ * `consentCoversAnswers`, and the one test every writer and every reader of
+ * answers goes through.
+ */
+export function consentCovers(
   reply: { consentSource: AnySQLiteColumn; dietaryConsentVersion: AnySQLiteColumn },
-  plusOne: SQL,
+  plusOne: SQL | boolean,
 ): SQL {
-  const sources: ConsentSource[] = ["guest", "inviter_attested", "organiser_attested"];
+  const versionFrom = (source: ConsentSource): SQL | string => {
+    const forGuest = rsvpConsentVersionFor(source, false);
+    const forPlusOne = rsvpConsentVersionFor(source, true);
+    if (typeof plusOne === "boolean") return plusOne ? forPlusOne : forGuest;
+    return forGuest === forPlusOne
+      ? forGuest
+      : sql`CASE WHEN ${plusOne} THEN ${forPlusOne} ELSE ${forGuest} END`;
+  };
   return sql`(${sql.join(
-    sources.map(
+    CONSENT_SOURCES.map(
       (source) =>
-        sql`(${reply.consentSource} = ${source} AND ${reply.dietaryConsentVersion} = CASE WHEN ${plusOne} THEN ${rsvpConsentVersionFor(source, true)} ELSE ${rsvpConsentVersionFor(source, false)} END)`,
+        sql`(${reply.consentSource} = ${source} AND ${reply.dietaryConsentVersion} = ${versionFrom(source)})`,
     ),
     sql` OR `,
   )})`;
@@ -298,7 +320,7 @@ function consentCovers(
 function memberConsentCovers(familyId: string, eventId: SQL): SQL {
   const reply = alias(rsvps, "guard_member_reply");
   const member = alias(guests, "guard_member");
-  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${member.plusOneOfGuestId} IS NULL AND ${consentCovers(reply, sql`0`)})`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${member.plusOneOfGuestId} IS NULL AND ${consentCovers(reply, false)})`;
 }
 
 function householdAttends(familyId: string, eventId: SQL): SQL {
@@ -308,32 +330,36 @@ function householdAttends(familyId: string, eventId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM ${aliased(guests, member)} CROSS JOIN ${aliased(rsvps, reply)} ON ${reply.guestId} = ${member.id} INNER JOIN ${aliased(guestEvents, invite)} ON ${invite.guestId} = ${reply.guestId} AND ${invite.eventId} = ${reply.eventId} WHERE ${member.familyId} = ${familyId} AND ${reply.eventId} = ${eventId} AND ${reply.status} = 'attending')`;
 }
 
-/** See {@link answerStatements}. */
+/** The statements of a save that run before its replies' and after them. See
+ *  {@link answerStatements}. */
 export interface AnswerStatements {
-  clears: BatchItem<"sqlite">[];
-  upserts: BatchItem<"sqlite">[];
+  before: BatchItem<"sqlite">[];
+  after: BatchItem<"sqlite">[];
 }
 
 /**
- * The statements one save's answers take, in two lists: the clears, which go
- * before the replies they ride with, and the upserts, which go after them.
+ * The statements one save's answers take: the clears, which run before the
+ * replies they ride with, then the upserts, which run after them, and last, on
+ * a save that clears a household answer, {@link dropSpentConsent} for the rest
+ * of the household, whose replies may not be in the save.
  *
  * Each upsert writes every row of its kind from one bound JSON list. Each row
  * repeats, inside the statement, the checks the caller made on its read: the
- * question still live, at the rev the page showed, its option still live; for
- * a person answer, the guest still invited, their reply attending and holding
- * consent that covers answers; for a household answer, some reply
- * of the household attending and a member's reply holding consent that covers
- * answers. A row failing any of them writes NULL into the NOT NULL
- * `answered_by`, which fails the statement and with it the D1 batch, so the
- * save writes nothing ({@link isAnswerGuardRefusal}). Nothing else writes NULL
- * there: every other value is one of three literals.
+ * wedding still on gold; the question still live, at the rev the page showed,
+ * its option still live; for a person answer, the guest still invited, their
+ * reply attending and holding consent that covers answers; for a household
+ * answer, some reply of the household attending and a member's reply holding
+ * consent that covers answers. A row failing any of them writes NULL into the
+ * NOT NULL `answered_by`, which fails the statement and with it the D1 batch,
+ * so the save writes nothing ({@link isAnswerGuardRefusal}). Nothing else writes
+ * NULL there: every other value is one of three literals.
  */
 export function answerStatements(db: Db, writes: AnswerWrites, now: Date): AnswerStatements {
-  const clears: BatchItem<"sqlite">[] = [];
-  const upserts: BatchItem<"sqlite">[] = [];
+  const before: BatchItem<"sqlite">[] = [];
+  const after: BatchItem<"sqlite">[] = [];
+  const onGold = goldFor(sql`${writes.familyId}`);
   if (writes.personClears.length > 0) {
-    clears.push(
+    before.push(
       db
         .delete(rsvpAnswers)
         .where(
@@ -345,7 +371,7 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
     );
   }
   if (writes.householdClears.length > 0) {
-    clears.push(
+    before.push(
       db
         .delete(rsvpHouseholdAnswers)
         .where(
@@ -370,8 +396,8 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
         p: w.plusOne ? 1 : 0,
       })),
     );
-    const guard = sql`${liveAt()} AND EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${field("g")} AND ${invite.eventId} = ${field("e")}) AND EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${field("g")} AND ${reply.eventId} = ${field("e")} AND ${reply.status} = 'attending' AND ${consentCovers(reply, field("p"))})`;
-    upserts.push(
+    const guard = sql`${onGold} AND ${liveAt()} AND EXISTS (SELECT 1 FROM ${aliased(guestEvents, invite)} WHERE ${invite.guestId} = ${field("g")} AND ${invite.eventId} = ${field("e")}) AND EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${field("g")} AND ${reply.eventId} = ${field("e")} AND ${reply.status} = 'attending' AND ${consentCovers(reply, field("p"))})`;
+    after.push(
       db
         .insert(rsvpAnswers)
         .select(
@@ -412,8 +438,8 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
         by: w.answeredBy,
       })),
     );
-    const guard = sql`${liveAt()} AND ${householdAttends(writes.familyId, field("e"))} AND ${memberConsentCovers(writes.familyId, field("e"))}`;
-    upserts.push(
+    const guard = sql`${onGold} AND ${liveAt()} AND ${householdAttends(writes.familyId, field("e"))} AND ${memberConsentCovers(writes.familyId, field("e"))}`;
+    after.push(
       db
         .insert(rsvpHouseholdAnswers)
         .select(
@@ -444,50 +470,109 @@ export function answerStatements(db: Db, writes: AnswerWrites, now: Date): Answe
         }),
     );
   }
-  return { clears, upserts };
+  if (writes.householdClears.length > 0) {
+    after.push(
+      dropSpentConsent(
+        db,
+        and(
+          inArray(
+            rsvps.guestId,
+            db.select({ id: guests.id }).from(guests).where(eq(guests.familyId, writes.familyId)),
+          ),
+          inArray(
+            rsvps.eventId,
+            db
+              .select({ id: rsvpQuestions.eventId })
+              .from(rsvpQuestions)
+              .where(inArray(rsvpQuestions.id, jsonEachIn(writes.householdClears))),
+          ),
+        ),
+      ),
+    );
+  }
+  return { before, after };
 }
 
-/**
- * Whether the reply `guestId` gives for `eventId` holds answers its consent
- * record stands behind: the guest's own, or, for a household member, the
- * household's on that event.
- */
-export function holdsAnswers(guestId: string, eventId: string): SQL {
+const fixedText = (fragment: SQL): SQL =>
+  sql.raw(new SQLiteDialect().sqlToQuery(fragment.inlineParams()).sql);
+
+function holdsAnswers(): SQL {
   const person = alias(rsvpAnswers, "held_person");
   const household = alias(rsvpHouseholdAnswers, "held_household");
   const self = alias(guests, "held_guest");
-  return sql`(EXISTS (SELECT 1 FROM ${aliased(rsvpAnswers, person)} WHERE ${person.guestId} = ${guestId} AND ${person.eventId} = ${eventId}) OR EXISTS (SELECT 1 FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(guests, self)} ON ${self.familyId} = ${household.familyId} WHERE ${self.id} = ${guestId} AND ${self.plusOneOfGuestId} IS NULL AND ${household.eventId} = ${eventId}))`;
+  return sql`(EXISTS (SELECT 1 FROM ${aliased(rsvpAnswers, person)} WHERE ${person.guestId} = ${rsvps.guestId} AND ${person.eventId} = ${rsvps.eventId}) OR EXISTS (SELECT 1 FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(guests, self)} ON ${self.familyId} = ${household.familyId} WHERE ${self.id} = ${rsvps.guestId} AND ${self.plusOneOfGuestId} IS NULL AND ${household.eventId} = ${rsvps.eventId}))`;
 }
 
 /**
- * Whether the reply row being written already holds consent that covers
- * answers for a guest, or a plus-one when `isPlusOne`: the RSVP copy its own
- * writer ticks. The SQL twin of `consentCoversAnswers`.
+ * Whether the `rsvps` row a statement reads or writes holds answers its consent
+ * record stands behind: the guest's own, or, for a household member, the
+ * household's on that event. Every reply of a save repeats this text, so it is
+ * rendered once, here, and binds nothing.
  */
-export function storedConsentCovers(isPlusOne: boolean): SQL {
-  return consentCovers(rsvps, isPlusOne ? sql`1` : sql`0`);
+export const heldAnswers: SQL = fixedText(holdsAnswers());
+
+/**
+ * Whether that row holds answers on a record that covers them, for a guest or
+ * for a plus-one. Rendered once, as {@link heldAnswers} is.
+ */
+export const answersOnConsent = {
+  guest: fixedText(sql`(${consentCovers(rsvps, false)} AND ${holdsAnswers()})`),
+  plusOne: fixedText(sql`(${consentCovers(rsvps, true)} AND ${holdsAnswers()})`),
+} as const;
+
+/** Whether the row holds consent that covers answers, for a guest or for a
+ *  plus-one. Rendered once, as {@link heldAnswers} is. */
+export const storedConsentCovers = {
+  guest: fixedText(consentCovers(rsvps, false)),
+  plusOne: fixedText(consentCovers(rsvps, true)),
+} as const;
+
+/**
+ * Null the consent record of every reply in `scope` with nothing left under it:
+ * no dietary need and no answer. A record is proof of what someone agreed to
+ * have stored, so it goes with the last thing it stood for. `consent_source`
+ * stays, as the writer of the reply.
+ */
+export function dropSpentConsent(db: Db, scope: SQL | undefined): BatchItem<"sqlite"> {
+  return db
+    .update(rsvps)
+    .set({
+      dietaryConsentAt: null,
+      dietaryConsentVersion: null,
+      dietaryAttestedByOsnProfileId: null,
+    })
+    .where(
+      and(
+        scope,
+        isNotNull(rsvps.dietaryConsentVersion),
+        eq(rsvps.dietary, ""),
+        eq(rsvps.dietaryPresets, ""),
+        not(heldAnswers),
+      ),
+    );
 }
 
 /**
  * Whether a person answer of the outer query shows: the reply behind it
- * attends and holds a consent record. Every reader of answers, the household's
- * own invite and the couple's alike, goes through this and
+ * attends and holds consent that covers answers ({@link consentCovers}) for
+ * `guest`, the joined row of the person it is about. Every reader of answers,
+ * the household's own invite and the couple's alike, goes through this and
  * {@link householdAnswerShows}.
  */
-export function personAnswerShows(answer: {
-  guestId: AnySQLiteColumn;
-  eventId: AnySQLiteColumn;
-}): SQL {
+export function personAnswerShows(
+  answer: { guestId: AnySQLiteColumn; eventId: AnySQLiteColumn },
+  guest: { plusOneOfGuestId: AnySQLiteColumn },
+): SQL {
   const reply = alias(rsvps, "seen_reply");
-  return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${answer.guestId} AND ${reply.eventId} = ${answer.eventId} AND ${reply.status} = 'attending' AND ${reply.dietaryConsentVersion} IS NOT NULL)`;
+  return sql`EXISTS (SELECT 1 FROM ${aliased(rsvps, reply)} WHERE ${reply.guestId} = ${answer.guestId} AND ${reply.eventId} = ${answer.eventId} AND ${reply.status} = 'attending' AND ${consentCovers(reply, sql`${guest.plusOneOfGuestId} IS NOT NULL`)})`;
 }
 
 /**
  * Whether a household answer of the outer query shows: someone of the
  * household still invited to the event attends it, and a member's own reply to
- * it, not only a plus-one's, holds a consent record. `CROSS JOIN` makes SQLite
- * start from the household's few guests; left to choose, it reads every reply
- * to the event once per answer.
+ * it, not only a plus-one's, holds consent that covers answers. `CROSS JOIN`
+ * makes SQLite start from the household's few guests; left to choose, it reads
+ * every reply to the event once per answer.
  */
 export function householdAnswerShows(answer: {
   familyId: AnySQLiteColumn;
@@ -498,7 +583,7 @@ export function householdAnswerShows(answer: {
   const attendingInvite = alias(guestEvents, "seen_attending_invite");
   const consentReply = alias(rsvps, "seen_consent_reply");
   const consentMember = alias(guests, "seen_consent_member");
-  return sql`(EXISTS (SELECT 1 FROM ${aliased(guests, attendingMember)} CROSS JOIN ${aliased(rsvps, attendingReply)} ON ${attendingReply.guestId} = ${attendingMember.id} INNER JOIN ${aliased(guestEvents, attendingInvite)} ON ${attendingInvite.guestId} = ${attendingReply.guestId} AND ${attendingInvite.eventId} = ${attendingReply.eventId} WHERE ${attendingMember.familyId} = ${answer.familyId} AND ${attendingReply.eventId} = ${answer.eventId} AND ${attendingReply.status} = 'attending') AND EXISTS (SELECT 1 FROM ${aliased(guests, consentMember)} CROSS JOIN ${aliased(rsvps, consentReply)} ON ${consentReply.guestId} = ${consentMember.id} WHERE ${consentMember.familyId} = ${answer.familyId} AND ${consentReply.eventId} = ${answer.eventId} AND ${consentMember.plusOneOfGuestId} IS NULL AND ${consentReply.dietaryConsentVersion} IS NOT NULL))`;
+  return sql`(EXISTS (SELECT 1 FROM ${aliased(guests, attendingMember)} CROSS JOIN ${aliased(rsvps, attendingReply)} ON ${attendingReply.guestId} = ${attendingMember.id} INNER JOIN ${aliased(guestEvents, attendingInvite)} ON ${attendingInvite.guestId} = ${attendingReply.guestId} AND ${attendingInvite.eventId} = ${attendingReply.eventId} WHERE ${attendingMember.familyId} = ${answer.familyId} AND ${attendingReply.eventId} = ${answer.eventId} AND ${attendingReply.status} = 'attending') AND EXISTS (SELECT 1 FROM ${aliased(guests, consentMember)} CROSS JOIN ${aliased(rsvps, consentReply)} ON ${consentReply.guestId} = ${consentMember.id} WHERE ${consentMember.familyId} = ${answer.familyId} AND ${consentReply.eventId} = ${answer.eventId} AND ${consentMember.plusOneOfGuestId} IS NULL AND ${consentCovers(consentReply, false)}))`;
 }
 
 /**
@@ -515,7 +600,7 @@ export function guestAnswersJson(familyId: SQL): SQL<string | null> {
   const member = alias(guests, "seen_member");
   const answerJson = (row: AnswerColumns, guestId: SQL) =>
     sql`json_object('questionId', ${row.questionId}, 'eventId', ${row.eventId}, 'guestId', ${guestId}, 'optionId', ${row.optionId}, 'textValue', ${row.textValue}, 'boolValue', ${row.boolValue}, 'optionRetired', ${option.retiredAt} IS NOT NULL, 'retiredLabel', CASE WHEN ${option.retiredAt} IS NOT NULL THEN ${option.label} END)`;
-  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${personAnswerShows(person)}`;
+  const personRows = sql`SELECT ${answerJson(person, sql`${person.guestId}`)} AS answer FROM ${aliased(rsvpAnswers, person)} INNER JOIN ${aliased(guests, member)} ON ${member.id} = ${person.guestId} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${person.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${person.optionId} WHERE ${member.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${personAnswerShows(person, member)}`;
   const householdRows = sql`SELECT ${answerJson(household, sql`NULL`)} AS answer FROM ${aliased(rsvpHouseholdAnswers, household)} INNER JOIN ${aliased(rsvpQuestions, question)} ON ${question.id} = ${household.questionId} LEFT JOIN ${aliased(rsvpQuestionOptions, option)} ON ${option.id} = ${household.optionId} WHERE ${household.familyId} = ${familyId} AND ${question.retiredAt} IS NULL AND ${householdAnswerShows(household)}`;
   return sql<
     string | null
@@ -637,11 +722,13 @@ export interface AnswerPlanInput {
 }
 
 /** A save's answers, checked: what to write, the replies that carry an
- *  answer (whose ticked box stamps consent), and the replies whose answers
- *  change (logged as edits). */
+ *  answer (whose ticked box stamps consent), the replies whose own stored
+ *  answers are cleared (which, like those that carry one, name their
+ *  plus-one), and the replies whose answers change (logged as edits). */
 export interface AnswerPlan {
   writes: AnswerWrites;
   carrying: ReadonlySet<string>;
+  clearing: ReadonlySet<string>;
   changed: ReadonlySet<string>;
 }
 
@@ -681,6 +768,7 @@ export function planAnswers(
   const householdClears: string[] = [];
   const pairs = new Set<string>();
   const carrying = new Set<string>();
+  const clearing = new Set<string>();
   const changed = new Set<string>();
   let consentMissing = false;
 
@@ -699,6 +787,7 @@ export function planAnswers(
         if (refusal !== null) return refusal;
         changed.add(key);
         if (value === null) {
+          clearing.add(key);
           personClears.push({ questionId: question.id, guestId });
         } else {
           if (reply.status !== "attending") return "answer_invalid";
@@ -755,6 +844,7 @@ export function planAnswers(
   return {
     writes: { familyId: input.familyId, person, household, personClears, householdClears, pairs },
     carrying,
+    clearing,
     changed,
   };
 }

@@ -991,7 +991,7 @@ describe("householdReplied in the claim payload", () => {
     const lookup = () => run(claimService.lookup("TESTTWO-OAK-BB22"));
     const reply = (guestId: string, eventId: string, extra: Partial<RsvpInput> = {}) =>
       run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId,
           eventId,
           status: "attending",
@@ -1226,8 +1226,10 @@ describe("what the claim payload hides of the couple's questions and the answers
     expect(db.select().from(rsvpAnswers).all()).toHaveLength(2);
   });
 
-  it("hides every answer while no reply holds a consent record", async () => {
+  it("hides every answer while no reply holds consent to the copy that names answers", async () => {
     const { seen, boReply } = setUp();
+    boReply({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version });
+    expect(await seen()).toEqual([]);
     boReply({ dietaryConsentVersion: null, dietaryConsentAt: null });
     expect(await seen()).toEqual([]);
   });

@@ -695,7 +695,7 @@ describe("POST /api/rsvp and the member step", () => {
     expect(db.select().from(rsvps).get()?.submittedByGuestId).toBe(bo);
     await Effect.runPromise(
       rsvpService
-        .submitRsvp({
+        .recordReply({
           guestId: bo,
           eventId,
           status: "attending",

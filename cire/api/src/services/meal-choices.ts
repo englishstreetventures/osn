@@ -1,6 +1,8 @@
 import { families, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
 import { parsePresets, presetLabels } from "@cire/dietary";
-import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
+
+import { consentCovers } from "./rsvp-answers";
 
 /**
  * Whether a joined `rsvps`, `families` pair is a guest the couple caters for:
@@ -41,14 +43,15 @@ export const liveMealOf = (eventId: SQL): SQL =>
 
 /**
  * The join from the meal question ({@link liveMealOf}) to the answer of the
- * joined reply's guest, which shows only while that reply attends, holds a
- * consent record and belongs to a household whose invite stands.
+ * joined reply's guest, which shows only while that reply attends, holds
+ * consent that covers answers for that guest, and belongs to a household whose
+ * invite stands. Join `guests` before it.
  */
 export const shownMealAnswer: SQL = and(
   eq(rsvpAnswers.questionId, rsvpQuestions.id),
   eq(rsvpAnswers.guestId, rsvps.guestId),
   eq(rsvps.status, "attending"),
-  isNotNull(rsvps.dietaryConsentVersion),
+  consentCovers(rsvps, sql`${guests.plusOneOfGuestId} IS NOT NULL`),
   isNull(families.deactivatedAt),
 )!;
 

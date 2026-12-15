@@ -14,6 +14,7 @@ import { events as eventsData } from "@cire/db/seed";
 import {
   GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
+  ORGANISER_DIETARY_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
@@ -27,7 +28,7 @@ import { isAttestedNameRefusal, rsvpService, type RsvpInput } from "../../src/se
 import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
-import { effWith } from "../test-helpers";
+import { effWith, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 
@@ -53,13 +54,13 @@ function lookupGuest(firstName: string) {
   });
 }
 
-describe("rsvpService.submitRsvp", () => {
+describe("rsvpService.recordReply", () => {
   it(
     "upserts — overwrites status on re-submit for same guest+event",
     withDb(
       Effect.gen(function* () {
         const priya = yield* lookupGuest("Ada");
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: HINDU_ID,
           status: "attending",
@@ -67,7 +68,7 @@ describe("rsvpService.submitRsvp", () => {
           dietaryPresets: [],
           dietaryConsent: false,
         });
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: HINDU_ID,
           status: "declined",
@@ -107,13 +108,16 @@ describe("rsvpService.submitRsvp", () => {
           ),
         ).pipe(Effect.map((row) => row?.presets));
 
-        yield* rsvpService.submitRsvp({ ...reply, dietaryPresets: ["halal"] });
+        yield* rsvpService.recordReply({ ...reply, dietaryPresets: ["halal"] });
         expect(yield* storedPresets).toBe("halal");
 
-        yield* rsvpService.submitRsvp({ ...reply, dietaryPresets: ["nuts", "vegetarian", "nuts"] });
+        yield* rsvpService.recordReply({
+          ...reply,
+          dietaryPresets: ["nuts", "vegetarian", "nuts"],
+        });
         expect(yield* storedPresets).toBe("vegetarian,nuts");
 
-        yield* rsvpService.submitRsvp({ ...reply, dietaryPresets: [], dietaryConsent: false });
+        yield* rsvpService.recordReply({ ...reply, dietaryPresets: [], dietaryConsent: false });
         expect(yield* storedPresets).toBe("");
       }),
     ),
@@ -126,7 +130,7 @@ describe("rsvpService.submitRsvp", () => {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
         const before = Math.floor(Date.now() / 1000) * 1000;
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
           status: "attending",
@@ -161,7 +165,7 @@ describe("rsvpService.submitRsvp", () => {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
 
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
           status: "declined",
@@ -185,7 +189,7 @@ describe("rsvpService.submitRsvp", () => {
         expect((yield* read())?.at).toBeNull();
         expect((yield* read())?.version).toBeNull();
 
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
           status: "attending",
@@ -195,7 +199,7 @@ describe("rsvpService.submitRsvp", () => {
         });
         expect((yield* read())?.version).toBe(GUEST_DIETARY_CONSENT.version);
 
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
           status: "attending",
@@ -215,7 +219,7 @@ describe("rsvpService.submitRsvp", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const priya = yield* lookupGuest("Ada");
-        yield* rsvpService.submitRsvp({
+        yield* rsvpService.recordReply({
           guestId: priya.id,
           eventId: RECEPTION_ID,
           status: "attending",
@@ -246,7 +250,7 @@ describe("rsvpService.submitRsvp", () => {
   );
 });
 
-describe("rsvpService.submitRsvps (batched upserts)", () => {
+describe("rsvpService.submitRsvpsAndList", () => {
   it(
     "upserts multiple guests × events in one batch, preserving status + dietary",
     withDb(
@@ -254,32 +258,35 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
         const bo = yield* lookupGuest("Bo");
         const cleo = yield* lookupGuest("Cleo");
 
-        yield* rsvpService.submitRsvps([
-          {
-            guestId: bo.id,
-            eventId: HINDU_ID,
-            status: "attending",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-          {
-            guestId: bo.id,
-            eventId: RECEPTION_ID,
-            status: "declined",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-          {
-            guestId: cleo.id,
-            eventId: HINDU_ID,
-            status: "maybe",
-            dietary: "Vegan, no shellfish",
-            dietaryPresets: [],
-            dietaryConsent: true,
-          },
-        ]);
+        yield* rsvpService.submitRsvpsAndList(
+          [
+            {
+              guestId: bo.id,
+              eventId: HINDU_ID,
+              status: "attending",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+            {
+              guestId: bo.id,
+              eventId: RECEPTION_ID,
+              status: "declined",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+            {
+              guestId: cleo.id,
+              eventId: HINDU_ID,
+              status: "maybe",
+              dietary: "Vegan, no shellfish",
+              dietaryPresets: [],
+              dietaryConsent: true,
+            },
+          ],
+          bo.familyId,
+        );
 
         const rsvps = yield* rsvpService.getRsvpsForFamily(bo.familyId);
         expect(rsvps).toHaveLength(3);
@@ -300,34 +307,40 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
       Effect.gen(function* () {
         const ada = yield* lookupGuest("Ada");
 
-        yield* rsvpService.submitRsvps([
-          {
-            guestId: ada.id,
-            eventId: HINDU_ID,
-            status: "attending",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-        ]);
-        yield* rsvpService.submitRsvps([
-          {
-            guestId: ada.id,
-            eventId: HINDU_ID,
-            status: "declined",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-          {
-            guestId: ada.id,
-            eventId: RECEPTION_ID,
-            status: "attending",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-        ]);
+        yield* rsvpService.submitRsvpsAndList(
+          [
+            {
+              guestId: ada.id,
+              eventId: HINDU_ID,
+              status: "attending",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+          ],
+          ada.familyId,
+        );
+        yield* rsvpService.submitRsvpsAndList(
+          [
+            {
+              guestId: ada.id,
+              eventId: HINDU_ID,
+              status: "declined",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+            {
+              guestId: ada.id,
+              eventId: RECEPTION_ID,
+              status: "attending",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+          ],
+          ada.familyId,
+        );
 
         const rsvps = yield* rsvpService.getRsvpsForFamily(ada.familyId);
         const hindu = rsvps.filter((r) => r.eventId === HINDU_ID);
@@ -345,24 +358,27 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
         const db = yield* DbService;
         const ada = yield* lookupGuest("Ada");
 
-        yield* rsvpService.submitRsvps([
-          {
-            guestId: ada.id,
-            eventId: HINDU_ID,
-            status: "attending",
-            dietary: "Coeliac",
-            dietaryPresets: [],
-            dietaryConsent: true,
-          },
-          {
-            guestId: ada.id,
-            eventId: RECEPTION_ID,
-            status: "attending",
-            dietary: "",
-            dietaryPresets: [],
-            dietaryConsent: false,
-          },
-        ]);
+        yield* rsvpService.submitRsvpsAndList(
+          [
+            {
+              guestId: ada.id,
+              eventId: HINDU_ID,
+              status: "attending",
+              dietary: "Coeliac",
+              dietaryPresets: [],
+              dietaryConsent: true,
+            },
+            {
+              guestId: ada.id,
+              eventId: RECEPTION_ID,
+              status: "attending",
+              dietary: "",
+              dietaryPresets: [],
+              dietaryConsent: false,
+            },
+          ],
+          ada.familyId,
+        );
 
         const consentFor = (eventId: string) =>
           Effect.promise(() =>
@@ -391,7 +407,7 @@ describe("rsvpService.submitRsvps (batched upserts)", () => {
     withDb(
       Effect.gen(function* () {
         const ada = yield* lookupGuest("Ada");
-        yield* rsvpService.submitRsvps([]);
+        yield* rsvpService.submitRsvpsAndList([], ada.familyId);
         const rsvps = yield* rsvpService.getRsvpsForFamily(ada.familyId);
         expect(rsvps).toHaveLength(0);
       }),
@@ -412,7 +428,7 @@ describe("rsvpService.getRsvpsForFamily", () => {
       consentSource: "guest" | "organiser_attested" | "inviter_attested",
     ) =>
       run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId,
           eventId: HINDU_ID,
           status: "attending",
@@ -478,7 +494,7 @@ describe("the consent record of a reply that holds answers", () => {
       ...extra,
     });
     const submit = (input: RsvpInput) =>
-      Effect.runPromise(rsvpService.submitRsvp(input).pipe(Effect.provideService(DbService, db)));
+      Effect.runPromise(rsvpService.recordReply(input).pipe(Effect.provideService(DbService, db)));
     const answer = {
       questionId: "rq_consent",
       eventId: RECEPTION_ID,
@@ -513,6 +529,11 @@ describe("the consent record of a reply that holds answers", () => {
   };
 
   const rsvpTick = { dietaryConsent: true, consentVersion: GUEST_RSVP_CONSENT.version };
+  const outcome = (saving: Promise<unknown>) =>
+    saving.then(
+      () => "saved",
+      (error: { _tag?: string }) => error._tag ?? String(error),
+    );
 
   for (const scope of ["person", "household"] as const) {
     it(`keeps the record behind a ${scope} answer when the box arrives unticked, and clears it once the answer is gone`, async () => {
@@ -537,6 +558,52 @@ describe("the consent record of a reply that holds answers", () => {
     expect(recordOf(bo.id)).toEqual(given);
   });
 
+  it("refuses the dietary-only copy from another kind of writer while the record covers an answer, and takes it once the answer is gone", async () => {
+    for (const scope of ["person", "household"] as const) {
+      const { bo, reply, submit, hold, release, recordOf } = setUp(scope);
+      await submit(reply(bo.id, rsvpTick));
+      const given = recordOf(bo.id);
+      hold();
+      const organisers = reply(bo.id, {
+        dietary: "Halal",
+        dietaryConsent: true,
+        consentSource: "organiser_attested",
+      });
+      expect(await outcome(submit(organisers))).toBe("ConsentOutdated");
+      expect(recordOf(bo.id)).toEqual(given);
+      release();
+      expect(await outcome(submit(organisers))).toBe("saved");
+      expect(recordOf(bo.id)?.source).toBe("organiser_attested");
+    }
+  });
+
+  it("takes the dietary-only copy from another kind of writer over an answer no record covers", async () => {
+    for (const given of [{}, { dietary: "Halal", dietaryConsent: true }]) {
+      const { bo, reply, submit, hold, recordOf } = setUp("person");
+      await submit(reply(bo.id, given));
+      hold();
+      const organisers = {
+        dietary: "Vegan",
+        dietaryConsent: true,
+        consentSource: "organiser_attested",
+      } as const;
+      expect(await outcome(submit(reply(bo.id, organisers)))).toBe("saved");
+      expect(recordOf(bo.id)).toMatchObject({
+        source: "organiser_attested",
+        version: ORGANISER_DIETARY_ATTESTATION.version,
+      });
+    }
+  });
+
+  it("lets another kind of writer save a status, or empty the dietary needs, over a record that covers an answer", async () => {
+    const { bo, reply, submit, hold, recordOf } = setUp("person");
+    await submit(reply(bo.id, rsvpTick));
+    const given = recordOf(bo.id);
+    hold();
+    await submit(reply(bo.id, { status: "maybe", consentSource: "organiser_attested" }));
+    expect(recordOf(bo.id)).toEqual(given);
+  });
+
   it("does not keep a plus-one's record for the household's answer", async () => {
     const { db, bo, reply, submit, hold, recordOf } = setUp("household");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
@@ -558,6 +625,7 @@ describe("an answer whose checks fail inside the write", () => {
   const setUp = () => {
     const db = createDb(":memory:");
     seedDb(db);
+    setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
     const bo = guestNamed(db, "Bo");
     const now = new Date();
     const question = {
@@ -677,6 +745,10 @@ describe("an answer whose checks fail inside the write", () => {
     {
       when: "the question moved to a new rev",
       before: (db) => db.update(rsvpQuestions).set({ rev: 99 }).run(),
+    },
+    {
+      when: "the wedding has left gold",
+      before: (db) => setTier(db, BOOTSTRAP_WEDDING_ID, "ivory"),
     },
   ];
 

@@ -87,7 +87,8 @@ export const cateringExportService = {
    * event order, then household and guest order, with the table of the plan in
    * use, the meal they chose and their dietary needs. A guest whose reply holds
    * no consent record still has a row, since they are coming, with `No choice`
-   * and no need. Withdrawn households and the organiser's preview household
+   * and no need; one whose record names dietary needs alone has `No choice`
+   * and their needs. Withdrawn households and the organiser's preview household
    * are left out.
    */
   cateringCsv(weddingId: string): Effect.Effect<string, never, EffectDbService> {

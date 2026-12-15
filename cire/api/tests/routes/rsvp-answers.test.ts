@@ -17,7 +17,9 @@ import {
   weddingHosts,
 } from "@cire/db";
 import {
+  GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
+  ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
@@ -700,7 +702,7 @@ describe("what the readers show", () => {
     ]);
   });
 
-  it("shows a household answer only while a member attends and a member's own reply holds consent", async () => {
+  it("shows a household answer only while a member attends and a member's own reply holds consent that names answers", async () => {
     const db = buildDb();
     const app = appOn(db);
     const busFamilies = async () =>
@@ -708,8 +710,10 @@ describe("what the readers show", () => {
     const pat = and(eq(rsvps.guestId, "g_pat"), eq(rsvps.eventId, REC));
     expect(await busFamilies()).toEqual(["fam_a", "fam_p"]);
 
-    db.update(rsvps).set({ dietaryConsentVersion: null, dietaryConsentAt: null }).where(pat).run();
-    expect(await busFamilies()).toEqual(["fam_a"]);
+    for (const dietaryConsentVersion of [null, GUEST_DIETARY_CONSENT.version]) {
+      db.update(rsvps).set({ dietaryConsentVersion }).where(pat).run();
+      expect(await busFamilies()).toEqual(["fam_a"]);
+    }
 
     db.update(rsvps)
       .set({
@@ -730,6 +734,44 @@ describe("what the readers show", () => {
     expect(await busFamilies()).toEqual(["fam_a"]);
     const guestsListed = (await linesOf(app, "catering.csv")).map((line) => line.split(",")[3]);
     expect(guestsListed).not.toContain("Gus");
+  });
+
+  it("shows an answer only under consent to the copy that names answers, for the person it is about", async () => {
+    const db = buildDb();
+    seatAll(db);
+    const app = appOn(db);
+    const of = (guestId: string) => and(eq(rsvps.guestId, guestId), eq(rsvps.eventId, REC));
+    const shownOf = async (guestId: string) =>
+      (await view(app)).answers.filter((a) => a.guestId === guestId).length;
+    expect(await shownOf("g_ada")).toBe(3);
+    for (const dietaryConsentVersion of [
+      GUEST_DIETARY_CONSENT.version,
+      ORGANISER_RSVP_ATTESTATION.version,
+    ]) {
+      db.update(rsvps).set({ dietaryConsentVersion }).where(of("g_ada")).run();
+      expect(await shownOf("g_ada")).toBe(0);
+      expect((await view(app)).meal?.noChoice.map((g) => g.guestId)).toContain("g_ada");
+      expect((await linesOf(app, "rsvp-answers.csv")).join()).not.toContain("Ada A");
+      expect(await linesOf(app, "catering.csv")).toContain(
+        "Reception,Table 1,Alpha,Ada A,No choice,Vegan; Nuts; Other,No onion",
+      );
+      expect((await linesOf(app, "seating.csv"))[1]).toBe(
+        "Reception,Table 1,10,Ada A,Alpha,Attending,No choice,Vegan; Nuts; Other,No onion",
+      );
+      expect(await linesOf(app, "catering-totals.csv")).toContain("Reception,Confirmed,Lamb,1");
+    }
+
+    answer(db, MEAL, "g_gus", { optionId: VEG }, { by: "organiser" });
+    const gus = (dietaryConsentVersion: string) =>
+      db
+        .update(rsvps)
+        .set({ consentSource: "organiser_attested", dietaryConsentVersion })
+        .where(of("g_gus"))
+        .run();
+    gus(ORGANISER_RSVP_ATTESTATION.version);
+    expect(await shownOf("g_gus")).toBe(0);
+    gus(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version);
+    expect(await shownOf("g_gus")).toBe(1);
   });
 
   it("reads the table from the plan in use, and leaves it blank for a guest only a spare plan seats", async () => {

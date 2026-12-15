@@ -2549,6 +2549,28 @@ describe("RsvpPanel", () => {
       );
     });
 
+    it("asks for a reload when the guest's own dietary needs need newer wording", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: "dietary_consent_outdated" }), {
+            status: 422,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+      render(() => (
+        <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
+      ));
+      fireEvent.click(within(fieldsetFor("Bo")).getByText("Attending"));
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /Your dietary requirements couldn't be saved. Please reload/,
+        ),
+      );
+    });
+
     it("asks for a reload when the plus-one was renamed since the page opened", async () => {
       vi.stubGlobal(
         "fetch",

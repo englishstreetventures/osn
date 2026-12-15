@@ -518,6 +518,7 @@ type RsvpBlockedReason =
   | "answer_invalid"
   | "question_changed"
   | "consent_required"
+  | "consent_outdated"
   | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
 type RsvpChangeRecordedAttrs = { kind: RsvpChangeKind };

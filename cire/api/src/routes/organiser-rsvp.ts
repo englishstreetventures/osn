@@ -66,7 +66,13 @@ const ORGANISER_ATTESTATIONS: ReadonlySet<string> = new Set([
  * keeps every stored answer. Answers need a gold wedding (402), the
  * organiser's RSVP attestation ticked (422 `consent_required`), answers the
  * guest may give (422 `answer_invalid`) and the wording the portal showed
- * (409 `question_changed`).
+ * (409 `question_changed`). A plus-one's answers, cleared ones included, need
+ * the name the row carries now (409 `plus_one_changed`).
+ *
+ * Dietary data attested under a dietary-only copy is refused (422
+ * `dietary_attestation_outdated`) while the reply holds answers on a record
+ * another kind of writer made, since that copy would replace the only consent
+ * the answers have.
  *
  * The wedding's RSVP DEADLINE does not gate this route. It closes the GUEST
  * invite (`POST /api/rsvp` → 403 `rsvp_closed`) so late self-service replies
@@ -165,6 +171,14 @@ export const createOrganiserRsvpRoutes = (
                       "organiser rsvp: plus-one renamed since the form opened",
                     );
                     return { error: "plus_one_changed" };
+                  }),
+                ConsentOutdated: () =>
+                  Effect.gen(function* () {
+                    set.status = 422;
+                    yield* Effect.logWarning(
+                      "organiser rsvp: dietary-only attestation over a record that covers answers",
+                    );
+                    return { error: "dietary_attestation_outdated" };
                   }),
                 DietaryAttestationMismatch: () =>
                   Effect.gen(function* () {

@@ -72,7 +72,7 @@ function shownAnswers({ weddingId, eventId }: Scope): SQL {
       ? sql`${question.weddingId} = ${weddingId}`
       : sql`${question.weddingId} = ${weddingId} AND ${question.eventId} = ${eventId}`;
   const stands = sql`${family.weddingId} = ${weddingId} AND ${family.kind} = 'guest' AND ${family.deactivatedAt} IS NULL`;
-  return sql`(SELECT ${person.questionId} AS question_id, ${person.eventId} AS event_id, ${person.guestId} AS guest_id, ${guest.familyId} AS family_id, ${person.optionId} AS option_id, ${person.textValue} AS text_value, ${person.boolValue} AS bool_value, ${person.answeredBy} AS answered_by FROM ${aliased(rsvpQuestions, question)} INNER JOIN ${aliased(rsvpAnswers, person)} ON ${person.questionId} = ${question.id} INNER JOIN ${aliased(guests, guest)} ON ${guest.id} = ${person.guestId} INNER JOIN ${aliased(families, family)} ON ${family.id} = ${guest.familyId} WHERE ${asked} AND ${stands} AND ${personAnswerShows(person)} UNION ALL SELECT ${household.questionId}, ${household.eventId}, NULL, ${household.familyId}, ${household.optionId}, ${household.textValue}, ${household.boolValue}, ${household.answeredBy} FROM ${aliased(rsvpQuestions, question)} INNER JOIN ${aliased(rsvpHouseholdAnswers, household)} ON ${household.questionId} = ${question.id} INNER JOIN ${aliased(families, family)} ON ${family.id} = ${household.familyId} WHERE ${asked} AND ${stands} AND ${householdAnswerShows(household)}) AS "shown"`;
+  return sql`(SELECT ${person.questionId} AS question_id, ${person.eventId} AS event_id, ${person.guestId} AS guest_id, ${guest.familyId} AS family_id, ${person.optionId} AS option_id, ${person.textValue} AS text_value, ${person.boolValue} AS bool_value, ${person.answeredBy} AS answered_by FROM ${aliased(rsvpQuestions, question)} INNER JOIN ${aliased(rsvpAnswers, person)} ON ${person.questionId} = ${question.id} INNER JOIN ${aliased(guests, guest)} ON ${guest.id} = ${person.guestId} INNER JOIN ${aliased(families, family)} ON ${family.id} = ${guest.familyId} WHERE ${asked} AND ${stands} AND ${personAnswerShows(person, guest)} UNION ALL SELECT ${household.questionId}, ${household.eventId}, NULL, ${household.familyId}, ${household.optionId}, ${household.textValue}, ${household.boolValue}, ${household.answeredBy} FROM ${aliased(rsvpQuestions, question)} INNER JOIN ${aliased(rsvpHouseholdAnswers, household)} ON ${household.questionId} = ${question.id} INNER JOIN ${aliased(families, family)} ON ${family.id} = ${household.familyId} WHERE ${asked} AND ${stands} AND ${householdAnswerShows(household)}) AS "shown"`;
 }
 
 /** How many rows `answersCsv` holds uncut, for a caller's one-statement count
@@ -226,9 +226,9 @@ export const rsvpAnswersViewService = {
   /**
    * One event's answers for the portal, retired questions' last, and its
    * attending guests sorted by meal. Answers show only while the reply behind
-   * them attends and holds a consent record, so a guest who changes to a no
-   * leaves the view and comes back with their answers if they change again. A
-   * guest whose reply holds no consent record is in `noChoice`.
+   * them attends and holds consent that covers answers, so a guest who changes
+   * to a no leaves the view and comes back with their answers if they change
+   * again. A guest whose reply holds no such consent is in `noChoice`.
    */
   view(
     weddingId: string,
