@@ -445,7 +445,7 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     ]);
   });
 
-  it("a file exactly at its ceiling is whole, and neither the host's preview household nor a declined guest is counted", async () => {
+  it("a file exactly at its ceiling is whole, counting neither the host's preview household nor a declined guest, and one row more cuts the answers or the catering file alone", async () => {
     const { db, assets, sheets } = seedWedding();
     const n = (count: number) =>
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count}) SELECT i FROM n`;
@@ -470,8 +470,33 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     db.$client.run(
       `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) SELECT 'rq_${W}', 'evt_${W}', id, 'rqo_${W}', 'guest', 0 FROM guests WHERE (id LIKE 'ga_%' AND id <> 'ga_1') OR id LIKE 'no_%'`,
     );
-    const { manifest } = await archiveOf(db, { assets, sheets });
-    expect(manifest.data.every((d) => d.complete)).toBe(true);
+    const cutFiles = async () =>
+      (await archiveOf(db, { assets, sheets })).manifest.data.filter((d) => !d.complete);
+    expect(await cutFiles()).toEqual([]);
+
+    db.$client.run(
+      `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) VALUES ('rq_${W}', 'evt_${W}', 'ga_1', 'rqo_${W}', 'guest', 0)`,
+    );
+    expect(await cutFiles()).toEqual([
+      {
+        path: "rsvp-question-answers.csv",
+        complete: false,
+        rowsInWedding: MAX_RSVP_ANSWER_ROWS + 1,
+        rowsInFile: MAX_RSVP_ANSWER_ROWS,
+      },
+    ]);
+
+    db.$client.run(`DELETE FROM rsvp_answers WHERE guest_id = 'ga_1'`);
+    db.$client.run(`UPDATE rsvps SET status = 'attending' WHERE guest_id = 'no_1'`);
+    db.$client.run(`DELETE FROM rsvp_answers WHERE guest_id = 'no_1'`);
+    expect(await cutFiles()).toEqual([
+      {
+        path: "catering.csv",
+        complete: false,
+        rowsInWedding: MAX_CATERING_EXPORT_ROWS + 1,
+        rowsInFile: MAX_CATERING_EXPORT_ROWS,
+      },
+    ]);
   });
 
   it("a name from the wedding can never leave its folder or take another's place", async () => {

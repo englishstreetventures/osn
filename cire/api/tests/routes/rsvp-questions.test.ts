@@ -1133,6 +1133,35 @@ describe("rsvp questions — what a body may hold", () => {
     expect(snapshot(db)).toEqual(before);
   });
 
+  it("refuses a body that is not JSON with 400 on every route that takes one", async () => {
+    const { app, db } = setup();
+    const meal = await create(app, { kind: "meal", prompt: "Mains", options: ["Lamb"] });
+    const lamb = meal.options[0]!.id;
+    const before = snapshot(db);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await auth.sign(EDITOR)}`,
+    };
+    for (const [method, path] of [
+      ["POST", questionsPath()],
+      ["PUT", `${questionsPath()}/order`],
+      ["PATCH", questionPath(meal.id)],
+      ["PUT", `${questionPath(meal.id)}/retired`],
+      ["POST", optionsPath(meal.id)],
+      ["PATCH", optionPath(meal.id, lamb)],
+      ["PUT", `${optionPath(meal.id, lamb)}/retired`],
+    ] as const) {
+      const res = await appRequest(app, path, { method, headers, body: '{"prompt":' });
+      expect({ method, path, ...(await refused(res)) }).toEqual({
+        method,
+        path,
+        status: 400,
+        error: "Missing or invalid fields",
+      });
+    }
+    expect(snapshot(db)).toEqual(before);
+  });
+
   it("refuses wording that is blank, too long or hides characters, and folds lookalikes", async () => {
     const { app, db } = setup();
     for (const prompt of [

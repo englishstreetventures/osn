@@ -737,9 +737,21 @@ describe("what the readers show", () => {
       expect(await busFamilies()).toEqual(["fam_a"]);
     }
 
+    for (const [dietaryConsentVersion, shown] of [
+      [ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version, ["fam_a"]],
+      [ORGANISER_RSVP_ATTESTATION.version, ["fam_a", "fam_p"]],
+    ] as const) {
+      db.update(rsvps)
+        .set({ consentSource: "organiser_attested", dietaryConsentVersion })
+        .where(pat)
+        .run();
+      expect(await busFamilies()).toEqual([...shown]);
+    }
+
     db.update(rsvps)
       .set({
         status: "declined",
+        consentSource: "guest",
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
         dietaryConsentAt: new Date(),
       })

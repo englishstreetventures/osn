@@ -34,8 +34,9 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { CIRE_METRICS } from "../../src/metrics";
+import { MAX_RSVP_BYTES } from "../../src/schemas/rsvp";
 import { hostCodeService } from "../../src/services/host-code";
-import { beforeStatement, eff, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, eff, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { countedStream, streamedInit } from "../test-helpers/streamed-body";
@@ -719,6 +720,46 @@ describe("POST /api/rsvp", () => {
           ),
         );
         expect(res.status).toBe(413);
+      }),
+    ),
+  );
+
+  it(
+    "takes a body that declares exactly the bound, refuses one byte more with 413, and one that is not JSON with 400",
+    eff(
+      Effect.gen(function* () {
+        const cookie = yield* claimAndCookie("TESTONE-IVY-AA11");
+        const declaring = (body: string) =>
+          Effect.promise(() =>
+            appRequest(app, "/api/rsvp", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie,
+                Origin: "http://localhost:4321",
+                "Content-Length": String(body.length),
+              },
+              body,
+            }),
+          );
+        const stored = () => db.select().from(rsvps).where(eq(rsvps.guestId, sharmaGuestId)).all();
+        const before = stored();
+        const body = JSON.stringify({
+          rsvps: [
+            {
+              guestId: sharmaGuestId,
+              eventId: HINDU_ID,
+              status: "declined",
+              dietary: "",
+              dietaryConsent: false,
+            },
+          ],
+        });
+        expect((yield* declaring(body.padEnd(MAX_RSVP_BYTES + 1))).status).toBe(413);
+        expect((yield* declaring(body.slice(0, -1))).status).toBe(400);
+        expect(stored()).toEqual(before);
+        expect((yield* declaring(body.padEnd(MAX_RSVP_BYTES))).status).toBe(200);
+        expect(stored().find((r) => r.eventId === HINDU_ID)?.status).toBe("declined");
       }),
     ),
   );
@@ -1926,7 +1967,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     dietaryAttestedName: "Sam",
   };
 
-  it("refuses dietary needs ticked under the dietary-only copy over an answer on the organiser's record, writing nothing", async () => {
+  it("takes dietary needs ticked under the dietary-only copy over an answer on the household's own record, and refuses them over the organiser's, writing nothing", async () => {
     const { qDb, bo, cleo, send, stored, recordOf } = await setUp();
     const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
     const saved = await send({
@@ -1942,6 +1983,14 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       answers: [meal(bo.id), meal(samId)],
     });
     expect(saved.status).toBe(200);
+    const own = await send({
+      rsvps: [reply(bo.id, "attending", ticks), reply(samId, "attending", samTicks)],
+    });
+    expect(own.status).toBe(200);
+    expect([recordOf(bo.id), recordOf(samId)]).toEqual([
+      { version: GUEST_RSVP_CONSENT.version, source: "guest", at: true },
+      { version: PLUS_ONE_RSVP_ATTESTATION.version, source: "inviter_attested", at: true },
+    ]);
     for (const id of [bo.id, samId]) {
       qDb
         .update(rsvps)

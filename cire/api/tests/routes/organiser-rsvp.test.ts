@@ -1054,6 +1054,46 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
+  it("stamps the organiser's own tick over the record of a reply that keeps an answer, for a guest and for a plus-one they name", async () => {
+    const { db, app, path, stored } = setUp();
+    const boId = guestByName(db, "Bo");
+    const samId = seedPlusOne(db, boId, { firstName: "Sam", lastName: "Lee" });
+    guestAnswered(db, boId, false);
+    guestAnswered(db, samId, true);
+    db.insert(rsvpAnswers)
+      .values({
+        questionId: SONG,
+        eventId: eventBySlug(db, "reception"),
+        guestId: samId,
+        textValue: "Any waltz",
+        answeredBy: "household",
+        updatedAt: new Date(),
+      })
+      .run();
+    const tick = { status: "attending", dietary: "", dietaryConsent: true };
+    const saves: [string, string, object][] = [
+      [boId, path, { dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version }],
+      [
+        samId,
+        samPath(db, samId),
+        {
+          dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+          dietaryAttestedName: "Sam Lee",
+          answers: [{ questionId: SONG, clear: true }],
+        },
+      ],
+    ];
+    for (const [guestId, target, named] of saves) {
+      expect((await put(app, target, EDITOR, { ...tick, ...named })).status).toBe(200);
+      expect(stored().replies.find((r) => r.guestId === guestId)).toMatchObject({
+        consentSource: "organiser_attested",
+        dietaryConsentVersion: (named as { dietaryAttestation: string }).dietaryAttestation,
+        dietaryAttestedByOsnProfileId: EDITOR,
+      });
+    }
+    expect(stored().person).toHaveLength(2);
+  });
+
   it("drops the record behind a cleared household answer from the other members' replies, and keeps one that stands for a dietary need", async () => {
     for (const dietaryEdit of [{}, { dietary: "" }]) {
       for (const dietary of ["", "Halal"]) {
