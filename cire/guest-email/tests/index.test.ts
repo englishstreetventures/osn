@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   ACCOUNT_EMAIL_NOTICE,
   GUEST_EMAIL_CONSENT,
+  guestMailbox,
   isValidGuestEmail,
   MAX_GUEST_EMAIL_LENGTH,
   ORGANISER_EMAIL_ATTESTATION,
@@ -155,5 +156,21 @@ describe("the consent wordings", () => {
     expect(GUEST_EMAIL_CONSENT.version).not.toBe(ORGANISER_EMAIL_ATTESTATION.version);
     expect(GUEST_EMAIL_CONSENT.version.startsWith("guest-")).toBe(true);
     expect(ORGANISER_EMAIL_ATTESTATION.version.startsWith("organiser-")).toBe(true);
+  });
+});
+
+describe("guestMailbox", () => {
+  it.each([
+    ["ada@example.test", "ada@example.test"],
+    ["ada+wedding@example.test", "ada@example.test"],
+    ["ada+a+b@example.test", "ada@example.test"],
+    ["a.d.a@example.test", "a.d.a@example.test"],
+    ["a.d.a+x@gmail.com", "ada@gmail.com"],
+    ["a.da@googlemail.com", "ada@gmail.com"],
+    ["a.da@mail.gmail.com", "a.da@mail.gmail.com"],
+    ["+tag@example.test", "+tag@example.test"],
+    ["..@gmail.com", "..@gmail.com"],
+  ])("reads %s as %s", (address, mailbox) => {
+    expect(guestMailbox(address)).toBe(mailbox);
   });
 });

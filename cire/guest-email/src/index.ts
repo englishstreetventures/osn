@@ -43,6 +43,21 @@ export function parseGuestEmail(raw: string): string | null {
 }
 
 /**
+ * The mailbox an already-normalised address reaches, as far as its spelling
+ * shows: without a `+tag`, and at Gmail (`gmail.com`, `googlemail.com`, one
+ * service) without dots. For counting the emails sent to one mailbox, never
+ * for sending: mail goes to the address as it was given.
+ */
+export function guestMailbox(address: string): string {
+  const [local = "", domain = ""] = address.split("@");
+  const gmail = domain === "gmail.com" || domain === "googlemail.com";
+  const untagged = local.replace(/\+.*$/, "");
+  const box = gmail ? untagged.replaceAll(".", "") : untagged;
+  if (box === "") return address;
+  return `${box}@${gmail ? "gmail.com" : domain}`;
+}
+
+/**
  * What a guest agrees to when they give their own address on the invite, and
  * the version that names those words.
  *
