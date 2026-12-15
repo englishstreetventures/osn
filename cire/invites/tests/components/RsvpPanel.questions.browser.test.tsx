@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { PALETTE_PRESET_KEYS, type PalettePresetKey } from "@cire/theme";
+import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -7,6 +8,7 @@ import { EventSheet } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import type { RsvpQuestion } from "../../src/components/rsvp-answers";
 import type { EventSummary, FamilyMember, RsvpSummary } from "../../src/components/types";
+import { description } from "../test-support/described";
 import { wordsRatio } from "../test-support/paint";
 
 const EVENT = "evt-1";
@@ -37,9 +39,14 @@ const member = (guestId: string, firstName: string, plusOneOf: string | null): F
   plusOneOf,
 });
 const members = [member("ada", "Ada", null), member("pat", "Pat", "ada")];
+const three = [...members, member("bo", "Bo", null)];
 
 const UNBROKEN = "Slowroasted";
 const unbroken = (length: number) => UNBROKEN.repeat(20).slice(0, length);
+const TABLE = "Which table suits you?";
+const WHERE = "Where would you like to sit?";
+const SEAT = "Near the band";
+const RETIRED = "Duck leg confit with plums";
 
 const question = (id: string, over: Partial<RsvpQuestion>): RsvpQuestion => ({
   id,
@@ -58,7 +65,7 @@ const questions: RsvpQuestion[] = [
   }),
   question("table", {
     kind: "single_choice",
-    prompt: "Which table suits you?",
+    prompt: TABLE,
     options: [
       { id: "near", label: "Near the band" },
       { id: "far", label: "Somewhere quiet" },
@@ -90,33 +97,49 @@ const answers = [
     prompt: unbroken(200),
   }),
   answer("meal", "pat", { optionId: "duck", optionRetired: true, retiredLabel: unbroken(80) }),
+  answer("table", "pat", { optionId: "bar", optionRetired: true, retiredLabel: RETIRED }),
+  answer("seat", "pat", { textValue: SEAT, asked: false, prompt: WHERE }),
   answer("bus", null, { boolValue: true }),
 ];
-const reply = (guestId: string): RsvpSummary => ({
+const reply = (guestId: string, over: Partial<RsvpSummary> = {}): RsvpSummary => ({
   guestId,
   eventId: EVENT,
   status: "attending",
   dietary: "",
   dietaryPresets: [],
   consentCurrent: true,
+  ...over,
 });
 
 const TALL_PHONE: [number, number] = [320, 5000];
-const SCHEMES = { dark: "evergreen", light: "chapel" } as const;
+const PHONE: [number, number] = [390, 844];
 
-async function open(scheme: keyof typeof SCHEMES, size: [number, number], closed = false) {
-  applyPaletteToRoot({ headingFont: null, bodyFont: null, palettePreset: SCHEMES[scheme] });
+interface Sheet {
+  preset?: PalettePresetKey;
+  closed?: boolean;
+  members?: FamilyMember[];
+  existingRsvps?: RsvpSummary[];
+  questions?: RsvpQuestion[];
+  answers?: object[];
+}
+
+async function open(size: [number, number], sheet: Sheet = {}) {
+  applyPaletteToRoot({
+    headingFont: null,
+    bodyFont: null,
+    palettePreset: sheet.preset ?? "evergreen",
+  });
   await page.viewport(...size);
   render(() => (
     <EventSheet
       panel="rsvp"
       siteUrl="https://invite.test/w"
       event={event}
-      members={members}
-      existingRsvps={[reply("ada"), reply("pat")]}
-      questions={questions}
-      answers={answers}
-      closed={closed}
+      members={sheet.members ?? members}
+      existingRsvps={sheet.existingRsvps ?? [reply("ada"), reply("pat")]}
+      questions={sheet.questions ?? questions}
+      answers={sheet.answers ?? answers}
+      closed={sheet.closed}
       apiUrl="https://api.test"
       onClose={() => {}}
     />
@@ -135,25 +158,43 @@ function card(name: string): HTMLElement {
   return legends.find((l) => l.textContent?.includes(name))!.closest("fieldset") as HTMLElement;
 }
 
+const sheetScroller = () => document.querySelector("dialog")!.lastElementChild as HTMLElement;
+const button = (name: string) =>
+  within(document.querySelector("dialog")!).getByRole("button", { name });
+const refusal = () => document.querySelector<HTMLElement>("dialog [role='alert']")!;
+
+function asked(name: string, prompt: string): HTMLElement {
+  return within(card(name)).getAllByText(prompt).at(-1)!.parentElement as HTMLElement;
+}
+
+const clearing = (block: HTMLElement) => within(block).getByRole("button", { name: /^Clear/ });
+
+async function refuse() {
+  fireEvent.click(button("Save"));
+  await waitFor(() => expect(refusal()).toBeTruthy());
+  await settled();
+}
+
 function spills(): string[] {
-  const scroller = document.querySelector("dialog")!.lastElementChild as HTMLElement;
-  const words = [...scroller.querySelectorAll("p, label, dt, dd, label > span")].filter(
-    (el) => !el.closest("[aria-label^='Dietary requirements']"),
-  );
+  const scroller = sheetScroller();
+  const words = [
+    ...scroller.querySelectorAll("p, label, legend, dt, dd, label > span, [role='alert'] > div"),
+  ].filter((el) => !el.closest("[aria-label^='Dietary requirements']"));
   return [scroller, ...words]
-    .filter((el) => el.scrollWidth > el.clientWidth)
+    .filter((el) => el.clientWidth > 1 && el.scrollWidth > el.clientWidth)
     .map((el) => `${el.tagName}: ${el.textContent.slice(0, 24)}`);
 }
 
 describe("the couple's questions, as laid out", () => {
   afterEach(async () => {
     cleanup();
+    vi.unstubAllGlobals();
     applyPaletteToRoot(null);
     await page.viewport(414, 896);
   });
 
   it("keep their longest words inside the card at 320px, open, declined and closed", async () => {
-    await open("dark", TALL_PHONE);
+    await open(TALL_PHONE);
     expect(spills()).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/open-320.png` });
 
@@ -166,14 +207,14 @@ describe("the couple's questions, as laid out", () => {
     await page.screenshot({ path: `${SHOTS}/declined-320.png` });
     cleanup();
 
-    await open("dark", TALL_PHONE, true);
+    await open(TALL_PHONE, { closed: true });
     expect(within(card("Ada")).getAllByRole("definition")).toHaveLength(3);
     expect(spills()).toEqual([]);
     await page.screenshot({ path: `${SHOTS}/closed-320.png` });
   });
 
   it("keep the keyboard on the question after Clear and Undo, with the whole ring in view", async () => {
-    await open("dark", [390, 844]);
+    await open(PHONE);
     const prompt = unbroken(200);
     const ada = within(card("Ada"));
     const fixed = ada.getAllByText(prompt).at(-1)!.parentElement as HTMLElement;
@@ -207,24 +248,149 @@ describe("the couple's questions, as laid out", () => {
     expect((within(meal).getAllByRole("radio")[1] as HTMLInputElement).checked).toBe(true);
   });
 
-  it.each(["dark", "light"] as const)("read at 4.5:1 or better on a %s scheme", async (scheme) => {
-    await open(scheme, [390, 844]);
+  const withoutRecords = ["ada", "pat", "bo"].map((id) => reply(id, { consentCurrent: false }));
+
+  function expectSaveInReach() {
+    const port = sheetScroller().getBoundingClientRect();
+    for (const name of ["Cancel", "Save"]) {
+      const box = button(name).getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(port.top);
+      expect(box.bottom).toBeLessThanOrEqual(Math.min(port.bottom, window.innerHeight));
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      expect(button(name).contains(hit)).toBe(true);
+    }
+  }
+
+  it("say why a save was refused where the guest is, at the top of a three-guest form", async () => {
+    await open(PHONE, { members: three, existingRsvps: withoutRecords });
+    const scroller = sheetScroller();
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight * 3);
+    expect(scroller.scrollTop).toBe(0);
+    button("Save").focus();
+    await refuse();
+
+    expect(scroller.scrollTop).toBe(0);
+    expect(document.activeElement).toBe(button("Save"));
+    const box = refusal().getBoundingClientRect();
+    expect(box.top).toBeGreaterThan(scroller.getBoundingClientRect().top);
+    expect(box.bottom).toBeLessThanOrEqual(button("Save").getBoundingClientRect().top);
+    for (const y of [box.top + 2, box.bottom - 2]) {
+      const hit = document.elementFromPoint(box.left + box.width / 2, y);
+      expect(refusal().contains(hit)).toBe(true);
+    }
+    const tick = within(document.querySelector("dialog")!).getByRole("checkbox", {
+      name: /^I agree/,
+    });
+    expect(description(tick)).toBe(refusal().textContent);
+    expectSaveInReach();
+    await page.screenshot({ path: `${SHOTS}/refused-390.png` });
+  });
+
+  it.each([false, true])(
+    "leave no control focused behind the bar, refused: %s",
+    async (refused) => {
+      await open(PHONE, { members: three, existingRsvps: withoutRecords });
+      if (refused) await refuse();
+      const scroller = sheetScroller();
+      const bar = button("Save").parentElement!;
+      scroller.focus();
+      const seen = new Set<Element>();
+      const behind: string[] = [];
+      for (;;) {
+        await userEvent.keyboard("{Tab}");
+        const el = document.activeElement!;
+        if (bar.contains(el) || seen.has(el)) break;
+        seen.add(el);
+        if (el.getBoundingClientRect().bottom > bar.getBoundingClientRect().top) {
+          behind.push(`${el.tagName}: ${(el.closest("label") ?? el).textContent.slice(0, 24)}`);
+        }
+      }
+      expect(seen.size).toBeGreaterThan(40);
+      expect(behind).toEqual([]);
+    },
+  );
+
+  it("break a guest's name of one long word, in the legend, the tick and the refusal", async () => {
+    const name = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft";
+    await open(TALL_PHONE, {
+      members: [member("ada", name, null), member("pat", name, "ada")],
+      existingRsvps: ["ada", "pat"].map((id) =>
+        reply(id, { consentCurrent: false, submittedBy: { guestId: "ada", firstName: name } }),
+      ),
+    });
+    await refuse();
+    expect(refusal().textContent).toContain(name);
+    expect(spills()).toEqual([]);
+  });
+
+  it.each([
+    ["a 320px phone", [320, 568]],
+    ["a page zoomed to 400%", [320, 256]],
+  ] as const)("keep Save in reach under the longest refusal, on %s", async (_, size) => {
+    await open([...size], { members: three });
+    fireEvent.input(asked("For your household", unbroken(200)).querySelector("input")!, {
+      target: { value: "Hi\u202eyou" },
+    });
+    await refuse();
+    expect(refusal().textContent).toContain(unbroken(200));
+    expect(spills()).toEqual([]);
+    expectSaveInReach();
+    await page.screenshot({ path: `${SHOTS}/refused-long-${size[0]}x${size[1]}.png` });
+
+    const now = { rsvps: ["ada", "pat", "bo"].map((id) => reply(id)), answers: [] };
+    vi.stubGlobal("fetch", () => Promise.resolve(Response.json(now)));
+    fireEvent.input(asked("For your household", unbroken(200)).querySelector("input")!, {
+      target: { value: "The Harbour Hotel" },
+    });
+    fireEvent.click(
+      within(document.querySelector("dialog")!).getByRole("checkbox", { name: /^I agree/ }),
+    );
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(refusal()?.textContent).toContain("this answer was removed"));
+    await settled();
+    expect(spills()).toEqual([]);
+    expectSaveInReach();
+
+    const box = refusal().parentElement as HTMLElement;
+    expect(box.clientHeight).toBeGreaterThan(15);
+    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    box.scrollTop = box.scrollHeight;
+    const end = refusal().getBoundingClientRect().bottom;
+    expect(Math.round(end)).toBeLessThanOrEqual(Math.round(box.getBoundingClientRect().bottom));
+    await page.screenshot({ path: `${SHOTS}/moved-long-${size[0]}x${size[1]}.png` });
+  });
+
+  it.each(PALETTE_PRESET_KEYS)("read at 4.5:1 or better on the %s preset", async (preset) => {
+    await open(PHONE, { preset, members: three, existingRsvps: withoutRecords });
     const ada = within(card("Ada"));
     const chosen = ada
       .getAllByRole("radio")
       .find((r) => (r as HTMLInputElement).checked)!
       .closest("label")!;
-    const words = {
-      prompt: ada.getByText("Which table suits you?"),
+    fireEvent.click(clearing(asked("Ada", unbroken(200))));
+    await refuse();
+    const words: Record<string, HTMLElement> = {
+      prompt: ada.getByText(TABLE),
       optional: ada.getAllByText("Optional")[0]!,
       clear: ada.getAllByRole("button", { name: /^Clear/ })[0]!,
+      cleared: ada.getByText("Cleared"),
       chosen,
-      retired: within(card("Pat")).getByText(/no longer on offer/),
+      retired: within(card("Pat")).getByText(new RegExp(`^${RETIRED} is no longer on offer`)),
+      refusal: refusal(),
     };
-    for (const [name, el] of Object.entries(words)) {
-      const ratio = wordsRatio(el);
-      expect({ name, ratio, ok: ratio >= 4.5 }).toMatchObject({ name, ok: true });
-    }
-    await page.screenshot({ path: `${SHOTS}/open-390-${scheme}.png` });
+    const ratios = (of: Record<string, HTMLElement>) => {
+      for (const [name, el] of Object.entries(of)) {
+        const ratio = wordsRatio(el);
+        expect({ name, ratio, ok: ratio >= 4.5 }).toMatchObject({ name, ok: true });
+      }
+    };
+    ratios(words);
+    await page.screenshot({ path: `${SHOTS}/open-390-${preset}.png` });
+
+    fireEvent.click(within(card("Pat")).getByRole("button", { name: "Not attending" }));
+    await settled();
+    ratios({ removal: within(card("Pat")).getByText(/^Saving this reply removes/) });
   });
 });

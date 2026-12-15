@@ -11,8 +11,10 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
+  onSettled,
   Show,
   For,
+  untrack,
 } from "solid-js";
 
 import { isPlusOne } from "./plus-one";
@@ -55,6 +57,7 @@ import {
 } from "./rsvp-save";
 import { savedDwellMs } from "./rsvp-saved";
 import { RsvpAnswersOnFile, RsvpQuestions } from "./RsvpQuestions";
+import { trackHeight } from "./track-height";
 import type { EventSummary, FamilyMember, RsvpSummary, StoredReplies } from "./types";
 
 const ANSWER_PAIR_CLASS = "flex gap-2 @max-[16rem]:flex-col";
@@ -207,8 +210,10 @@ const SAVE_AGAIN = "Your changes aren't saved yet. Please save again.";
 const REPLY_CHANGED =
   "Something here was changed while this page was open. Please reload the page.";
 const TOO_MUCH = "There is too much here to save at once. Please contact the couple.";
-const LEGEND = "font-display text-text text-ui-md mb-3 font-normal italic";
+const LEGEND = "font-display text-text text-ui-md mb-3 font-normal wrap-anywhere italic";
 const QUESTIONS = "border-border/60 mt-5 border-t pt-4";
+const CLEAR_OF_BAR =
+  "[&>:not(:last-child)_:is(button,input,a)]:scroll-mb-[calc(var(--sheet-foot,0px)+0.5rem)]";
 const CARD = "border-border m-0 min-w-0 rounded-sm border px-5 pt-0 pb-5";
 
 const NOT_SAVED_ANSWERS = "Your answers couldn't be saved. Please reload the page and try again.";
@@ -405,7 +410,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
       names: new Map(eventMembers().map((m) => [m.guestId, `${m.firstName}\n${m.lastName}`])),
     }),
     (now, was) => {
-      if (refused() === TICK && String(now.people) !== String(was?.people)) setError(null);
+      if (untrack(refused) === TICK && String(now.people) !== String(was?.people)) setError(null);
       const renamed = [...now.names.keys()].filter(
         (id) => was?.names.has(id) && was.names.get(id) !== now.names.get(id),
       );
@@ -514,6 +519,9 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   const locked = () => busy() || (props.closed ?? false);
   const blockedByMember = () => props.memberRequired === true && props.preview !== true;
+
+  let bar: HTMLDivElement | undefined;
+  onSettled(() => trackHeight(bar, bar?.parentElement, "--sheet-foot"));
 
   let dismissRef: HTMLButtonElement | undefined;
   createEffect(
@@ -678,7 +686,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
         </div>
       </Show>
 
-      <form class="flex grow flex-col gap-5" onSubmit={handleSubmit}>
+      <form class={`flex grow flex-col gap-5 ${CLEAR_OF_BAR}`} onSubmit={handleSubmit}>
         <div>
           <div class="flex flex-col gap-5">
             <For each={eventMembers()}>
@@ -877,18 +885,12 @@ export function RsvpPanel(props: RsvpPanelProps) {
             aria-describedby={refused() === TICK ? errorId : undefined}
             aria-invalid={refused() === TICK ? "true" : undefined}
             label={
-              <>
+              <span class="wrap-anywhere">
                 {`${consentWords(covered())} See our `}
                 <PrivacyNoticeLink />.
-              </>
+              </span>
             }
           />
-        </Show>
-
-        <Show when={error()}>
-          <Notice id={errorId} size="inline" tone="danger" alert class="my-1">
-            {error()}
-          </Notice>
         </Show>
 
         <p
@@ -905,7 +907,21 @@ export function RsvpPanel(props: RsvpPanelProps) {
           </p>
         </Show>
 
-        <div class="border-border bg-surface sticky bottom-0 -mx-6 mt-auto flex gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4">
+        <div
+          ref={(el) => (bar = el)}
+          class="border-border bg-surface sticky bottom-0 -mx-6 mt-auto flex flex-wrap gap-3 border-t px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4"
+        >
+          <Show when={error()}>
+            <div
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long refusal scrolls in here, and a box that scrolls has no keyboard unless it takes focus (WCAG 2.1.1), as the sheet's own scrollport does.
+              tabindex="0"
+              class="max-h-[min(6rem,12dvh)] w-full overflow-y-auto"
+            >
+              <Notice id={errorId} size="inline" tone="danger" alert class="wrap-anywhere">
+                {error()}
+              </Notice>
+            </div>
+          </Show>
           <Button
             variant="quiet"
             type="button"
@@ -951,7 +967,7 @@ function RemovalLine(props: { when: boolean; words: string; class?: string }) {
   return (
     <div aria-live="polite">
       <Reveal pace="slow" when={props.when}>
-        <Notice size="inline" tone="warn" class={props.class}>
+        <Notice size="inline" tone="warn" class={`wrap-anywhere ${props.class ?? ""}`}>
           {props.words}
         </Notice>
       </Reveal>
