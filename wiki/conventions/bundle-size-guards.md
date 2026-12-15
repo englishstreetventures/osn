@@ -554,23 +554,29 @@ statically.*
 
 The RSVP table's badges, the run sheet's "Event removed" flag and the top
 bar's role chip leave Kobalte's tooltip for `@shared/ui`'s `Tooltip` on UI
-SDK's popover (englishstreetventures/osn#2803). The total falls by 1953 B. By
+SDK's popover (englishstreetventures/osn#2803), and `ActionTip`'s `TipNote`
+becomes a keyboard stop the same way. The total falls by 1489 B. For the
+`Tooltip` move alone it fell by 1953 B. By
 file, with the guard's `gzip -n`: two chunks go (−18888 B) and two others grow
 (+17672 B), the bundler regrouping the Kobalte code the other overlays still
 share; the tooltip chunk shrinks 851 B; the stylesheet grows 200 B for the
 label's focus ring and the panel's rules; the other files lose 86 B between
-them. The first load loses 2080 B and two chunks. The threshold is the
-measured total, by the owner's rule for the move.
+them. `TipNote` then adds 464 B: 270 B to the chunk that holds it and 197 B
+to the stylesheet for its ring rules, 3 B less elsewhere. The first load loses
+1812 B and two chunks in all. The threshold is the measured total, by the
+owner's rule for the move.
 
 | Build | Total (guard) | First load (JS) |
 |---|---:|---:|
 | `b1018e48e`, Kobalte's tooltip | 605609 B, 111 files | 332334 B, 78 chunks |
-| the branch, UI SDK's popover | **603656 B**, 109 files (−1953) | 330254 B, 76 chunks (−2080) |
+| `Tooltip` on UI SDK's popover | 603656 B, 109 files (−1953) | 330254 B, 76 chunks (−2080) |
+| and `TipNote` a keyboard stop | **604120 B**, 109 files (−1489) | 330522 B, 76 chunks (−1812) |
 
 *Measured 2026-12-15 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with `guard-bundle-size.sh .`, on
 `refactor/shared-ui-sdk-tooltip` and again with `shared/ui/src/ui/tooltip.tsx`
-put back to `b1018e48e`'s, the one source file of the branch a build reads. The
+and `cire/host/src/components/ActionTip.tsx` put back to `b1018e48e`'s, the
+source files of the branch a build reads. The
 base measured 605609 B here against the 605551 B the line held. By file:
 `gzip -n` of each `.js` and `.css` file in `dist/_astro`, matched across
 builds by name without the hash. First load: Node's `gzipSync`, default level,
