@@ -558,8 +558,9 @@ describe("what the readers show", () => {
   it("prints no answer, meal or need of a guest who is not coming, gave no consent, is withdrawn, is the host's preview or is another wedding's", async () => {
     const db = buildDb();
     const seat = seatAll(db);
+    db.update(rsvps).set({ dietaryPresets: "nuts" }).where(eq(rsvps.guestId, "g_may")).run();
     db.insert(seatingAssignments)
-      .values(["g_no", "g_bare", "g_gone"].map((g) => seat("stb_1", "spl_used", g)))
+      .values(["g_no", "g_may", "g_bare", "g_gone"].map((g) => seat("stb_1", "spl_used", g)))
       .run();
     const app = appOn(db);
     const shown = await view(app);
@@ -579,6 +580,7 @@ describe("what the readers show", () => {
       "Reception,Table 1,10,Ada A,Alpha,Attending,Lamb,Vegan; Nuts; Other,No onion",
       "Reception,Table 1,10,Barney,Bare,Attending,No choice,,",
       `Reception,Table 1,10,Nadia,${HIDDEN} declined,Declined,,,`,
+      `Reception,Table 1,10,May,${HIDDEN} declined,Maybe,,Nuts,`,
       `Reception,Table 1,10,Gwen,${HIDDEN} withdrawn,Invite withdrawn,,,`,
     ]);
   });
@@ -754,6 +756,10 @@ describe("what the readers show", () => {
     expect(await busFamilies()).toEqual(["fam_a"]);
     const guestsListed = (await linesOf(app, "catering.csv")).map((line) => line.split(",")[3]);
     expect(guestsListed).not.toContain("Gus");
+    expect(await linesOf(app, "catering-totals.csv")).toContain("Reception,Attending,,4");
+    const { meal } = await view(app);
+    expect(meal?.attending).toBe(4);
+    expect(meal?.noChoice.map((g) => g.guestId)).toEqual(["g_bare"]);
   });
 
   it("shows an answer only under consent to the copy that names answers, for the person it is about", async () => {

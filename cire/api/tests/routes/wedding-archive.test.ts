@@ -415,6 +415,12 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     bulk(
       `INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) SELECT 'rq_${W}', 'evt_${W}', id, 'rqo_${W}', 'guest', 0 FROM guests WHERE id LIKE 'gb_%' OR id LIKE 'gc_%'`,
     );
+    bulk(
+      `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gu_1', 'fb_1', 'Uninvited', 0, 0)`,
+    );
+    bulk(
+      `INSERT INTO rsvps (id, guest_id, event_id, status, created_at) VALUES ('rs_gu_1', 'gu_1', 'evt_${W}', 'attending', 0)`,
+    );
 
     const { manifest } = await archiveOf(db, { assets, sheets });
     const cut = (path: string, ceiling: number, inWedding: number) => ({
