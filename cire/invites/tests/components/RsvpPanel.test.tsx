@@ -96,6 +96,21 @@ const sam: FamilyMember = {
   plusOneOf: "guest-bo",
 };
 
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+const priyaReply: RsvpSummary = {
+  guestId: "guest-priya",
+  eventId: "event-1",
+  status: "attending",
+  dietary: "",
+  dietaryPresets: [],
+  consentCurrent: false,
+};
+
 describe("RsvpPanel", () => {
   let restoreViewport = () => {};
   beforeEach(() => {
@@ -258,7 +273,7 @@ describe("RsvpPanel", () => {
     expect(parsed.rsvps).toHaveLength(1);
     expect(parsed.rsvps[0]).toMatchObject({ guestId: "guest-priya", eventId: "event-1" });
     expect(parsed).not.toHaveProperty("memberGuestId");
-    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined);
+    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined, [priya, raj]);
 
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
@@ -392,7 +407,7 @@ describe("RsvpPanel", () => {
       ],
     });
 
-    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined);
+    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined, [priya, raj]);
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
@@ -419,10 +434,12 @@ describe("RsvpPanel", () => {
         consentCurrent: false,
       },
     ];
+    const [priyaYes] = alreadyComplete;
+    const rajNo = { guestId: "guest-raj", status: "declined" };
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ rsvps: alreadyComplete }), {
+        new Response(JSON.stringify({ rsvps: [priyaYes, { ...priyaYes, ...rajNo }] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -577,34 +594,43 @@ describe("RsvpPanel", () => {
     expect(await findByText("Could not connect. Please check your connection.")).toBeTruthy();
   });
 
-  it("swallows AbortError silently when the modal unmounts mid-submit", async () => {
-    let rejectFetch: ((err: Error) => void) | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockReturnValue(
-        new Promise((_resolve, reject) => {
-          rejectFetch = reject;
-        }),
-      ),
-    );
+  it.each([
+    ["lands", () => json(200, { rsvps: [priyaReply] }), true],
+    ["is refused", () => json(409, { error: "plus_one_changed" }), false],
+  ])(
+    "goes on with a save the sheet closed on, and says nothing when it %s",
+    async (_, answer, kept) => {
+      let answerWith!: (response: Response) => void;
+      const fetchSpy = vi.fn(
+        (_url: string, _init: RequestInit) =>
+          new Promise<Response>((resolve) => (answerWith = resolve)),
+      );
+      vi.stubGlobal("fetch", fetchSpy);
+      const onSubmitted = vi.fn();
+      const onClose = vi.fn();
+      const { unmount } = render(() => (
+        <RsvpPanel
+          event={event}
+          members={[priya]}
+          apiUrl="https://api.test"
+          onClose={onClose}
+          onSubmitted={onSubmitted}
+        />
+      ));
+      vi.useFakeTimers();
+      fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
+      fireEvent.submit(document.querySelector("form")!);
+      unmount();
+      expect(fetchSpy.mock.calls[0]![1].signal!.aborted).toBe(false);
 
-    const { unmount } = render(() => (
-      <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={() => {}} />
-    ));
-
-    const priyaFs = fieldsetFor("Priya");
-    fireEvent.click(within(priyaFs).getByText("Attending"));
-    fireEvent.submit(document.querySelector("form")!);
-
-    unmount();
-
-    const abort = new Error("aborted");
-    abort.name = "AbortError";
-    rejectFetch!(abort);
-
-    await new Promise((r) => setTimeout(r, 0));
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-  });
+      answerWith(answer());
+      await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
+      expect(onSubmitted.mock.calls).toEqual(kept ? [[[priyaReply], undefined, [priya]]] : []);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 
   it("prefills attending status and dietary from existingRsvps", () => {
     const existing: RsvpSummary[] = [
@@ -848,6 +874,7 @@ describe("RsvpPanel", () => {
     ));
 
     pickPreset(fieldsetFor("Priya"), /^nuts$/i);
+    fireEvent.click(consentBox());
     fireEvent.click(getByText("Save"));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
@@ -1019,6 +1046,7 @@ describe("RsvpPanel", () => {
       dietary: "",
       dietaryPresets: [],
       dietaryConsent: false,
+      unchanged: { dietary: "", dietaryPresets: [] },
     });
   });
 
@@ -1737,9 +1765,9 @@ describe("RsvpPanel", () => {
           guestId: "guest-priya",
           eventId: "event-1",
           status: "attending",
-          dietary: "",
+          dietary: props.withDietary ? "Vegetarian" : "",
           dietaryPresets: [],
-          consentCurrent: false,
+          consentCurrent: props.withDietary === true,
         },
       ];
       const fetchSpy = vi.fn().mockResolvedValue(
@@ -2379,6 +2407,7 @@ describe("RsvpPanel", () => {
           dietary: "",
           dietaryPresets: ["vegan"],
           dietaryConsent: true,
+          unchanged: { dietary: "" },
         },
         {
           guestId: "guest-sam",
@@ -2389,6 +2418,7 @@ describe("RsvpPanel", () => {
           dietaryConsent: true,
           dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "Sam Park",
+          unchanged: { dietary: "" },
         },
       ]);
     });

@@ -1,4 +1,4 @@
-import { nobodyMayCome, readAnswers, type StoredAnswer } from "./rsvp-answers";
+import { nobodyMayCome, readAnswers } from "./rsvp-answers";
 import type { ClaimResult, FamilyMember, PlusOneSaved, RsvpSummary } from "./types";
 
 /** The plus-one `inviterId` brought, if one is named. */
@@ -23,11 +23,27 @@ export function hasUnansweredEvents(
   );
 }
 
-function withAnswers(
-  result: ClaimResult,
-  keep: (answer: StoredAnswer) => boolean,
-): Pick<ClaimResult, "answers"> {
-  return result.answers === undefined ? {} : { answers: readAnswers(result.answers).filter(keep) };
+interface Household {
+  members: readonly FamilyMember[];
+  rsvps: readonly RsvpSummary[];
+  answers?: unknown;
+}
+
+function without(
+  household: Household,
+  guestId: string,
+): Pick<ClaimResult, "members" | "rsvps" | "answers"> {
+  const members = household.members.filter((m) => m.guestId !== guestId);
+  const rsvps = household.rsvps.filter((r) => r.guestId !== guestId);
+  if (household.answers === undefined) return { members, rsvps };
+  const answers = readAnswers(household.answers).filter((a) => {
+    if (a.guestId !== null) return a.guestId !== guestId;
+    const invited = members.filter((m) => m.eventIds.includes(a.eventId));
+    const status = (id: string) =>
+      rsvps.find((r) => r.guestId === id && r.eventId === a.eventId)?.status;
+    return !nobodyMayCome(invited, status);
+  });
+  return { members, rsvps, answers };
 }
 
 /**
@@ -36,15 +52,19 @@ function withAnswers(
  * A new plus-one sits straight after the member who brought them, as the claim
  * payload lists them. A rename keeps their place. If the server's plus-one is
  * not the one this page shows — another device removed ours and named someone
- * else — ours goes, with their replies and answers, and the server's takes the
- * place. When the server cleared a rename's dietary requirements, or its meal
- * choice and answers, the page drops its copy too, so the sheet cannot send
- * them back for the new person; each reply's status stays.
+ * else — ours goes, as a removal takes them ({@link withPlusOneRemoved}), and
+ * the server's takes the place.
+ *
+ * Dietary requirements and answers were given for the person named then, so the
+ * page drops its copy of both when the server's name is not the one it showed,
+ * or when the server says it cleared them. The name decides because the answer
+ * that said "cleared" may be the one that was lost. Each reply's status stays.
  */
 export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): ClaimResult {
   const { plusOne } = saved;
+  const { guestId } = plusOne;
   const member: FamilyMember = {
-    guestId: plusOne.guestId,
+    guestId,
     firstName: plusOne.firstName,
     lastName: plusOne.lastName,
     nickname: null,
@@ -54,37 +74,47 @@ export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): Clai
   };
 
   const shown = plusOneOf(result.members, plusOne.plusOneOf);
-  let members: FamilyMember[];
-  if (shown) {
-    members = result.members.map((m) => (m === shown ? member : m));
-  } else {
-    const after = result.members.findIndex((m) => m.guestId === plusOne.plusOneOf) + 1;
-    const at = after === 0 ? result.members.length : after;
-    members = [...result.members.slice(0, at), member, ...result.members.slice(at)];
+  const before = shown && shown.guestId !== guestId ? without(result, shown.guestId) : result;
+  const after = result.members.findIndex((m) => m.guestId === plusOne.plusOneOf) + 1;
+  const last = after === 0 ? result.members.length : after;
+  const members = before.members.filter((m) => m.guestId !== guestId);
+  members.splice(shown ? result.members.indexOf(shown) : last, 0, member);
+
+  const same = shown !== undefined && isSamePerson(shown, plusOne);
+  const dietary = !same || saved.dietaryCleared === true;
+  const answered = !same || saved.answersCleared === true;
+  if (!dietary && !answered) return { ...result, ...before, members };
+
+  const rsvps = before.rsvps.map((r): RsvpSummary => {
+    if (r.guestId !== guestId) return r;
+    return {
+      guestId,
+      eventId: r.eventId,
+      status: r.status,
+      dietary: dietary ? "" : r.dietary,
+      dietaryPresets: dietary ? [] : r.dietaryPresets,
+      consentCurrent: false,
+      submittedBy: r.submittedBy,
+    };
+  });
+  const next: ClaimResult = { ...result, ...before, members, rsvps };
+  if (answered && before.answers !== undefined) {
+    next.answers = readAnswers(before.answers).filter((a) => a.guestId !== guestId);
   }
+  return next;
+}
 
-  const gone = shown && shown.guestId !== plusOne.guestId ? shown.guestId : null;
-  const rsvps = result.rsvps
-    .filter((r) => r.guestId !== gone)
-    .map((r): RsvpSummary => {
-      if (r.guestId !== plusOne.guestId) return r;
-      if (saved.dietaryCleared === true) {
-        return {
-          guestId: r.guestId,
-          eventId: r.eventId,
-          status: r.status,
-          dietary: "",
-          dietaryPresets: [],
-          consentCurrent: false,
-        };
-      }
-      return saved.answersCleared === true ? { ...r, consentCurrent: false } : r;
-    });
-
-  const cleared = saved.answersCleared === true ? plusOne.guestId : gone;
-  if (cleared === null) return { ...result, members, rsvps };
-  const answers = withAnswers(result, (a) => a.guestId !== cleared);
-  return { ...result, members, rsvps, ...answers };
+/** Whether a plus-one the server answered with is the person the page showed:
+ *  the same guest, under the same name. */
+export function isSamePerson(
+  shown: Pick<FamilyMember, "guestId" | "firstName" | "lastName">,
+  now: Pick<FamilyMember, "guestId" | "firstName" | "lastName">,
+): boolean {
+  return (
+    shown.guestId === now.guestId &&
+    shown.firstName === now.firstName &&
+    shown.lastName === now.lastName
+  );
 }
 
 /**
@@ -95,17 +125,16 @@ export function withPlusOneSaved(result: ClaimResult, saved: PlusOneSaved): Clai
  */
 export function withPlusOneRemoved(result: ClaimResult, inviterId: string): ClaimResult {
   const gone = plusOneOf(result.members, inviterId);
-  if (!gone) return result;
-  const members = result.members.filter((m) => m !== gone);
-  const rsvps = result.rsvps.filter((r) => r.guestId !== gone.guestId);
-  const answers = withAnswers(result, (a) => {
-    if (a.guestId !== null) return a.guestId !== gone.guestId;
-    const invited = members.filter((m) => m.eventIds.includes(a.eventId));
-    const status = (guestId: string) =>
-      rsvps.find((r) => r.guestId === guestId && r.eventId === a.eventId)?.status;
-    return !nobodyMayCome(invited, status);
-  });
-  return { ...result, members, rsvps, ...answers };
+  return gone ? { ...result, ...without(result, gone.guestId) } : result;
+}
+
+/** Whether {@link withPlusOneRemoved} takes an answer the household gave as a
+ *  whole, which the prompt says before it asks. */
+export function removalTakesHousehold(household: Household, inviterId: string): boolean {
+  const gone = plusOneOf(household.members, inviterId);
+  if (!gone) return false;
+  const given = (answers: unknown) => readAnswers(answers).filter((a) => a.guestId === null).length;
+  return given(without(household, gone.guestId).answers) < given(household.answers);
 }
 
 /**

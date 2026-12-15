@@ -233,7 +233,8 @@ describe("RSVP confirmation — RsvpPanel ↔ EventCard", () => {
       "fetch",
       vi.fn(() => {
         call += 1;
-        const rows = call === 1 ? [savedRow] : [savedRow, rajRow];
+        const rajNow = call === 2 ? rajRow : { ...rajRow, status: "attending" };
+        const rows = call === 1 ? [savedRow] : [savedRow, rajNow];
         return Promise.resolve(
           new Response(JSON.stringify({ rsvps: rows }), {
             status: 200,

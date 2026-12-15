@@ -165,6 +165,13 @@ export interface RsvpSummary {
   submittedBy?: { guestId: string; firstName: string } | null;
 }
 
+/** The household's replies and answers on file, for every event. `answers` is
+ *  unproven, as in {@link ClaimResult}. */
+export interface StoredReplies {
+  rsvps: RsvpSummary[];
+  answers?: unknown;
+}
+
 /**
  * The wedding's "kindly respond by" date, resolved by the API into one instant.
  * Mirrors `RsvpDeadline` in cire/api's claim schema.
@@ -238,8 +245,8 @@ export interface ClaimResult {
   answers?: unknown;
   /**
    * Each event's `questions` as the page last read them again, by event id, for
-   * a page whose questions fell behind the couple's (`withQuestionsRead`). Never
-   * on the wire. Kept beside the events rather than written into them, so every
+   * a page whose copy fell behind what is stored (`createInviteSync`). Never on
+   * the wire. Kept beside the events rather than written into them, so every
    * event stays the object its card and its open sheet were drawn from.
    */
   questionsRead?: ReadonlyMap<string, unknown>;

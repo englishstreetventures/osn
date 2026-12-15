@@ -145,6 +145,37 @@ function open(props: Partial<RsvpPanelProps> = {}) {
   ));
 }
 
+function openPage(start: Partial<RsvpPanelProps>) {
+  const [page, set] = createSignal<Partial<RsvpPanelProps>>(start);
+  const onClose = vi.fn();
+  const onReread = vi.fn<NonNullable<RsvpPanelProps["onReread"]>>(async () => null);
+  const view = render(() => (
+    <RsvpPanel
+      event={event}
+      members={page().members ?? [ada]}
+      questions={page().questions ?? [meal, song, bus]}
+      existingRsvps={page().existingRsvps}
+      answers={page().answers}
+      answeringAs={page().answeringAs}
+      closed={page().closed}
+      apiUrl="https://api.test"
+      onClose={onClose}
+      onSubmitted={(existingRsvps, answers) => set((now) => ({ ...now, existingRsvps, answers }))}
+      onReread={onReread}
+    />
+  ));
+  const update = (over: Partial<RsvpPanelProps>) => {
+    set((now) => ({ ...now, ...over }));
+    flush();
+  };
+  const rereadGives = (rsvps: RsvpSummary[], answers: unknown) =>
+    onReread.mockImplementationOnce(async () => {
+      update({ existingRsvps: rsvps, answers });
+      return { rsvps, answers };
+    });
+  return { ...view, update, onClose, onReread, rereadGives };
+}
+
 function card(name: string): HTMLElement {
   const legend = [...document.querySelectorAll("legend")].find((l) =>
     (l.textContent ?? "").includes(name),
@@ -199,9 +230,9 @@ describe("the couple's questions on the RSVP form", () => {
   });
 
   it("can all be left unanswered, and no tick is asked for", async () => {
-    const fetched = serve(json(200, { rsvps: [reply("ada")], answers: [] }));
-    const onQuestionsChanged = vi.fn();
-    open({ members: [ada, pat], onQuestionsChanged });
+    const fetched = serve(json(200, { rsvps: [reply("ada"), reply("pat")], answers: [] }));
+    const onReread = vi.fn();
+    open({ members: [ada, pat], onReread });
     says("Ada", "Attending");
     says("Pat", "Attending");
     expect(queryTick()).toBeNull();
@@ -212,9 +243,14 @@ describe("the couple's questions on the RSVP form", () => {
     expect(body.consentVersion).toBe(GUEST_RSVP_CONSENT.version);
     expect(body.rsvps).toMatchObject([
       { guestId: "ada", dietaryConsent: false },
-      { guestId: "pat", dietaryConsent: false, dietaryAttestation: "", dietaryAttestedName: "" },
+      {
+        guestId: "pat",
+        dietaryConsent: false,
+        dietaryAttestation: "",
+        dietaryAttestedName: "Pat Okafor",
+      },
     ]);
-    expect(onQuestionsChanged).not.toHaveBeenCalled();
+    expect(onReread).not.toHaveBeenCalled();
   });
 
   it("send each person's answers under one tick that names them all", async () => {
@@ -318,7 +354,8 @@ describe("the one tick", () => {
     expect(bodyOf(fetched)).not.toHaveProperty("answers");
   });
 
-  it("names the member answering when a household answer is changed", () => {
+  it("names the member answering when a household answer is changed, and sends their tick", async () => {
+    const fetched = serve(json(200, {}));
     open({
       members: [ada, bo],
       existingRsvps: [reply("ada"), reply("bo", "declined")],
@@ -328,6 +365,53 @@ describe("the one tick", () => {
     expect(queryTick()).toBeNull();
     choose(household(), BUS, "No");
     expect(tick().closest("label")?.textContent).toContain(GUEST_RSVP_CONSENT.text("Bo"));
+    expect(tick().checked).toBe(false);
+    fireEvent.click(tick());
+    save();
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(bodyOf(fetched)).toMatchObject({
+      rsvps: [{ guestId: "bo", status: "declined", dietaryConsent: true }],
+      answers: [{ questionId: "bus", rev: 2, boolValue: false }],
+    });
+    expect(bodyOf(fetched).rsvps).toHaveLength(1);
+  });
+
+  it.each([
+    ["an answer", () => type(songOf("Ada"), "Vogue")],
+    ["another choice", () => choose(card("Ada"), MEAL, "Barramundi")],
+    [
+      "a dietary need",
+      () => fireEvent.click(within(card("Ada")).getByRole("checkbox", { name: "Vegan" })),
+    ],
+    ["a household answer", () => choose(household(), BUS, "Yes")],
+  ])(
+    "that came from a stored record unticks at %s given here, and one made here stays",
+    (_, give) => {
+      open({ existingRsvps: [reply("ada")], answers: [adaLamb] });
+      expect(tick().checked).toBe(true);
+      give();
+      expect(tick().checked).toBe(false);
+      fireEvent.click(tick());
+      type(songOf("Ada"), "Toxic");
+      expect(tick().checked).toBe(true);
+    },
+  );
+
+  it("first appears unticked over something new for a guest whose record stands for something else", () => {
+    open({ existingRsvps: [reply("ada")], answers: [busYes] });
+    expect(queryTick()).toBeNull();
+    fireEvent.click(within(card("Ada")).getByRole("checkbox", { name: "Vegan" }));
+    expect(tick().checked).toBe(false);
+  });
+
+  it("stays ticked from a stored record through a clear and a change of reply", () => {
+    const adaSong = answer("song", "ada", { textValue: "Vogue" });
+    open({ existingRsvps: [reply("ada")], answers: [adaLamb, adaSong] });
+    fireEvent.click(clearing(card("Ada"), SONG));
+    expect(tick().checked).toBe(true);
+    says("Ada", "Not attending");
+    says("Ada", "Attending");
+    expect(tick().checked).toBe(true);
   });
 
   it("asks for nothing on a no", async () => {
@@ -357,15 +441,15 @@ describe("answers on file", () => {
     expect(choice(card("Pat"), MEAL, "Barramundi").checked).toBe(false);
     save();
     await screen.findByText("Saved");
-    expect(bodyOf(fetched).answers).toEqual([
-      { questionId: "meal", guestId: "ada", rev: 3, optionId: "lamb" },
-      { questionId: "meal", guestId: "pat", clear: true },
+    expect(bodyOf(fetched).answers).toEqual([{ questionId: "meal", guestId: "pat", clear: true }]);
+    expect(bodyOf(fetched).rsvps).toMatchObject([
+      {
+        guestId: "pat",
+        dietaryConsent: false,
+        dietaryAttestation: "",
+        dietaryAttestedName: "Pat Okafor",
+      },
     ]);
-    expect(bodyOf(fetched).rsvps[1]).toMatchObject({
-      dietaryConsent: false,
-      dietaryAttestation: "",
-      dietaryAttestedName: "Pat Okafor",
-    });
   });
 
   it("say when the choice made is no longer on offer, choosing nothing in its place", () => {
@@ -497,6 +581,213 @@ describe("a no", () => {
   });
 });
 
+describe("a save, and what another device did", () => {
+  const both = { members: [ada, bo], answers: [adaLamb] };
+  const boLamb = answer("meal", "bo", { optionId: "lamb" });
+  const adaFish = answer("meal", "ada", { optionId: "fish" });
+
+  it("sends only the reply that was changed here, and what the page had of the parts left alone", async () => {
+    const fetched = serve(json(200, {}));
+    const adaNeeds = { ...reply("ada"), dietary: "No nuts", dietaryPresets: ["other"] };
+    openPage({ ...both, existingRsvps: [adaNeeds, reply("bo", "declined")] });
+    choose(card("Ada"), MEAL, "Barramundi");
+    fireEvent.click(tick());
+    save();
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(bodyOf(fetched).rsvps).toEqual([
+      {
+        guestId: "ada",
+        eventId: EVENT,
+        status: "attending",
+        dietary: "No nuts",
+        dietaryPresets: ["other"],
+        dietaryConsent: true,
+        unchanged: { status: "attending", dietary: "No nuts", dietaryPresets: ["other"] },
+      },
+    ]);
+    expect(bodyOf(fetched).answers).toEqual([
+      { questionId: "meal", guestId: "ada", rev: 3, optionId: "fish" },
+    ]);
+  });
+
+  it("names no part the guest changed here as left alone", async () => {
+    const fetched = serve(json(200, {}));
+    openPage({ existingRsvps: [{ ...reply("ada", "declined"), dietary: "No nuts" }] });
+    says("Ada", "Attending");
+    fireEvent.click(within(card("Ada")).getByRole("checkbox", { name: "Vegan" }));
+    fireEvent.click(tick());
+    save();
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(bodyOf(fetched).rsvps).toMatchObject([
+      { dietary: "No nuts", dietaryPresets: ["vegan"], unchanged: { dietary: "No nuts" } },
+    ]);
+    expect(Object.keys(bodyOf(fetched).rsvps[0]!.unchanged as object)).toEqual(["dietary"]);
+  });
+
+  it("takes in a reply and an answer somebody else gave, says whose, and stays open", async () => {
+    const rows = [
+      reply("ada"),
+      { ...reply("bo"), dietary: "Coeliac", dietaryPresets: ["other"] },
+      reply("pat"),
+    ];
+    serve(json(200, { rsvps: rows, answers: [adaLamb, boLamb, busYes] }));
+    const { onClose } = openPage({
+      members: [ada, bo, pat],
+      existingRsvps: [reply("ada"), reply("bo", "declined")],
+      answers: [adaLamb],
+    });
+    says("Pat", "Attending");
+    save();
+    await waitFor(() =>
+      expect(alertText()).toBe(
+        `Error: Bo's reply was changed to Attending while this page was open. Please check it. ${BUS}: this answer was changed while this page was open. Please check it.`,
+      ),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      within(card("Bo")).getByRole("button", { name: "Attending" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(choice(card("Bo"), MEAL, "Lamb").checked).toBe(true);
+    expect(choice(household(), BUS, "Yes").checked).toBe(true);
+  });
+
+  it("says when an answer and dietary needs left alone have been changed", async () => {
+    const rows = [{ ...reply("ada"), dietaryPresets: ["nuts"] }, reply("bo")];
+    serve(json(200, { rsvps: rows, answers: [adaFish] }));
+    openPage({ ...both, existingRsvps: [reply("ada")] });
+    says("Bo", "Attending");
+    save();
+    await waitFor(() =>
+      expect(alertText()).toBe(
+        `Error: Ada's dietary requirements were changed while this page was open. Please check them. ${MEAL} (Ada): this answer was changed while this page was open. Please check it.`,
+      ),
+    );
+    expect(choice(card("Ada"), MEAL, "Barramundi").checked).toBe(true);
+  });
+
+  it("says the household's answer went because nobody is coming, and not to add it again", async () => {
+    const rows = [reply("ada", "declined"), reply("bo", "declined"), reply("pat", "declined")];
+    serve(json(200, { rsvps: rows, answers: [] }));
+    openPage({
+      members: [ada, bo, pat],
+      existingRsvps: [reply("ada"), reply("bo")],
+      answers: [busYes],
+    });
+    says("Ada", "Not attending");
+    says("Pat", "Not attending");
+    save();
+    await waitFor(() =>
+      expect(alertText()).toBe(
+        "Error: Bo's reply was changed to Not attending while this page was open. Please check it. Your household's answers were removed, because nobody from your household is coming.",
+      ),
+    );
+  });
+
+  it("shows what the save left on file when RSVPs close while it is under way", async () => {
+    let land!: (response: Response) => void;
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (land = resolve)));
+    const { update } = openPage({ existingRsvps: [{ ...reply("ada"), dietaryPresets: ["nuts"] }] });
+    fireEvent.click(within(card("Ada")).getByRole("checkbox", { name: "Nuts" }));
+    fireEvent.click(within(card("Ada")).getByRole("checkbox", { name: "Vegan" }));
+    fireEvent.click(tick());
+    save();
+    update({ closed: true });
+    land(json(200, { rsvps: [{ ...reply("ada"), dietaryPresets: ["vegan"] }], answers: [] }));
+    const box = (name: string) =>
+      within(card("Ada")).getByRole("checkbox", { name }) as HTMLInputElement;
+    await waitFor(() => expect(box("Vegan").checked).toBe(true));
+    expect(box("Nuts").checked).toBe(false);
+  });
+
+  it("reads the invite again when a part left alone has changed, keeps what was typed, and saves on the second press", async () => {
+    const fetched = serve(json(409, { error: "reply_changed" }), json(200, {}));
+    const { onReread, rereadGives } = openPage({ existingRsvps: [reply("ada")] });
+    rereadGives([{ ...reply("ada"), dietaryPresets: ["nuts"] }], []);
+    type(songOf("Ada"), "Vogue");
+    fireEvent.click(tick());
+    save();
+    await waitFor(() =>
+      expect(alertText()).toBe(
+        "Error: Ada's dietary requirements were changed while this page was open. Please check them. Your changes aren't saved yet. Please save again.",
+      ),
+    );
+    expect(onReread).toHaveBeenCalledTimes(1);
+    expect(songOf("Ada").value).toBe("Vogue");
+    save();
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    expect(bodyOf(fetched, 1).rsvps).toMatchObject([
+      { dietaryPresets: ["nuts"], unchanged: { dietaryPresets: ["nuts"] } },
+    ]);
+  });
+
+  it("with nothing changed here sends nothing, and says what it found", async () => {
+    const fetched = serve();
+    const same = openPage({ ...both, existingRsvps: [reply("ada")] });
+    same.rereadGives([reply("ada")], [adaLamb]);
+    save();
+    await screen.findByText("Saved");
+    same.unmount();
+
+    const moved = openPage({ ...both, existingRsvps: [reply("ada")] });
+    moved.rereadGives([reply("ada"), reply("bo")], [adaFish]);
+    save();
+    await waitFor(() => expect(alertText()).toContain("Bo's reply was changed to Attending"));
+    expect(choice(card("Ada"), MEAL, "Barramundi").checked).toBe(true);
+    moved.unmount();
+
+    openPage({ ...both, existingRsvps: [reply("ada")] });
+    save();
+    await waitFor(() => expect(alertText()).toContain("Please try again."));
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is lost", () => Promise.reject(new Error("net")), "Could not connect."],
+    ["fails", () => Promise.resolve(json(502, {})), "Something went wrong."],
+    ["cannot be read", () => Promise.resolve(new Response("<html>")), "Something went wrong."],
+  ])("looks once for a save whose answer %s", async (_, answerWith, words) => {
+    const spy = vi.fn(answerWith);
+    vi.stubGlobal("fetch", spy);
+    const landed = openPage({ existingRsvps: [reply("ada", "declined")] });
+    landed.rereadGives([reply("ada")], []);
+    says("Ada", "Attending");
+    save();
+    await screen.findByText("Saved");
+    landed.unmount();
+
+    const lost = openPage({ ...both, existingRsvps: [reply("ada"), reply("bo")] });
+    lost.rereadGives([reply("ada"), reply("bo", "declined")], [adaLamb]);
+    choose(card("Ada"), MEAL, "Barramundi");
+    fireEvent.click(tick());
+    save();
+    await waitFor(() => expect(alertText()).toContain(words));
+    expect(alertText()).toContain("Bo's reply was changed to Not attending");
+    expect(choice(card("Ada"), MEAL, "Barramundi").checked).toBe(true);
+    expect(lost.onReread).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops what was given for a plus-one the open form now shows under another name", () => {
+    const { update } = openPage({ members: [ada, pat] });
+    says("Pat", "Attending");
+    says("Ada", "Attending");
+    choose(card("Pat"), MEAL, "Lamb");
+    choose(card("Ada"), MEAL, "Lamb");
+    fireEvent.click(within(card("Pat")).getByRole("checkbox", { name: "Vegan" }));
+    fireEvent.click(tick());
+    update({ members: [ada, { ...pat, firstName: "Quinn" }] });
+    expect(tick().closest("label")?.textContent).not.toContain("Quinn");
+    says("Quinn", "Attending");
+    expect(
+      (within(card("Quinn")).getByRole("checkbox", { name: "Vegan" }) as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(choice(card("Quinn"), MEAL, "Lamb").checked).toBe(false);
+    choose(card("Quinn"), MEAL, "Lamb");
+    expect(tick().checked).toBe(false);
+    expect(choice(card("Ada"), MEAL, "Lamb").checked).toBe(true);
+  });
+});
+
 describe("a save that is refused", () => {
   const changed =
     "The questions have changed since you opened this. Please check your answers and save again.";
@@ -514,12 +805,14 @@ describe("a save that is refused", () => {
     [413, "payload_too_large", true, tooMuch],
   ])("%i %s, with the invite read again: %s", async (status, code, read, words) => {
     serve(json(status, { error: code }));
-    const onQuestionsChanged = vi.fn().mockResolvedValue(read);
-    open({ onQuestionsChanged });
+    const onReread = vi.fn().mockResolvedValue(read ? { rsvps: [], answers: [] } : null);
+    open({ onReread });
     says("Ada", "Attending");
     save();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(`Error: ${words}`));
-    expect(onQuestionsChanged).toHaveBeenCalledTimes(code === "question_changed" ? 1 : 0);
+    expect(onReread).toHaveBeenCalledTimes(
+      code === "question_changed" || code === "answer_invalid" ? 1 : 0,
+    );
   });
 
   it("keeps what was typed, and drops a choice that has gone", async () => {
@@ -532,12 +825,12 @@ describe("a save that is refused", () => {
         questions={questions()}
         apiUrl="https://api.test"
         onClose={() => {}}
-        onQuestionsChanged={async () => {
+        onReread={async () => {
           setQuestions([
             { ...meal, options: meal.options.slice(0, 1) },
             { ...song, rev: 2 },
           ]);
-          return true;
+          return { rsvps: [], answers: [] };
         }}
       />
     ));
@@ -597,6 +890,7 @@ describe("a save that is refused", () => {
       />
     ));
     choose(household(), BUS, "No");
+    fireEvent.click(tick());
     save();
     await waitFor(() =>
       expect(alertText()).toContain(
@@ -641,6 +935,7 @@ describe("focus on the form", () => {
     }) as HTMLInputElement;
     const field = songOf("Ada");
     type(field, "Vogue");
+    fireEvent.click(tick());
     expect(tick().checked).toBe(true);
     field.focus();
     fireEvent.submit(document.querySelector("form")!);

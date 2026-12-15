@@ -2250,7 +2250,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     const blocked = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "too_many_answers" });
     const answering = (n: number) =>
       send({
-        rsvps: eventIds.slice(0, n).map((eventId) => ({ ...reply(bo.id), eventId })),
+        rsvps: eventIds.slice(0, n).map((eventId) => Object.assign(reply(bo.id), { eventId })),
         consentVersion: GUEST_RSVP_CONSENT.version,
         answers: eventIds.slice(0, n).map((_, i) => ({
           questionId: `rq_many_${i}`,

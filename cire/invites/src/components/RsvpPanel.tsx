@@ -1,4 +1,3 @@
-import { GUEST_RSVP_CONSENT, PLUS_ONE_RSVP_ATTESTATION } from "@cire/dietary";
 import Button, { proseLinkClass } from "@cire/ui/button";
 import DietaryPresets from "@cire/ui/dietary-presets";
 import Reveal from "@cire/ui/reveal";
@@ -14,16 +13,13 @@ import {
   onCleanup,
   Show,
   For,
-  untrack,
 } from "solid-js";
 
 import { isPlusOne } from "./plus-one";
 import {
-  answerItems,
   consentRefusal,
   consentWords,
   coverage,
-  differsFromShown,
   householdRows,
   outOfStep,
   personRows,
@@ -34,18 +30,30 @@ import {
   rowsOnFile,
   shownRows,
   textFault,
+  isAnswerOf,
   type AnswerForm,
-  type AnswerItem,
+  type Dietary,
   type Draft,
   type Drafts,
   type RsvpQuestion,
   type StoredAnswer,
 } from "./rsvp-answers";
 import { hasHouseholdResponded } from "./rsvp-responded";
+import {
+  asksAnew,
+  expectedAfter,
+  postSave,
+  samePresets,
+  saveBody,
+  saveStands,
+  whatMoved,
+  type Expected,
+  type RsvpSaveBody,
+  type SaveOutcome,
+} from "./rsvp-save";
 import { savedDwellMs } from "./rsvp-saved";
 import { RsvpAnswersOnFile, RsvpQuestions } from "./RsvpQuestions";
-import type { EventSummary, FamilyMember, RsvpSummary } from "./types";
-import { isValidRsvpSaveResponse } from "./utils";
+import type { EventSummary, FamilyMember, RsvpSummary, StoredReplies } from "./types";
 
 const ANSWER_PAIR_CLASS = "flex gap-2 @max-[16rem]:flex-col";
 const ANSWER_CLASS = "min-h-11 flex-1";
@@ -103,16 +111,28 @@ export interface RsvpPanelProps {
    * so the sheet offers no way to the details (`EventSheet`).
    */
   onBusyChange?: (busy: boolean) => void;
-  /** A save landed: the household's replies, and its answers (unproven), as
-   *  they now stand for every event. */
-  onSubmitted?: (updated: RsvpSummary[], answers: unknown) => void;
   /**
-   * The couple's questions are not the ones this form asks: a save was refused
-   * for it (409 `question_changed`), or came back with answers the form cannot
-   * place. The page reads the invite again; resolves true once `questions` and
-   * `answers` hold what it read.
+   * A save landed: the household's replies, and its answers (unproven), as they
+   * now stand for every event, with the members the page had when Save was
+   * pressed. Called too when the sheet has closed meanwhile, which does not stop
+   * a save.
    */
-  onQuestionsChanged?: () => Promise<boolean>;
+  onSubmitted?: (
+    updated: RsvpSummary[],
+    answers: unknown,
+    members: readonly FamilyMember[],
+  ) => void;
+  /**
+   * The page's copy of the invite may not be what is stored: a save was refused
+   * for it, its outcome never came back, it brought answers the form cannot
+   * place (`behind` names them), or Save was pressed with nothing changed. The
+   * page reads the invite again; resolves with the replies and answers it now
+   * holds, or null when it could not.
+   */
+  onReread?: (behind?: readonly string[]) => Promise<StoredReplies | null>;
+  /** Runs one save after the page's earlier ones have ended, so an older save
+   *  never lands on top of a newer one. Absent: at once. */
+  takeTurn?: <T>(work: () => Promise<T>) => Promise<T>;
   /**
    * Fired as this sheet closes itself after the save that CROSSES INTO a
    * complete response for this event — every invited member now has a reply on
@@ -169,18 +189,21 @@ export interface RsvpPanelProps {
   onMemberRequired?: () => void;
 }
 
-type Attending = "attending" | "declined" | null;
+type Attending = "attending" | "declined";
 
-interface RsvpSaveBody {
-  consentVersion: string;
-  rsvps: readonly object[];
-  answers?: readonly AnswerItem[];
-  memberGuestId?: string;
+interface ReplyDraft {
+  attending?: Attending;
+  dietary?: string;
+  dietaryPresets?: readonly string[];
 }
 
 const MEMBER_REQUIRED_COPY = "Choose who you are under the welcome above, then reply.";
 const QUESTIONS_CHANGED = "The questions have changed since you opened this.";
 const TRY_AGAIN = "Something went wrong. Please try again.";
+const NO_CONNECTION = "Could not connect. Please check your connection.";
+const SAVE_AGAIN = "Your changes aren't saved yet. Please save again.";
+const REPLY_CHANGED =
+  "Something here was changed while this page was open. Please reload the page.";
 const TOO_MUCH = "There is too much here to save at once. Please contact the couple.";
 const LEGEND = "font-display text-text text-ui-md mb-3 font-normal italic";
 const QUESTIONS = "border-border/60 mt-5 border-t pt-4";
@@ -209,18 +232,56 @@ function answeredBy(
   return row?.submittedBy?.firstName ?? null;
 }
 
-async function failureCode(res: Response): Promise<string | undefined> {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-  return typeof body?.error === "string" ? body.error : undefined;
+function refusalWords({ status, code }: Extract<SaveOutcome, { kind: "refused" }>): string {
+  switch (status) {
+    case 401:
+      return "Your session expired. Please re-enter your code.";
+    case 403:
+      return code === "rsvp_closed"
+        ? "RSVPs have closed for this wedding. Please contact the couple directly."
+        : "You're not authorised to RSVP for one of those guests.";
+    case 409:
+      return code === "plus_one_changed"
+        ? "Your guest's name has changed since this page opened. Please reload the page."
+        : TRY_AGAIN;
+    case 413:
+      return TOO_MUCH;
+    case 422:
+      return UNPROCESSABLE.get(code ?? "") ?? TRY_AGAIN;
+    case 429:
+      return "Too many requests. Please try again in a moment.";
+    default:
+      return status === 400 && code === "too_many_answers" ? TOO_MUCH : TRY_AGAIN;
+  }
 }
 
-interface MemberState {
-  attending: Attending;
-  dietary: string;
-  dietaryPresets: readonly string[];
-}
+const WORDS_WHEN_BEHIND = new Map<string, (moved: readonly string[] | null) => string>([
+  [
+    "question_changed",
+    (moved) =>
+      moved === null
+        ? `${QUESTIONS_CHANGED} Please reload the page.`
+        : [QUESTIONS_CHANGED, ...moved, "Please check your answers and save again."].join(" "),
+  ],
+  ["reply_changed", (moved) => (moved === null ? REPLY_CHANGED : [...moved, SAVE_AGAIN].join(" "))],
+  [
+    "answer_invalid",
+    (moved) =>
+      moved === null || moved.length === 0 ? NOT_SAVED_ANSWERS : [...moved, SAVE_AGAIN].join(" "),
+  ],
+]);
 
 const TICK = "consent";
+
+interface Press {
+  body: RsvpSaveBody | null;
+  expected: Expected;
+  members: readonly FamilyMember[];
+  questions: readonly RsvpQuestion[];
+  at: number;
+  onSubmitted: RsvpPanelProps["onSubmitted"];
+  onReread: RsvpPanelProps["onReread"];
+}
 
 /**
  * The RSVP form for one event: a fieldset per invited member, with their dietary
@@ -228,9 +289,12 @@ const TICK = "consent";
  * consent tick, and a sticky Cancel / Save bar. One of `EventSheet`'s two
  * panels; the sheet supplies the dialog, its theme and its close.
  *
- * What is on file (`existingRsvps`, `answers`) is read as it changes, so a
- * refresh reaches the open form. Once a save lands it is held still, so nothing
- * moves while the guest reads that it saved, unless the deadline passes then.
+ * What is on file (`existingRsvps`, `answers`) is read as it changes, and the
+ * form holds only what the guest changed over it, so a refresh reaches every
+ * part they left alone. Once a save lands it is held still, so nothing moves
+ * while the guest reads that it saved, unless the deadline passes then.
+ *
+ * What a save sends, and what it is checked against, is `rsvp-save.ts`.
  */
 export function RsvpPanel(props: RsvpPanelProps) {
   const eventMembers = createMemo(() =>
@@ -253,34 +317,28 @@ export function RsvpPanel(props: RsvpPanelProps) {
     still() && held ? held : answersHere(props.answers),
   );
 
-  function initialResponses() {
-    const map: Record<string, MemberState> = {};
-    const prior = repliesOnFile();
-    for (const m of eventMembers()) {
-      const existing = prior.find((r) => r.guestId === m.guestId && r.eventId === props.event.id);
-      let attending: Attending = null;
-      if (existing) {
-        if (existing.status === "attending") attending = "attending";
-        else if (existing.status === "declined") attending = "declined";
-      }
-      map[m.guestId] = {
-        attending,
-        dietary: existing?.dietary ?? "",
-        dietaryPresets: existing?.dietaryPresets ?? [],
-      };
-    }
-    return map;
-  }
-
-  const [responses, setResponses] = createSignal<Record<string, MemberState>>(
-    untrack(initialResponses),
+  const rowsHere = createMemo(
+    () =>
+      new Map(
+        repliesOnFile()
+          .filter((r) => r.eventId === props.event.id)
+          .map((r) => [r.guestId, r]),
+      ),
   );
+  const rowOnFile = (guestId: string) => rowsHere().get(guestId);
 
-  const rowOnFile = (guestId: string) =>
-    repliesOnFile().find((r) => r.guestId === guestId && r.eventId === props.event.id);
+  const [replyDrafts, setReplyDrafts] = createSignal<ReadonlyMap<string, ReplyDraft>>(new Map());
+  const choiceOf = (guestId: string): Attending | null => {
+    const given = replyDrafts().get(guestId)?.attending ?? rowOnFile(guestId)?.status;
+    return given === "attending" || given === "declined" ? given : null;
+  };
+  const dietaryTextOf = (guestId: string): string =>
+    replyDrafts().get(guestId)?.dietary ?? rowOnFile(guestId)?.dietary ?? "";
+  const dietaryPresetsOf = (guestId: string): readonly string[] =>
+    replyDrafts().get(guestId)?.dietaryPresets ?? rowOnFile(guestId)?.dietaryPresets ?? [];
 
   function showsDietary(guestId: string): boolean {
-    if (!props.closed) return responses()[guestId]?.attending === "attending";
+    if (!props.closed) return choiceOf(guestId) === "attending";
     const row = rowOnFile(guestId);
     return row !== undefined && row.status !== "declined";
   }
@@ -300,22 +358,18 @@ export function RsvpPanel(props: RsvpPanelProps) {
     return "No reply";
   }
 
-  const holdsDietary = (guestId: string): boolean => {
-    const state = responses()[guestId];
-    return (
-      state !== undefined && (state.dietary.trim().length > 0 || state.dietaryPresets.length > 0)
-    );
-  };
-
   const [drafts, setDrafts] = createSignal<Drafts>(new Map());
   const form = createMemo<AnswerForm>(() => ({
     members: eventMembers(),
     questions: questions(),
     answers: answersOnFile(),
     drafts: drafts(),
-    choice: (guestId) => responses()[guestId]?.attending ?? null,
-    onFile: (guestId) => rowOnFile(guestId)?.status,
-    hasDietary: holdsDietary,
+    choice: choiceOf,
+    onFile: rowOnFile,
+    dietary: (guestId): Dietary => ({
+      text: dietaryTextOf(guestId),
+      presets: dietaryPresetsOf(guestId),
+    }),
     answeringAs: props.answeringAs ?? null,
   }));
   const householdAsked = createMemo(() => householdRows(form()));
@@ -339,20 +393,41 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   const [ticked, setTicked] = createSignal(false);
   let tickOffered = false;
+  let agreed: ReadonlySet<string> = new Set();
   createEffect(
-    () => ({
-      people: coveredIds(),
-      asked: coveredIds().filter((id) => rowOnFile(id)?.consentCurrent !== true),
-    }),
+    () => ({ people: coveredIds(), asked: asksAnew(form(), covered()) }),
     (now, was) => {
       if (refused() === TICK && String(now.people) !== String(was?.people)) setError(null);
+      agreed = new Set(now.people.filter((id) => agreed.has(id)));
       if (tickOffered) {
-        if (now.asked.some((id) => !was?.asked.includes(id))) setTicked(false);
+        if (now.asked.some((id) => !agreed.has(id))) setTicked(false);
         return;
       }
       if (now.people.length === 0) return;
       tickOffered = true;
       setTicked(now.asked.length === 0);
+    },
+  );
+
+  function dropDrafts() {
+    setReplyDrafts(new Map());
+    setDrafts(new Map());
+    agreed = new Set();
+  }
+
+  createEffect(
+    () => new Map(eventMembers().map((m) => [m.guestId, `${m.firstName}\n${m.lastName}`])),
+    (now, was) => {
+      const renamed = [...now].flatMap(([id, name]) =>
+        was?.has(id) && was.get(id) !== name ? [id] : [],
+      );
+      if (renamed.length === 0) return;
+      const mine = (id: string) => renamed.includes(id);
+      setReplyDrafts((held) => new Map([...held].filter(([id]) => !mine(id))));
+      setDrafts(
+        (held) => new Map([...held].filter(([key]) => !renamed.some((id) => isAnswerOf(key, id)))),
+      );
+      agreed = new Set([...agreed].filter((id) => !mine(id)));
     },
   );
 
@@ -380,8 +455,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
     },
   );
 
-  let inFlight: AbortController | null = null;
-  onCleanup(() => inFlight?.abort());
+  let mounted = true;
+  onCleanup(() => {
+    mounted = false;
+  });
 
   let dwellTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -398,28 +475,18 @@ export function RsvpPanel(props: RsvpPanelProps) {
     }, savedDwellMs(requestMs));
   }
 
-  function setAttending(guestId: string, attending: Attending) {
+  function changeReply(guestId: string, part: ReplyDraft) {
     if (locked()) return;
-    setResponses((prev) => ({
-      ...prev,
-      [guestId]: { ...prev[guestId]!, attending },
-    }));
-  }
-
-  function setDietary(guestId: string, dietary: string) {
-    if (locked()) return;
-    setResponses((prev) => ({
-      ...prev,
-      [guestId]: { ...prev[guestId]!, dietary },
-    }));
-  }
-
-  function setDietaryPresets(guestId: string, dietaryPresets: readonly string[]) {
-    if (locked()) return;
-    setResponses((prev) => ({
-      ...prev,
-      [guestId]: { ...prev[guestId]!, dietaryPresets },
-    }));
+    const onFile = rowOnFile(guestId);
+    setReplyDrafts((held) => {
+      const draft = { ...held.get(guestId), ...part };
+      if (draft.attending === onFile?.status) delete draft.attending;
+      if (draft.dietary === (onFile?.dietary ?? "")) delete draft.dietary;
+      if (samePresets(draft.dietaryPresets ?? [], onFile?.dietaryPresets ?? [])) {
+        delete draft.dietaryPresets;
+      }
+      return new Map(held).set(guestId, draft);
+    });
   }
 
   function setAnswer(key: string, draft: Draft | undefined) {
@@ -436,6 +503,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   function setTick(next: boolean) {
     if (busy()) return;
+    agreed = new Set(next ? coveredIds() : []);
     setTicked(next);
     if (refused() === TICK) setError(null);
   }
@@ -449,8 +517,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
     (nowClosed, wasClosed) => {
       const justClosed = nowClosed && wasClosed === false;
       if (!justClosed) return;
-      setResponses(initialResponses());
-      setDrafts(new Map());
+      dropDrafts();
       if (!dismissRef || props.active === false) return;
       const active = document.activeElement;
       if (!active || active === document.body) dismissRef.focus();
@@ -464,58 +531,97 @@ export function RsvpPanel(props: RsvpPanelProps) {
 
   let celebrationOwed = false;
 
-  function land(data: unknown, shown: ReturnType<typeof shownRows>, requestMs: number) {
-    const rows = isValidRsvpSaveResponse(data) ? data.rsvps : null;
+  function endAsSaved(press: Press) {
     setLoading(false);
-    if (!rows) {
-      enterSavedState(celebrationOwed, requestMs);
+    enterSavedState(celebrationOwed, performance.now() - press.at);
+  }
+
+  function fail(words: string) {
+    setError(words);
+    setLoading(false);
+  }
+
+  function land(press: Press, now: StoredReplies) {
+    const moved = whatMoved(press.expected, now, "all", props.closed);
+    if (moved.length === 0) {
+      endAsSaved(press);
       return;
     }
-    const answers = (data as { answers?: unknown }).answers;
-    const now = answersHere(answers);
-    const differs = differsFromShown(shown, now);
-    if (differs === null) {
-      enterSavedState(celebrationOwed, requestMs);
+    dropDrafts();
+    fail(moved.join(" "));
+  }
+
+  function refuse(refusal: Extract<SaveOutcome, { kind: "refused" }>) {
+    if (refusal.code === "member_required" || refusal.code === "member_changed") {
+      fail(MEMBER_REQUIRED_COPY);
+      props.onMemberRequired?.();
     } else {
-      setDrafts(new Map());
-      setError(differs);
+      fail(refusalWords(refusal));
     }
-    const behind = outOfStep(questions(), now);
-    props.onSubmitted?.(rows, answers);
-    if (behind) void props.onQuestionsChanged?.();
+  }
+
+  async function end(press: Press) {
+    const { body, onReread } = press;
+    if (body === null) {
+      const now = await onReread?.();
+      if (!mounted) return;
+      if (now === undefined) endAsSaved(press);
+      else if (now === null) fail(TRY_AGAIN);
+      else land(press, now);
+      return;
+    }
+
+    const outcome = await postSave(props.apiUrl, body);
+    if (outcome.kind === "stored") {
+      const { rsvps, answers } = outcome.now;
+      const here = readAnswers(answers).filter((a) => a.eventId === press.expected.eventId);
+      const behind = outOfStep(press.questions, here);
+      if (mounted) land(press, outcome.now);
+      press.onSubmitted?.(rsvps, answers, press.members);
+      if (behind.length > 0) void onReread?.(behind);
+      return;
+    }
+
+    const { code } = outcome.kind === "refused" ? outcome : { code: undefined };
+    const behind = WORDS_WHEN_BEHIND.get(code ?? "");
+    const reads = outcome.kind === "unknown" || behind !== undefined;
+    const now = reads ? ((await onReread?.()) ?? null) : null;
+    if (!mounted) return;
+    const moved = now === null ? null : whatMoved(press.expected, now, "untouched", props.closed);
+    if (behind !== undefined) fail(behind(moved));
+    else if (outcome.kind === "refused") refuse(outcome);
+    else if (now !== null && saveStands(body, now)) land(press, now);
+    else if (now === null && outcome.why === "unreadable") endAsSaved(press);
+    else fail([outcome.why === "lost" ? NO_CONNECTION : TRY_AGAIN, ...(moved ?? [])].join(" "));
   }
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
     setError(null);
 
-    const submittedAt = performance.now();
+    const at = performance.now();
 
     if (busy()) return;
 
     if (props.closed) return;
     if (blockedByMember()) return;
 
-    const current = responses();
-    const visible = eventMembers();
-    const answered = visible.filter((m) => current[m.guestId]?.attending !== null);
-    if (answered.length === 0) {
+    const now = form();
+    if (now.members.every((m) => now.choice(m.guestId) === null)) {
       setError("Please respond for at least one person in your party.");
       return;
     }
-    const own = visible.filter((m) => !isPlusOne(m));
-    const nowComplete = own.length > 0 && own.every((m) => current[m.guestId]?.attending !== null);
+    const own = now.members.filter((m) => !isPlusOne(m));
+    const nowComplete = own.length > 0 && own.every((m) => now.choice(m.guestId) !== null);
     const wasComplete = hasHouseholdResponded(props.event, props.members, repliesOnFile());
 
-    const shown = shownRows(form());
-    const unfit = textFault(shown);
+    const unfit = textFault(shownRows(now));
     if (unfit) {
       setError(unfit.words, unfit.key);
       return;
     }
     const people = covered();
-    const named = new Set(coveredIds());
-    if (named.size > 0 && !ticked()) {
+    if (coveredIds().length > 0 && !ticked()) {
       setError(consentRefusal(people), TICK);
       return;
     }
@@ -527,95 +633,17 @@ export function RsvpPanel(props: RsvpPanelProps) {
     }
 
     setLoading(true);
-
-    const answers = answerItems(form(), people);
-    const clearedFor = new Set(answers.flatMap((a) => ("clear" in a ? [a.guestId] : [])));
-    const body: RsvpSaveBody = {
-      consentVersion: GUEST_RSVP_CONSENT.version,
-      rsvps: answered.map((m) => {
-        const state = current[m.guestId]!;
-        const attending = state.attending === "attending";
-        const dietaryConsent = named.has(m.guestId);
-        const reply = {
-          guestId: m.guestId,
-          eventId: props.event.id,
-          status: state.attending!,
-          dietary: attending ? state.dietary : "",
-          dietaryPresets: attending ? state.dietaryPresets : [],
-          dietaryConsent,
-        };
-        if (!isPlusOne(m)) return reply;
-        const names = dietaryConsent || !attending || clearedFor.has(m.guestId);
-        return {
-          ...reply,
-          dietaryAttestation: dietaryConsent ? PLUS_ONE_RSVP_ATTESTATION.version : "",
-          dietaryAttestedName: names ? `${m.firstName} ${m.lastName}`.trim() : "",
-        };
-      }),
+    const press: Press = {
+      body: saveBody(now, people, props.event.id),
+      expected: expectedAfter(now, props.event.id),
+      members: props.members,
+      questions: questions(),
+      at,
+      onSubmitted: props.onSubmitted,
+      onReread: props.onReread,
     };
-    if (answers.length > 0) body.answers = answers;
-
-    if (props.answeringAs) body.memberGuestId = props.answeringAs;
-
-    inFlight = new AbortController();
-    try {
-      const res = await fetch(`${props.apiUrl}/api/rsvp`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: inFlight.signal,
-      });
-
-      if (res.status === 200) {
-        const data: unknown = await res.json().catch(() => null);
-        land(data, shown, performance.now() - submittedAt);
-        return;
-      }
-
-      if (res.status === 401) {
-        setError("Your session expired. Please re-enter your code.");
-      } else if (res.status === 403) {
-        setError(
-          (await failureCode(res)) === "rsvp_closed"
-            ? "RSVPs have closed for this wedding. Please contact the couple directly."
-            : "You're not authorised to RSVP for one of those guests.",
-        );
-      } else if (res.status === 409) {
-        const code = await failureCode(res);
-        if (code === "member_required" || code === "member_changed") {
-          setError(MEMBER_REQUIRED_COPY);
-          props.onMemberRequired?.();
-        } else if (code === "plus_one_changed") {
-          setError("Your guest's name has changed since this page opened. Please reload the page.");
-        } else if (code === "question_changed") {
-          const read = (await props.onQuestionsChanged?.()) === true;
-          const next = read
-            ? "Please check your answers and save again."
-            : "Please reload the page.";
-          setError(`${QUESTIONS_CHANGED} ${next}`);
-        } else {
-          setError(TRY_AGAIN);
-        }
-      } else if (res.status === 422) {
-        setError(UNPROCESSABLE.get((await failureCode(res)) ?? "") ?? TRY_AGAIN);
-      } else if (res.status === 413) {
-        setError(TOO_MUCH);
-      } else if (res.status === 400) {
-        setError((await failureCode(res)) === "too_many_answers" ? TOO_MUCH : TRY_AGAIN);
-      } else if (res.status === 429) {
-        setError("Too many requests. Please try again in a moment.");
-      } else {
-        setError(TRY_AGAIN);
-      }
-      setLoading(false);
-    } catch (err) {
-      if ((err as { name?: string } | undefined)?.name === "AbortError") return;
-      setError("Could not connect. Please check your connection.");
-      setLoading(false);
-    } finally {
-      inFlight = null;
-    }
+    const takeTurn = props.takeTurn;
+    await (takeTurn ? takeTurn(() => end(press)) : end(press));
   }
 
   return (
@@ -694,11 +722,9 @@ export function RsvpPanel(props: RsvpPanelProps) {
                             variant="choice"
                             size="md"
                             class={ANSWER_CLASS}
-                            aria-pressed={
-                              responses()[guestId]?.attending === "attending" ? "true" : "false"
-                            }
+                            aria-pressed={choiceOf(guestId) === "attending" ? "true" : "false"}
                             aria-disabled={locked() ? "true" : undefined}
-                            onClick={() => setAttending(guestId, "attending")}
+                            onClick={() => changeReply(guestId, { attending: "attending" })}
                           >
                             Attending
                           </Button>
@@ -706,11 +732,9 @@ export function RsvpPanel(props: RsvpPanelProps) {
                             variant="choice"
                             size="md"
                             class={ANSWER_CLASS}
-                            aria-pressed={
-                              responses()[guestId]?.attending === "declined" ? "true" : "false"
-                            }
+                            aria-pressed={choiceOf(guestId) === "declined" ? "true" : "false"}
                             aria-disabled={locked() ? "true" : undefined}
-                            onClick={() => setAttending(guestId, "declined")}
+                            onClick={() => changeReply(guestId, { attending: "declined" })}
                           >
                             Not attending
                           </Button>
@@ -721,8 +745,8 @@ export function RsvpPanel(props: RsvpPanelProps) {
                     <Reveal pace="slow" when={showsDietary(guestId)}>
                       <div class="mt-3">
                         <DietaryPresets
-                          value={responses()[guestId]?.dietaryPresets ?? []}
-                          onChange={(next) => setDietaryPresets(guestId, next)}
+                          value={dietaryPresetsOf(guestId)}
+                          onChange={(next) => changeReply(guestId, { dietaryPresets: next })}
                           disabled={props.closed}
                           label={`Dietary requirements for ${member.firstName}`}
                           wrap="md"
@@ -732,8 +756,8 @@ export function RsvpPanel(props: RsvpPanelProps) {
                       <Reveal
                         pace="slow"
                         when={
-                          responses()[guestId]?.dietaryPresets.includes("other") ||
-                          (responses()[guestId]?.dietary.trim().length ?? 0) > 0
+                          dietaryPresetsOf(guestId).includes("other") ||
+                          dietaryTextOf(guestId).trim().length > 0
                         }
                       >
                         <label class="font-body text-text-muted text-ui-sm mt-3 block">
@@ -744,8 +768,10 @@ export function RsvpPanel(props: RsvpPanelProps) {
                             class="mt-1.5"
                             type="text"
                             placeholder="e.g. no onion or garlic"
-                            value={responses()[guestId]?.dietary ?? ""}
-                            onInput={(e) => setDietary(guestId, e.currentTarget.value)}
+                            value={dietaryTextOf(guestId)}
+                            onInput={(e) =>
+                              changeReply(guestId, { dietary: e.currentTarget.value })
+                            }
                             maxlength={500}
                             readonly={busy()}
                             disabled={props.closed}

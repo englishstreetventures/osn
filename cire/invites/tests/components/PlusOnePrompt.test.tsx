@@ -375,6 +375,25 @@ describe("PlusOnePrompt — a named guest", () => {
     expect(screen.queryByText(/Changing the name clears/)).toBeNull();
   });
 
+  it("says what a new name cleared when the answer to an earlier try was lost", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("net"));
+    const alex = { ...savedSam().plusOne, firstName: "Alex" };
+    fetchMock.mockResolvedValueOnce(json(200, savedSam({ plusOne: alex, created: false })));
+    const given = { dietary: "No sesame", dietaryPresets: ["other"], consentCurrent: true };
+    const { result } = renderPrompt(household([bo, sam], [reply("g-sam", "e1", given)]));
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    fireEvent.input(firstName(), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(
+      await screen.findByText(
+        "The dietary requirements given for them were cleared. Add them again under Respond.",
+      ),
+    ).toBeTruthy();
+    expect(result().rsvps).toEqual([reply("g-sam", "e1")]);
+  });
+
   it("leaves the name alone when the change is cancelled", () => {
     renderPrompt(household([bo, sam]));
     fireEvent.click(screen.getByRole("button", { name: "Change name" }));
@@ -394,6 +413,32 @@ describe("PlusOnePrompt — a named guest", () => {
     expect(screen.getByText("Sam Park")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent).toBe("Remove");
+  });
+
+  it.each([
+    ["nobody else is coming", "declined", true],
+    ["somebody else is", "attending", false],
+  ] as const)("says whether the household's answers go with them when %s", (_, status, goes) => {
+    const bus = {
+      questionId: "bus",
+      eventId: "e1",
+      guestId: null,
+      optionId: null,
+      textValue: null,
+      boolValue: true,
+      optionRetired: false,
+      asked: true,
+    };
+    const rows = [reply("g-bo", "e1", { status }), reply("g-sam", "e1")];
+    renderPrompt({ ...household([bo, sam], rows), answers: [bus] });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText(/Remove Sam Park\?/).textContent).toBe(
+      `Remove Sam Park? Any replies you've given for them are removed too.${
+        goes
+          ? " Your household's answers for any event nobody else is coming to are removed as well."
+          : ""
+      }`,
+    );
   });
 
   it("removes them, with their replies, and offers the form again", async () => {

@@ -61,6 +61,9 @@ const said = (value: unknown): value is string =>
 export const answerKey = (questionId: string, guestId: string | null): string =>
   `${questionId}::${guestId ?? ""}`;
 
+/** Whether an {@link answerKey} is of one of this guest's own answers. */
+export const isAnswerOf = (key: string, guestId: string): boolean => key.endsWith(`::${guestId}`);
+
 function readOptions(value: unknown): { id: string; label: string }[] | null {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return null;
@@ -156,6 +159,16 @@ export type Draft = { kind: QuestionKind; value: string } | null;
 /** The form's drafts by {@link answerKey}. */
 export type Drafts = ReadonlyMap<string, Draft>;
 
+/** The dietary requirements of one reply. */
+export interface Dietary {
+  text: string;
+  presets: readonly string[];
+}
+
+/** Whether there is anything in them to store. */
+export const holdsDietary = ({ text, presets }: Dietary): boolean =>
+  text.trim().length > 0 || presets.length > 0;
+
 /**
  * Everything the rules here read: one event's part of the form, as it stands.
  * They decide what the form shows, whom its one tick covers and what a save
@@ -172,14 +185,15 @@ export interface AnswerForm {
   /** The answer chosen on the form, or null for none yet. */
   choice: (guestId: string) => "attending" | "declined" | null;
   /** The reply on file. */
-  onFile: (guestId: string) => RsvpSummary["status"] | undefined;
-  /** Whether the form holds dietary requirements for this guest. */
-  hasDietary: (guestId: string) => boolean;
+  onFile: (guestId: string) => RsvpSummary | undefined;
+  /** The dietary requirements the form holds. */
+  dietary: (guestId: string) => Dietary;
   /** The member the page shows as answering. */
   answeringAs: string | null;
 }
 
-type AnswerValue = { optionId: string } | { textValue: string } | { boolValue: boolean };
+/** The one value an answer holds. */
+export type AnswerValue = { optionId: string } | { textValue: string } | { boolValue: boolean };
 
 /** One question, or one answer on file, as the form shows it. */
 export interface AnswerRow {
@@ -208,13 +222,15 @@ export interface AnswerRow {
   expected: AnswerValue | null;
 }
 
-function storedValue(answer: StoredAnswer): AnswerValue {
+/** The value of an answer on file. */
+export function storedValue(answer: StoredAnswer): AnswerValue {
   if (answer.optionId !== null) return { optionId: answer.optionId };
   if (answer.textValue !== null) return { textValue: answer.textValue };
   return { boolValue: answer.boolValue === true };
 }
 
-function sameValue(a: AnswerValue | null, b: AnswerValue | null): boolean {
+/** Whether two answers say the same, null being none. */
+export function sameValue(a: AnswerValue | null, b: AnswerValue | null): boolean {
   if (a === null || b === null) return a === b;
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -252,10 +268,12 @@ function questionRow(
   question: RsvpQuestion,
   guestId: string | null,
   onFile: StoredAnswer | undefined,
-): Omit<AnswerRow, "subject"> {
+  subject: string,
+): AnswerRow {
   const key = answerKey(question.id, guestId);
   const stored = onFile && fits(question, onFile) ? onFile : null;
-  const row = { key, questionId: question.id, guestId, prompt: question.prompt, question, stored };
+  const { id: questionId, prompt } = question;
+  const row = { key, questionId, guestId, subject, prompt, question, stored };
   const draft = form.drafts.get(key);
   if (blank(draft)) {
     const value = draft?.value ?? "";
@@ -283,13 +301,15 @@ function clearOnlyRow(
   form: AnswerForm,
   stored: StoredAnswer,
   question: RsvpQuestion | null,
-): Omit<AnswerRow, "subject"> {
+  subject: string,
+): AnswerRow {
   const key = answerKey(stored.questionId, stored.guestId);
   const cleared = form.drafts.has(key) && blank(form.drafts.get(key));
   return {
     key,
     questionId: stored.questionId,
     guestId: stored.guestId,
+    subject,
     prompt: stored.prompt ?? question?.prompt ?? "",
     question: null,
     stored,
@@ -307,19 +327,24 @@ function rowsFor(
   form: AnswerForm,
   guestId: string | null,
   answerable: boolean,
-): Omit<AnswerRow, "subject">[] {
+  subject = "",
+): AnswerRow[] {
   const scope: QuestionScope = guestId === null ? "household" : "person";
   const mine = form.answers.filter((a) => a.guestId === guestId);
-  const rows: Omit<AnswerRow, "subject">[] = [];
+  const rows: AnswerRow[] = [];
   for (const question of form.questions) {
     if (question.scope !== scope) continue;
     const onFile = mine.find((a) => a.questionId === question.id);
     if (onFile && !onFile.asked) continue;
     const choosable = !takesOption(question.kind) || question.options.length > 0;
-    if (answerable && choosable) rows.push(questionRow(form, question, guestId, onFile));
-    else if (onFile && fits(question, onFile)) rows.push(clearOnlyRow(form, onFile, question));
+    if (answerable && choosable) rows.push(questionRow(form, question, guestId, onFile, subject));
+    else if (onFile && fits(question, onFile)) {
+      rows.push(clearOnlyRow(form, onFile, question, subject));
+    }
   }
-  for (const answer of mine) if (!answer.asked) rows.push(clearOnlyRow(form, answer, null));
+  for (const answer of mine) {
+    if (!answer.asked) rows.push(clearOnlyRow(form, answer, null, subject));
+  }
   return rows;
 }
 
@@ -329,7 +354,7 @@ function rowsFor(
  * longer asked.
  */
 export function rowsOnFile(form: AnswerForm, guestId: string | null): AnswerRow[] {
-  return rowsFor(form, guestId, false).map((row) => ({ ...row, subject: "" }));
+  return rowsFor(form, guestId, false);
 }
 
 const attends = (form: AnswerForm, member: FamilyMember): boolean =>
@@ -343,7 +368,7 @@ export function personRows(form: AnswerForm, guestId: string): AnswerRow[] {
   const asked = form.members.filter((m) => attends(form, m));
   const name = form.members.find((m) => m.guestId === guestId)?.firstName ?? "";
   const subject = asked.length > 1 ? name : "";
-  return rowsFor(form, guestId, true).map((row) => ({ ...row, subject }));
+  return rowsFor(form, guestId, true, subject);
 }
 
 /**
@@ -351,7 +376,7 @@ export function personRows(form: AnswerForm, guestId: string): AnswerRow[] {
  * which is when the API removes the household's answers: every member the couple
  * invited has said no, here or on file, and no plus-one is coming. A plus-one
  * counts only by coming; a member who is undecided, or has not answered, still
- * may (`declineStatements` in `cire/api/src/services/rsvp-answers.ts`).
+ * may (`householdMayCome` in `cire/api/src/services/rsvp-answers.ts`).
  */
 export function nobodyMayCome(
   members: readonly FamilyMember[],
@@ -363,7 +388,7 @@ export function nobodyMayCome(
 }
 
 const goesWithNoes = (form: AnswerForm): boolean =>
-  nobodyMayCome(form.members, (id) => form.choice(id) ?? form.onFile(id));
+  nobodyMayCome(form.members, (id) => form.choice(id) ?? form.onFile(id)?.status);
 
 /**
  * What the household is asked once, as a whole. The questions open once
@@ -378,7 +403,7 @@ export function householdRows(form: AnswerForm): AnswerRow[] {
   const answerable =
     form.members.some((m) => attends(form, m)) &&
     form.members.some((m) => !isPlusOne(m) && form.choice(m.guestId) !== null);
-  return rowsFor(form, null, answerable).map((row) => ({ ...row, subject: "" }));
+  return rowsFor(form, null, answerable);
 }
 
 /** Every question and answer the form has on show. */
@@ -403,9 +428,20 @@ export interface Coverage {
   own: readonly FamilyMember[];
   /** Plus-ones, whose agreement the household confirms. */
   plusOnes: readonly FamilyMember[];
+  /** The one of `own` who stands behind a household answer given or changed
+   *  here. */
+  signer?: FamilyMember;
 }
 
-function signerFor(form: AnswerForm, own: readonly FamilyMember[]): FamilyMember | undefined {
+/**
+ * The member who speaks for the household on this save: the one answering, or
+ * one the tick covers already, or the first who is coming, or the first who has
+ * answered.
+ */
+export function signerFor(
+  form: AnswerForm,
+  own: readonly FamilyMember[],
+): FamilyMember | undefined {
   const able = form.members.filter((m) => !isPlusOne(m) && form.choice(m.guestId) !== null);
   return (
     able.find((m) => m.guestId === form.answeringAs) ??
@@ -419,23 +455,23 @@ function signerFor(form: AnswerForm, own: readonly FamilyMember[]): FamilyMember
  * Whom the tick covers: every guest who is coming and has dietary requirements
  * or an answer to be stored. A household answer given or changed here also needs
  * one member of the household behind it, since the API stores it under that
- * member's consent: the one answering, or one the tick covers already, or the
- * first who is coming, or the first who has answered. A household answer left as
- * it was asks nobody, so a guest can say they are coming without agreeing to an
+ * member's consent ({@link signerFor}). A household answer left as it was asks
+ * nobody, so a guest can say they are coming without agreeing to an
  * answer somebody else gave. Nothing this save removes counts.
  */
 export function coverage(form: AnswerForm): Coverage {
   const covered = form.members.filter(
     (m) =>
       attends(form, m) &&
-      (form.hasDietary(m.guestId) || personRows(form, m.guestId).some((row) => row.held)),
+      (holdsDietary(form.dietary(m.guestId)) ||
+        personRows(form, m.guestId).some((row) => row.held)),
   );
   const own = covered.filter((m) => !isPlusOne(m));
   const plusOnes = covered.filter((m) => isPlusOne(m));
   const given = householdRows(form).some((row) => row.held && row.changed);
   const signer = given ? signerFor(form, own) : undefined;
-  if (signer === undefined || own.includes(signer)) return { own, plusOnes };
-  return { own: form.members.filter((m) => m === signer || own.includes(m)), plusOnes };
+  if (signer === undefined) return { own, plusOnes };
+  return { own: form.members.filter((m) => m === signer || own.includes(m)), plusOnes, signer };
 }
 
 const namesOf = (people: readonly FamilyMember[]): string =>
@@ -458,7 +494,8 @@ export function consentRefusal({ own, plusOnes }: Coverage): string {
   return `Please tick the box to let us store this for ${namesOf(own)}${agreed}, or clear it.`;
 }
 
-const about = (row: AnswerRow): string =>
+/** The question, and whose answer it is when more than one person is asked. */
+export const about = (row: Pick<AnswerRow, "prompt" | "subject">): string =>
   row.subject === "" ? row.prompt : `${row.prompt} (${row.subject})`;
 
 /** The first typed answer the API would refuse, and what to tell the guest. The
@@ -486,23 +523,21 @@ export type AnswerItem = { questionId: string; guestId?: string } & (
 );
 
 /**
- * The answers a save sends. Every answer on show for a guest who is coming goes,
- * changed or not, so one another device removed meanwhile is put back or refused
- * rather than lost in silence. A household answer goes when it was given here, or
- * when somebody's tick can stand behind it. An answer to a question no longer
- * asked is only ever cleared, and nothing is sent for a guest who is not coming:
- * their no removes what is on file.
+ * The answers a save sends: the ones given, changed or cleared here. One left
+ * alone is never sent, since another device may have changed it. An answer to a
+ * question no longer asked is only ever cleared, and nothing is sent for a guest
+ * who is not coming: their no removes what is on file.
  */
-export function answerItems(form: AnswerForm, covered: Coverage): AnswerItem[] {
+export function answerItems(form: AnswerForm): AnswerItem[] {
   const items: AnswerItem[] = [];
   for (const row of shownRows(form)) {
+    if (!row.changed) continue;
     const of =
       row.guestId === null
         ? { questionId: row.questionId }
         : { questionId: row.questionId, guestId: row.guestId };
     if (row.cleared) items.push({ ...of, clear: true });
-    else if (row.held && row.question !== null && row.expected !== null) {
-      if (row.guestId === null && covered.own.length === 0) continue;
+    else if (row.question !== null && row.expected !== null) {
       items.push({ ...of, rev: row.question.rev, ...row.expected });
     }
   }
@@ -510,37 +545,22 @@ export function answerItems(form: AnswerForm, covered: Coverage): AnswerItem[] {
 }
 
 /**
- * What to tell the guest when the answers on file after a save are not the ones
- * the form had on show, or null when they are: another device removed, changed
- * or gave one while this page was open.
- */
-export function differsFromShown(
-  rows: readonly AnswerRow[],
-  onFile: readonly StoredAnswer[],
-): string | null {
-  const lines = rows.flatMap((row) => {
-    const now = onFile.find((a) => answerKey(a.questionId, a.guestId) === row.key);
-    if (sameValue(now ? storedValue(now) : null, row.expected)) return [];
-    return now
-      ? [`${about(row)}: this answer was changed while this page was open. Please check it.`]
-      : [`${about(row)}: this answer was removed while this page was open. Please add it again.`];
-  });
-  return lines.length === 0 ? null : lines.join(" ");
-}
-
-/**
- * Whether the questions a page holds are older than the answers on file: an
- * answer to a question or a choice the page lacks, or to one it still offers and
- * the couple have retired. The page then reads the invite again.
+ * The answers on file that the questions a page holds are too old for: one to a
+ * question or a choice the page lacks, or to one it still offers and the couple
+ * have retired. The page then reads the invite again. Each is named with how it
+ * stands, so the page can tell one it has already read the invite for.
  */
 export function outOfStep(
   questions: readonly RsvpQuestion[],
   answers: readonly StoredAnswer[],
-): boolean {
-  return answers.some((answer) => {
+): string[] {
+  const behind = answers.filter((answer) => {
     const question = questions.find((q) => q.id === answer.questionId);
     if (!answer.asked) return question !== undefined;
     if (question === undefined || !fits(question, answer)) return true;
     return answer.optionRetired && question.options.some((o) => o.id === answer.optionId);
   });
+  return behind.map(({ questionId, guestId, asked, optionId, optionRetired }) =>
+    JSON.stringify([questionId, guestId, asked, optionId, optionRetired]),
+  );
 }

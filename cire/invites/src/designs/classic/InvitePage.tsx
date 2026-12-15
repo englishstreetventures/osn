@@ -14,7 +14,7 @@ import {
 
 import { awaitEventCards } from "../../components/await-event-cards";
 import {
-  createQuestionsReread,
+  createInviteSync,
   createSessionRestore,
   questionsOf,
 } from "../../components/claim-session";
@@ -41,7 +41,7 @@ import { prefetchOnIdle } from "../../components/prefetch-idle";
 import { formatDeadlineDay, RSVP_NOTICE_ID } from "../../components/rsvp-deadline";
 import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rsvp-responded";
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
-import type { ClaimResult, EventSummary, RsvpSummary } from "../../components/types";
+import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
 
 const EventSheet = lazy(() =>
@@ -121,7 +121,7 @@ export default function InvitePage(props: InvitePageProps) {
     },
   });
 
-  const rereadQuestions = createQuestionsReread({
+  const invite = createInviteSync({
     apiUrl: props.apiUrl,
     slug: props.slug,
     result: claimResult,
@@ -347,12 +347,9 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
-              onSubmitted={(rsvps: RsvpSummary[], answers: unknown) => {
-                const current = claimResult();
-                if (!current) return;
-                setClaimResult({ ...current, rsvps, answers });
-              }}
-              onQuestionsChanged={rereadQuestions}
+              onSubmitted={invite.takeSaved}
+              onReread={invite.reread}
+              takeTurn={invite.takeTurn}
               onConfirmed={() => setJustRespondedEventId(open.event.id)}
               memberRequired={memberRequired(claimResult())}
               answeringAs={chosenMember(claimResult())?.guestId ?? null}

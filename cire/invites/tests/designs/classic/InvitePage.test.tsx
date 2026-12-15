@@ -4,8 +4,9 @@ import { createRenderEffect, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { noteClaimed } from "../../../src/components/claim-session";
+import type { InviteSync } from "../../../src/components/claim-session";
 import { TOTAL_DURATION_MS } from "../../../src/components/rsvp-responded";
-import type { ClaimResult, RsvpSummary } from "../../../src/components/types";
+import type { ClaimResult, FamilyMember, RsvpSummary } from "../../../src/components/types";
 import InvitePage from "../../../src/designs/classic/InvitePage";
 import type { RevealHooks } from "../../../src/designs/classic/UnlockReveal.motion";
 import { noSession, withSession } from "../../test-support/claim-fetch";
@@ -22,6 +23,11 @@ vi.mock("../../../src/components/EventSheet", () => ({
     return <div data-testid={`${String(props.panel)}-sheet-stub`} />;
   },
 }));
+
+function saveLands(rsvps: RsvpSummary[]) {
+  const sheet = capturedProps.value!;
+  (sheet.onSubmitted as InviteSync["takeSaved"])(rsvps, undefined, sheet.members as FamilyMember[]);
+}
 
 const turnstileThemes: (string | undefined)[] = [];
 
@@ -798,7 +804,7 @@ describe("InvitePage", () => {
         consentCurrent: false,
       },
     ];
-    (props.onSubmitted as (r: RsvpSummary[]) => void)(updated);
+    saveLands(updated);
 
     (props.onClose as () => void)();
     capturedProps.value = null;
@@ -1108,7 +1114,7 @@ describe("InvitePage", () => {
       await waitFor(() => expect(getByRole("button", { name: "RSVP given" })).toBeTruthy());
       fireEvent.click(getByRole("button", { name: "RSVP given" }));
       await waitFor(() => expect(capturedProps.value).not.toBeNull());
-      (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)([
+      saveLands([
         {
           guestId: "guest-1",
           eventId: "event-1",
@@ -1602,7 +1608,7 @@ describe("InvitePage", () => {
         expect(capturedProps.value).not.toBeNull();
         expect((capturedProps.value!.event as { id: string }).id).toBe("event-2");
 
-        (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)([
+        saveLands([
           ...claimTwoEvents.rsvps,
           {
             guestId: "guest-1",
@@ -1699,7 +1705,7 @@ describe("InvitePage", () => {
           consentCurrent: false,
         },
       ];
-      (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(recorded);
+      saveLands(recorded);
       expect(respondButtonFor(container, "Mehndi").hasAttribute("data-rsvp-confirmed")).toBe(false);
 
       (capturedProps.value!.onClose as () => void)();

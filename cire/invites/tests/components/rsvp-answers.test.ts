@@ -7,7 +7,6 @@ import {
   consentRefusal,
   consentWords,
   coverage,
-  differsFromShown,
   householdRows,
   outOfStep,
   personRows,
@@ -23,6 +22,7 @@ import {
   type RsvpQuestion,
   type StoredAnswer,
 } from "../../src/components/rsvp-answers";
+import { expectedAfter, whatMoved } from "../../src/components/rsvp-save";
 import type { FamilyMember, RsvpSummary } from "../../src/components/types";
 import { isValidClaimResponse, isValidRsvpSaveResponse } from "../../src/components/utils";
 
@@ -111,14 +111,26 @@ interface FormInput {
   answeringAs?: string | null;
 }
 
+const reply = (guestId: string, status: RsvpSummary["status"] = "attending"): RsvpSummary => ({
+  guestId,
+  eventId: EVENT,
+  status,
+  dietary: "",
+  dietaryPresets: [],
+  consentCurrent: true,
+});
+
 const form = (input: FormInput = {}): AnswerForm => ({
   members: input.members ?? [ada, bo],
   questions: input.questions ?? [meal, song, bus],
   answers: input.answers ?? [],
   drafts: new Map((input.drafts ?? []).map(([q, g, draft]) => [answerKey(q, g), draft])),
   choice: (id) => input.choices?.[id] ?? null,
-  onFile: (id) => input.onFile?.[id],
-  hasDietary: (id) => input.dietary?.includes(id) === true,
+  onFile: (id) => {
+    const status = input.onFile?.[id];
+    return status && reply(id, status);
+  },
+  dietary: (id) => ({ text: "", presets: input.dietary?.includes(id) ? ["vegan"] : [] }),
   answeringAs: input.answeringAs ?? null,
 });
 
@@ -131,7 +143,7 @@ const names = (f: AnswerForm) => {
   const { own, plusOnes } = coverage(f);
   return { own: own.map((m) => m.firstName), plusOnes: plusOnes.map((m) => m.firstName) };
 };
-const sent = (f: AnswerForm) => answerItems(f, coverage(f));
+const sent = (f: AnswerForm) => answerItems(f);
 
 describe("reading the payload", () => {
   it.each([
@@ -355,7 +367,7 @@ describe("whom the tick covers", () => {
 });
 
 describe("what a save sends", () => {
-  it("sends every answer on show for an attending guest, changed or not, with its rev", () => {
+  it("sends each answer given or changed here, with its rev, and none left alone", () => {
     const dessert: RsvpQuestion = { ...meal, id: "dessert", kind: "single_choice", rev: 5 };
     const f = form({
       questions: [meal, song, dessert],
@@ -368,9 +380,7 @@ describe("what a save sends", () => {
       ],
     });
     expect(sent(f)).toEqual([
-      { questionId: "meal", guestId: "ada", rev: 3, optionId: "lamb" },
       { questionId: "song", guestId: "ada", rev: 1, textValue: "Dance" },
-      { questionId: "dessert", guestId: "ada", rev: 5, optionId: "fish" },
       { questionId: "meal", guestId: "bo", rev: 3, optionId: "fish" },
       { questionId: "dessert", guestId: "bo", rev: 5, optionId: "lamb" },
     ]);
@@ -406,21 +416,14 @@ describe("what a save sends", () => {
     expect(sent(f)).toEqual([]);
   });
 
-  it("sends a household answer as given, and an untouched one only under somebody's tick", () => {
-    const answers = [busYes];
+  it("sends a household answer given here, and never one left alone", () => {
     const choices: Choices = { ada: "attending" };
-    expect(sent(form({ answers, choices }))).toEqual([]);
-    expect(sent(form({ answers, choices, dietary: ["ada"] }))).toEqual([
-      { questionId: "bus", rev: 2, boolValue: true },
-    ]);
+    expect(sent(form({ answers: [busYes], choices, dietary: ["ada"] }))).toEqual([]);
     const busNo = { ...busYes, boolValue: false };
-    expect(sent(form({ answers: [busNo], choices, dietary: ["ada"] }))).toEqual([
-      { questionId: "bus", rev: 2, boolValue: false },
-    ]);
     expect(householdRows(form({ answers: [busNo], choices }))).toMatchObject([{ value: "no" }]);
-    expect(sent(form({ answers, choices, drafts: [["bus", null, yesNo("no")]] }))).toEqual([
-      { questionId: "bus", rev: 2, boolValue: false },
-    ]);
+    expect(
+      sent(form({ answers: [busYes], choices, drafts: [["bus", null, yesNo("no")]] })),
+    ).toEqual([{ questionId: "bus", rev: 2, boolValue: false }]);
   });
 
   it("does not let a plus-one's tick alone carry the household's answer", () => {
@@ -449,10 +452,10 @@ describe("a choice no longer on offer", () => {
   const at = (drafts: FormInput["drafts"] = []) =>
     form({ choices: { ada: "attending" }, answers: [adaRetired], questions: [meal], drafts });
 
-  it("is not preselected, is named, and is kept by a save that leaves it", () => {
+  it("is not preselected, is named, and is not sent by a save that leaves it", () => {
     const [row] = personRows(at(), "ada");
     expect(row).toMatchObject({ value: "", retired: "Duck", held: true, changed: false });
-    expect(sent(at())).toEqual([{ questionId: "meal", guestId: "ada", rev: 3, optionId: "duck" }]);
+    expect(sent(at())).toEqual([]);
   });
 
   it("gives way to a new choice, and can be cleared", () => {
@@ -626,44 +629,49 @@ describe("text that may not be stored", () => {
 });
 
 describe("a save's answers against what was on show", () => {
-  const before = (input: FormInput = {}) =>
-    shownRows(
-      form({
-        members: [ada],
-        choices: { ada: "attending" },
-        questions: [meal, bus],
-        answers: [adaLamb, busYes],
-        ...input,
-      }),
-    );
+  const moved = (input: FormInput, answers: StoredAnswer[]) => {
+    const members = input.members ?? [ada];
+    const f = form({
+      choices: { ada: "attending" },
+      questions: [meal, bus],
+      answers: [adaLamb, busYes],
+      ...input,
+      members,
+    });
+    const rsvps = members.map((m) => reply(m.guestId));
+    return whatMoved(expectedAfter(f, EVENT), { rsvps, answers }, "all").join(" ");
+  };
 
   it("finds nothing to say when they agree", () => {
-    expect(differsFromShown(before(), [adaLamb, busYes])).toBeNull();
-    const text = before({ questions: [song], answers: [], drafts: [["song", "ada", say(" Ｖ ")]] });
-    expect(differsFromShown(text, [stored("song", "ada", { textValue: "V" })])).toBeNull();
+    expect(moved({}, [adaLamb, busYes])).toBe("");
+    const text: FormInput = { questions: [song], answers: [] };
+    const typed = { ...text, drafts: [["song", "ada", say(" Ｖ ")]] } satisfies FormInput;
+    expect(moved(typed, [stored("song", "ada", { textValue: "V" })])).toBe("");
   });
 
   it("names an answer another device removed", () => {
-    expect(differsFromShown(before(), [adaLamb])).toBe(
+    expect(moved({}, [adaLamb])).toBe(
       "Will you take the bus home?: this answer was removed while this page was open. Please add it again.",
     );
   });
 
   it("expects no answer this form cleared", () => {
-    const rows = before({ drafts: [["meal", "ada", null]] });
-    expect(differsFromShown(rows, [busYes])).toBeNull();
+    expect(moved({ drafts: [["meal", "ada", null]] }, [busYes])).toBe("");
   });
 
   it("names an answer another device changed or gave", () => {
     const words =
       "Will you take the bus home?: this answer was changed while this page was open. Please check it.";
-    expect(differsFromShown(before(), [adaLamb, { ...busYes, boolValue: false }])).toBe(words);
-    expect(differsFromShown(before({ answers: [adaLamb] }), [adaLamb, busYes])).toBe(words);
+    expect(moved({}, [adaLamb, { ...busYes, boolValue: false }])).toBe(words);
+    expect(moved({ answers: [adaLamb] }, [adaLamb, busYes])).toBe(words);
   });
 
   it("names every one of them, and whose each is", () => {
-    const rows = before({ members: [ada, bo], choices: { ada: "attending", bo: "attending" } });
-    expect(differsFromShown(rows, [])).toBe(
+    const both: FormInput = {
+      members: [ada, bo],
+      choices: { ada: "attending", bo: "attending" },
+    };
+    expect(moved(both, [])).toBe(
       "What would you like to eat? (Ada): this answer was removed while this page was open. Please add it again. Will you take the bus home?: this answer was removed while this page was open. Please add it again.",
     );
   });
@@ -671,19 +679,19 @@ describe("a save's answers against what was on show", () => {
 
 describe("whether the page's questions are out of step with the answers", () => {
   it.each([
-    ["an answer to a question the page lacks", [song], [adaLamb], true],
-    ["a choice the page does not offer", [{ ...meal, options: [] }], [adaLamb], true],
-    ["a retired question the page still asks", [meal], [{ ...adaLamb, asked: false }], true],
+    ["an answer to a question the page lacks", [song], [adaLamb], 1],
+    ["a choice the page does not offer", [{ ...meal, options: [] }], [adaLamb], 1],
+    ["a retired question the page still asks", [meal], [{ ...adaLamb, asked: false }], 1],
     [
       "a retired choice the page still offers",
       [meal],
       [{ ...adaLamb, optionRetired: true, retiredLabel: "Lamb" }],
-      true,
+      1,
     ],
-    ["answers that all fit", [meal, bus], [adaLamb, busYes], false],
-    ["a retired choice the page has dropped", [meal], [adaRetired], false],
-    ["a retired question the page has dropped", [meal], [adaUnasked], false],
+    ["answers that all fit", [meal, bus], [adaLamb, busYes], 0],
+    ["a retired choice the page has dropped", [meal], [adaRetired], 0],
+    ["a retired question the page has dropped", [meal], [adaUnasked], 0],
   ] as const)("%s", (_, questions, answers, expected) => {
-    expect(outOfStep(questions, answers)).toBe(expected);
+    expect(outOfStep(questions, answers)).toHaveLength(expected);
   });
 });
