@@ -75,6 +75,19 @@ import { Show } from "solid-js";
  * it, which is right for a save that just failed and wrong for a standing note
  * that was on screen before the reader arrived. Set it where the notice
  * *appears* in response to something the reader did.
+ *
+ * ## `action`
+ *
+ * The control that ends the line — a `NoticeAction`, a `Button`, a link —
+ * goes in `action`, never in the children. It is drawn after the words, on
+ * their line, and outside the live region: with `action` passed, the role
+ * sits on the words alone, "Error" included, and not on the box. Pass it as
+ * `undefined` when the control comes and goes, so the line keeps one shape
+ * and its words are not drawn again when the control appears. An open `Dialog`
+ * leaves every live region on the page readable and operable, so a control
+ * inside one would stay pressable behind it; outside it, the dialog makes it
+ * inert with the rest of the page. `house/no-control-in-live-region` refuses
+ * a control written inside a live region.
  */
 
 export type NoticeTone = "danger" | "warn" | "success" | "info" | "accent";
@@ -188,6 +201,8 @@ export type NoticeProps = NoticeBox & {
   alert?: boolean;
   /** An app's own mark, for a tone that has none. See the note above. */
   mark?: NoticeMark;
+  /** The control that ends the line, drawn outside the live region. See the note above. */
+  action?: JSX.Element;
   /** Layout only: where the notice sits, never how it looks. */
   class?: string;
   id?: string;
@@ -224,29 +239,44 @@ export function Notice(props: NoticeProps) {
     size() === "inline"
       ? `${SIZE.inline} ${INK[tone()]}`
       : `${SIZE[size()]} ${box()} ${INK[tone()]}`;
+  const role = () => (props.alert ? "alert" : undefined);
+  const withAction = "action" in props;
+  const word = () => (
+    <Show when={mark()}>{(m) => <span class="base:sr-only">{m().word}: </span>}</Show>
+  );
   return (
     <div
       {...data()}
       id={props.id}
       aria-describedby={props["aria-describedby"]}
-      role={props.alert ? "alert" : undefined}
+      role={withAction ? undefined : role()}
       class={`${look()}${props.class ? ` ${props.class}` : ""}`}
     >
       <Show when={mark()}>
         {(m) => (
-          <>
-            <span
-              aria-hidden="true"
-              inert
-              class="base:flex base:h-lh base:shrink-0 base:items-center"
-            >
-              {m().icon}
-            </span>
-            <span class="base:sr-only">{m().word}: </span>
-          </>
+          <span
+            aria-hidden="true"
+            inert
+            class="base:flex base:h-lh base:shrink-0 base:items-center"
+          >
+            {m().icon}
+          </span>
         )}
       </Show>
-      <div class="base:min-w-0 base:flex-1">{props.children}</div>
+      {withAction ? (
+        <div class="base:min-w-0 base:flex-1">
+          <span role={role()}>
+            {word()}
+            {props.children}
+          </span>{" "}
+          {props.action}
+        </div>
+      ) : (
+        <>
+          {word()}
+          <div class="base:min-w-0 base:flex-1">{props.children}</div>
+        </>
+      )}
     </div>
   );
 }
@@ -254,7 +284,8 @@ export function Notice(props: NoticeProps) {
 /**
  * The button that ends a notice's line and does something about it — "Try
  * again" after "Your profiles didn't load.", "Lost your passkey?" after a
- * failed sign-in.
+ * failed sign-in. It goes in `Notice`'s `action`, which draws it after the
+ * words and outside the notice's live region.
  *
  * It sets no colour, so it keeps the line's ink, whatever the tone: the line
  * stays one tone, and the action is told apart by its underline, drawn at

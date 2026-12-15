@@ -882,19 +882,24 @@ export default function GuestsEditor(props: {
                 </div>
                 <Show when={saveError()}>
                   <div class="page-frame pb-3">
-                    <Notice tone="danger" alert>
+                    <Notice
+                      tone="danger"
+                      alert
+                      action={
+                        <Show when={stale()}>
+                          <Button
+                            class="mt-3"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleKeepEdits()}
+                            disabled={busy()}
+                          >
+                            Reload and keep my edits
+                          </Button>
+                        </Show>
+                      }
+                    >
                       <p>{saveError()}</p>
-                      <Show when={stale()}>
-                        <Button
-                          class="mt-3"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleKeepEdits()}
-                          disabled={busy()}
-                        >
-                          Reload and keep my edits
-                        </Button>
-                      </Show>
                     </Notice>
                   </div>
                 </Show>

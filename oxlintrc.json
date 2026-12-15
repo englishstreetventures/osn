@@ -176,6 +176,12 @@
     // "error", so the count is zero, not tolerated.
     "house/no-base-variant-at-call-site": "error",
 
+    // An open Dialog (UI SDK's) leaves every live region on the page readable
+    // and operable, so its announcements still reach a screen reader. A
+    // control inside one would stay pressable behind the dialog, so a live
+    // region holds words only; a Notice takes its control as `action`.
+    "house/no-control-in-live-region": "error",
+
     // Only the last doc block in front of a declaration is attached to it, so
     // a stack means an editor shows the reader the wrong text and whatever the
     // earlier block described has quietly lost its comment. Raised to "error"

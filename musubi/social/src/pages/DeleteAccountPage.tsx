@@ -470,17 +470,21 @@ export function DeleteAccountPage() {
                 <StepHeading ref={(el) => (heading = el)}>Confirm</StepHeading>
                 <Show when={problem()} keyed>
                   {(current) => (
-                    <Notice tone="danger" size="inline" alert>
-                      {current.kind === "session" ? (
-                        <>
-                          For your security, sign in again to finish this.{" "}
+                    <Notice
+                      tone="danger"
+                      size="inline"
+                      alert
+                      action={
+                        current.kind === "session" ? (
                           <NoticeAction onClick={() => void signInAgain()}>
                             Sign in again
                           </NoticeAction>
-                        </>
-                      ) : (
-                        current.text
-                      )}
+                        ) : undefined
+                      }
+                    >
+                      {current.kind === "session"
+                        ? "For your security, sign in again to finish this."
+                        : current.text}
                     </Notice>
                   )}
                 </Show>

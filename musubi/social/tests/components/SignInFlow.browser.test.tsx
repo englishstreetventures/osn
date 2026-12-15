@@ -201,7 +201,9 @@ describe("an error line", () => {
 
     await userEvent.click(button(dialog, "Continue"));
     const line = await within(dialog).findByRole("alert");
-    await userEvent.click(within(line).getByRole("button", { name: "Lost your passkey?" }));
+    await userEvent.click(
+      within(line.parentElement!).getByRole("button", { name: "Lost your passkey?" }),
+    );
     const recovering = await sheet(RECOVER);
     expect(within(recovering).queryByRole("alert")).toBeNull();
 

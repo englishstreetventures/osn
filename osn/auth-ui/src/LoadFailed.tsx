@@ -43,11 +43,17 @@ export function LoadFailed(props: {
   );
   return (
     <div ref={line} tabindex={-1} class="focus:outline-none">
-      <Notice tone="danger" size="inline" alert>
-        {[props.lead, loadFailureDetail(props.error)].filter(Boolean).join(" ")}{" "}
-        <Show when={canRetryLoad(props.error) && !props.retrying}>
-          <NoticeAction onClick={retry}>Try again</NoticeAction>
-        </Show>
+      <Notice
+        tone="danger"
+        size="inline"
+        alert
+        action={
+          <Show when={canRetryLoad(props.error) && !props.retrying}>
+            <NoticeAction onClick={retry}>Try again</NoticeAction>
+          </Show>
+        }
+      >
+        {[props.lead, loadFailureDetail(props.error)].filter(Boolean).join(" ")}
       </Notice>
     </div>
   );
