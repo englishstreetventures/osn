@@ -82,7 +82,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
   const [busy, setBusy] = createSignal(false);
   const [open, setOpen] = createSignal(true);
   const dismiss = () => {
-    if (!open()) return;
+    if (!open() || busy()) return;
     haptic("dismiss");
     setOpen(false);
   };
