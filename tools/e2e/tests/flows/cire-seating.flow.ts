@@ -777,20 +777,44 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
     storedAnswers(),
   );
 
-  const declined = await flow.step("answer the bus again, and decline for Bo", async () => {
-    const sheet = await openRsvpForm(guestPage, "Reception");
+  const renaming = await flow.step("ask to change Pat's name, and think again", async () => {
+    await guestPage.getByRole("button", { name: "Change name" }).click();
+    const warning = guestPage.getByText("Changing the name clears");
+    await expect(warning).toBeVisible();
+    const words = (await warning.textContent())?.trim() ?? "";
+    await guestPage.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(warning).toBeHidden();
+    return words;
+  });
+  flow.check(
+    "a new name says what it clears",
+    `Changing the name clears the dietary requirements, meal choice and answers you gave for ${questions.plusOne.firstName}.`,
+    renaming,
+  );
+
+  const busYesAndBoNo = async () => {
     await guestForm.bus().getByRole("radio", { name: "Yes", exact: true }).check();
     await guestForm
       .for(bo.name)
       .getByRole("button", { name: "Not attending", exact: true })
       .click();
+  };
+
+  const declined = await flow.step("answer the bus again, and decline for Bo", async () => {
+    const sheet = await openRsvpForm(guestPage, "Reception");
+    const opened = await guestForm.tick().isChecked();
+    await busYesAndBoNo();
+    const asksAgain = !(await guestForm.tick().isChecked());
+    await guestForm.tick().check();
     const warning = guestForm.for(bo.name).getByText("Saving this reply removes");
     await expect(warning).toBeVisible();
     await expect(guestForm.meal(bo.name)).toBeHidden();
     await shootRsvpForm(guestPage, "answers-removed-by-a-no", warning);
     const words = (await warning.textContent())?.trim() ?? "";
-    return { words, status: await saveRsvpForm(guestPage, sheet) };
+    return { words, opened, asksAgain, status: await saveRsvpForm(guestPage, sheet) };
   });
+  flow.check("the box opens ticked over answers already agreed to", true, declined.opened);
+  flow.check("a new answer unticks it", true, declined.asksAgain);
   flow.check(
     "a no says what it removes",
     "Saving this reply removes Bo's meal choice and answers.",
@@ -799,6 +823,64 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   flow.check("Bo's no is saved", 200, declined.status);
   flow.check(
     "Bo's answer goes with the no, and nobody else's",
+    `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+
+  const twoPhones = await flow.step(
+    "another phone says Bo is coming, and this page, still showing his no, clears the bus answer",
+    async () => {
+      const other = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+        memberGuestId: ada.guestId,
+        consentVersion: questions.guestConsent,
+        rsvps: [{ guestId: bo.guestId, eventId, status: "attending", dietaryConsent: true }],
+        answers: [
+          {
+            questionId: asked.meal.id,
+            guestId: bo.guestId,
+            rev: asked.meal.rev,
+            optionId: lamb?.id,
+          },
+        ],
+      });
+      const sheet = await openRsvpForm(guestPage, "Reception");
+      const boSays = (words: string) =>
+        guestForm.for(bo.name).getByRole("button", { name: words, exact: true, pressed: true });
+      await expect(boSays("Not attending")).toBeVisible();
+      await guestForm
+        .for(HOUSEHOLD_HEADING)
+        .getByRole("button", { name: /^Clear/ })
+        .click();
+      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      const told = sheet.getByRole("alert");
+      await expect(told).toBeVisible();
+      await expect(boSays("Attending")).toBeVisible();
+      await shootRsvpForm(guestPage, "changed-on-another-phone", told);
+      const chosen = await chosenIn(guestForm.meal(bo.name));
+      return { other: other.status, told: (await told.textContent()) ?? "", chosen };
+    },
+  );
+  flow.check("the other phone's save lands", 200, twoPhones.other);
+  flow.check(
+    "the page says what changed, and stays open",
+    "Error: Bo's reply was changed to Attending while this page was open. Please check it.",
+    twoPhones.told,
+  );
+  flow.check("it shows the meal Bo chose", lambWords, twoPhones.chosen);
+  flow.check(
+    "Bo's reply and meal stay as the other phone left them",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords}`,
+    storedAnswers(),
+  );
+
+  const declinedAgain = await flow.step("decline for Bo again, seeing his yes", async () => {
+    await busYesAndBoNo();
+    await guestForm.tick().check();
+    return saveRsvpForm(guestPage, guestPage.getByRole("dialog"));
+  });
+  flow.check("the second no is saved", 200, declinedAgain);
+  flow.check(
+    "the answers are back to where they were",
     `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
     storedAnswers(),
   );

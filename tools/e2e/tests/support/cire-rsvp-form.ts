@@ -61,7 +61,8 @@ export async function saveRsvpForm(page: Page, sheet: Locator): Promise<number> 
   return status;
 }
 
-/** Shoots the open form on a phone and on a desk, with `target` in the middle of it. */
+/** Shoots the open form on a phone and on a desk, with `target` in the middle of it once
+ *  it has stopped moving. */
 export async function shootRsvpForm(page: Page, view: string, target: Locator): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
   const before = page.viewportSize();
@@ -69,6 +70,7 @@ export async function shootRsvpForm(page: Page, view: string, target: Locator): 
   for (const size of [PHONE, DESKTOP]) {
     await page.setViewportSize(size);
     await page.mouse.move(0, 0);
+    await target.scrollIntoViewIfNeeded();
     await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(target).toBeInViewport();
     await page.screenshot({
