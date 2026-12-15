@@ -5,7 +5,9 @@ import {
   families,
   guestEvents,
   guests,
+  rsvpAnswers,
   rsvpChanges,
+  rsvpQuestions,
   rsvps,
   weddings,
 } from "@cire/db";
@@ -282,6 +284,60 @@ describe("plusOneService.save — a household rename", () => {
       dietaryConsentAt: null,
       dietaryConsentVersion: null,
     });
+  });
+
+  it("clears only the plus-one's answers when their household renames them, and none when an organiser does", async () => {
+    const bo = guestNamed(db, "Bo");
+    const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_song",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: eventsData.hindu.id,
+        kind: "text",
+        scope: "person",
+        prompt: "A song?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(rsvpAnswers)
+      .values(
+        [bo.id, samId].map((guestId) => ({
+          questionId: "rq_song",
+          eventId: eventsData.hindu.id,
+          guestId,
+          textValue: "ABBA",
+          answeredBy: "household" as const,
+          updatedAt: now,
+        })),
+      )
+      .run();
+    const answered = () =>
+      db
+        .select({ guestId: rsvpAnswers.guestId })
+        .from(rsvpAnswers)
+        .all()
+        .map((a) => a.guestId)
+        .toSorted();
+    const save = (firstName: string) =>
+      run(plusOneService.save(bo.familyId, bo.id, { firstName, lastName: "" }));
+
+    await run(
+      plusOneService.renameAsOrganiser({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        inviterGuestId: bo.id,
+        name: { firstName: "Samuel", lastName: "" },
+      }),
+    );
+    expect(answered()).toEqual([bo.id, samId].toSorted());
+    expect((await save("Samuel")).answersCleared).toBe(false);
+    expect(answered()).toEqual([bo.id, samId].toSorted());
+
+    expect(await save("Alex")).toMatchObject({ answersCleared: true, dietaryCleared: false });
+    expect(answered()).toEqual([bo.id]);
+    expect((await save("Robin")).answersCleared).toBe(false);
   });
 
   it("clears an organiser's attester with the consent record it named", async () => {

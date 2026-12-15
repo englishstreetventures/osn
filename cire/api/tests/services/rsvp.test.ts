@@ -2,9 +2,11 @@ import { describe, it, expect } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
+  guestEvents,
   guests,
   rsvpAnswers,
   rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
   rsvpQuestions,
   rsvps as rsvpsTable,
 } from "@cire/db";
@@ -22,6 +24,8 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { isAttestedNameRefusal, rsvpService, type RsvpInput } from "../../src/services/rsvp";
+import type { AnswerWrites } from "../../src/services/rsvp-answers";
+import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -548,6 +552,150 @@ describe("the consent record of a reply that holds answers", () => {
     await submit(reply(samId, sam));
     expect(recordOf(samId)).toMatchObject({ version: null, at: null });
   });
+});
+
+describe("an answer whose checks fail inside the write", () => {
+  const setUp = () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const bo = guestNamed(db, "Bo");
+    const now = new Date();
+    const question = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      createdAt: now,
+      updatedAt: now,
+      prompt: "?",
+    };
+    db.insert(rsvpQuestions)
+      .values([
+        { ...question, id: "rq_meal", eventId: RECEPTION_ID, kind: "meal", scope: "person" },
+        { ...question, id: "rq_bus", eventId: RECEPTION_ID, kind: "yes_no", scope: "household" },
+      ])
+      .run();
+    db.insert(rsvpQuestionOptions)
+      .values({
+        id: "rqo_beef",
+        questionId: "rq_meal",
+        label: "Beef",
+        sortOrder: 0,
+        createdAt: now,
+      })
+      .run();
+    const rev = db.select({ rev: rsvpQuestions.rev }).from(rsvpQuestions).get()!.rev;
+    const writes = (scope: "person" | "household"): AnswerWrites => ({
+      familyId: bo.familyId,
+      person:
+        scope === "household"
+          ? []
+          : [
+              {
+                questionId: "rq_meal",
+                eventId: RECEPTION_ID,
+                guestId: bo.id,
+                rev,
+                kind: "meal",
+                value: { optionId: "rqo_beef" },
+                answeredBy: "guest",
+                plusOne: false,
+              },
+            ],
+      household:
+        scope === "person"
+          ? []
+          : [
+              {
+                questionId: "rq_bus",
+                eventId: RECEPTION_ID,
+                rev,
+                kind: "yes_no",
+                value: { boolValue: true },
+                answeredBy: "household",
+              },
+            ],
+      personClears: [],
+      householdClears: [],
+      pairs: new Set([pairKey(bo.id, RECEPTION_ID)]),
+    });
+    const save = (scope: "person" | "household", extra: Partial<RsvpInput> = {}) =>
+      Effect.runPromise(
+        rsvpService
+          .submitRsvpsAndList(
+            [
+              {
+                guestId: bo.id,
+                eventId: RECEPTION_ID,
+                status: "attending",
+                dietary: "",
+                dietaryPresets: [],
+                dietaryConsent: true,
+                consentVersion: GUEST_RSVP_CONSENT.version,
+                ...extra,
+              },
+            ],
+            bo.familyId,
+            undefined,
+            writes(scope),
+          )
+          .pipe(
+            Effect.as("saved"),
+            Effect.catch((e) => Effect.succeed(e._tag)),
+            Effect.provideService(DbService, db),
+          ),
+      );
+    const answers = () => [
+      ...db.select().from(rsvpAnswers).all(),
+      ...db.select().from(rsvpHouseholdAnswers).all(),
+    ];
+    return { db, bo, save, answers };
+  };
+
+  const dietaryOnly = { consentVersion: GUEST_DIETARY_CONSENT.version };
+  const cases: Array<{
+    when: string;
+    reply?: Partial<RsvpInput>;
+    before?: (db: ReturnType<typeof setUp>["db"], boId: string) => void;
+  }> = [
+    { when: "the reply does not attend", reply: { status: "declined" } },
+    { when: "the reply holds no consent", reply: { dietaryConsent: false } },
+    { when: "the consent is to the dietary-only copy", reply: dietaryOnly },
+    {
+      when: "the consent is another writer's",
+      reply: { consentSource: "organiser_attested" },
+    },
+    {
+      when: "the invitation is gone",
+      before: (db, boId) =>
+        db
+          .delete(guestEvents)
+          .where(and(eq(guestEvents.guestId, boId), eq(guestEvents.eventId, RECEPTION_ID)))
+          .run(),
+    },
+    {
+      when: "the question is retired",
+      before: (db) => db.update(rsvpQuestions).set({ retiredAt: new Date() }).run(),
+    },
+    {
+      when: "the question moved to a new rev",
+      before: (db) => db.update(rsvpQuestions).set({ rev: 99 }).run(),
+    },
+  ];
+
+  for (const scope of ["person", "household"] as const) {
+    it(`saves a ${scope} answer whose checks hold`, async () => {
+      const { save, answers } = setUp();
+      expect(await save(scope)).toBe("saved");
+      expect(answers()).toHaveLength(1);
+    });
+
+    for (const { when, reply, before } of cases) {
+      it(`refuses a ${scope} answer with QuestionChanged when ${when}`, async () => {
+        const { db, bo, save, answers } = setUp();
+        before?.(db, bo.id);
+        expect(await save(scope, reply)).toBe("QuestionChanged");
+        expect(answers()).toEqual([]);
+      });
+    }
+  }
 });
 
 describe("rsvpService.submitRsvpsAndList with an attested name", () => {

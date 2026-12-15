@@ -49,7 +49,7 @@ import {
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
-import { GUEST_RSVP_CONSENT } from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
@@ -7034,6 +7034,54 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     expect(await db.select().from(rsvps)).toEqual([]);
     expect(await db.select().from(rsvpAnswers)).toEqual([]);
   });
+
+  for (const path of ["recordStatus", "recordReply"] as const) {
+    it(`an answer or a name refused inside the organiser's ${path} leaves nothing of the save`, async () => {
+      await seedQuestions();
+      const record = (
+        rev: number,
+        attestedName?: string,
+      ): Effect.Effect<unknown, { _tag: string }, DbService> =>
+        path === "recordStatus"
+          ? rsvpService.recordStatus({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              familyId: FAMILY_ID,
+              guestId: GUEST_1,
+              eventId: EVENT_A,
+              status: "attending",
+              recordedByOsnProfileId: "usr_host",
+              attestedName,
+              answers: {
+                writes: writes("rqo_d1_beef", rev),
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+                plusOne: false,
+              },
+            })
+          : rsvpService.recordReply(
+              {
+                ...reply(GUEST_1),
+                consentSource: "organiser_attested",
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+                recordedByOsnProfileId: "usr_host",
+                attestedName,
+              },
+              writes("rqo_d1_beef", rev),
+            );
+      const tagOf = (eff: ReturnType<typeof record>) =>
+        run(Effect.flip(eff)).then((refused) => refused._tag);
+
+      expect(await tagOf(record(0))).toBe("QuestionChanged");
+      expect(await tagOf(record(1, "Somebody Else"))).toBe("PlusOneChanged");
+      expect(await db.select().from(rsvps)).toEqual([]);
+      expect(await db.select().from(rsvpAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpChanges)).toEqual([]);
+
+      await run(record(1));
+      expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+    });
+  }
 
   it("un-inviting a guest drops their answers there through the composite key, and keeps the household's", async () => {
     await seedQuestions();

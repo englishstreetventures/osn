@@ -692,14 +692,17 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     const { db, app, stored } = setUp();
     const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam", lastName: "Lee" });
     const path = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/guests/${samId}/rsvps/${eventBySlug(db, "reception")}`;
-    const res = await put(app, path, EDITOR, {
-      status: "attending",
-      dietaryConsent: true,
-      dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
-      dietaryAttestedName: "Alex Lee",
-      answers: [mealAnswer],
-    });
-    await expectRefused(res, 409, "plus_one_changed");
+    for (const dietaryEdit of [{}, { dietary: "" }, { dietary: "Halal" }]) {
+      const res = await put(app, path, EDITOR, {
+        status: "attending",
+        ...dietaryEdit,
+        dietaryConsent: true,
+        dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
+        dietaryAttestedName: "Alex Lee",
+        answers: [mealAnswer],
+      });
+      await expectRefused(res, 409, "plus_one_changed");
+    }
     nothingWritten(stored());
   });
 

@@ -1394,6 +1394,32 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
     ).toBe(cases.length);
   });
 
+  it("does not refuse a stored choice sent back unchanged once its option or its question has moved on", async () => {
+    const { qDb, bo, send, stored } = await setUp();
+    const body = {
+      rsvps: [reply(bo.id)],
+      consentVersion: GUEST_RSVP_CONSENT.version,
+      answers: [meal(bo.id), { questionId: BUS, rev: 1, boolValue: true }],
+    };
+    expect((await send(body)).status).toBe(200);
+    const before = stored();
+    qDb
+      .update(rsvpQuestionOptions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestionOptions.id, BEEF))
+      .run();
+    qDb.update(rsvpQuestions).set({ rev: 2 }).run();
+    expect((await send(body)).status).toBe(200);
+    expect(stored().person).toEqual(before.person);
+    expect(stored().household).toEqual(before.household);
+    await expectRefused(
+      await send({ ...body, answers: [{ questionId: BUS, rev: 1, boolValue: false }] }),
+      409,
+      "question_changed",
+    );
+    expect(stored().household).toEqual(before.household);
+  });
+
   it("refuses answers on a wedding below gold with 409 question_changed and writes nothing", async () => {
     const { bo, send, stored } = await setUp("ivory");
     const res = await send({
