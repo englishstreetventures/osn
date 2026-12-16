@@ -934,11 +934,12 @@ export const RSVP_CHANGE_KINDS = [
 export type RsvpChangeKind = (typeof RSVP_CHANGE_KINDS)[number];
 
 /**
- * What an organiser's logged write was. `host_status_set` — a status-only save
- * (`PUT …/guests/:guestId/rsvps/:eventId` with no dietary field) set a reply's
- * status. A record of who wrote, kept apart from what organisers are told: no
- * reader of the household's changes reads these kinds. An organiser's full
- * reply, dietary answer included, is not logged.
+ * What an organiser's logged write was. `host_status_set` — a save
+ * (`PUT …/guests/:guestId/rsvps/:eventId`) that set a reply's status and gave no
+ * dietary answer: one with no dietary field, or any no, which deletes the answer
+ * held. A record of who wrote, kept apart from what organisers are told: no
+ * reader of the household's changes reads these kinds. An organiser's yes or
+ * maybe that gives a dietary answer is not logged.
  */
 export const RSVP_HOST_CHANGE_KINDS = ["host_status_set"] as const;
 

@@ -201,9 +201,10 @@ export function buildRecordStatement(
 }
 
 /**
- * The row an organiser's status-only save records: kind `host_status_set`,
- * keyed on the guest whose reply it is and that guest's household, naming the
- * organiser and no household member. Rides the status write's own batch
+ * The row an organiser's save records when it sets the status and gives no
+ * dietary answer, which is every no: kind `host_status_set`, keyed on the guest
+ * whose reply it is and that guest's household, naming the organiser and no
+ * household member. Rides the status write's own batch
  * (`rsvpService.recordStatus`), so the two commit together or not at all.
  */
 export function buildHostStatusStatement(

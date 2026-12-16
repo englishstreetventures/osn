@@ -443,7 +443,7 @@ describe("POST /api/rsvp", () => {
   );
 
   it(
-    "counts a preset on an attending reply and not on a declined one",
+    "stores no dietary need on a no, ticked or not, and counts the presets of the attending reply alone",
     eff(
       Effect.gen(function* () {
         const cookie = yield* claimAndCookie("TESTTWO-OAK-BB22");
@@ -469,6 +469,14 @@ describe("POST /api/rsvp", () => {
                 guestId: sampletonCleoGuestId,
                 eventId: HINDU_ID,
                 status: "declined",
+                dietary: "Glatt only",
+                dietaryPresets: ["kosher"],
+              },
+              {
+                guestId: sampletonCleoGuestId,
+                eventId: RECEPTION_ID,
+                status: "declined",
+                dietary: "Glatt only",
                 dietaryPresets: ["kosher"],
                 dietaryConsent: true,
               },
@@ -484,12 +492,17 @@ describe("POST /api/rsvp", () => {
           yield* Effect.promise(() => counterValue(CIRE_METRICS.dietaryPreset, declinedAttrs)),
         ).toBe(declinedBefore);
 
-        const data = yield* Effect.promise(() =>
-          res.json<{ rsvps: { guestId: string; status: string; dietaryPresets: string[] }[] }>(),
-        );
-        const declined = data.rsvps.find((r) => r.guestId === sampletonCleoGuestId);
-        expect(declined?.status).toBe("declined");
-        expect(declined?.dietaryPresets).toEqual(["kosher"]);
+        const noes = db.select().from(rsvps).where(eq(rsvps.guestId, sampletonCleoGuestId)).all();
+        expect(noes).toHaveLength(2);
+        for (const no of noes) {
+          expect(no).toMatchObject({
+            status: "declined",
+            dietary: "",
+            dietaryPresets: "",
+            dietaryConsentAt: null,
+            dietaryConsentVersion: null,
+          });
+        }
       }),
     ),
   );
@@ -2455,6 +2468,46 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
         of,
         kept ? [bo.familyId, ada.familyId].toSorted() : [ada.familyId],
       ]);
+    }
+  });
+
+  it("a no sent with a dietary need goes through over any record, and sent again logs no change", async () => {
+    const { qDb, bo, cleo, send, recordOf } = await setUp();
+    storeReply(qDb, cleo.id, "attending", covering);
+    storeReply(qDb, bo.id, "attending", {
+      ...covering,
+      dietary: "Halal",
+      dietaryConsentVersion: ORGANISER_RSVP_ATTESTATION.version,
+      consentSource: "organiser_attested",
+    });
+    storeMeal(qDb, bo.id);
+    const no = { ...reply(bo.id, "declined", {}), dietary: "Halal", dietaryConsent: true };
+    expect((await send({ rsvps: [no] })).status).toBe(200);
+    expect(recordOf(bo.id)).toEqual({ version: null, source: "guest", at: false });
+    expect(qDb.select().from(rsvpChanges).all()).toHaveLength(1);
+    expect((await send({ rsvps: [no] })).status).toBe(200);
+    expect(qDb.select().from(rsvpChanges).all()).toHaveLength(1);
+  });
+
+  it("a no leaves a record only where it covers an answer still held, on the reply sent and on any no of the household", async () => {
+    const dietaryOnly = { ...covering, dietaryConsentVersion: GUEST_DIETARY_CONSENT.version };
+    for (const [record, kept] of [
+      [covering, true],
+      [dietaryOnly, false],
+    ] as const) {
+      const { qDb, bo, cleo, ada, send, stored, recordOf } = await setUp();
+      const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
+      const aloneId = seedPlusOne(qDb, cleo.id, { firstName: "Al" });
+      storeReply(qDb, bo.id, "declined", record);
+      storeReply(qDb, samId, "declined", coveringSam);
+      storeReply(qDb, cleo.id, "attending", record);
+      storeReply(qDb, aloneId, "attending");
+      storeBus(qDb, bo.familyId);
+      storeBus(qDb, ada.familyId);
+      expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
+      expect(stored().household).toHaveLength(2);
+      expect([recordOf(bo.id).at, recordOf(cleo.id).at]).toEqual([kept, kept]);
+      expect(recordOf(samId).at).toBe(false);
     }
   });
 

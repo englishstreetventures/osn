@@ -538,7 +538,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId: adaId,
         eventId: hindu,
-        status: "declined",
+        status: "maybe",
         dietary: null,
         dietaryConsent: false,
         dietaryAttestation: "",
@@ -548,7 +548,7 @@ describe("organiserRsvpService.record — a plus-one's household-given dietary a
 
     expect(storedRow(adaId, hindu)).toEqual([
       {
-        status: "declined",
+        status: "maybe",
         dietary: "Coeliac",
         presets: "",
         at: consentAt,
@@ -715,7 +715,7 @@ describe("organiserRsvpService.record — which organiser wrote, and who atteste
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId: adaId,
         eventId,
-        status: "declined",
+        status: "maybe",
         dietary,
         dietaryConsent: dietary !== null,
         dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
@@ -880,6 +880,7 @@ describe("organiserRsvpService.record — the change log", () => {
     eventId: string,
     dietary: { text: string; presets: [] } | null,
     actor = ORGANISER,
+    status: "maybe" | "declined" = "maybe",
   ) =>
     run(
       organiserRsvpService.record({
@@ -887,7 +888,7 @@ describe("organiserRsvpService.record — the change log", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         guestId,
         eventId,
-        status: "declined",
+        status,
         dietary,
         dietaryConsent: false,
         dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
@@ -951,9 +952,14 @@ describe("organiserRsvpService.record — the change log", () => {
     ]);
   });
 
-  it("logs nothing for a full reply, dietary answer included", async () => {
-    await save(adaId, eventBySlug("hindu"), { text: "", presets: [] });
+  it("logs nothing for a full reply, dietary answer included, unless it is a no", async () => {
+    const full = { text: "", presets: [] } as { text: string; presets: [] };
+    await save(adaId, eventBySlug("hindu"), full);
     expect(logged()).toEqual([]);
+    await save(adaId, eventBySlug("hindu"), full, ORGANISER, "declined");
+    expect(logged()).toMatchObject([
+      { guestId: adaId, kind: "host_status_set", actorGuestId: null, actorOsnProfileId: ORGANISER },
+    ]);
   });
 
   const refusedStatusSave = async (guestId: string, eventId: string) =>

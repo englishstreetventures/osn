@@ -52,6 +52,11 @@ function hasDietaryData(rsvp: { dietary: string; dietaryPresets: readonly Dietar
   return rsvp.dietary.length > 0 || rsvp.dietaryPresets.length > 0;
 }
 
+type SentReply = BulkRsvpBody["rsvps"][number];
+
+const withoutNeedsOnNo = (rsvp: SentReply): SentReply =>
+  rsvp.status === "declined" ? { ...rsvp, dietary: "", dietaryPresets: [] } : rsvp;
+
 function withOtherForFreeText(rsvp: {
   dietary: string;
   dietaryPresets: readonly DietaryPreset[];
@@ -61,7 +66,7 @@ function withOtherForFreeText(rsvp: {
   return [...rsvp.dietaryPresets, "other"];
 }
 
-type LeftAlone = BulkRsvpBody["rsvps"][number]["unchanged"];
+type LeftAlone = SentReply["unchanged"];
 
 function stillAsShown(shown: LeftAlone, stored: PriorReply | undefined): boolean {
   if (shown === undefined) return true;
@@ -149,7 +154,8 @@ export const createRsvpRoutes = (
 
       return runCire(
         Effect.gen(function* () {
-          const body = yield* Schema.decodeUnknownEffect(BulkRsvpBody)(raw);
+          const decoded = yield* Schema.decodeUnknownEffect(BulkRsvpBody)(raw);
+          const body = { ...decoded, rsvps: decoded.rsvps.map(withoutNeedsOnNo) };
 
           const dbService = yield* DbService;
 
@@ -490,7 +496,6 @@ export const createRsvpRoutes = (
             metricRsvpBatchSize(body.rsvps.length);
             for (const change of changes) metricRsvpChangeRecorded(change.kind);
             for (const reply of replies) {
-              if (reply.status === "declined") continue;
               const presets = reply.dietaryPresets;
               for (const preset of presets.length > 1 ? new Set(presets) : presets) {
                 metricDietaryPreset(preset);

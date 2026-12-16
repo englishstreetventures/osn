@@ -156,14 +156,14 @@ describe("migration 20261216053157_clear_declined_dietary", () => {
 
   it.each(CLEARED_WHOLE)("clears from a no %s, and no other column", (_what, replies) => {
     const { before, after } = migrated(replies);
-    expect(after).toEqual(before.map((row) => ({ ...row, ...noNeeds, ...noRecord })));
+    expect(after).toEqual(before.map((row) => Object.assign(row, noNeeds, noRecord)));
   });
 
   it.each(RECORD_KEPT)(
     "clears a no's dietary needs and keeps the whole record that covers %s",
     (_what, replies) => {
       const { before, after } = migrated(replies);
-      expect(after).toEqual(before.map((row) => ({ ...row, ...noNeeds })));
+      expect(after).toEqual(before.map((row) => Object.assign(row, noNeeds)));
     },
   );
 

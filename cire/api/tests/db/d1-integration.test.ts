@@ -79,6 +79,7 @@ import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
 import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
+import { rsvpBasisKeyFor } from "../../src/lib/rsvp-basis";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -110,6 +111,7 @@ import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { inviteService, SLOT_COLUMNS } from "../../src/services/invite";
 import { FaqLimitReached, inviteFaqService } from "../../src/services/invite-faq";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
+import { organiserRsvpService } from "../../src/services/organiser-rsvp";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { plusOneService } from "../../src/services/plus-one";
 import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
@@ -363,23 +365,28 @@ function importPlan(parts: Partial<ImportPlan>): ImportPlan {
   };
 }
 
-function namingBeforeFirstBatch(inviters: readonly string[]): Db {
-  let named = false;
+function beforeFirstBatch(write: () => Promise<unknown>): Db {
+  let written = false;
   return createD1Db({
     prepare: (query) => d1.prepare(query),
     batch: async (statements) => {
-      if (!named) {
-        named = true;
-        for (const inviter of inviters) {
-          await run(
-            plusOneService.save(FAMILY_ID, inviter, { firstName: `Plus ${inviter}`, lastName: "" }),
-          );
-        }
+      if (!written) {
+        written = true;
+        await write();
       }
       return d1.batch(statements);
     },
   });
 }
+
+const namingBeforeFirstBatch = (inviters: readonly string[]): Db =>
+  beforeFirstBatch(async () => {
+    for (const inviter of inviters) {
+      await run(
+        plusOneService.save(FAMILY_ID, inviter, { firstName: `Plus ${inviter}`, lastName: "" }),
+      );
+    }
+  });
 
 beforeAll(async () => {
   mf = new Miniflare({
@@ -3524,7 +3531,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
 
       const stored = await run(save());
       expect(stored.status).toBe("declined");
-      expect(stored.dietary).toBe("No nuts");
+      expect(stored.dietary).toBe("");
       expect(await status()).toBe("declined");
       expect(
         await db
@@ -7712,6 +7719,98 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
         dietaryConsentVersion: path === paths[0] ? GUEST_RSVP_CONSENT.version : null,
       });
     }
+  });
+
+  it("an organiser's reply refused before its write or inside it, for anything that moved since it was read, deletes and writes nothing", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    await db.insert(guests).values({
+      id: "g_d1_sam",
+      familyId: FAMILY_ID,
+      firstName: "Sam",
+      plusOneOfGuestId: GUEST_1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await db.insert(guestEvents).values({ guestId: "g_d1_sam", eventId: EVENT_A });
+    const key = rsvpBasisKeyFor("oidc-secret")!;
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps).orderBy(asc(rsvps.guestId)),
+      changes: await db.select().from(rsvpChanges),
+    });
+    const replyOf = (guestId: string) => ({
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId,
+      eventId: EVENT_A,
+    });
+    type Save = Partial<Parameters<typeof organiserRsvpService.record>[0]> & { guestId: string };
+    const record = ({ guestId, ...set }: Save) =>
+      organiserRsvpService.record(
+        {
+          ...replyOf(guestId),
+          actorOsnProfileId: "usr_host",
+          status: "declined",
+          dietary: null,
+          dietaryConsent: false,
+          dietaryAttestation: "",
+          dietaryAttestedName: "",
+          ...set,
+        },
+        key,
+      );
+    const yes = { status: "attending", dietary: { text: "", presets: [] } } as const;
+    const membersSay = (status: "attending" | "declined", guestIds: string[]) =>
+      db
+        .update(rsvps)
+        .set({ status })
+        .where(inArray(rsvps.guestId, jsonEachIn(guestIds)));
+    const turnBus = async () => {
+      const [bus] = await db.select().from(rsvpHouseholdAnswers);
+      await db.update(rsvpHouseholdAnswers).set({ boolValue: !bus!.boolValue });
+    };
+    const turnMeal = async () => {
+      const [meal] = await db.select().from(rsvpAnswers);
+      const optionId = meal!.optionId === "rqo_d1_beef" ? "rqo_d1_fish" : "rqo_d1_beef";
+      await db.update(rsvpAnswers).set({ optionId });
+    };
+    await run(rsvpService.recordReply({ ...reply(GUEST_2), status: "declined" }));
+    const races: [Save, () => Promise<unknown>][] = [
+      [{ guestId: GUEST_1 }, turnMeal],
+      [{ guestId: GUEST_1, ...yes }, turnBus],
+      [{ guestId: GUEST_1 }, () => membersSay("attending", [GUEST_2])],
+      [{ guestId: "g_d1_sam" }, () => membersSay("declined", [GUEST_1, GUEST_2])],
+      [{ guestId: "g_d1_sam", status: "maybe" }, turnBus],
+    ];
+    for (const [race, move] of races) {
+      const { basis, removedBy } = await run(organiserRsvpService.read(replyOf(race.guestId), key));
+      const kinds = race.status === "attending" ? [] : removedBy[race.status ?? "declined"];
+      if (kinds.length > 0) {
+        const before = await stored();
+        const refused = await run(Effect.flip(record({ ...race, basis })));
+        expect(refused).toMatchObject({ _tag: "RemovalUnconfirmed", removes: kinds });
+        expect(await stored()).toEqual(before);
+      }
+      let moved: Awaited<ReturnType<typeof stored>> | undefined;
+      const racing = beforeFirstBatch(async () => {
+        await move();
+        moved = await stored();
+      });
+      const refused = await Effect.runPromise(
+        Effect.flip(record({ ...race, basis, confirmedRemoval: kinds })).pipe(
+          Effect.provideService(DbService, racing),
+        ),
+      );
+      expect(refused._tag).toBe("ReplyChanged");
+      expect(moved).toBeDefined();
+      expect(await stored()).toEqual(moved!);
+    }
+    const { basis, removedBy } = await run(organiserRsvpService.read(replyOf("g_d1_sam"), key));
+    expect(removedBy.maybe).toEqual(["household_answers"]);
+    const taken = { guestId: "g_d1_sam", status: "maybe", basis } as const;
+    await run(record({ ...taken, confirmedRemoval: removedBy.maybe }));
+    expect((await stored()).household).toEqual([]);
   });
 
   function cutShort(after: number) {

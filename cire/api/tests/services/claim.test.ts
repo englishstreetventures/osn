@@ -1020,14 +1020,18 @@ describe("householdReplied in the claim payload", () => {
         consentSource: "organiser_attested",
         recordedByOsnProfileId: "osn-profile-host",
       });
-    const statusOnly = (guestId: string, eventId: string) =>
+    const statusOnly = (
+      guestId: string,
+      eventId: string,
+      status: RsvpInput["status"] = "declined",
+    ) =>
       run(
         rsvpService.recordStatus({
           weddingId: BOOTSTRAP_WEDDING_ID,
           familyId: bo.familyId,
           guestId,
           eventId,
-          status: "declined",
+          status,
           recordedByOsnProfileId: "osn-profile-host",
           plusOne: false,
         }),
@@ -1063,7 +1067,7 @@ describe("householdReplied in the claim payload", () => {
   it("keeps counting a household reply whose status a host changed, while it holds the household's dietary answer", async () => {
     const { bo, first, lookup, reply, statusOnly } = setUp();
     await reply(bo.id, first, { dietaryPresets: ["nuts"], dietaryConsent: true });
-    await statusOnly(bo.id, first);
+    await statusOnly(bo.id, first, "maybe");
     expect((await lookup()).householdReplied).toBe(true);
   });
 

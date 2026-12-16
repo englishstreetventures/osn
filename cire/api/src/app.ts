@@ -24,6 +24,7 @@ import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import { rsvpBasisKeyFor } from "./lib/rsvp-basis";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -160,6 +161,7 @@ const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultGuestLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultOrganiserRsvpReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -274,6 +276,8 @@ export interface AppOptions {
   accountRemovalLimiter?: RateLimiterBackend;
   /** Override the organiser recorded-RSVP rate limiter (useful for testing). */
   organiserRsvpLimiter?: RateLimiterBackend;
+  /** Override the limiter on reads of one reply to record (useful for testing). */
+  organiserRsvpReadLimiter?: RateLimiterBackend;
   /** Override the checklist write rate limiter (useful for testing). */
   taskWriteLimiter?: RateLimiterBackend;
   /** Override the run-sheet read rate limiter (useful for testing). */
@@ -376,10 +380,12 @@ export interface AppOptions {
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**
-   * The secret the digest's stop-link key is derived from — the OIDC client
-   * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
-   * `info` (`lib/digest-stop.ts`). Absent ⇒ the stop route answers 503; the
-   * cron sends no link either, from the same value.
+   * The OIDC client secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts` and
+   * `local.ts`). Two keys are derived from it, each under its own HKDF `info`:
+   * the digest's stop-link key (`lib/digest-stop.ts`) and the key behind a
+   * reply's `basis` (`lib/rsvp-basis.ts`). Absent ⇒ the stop route and the read
+   * of one reply to record answer 503, and no save may delete what a guest
+   * gave; the cron sends no link either, from the same value.
    */
   digestStopSecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
@@ -699,6 +705,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
+    organiserRsvpReadLimiter = defaultOrganiserRsvpReadLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
@@ -1058,7 +1065,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserChangeRoutes(db, r2, osnAuthOptions, weddingSignals))
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
-    .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
+    .use(
+      createOrganiserRsvpRoutes(
+        db,
+        osnAuthOptions,
+        { read: organiserRsvpReadLimiter, write: organiserRsvpLimiter },
+        rsvpBasisKeyFor(digestStopSecret),
+      ),
+    )
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
     .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))

@@ -113,6 +113,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
     },
     origins,
   ),
+  digestStopSecret: process.env.CIRE_OIDC_CLIENT_SECRET ?? null,
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
   operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
   osnArcKidSecret: process.env.OSN_ARC_KID_SECRET,

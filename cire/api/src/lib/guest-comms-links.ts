@@ -1,5 +1,7 @@
 import { guestMailbox } from "@cire/guest-email";
 
+import { deriveKey } from "./derive-key";
+
 const UNSUBSCRIBE_INFO = "cire-guest-unsubscribe-v1";
 const CONFIRM_INFO = "cire-guest-confirm-v1";
 const MAILBOX_INFO = "cire-guest-mailbox-v1";
@@ -25,26 +27,6 @@ function b64urlToBytes(raw: string): Uint8Array | null {
   } catch {
     return null;
   }
-}
-
-type DeriveKey = Parameters<typeof crypto.subtle.deriveKey>;
-
-async function deriveKey(
-  secret: string,
-  info: string,
-  use: DeriveKey[2],
-  usages: DeriveKey[4],
-): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, [
-    "deriveKey",
-  ]);
-  return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: encoder.encode(info) },
-    ikm,
-    use,
-    false,
-    usages,
-  );
 }
 
 const linkKey = (secret: string, info: string): Promise<CryptoKey> =>
