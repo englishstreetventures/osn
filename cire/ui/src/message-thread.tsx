@@ -1,25 +1,15 @@
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  lazy,
-  Loading as Boundary,
-  Show,
-} from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
 import Loading from "./loading";
 import MessageBubble, { type MessageSpacing, type MessageThreadItem } from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
+import MessageInfoMenu from "./message-info-menu";
 
 export type { MessageThreadItem } from "./message-bubble";
-
-const loadMenu = () => import("./message-info-menu");
-const MessageInfoMenu = lazy(loadMenu);
 
 /** The reply box's props: what sending does, the placeholder, and an error to show under it. */
 export type MessageThreadReply = MessageComposerProps;
@@ -89,12 +79,10 @@ function clickPointer(event: MouseEvent, fallback: string): string {
  *
  * ## The menu's code
  *
- * The menu is Kobalte's, which a portal's first load should not carry for a
- * thread nobody right-clicks. Its module starts loading the first time a
- * pointer enters the thread or focus lands in it, and until it has arrived a
- * right-click is left to the browser rather than swallowed; a download that
- * fails leaves it with the browser for good. Its own `Loading` boundary holds
- * the wait, so the boundary a portal wraps its view in never shows its fallback.
+ * The info is the house menu, which both portals load already: the host's top
+ * bar draws its menus on the first frame, and the vendor's account menu
+ * fetches it once the page is idle. So the thread imports it outright rather
+ * than lazily, and its first right-click opens the info.
  *
  * ## Holding its place
  *
@@ -120,26 +108,15 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
 
   const [menuFor, setMenuFor] = createSignal<MessageThreadItem | null>(null);
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
-  const [menuReady, setMenuReady] = createSignal(false);
 
   const idPrefix = createUniqueId();
   let root: HTMLDivElement | undefined;
   let lastPointer = "mouse";
   let selectedAtRightPress = false;
   let keyMenuAt = Number.NEGATIVE_INFINITY;
-  let menuRequested = false;
 
   const rows = () => [...(root?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])];
   const rowById = (id: string | null) => rows().find((row) => row.dataset.messageId === id);
-
-  function fetchMenu() {
-    if (menuRequested) return;
-    menuRequested = true;
-    loadMenu().then(
-      () => setMenuReady(true),
-      () => {},
-    );
-  }
 
   function toggle(id: string) {
     setRevealedId((open) => (open === id ? null : id));
@@ -188,7 +165,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
       return;
     }
     const row = rowOf(event.target);
-    if (!row || !menuReady() || selectedAtRightPress) return;
+    if (!row || selectedAtRightPress) return;
     if (lastPointer === "touch" || lastPointer === "pen") return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
@@ -205,7 +182,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     const id = row.dataset.messageId ?? "";
     if (isMenuKey(event)) {
       event.preventDefault();
-      if (!menuReady()) return;
       keyMenuAt = performance.now();
       const box = row.getBoundingClientRect();
       openMenu(row, { x: box.left, y: box.bottom });
@@ -275,9 +251,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             el.addEventListener("click", onClick);
           }}
           class="base:flex base:flex-col"
-          onPointerEnter={fetchMenu}
           onFocusIn={(event) => {
-            fetchMenu();
             const row = rowOf(event.target);
             if (row?.dataset.messageId) setChosenId(row.dataset.messageId);
           }}
@@ -321,20 +295,16 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
               );
             }}
           </For>
-          <Show when={menuReady()}>
-            <Boundary>
-              <MessageInfoMenu
-                message={menuFor()}
-                at={menuAt()}
-                onClose={() => setMenuFor(null)}
-                onReturnFocus={() => rowById(chosenId())?.focus()}
-                onCopyRefused={() => {
-                  const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
-                  if (fill) window.getSelection()?.selectAllChildren(fill);
-                }}
-              />
-            </Boundary>
-          </Show>
+          <MessageInfoMenu
+            message={menuFor()}
+            at={menuAt()}
+            onClose={() => setMenuFor(null)}
+            onReturnFocus={() => rowById(chosenId())?.focus()}
+            onCopyRefused={() => {
+              const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
+              if (fill) window.getSelection()?.selectAllChildren(fill);
+            }}
+          />
         </div>
       </Show>
       <Show when={props.reply}>

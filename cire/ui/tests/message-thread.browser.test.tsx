@@ -72,12 +72,6 @@ async function menuOpens() {
   return menu()!;
 }
 
-async function primeMenu(item: HTMLElement) {
-  await userEvent.hover(item);
-  await import("../src/message-info-menu");
-  await new Promise((r) => setTimeout(r, 0));
-}
-
 describe("MessageThread under a pointer and a finger", () => {
   it("shows a message's time on a tap, moves it on a tap elsewhere, and hides it on a second", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
@@ -125,7 +119,6 @@ describe("MessageThread under a pointer and a finger", () => {
     await waitFor(() =>
       expect(timeLine(item)?.textContent).toBe(`Written ${clockTime(now)}, not delivered yet`),
     );
-    await primeMenu(item);
     await userEvent.click(item, { button: "right" });
     expect((await menuOpens()).textContent).toContain("You wrote, not delivered yet");
   });
@@ -141,7 +134,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("opens a message's info on a right-click on its words, twice running", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     for (let round = 0; round < 2; round++) {
       await userEvent.click(screen.getByText("It is. I'll send a quote today."), {
         button: "right",
@@ -162,7 +154,6 @@ describe("MessageThread under a pointer and a finger", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
@@ -175,53 +166,42 @@ describe("MessageThread under a pointer and a finger", () => {
     await waitFor(() => expect(window.getSelection()?.toString()).toContain("120 guests"));
   });
 
-  it("hands focus back to the message after Copy text, and leaves it where a click outside put it", async () => {
+  it("hands focus back to the message after Copy text; a click outside only closes it, reaching nothing", async () => {
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
       configurable: true,
     });
+    const pressed = vi.fn();
     render(() => (
       <>
         <MessageThread messages={THREAD} emptyHint="Hint" />
-        <button type="button">Elsewhere</button>
+        <button type="button" onClick={pressed}>
+          Elsewhere
+        </button>
       </>
     ));
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
     await waitFor(() => expect(document.activeElement).toBe(theirs));
     await userEvent.click(theirs, { button: "right" });
-    await menuOpens();
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     await userEvent.click(elsewhere);
     await waitFor(() => expect(menu()).toBeNull());
-    expect(document.activeElement).toBe(elsewhere);
-  });
-
-  it("leaves focus where it went when it moves out of the open info", async () => {
-    render(() => (
-      <>
-        <MessageThread messages={THREAD} emptyHint="Hint" />
-        <button type="button">Elsewhere</button>
-      </>
-    ));
-    const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
-    await userEvent.click(theirs, { button: "right" });
-    await menuOpens();
-    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
-    elsewhere.focus();
-    await waitFor(() => expect(menu()).toBeNull());
-    expect(document.activeElement).toBe(elsewhere);
+    expect(pressed).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(elsewhere);
+    expect(document.activeElement).not.toBe(theirs);
+    await userEvent.click(elsewhere);
+    expect(pressed).toHaveBeenCalledOnce();
   });
 
   it("selects the words alone when there is no clipboard to copy them to", async () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     await menuOpens();
     await userEvent.click(screen.getByRole("menuitem", { name: "Copy text" }));
@@ -233,7 +213,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("moves the info to a second message right-clicked while it is open", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     expect((await menuOpens()).textContent).toContain("You sent");
     await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
@@ -243,7 +222,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("leaves a right-click on words already selected to the browser", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     window.getSelection()?.selectAllChildren(first.querySelector("[data-message-fill]")!);
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
     first.dispatchEvent(
@@ -257,24 +235,15 @@ describe("MessageThread under a pointer and a finger", () => {
 
   it("leaves a right-click on a time line to the browser", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
-    await primeMenu(row("Is the barn free on 14 March?"));
     const divider = document.querySelector("time")!;
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
     divider.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("leaves a right-click to the browser until the menu's code has arrived", () => {
-    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
-    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
-    row("Is the barn free on 14 March?").dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-  });
-
-  it("opens the info for a menu event no pointer started, as a screen reader sends", async () => {
+  it("opens the info for a menu event no pointer started, as a screen reader sends, from the first frame", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     first.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
@@ -284,7 +253,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("keeps a second menu key inside the open menu from opening the browser's", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     const panel = await menuOpens();
     const key = new KeyboardEvent("keydown", {
@@ -300,7 +268,6 @@ describe("MessageThread under a pointer and a finger", () => {
   it("never opens the info for a finger", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await primeMenu(first);
     first.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     first.dispatchEvent(event);
@@ -320,7 +287,6 @@ describe("MessageThread under a pointer and a finger", () => {
       </Loading>
     ));
     const mine = row("It is. I'll send a quote today.");
-    await primeMenu(mine);
     await userEvent.click(mine, { button: "right" });
     await menuOpens();
     expect(fallbacks).toBe(0);
@@ -334,7 +300,6 @@ describe("MessageThread's Copy text", () => {
       try {
         render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
         const theirs = row("We'd be about 120 guests.");
-        await primeMenu(theirs);
         await userEvent.click(theirs, { button: "right" });
         const panel = await menuOpens();
         await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
@@ -356,10 +321,10 @@ describe("MessageThread's info, as painted", () => {
   it("insets its label as far as its row, the label in the receding ink", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const theirs = row("We'd be about 120 guests.");
-    await primeMenu(theirs);
     await userEvent.click(theirs, { button: "right" });
     const panel = await menuOpens();
-    const label = panel.querySelector<HTMLElement>("[role='group'] > div")!;
+    const group = panel.querySelector<HTMLElement>("[role='group']")!;
+    const label = document.getElementById(group.getAttribute("aria-labelledby") ?? "")!;
     expect(label.textContent).toContain("They sent");
     const copy = screen.getByRole("menuitem", { name: "Copy text" });
     const inset = getComputedStyle(label).paddingLeft;
@@ -463,10 +428,43 @@ describe("MessageThread from the keyboard", () => {
     await waitFor(() => expect(document.activeElement).toBe(first));
   });
 
+  it("takes focus into the info it opens, so the arrows reach Copy text", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    await userEvent.tab();
+    const last = row("It is. I'll send a quote today.");
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    const panel = await menuOpens();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Copy text" }));
+    await userEvent.keyboard("{Enter}");
+    expect(writeText).toHaveBeenCalledWith("It is. I'll send a quote today.");
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(last));
+  });
+
+  it("closes the info on Tab, and moves on from the message as Tab would", async () => {
+    render(() => (
+      <>
+        <MessageThread messages={THREAD} emptyHint="Hint" />
+        <button type="button">After</button>
+      </>
+    ));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("It is. I'll send a quote today."));
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    const panel = await menuOpens();
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    await userEvent.tab();
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+  });
+
   it("opens the info on the menu key, and cancels the key so the browser opens none", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const last = row("It is. I'll send a quote today.");
-    await primeMenu(last);
     last.focus();
     const key = new KeyboardEvent("keydown", {
       key: "ContextMenu",
@@ -482,7 +480,6 @@ describe("MessageThread from the keyboard", () => {
   it("swallows the browser's own menu event that follows a menu key", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const last = row("It is. I'll send a quote today.");
-    await primeMenu(last);
     last.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await menuOpens();
