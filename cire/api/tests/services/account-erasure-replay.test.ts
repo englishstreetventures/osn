@@ -1027,7 +1027,7 @@ describe("a stop on a restored guest link", () => {
   }
 
   for (const [name, removal] of Object.entries(removals)) {
-    it(`${name} leaves the address a guest gave since the restore unstopped, unless the stop is later`, async () => {
+    it(`${name} does not suppress an address a guest gave since the restore unless the stop is later, and has every stopped seat confirm afresh`, async () => {
       const db = makeDb();
       for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
         stoppedLink(db, id, ACCOUNT);
@@ -1052,8 +1052,13 @@ describe("a stop on a restored guest link", () => {
         "gst_w_given_then_stopped",
         "gst_w_organiser",
       ]);
-      expect(confirmAfter(db, "w_given")).toBeNull();
-      expect(Number(confirmAfter(db, "w_given_then_stopped"))).toBeGreaterThan(0);
+      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
+        expect({ id, after: Number(confirmAfter(db, id)) }).toEqual({
+          id,
+          after: expect.any(Number),
+        });
+        expect(Number(confirmAfter(db, id))).toBeGreaterThan(0);
+      }
       expect(db.select({ id: guestAccountLinks.id }).from(guestAccountLinks).all()).toEqual([]);
     });
   }

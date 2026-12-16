@@ -242,12 +242,15 @@ export function forgetConfirmationsStatement(
  * afresh ({@link confirmAfreshStatement}). The address is the one on the seat,
  * never compared with the account's, and only that seat is bound, so a link
  * tells nothing about the account and stops nobody else. A seat with no address
- * gets no row, and one already suppressed keeps the row it has.
+ * gets no row, and one already suppressed keeps the row it has. `suppressed`,
+ * when given, narrows which of those links' seats get a row; every one of them
+ * still confirms afresh.
  */
 export function carryAccountStopStatements(
   db: Db,
   links: SQL,
   now: Date,
+  suppressed?: SQL,
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
   const stopped = and(links, isNotNull(guestAccountLinks.mailStoppedAt));
   const carried = db
@@ -264,7 +267,7 @@ export function carryAccountStopStatements(
         })
         .from(guestAccountLinks)
         .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
-        .where(and(stopped, isNotNull(guests.emailHash))),
+        .where(and(stopped, isNotNull(guests.emailHash), suppressed)),
     )
     .onConflictDoNothing({ target: SEAT_ROW });
   const seats = inArray(
