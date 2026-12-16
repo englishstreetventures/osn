@@ -21,6 +21,8 @@ const KINDS = [
   { kind: "text", label: "A short answer", example: "Which song gets you dancing?" },
 ] as const;
 
+const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
+
 const isKind = (value: string): value is QuestionKind => KINDS.some(({ kind }) => kind === value);
 
 /** A question being written, before it is asked. */
@@ -64,7 +66,6 @@ interface QuestionFormProps {
 export default function QuestionForm(props: QuestionFormProps) {
   const [tried, setTried] = createSignal(false);
   const fixedId = createUniqueId();
-  const mealId = createUniqueId();
   const choicesId = createUniqueId();
   let root: HTMLFormElement | undefined;
 
@@ -123,11 +124,16 @@ export default function QuestionForm(props: QuestionFormProps) {
       class="border-gold/30 bg-surface/60 flex flex-col gap-4 rounded-sm border p-4"
       onSubmit={submit}
     >
+      <p id={fixedId} class={HINT}>
+        How guests answer and who answers can&apos;t be changed once the question is added.
+      </p>
+
       <Fieldset legend="Answer" class="min-w-0">
         <RadioGroup
           box="native"
           size="sm"
           touch
+          orientation="vertical"
           value={props.draft.kind}
           onChange={(value) => isKind(value) && patch({ kind: value })}
           disabled={props.saving}
@@ -140,31 +146,23 @@ export default function QuestionForm(props: QuestionFormProps) {
                 value={kind}
                 label={label}
                 disabled={kind === "meal" && props.hasMeal}
-                aria-describedby={kind === "meal" && props.hasMeal ? mealId : undefined}
+                description={kind === "meal" && props.hasMeal ? LIMITS.meal_exists : undefined}
               />
             )}
           </For>
         </RadioGroup>
-        <Show when={props.hasMeal}>
-          <p id={mealId} class="font-body text-text-muted text-ui-sm leading-ui-normal">
-            {LIMITS.meal_exists}
-          </p>
-        </Show>
       </Fieldset>
 
       <Show
         when={props.draft.kind !== "meal"}
-        fallback={
-          <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-            A meal is asked of each guest who is coming.
-          </p>
-        }
+        fallback={<p class={HINT}>A meal is asked of each guest who is coming.</p>}
       >
         <Fieldset legend="Who answers" class="min-w-0">
           <RadioGroup
             box="native"
             size="sm"
             touch
+            orientation="vertical"
             value={props.draft.scope}
             onChange={(value) => patch({ scope: value === "household" ? "household" : "person" })}
             disabled={props.saving}
@@ -176,10 +174,6 @@ export default function QuestionForm(props: QuestionFormProps) {
           </RadioGroup>
         </Fieldset>
       </Show>
-
-      <p id={fixedId} class="font-body text-text-muted text-ui-sm leading-ui-normal">
-        These can&apos;t be changed once the question is added.
-      </p>
 
       <Field label="Question" errors={faults(promptFault())} class="min-w-0">
         {(field) => (
@@ -263,7 +257,7 @@ export default function QuestionForm(props: QuestionFormProps) {
                 variant="outline"
                 size="sm"
                 type="button"
-                class={["self-start", TOUCH_TARGET]}
+                class={`self-start ${TOUCH_TARGET}`}
                 onClick={addChoice}
               >
                 Add another choice

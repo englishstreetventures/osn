@@ -184,136 +184,142 @@ export default function QuestionEditor(props: QuestionEditorProps) {
 
       <Show when={offersChoices(props.question)}>
         <Fieldset legend="Choices" class="min-w-0">
-          <ul class="flex flex-col gap-3" aria-label="Choices">
-            <For each={options()} keyed={({ id }) => id}>
-              {(option) => (
-                <li
-                  data-choice={option().id}
-                  class={[
-                    "flex flex-wrap items-center gap-x-3 gap-y-1",
-                    { "row-return": isReturning(choiceKey(option().id)) },
-                  ]}
-                  onAnimationEnd={(e) => {
-                    if (e.target === e.currentTarget) returned(choiceKey(option().id));
-                  }}
-                >
-                  <div class="min-w-40 flex-1">
-                    <Show
-                      when={canReword(option())}
-                      fallback={
-                        <p dir="auto" class={[WORDS, { "text-text-muted": option().retired }]}>
-                          {option().label}
-                        </p>
-                      }
+          <div class="flex flex-col gap-4">
+            <div class="flex flex-col gap-3">
+              <ul class="flex flex-col gap-3" aria-label="Choices">
+                <For each={options()} keyed={({ id }) => id}>
+                  {(option) => (
+                    <li
+                      data-choice={option().id}
+                      class={[
+                        "flex flex-wrap items-center gap-x-3 gap-y-1",
+                        { "row-return": isReturning(choiceKey(option().id)) },
+                      ]}
+                      onAnimationEnd={(e) => {
+                        if (e.target === e.currentTarget) returned(choiceKey(option().id));
+                      }}
                     >
-                      <Field
-                        label={`Words of “${option().label}”`}
-                        labelHidden
-                        errors={faults(labelFault(option()))}
-                      >
-                        {(field) => (
-                          <Input
-                            size="form"
-                            {...field}
-                            type="text"
-                            dir="auto"
-                            autocomplete="off"
-                            value={typedLabel(option())}
-                            maxlength={MAX_OPTION_LABEL_CHARS}
-                            onInput={(e) => {
-                              const typed = e.currentTarget.value;
-                              setLabels((was) => new Map(was).set(option().id, typed));
-                            }}
-                            disabled={saving()}
-                          />
-                        )}
-                      </Field>
-                    </Show>
-                    <Show when={option().retired || option().answerCount > 0}>
-                      <p class={HINT}>
-                        <Show when={option().retired}>
-                          No longer offered
-                          <Show when={option().answerCount > 0}> · </Show>
+                      <div class="min-w-40 flex-1">
+                        <Show
+                          when={canReword(option())}
+                          fallback={
+                            <p dir="auto" class={[WORDS, { "text-text-muted": option().retired }]}>
+                              {option().label}
+                            </p>
+                          }
+                        >
+                          <Field
+                            label={`Words of “${option().label}”`}
+                            labelHidden
+                            errors={faults(labelFault(option()))}
+                          >
+                            {(field) => (
+                              <Input
+                                size="form"
+                                {...field}
+                                type="text"
+                                dir="auto"
+                                autocomplete="off"
+                                value={typedLabel(option())}
+                                maxlength={MAX_OPTION_LABEL_CHARS}
+                                onInput={(e) => {
+                                  const typed = e.currentTarget.value;
+                                  setLabels((was) => new Map(was).set(option().id, typed));
+                                }}
+                                disabled={saving()}
+                              />
+                            )}
+                          </Field>
                         </Show>
-                        <Show when={option().answerCount > 0}>
-                          <span>{choseWords(option().answerCount)}</span>
+                        <Show when={option().retired || option().answerCount > 0}>
+                          <p class={HINT}>
+                            <Show when={option().retired}>
+                              No longer offered
+                              <Show when={option().answerCount > 0}> · </Show>
+                            </Show>
+                            <Show when={option().answerCount > 0}>
+                              <span>{choseWords(option().answerCount)}</span>
+                            </Show>
+                          </p>
                         </Show>
-                      </p>
-                    </Show>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-4">
-                    <Show when={!option().retired || live().length < MAX_LIVE_OPTIONS_PER_QUESTION}>
-                      <Button
-                        variant="subtle"
-                        size="sm"
-                        type="button"
-                        class={ACTION}
-                        aria-label={`${option().retired ? "Restore" : "Retire"} choice “${option().label}”`}
-                        onClick={() => props.onRetireChoice(option(), !option().retired)}
-                      >
-                        {option().retired ? "Restore" : "Retire"}
-                      </Button>
-                    </Show>
-                    <Show when={option().answerCount === 0}>
-                      <Button
-                        variant="bareDanger"
-                        size="sm"
-                        type="button"
-                        class={ACTION}
-                        data-undo-key={choiceKey(option().id)}
-                        aria-label={`Delete choice “${option().label}”`}
-                        onClick={(e) => props.onDeleteChoice(option(), e)}
-                      >
-                        Delete
-                      </Button>
-                    </Show>
-                  </div>
-                </li>
-              )}
-            </For>
-          </ul>
-          <Show when={live().length === 0}>
-            <p class={HINT}>Guests aren&apos;t asked this until it offers a choice.</p>
-          </Show>
-          <Show when={options().some(({ answerCount }) => answerCount > 0)}>
-            <p class={HINT}>
-              A choice someone has chosen keeps its words. Retire it to stop offering it: anyone who
-              chose it keeps it until they change their answer.
-            </p>
-          </Show>
-          <Show when={limit() === null} fallback={<p class={HINT}>{limit()}</p>}>
-            <div data-new-choice class="flex items-end gap-2">
-              <Field label="New choice" errors={faults(addedFault())} class="min-w-0 flex-1">
-                {(field) => (
-                  <Input
-                    size="form"
-                    {...field}
-                    type="text"
-                    dir="auto"
-                    autocomplete="off"
-                    value={added()}
-                    maxlength={MAX_OPTION_LABEL_CHARS}
-                    onInput={(e) => setAdded(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" || e.isComposing) return;
-                      e.preventDefault();
-                      void addChoice();
-                    }}
-                    disabled={saving()}
-                  />
-                )}
-              </Field>
-              <Button
-                variant="outline"
-                size="form"
-                type="button"
-                class="shrink-0"
-                onClick={() => void addChoice()}
-              >
-                Add choice
-              </Button>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-4">
+                        <Show
+                          when={!option().retired || live().length < MAX_LIVE_OPTIONS_PER_QUESTION}
+                        >
+                          <Button
+                            variant="subtle"
+                            size="sm"
+                            type="button"
+                            class={ACTION}
+                            aria-label={`${option().retired ? "Restore" : "Retire"} choice “${option().label}”`}
+                            onClick={() => props.onRetireChoice(option(), !option().retired)}
+                          >
+                            {option().retired ? "Restore" : "Retire"}
+                          </Button>
+                        </Show>
+                        <Show when={option().answerCount === 0}>
+                          <Button
+                            variant="bareDanger"
+                            size="sm"
+                            type="button"
+                            class={ACTION}
+                            data-undo-key={choiceKey(option().id)}
+                            aria-label={`Delete choice “${option().label}”`}
+                            onClick={(e) => props.onDeleteChoice(option(), e)}
+                          >
+                            Delete
+                          </Button>
+                        </Show>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={live().length === 0}>
+                <p class={HINT}>Guests aren&apos;t asked this until it offers a choice.</p>
+              </Show>
+              <Show when={options().some(({ answerCount }) => answerCount > 0)}>
+                <p class={HINT}>
+                  A choice someone has chosen keeps its words. Retire it to stop offering it: anyone
+                  who chose it keeps it until they change their answer.
+                </p>
+              </Show>
             </div>
-          </Show>
+            <Show when={limit() === null} fallback={<p class={HINT}>{limit()}</p>}>
+              <div data-new-choice class="flex items-end gap-2">
+                <Field label="New choice" errors={faults(addedFault())} class="min-w-0 flex-1">
+                  {(field) => (
+                    <Input
+                      size="form"
+                      {...field}
+                      type="text"
+                      dir="auto"
+                      autocomplete="off"
+                      value={added()}
+                      maxlength={MAX_OPTION_LABEL_CHARS}
+                      onInput={(e) => setAdded(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" || e.isComposing) return;
+                        e.preventDefault();
+                        void addChoice();
+                      }}
+                      disabled={saving()}
+                    />
+                  )}
+                </Field>
+                <Button
+                  variant="outline"
+                  size="form"
+                  type="button"
+                  class="shrink-0"
+                  onClick={() => void addChoice()}
+                >
+                  Add choice
+                </Button>
+              </div>
+            </Show>
+          </div>
         </Fieldset>
       </Show>
 

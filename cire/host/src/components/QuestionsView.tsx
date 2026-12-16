@@ -453,11 +453,15 @@ export default function QuestionsView(props: QuestionsViewProps) {
       <Show when={offersChoices(question())}>
         <Show
           when={offered(question()).length > 0}
-          fallback={<p class={HINT}>Guests aren&apos;t asked this until it offers a choice.</p>}
+          fallback={
+            <Show when={!question().retired}>
+              <p class={HINT}>Guests aren&apos;t asked this until it offers a choice.</p>
+            </Show>
+          }
         >
           <ul
             aria-label="Choices"
-            class="font-body text-text-secondary text-ui-sm leading-ui-normal flex flex-wrap gap-x-4 gap-y-0.5"
+            class="font-body text-text text-ui-sm leading-ui-normal flex flex-wrap gap-x-4 gap-y-0.5"
           >
             <For each={offered(question())} keyed={({ id }) => id}>
               {(option) => (
@@ -502,8 +506,9 @@ export default function QuestionsView(props: QuestionsViewProps) {
     </Button>
   );
 
-  const body = "flex min-w-0 flex-1 flex-col gap-3 @xl/questions:flex-row @xl/questions:gap-6";
-  const actions = "flex shrink-0 items-center gap-4";
+  const body =
+    "flex min-w-0 flex-1 flex-col gap-3 @xl/questions:flex-row @xl/questions:items-start @xl/questions:gap-6";
+  const actions = "flex shrink-0 items-center gap-4 empty:hidden";
   const returning = (id: string) => ({ "row-return": isReturning(questionKey(id)) });
   const settleReturn = (id: string) => (e: AnimationEvent) => {
     if (e.target === e.currentTarget) returned(questionKey(id));
@@ -683,7 +688,7 @@ export default function QuestionsView(props: QuestionsViewProps) {
       variant="dashed"
       size="sm"
       type="button"
-      class={["self-start", TOUCH_TARGET]}
+      class={`self-start ${TOUCH_TARGET}`}
       data-add-question
       onClick={openForm}
     >

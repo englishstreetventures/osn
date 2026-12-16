@@ -12,7 +12,7 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createUniqueId, flush, For, Show } from "solid-js";
+import { createMemo, createUniqueId, flush, For, onSettled, Show } from "solid-js";
 
 import { CIRE_MARKETING_URL } from "../lib/osn";
 import {
@@ -152,24 +152,36 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
         class="w-full max-w-md"
       >
         <Show when={confirming()}>
-          {(kinds) => (
-            <div class="flex flex-col gap-4">
-              <p class="font-display text-text text-ui-md font-light wrap-anywhere">
-                {confirmTitle()}
-              </p>
-              <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-anywhere">
-                {removalWords(form(), kinds())}
-              </p>
-              <div class="flex flex-wrap justify-end gap-2">
-                <Button variant="quiet" type="button" onClick={() => props.editor.keepForm()}>
-                  Cancel
-                </Button>
-                <Button variant="danger" type="button" onClick={() => props.onSave(kinds())}>
-                  Record the {status() === "declined" ? "no" : "maybe"}
-                </Button>
+          {(kinds) => {
+            let cancel: HTMLButtonElement | undefined;
+            onSettled(() => {
+              cancel?.focus();
+            });
+            return (
+              <div class="flex flex-col gap-4">
+                <p class="font-display text-text text-ui-md font-light wrap-anywhere">
+                  {confirmTitle()}
+                </p>
+                <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-anywhere">
+                  {removalWords(form(), kinds())}
+                </p>
+                <div class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    ref={(el) => (cancel = el)}
+                    variant="quiet"
+                    type="button"
+                    autofocus
+                    onClick={() => props.editor.keepForm()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button variant="danger" type="button" onClick={() => props.onSave(kinds())}>
+                    Record the {status() === "declined" ? "no" : "maybe"}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          }}
         </Show>
       </Modal>
     </>

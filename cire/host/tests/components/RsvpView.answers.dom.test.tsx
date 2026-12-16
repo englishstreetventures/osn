@@ -201,6 +201,17 @@ describe("recording a reply with its answers", () => {
     lists = 0;
   });
 
+  it("takes back the ask for consent once nothing is left to consent to", async () => {
+    serve({});
+    await open();
+    fireEvent.click(within(await meal()).getByRole("radio", { name: "Fish" }));
+    save();
+    await screen.findByRole("alert");
+    choose("maybe");
+    await waitFor(() => expect(box()).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("records a meal and a household answer under one tick, which it asks for", async () => {
     serve({});
     await open();

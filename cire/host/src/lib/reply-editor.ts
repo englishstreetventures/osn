@@ -280,18 +280,19 @@ export function createReplyEditor(options: EditorOptions): ReplyEditor {
     }
   }
 
+  const edit = (form: typeof now.form) => {
+    const settled = form.ticked !== null || !asksConsent(form);
+    put({ form, error: settled && now.error?.about === CONSENT_BOX ? null : now.error });
+  };
+
   startRead();
 
   return {
     opened,
     view,
-    change: (drafts) => put({ form: change(now.form, drafts) }),
-    answer: (questionId, draft) => put({ form: giveAnswer(now.form, questionId, draft) }),
-    tick: (on) =>
-      put({
-        form: tick(now.form, on),
-        error: now.error?.about === CONSENT_BOX ? null : now.error,
-      }),
+    change: (drafts) => edit(change(now.form, drafts)),
+    answer: (questionId, draft) => edit(giveAnswer(now.form, questionId, draft)),
+    tick: (on) => edit(tick(now.form, on)),
     retry: startRead,
     keepForm: () => put({ confirming: null }),
     save,

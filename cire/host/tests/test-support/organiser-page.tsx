@@ -35,6 +35,8 @@ export interface PageRoutes {
   reply?: Body;
   guests?: Body;
   events?: Body;
+  /** `GET …/rsvp-questions`, and the answer to every write under it. */
+  questions?: Body;
   households?: Body;
   /** `GET …/invite` — Households reads the invite message from it. */
   invite?: Body;
@@ -68,6 +70,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
       );
     }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
+    if (path.includes("/rsvp-questions")) return answer(routes.questions ?? { questions: [] });
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/households")) return answer(routes.households ?? []);
     if (path.endsWith("/invite")) return answer(routes.invite ?? { inviteMessage: null });
