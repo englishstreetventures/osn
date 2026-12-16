@@ -110,7 +110,7 @@ describe("the vendor's account menu on a 390px phone", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
-  it("opens from a press on the bar's stand-in before the menu's code has arrived, focus in the menu", async () => {
+  it("opens from a press on the bar's stand-in before the menu's code has arrived, 8px below the trigger, focus in the menu", async () => {
     await page.viewport(390, 844);
     render(bar);
     const standIn = trigger();
@@ -119,6 +119,10 @@ describe("the vendor's account menu on a 390px phone", () => {
     const panel = await waitFor(() => screen.getByRole("menu"));
     expect(trigger()).not.toBe(standIn);
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(
+      panel.getBoundingClientRect().top - trigger().getBoundingClientRect().bottom,
+    ).toBeCloseTo(8, 0);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger()));

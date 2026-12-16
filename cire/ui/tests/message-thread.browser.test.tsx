@@ -250,6 +250,36 @@ describe("MessageThread under a pointer and a finger", () => {
     await menuOpens();
   });
 
+  it("hands focus to the message on Escape, though focus was elsewhere when the info opened", async () => {
+    render(() => (
+      <>
+        <MessageThread messages={THREAD} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    const first = row("Is the barn free on 14 March?");
+    first.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("opens the info 2px right of the point and 2px below it", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const first = row("Is the barn free on 14 March?");
+    first.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 60 }),
+    );
+    const panel = await menuOpens();
+    await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => {})));
+    const box = panel.getBoundingClientRect();
+    expect(box.left - 100).toBeCloseTo(2, 0);
+    expect(box.top - 60).toBeCloseTo(2, 0);
+  });
+
   it("keeps a second menu key inside the open menu from opening the browser's", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const mine = row("It is. I'll send a quote today.");

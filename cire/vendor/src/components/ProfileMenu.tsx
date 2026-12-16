@@ -82,11 +82,11 @@ export default function ProfileMenu(props: {
    */
   autoOpen?: boolean;
 }) {
-  let menu: DropdownMenuHandleValue | undefined;
+  let menu!: DropdownMenuHandleValue;
 
   onSettled(() => {
     if (!props.autoOpen) return;
-    requestAnimationFrame(() => menu?.open(true));
+    requestAnimationFrame(() => menu.open(true));
   });
 
   const name = () => accountName(props.session);

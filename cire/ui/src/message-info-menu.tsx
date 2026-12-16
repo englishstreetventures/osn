@@ -23,24 +23,24 @@ import type { MessageThreadItem } from "./message-bubble";
  * look, so it reads as every other portal menu (host DESIGN.md §7).
  *
  * The thread decides when it opens and where; this module only draws it. It
- * is the house `DropdownMenu` with no trigger, open while there is a message
- * and anchored at the point the thread hands it, so it opens there. It opens
- * through the menu's handle, as a trigger would, so focus lands on the panel
- * and the arrow keys move between its rows. Keeping a trigger out is what
- * lets the thread leave a phone's long press and a right-click on selected
- * words to the browser.
+ * is the house `DropdownMenu` with no trigger, anchored at the point the
+ * thread hands it. It opens when the thread hands it a message, through the
+ * menu's handle as a trigger would, so focus lands on the panel and the arrow
+ * keys move between its rows; `onClose` tells the thread it has closed.
+ * Keeping a trigger out is what lets the thread leave a phone's long press
+ * and a right-click on selected words to the browser.
  *
  * A press outside it only closes it, as it does every house menu: the press
- * reaches nothing under it. Focus goes back to the message when the menu
- * closes from inside it (Escape, "Copy text"), and is left where it is when a
- * press outside closed it or focus moved out of it.
+ * reaches nothing under it, and focus is left alone. Focus goes back to the
+ * message when the reader closes the menu from inside it: Escape, "Copy
+ * text", or Tab, which then moves on from the message.
  *
  * It renders where every house menu does: into the last open modal
  * `<dialog>`, else `<body>`.
  */
 
 export interface MessageInfoMenuProps {
-  /** The message the menu is about; the menu is open while there is one. */
+  /** The message the menu is about; the menu opens when one arrives. */
   message: MessageThreadItem | null;
   /** Where it opens, in viewport pixels. */
   at: { x: number; y: number };
@@ -54,16 +54,15 @@ export interface MessageInfoMenuProps {
 const handsFocusBack = (details: DropdownMenuOpenChangeDetails) =>
   details.reason === "escape-key" ||
   details.reason === "item-press" ||
-  (details.reason === "focus-out" && details.event instanceof KeyboardEvent);
+  details.reason === "focus-out";
 
 export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Element {
-  let menu: DropdownMenuHandleValue | undefined;
+  let menu!: DropdownMenuHandleValue;
 
   createEffect(
     () => props.message,
     (message) => {
-      if (message) menu?.open(true);
-      else menu?.close();
+      if (message) menu.open(true);
     },
   );
 
