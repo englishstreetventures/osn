@@ -577,18 +577,20 @@ computes to `hidden` (CSS Overflow 3 §3.1), so `overflow-x-clip` next to
 to `hidden` / `auto`. If a box must scroll on one axis, it is a scroll container,
 and the fix belongs at the cause rather than here.
 
-### An exit animation on a keyboard-driven menu loses the focus hand-back
+### A panel that holds its own exit loses the focus hand-back
 
-A popover or menu held on the page for its exit keeps focus inside the closing
-panel for that time, and when it unmounts the hand-back to the trigger can
-fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
-dialog opened from the panel may not close. UI SDK holds a closing panel
-while the exit it starts runs, and gives focus back by its own rule; the
-house menu gives back focus the panel left behind once the close has finished
+A popover or menu that keeps itself on the page for its exit, outside UI SDK,
+keeps focus inside the closing panel for that time, and when it unmounts the
+hand-back to the trigger can fall to `<body>`: Escape from a menu leaves the
+organiser nowhere, and a dialog opened from the panel may not close. No panel
+here does it: the guest site's `LinkMenu`, the one menu drawn by hand, has no
+exit. UI SDK holds a closing panel while the exit it starts runs, and gives
+focus back by its own rule; the house menu gives back focus the panel left
+behind once the close has finished
 ([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
 jsdom and happy-dom run no animation, so only the browser
 tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
-tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
+tests catch it). Animate a hand-built panel's opening only, unless its exit
 goes through UI SDK's: `@shared/ui`'s `Popover`, default
 `DropdownMenu` and `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
 on the trigger after Escape closes each one opened from the keyboard, so the

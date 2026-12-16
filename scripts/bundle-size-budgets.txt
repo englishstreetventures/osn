@@ -145,7 +145,10 @@ cire/invites   worker  244700   # measured 244641
 # the wrapper and mark they kept for Kobalte's dialog, -1649 B; Notice gains the action it draws outside its live
 # region, +198 B, the two measured on main at ab4d3fc48. The branch below measured 605087 B. The threshold is the
 # measured total.
-cire/host      static  603618   # measured 603618
+# cire/host is then lowered by 24048 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16): its
+# menus leave Kobalte's dropdown for UI SDK's menu, which shares the UI SDK runtime cire/host already ships. Its
+# base, 1af6360fe, measured 603618 B on this machine. Until phase 5 ends the threshold is the measured total.
+cire/host      static  579570   # measured 579570
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -161,7 +164,13 @@ cire/host      static  603618   # measured 603618
 # cire/vendor is then raised by 151 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-16):
 # the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -9 B, and Notice gains
 # the action it draws outside its live region, +160 B. The threshold is the measured total.
-cire/vendor    static  155549   # measured 155549
+# cire/vendor is then raised by 35336 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16), the
+# first UI SDK code vendor takes: its account menu and the enquiry thread's message info run on UI SDK's menu, whose
+# dropdown-menu chunk (54315 B) replaces Kobalte's menu-classes chunk (31445 B), and the build carries UI SDK's
+# sheet presentation (15245 B), a lazy chunk the menu never loads at presentation="popover" but the guard counts.
+# The other files lose 2779 B between them. Its base, 1af6360fe, measured 155655 B on this machine. Until phase 5
+# ends the threshold is the measured total.
+cire/vendor    static  190991   # measured 190991
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

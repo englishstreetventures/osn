@@ -964,8 +964,8 @@ afterEach(async () => {
 ```
 
 `cire/host/tests/components/OrganiserApp.dom.test.tsx` drains this way,
-written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
-over, in the setup file its config names
+written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier needs none: no test
+there leaves a write on `<html>` or `<body>` for the next
 ([[browser-tests#Putting the page back]]). Prove a fix like this with
 `--sequence.shuffle` under several seeds, not with one green run in file
 order. Without the drain, that suite fails under two of three seeds.

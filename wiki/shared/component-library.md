@@ -31,7 +31,7 @@ last-reviewed: 2026-12-16
 
 Components are **Zaidan**-style — the SolidJS equivalent of shadcn/ui: owned
 source files in the repo rather than a versioned dependency, backed by
-**Kobalte** headless primitives, styled with **Tailwind CSS** + **CVA**
+**UI SDK** headless primitives (Kobalte for `Tabs`), styled with **Tailwind CSS** + **CVA**
 (class-variance-authority), and coloured through the `--ui-*` token contract in
 `@shared/design-tokens` ([[design-tokens]]).
 
@@ -73,7 +73,7 @@ findings take the `U-` prefix in [[review-findings]].
 ## Why Zaidan / shadcn-style?
 
 - **Owned source** — components live in the repo, not behind a version pin. Customise freely without forking a library.
-- **Kobalte underneath** — headless primitives give proper ARIA semantics, focus trapping, portal rendering, and keyboard navigation by default.
+- **UI SDK underneath** — headless primitives give proper ARIA semantics, focus trapping, portal rendering, and keyboard navigation by default.
 - **CVA variants** — type-safe variant props (`variant="secondary"`, `size="sm"`) with consistent class composition.
 - **Tailwind-native** — the styling is utilities against the token contract, so there is no second runtime theme system to keep alive.
 
