@@ -589,8 +589,7 @@ focus back by its own rule; the house menu gives back focus the panel left
 behind once the close has finished
 ([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
 jsdom and happy-dom run no animation, so only the browser
-tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
-tests catch it). Animate a hand-built panel's opening only, unless its exit
+tier sees a failure. Animate a hand-built panel's opening only, unless its exit
 goes through UI SDK's: `@shared/ui`'s `Popover`, default
 `DropdownMenu` and `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
 on the trigger after Escape closes each one opened from the keyboard, so the

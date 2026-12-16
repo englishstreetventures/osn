@@ -194,11 +194,11 @@ tiers have no such file, and each of their files restores what it changes:
 `sessionStorage` after every test, so the files after it do not open on a
 sign-up it left pending.
 
-The setup waits for nothing between tests: no overlay in `@shared/ui` leaves a
-write on `<html>` or `<body>` queued past its test. A suite whose components do
+The setup waits for nothing between tests: no overlay in `@shared/ui` leaves an
+`aria-hidden` or `inert` write on `<html>` or `<body>` queued past its test. A suite whose components do
 drains them before the next test ([[testing-patterns#Writes queued past a test's end]]).
 
-*Measured 2026-12-16 — `bunx --bun vitest run --project browser` in `shared/ui`, macOS on Apple silicon, with a throwaway `beforeEach` in the setup that watched `<html>` and `<body>` for `aria-hidden` and `inert` writes across a task, a frame, a task and a frame and failed the test on one: with no wait in the setup, none of 831 tests opened on a write; with a late `aria-hidden` write planted in the `afterEach`, 7 of the 8 tests in `dropdown-menu-default` failed. With the setup above, three runs passed all 831 tests in 48s each. Shuffled (`--sequence.shuffle --sequence.seed=1` and `=7`), `modal-escape.browser.test.tsx` "plays the exit, then closes, calling `onClose` once" failed under both seeds and `control.browser.test.tsx` "grows a touch field and the claim code with the root, never under 44px" under seed 1, with the old two-task-two-frame wait and without it alike.*
+*Measured 2026-12-16 — `bunx --bun vitest run --project browser` in `shared/ui`, macOS on Apple silicon, `chromium_headless_shell-1248` (HeadlessChrome 156.0.8078.4), with a throwaway `beforeEach` in the setup that watched `<html>` and `<body>` for `aria-hidden` and `inert` writes across a task, a frame, a task and a frame and failed the test on one: with no wait in the setup, none of 831 tests opened on a write; with a late `aria-hidden` write planted in the `afterEach`, 7 of the 8 tests in `dropdown-menu-default` failed. With the setup above, three runs passed all 831 tests in 48s each. Shuffled (`--sequence.shuffle --sequence.seed=1` and `=7`), `modal-escape.browser.test.tsx` "plays the exit, then closes, calling `onClose` once" failed under both seeds and `control.browser.test.tsx` "grows a touch field and the claim code with the root, never under 44px" under seed 1, with the old two-task-two-frame wait and without it alike. They fail the same way at `1af6360fe`, whose setup waits two tasks and two frames between tests: there, `--sequence.seed=1` failed those two tests and passed 790, and `--sequence.seed=7` failed the `modal-escape` test and passed 791.*
 
 ### Rendering
 

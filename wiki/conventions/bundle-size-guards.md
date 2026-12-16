@@ -671,15 +671,16 @@ that now loads with it. The base measured 155655 B here, 106 B over the
 
 | App | Base, `1af6360fe` | The branch |
 |---|---:|---:|
-| cire/host | 603618 B | **579570 B**, 107 files (−24048) |
+| cire/host | 603618 B, 109 files | **579570 B**, 107 files (−24048) |
 | cire/vendor | 155655 B, 24 files | **190991 B**, 23 files (+35336) |
 
 *Measured 2026-12-16 — `bun run --cwd cire/host build` and `bun run --cwd
 cire/vendor build`, which end with `guard-bundle-size.sh .`, on
 `refactor/shared-ui-sdk-dropdown-menu` at `f49e62434`, and `cire/vendor` again
 with the branch's `cire/ui`, `cire/vendor`, `shared/ui` and
-`shared/design-tokens` sources put back to `1af6360fe`'s. `cire/host`'s base is
-the total its line held, from that commit's build; it was not rebuilt here. By
+`shared/design-tokens` sources put back to `1af6360fe`'s. `cire/host`'s base
+was built at `1af6360fe` in a separate worktree, where the guard printed
+`cire/host dist/_astro gzip total: 603618 bytes across 109 files`. By
 file: `gzip -nc <file> | wc -c` of each `.js` file in `dist/_astro`, matched
 across builds by name without the hash.*
 

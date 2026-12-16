@@ -965,10 +965,11 @@ afterEach(async () => {
 
 `cire/host/tests/components/OrganiserApp.dom.test.tsx` drains this way,
 written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier needs none: no test
-there leaves a write on `<html>` or `<body>` for the next
-([[browser-tests#Putting the page back]]). Prove a fix like this with
+there leaves an `aria-hidden` or `inert` write on `<html>` or `<body>` for the
+next ([[browser-tests#Putting the page back]]). Prove a fix like this with
 `--sequence.shuffle` under several seeds, not with one green run in file
-order. Without the drain, that suite fails under two of three seeds.
+order. Without the drain, `OrganiserApp.dom.test.tsx` fails under two of three
+seeds.
 
 `landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path a queued write takes, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
