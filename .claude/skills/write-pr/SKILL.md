@@ -1,6 +1,6 @@
 ---
 name: write-pr
-description: Use when writing or editing a pull-request title and body in this repository — at prep-pr Step 8, when a later commit or a review makes the body untrue, or for any pull request that closes public issues or private tracker findings. Covers the title, the six sections and what each holds — the change's impact first — the Closes and Part of lines and what a public body may say about a tracker issue, owner and deploy actions, an honest test plan, the faults agent-written bodies fall into, and the command that opens or edits it.
+description: Use when writing or editing a pull-request title and body in this repository — at prep-pr Step 8, when a later commit or a review makes the body untrue, or for any pull request that closes public issues or private tracker findings. Covers the title, the six sections and what each holds — the change's impact first — the Closes and Part of lines and what a public body may say about a tracker issue, owner and deploy actions, an honest test plan, the evidence it publishes to the Artifacts tab and what never goes there, the faults agent-written bodies fall into, and the command that opens or edits it.
 ---
 
 # Write a pull request
@@ -106,6 +106,60 @@ A pull request that changes how any screen looks or behaves shows it: screenshot
 ```
 
 A tracker fix shows only what the screen now does, under the same rule as its Impact.
+
+### Artifacts, for evidence too long for the body
+
+A pull request has an **Artifacts** tab: Markdown or HTML documents attached to it, each version tied to a commit. Use it for evidence a reviewer may want to open but the body cannot hold whole. The body still carries everything the owner needs to merge: GitHub grants the tab per user while it is in preview, so a reader may not see it at all.
+
+| Artifact name | Holds | Type |
+|---|---|---|
+| `e2e-results` | Each flow the run went through: its name, its status, its step names, and each assertion's name with pass or fail, built by the command below and by nothing else | `generic` |
+| `measurements` | The raw output of each command this run ran for a number in `## Impact` or a `###` decision: bundle sizes, query counts, timings | `generic` |
+| `screens` | Every screenshot the run took of the dev stack, when the body's table holds only the pairs the reviewer compares; one page, each image inlined as a `data:` URL | `embedded_html` |
+
+Publish only these names. Never publish:
+
+- **Anything from a branch that touches a tracker finding**: one that fixes a tracker issue or leaves one open, whether or not its `Closes` line made it into the body; a pull request stacked on or under such a branch; or a branch whose review filed one after its artifacts went up, which then deletes them (below). Evidence shows the defect as surely as prose does.
+- **A review report, or any number taken from one.** The security and performance reports carry tracker findings. A number in `measurements` comes from a command this run ran for the body, never from a reviewer's output.
+- **Failure output, logs or request lines.** A failing assertion's expected and actual values, a Playwright error and the files under `e2e-artifacts/logs/` carry tokens, seeded addresses and local paths. A failure goes in the body's test plan, in your own words.
+- **Anything from production**, and nothing that holds an email address, a token or a person's data.
+
+The repository is public, and so is every artifact on its pull requests. Write each artifact under `/tmp/artifacts-<branch slug>/`, never in the checkout, where a `git add -A` would stage it. Build `e2e-results` with:
+
+```bash
+jq -r '.flows[] | "## \(.flow): \(.status)\n\n" + (.steps | map("- " + .) | join("\n")) + "\n\n" + (.assertions | map("- \(if .pass then "pass" else "FAIL" end): \(.name)") | join("\n")) + "\n"' e2e-artifacts/results.json
+```
+
+Before each publish, this prints nothing for a Markdown file; a line it prints means that file is not published until the line is gone:
+
+```bash
+grep -niE '(^|[^a-z0-9])[spc][-‐‑–][a-z][0-9]+|tracker|[a-z0-9._%+-]+(@|%40|&#64;)[a-z0-9.-]+\.[a-z]{2,}|bearer |eyJ[A-Za-z0-9_-]{10,}|/Users/|/home/' <artifact file>
+```
+
+The grep cannot read an image. Before publishing `screens`, look at every image in it: each must show only the dev stack's seeded data, and no address bar, profile or notification from your own machine.
+
+Publish once the pull request exists and its branch is pushed, tied to the pull request's head as GitHub reports it, which must be the commit the evidence came from:
+
+```bash
+HEAD_SHA=$(gh api "repos/englishstreetventures/osn/pulls/<n>" --jq .head.sha)
+[ "$HEAD_SHA" = "$(git rev-parse HEAD)" ] || echo "head moved: rebuild the evidence first"
+gh api -X PUT "repos/englishstreetventures/osn/pulls/<n>/artifacts/<name>" \
+  -f type=<generic|embedded_html> -f commit_oid="$HEAD_SHA" -F body=@<artifact file> \
+  --jq '"\(.number) \(.name) \(.commit_oid)"'
+```
+
+- `type` is `generic` for `e2e-results` and `measurements`, and `embedded_html` for `screens`, on every publish: GitHub fixes it when the name is first used, and refuses a later publish of an HTML artifact that leaves it out.
+- Content is UTF-8 text; GitHub refuses binary. An image goes inside the HTML page as a `data:` URL; attaching one to a Markdown artifact needs the `gh pr-artifact` extension, which this repository does not use.
+- **Publishing again keeps every earlier version readable** in the artifact's history. It updates evidence; it never takes a leak back.
+- **A leak is taken back only by deleting the artifact**, which removes every version and cannot be undone. Delete it at once, before anything else, and tell the owner what it held:
+
+  ```bash
+  gh api -X DELETE "repos/englishstreetventures/osn/pulls/<n>/artifacts/<name>"
+  ```
+
+- **A version describes one commit.** GitHub's tab lists, by default, the versions tied to the pull request's head, so after a push one tied to an older commit drops out of view. After any push, run again the command behind each artifact and publish the new output; publish nothing the new commit has not been through.
+
+A test-plan row whose full output is in an artifact says so in **Result**, once the publish has printed its number: `7 flows pass, 0 fail — every flow in artifact e2e-results`. When a publish fails, the row names no artifact, and the report quotes GitHub's error.
 
 ### Owner actions, at the end of Impact
 
@@ -262,6 +316,8 @@ Each of these has shipped in this repository's pull requests.
 | Next steps with no issue | "Note for whoever lands second: rebase that paragraph and recount"; a `## Follow-ups` list | An issue number; a check nobody has made yet is an unverified line under the test plan |
 | File-list summary | A Summary built from function and file names | What changes, for whom, and why |
 | Personal detail | The owner's email address in a public body | Leave it out |
+| Evidence only in an artifact | An Impact number, a failing test or a screenshot the owner must see, shown only in the Artifacts tab | In the body; the artifact holds the rest of the output (Step 4 §Artifacts) |
+| Stale artifact | An artifact from before a review-fix push, describing a commit the branch has moved past | Run its command on the new head and publish it again |
 | Component with no way to see it | A pull request that adds or changes a `@shared/ui` component and names no story, so the owner reads the diff to picture it | `### Lab stories` at the end of `## Summary` |
 
 ## Step 6 — Open it, or edit it
@@ -307,6 +363,7 @@ Check before sending:
   ```
 
 - [ ] Every test-plan row has a command, a commit and what it printed, or `NOT RUN` and why.
+- [ ] Each artifact the body names is one Step 4 §Artifacts allows, its file passed that section's grep, and its publish printed a number. A branch that fixes or leaves open a tracker finding names none.
 
 Push the branch first (`git push -u origin HEAD`, never `--no-verify`), then open the pull request through REST, from the body file:
 
@@ -336,6 +393,12 @@ gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -F body=@PR-BODY.md --
 
 The API replaces the whole body. Once `retro` has appended its block the local file is behind: fetch the live body first (`gh api repos/englishstreetventures/osn/pulls/<n> --jq .body > PR-BODY.md`), edit that, and send it back.
 
+Publish the artifacts once it is open, and again after any push (Step 4 §Artifacts). The same merged-or-closed check comes first: a merged pull request's artifacts are part of its record too. List what the head has, with the commit each version describes:
+
+```bash
+gh api "repos/englishstreetventures/osn/pulls/<n>/artifacts" --jq '.[] | "\(.number) \(.name) \(.commit_oid)"'
+```
+
 ### Check the closes registered
 
 Straight after opening, before you report the number, ask GitHub which issues the merge will close. REST cannot say — an issue's timeline shows the same `cross-referenced` event for a closing line as for a plain mention. One GraphQL call can:
@@ -357,4 +420,4 @@ The permission classifier can refuse a write that adds a `Closes englishstreetve
 
 ## No network, no `gh`
 
-Write the body file anyway; it is the deliverable. Record that the pull request was not opened, the base it should target, and that its closes were not checked. Never describe a pull request as opened, or its closes as registered, when the command did not run.
+Write the body file anyway; it is the deliverable. Record that the pull request was not opened, the base it should target, that its closes were not checked, and that no artifact was published. The body names no artifact. Never describe a pull request as opened, or its closes as registered, when the command did not run.
