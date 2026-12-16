@@ -516,6 +516,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
                       WORKER_PURCHASE,
                       // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
                       inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
+                      ne(weddingUpgradePurchases.status, "expired"),
                     ),
                   )
                   .returning({ id: weddingUpgradePurchases.id }),

@@ -690,6 +690,7 @@ describe("settle: the wedding changes between the read and the write", () => {
     expect(writes.filter((w) => w === "update wedding_upgrade_purchases")).toHaveLength(3);
     expect(logs).toContain("ERROR");
     expect(logs).toContain("upgrade settle could not decide");
+    expect(logs).toContain(REF);
     expect(from.said()).toEqual(["purchaseStatus"]);
     expect(await settled("gold", "unknown")).toBe(before + 1);
   });
@@ -773,6 +774,7 @@ describe("settle: a refund the Worker made", () => {
       expect(await settler(db, from)()).toBe("done");
     });
     expect(logs).not.toContain("upgrade refund notice failed");
+    expect(logs).not.toContain("ERROR");
     expect(one(db, "SELECT owners_notified_at FROM platform_refunds")).toEqual({
       owners_notified_at: null,
     });
@@ -834,6 +836,7 @@ describe("settle: a refund the Worker made", () => {
       });
       expect(logs).toContain("ERROR");
       expect(logs).toContain("upgrade refund failed; a person must return the money");
+      expect(logs).toContain(REF);
       expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refund_failed"]);
       expect(mail.sent).toEqual([]);
       expect(await settled("gold", "refund_failed")).toBe(before + 1);
@@ -969,6 +972,25 @@ describe("settle: a refund a person made", () => {
     expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refunded_by_person"]);
   });
 
+  it.each([
+    ["row", { row: { status: "refunded" }, refund: { status: "refund_failed" } }],
+    ["record", { row: { status: "refund_failed" }, refund: { status: "refunded" } }],
+  ] as const)("leaves a %s already refunded as it was, and moves the other", async (...given) => {
+    const [kept, seeded] = given;
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    expect(await settler(db, worker("refunded_by_person"))()).toBe("done");
+    const at = (table: string) => one(db, `SELECT status, updated_at FROM ${table}`);
+    expect(at("wedding_upgrade_purchases")).toEqual({
+      status: "refunded",
+      updated_at: kept === "row" ? SEEDED_S : NOW_S,
+    });
+    expect(at("platform_refunds")).toEqual({
+      status: "refunded",
+      updated_at: kept === "record" ? SEEDED_S : NOW_S,
+    });
+  });
+
   it("says once that a wedding refunded after its grant may still hold the tier", async () => {
     const db = createDb(":memory:");
     seed(db, { tier: "gold", row: { status: "succeeded" }, sale: true });
@@ -980,12 +1002,85 @@ describe("settle: a refund a person made", () => {
     });
     expect(first).toContain("ERROR");
     expect(first).toContain(line);
+    expect(first).toContain(REF);
     expect(records(db)).toMatchObject({ row: { status: "refunded" }, tier: { tier: "gold" } });
     const second = await captureLogs(async () => {
       await settle();
     });
     expect(second).not.toContain(line);
   });
+});
+
+describe("settle: what it counts", () => {
+  const OUTCOMES = [
+    "granted",
+    "replayed",
+    "expired",
+    "refunded",
+    "auto_refunded",
+    "refund_failed",
+    "unknown",
+  ];
+
+  const counted = async (settle: () => Promise<unknown>) => {
+    const tally = () => Promise.all(OUTCOMES.map((outcome) => settled("gold", outcome)));
+    const before = await tally();
+    await settle();
+    const after = await tally();
+    return Object.fromEntries(
+      OUTCOMES.map((outcome, at) => [outcome, after[at]! - before[at]!] as const).filter(
+        ([, more]) => more !== 0,
+      ),
+    );
+  };
+
+  const REFUNDING = { row: { status: "refunding" }, refund: { status: "refunding" } } as const;
+  const FAILED = { row: { status: "refund_failed" }, refund: { status: "refund_failed" } } as const;
+  const LANDED = { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } } as const;
+
+  it.each([
+    ["an open page", "open", { row: { status: "pending" } }, {}],
+    ["a refund the Worker is making", "refunding", REFUNDING, {}],
+    ["a page that closed", "expired", { row: { status: "pending" } }, { expired: 1 }],
+    ["a grant", "paid", { row: { status: "pending" } }, { granted: 1 }],
+    ["a claim", "paid", { tier: "gold", row: { status: "pending" } }, {}],
+    ["a refund asked for again", "paid", FAILED, {}],
+    ["a refund that landed", "refunded", REFUNDING, { auto_refunded: 1 }],
+    ["a refund that failed", "refund_failed", REFUNDING, { refund_failed: 1 }],
+    ["a refund a person made", "refunded_by_person", REFUNDING, { refunded: 1 }],
+    ["a landed refund again", "refunded", LANDED, { replayed: 1 }],
+  ] as const)("counts %s", async (...given) => {
+    const [, status, seeded, expected] = given;
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    expect(await counted(settler(db, worker(status)))).toEqual(expected);
+  });
+
+  it.each([
+    ["expired", { row: { status: "pending" } }, "expired", "wedding_upgrade_purchases"],
+    ["refunded", REFUNDING, "auto_refunded", "platform_refunds"],
+    ["refund_failed", REFUNDING, "refund_failed", "platform_refunds"],
+    ["refunded_by_person", REFUNDING, "refunded", "wedding_upgrade_purchases"],
+  ] as const)(
+    "leaves the count, the log and the mail of a %s purchase to the settle that moved it",
+    async (...given) => {
+      const [status, seeded, landed, first] = given;
+      const db = createDb(":memory:");
+      seed(db, seeded);
+      const mail = mailbox();
+      beforeStatement(db, new RegExp(`^update "${first}"`, "i"), () =>
+        db.$client.exec(
+          `UPDATE wedding_upgrade_purchases SET status = '${landed}';
+           UPDATE platform_refunds SET status = '${landed}';`,
+        ),
+      );
+      const logs = await captureLogs(async () => {
+        expect(await counted(settler(db, worker(status), mail.notify))).toEqual({ replayed: 1 });
+      });
+      expect(mail.sent).toEqual([]);
+      expect(logs).not.toContain("ERROR");
+    },
+  );
 });
 
 describe("settle: records that do not fit the purchase", () => {
@@ -1001,6 +1096,10 @@ describe("settle: records that do not fit the purchase", () => {
     [
       "a refund already recorded as made",
       { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } },
+    ],
+    [
+      "a refund already recorded as made for a purged wedding",
+      { noWedding: true, refund: { status: "auto_refunded" } },
     ],
     ["a row bought at another tier", { row: { status: "pending", product: "crimson" } }],
     ["a row of a product that names no tier", { row: { status: "pending", product: "ai" } }],

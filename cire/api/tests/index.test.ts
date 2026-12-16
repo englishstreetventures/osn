@@ -2148,6 +2148,29 @@ describe("D1 session routing at the entry points", () => {
       }
     });
 
+    it("leaves the owners unmarked when it has no key to look them up with", async () => {
+      const mail = stubMail();
+      try {
+        const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue([await seedUpgrade("q_unmailed", refunding)], {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+        });
+        expect(run.outcomes).toEqual(["acked"]);
+        expect(mail.subjects).toEqual([]);
+        const record = DB.prepare(
+          "SELECT status, owners_notified_at FROM platform_refunds WHERE purchase_id = 'upg_q_unmailed'",
+        );
+        expect(await record.first<Record<string, unknown>>()).toEqual({
+          status: "auto_refunded",
+          owners_notified_at: null,
+        });
+      } finally {
+        mail.restore();
+      }
+    });
+
     it.each([
       ["grant", "paid", {}, 20],
       ["claim", "paid", { tier: "gold" }, 16],
