@@ -13,6 +13,7 @@ const CLAIM = t.Object({ claimSecret: t.String({ pattern: EMAIL_LINK_SECRET_PATT
 
 export function createEmailChangeRoutes(ctx: AuthRouteContext) {
   const { auth, run, handleError, rateLimit, socketIpOf, sessionMetaFrom, rl } = ctx;
+  const { forkCireOrganiserRevoke } = ctx;
 
   const callerAccount = async (
     authorization: string | undefined,
@@ -240,6 +241,7 @@ export function createEmailChangeRoutes(ctx: AuthRouteContext) {
               body.step_up_token,
               live.sessionHash,
               sessionMetaFrom(headers, socketIpOf({ server, request })),
+              (changedAccountId) => forkCireOrganiserRevoke(changedAccountId, "email_changed"),
             ),
           );
           return { email: result.email };

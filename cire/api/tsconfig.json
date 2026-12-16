@@ -4,10 +4,17 @@
   // import in Worker source fails `check`. The two Bun-only files are left out
   // here and checked, with the tests, by `tests/tsconfig.json`. The local D1
   // binding over bun:sqlite is the third such file.
+  //
+  // No declaration output: nothing imports this Worker's types. With it on,
+  // `bun check` prints every exported route factory's inferred Elysia type,
+  // and in some task orders that runs out of its stack, fails the check and
+  // leaves that file's other errors unreported.
   "extends": "@shared/typescript-config/base.json",
   "compilerOptions": {
     "lib": ["ES2023", "ES2024.Collection", "ESNext.TypedArrays"],
-    "types": ["@cloudflare/workers-types", "node"]
+    "types": ["@cloudflare/workers-types", "node"],
+    "declaration": false,
+    "declarationMap": false
   },
   "include": ["src/**/*", "worker-configuration.d.ts"],
   "exclude": ["src/local.ts", "src/db/setup.ts", "src/db/local-d1.ts"]

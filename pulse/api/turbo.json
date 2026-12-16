@@ -14,6 +14,7 @@
         "$TURBO_ROOT$/pulse/db/drizzle/**",
         "$TURBO_ROOT$/pulse/infra/tests/workerd/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/bun.lock"
       ],

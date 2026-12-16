@@ -3,20 +3,21 @@ title: Vendor billing — Cire Vendor Pro and the enquiry gate
 tags: [systems, cire, vendors, billing]
 related:
   - "[[cire-vendors]]"
-  - "[[billing-api]]"
+  - "[[cire-billing]]"
+  - "[[billing-worker]]"
   - "[[billing]]"
   - "[[email]]"
   - "[[production-deploy]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 # Vendor billing — Cire Vendor Pro and the enquiry gate
 
-A vendor organisation subscribes to Cire Vendor Pro, the feature `vendor_pro`, through the billing Worker ([[billing-api]]). The subscription buys tools, not visibility: every listing stays in the directory whether or not its organisation pays. What it buys today is the enquiry inside Cire. A couple's enquiry to a vendor that subscribes opens a conversation in Cire; one to a vendor that does not goes to the listing's address by email, and the couple is told so before they send. The design and its reasons are in [`docs/superpowers/specs/2026-12-05-vendor-billing-design.md`](../../docs/superpowers/specs/2026-12-05-vendor-billing-design.md); the listings, claims and enquiries themselves are in [[cire-vendors]].
+A vendor organisation subscribes to Cire Vendor Pro, the feature `vendor_pro`, through Cire's billing Worker ([[cire-billing]]). The subscription buys tools, not visibility: every listing stays in the directory whether or not its organisation pays. What it buys today is the enquiry inside Cire. A couple's enquiry to a vendor that subscribes opens a conversation in Cire; one to a vendor that does not goes to the listing's address by email, and the couple is told so before they send. The design and its reasons are in [`docs/superpowers/specs/2026-12-05-vendor-billing-design.md`](../../docs/superpowers/specs/2026-12-05-vendor-billing-design.md); the listings, claims and enquiries themselves are in [[cire-vendors]].
 
 ## Flags and bindings
 
-cire-api reaches the Worker over the `BILLING` service binding, which the cire stack declares on dev and on investigation stages only (`cireDeclaration` in [`declaration.ts`](../../cire/infra/src/declaration.ts)). Three flags govern it, each on only when exactly `"true"` ([`index.ts`](../../cire/api/src/index.ts)):
+cire-api reaches the Worker over the `BILLING` service binding, which the cire stack declares, inside the stack, to the billing Worker it also declares, on dev and on investigation stages only (`cireDeclaration` in [`declaration.ts`](../../cire/infra/src/declaration.ts)). Three flags govern it, each on only when exactly `"true"` (`vendorBillingFlags` in [`billing.ts`](../../cire/api/src/services/billing.ts)):
 
 | Flag | On | Dev |
 |---|---|---|
@@ -30,10 +31,10 @@ Two more variables exist for the local server alone ([`local.ts`](../../cire/api
 
 | Variable | What `local.ts` does with it |
 |---|---|
-| `BILLING_HTTP_URL` | answers the `BILLING` binding from a stand-in over HTTP: each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a loopback origin; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
+| `BILLING_HTTP_URL` | answers the `BILLING` binding over HTTP from a local billing Worker ([[billing-worker#Running it locally]]): each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a bare origin on a loopback host, or an `https` one on `*.localhost`; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
 | `CIRE_LOCAL_VENDOR_CHAT` | when exactly `"true"`, builds the vendor chat client from `ZAP_API_URL` and cire-api's ARC key, as the Worker does. Unset, the local server runs no vendor chat, so `bun run dev`, which exports `ZAP_API_URL`, is unchanged |
 
-The E2E suite sets both (§[[#End to end]]). The local server also reads the three flags from its environment.
+The E2E suite sets both (§[[#End to end]]); under `bun run dev:cire`, `dev-env` sets `BILLING_HTTP_URL` ([[devloop-urls]]), and nothing calls it until a flag in the table above is on in `cire/api/.env`. The local server also reads the three flags from its environment.
 
 ## Routes
 
@@ -119,7 +120,7 @@ Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A ref
 
 ## End to end
 
-`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing stand-in and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). The billing stand-in ([`billing.ts`](../../tools/e2e/src/billing.ts)) answers `check` in the Worker's own shape: an organisation holds `vendor_pro` when its reference is in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) or the flow has switched it on, and any other does not. It stands in for the Worker rather than running it, so the flow does not exercise a Stripe webhook or the RPC binding; the billing Worker's own tests cover those.
+`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing Worker and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). That Worker is the bundle the cire stack deploys, in workerd against local Stripe. The launcher starts a trial for each organisation in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) before any flow, and the flow ends and restarts Lumen's subscription, each through Checkout or a cancel at local Stripe and the signed webhook events that follow ([`billing.ts`](../../tools/e2e/src/billing.ts)). cire-api still reaches it over HTTP rather than the service binding, so the RPC binding is covered by the cire stack's own tests.
 
 On three Crimson weddings and one claimed listing, Lumen Photography:
 
@@ -127,8 +128,8 @@ On three Crimson weddings and one claimed listing, Lumen Photography:
 2. The subscription ends. The first Send answers 409 `replies_by_email`, writes nothing and mails nothing, and the line appears announced, ending "Send again to go ahead.", under the message box and above Send, with the message kept and no toast. The screenshot is `e2e-artifacts/screenshots/cire-registry-money/enquire-replies-by-email.png`.
 3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note and no reply box.
 4. Still unsubscribed, the composer on the second wedding shows the line as it opens, and the message box names it as its description (`enquire-replies-by-email-on-open.png`). The first Send goes by email with no refusal, since the composer sends what its read said: a second mail to Lumen, naming that wedding.
-5. Lumen subscribes again. On the third wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
-6. The stand-in served exactly seven `check` calls for Lumen.
+5. Lumen subscribes again, paid at once since its trial is spent. On the third wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
+6. cire-api made exactly seven `check` calls for Lumen, by the Worker's call ledger (`GET /__local/calls`).
 
 The results go to `e2e-artifacts/results.json` with no ids, thread URLs or whole mail texts, so a rerun matches it byte for byte.
 
@@ -138,16 +139,17 @@ Each step needs the one before it. Production checkout stays off until step 3 sh
 
 1. The billing Worker on dev ([#2692](https://github.com/englishstreetventures/osn/pull/2692), merged), and cire-api's billing routes and gate ([#1175](https://github.com/englishstreetventures/osn/issues/1175)), with the disclosure above.
 2. A dev check of `check` over the real binding before any production enforcement, since the E2E suite answers it over HTTP: turn enforcement on for dev, open the composer on a listing whose organisation holds no subscription, and turn enforcement off again. The line shows only when `check` answered over the binding (`free`); a call that failed answers `unavailable` and shows none, and `cire.billing.call.count` counts its outcome. Do not send: dev cire-api has no Resend or Zap, so a send answers 503 (`couple_email_unavailable`, or `vendor_chat_unavailable` for a claimed listing that subscribes).
-3. osn-api calls the billing Worker's `forget` for every organisation it deletes ([#2732](https://github.com/englishstreetventures/osn/issues/2732), [[account-deletion#Organisation billing]]); production checkout stays off until a musubi production release has deployed it, and until the billing Worker refuses to create a customer again under a reference it has forgotten. Until then, a checkout cire-api allowed just before an organisation's deletion can reach the Worker after its forget has answered, and make a Stripe customer and a payable session that nothing forgets ([[account-deletion-laws#What the proofs and the tests do not show]]).
+3. osn-api calls the billing Worker's `forget` for every organisation it deletes ([#2732](https://github.com/englishstreetventures/osn/issues/2732), [[account-deletion#Organisation billing]]); production checkout stays off until a cire production release has deployed the Worker, a musubi production release has bound osn-api to its `BillingErasure` (englishstreetventures/osn#2773), and the billing Worker refuses to create a customer again under a reference it has forgotten. Until then, a checkout cire-api allowed just before an organisation's deletion can reach the Worker after its forget has answered, and make a Stripe customer and a payable session that nothing forgets ([[account-deletion-laws#What the proofs and the tests do not show]]).
 4. The vendor portal's billing view ([#1176](https://github.com/englishstreetventures/osn/issues/1176)), where Checkout and the customer portal send the vendor back (§[[#What the vendor sees]]).
 5. [#1177](https://github.com/englishstreetventures/osn/issues/1177) (GST, Stripe Tax and the billing compliance work), then checkout on the Worker, then INR prices.
 6. Enforcement only on a tier with Resend and Zap, and only once checkout is on there, so a vendor sent to email can subscribe.
-7. Production: the Worker's own production steps ([[billing-api#Production]]); a pull request that declares `BILLING` and the three flags, all off, on the production cire stack; then checkout; enforcement last ([[production-deploy#3.10 Vendor billing (cire-api)]]).
+7. Production: the Worker's own production steps ([[cire-billing#Production]]); a pull request that declares `BILLING` and the three flags, all off, on the production cire stack; then checkout; enforcement last ([[production-deploy#3.10 Vendor billing (cire-api)]]).
 
 ## Related
 
 - [[cire-vendors]] — listings, claims, the hand-off and the enquiry routes
-- [[billing-api]] — the billing Worker: `check`, `status`, `checkout`, `portal`, `catalogue` and `forget`
+- [[cire-billing]] — Cire's billing Worker: its plans, bindings, hosts and production steps
+- [[billing-worker]] — the billing Worker's calls: `check`, `status`, `checkout`, `portal`, `catalogue` and `forget`
 - [[billing]] — `@shared/billing`, which the Worker runs
 - [[email]] — the reply-to an email enquiry carries
 - [[production-deploy]] — §3.10, turning vendor billing on in production

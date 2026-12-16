@@ -179,6 +179,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   });
   const dialogAlert = page.getByRole("dialog").getByRole("alert");
+  const dialogLine = dialogAlert.locator("xpath=ancestor::div[@id][1]");
 
   const pairingCode = await flow.step("register: read the number on the waiting screen", () =>
     waitingScreenNumber(page),
@@ -498,8 +499,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await expect(identifierField).toHaveAccessibleDescription(
         `Error: ${WAIT} Lost your passkey?`,
       );
-      rateLimitedLine = (await dialogAlert.textContent()) ?? "";
-      const lineId = (await dialogAlert.getAttribute("id")) ?? "";
+      rateLimitedLine = (await dialogLine.textContent()) ?? "";
+      const lineId = (await dialogLine.getAttribute("id")) ?? "";
       describedByLine =
         lineId !== "" &&
         ((await identifierField.getAttribute("aria-describedby")) ?? "")
@@ -518,6 +519,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check(
     "the way out is a button inside the line",
     1,
+    await dialogLine.getByRole("button", { name: "Lost your passkey?" }).count(),
+  );
+  flow.check(
+    "the alert holds the words and not the way out",
+    0,
     await dialogAlert.getByRole("button", { name: "Lost your passkey?" }).count(),
   );
   flow.check(
@@ -730,6 +736,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const nav = page.getByRole("link", { name: "Settings" }).first();
   const profilesList = `${ORIGINS.osnApi}/profiles/list`;
   const profilesNotice = page.getByRole("alert").filter({ hasText: "Your profiles didn't load." });
+  const profilesLine = profilesNotice.locator("..");
   await flow.step("a failed profile list keeps the shell", async () => {
     const handler = refuse("GET", 500, "internal_error");
     await page.route(profilesList, handler);
@@ -744,7 +751,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check(
     "the failed list says so, and nothing more for a 500",
     "Error: Your profiles didn't load. Try again",
-    (await profilesNotice.textContent()) ?? "",
+    (await profilesLine.textContent()) ?? "",
   );
   await musubiNotice(flow, page, "profiles-failed", profilesNotice, "--ui-danger");
   let rateLimitedList = "";
@@ -752,10 +759,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     const handler = refuse("GET", 429, "rate_limited");
     await page.route(profilesList, handler);
     try {
-      await profilesNotice.getByRole("button", { name: "Try again" }).click();
+      await profilesLine.getByRole("button", { name: "Try again" }).click();
       await expect(profilesNotice).toContainText(WAIT);
-      await expect(profilesNotice.getByRole("button", { name: "Try again" })).toBeVisible();
-      rateLimitedList = (await profilesNotice.textContent()) ?? "";
+      await expect(profilesLine.getByRole("button", { name: "Try again" })).toBeVisible();
+      rateLimitedList = (await profilesLine.textContent()) ?? "";
     } finally {
       await page.unroute(profilesList, handler);
     }
@@ -767,7 +774,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   const listsBeforeRetry = flow.count("GET osn-api /profiles/list 200");
   await flow.step("the profile list's Try again lists again", async () => {
-    await profilesNotice.getByRole("button", { name: "Try again" }).click();
+    await profilesLine.getByRole("button", { name: "Try again" }).click();
     await expect(profilesNotice).toHaveCount(0);
   });
   flow.check(
@@ -787,7 +794,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await connectionsLink.click();
       await expect(pageNotice).toBeVisible();
       await expect(nav).toBeVisible();
-      pageLine = (await pageNotice.textContent()) ?? "";
+      pageLine = (await pageNotice.locator("..").textContent()) ?? "";
       await musubiNotice(flow, page, "page-failed", pageNotice, "--ui-danger");
       await nav.click();
       await expect(page.getByText("Handles cannot be changed.", { exact: true })).toBeVisible();
@@ -796,7 +803,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     } finally {
       await page.unroute(connectionsList, handler);
     }
-    await pageNotice.getByRole("button", { name: "Try again" }).click();
+    await pageNotice.locator("..").getByRole("button", { name: "Try again" }).click();
     await expect(pageNotice).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Connection filters" })).toBeVisible();
   });
@@ -1469,6 +1476,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const refusedGrantsBefore = flow.count("POST osn-api /token 400");
   const sentBefore = sum(securityGets());
   const signedOutNotice = page.getByRole("alert").filter({ hasText: "You've been signed out." });
+  const signedOutLine = signedOutNotice.locator("..");
   await flow.step("a refused refresh signs the page out", async () => {
     await context.clearCookies({ name: "osn_session" });
     await pastExpiry();
@@ -1502,10 +1510,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await flow.step("on a phone, the notice and the top bar open their dialogs", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     try {
-      noticeSignInHeight = await signedOutNotice
+      noticeSignInHeight = await signedOutLine
         .getByRole("button", { name: "Sign in" })
         .evaluate((el) => getComputedStyle(el).height);
-      await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
+      await signedOutLine.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       phoneSignIn = true;
       await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
@@ -1548,7 +1556,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let placeholdersAfterSignIn = 0;
   try {
     await flow.step("signing in from the notice clears it", async () => {
-      await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
+      await signedOutLine.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       await identifierField.fill(`@${ada.handle}`);
       const sent = page.waitForRequest(

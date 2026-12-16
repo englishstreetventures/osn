@@ -1074,9 +1074,10 @@ describe("HostsPanel", () => {
       expect(scopeSelect("@bob").value).toBe("own");
 
       pick("@bob", "full");
-      screen
-        .getByRole("dialog", { name: /Confirm showing the whole run sheet/i })
-        .dispatchEvent(new Event("close"));
+      fireEvent.keyDown(
+        screen.getByRole("dialog", { name: /Confirm showing the whole run sheet/i }),
+        { key: "Escape" },
+      );
 
       await waitFor(() => expect(scopeSelect("@bob").value).toBe("own"));
       expect(authFetchMock).toHaveBeenCalledTimes(1);
@@ -1814,6 +1815,9 @@ describe("HostsPanel", () => {
       render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
       await waitFor(() =>
         expect(screen.getByText(/reached its plan's limit of 6 people/i)).toBeTruthy(),
+      );
+      expect(screen.getByText(/reached its plan's limit of 6 people/i).textContent).toBe(
+        "This wedding has reached its plan's limit of 6 people. Remove someone, or upgrade to Gold.",
       );
       expect(screen.queryByRole("combobox", { name: /OSN handle/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /Add host/i })).toBeNull();

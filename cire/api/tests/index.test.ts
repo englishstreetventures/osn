@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
+import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { Effect } from "effect";
 import { Compiled, Elysia } from "elysia";
 import { Miniflare } from "miniflare";
@@ -23,6 +25,7 @@ import { jsonBody } from "./test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
+import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -1008,13 +1011,24 @@ describe("D1 session routing at the entry points", () => {
     cron: string = DAILY_CRON,
   ) => {
     const probe = probeD1();
-    const env = { ...BASE_ENV, ...extraEnv, DB: probe.binding } as unknown as Parameters<
-      NonNullable<typeof handler.scheduled>
-    >[1];
+    const env = {
+      ...BASE_ENV,
+      DELETION_RECORDS: memoryDeletionRecordBucket(),
+      ...extraEnv,
+      DB: probe.binding,
+    } as unknown as Parameters<NonNullable<typeof handler.scheduled>>[1];
 
     const pending: Promise<unknown>[] = [];
+    const opened: string[] = [];
     const cronCtx = {
       ...ctx,
+      tracing: {
+        ...ctx.tracing,
+        startSpan: (name: string) => {
+          opened.push(name);
+          return new StubSpan();
+        },
+      },
       waitUntil: (promise: Promise<unknown>) => {
         onWaitUntil?.();
         pending.push(promise);
@@ -1027,7 +1041,7 @@ describe("D1 session routing at the entry points", () => {
       cronCtx,
     );
     await Promise.allSettled(pending);
-    return { pending, probe };
+    return { pending, probe, opened };
   };
 
   it("runs every sweep on the mirrored runtime, so each opens its span in the cron's trace", async () => {
@@ -1040,9 +1054,11 @@ describe("D1 session routing at the entry points", () => {
       },
     };
     const probe = probeD1();
-    const env = { ...BASE_ENV, DB: probe.binding } as unknown as Parameters<
-      NonNullable<typeof handler.scheduled>
-    >[1];
+    const env = {
+      ...BASE_ENV,
+      DELETION_RECORDS: memoryDeletionRecordBucket(),
+      DB: probe.binding,
+    } as unknown as Parameters<NonNullable<typeof handler.scheduled>>[1];
     const pending: Promise<unknown>[] = [];
     const cronCtx = {
       ...ctx,
@@ -1150,17 +1166,88 @@ describe("D1 session routing at the entry points", () => {
     expect(sweep).toHaveLength(1);
   }, 30_000);
 
-  it("gives the wedding purge a session of its own", async () => {
-    const { probe } = await runCron();
-    const purge = probe.sessionQueries.filter((queries) =>
-      queries.some((q) => /deleted_at" <= \?/.test(q)),
-    );
+  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands or a deployed tier binds no bucket", async () => {
+    const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+      probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
+    const { probe, opened } = await runCron();
+    expect(opened).toContain("cire.maintenance.purgeDeletedWeddings");
+    const purge = purgeQueries(probe);
     expect(purge).toHaveLength(1);
     expect(purge[0]!.filter((q) => q.startsWith("batch:"))).toEqual(["batch:2"]);
     const statements = purge[0]!.filter((q) => !q.startsWith("bind:") && !q.startsWith("batch:"));
     expect(statements).toHaveLength(2);
     expect(statements.every((q) => q.includes('"weddings"'))).toBe(true);
+
+    const bucket = memoryDeletionRecordBucket();
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+    let stopped: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      stopped = await runCron({ DELETION_RECORDS: bucket });
+    });
+    expect(stopped!.pending).toHaveLength(11);
+    expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
+    expect(purgeQueries(stopped!.probe)).toHaveLength(0);
+    expect(logs).toMatch(/WARN[^\n]*deletion sweeps stopped\n\{"age_days":0\}/);
+
+    let unbound: Awaited<ReturnType<typeof runCron>> | undefined;
+    const unboundLogs = await captureLogs(async () => {
+      unbound = await runCron({ DELETION_RECORDS: undefined });
+    });
+    expect(unbound!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    expect(unbound!.opened).toContain("cire.retention.sweepExpiredGuestData");
+    expect(purgeQueries(unbound!.probe)).toHaveLength(0);
+    expect(unboundLogs).toMatch(
+      /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/,
+    );
   }, 30_000);
+
+  it("hands the purge both R2 buckets, so a purged wedding's sheets and assets are deleted", async () => {
+    const id = "wed_cron_purged";
+    const d1 = drizzle(DB);
+    for (const statement of fullWeddingStatements(id, {
+      deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+    })) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await d1.run(statement);
+    }
+    const recording = () => {
+      const deleted: string[] = [];
+      return {
+        deleted,
+        bucket: {
+          list: () => Promise.resolve({ objects: [], truncated: false }),
+          delete: (keys: string | string[]) => {
+            deleted.push(...(Array.isArray(keys) ? keys : [keys]));
+            return Promise.resolve();
+          },
+          head: () => Promise.resolve(null),
+          get: () => Promise.resolve(null),
+          put: () => Promise.resolve(),
+        },
+      };
+    };
+    const sheets = recording();
+    const assets = recording();
+    try {
+      const { opened } = await runCron({ SHEETS: sheets.bucket, ASSETS: assets.bucket });
+      expect(opened).toContain("cire.maintenance.purgeDeletedWeddings");
+      const left = await DB.prepare("SELECT count(*) AS n FROM weddings WHERE id = ?")
+        .bind(id)
+        .first<{ n: number }>();
+      expect(left?.n).toBe(0);
+      const keys = fullWeddingKeys(id);
+      expect(sheets.deleted.toSorted()).toEqual(keys.sheets.toSorted());
+      expect(assets.deleted.toSorted()).toEqual(keys.assets.toSorted());
+    } finally {
+      await DB.batch([
+        DB.prepare("DELETE FROM weddings WHERE id = ?").bind(id),
+        DB.prepare("DELETE FROM platform_sales WHERE id = ?").bind(`sale_${id}`),
+        DB.prepare("DELETE FROM unlock_codes WHERE id = ?").bind(`ulc_${id}`),
+        DB.prepare("DELETE FROM directory_vendors WHERE id = ?").bind(`dv_${id}`),
+      ]);
+    }
+  });
 
   it("gives the cire-sheets reconciliation a session of its own: a live sample read first, then one lookup", async () => {
     await DB.batch([
@@ -2464,5 +2551,73 @@ describe("one app per isolate, however requests arrive", () => {
     expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
     expect(logs.split(KEPT_APP).length - 1).toBe(1);
     expect(logs).toContain('{"binding":"DB"}');
+  });
+
+  it("sees each per-run bearer put, changed and deleted while it keeps its app", async () => {
+    const entry = (tag: string): Promise<{ default: typeof handler }> =>
+      import(`../src/index.ts?${tag}`);
+    const { default: fresh } = await entry("run-secrets");
+    const hasProgram = spyOn(Compiled, "hasProgram");
+    const FIRST = "first-run-bearer-".repeat(3);
+    const SECOND = "second-run-bearer-".repeat(3);
+    const now = Date.now();
+    const routes = {
+      CIRE_DELETION_REPLAY_SECRET: {
+        path: "/internal/deletion-records/replay",
+        body: { since: now - 7_200_000, restoredAt: now - 60_000, run: now, dryRun: true },
+      },
+      CIRE_OPERATOR_ERASURE_SECRET: { path: "/internal/erase-cire-data", body: {} },
+    };
+    let calls = 0;
+    const call = async (
+      name: keyof typeof routes,
+      held: string | undefined,
+      presented: string,
+    ): Promise<string> => {
+      calls += 1;
+      const { path, body } = routes[name];
+      const sent = new Request(`https://api.example.com${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${presented}`,
+          "cf-connecting-ip": `203.0.113.${100 + calls}`,
+        },
+        body: JSON.stringify(body),
+      }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+      const response = await fresh.fetch!(sent, envOn(bindingOn(), { [name]: held }), ctx);
+      return `${response.status} ${((await response.json()) as { error: string }).error}`;
+    };
+    const run = async (name: keyof typeof routes) => [
+      await call(name, undefined, FIRST),
+      await call(name, FIRST, FIRST),
+      await call(name, SECOND, FIRST),
+      await call(name, SECOND, SECOND),
+      await call(name, undefined, SECOND),
+    ];
+    const answers: Record<string, string[]> = {};
+    const logs = await captureLogs(async () => {
+      await fresh.fetch!(request(), envOn(bindingOn()), ctx);
+      hasProgram.mockImplementation((id) => id instanceof Elysia);
+      answers.replay = await run("CIRE_DELETION_REPLAY_SECRET");
+      answers.erasure = await run("CIRE_OPERATOR_ERASURE_SECRET");
+    }).finally(() => hasProgram.mockRestore());
+    expect(answers).toEqual({
+      replay: [
+        "501 The deletion replay is off on this instance",
+        "501 no_bucket",
+        "401 Unauthorized",
+        "501 no_bucket",
+        "501 The deletion replay is off on this instance",
+      ],
+      erasure: [
+        "503 unavailable",
+        "400 invalid_request",
+        "401 unauthorised",
+        "400 invalid_request",
+        "503 unavailable",
+      ],
+    });
+    expect(logs.split(UNNAMED_TIER).length - 1).toBe(1);
   });
 });

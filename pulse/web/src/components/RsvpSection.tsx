@@ -148,13 +148,12 @@ export function RsvpSection(props: {
         </div>
       </Show>
 
-      <Show when={modalOpen()}>
-        <RsvpModal
-          event={props.event}
-          currentProfileId={props.currentProfileId}
-          onClose={() => setModalOpen(false)}
-        />
-      </Show>
+      <RsvpModal
+        open={modalOpen()}
+        event={props.event}
+        currentProfileId={props.currentProfileId}
+        onClose={() => setModalOpen(false)}
+      />
     </Card>
   );
 }

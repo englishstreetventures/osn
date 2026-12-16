@@ -326,7 +326,7 @@ describe("apiWorkerProps", () => {
   });
 
   test("SW2: on production, whose secrets stay on the Workers, any secret passed is refused, naming it, and none is required", () => {
-    for (const worker of ["osn-api", "billing-api", "cire-api", "zap-api"] as const) {
+    for (const worker of ["osn-api", "billing-api-cire", "cire-api", "zap-api"] as const) {
       const row = tierSecrets(worker, "production");
       expect(row.source).toBe("worker");
       const secrets = Object.fromEntries(
@@ -394,13 +394,14 @@ describe("apiWorkerProps", () => {
     expect(apiWorkerProps({ ...cireApiDev, bundle: false })).not.toHaveProperty("build");
   });
 
-  test("B10: a Worker with an AOT entry bundles through the Elysia AOT plugin, ships with the capture constant false, and keeps rolldown's own module order, under which Elysia's validator cycle initialises", () => {
+  test("B10: a Worker with an AOT entry bundles through the Elysia AOT plugin, points its capture import at nothing unless the plugin resolves it, ships with the capture constant false, and keeps rolldown's own module order, under which Elysia's validator cycle initialises", () => {
     const build = apiWorkerProps({
       ...cireApiDev,
       aot: { entry: "../../cire/api/src/aot-capture.ts" },
     }).build;
     expect(build?.input?.external).toEqual(["lightningcss", "fsevents", "drizzle-orm/bun-sqlite"]);
     expect(build?.output).toEqual({ strictExecutionOrder: false });
+    expect(Object.keys(build?.input?.resolve?.alias ?? {})).toEqual(["./aot-capture$"]);
     expect(build?.input?.transform?.define).toEqual({
       __AOT_CAPTURE__: "false",
       __AOT_STAGE__: JSON.stringify("dev"),

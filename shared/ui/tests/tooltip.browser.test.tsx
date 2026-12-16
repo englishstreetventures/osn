@@ -223,7 +223,7 @@ describe("Tooltip and Escape", () => {
     await vi.waitFor(() => expect(popover.isConnected).toBe(false), { timeout: 2000 });
   });
 
-  it("closes the tip and leaves a Kobalte dialog it sits in open; a second Escape closes the dialog", async () => {
+  it("closes the tip and leaves a dialog it sits in open; a second Escape closes the dialog", async () => {
     render(() => (
       <Dialog>
         <DialogTrigger>Open dialog</DialogTrigger>
@@ -253,7 +253,7 @@ describe("Tooltip and Escape", () => {
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 2000 });
   });
 
-  it("stays open for a press on its panel inside a Kobalte dialog, and leaves the dialog open", async () => {
+  it("stays open for a press on its panel inside a dialog, and leaves the dialog open", async () => {
     render(() => (
       <Dialog>
         <DialogTrigger>Open dialog</DialogTrigger>

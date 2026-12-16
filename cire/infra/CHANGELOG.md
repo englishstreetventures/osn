@@ -1,5 +1,40 @@
 # @cire/infra
 
+## 0.8.2
+
+### Patch Changes
+
+- f083986: An API Worker bundled without the Elysia AOT plugin now fails at plan time, before any upload: `apiBundleOptions` aliases the capture import so that only the plugin's `resolveId` resolves it. `bundle-worker.ts` builds each stack-declared Worker through the provider's own `diff`, so the workerd tiers boot the bundle a deploy uploads.
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+
+## 0.8.1
+
+### Patch Changes
+
+- d736c13: Run Cire's billing Worker locally. `@tools/local-billing` bundles `cire/billing`'s entry as the cire stack does and runs it in workerd through Miniflare, with a local D1 migrated at boot, the tick and purchase-change queues, and a loopback-only bridge for the webhook, the `BillingService` calls, `forget` and the `/__local/*` admin routes (`bun run --cwd tools/local-billing start`). It refuses a Stripe key that is not test-mode, a listen host that is not loopback, and a `BILLING_EVENTS_URL` that is not a loopback origin, and follows no redirect from that URL. The webhook signing secret, and the Stripe key when none is set, are drawn at each boot; local Stripe answers only requests that carry the Worker's key. Local Stripe's objects are saved beside the D1, so a restart keeps both. `@tools/local-stripe` answers the Stripe calls the Worker makes, in process: it expires sessions, ends trials and renews periods by its clock, pays a subscription's invoices with `invoice.paid`, cancels a deleted customer's subscriptions, answers 409 to a second request under an idempotency key in flight, and signs and delivers its events, retrying a refused one in the background. `@cire/infra` exports the billing Worker's compatibility and build options as `BILLING_WORKER_COMPATIBILITY` and `BILLING_WORKER_BUILD` from `@cire/infra/billing-worker`, which the stack's Worker props match and the local runner reads; the deployed Worker does not change.
+
+## 0.8.0
+
+### Minor Changes
+
+- 070ee2a: Sell one-off products from the billing Worker. A catalogue names one consumer and its products; the Worker sells them only when `BILLING_EVENTS` and `BILLING_TICK` are bound and `BILLING_PURCHASE_RETURN_ORIGINS` names an origin, and otherwise answers every purchase call `purchases_off`. `BillingService` gains `purchase`, `purchaseStatus`, `completePurchase`, `refundPurchase` and `acknowledgePurchase`; `purchase` stays off until `BILLING_PURCHASE_ENABLED` is `true`. Checkout and `purchase` accept a test-mode Stripe key only when `OSN_ENV` is `dev` or `local`; any other value, or none, needs a live-mode key. Each change goes to `BILLING_EVENTS` as its reference and status, and the cron drops a tick on `BILLING_TICK`, which the Worker consumes to run the purchase cron, with each purchase gap a minute short of the 15-minute ticks. A migration adds `billing_purchases`. `@shared/billing`: an instance with no products over a storage that has the purchases table answers a purchase event for a purchase it holds 500 `selling_off` before any claim, so Stripe delivers it again, and still answers 200 `ignored` when it holds none. `@cire/billing` sells the three wedding upgrades to `cire`, and the cire stack gives the dev billing Worker its two queues and the tick consumer; production and investigation stages sell nothing.
+- 0219166: Move the billing Worker into the cire stack. `@shared/billing-worker` holds the Worker for any product, built from a catalogue the product supplies, and names its metrics `osn.billing_worker.*`. `@cire/billing` holds Cire's vendor plans and the entry the cire stack deploys as `billing-api-cire-<stage>`, at `billing.cireweddings.com` on production and `billing.cire.<DEV_DOMAIN>` on dev, with `billing-db-dev` and `billing-db-prod` adopted by the cire stack. cire-api binds it inside the stack. The musubi stack declares neither the Worker nor its database, and osn-api's `BILLING` binding waits for englishstreetventures/osn#2773. The musubi, zap and pulse stacks' tests skip billing Worker changes.
+
+### Patch Changes
+
+- Updated dependencies [0219166]
+- Updated dependencies [070ee2a]
+  - @shared/infra@0.18.0
+
+## 0.7.3
+
+### Patch Changes
+
+- 6437210: The check of what cire-api reads on dev names `CIRE_DELETION_REPLAY_SECRET` as deliberately unset there: without it the replay of the deletion records answers 501.
+- Updated dependencies [6437210]
+  - @shared/infra@0.17.1
+
 ## 0.7.2
 
 ### Patch Changes

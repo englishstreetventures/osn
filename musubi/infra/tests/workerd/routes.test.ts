@@ -176,6 +176,10 @@ describe.each(["dev", "production"] as const)(
       );
     });
 
+    test("K11: the bundle is the one the provider's own diff built, the one a deploy uploads", () => {
+      expect(built.built).toBe("diff");
+    });
+
     test("K11: the AOT bundle is one module, so rolldown's own execution order splits no chunk", () => {
       expect(built.modules.filter((module) => !module.endsWith(".map"))).toEqual([built.main]);
     });

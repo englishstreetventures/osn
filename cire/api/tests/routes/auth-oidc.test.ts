@@ -1,14 +1,17 @@
-import { describe, it, expect, beforeAll } from "bun:test";
+import { afterEach, describe, it, expect, beforeAll, setSystemTime } from "bun:test";
 
 import { families, guests, organiserSessions } from "@cire/db";
 import { beginLogin } from "@shared/osn-auth-client/oidc-rp";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import { createRateLimiter } from "@shared/rate-limit";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
+import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
+import { DbService } from "../../src/db";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
+import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, failStatements, jsonBody } from "../test-helpers";
 import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import {
@@ -57,21 +60,38 @@ async function startedTx(config: OidcConfig, returnTo = TEST_RETURN_TO) {
   return { tx: started.tx, state, nonce };
 }
 
-async function signIn(
+const revokeProfile = (db: Db, osnProfileId: string): Promise<void> =>
+  Effect.runPromise(
+    organiserSessionService
+      .revokeAllForProfile(osnProfileId, "acc_person")
+      .pipe(Effect.provideService(DbService, db)),
+  );
+
+async function callback(
   db: Db,
   overrides: Parameters<OidcTestIssuer["signIdToken"]>[0] = {},
-): Promise<string> {
+  beforeToken: () => Promise<void> = async () => {},
+): Promise<Response> {
   const config = issuer.config();
   const { tx, state, nonce } = await startedTx(config);
   const idToken = await issuer.signIdToken({ nonce, ...overrides });
-  const app = mkApp(db, {
-    oidc: { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+  const token = stubTokenEndpoint(async () => {
+    await beforeToken();
+    return tokenResponse(idToken);
   });
+  const app = mkApp(db, { oidc: { ...config, _fetch: token.fetch } });
   const res = await appRequest(app, `/api/auth/oidc/callback?code=c&state=${state}`, {
     headers: { cookie: `${OIDC_TX_COOKIE_NAME}=${tx}` },
   });
   expect(res.status).toBe(302);
-  const cookie = setCookie(res, ORGANISER_COOKIE_NAME);
+  return res;
+}
+
+async function signIn(
+  db: Db,
+  overrides: Parameters<OidcTestIssuer["signIdToken"]>[0] = {},
+): Promise<string> {
+  const cookie = setCookie(await callback(db, overrides), ORGANISER_COOKIE_NAME);
   if (!cookie) throw new Error("callback set no session cookie");
   return cookieValue(cookie);
 }
@@ -469,6 +489,10 @@ describe("GET /api/auth/oidc/callback", () => {
   });
 
   describe("the address kept for a linked guest seat", () => {
+    afterEach(() => {
+      setSystemTime();
+    });
+
     const seats = (db: ReturnType<typeof createDb>) => {
       const byFamily = new Map<string, string>();
       for (const g of db
@@ -535,6 +559,106 @@ describe("GET /api/auth/oidc/callback", () => {
           [d]: "else@example.test",
         });
       }
+    });
+
+    const storedAddresses = (db: ReturnType<typeof createDb>) =>
+      db
+        .select({ email: organiserSessions.email })
+        .from(organiserSessions)
+        .where(isNotNull(organiserSessions.email))
+        .all()
+        .map((row) => row.email);
+
+    const REVOKED = [
+      ["in the second it began, with a linked seat", 0, 0, true],
+      ["in the second it began, with no linked seat", 0, 0, false],
+      ["in a later second, with a linked seat", 1, 3, true],
+      ["in a later second, with no linked seat", 1, 3, false],
+    ] as const;
+
+    it.each(REVOKED)(
+      "signs nobody in and stores no address when the profile's sessions are revoked %s, and signs the next one in",
+      async (_, revokedAfter, madeAfter, linked) => {
+        const db = createDb(":memory:");
+        seedDb(db);
+        const { a } = seats(db);
+        if (linked) {
+          insertGuestAccountLink(db, {
+            guestId: a,
+            osnAccountId: "acc_person",
+            osnProfileId: TEST_PROFILE_ID,
+            accountEmail: "old@example.test",
+          });
+        }
+        const kept = (email: string | null) => (linked ? { [a]: email } : {});
+        const began = Math.floor(Date.now() / 1000);
+        const at = (seconds: number) => setSystemTime(new Date((began + seconds) * 1000));
+
+        at(0);
+        const refused = await callback(db, { email: "old@example.test" }, async () => {
+          at(revokedAfter);
+          await revokeProfile(db, TEST_PROFILE_ID);
+          at(madeAfter);
+        });
+        expect(new URL(refused.headers.get("location")!).searchParams.get("auth_error")).toBe(
+          "sign_in_failed",
+        );
+        expect(setCookie(refused, ORGANISER_COOKIE_NAME)).toBeUndefined();
+        expect(storedAddresses(db)).toEqual([]);
+        expect(accountEmails(db)).toEqual(kept(null));
+
+        at(madeAfter + 1);
+        await signIn(db, { email: "new@example.test" });
+        expect(storedAddresses(db)).toEqual(["new@example.test"]);
+        expect(accountEmails(db)).toEqual(kept("new@example.test"));
+      },
+    );
+
+    it("goes by the profile's last revoke, not its first", async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const start = Date.now();
+      const at = (seconds: number) => setSystemTime(new Date(start + seconds * 1000));
+
+      at(0);
+      await revokeProfile(db, TEST_PROFILE_ID);
+      at(60);
+      const refused = await callback(db, { email: "old@example.test" }, async () => {
+        at(61);
+        await revokeProfile(db, TEST_PROFILE_ID);
+      });
+      expect(setCookie(refused, ORGANISER_COOKIE_NAME)).toBeUndefined();
+      expect(storedAddresses(db)).toEqual([]);
+    });
+
+    it("signs nobody in after a revoke when the address cannot be kept either", async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const { a } = seats(db);
+      insertGuestAccountLink(db, {
+        guestId: a,
+        osnAccountId: "acc_person",
+        osnProfileId: TEST_PROFILE_ID,
+        accountEmail: "old@example.test",
+      });
+      let failed = () => 0;
+      const refused = await callback(db, { email: "old@example.test" }, async () => {
+        await revokeProfile(db, TEST_PROFILE_ID);
+        failed = failStatements(db, (sql) => /^update "guest_account_links"/i.test(sql)).failed;
+      });
+      expect(failed()).toBe(1);
+      expect(setCookie(refused, ORGANISER_COOKIE_NAME)).toBeUndefined();
+      expect(storedAddresses(db)).toEqual([]);
+    });
+
+    it("signs a profile in while another profile's sessions are revoked", async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const res = await callback(db, { email: "person@example.test" }, () =>
+        revokeProfile(db, "usr_another_profile"),
+      );
+      expect(setCookie(res, ORGANISER_COOKIE_NAME)).toBeTruthy();
+      expect(storedAddresses(db)).toEqual(["person@example.test"]);
     });
 
     it("signs the guest in even when the address cannot be kept", async () => {

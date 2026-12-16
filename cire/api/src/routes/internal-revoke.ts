@@ -18,15 +18,23 @@ const PREFIX = "/internal";
  * An organiser's cire session is a 7-day opaque cookie minted from an OSN OIDC
  * sign-in; cire holds no other live credential for them. Left alone it lives out
  * its full TTL whatever happens on the OSN side. osn-api calls this endpoint,
- * once per profile of the account, when the account signs out everywhere else
- * or revokes cire's connection (`osn/api/src/services/cire-organiser-revoke.ts`),
+ * once per profile of the account, when the account signs out everywhere else,
+ * revokes cire's connection, changes its email, disowns a recovery or asks for
+ * its deletion, and once for a profile the account deletes
+ * (`osn/api/src/services/cire-organiser-revoke.ts`),
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
- * The body is `{ osnProfileId, osnAccountId? }`. With the account id, the
- * address kept for the account's guest links goes whichever profile made them,
- * one that has since been deleted included; without it, only where this profile
- * made one. Optional because the two Workers deploy apart.
+ * The body is `{ osnProfileId, osnAccountId?, linksProfileId?, requestId? }`.
+ * With the account id, the address kept for the account's guest links goes
+ * whichever profile made them; without it, only where this profile made one.
+ * For a deleted profile, whose account lives on, osn-api sends `linksProfileId`
+ * in its place: the profile that holds the deleted one's guest links from now
+ * on, with the address they hold.
+ * `requestId` is a UUID, the same in every try of one request, so a try of a
+ * request already carried out changes nothing; a request without one is always
+ * new. A field the route does not know is ignored, because the two Workers
+ * deploy apart.
  *
  * **Auth.** cire-api is otherwise only an ARC *client* (it signs tokens to call
  * osn-api) and has no inbound ARC verifier — standing up osn-api key
@@ -75,13 +83,19 @@ const bearer = (header: string | null): string | null => {
 /** The shortest secret the route accepts; a shorter one leaves it disabled (503). */
 export const MIN_REVOKE_SECRET_LENGTH = 32;
 
+const ProfileId = Schema.String.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
+);
+
 const RevokeBody = Schema.Struct({
-  osnProfileId: Schema.String.check(
-    Schema.isMaxLength(64),
-    Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
-  ),
+  osnProfileId: ProfileId,
+  linksProfileId: Schema.optional(ProfileId),
   osnAccountId: Schema.optional(
     Schema.String.check(Schema.isMaxLength(64), Schema.isPattern(/^acc_[A-Za-z0-9_]+$/)),
+  ),
+  requestId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)),
   ),
 });
 
@@ -119,14 +133,16 @@ export const createInternalRevokeRoutes = (
         set.status = 400;
         return { error: "invalid_request" };
       }
-      const { osnProfileId, osnAccountId } = body.value;
+      const { osnProfileId, osnAccountId, requestId, linksProfileId } = body.value;
 
       const ok = await runCire(
-        organiserSessionService.revokeAllForProfile(osnProfileId, osnAccountId).pipe(
-          Effect.as(true),
-          Effect.provideService(DbService, db),
-          Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),
-        ),
+        organiserSessionService
+          .revokeAllForProfile(osnProfileId, osnAccountId, requestId, linksProfileId)
+          .pipe(
+            Effect.as(true),
+            Effect.provideService(DbService, db),
+            Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),
+          ),
       );
       if (!ok) {
         metricOrganiserSessionRevoked("error");

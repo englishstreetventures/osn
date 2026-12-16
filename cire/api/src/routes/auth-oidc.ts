@@ -200,6 +200,7 @@ export const createAuthOidcRoutes = (
         );
       }
 
+      const began = new Date();
       const result = await completeLogin(oidc, {
         code: typeof query["code"] === "string" ? query["code"] : null,
         state: typeof query["state"] === "string" ? query["state"] : null,
@@ -215,9 +216,12 @@ export const createAuthOidcRoutes = (
       }
 
       const session = await runCire(
-        organiserSessionService.create(result.identity, SESSION_TTL_SECONDS).pipe(
+        organiserSessionService.create(result.identity, began, SESSION_TTL_SECONDS).pipe(
           Effect.provideService(DbService, db),
-          Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(null)),
+          Effect.catchTags({
+            OrganiserSessionRevoked: () => Effect.succeed(null),
+            OrganiserSessionWriteError: () => Effect.succeed(null),
+          }),
         ),
       );
       if (!session) {

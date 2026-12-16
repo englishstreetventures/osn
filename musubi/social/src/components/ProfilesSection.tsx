@@ -163,8 +163,9 @@ export function ProfilesSection() {
         onOpenChange={(open) => {
           if (!open && !deleting()) setConfirming(false);
         }}
+        dismissible={!deleting()}
       >
-        <ResponsiveDialogContent dismissible={!deleting()}>
+        <ResponsiveDialogContent>
           <AuthHeader host="dialog" title={`Delete @${target()?.handle ?? ""}?`} />
           <div class="flex flex-col gap-3 p-4">
             <DialogDescription>

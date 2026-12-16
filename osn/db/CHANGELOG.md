@@ -1,5 +1,12 @@
 # @osn/db
 
+## 0.34.3
+
+### Patch Changes
+
+- Updated dependencies [6437210]
+  - @shared/db-utils@0.15.3
+
 ## 0.34.2
 
 ### Patch Changes

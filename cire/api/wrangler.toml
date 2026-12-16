@@ -86,9 +86,10 @@ CIRE_OIDC_CLIENT_ID = "cid_cire"
 ZAP_API_URL = "http://localhost:3002"
 # Internal back-channel organiser-session revoke endpoint
 # (POST /internal/revoke-organiser-sessions). osn-api presents this shared
-# secret as `Authorization: Bearer` when an account signs out everywhere else or
-# revokes cire's connection, so the cire organiser session ends then instead of
-# waiting out its 7-day TTL. NEVER a committed var — locally put
+# secret as `Authorization: Bearer` when an account signs out everywhere else,
+# revokes cire's connection, changes its email, disowns a recovery, deletes a
+# profile or asks for its deletion, so the cire organiser session ends then instead of waiting out
+# its 7-day TTL. NEVER a committed var — locally put
 # CIRE_INTERNAL_REVOKE_SECRET in `.dev.vars` (gitignored); in a deployed tier use
 # `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET`. Absent, or shorter than 32
 # characters ⇒ the endpoint is disabled (503). The SAME value must be
@@ -151,8 +152,9 @@ ZAP_API_URL = "http://localhost:3002"
 # tier here sets it. See wiki/shared/email.md.
 #
 # BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a tier. Both are
-# read only by src/local.ts, the Bun dev server, for the E2E suite's stand-ins:
-# the first answers the BILLING binding over HTTP from a loopback origin
+# read only by src/local.ts, the Bun dev server, for the E2E suite and the
+# devloop: the first answers the BILLING binding over HTTP from a local billing
+# Worker on a loopback or *.localhost origin
 # (src/lib/local-billing.ts); the second, `true`, builds vendor chat against
 # ZAP_API_URL. A deployed tier binds BILLING as a service binding (cire/infra)
 # and builds vendor chat in src/index.ts. The secret inventory forbids both.
@@ -452,6 +454,12 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 #   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
 #   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
 # Absent or shorter than 32 characters ⇒ the route answers 503.
+# The operator's replay of the deletion records after a restore of cire-db
+# (POST /internal/deletion-records/replay) takes a bearer the operator puts for
+# one run and deletes after (wiki/compliance/backup-dr.md):
+#   bunx wrangler secret put CIRE_DELETION_REPLAY_SECRET --env production
+#   bunx wrangler secret delete CIRE_DELETION_REPLAY_SECRET --env production
+# Absent or shorter than 32 characters ⇒ the route answers 501.
 # The ARC key-id secret (see the top-level [vars] note), the value osn-api and
 # zap-api hold, required before any release deploys cire-api:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production

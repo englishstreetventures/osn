@@ -520,6 +520,7 @@ describe("the calendar menu", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger());
     expect(dialog().open).toBe(true);
+    expect(dialog().hasAttribute("data-closing")).toBe(false);
   });
 
   it("hands focus back to its trigger when a calendar is chosen, with the sheet still open (B9)", async () => {

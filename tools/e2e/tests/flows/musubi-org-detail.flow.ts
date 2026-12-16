@@ -7,6 +7,7 @@ import {
 } from "@osn/db/organisation-invites";
 import type { Page } from "@playwright/test";
 
+import { billingCalls, holdsVendorPro, subscribe } from "../../src/billing";
 import { billingRef, DB_FILES, MUSUBI_ORG, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import type { CapturedMail } from "../../src/mail";
 import { watchPlaceholders } from "../support/draw-watch";
@@ -60,21 +61,7 @@ async function hold(page: Page, url: string): Promise<() => void> {
 }
 
 async function forgottenRefs(): Promise<string[]> {
-  const calls = (await (await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)).json()) as Array<{
-    method: string;
-    ref: string;
-  }>;
-  return calls.filter((call) => call.method === "forget").map((call) => call.ref);
-}
-
-async function billed(ref: string): Promise<boolean> {
-  const response = await fetch(`${ORIGINS.billing}/check`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify([ref, "vendor_pro"]),
-  });
-  const answer = (await response.json()) as { ok: boolean; allowed?: boolean };
-  return answer.ok && answer.allowed === true;
+  return (await billingCalls()).filter((call) => call.method === "forget").map((call) => call.ref);
 }
 
 function queuedForgets(orgId: string): number {
@@ -1107,13 +1094,8 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("no stale roster refusal while the roster loads", 0, staleRefusals);
 
   const subscribed = await flow.step("turn the organisation's subscription on", async () => {
-    const response = await fetch(`${ORIGINS.billing}/__e2e/billing/state`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ref: billingRef(orgId), active: true }),
-    });
-    expect(response.status).toBe(204);
-    return billed(billingRef(orgId));
+    await subscribe(billingRef(orgId));
+    return holdsVendorPro(billingRef(orgId));
   });
   flow.check("the organisation is billed before the delete", true, subscribed);
   await flow.step("delete the organisation", async () => {
@@ -1144,9 +1126,9 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("billing forget sent for the deleted organisation", true, forget.sent);
   flow.check("no billing forget left queued for it", 0, forget.queued);
   flow.check(
-    "the billing stand-in no longer bills the deleted organisation",
+    "the billing Worker no longer bills the deleted organisation",
     false,
-    await billed(billingRef(orgId)),
+    await holdsVendorPro(billingRef(orgId)),
   );
   flow.check(
     "remove and delete asked in the app's sheets, no browser dialog",

@@ -28,6 +28,7 @@ export function ConsentPreferences() {
   const descriptionId = createUniqueId();
 
   const [draft, setDraft] = createSignal<ConsentGrants>({ ...currentGrants() });
+  const [open, setOpen] = createSignal(true);
 
   function toggle(category: ConsentCategory, next: boolean) {
     setDraft((current) => ({ ...current, [category]: next }));
@@ -35,8 +36,9 @@ export function ConsentPreferences() {
 
   return (
     <Modal
-      open
-      onClose={closeConsentPreferences}
+      open={open()}
+      onClose={() => setOpen(false)}
+      afterClose={closeConsentPreferences}
       labelledBy={titleId}
       aria-describedby={descriptionId}
       presentation="sheet"

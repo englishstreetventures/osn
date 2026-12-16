@@ -1,6 +1,7 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { noBaseVariantAtCallSiteRule } from "./rules/no-base-variant-at-call-site.ts";
+import { noControlInLiveRegionRule } from "./rules/no-control-in-live-region.ts";
 import { noInOperatorKeyGuardRule } from "./rules/no-in-operator-key-guard.ts";
 import { noLiteralMotionRule } from "./rules/no-literal-motion.ts";
 import { noModuleScopeProcessEnvRule } from "./rules/no-module-scope-process-env.ts";
@@ -16,6 +17,7 @@ const housePlugin = eslintCompatPlugin({
   meta: { name: "house" },
   rules: {
     "no-base-variant-at-call-site": noBaseVariantAtCallSiteRule,
+    "no-control-in-live-region": noControlInLiveRegionRule,
     "no-in-operator-key-guard": noInOperatorKeyGuardRule,
     "no-literal-motion": noLiteralMotionRule,
     "no-module-scope-process-env": noModuleScopeProcessEnvRule,

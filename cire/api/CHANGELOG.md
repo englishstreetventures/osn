@@ -1,5 +1,79 @@
 # @cire/api
 
+## 0.75.5
+
+### Patch Changes
+
+- e8692e1: The RSVP form asks the couple's questions and the meal. Each guest who is coming answers for themself, the household answers its own questions once, and nothing is required. One tick covers the dietary requirements, meal choices and answers of everyone it names, and it unticks when someone new joins them, or when something new is given over an earlier agreement. A guest can clear any answer, and a no removes that guest's answers and says so first; the guest privacy notice says the same. A save sends only what was changed on the form. When another phone changed a reply or an answer meanwhile, the form stays open and says whose and what. The dietary pills wrap into rows at every width, phones included and in the read-only form too, instead of scrolling sideways.
+- Updated dependencies [e8692e1]
+  - @cire/db@0.49.2
+  - @cire/dietary@0.2.1
+
+## 0.75.4
+
+### Patch Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
+## 0.75.3
+
+### Patch Changes
+
+- 4aadff4: Turn `declaration` off in cire-api's type-check config, so `bun check` prints no exported route factory's inferred Elysia type. With it on, that printing ran Bun's checker out of stack in some task orders and failed the check.
+
+## 0.75.2
+
+### Patch Changes
+
+- 152114f: Changing a Musubi account's email now reaches cire: osn-api asks cire-api to end the account's cire sessions and drop the old address from its guest links, and the next cire sign-in stores the new one. The change also deletes the account's OIDC authorization codes in flight, as signing out everywhere else does.
+
+  A retry of an email change whose change is already stored is answered with the new address at every step that could refuse it, and asks cire again.
+
+  Deleting one profile of an account ends that profile's cire sessions too, with `profile_deleted` as the `trigger` of `osn.auth.cire_session.revocations`, and so does a replay of osn-api's deletion records that deletes the profile again. The profile's guest links go to the profile the account last signed in to cire with and keep their address.
+
+  Every request that ends cire sessions is sent up to twice more when cire fails, times out or answers 5xx, and `osn.auth.cire_session.revocations` counts each profile's last answer, with `email_changed` a new `trigger`. The tries of one request carry one random `requestId`, and cire acts on one of them alone, so a cire sign-in made in between stands. A run, its profile lookup included, stops after 25 seconds and counts one `timeout`.
+
+  Neither a revoke nor a sign-in writes a guest link that already holds the address it would leave there.
+
+  A cire sign-in must begin after its profile's last revoke. cire keeps the latest time it was asked, whatever order the requests arrive in, for an hour, and a sign-in that came back to cire by then makes no session and stores no address; `cire.organiser_session.created` counts it as `revoked`.
+
+- Updated dependencies [152114f]
+  - @cire/db@0.49.1
+
+## 0.75.1
+
+### Patch Changes
+
+- 0219166: Move the billing Worker into the cire stack. `@shared/billing-worker` holds the Worker for any product, built from a catalogue the product supplies, and names its metrics `osn.billing_worker.*`. `@cire/billing` holds Cire's vendor plans and the entry the cire stack deploys as `billing-api-cire-<stage>`, at `billing.cireweddings.com` on production and `billing.cire.<DEV_DOMAIN>` on dev, with `billing-db-dev` and `billing-db-prod` adopted by the cire stack. cire-api binds it inside the stack. The musubi stack declares neither the Worker nor its database, and osn-api's `BILLING` binding waits for englishstreetventures/osn#2773. The musubi, zap and pulse stacks' tests skip billing Worker changes.
+
+## 0.75.0
+
+### Minor Changes
+
+- 6437210: After a restore of `cire-db`, an operator replays cire-api's deletion records: `POST /internal/deletion-records/replay`, behind a bearer secret (`CIRE_DELETION_REPLAY_SECRET`, at least 32 characters) the operator puts on the Worker for one run and deletes after; without it the route answers 501. A replay call (`since`, `restoredAt`, `run`, `dryRun` and, after the first, `cursor`) applies again each account erasure, guest-link removal, wedding delete or restore and guest address removal the records hold, bounded to the ids they list and to 40 D1 statements a call; it holds from the purge each wedding left soft-deleted with an owner seat, lists in the run's operator list what the records cannot settle, and answers counts, flags and the cursor to go on from. A release call (`release`, up to 200 hold keys, and `dryRun`) frees held weddings for the purge. It refuses, in order: a body neither shape takes (422), the secret off (501), a bearer missing or wrong (401, or 429 once its address has spent ten a minute), no bucket (501 `no_bucket`), a window out of bounds, a cursor that is not one or a repeated key (400), then a live call without `sweep/stop` (409 `sweeps_not_stopped`), a window past 700 records (409 `window_too_large`) and a cursor outside the window (409 `window_changed`). New counters `cire.deletion.replay.records` and `cire.deletion.replay.holds`. The daily wedding purge now skips a wedding a replay holds, and waits while `sweep/stop` stands in the deletion-record bucket or the bucket cannot answer; the hold's helpers are in `services/deletion-replay-holds.ts`.
+
+### Patch Changes
+
+- 6437210: The deletion replay after a restore of `cire-db` now:
+
+  - sends a live account's stages to D1 as one batch, and a wedding's guarded write with its hold as another, so each subject's writes land together or not at all; one statement deletes every wedding an account's records list, so an account costs at most 33 statements;
+  - carries a restored guest account link's email stop to its seat before it deletes the link, as the live removal does, and clears the confirmation-ask counts that name an erased account's profiles;
+  - charges a dry call the reads it sends (`CIRE_REPLAY_DRY_COST`), while still sending an account too big for a live call to the operator;
+  - ends a `too_large` account's organiser sessions, one statement, and leaves the rest to the operator;
+  - keeps a guest's address the guest gave themselves at or after the restore's end, sending the guest to the operator `refused`, and clears and suppresses an organiser's newer address;
+  - takes only the seats and guest account links created before the restore's end, and in an account's clean-up and its clearing of wedding deleters touches only rows written before then, so what a person who erased their Cire data does after the restore stays;
+  - counts the route's refused bearers on `cire.deletion.replay.bearer_refusals` by `result`;
+  - reads its bearer from each request's `env`, and so does the operator's erasure, so each follows its secret as it is put and deleted.
+
+  The daily wedding purge logs `wedding purge held after a restore` at error level once a standing hold among the due weddings is more than 7 days old (`REPLAY_HOLD_OVERDUE_S`).
+
+- Updated dependencies [6437210]
+- Updated dependencies [6437210]
+  - @cire/db@0.49.0
+  - @shared/db-utils@0.15.3
+  - @shared/crypto@0.18.11
+  - @shared/osn-auth-client@0.9.1
+
 ## 0.74.0
 
 ### Minor Changes

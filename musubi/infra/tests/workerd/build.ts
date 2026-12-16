@@ -8,6 +8,7 @@ const SOURCE = join(INFRA, "tests/workerd/bundle-source.ts");
 
 /** What `bundle-worker.ts` writes beside the bundle. */
 export interface BuiltWorker {
+  readonly built: "diff" | "bundle";
   readonly main: string;
   readonly modules: readonly string[];
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
@@ -18,7 +19,7 @@ export interface BuiltWorker {
 
 /** Builds one musubi Worker through the stack's own props in a separate Bun process, as a deploy does. */
 export function buildMusubiWorker(
-  id: "OsnApi" | "BillingApi",
+  id: "OsnApi",
   stage: "dev" | "production",
   outdir: string,
   options: { readonly aot?: boolean; readonly twice?: boolean } = {},

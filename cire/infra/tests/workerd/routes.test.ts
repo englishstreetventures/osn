@@ -268,6 +268,10 @@ describe.each(["dev", "production"] as const)(
       );
     });
 
+    test("K11: the bundle is the one the provider's own diff built, the one a deploy uploads", () => {
+      expect(built.built).toBe("diff");
+    });
+
     test("K11: the AOT bundle is one module, so rolldown's own execution order splits no chunk", () => {
       expect(built.modules.filter((module) => !module.endsWith(".map"))).toEqual([built.main]);
     });
@@ -366,5 +370,61 @@ describe("cire-api's production bundle with every secret any tier may hold", () 
   test("K11: every organiser route answers a caller with no session 401, from an allowed origin, the Stripe ones included", () => {
     expect(organiser.length).toBeGreaterThan(100);
     expect(notRefused(organiser)).toEqual(unmounted("production, every secret"));
+  });
+});
+
+describe("cire-api's production bundle during a deletion replay's run", () => {
+  let booted: Booted;
+  let refused: { readonly status: number; readonly cache: string | null; readonly body: unknown };
+  let accepted: typeof refused;
+
+  beforeAll(async () => {
+    const { outdir, built } = builtOnce("production");
+    booted = await bootCireApi(outdir, built, "production", [
+      ...secretNamesOf("production"),
+      "CIRE_DELETION_REPLAY_SECRET",
+    ]);
+    const now = Date.now();
+    const call = async (bearer: string | undefined) => {
+      const response = await booted.mf.dispatchFetch(`${HOST}/internal/deletion-records/replay`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": nextIp(),
+          authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({
+          since: now - 7_200_000,
+          restoredAt: now - 60_000,
+          run: now,
+          dryRun: true,
+        }),
+      });
+      return {
+        status: response.status,
+        cache: response.headers.get("cache-control"),
+        body: await response.json(),
+      };
+    };
+    refused = await call("k11-not-the-secret".repeat(3));
+    accepted = await call(booted.secrets.CIRE_DELETION_REPLAY_SECRET);
+    report["cire-api production, a deletion replay's run"] = {
+      refused,
+      accepted: { status: accepted.status, cache: accepted.cache },
+    };
+  }, 600_000);
+
+  afterAll(async () => {
+    await booted?.mf.dispose();
+  });
+
+  test("K11: the compiled replay route refuses a wrong bearer and runs a dry call for the right one with no Origin, neither answer stored", () => {
+    expect(refused).toEqual({ status: 401, cache: "no-store", body: { error: "Unauthorized" } });
+    expect({ status: accepted.status, cache: accepted.cache }).toEqual({
+      status: 200,
+      cache: "no-store",
+    });
+    expect(accepted.body).toMatchObject({ ok: true, dryRun: true, done: true, records: 0 });
+    expect(compiledAtRuntime(booted.logs)).toEqual([]);
   });
 });

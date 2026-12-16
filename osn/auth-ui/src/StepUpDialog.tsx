@@ -36,7 +36,6 @@ import {
 } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
-import { exitWaitMs, OnUnmount } from "./sheet-exit";
 import { StepLink, stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -112,6 +111,11 @@ const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a
  * Cancel. The sheet polls until the link is confirmed, on this device or
  * another. The claim secret and the number live in memory only, and go when
  * the person goes back or closes the sheet.
+ *
+ * Focus goes back, as it closes, to the element that had it when it opened.
+ * One its host disabled meanwhile gets it once the outcome is handed over and
+ * the host has enabled it again. If that element has left the page, the sheet
+ * leaves focus alone and the host places it.
  */
 export interface StepUpDialogOptions {
   client: StepUpClient;
@@ -232,13 +236,10 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const [open, setOpen] = createSignal(true);
   const closing = () => !open();
   let outcome: (() => void) | undefined;
-  let fallback: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let refocus = false;
-  let panel: HTMLDivElement | undefined;
   onCleanup(() => {
     disposed = true;
-    clearTimeout(fallback);
   });
 
   let passkeyFactor: HTMLButtonElement | undefined;
@@ -278,20 +279,22 @@ export function StepUpDialog(props: StepUpDialogProps) {
     endEmailWait();
     setOpen(false);
     flush();
-    fallback = setTimeout(handOver, exitWaitMs(panel));
+    if (!opener?.isConnected) return;
+    if (opener.matches(":disabled")) refocus = true;
+    else opener.focus();
   }
 
   function handOver() {
     const deliver = outcome;
     if (!deliver || disposed) return;
     outcome = () => {};
-    clearTimeout(fallback);
     deliver();
     if (!refocus) return;
     refocus = false;
     flush();
     const active = document.activeElement;
-    if (opener?.isConnected && (active === null || active === document.body)) opener.focus();
+    if (!opener?.isConnected || opener.matches(":disabled")) return;
+    if (active === null || active === document.body) opener.focus();
   }
 
   function cancel() {
@@ -453,18 +456,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
     }
   }
 
-  function onCloseAutoFocus(event: Event) {
-    if (event.defaultPrevented || !opener?.isConnected) return;
-    event.preventDefault();
-    if (opener.matches(":disabled")) refocus = true;
-    else opener.focus();
-  }
-  function onOpenAutoFocus(event: Event) {
-    if (!passkeyFactor?.isConnected) return;
-    event.preventDefault();
-    passkeyFactor.focus();
-  }
-  const focusHooks = { onOpenAutoFocus, onCloseAutoFocus };
+  const firstFocus = () => (passkeyFactor?.isConnected ? passkeyFactor : null);
 
   const errorLine = () => (
     <Show when={error()}>
@@ -531,15 +523,17 @@ export function StepUpDialog(props: StepUpDialogProps) {
       onOpenChange={(next) => {
         if (!next) cancel();
       }}
+      onOpenChangeComplete={(next) => {
+        if (!next) queueMicrotask(handOver);
+      }}
+      dismissible={!busy()}
     >
       <DialogContent
-        ref={(el) => (panel = el)}
         presentation="sheet"
         class="md:max-w-sm"
-        dismissible={!busy()}
-        {...focusHooks}
+        initialFocus={firstFocus}
+        finalFocus="none"
       >
-        <OnUnmount onGone={() => queueMicrotask(handOver)} />
         <AuthHeader host="dialog" title={props.title ?? "Confirm it's you"} />
         <div class="flex flex-col" inert={closing() || undefined}>
           <ViewStep

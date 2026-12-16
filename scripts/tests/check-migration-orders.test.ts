@@ -140,12 +140,12 @@ test("checks exactly the directories the Alchemy stacks migrate", () => {
   const root = join(import.meta.dir, "..", "..");
   const declared = [
     ["cire/infra", "CIRE_DB_MIGRATIONS"],
+    ["cire/infra", "BILLING_DB_MIGRATIONS"],
     ["musubi/infra", "OSN_DB_MIGRATIONS"],
-    ["musubi/infra", "BILLING_DB_MIGRATIONS"],
     ["zap/infra", "ZAP_DB_MIGRATIONS"],
   ].map(([stack = "", name = ""]) => {
     const source = readFileSync(join(root, stack, "src/declaration.ts"), "utf8").match(
-      new RegExp(`${name}: MigrationSources = \\{ source: "([^"]+)" \\}`),
+      new RegExp(`${name}: MigrationSources = \\{\\s*source: "([^"]+)",?\\s*\\}`),
     )?.[1];
     expect(source).toBeDefined();
     return relative(root, join(root, stack, source ?? ""));
@@ -170,9 +170,9 @@ function repository(): { root: string; git: (...args: string[]) => string } {
       .trim();
   for (const live of [
     "cire/db/migrations",
-    "musubi/billing-api/migrations",
     "osn/db/drizzle",
     "pulse/db/drizzle",
+    "shared/billing-worker/migrations",
     "zap/db/drizzle",
   ]) {
     mkdirSync(join(root, live), { recursive: true });

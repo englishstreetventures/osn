@@ -4,12 +4,15 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vitest";
 
+import { githubDiff, githubExpectations } from "../../src/secrets/compare";
 import {
   DEPLOY_ENVIRONMENT,
   NoWorkerOnTierError,
+  PER_RUN_WORKFLOW_SECRETS,
   SECRET_INVENTORY,
   SHARED_SECRET_VALUES,
   tierSecrets,
+  WORKFLOW_SECRETS,
   type WorkerKey,
 } from "../../src/secrets/inventory";
 import type { Tier } from "../../src/stage";
@@ -137,6 +140,36 @@ describe("secret inventory", () => {
     }
   });
 
+  test("a release refuses cire-api while a replay's secret is left on it, which no tier needs", () => {
+    const name = "CIRE_DELETION_REPLAY_SECRET";
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
+        tier,
+        needed: false,
+      });
+    }
+  });
+
+  test("the production Environment may hold a replay's per-run secret, which no check requires and cire-api's row forbids", () => {
+    const name = "CIRE_DELETION_REPLAY_SECRET";
+    expect(PER_RUN_WORKFLOW_SECRETS.production).toContain(name);
+    expect(WORKFLOW_SECRETS.production).not.toContain(name);
+    expect(githubExpectations("production")).not.toContain(name);
+    expect(githubDiff("production", githubExpectations("production"))).toMatchObject({
+      missing: [],
+      unexpected: [],
+    });
+    expect(githubDiff("production", [...githubExpectations("production"), name])).toMatchObject({
+      missing: [],
+      unexpected: [],
+      forbidden: [],
+    });
+    expect(githubDiff("dev", [...githubExpectations("dev"), name]).unexpected).toEqual([name]);
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+  });
+
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
     for (const worker of ["osn-api", "cire-api"] as const) {
       expect(tierSecrets(worker, "dev").forbidden).toContain("RESEND_API_URL");
@@ -252,13 +285,13 @@ describe("secret inventory", () => {
 
   test("the billing Worker holds its own Stripe key and webhook secret on both tiers, never cire-api's platform key; production's stay on the Worker", () => {
     for (const tier of ["dev", "production"] as const) {
-      const row = tierSecrets("billing-api", tier);
+      const row = tierSecrets("billing-api-cire", tier);
       expect(row.secrets).toEqual(["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"]);
       expect(row.optional).toEqual([]);
       expect(row.forbidden).toContain("STRIPE_SECRET_KEY");
     }
-    expect(tierSecrets("billing-api", "production")).toMatchObject({
-      scriptName: "billing-api-production",
+    expect(tierSecrets("billing-api-cire", "production")).toMatchObject({
+      scriptName: "billing-api-cire-production",
       source: "worker",
     });
   });

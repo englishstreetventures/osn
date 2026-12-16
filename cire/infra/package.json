@@ -1,6 +1,6 @@
 {
   "name": "@cire/infra",
-  "version": "0.7.2",
+  "version": "0.8.2",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -8,6 +8,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "exports": {
+    "./billing-worker": "./src/billing-worker.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script",
@@ -19,7 +22,7 @@
     "deploy:dev": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes",
     "plan:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --dry-run",
     "deploy:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes",
-    "migrate:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include CireDb",
+    "migrate:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include CireDb --include BillingDb",
     "plan:guard": "bun run scripts/plan-guard.ts",
     "read:live": "bun run scripts/read-live.ts"
   },

@@ -1,6 +1,8 @@
 import { Badge } from "@shared/ui/ui/badge";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/dialog";
+import { Modal } from "@shared/ui/ui/modal";
+import { ModalHeader, ModalTitle } from "@shared/ui/ui/modal-parts";
 import { render, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
@@ -164,5 +166,18 @@ describe("the dialog title's weight", () => {
     ));
     const title = await screen.findByRole("heading", { name: "Share event" });
     expect(getComputedStyle(title).fontWeight).toBe("600");
+  });
+
+  it("sets a Modal's title, the guest list's and More filters', at the same 600", async () => {
+    render(() => (
+      <Modal open onClose={() => {}} labelledBy="weight-title" surface="surface" class="p-0">
+        <ModalHeader>
+          <ModalTitle id="weight-title">Guest list</ModalTitle>
+        </ModalHeader>
+      </Modal>
+    ));
+    const title = await screen.findByRole("heading", { name: "Guest list" });
+    expect(getComputedStyle(title).fontWeight).toBe("600");
+    expect(getComputedStyle(title).fontSize).toBe(token("--ui-text-md"));
   });
 });

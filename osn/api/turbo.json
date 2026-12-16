@@ -24,6 +24,7 @@
         "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
         "$TURBO_ROOT$/osn/db/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
@@ -48,6 +49,7 @@
         "$TURBO_ROOT$/musubi/infra/tests/workerd/bundle-source.ts",
         "$TURBO_ROOT$/osn/db/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"

@@ -4,6 +4,7 @@ import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
 } from "@shared/db-utils/deletion-records";
+import type { ReplayOutcome } from "@shared/db-utils/deletion-replay";
 import {
   BYTE_BUCKETS,
   createCounter,
@@ -123,6 +124,9 @@ export const CIRE_METRICS = {
   registryLinkThumb: "cire.registry.link_thumb",
   d1SessionMissing: "cire.d1.session_missing",
   deletionRecordWrites: "cire.deletion.record.writes",
+  deletionReplayRecords: "cire.deletion.replay.records",
+  deletionReplayHolds: "cire.deletion.replay.holds",
+  deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -435,7 +439,8 @@ type VendorClaimReviewEvent =
 type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
-type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
+/** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
+type OrganiserSessionCreatedAttrs = { result: "ok" | "error" | "revoked" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */
@@ -1548,8 +1553,9 @@ export const metricSessionCreated = (result: "ok" | "error"): void =>
 export const metricSessionSwept = (result: "ok" | "error", count = 1): void =>
   sessionSwept.add(count, { result });
 
-export const metricOrganiserSessionCreated = (result: "ok" | "error"): void =>
-  organiserSessionCreated.inc({ result });
+export const metricOrganiserSessionCreated = (
+  result: OrganiserSessionCreatedAttrs["result"],
+): void => organiserSessionCreated.inc({ result });
 
 /** Same shape as `metricSessionSwept`, for the organiser table. */
 export const metricOrganiserSessionSwept = (result: "ok" | "error", count = 1): void =>
@@ -2045,6 +2051,49 @@ export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
+
+const deletionReplayRecords = createCounter<{
+  kind: DeletionRecordKind | "unknown";
+  outcome: ReplayOutcome | "unreadable";
+  dry_run: boolean;
+}>({
+  name: CIRE_METRICS.deletionReplayRecords,
+  description:
+    "Deletion records a replay after a restore of cire-db read, by kind and by what it did with each",
+  unit: "{record}",
+});
+
+export const metricDeletionReplayRecord = (
+  kind: DeletionRecordKind | "unknown",
+  outcome: ReplayOutcome | "unreadable",
+  dryRun: boolean,
+): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+
+const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
+  name: CIRE_METRICS.deletionReplayHolds,
+  description:
+    "Holds a replay after a restore of cire-db placed, or moved to a wedding's new deletion (both placed), and holds the operator released",
+  unit: "{wedding}",
+});
+
+export const metricDeletionReplayHolds = (
+  action: "placed" | "released",
+  count: number,
+  dryRun: boolean,
+): void => deletionReplayHolds.add(count, { action, dry_run: dryRun });
+
+/** Why the replay route refused a bearer: `unauthorised` (401) or `limited` (429). */
+export type DeletionReplayBearerRefusal = "unauthorised" | "limited";
+
+const deletionReplayBearerRefusals = createCounter<{ result: DeletionReplayBearerRefusal }>({
+  name: CIRE_METRICS.deletionReplayBearerRefusals,
+  description:
+    "Calls to the deletion replay route refused for their bearer, by whether the address's limit had run out",
+  unit: "{request}",
+});
+
+export const metricDeletionReplayBearerRefused = (result: DeletionReplayBearerRefusal): void =>
+  deletionReplayBearerRefusals.inc({ result });
 
 /** The binding methods cire-api calls (`services/billing.ts`). */
 export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";

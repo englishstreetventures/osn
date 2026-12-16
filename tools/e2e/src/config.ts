@@ -158,8 +158,8 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
-  /** The billing Worker stand-in cire-api's and osn-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
-  billing: 4595,
+  /** Cire's billing Worker, run locally (`tools/local-billing`): cire-api's and osn-api's `BILLING` calls go to it. */
+  billing: 8790,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
 } as const;
@@ -169,6 +169,9 @@ export type AppName = keyof typeof PORTS;
 export const ORIGINS: Record<AppName, string> = Object.fromEntries(
   Object.entries(PORTS).map(([name, port]) => [name, `http://localhost:${port}`]),
 ) as Record<AppName, string>;
+
+/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api and the billing Worker are told it. */
+export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
 
 /**
  * Cloudflare's Turnstile test sitekey that always passes and shows a visible
@@ -646,8 +649,8 @@ export const CIRE_ORGANISER = {
 export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
 
 /**
- * The organisations that hold `vendor_pro` when the billing stand-in starts
- * (`src/billing.ts`); every other organisation does not, so while the stack
+ * The organisations the launcher subscribes to `vendor_pro` at the billing
+ * Worker before any flow runs (`src/billing.ts`); every other organisation does not, so while the stack
  * enforces the vendor gate (`VENDOR_BILLING_ENFORCED`), an enquiry to a
  * listing it owns goes by email. Willow & Fern holds it, so the enquiry the
  * registry-money flow sends it still waits on its listing; so does Lumen,

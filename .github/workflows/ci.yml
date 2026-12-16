@@ -282,8 +282,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # When Bun stops checking a file (out of stack, or code nested too
+      # deeply), the wrapper puts Bun's line for it in an annotation and in the
+      # job summary, so the step never fails on turbo's bare "exited (1)".
       - name: Type check
-        run: bun run typecheck
+        run: bash scripts/surface-out-of-stack.sh "Type check" bun run typecheck
 
       # `scripts/` is in no workspace, so `turbo typecheck` never reaches it and a
       # type error there ships.
@@ -293,7 +296,7 @@ jobs:
       # `types: ["bun-types"]` from the root — without the install, `bun check` fails
       # on the missing type package rather than on the code.
       - name: Type check the scripts
-        run: bun check --no-script -p scripts/tsconfig.json
+        run: bash scripts/surface-out-of-stack.sh "Type check the scripts" bun check --no-script -p scripts/tsconfig.json
 
   build-test:
     name: Build & Test
@@ -659,6 +662,23 @@ jobs:
         with:
           name: cire-api-workerd-routes
           path: cire/infra/e2e-artifacts/k11.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Cire's billing Worker, the bundle the stack deploys, run in workerd
+      # against local Stripe from that step
+      # (tools/local-billing/tests/d1/purchase.test.ts): each step's answer as
+      # a purchase is opened, paid, refunded and expired by its webhook and by
+      # the cron, the purchase changes the Worker queued, and each step of a
+      # vendor subscription. The test writes the files when it fails too; a
+      # cached run restores them (tools/local-billing/turbo.json declares them
+      # as the task's output).
+      - name: Upload the local billing Worker's purchase results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billing-local
+          path: e2e-artifacts/billing-local/
           if-no-files-found: warn
           retention-days: 14
 
@@ -1230,20 +1250,20 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     # Room for the setup and two whole runs of the flows at their limit.
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/e2e-setup
 
-      # One run takes about five and a half minutes (11 min for two on main,
-      # 2026-11-11); each is cut at twelve. scripts/e2e-with-retry.sh says why
+      # One run takes 10 to 12 minutes (58 pull-request runs to 2026-12-16);
+      # each is cut at fifteen. scripts/e2e-with-retry.sh says why
       # the retry is the whole run and never one flow, and moves the failed
       # run's artifacts to e2e-artifacts-attempt-1/ before the next run clears
       # e2e-artifacts/.
       - name: E2E flows, and the whole run once more if it fails
-        timeout-minutes: 26
-        run: bash scripts/e2e-with-retry.sh 2 720 bun run test:e2e
+        timeout-minutes: 32
+        run: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e
 
       # The failed first run's traces, screenshots, results.json and server
       # logs, when the suite ran a second time. Nothing to upload otherwise.

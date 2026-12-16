@@ -20,6 +20,7 @@ import { oidcConfigFromEnv } from "./lib/oidc";
 import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
+import { runSecretOf } from "./lib/run-secret";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
@@ -62,6 +63,7 @@ export interface Env {
   CIRE_API_ARC_KEY_ID?: string;
   CIRE_INTERNAL_REVOKE_SECRET?: string;
   CIRE_OPERATOR_ERASURE_SECRET?: string;
+  CIRE_DELETION_REPLAY_SECRET?: string;
   OSN_ARC_KID_SECRET?: string;
   ZAP_API_URL?: string;
   BILLING?: BillingBinding;
@@ -250,6 +252,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     deletionRecords: env.DELETION_RECORDS
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
+    deletionRecordBucket: env.DELETION_RECORDS ?? null,
     ownerNoticeMarkers: ownerNoticeMarkersFor(
       env.DELETION_RECORDS,
       env.CIRE_OWNER_NOTICE_MARK_SECRET,
@@ -260,7 +263,8 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     osnAudience: env.OSN_AUDIENCE,
     oidc,
     internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
-    operatorErasureSecret: env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
+    operatorErasureSecret: runSecretOf("CIRE_OPERATOR_ERASURE_SECRET"),
+    deletionReplaySecret: runSecretOf("CIRE_DELETION_REPLAY_SECRET"),
     osnArcKidSecret: env.OSN_ARC_KID_SECRET,
     digestStopSecret: env.CIRE_OIDC_CLIENT_SECRET ?? null,
     guestLinkSecret: env.CIRE_GUEST_LINK_SECRET ?? null,

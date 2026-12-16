@@ -12,7 +12,7 @@ import {
 } from "../metrics";
 
 /**
- * The Worker's answer to `forget`, as `musubi/billing-api/src/service.ts`
+ * The Worker's answer to `forget`, as `shared/billing-worker/src/service.ts`
  * states it. An RPC answer is untyped at run time, so the drain decodes it
  * all the same before it reads a field.
  */
@@ -27,7 +27,7 @@ export interface OrganisationBillingBinding {
 
 /** How this tier reaches the billing Worker. */
 export interface OrganisationBillingConfig {
-  /** The `BILLING` binding, or the local stand-in; null when neither is there. */
+  /** The `BILLING` binding, or the local billing Worker; null when neither is there. */
   readonly binding: OrganisationBillingBinding | null;
   /** The origin of `OSN_ISSUER_URL`; null when it is unset or not an http(s) URL. */
   readonly issuerOrigin: string | null;

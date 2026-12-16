@@ -115,7 +115,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     flush();
   });
 
-  it("names the causes a person can act on, with Try again, in an alert, when the script fails to load", async () => {
+  it("names the causes a person can act on in an alert, with Try again after it, when the script fails to load", async () => {
     const scripts = heldScripts();
     const onToken = vi.fn();
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} />);
@@ -126,8 +126,9 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     flush();
 
     const alert = await screen.findByRole("alert");
-    expect(lineText(alert)).toBe(`${CAUSES} Try again`);
-    expect(alert.contains(tryAgain())).toBe(true);
+    expect(lineText(alert)).toBe(CAUSES);
+    expect(alert.contains(tryAgain())).toBe(false);
+    expect(alert.nextElementSibling?.contains(tryAgain())).toBe(true);
     expect(onToken).toHaveBeenCalledWith(null);
   });
 
@@ -167,7 +168,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     await vi.advanceTimersByTimeAsync(14_000);
     expect(screen.queryByRole("alert")).toBeNull();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(lineText(screen.getByRole("alert"))).toBe(`${CAUSES} Try again`);
+    expect(lineText(screen.getByRole("alert"))).toBe(CAUSES);
     expect(onToken).toHaveBeenCalledWith(null);
 
     tryAgain().click();
@@ -200,7 +201,7 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     const onToken = vi.fn();
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} />);
     const alert = await screen.findByRole("alert");
-    expect(lineText(alert)).toBe(`${CAUSES} Try again`);
+    expect(lineText(alert)).toBe(CAUSES);
 
     fails = false;
     tryAgain().click();
@@ -278,6 +279,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     scripts[0]!.dispatchEvent(new Event("error"));
     flush();
     const alert = await screen.findByRole("alert");
-    expect(lineText(alert)).toBe(`${CAUSES} Another way on that needs no challenge. Try again`);
+    expect(lineText(alert)).toBe(`${CAUSES} Another way on that needs no challenge.`);
   });
 });

@@ -11,7 +11,7 @@ related:
   - "[[d1-limits]]"
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 
 # House lint rules
@@ -26,6 +26,7 @@ Each rule's own source file holds the full reasoning and the bug that prompted i
 | `no-module-scope-process-env`     | error, `cire/api/src/**` only (`src/local.ts` exempt) | A `process.env` read that runs while a Worker module loads                                                                                                                        |
 | `no-non-subscribing-store-read`   | error, `cire/**/*-store.ts` only                      | A tracked read of an organiser cache that registers no dependency                                                                                                                 |
 | `no-base-variant-at-call-site`    | error                                                 | A `base:` utility passed to one of our components from its call site                                                                                                              |
+| `no-control-in-live-region`       | error                                                 | A button, link, field, frame or clickable element written inside a live region — see §Controls in live regions below                                                           |
 | `no-stacked-doc-block`            | error                                                 | Two or more doc blocks in front of one declaration                                                                                                                                |
 | `no-tracker-ref-in-comment`       | warn                                                  | A tracker issue, finding tag, phase code or history in a comment — see [[code-comments]]                                                                                          |
 | `no-unbounded-in-array`           | error                                                 | An `inArray` or `notInArray` list whose length the source does not fix — one D1 parameter per element                                                                             |
@@ -69,6 +70,14 @@ The non-minting form is allowed only inside `peekCached*` and `hasCached*` funct
 ## `base:` at a call site
 
 A component's defaults use `base:` classes (`:where(&)`, zero specificity) so that a caller's **plain** utility wins. A caller that also writes `base:` ties on specificity, and the winner falls to the order Tailwind emitted the rules — visible nowhere at the call site. So a call site of one of our components (`@shared/ui`, `@osn/auth-ui`, `@cire/ui`, or a relative import) writes plain utilities. See [[component-library]].
+
+## Controls in live regions
+
+An open `Dialog` (UI SDK's) makes the page behind it `inert` but keeps every live region readable and operable, with all it holds, so a status line or an alert still reaches a screen reader ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]). A control inside a live region would therefore stay pressable by a screen reader or voice control behind the dialog. So a live region holds words only.
+
+The rule reports a control written anywhere inside an element that is a live region. A control is a `button`, `a`, `input`, `select`, `textarea`, `summary`, `iframe`, `Button`, `NoticeAction`, `A` or `Link`; any element with an `onClick` or a `tabindex` that is not negative; a component defined in the same file that draws one of those; and a `const` in the same file whose JSX holds one, written into the region by name. A live region is `role` `alert`, `status` or `log` (a literal, either branch of a conditional, or a `const` in the same file that holds one), `aria-live` other than `"off"`, `<output>`, `<Notice alert>` with any `alert` but a literal `false`, and Musubi's `<EmptyNote>`, whose words sit in an `<output>`. A control in the region's own attributes, such as `Notice`'s `action` or `EmptyNote`'s `after` and `action`, is not inside it. Move the control out: `Notice` takes it as `action` and draws it after the words, outside the region; `EmptyNote` takes the rest of a sentence that holds a link as `after`; elsewhere, put the role on the words' own element, as `ShellNotices`' signed-out line does.
+
+The rule reads one file's JSX, so it cannot see a control a component from another file draws. Suppress it only where no dialog can open over the region, and say why: the toaster, which every `Dialog` keeps operable on purpose, and `cire/vendor`, which renders no `Dialog` or `Modal`. `oxlintrc.json` holds that second reason: in `cire/vendor/src/**`, `no-restricted-imports` refuses `@shared/ui`'s `dialog` and `modal` and UI SDK's `dialog`, `alert-dialog` and `drawer`.
 
 ## Per-element `IN` lists
 

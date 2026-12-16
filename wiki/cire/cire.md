@@ -83,13 +83,14 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing Worker
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every
 surface answers on its portless host rather than a port, and the `dev-env` launcher
 derives each app's view of its siblings from its own hostname — so a worktree's portal
-always talks to that worktree's API. See [[devloop-urls]].
+always talks to that worktree's API. See [[devloop-urls]]. The billing Worker runs
+against a local Stripe and moves no money ([[billing-worker#Running it locally]]).
 
 Local sign-in also needs an `oauth_clients` row in the local OSN D1 and
 `CIRE_OIDC_CLIENT_SECRET` in `cire/api/.env` (in `.dev.vars` under `wrangler dev`).

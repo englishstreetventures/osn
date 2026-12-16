@@ -319,9 +319,10 @@ OSN_EMAIL_VERIFICATION_API = "true"
 # queries shared by every sweep of the cron), it is 10.
 OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS = "100"
 # cire-api's origin and cire's OIDC client id. Sign out everywhere else,
-# revoking cire's connection and asking for an account's deletion ask cire-api
-# to end the account's organiser sessions at CIRE_API_URL, and the account
-# deletion's preview and erasure reach cire there too. Both values equal
+# revoking cire's connection, changing the account's email, disowning a recovery
+# and asking for the account's deletion ask cire-api to end the account's
+# organiser sessions at CIRE_API_URL, and deleting a profile ends that
+# profile's. The account deletion's preview and erasure reach cire there too. Both values equal
 # cire-api's own (cire/api/wrangler.toml CIRE_API_ORIGIN and
 # CIRE_OIDC_CLIENT_ID; cire/infra/tests/cross-stack.test.ts holds them equal).
 # The session revoke sends nothing until the CIRE_INTERNAL_REVOKE_SECRET
@@ -387,16 +388,6 @@ database_id = "767a9ac1-129b-4efa-9fcf-f68ed7a48c38"
 [[env.production.r2_buckets]]
 binding = "DELETION_RECORDS"
 bucket_name = "osn-deletion-records"
-
-# The billing Worker's `BillingErasure` entrypoint, `forget` alone: a deleted
-# organisation's billing is erased through it
-# (src/services/organisation-billing.ts). The musubi stack binds the same
-# entrypoint of the billing Worker it declares. Production's only: the
-# top-level block binds none, and a forget under `wrangler dev` stays queued.
-[[env.production.services]]
-binding = "BILLING"
-service = "billing-api-production"
-entrypoint = "BillingErasure"
 
 # Native rate-limit bindings mirrored into production (named envs don't inherit).
 # A change to one takes effect with the musubi stack's next production release.

@@ -49,12 +49,12 @@ export function useShellDialogs(): ShellDialogs {
  * does not fetch the sign-in code; a later `load` (a Sign in pressed, a shell
  * drawn after a failure) fetches it whenever it is wanted.
  *
- * Focus goes back where it came from. No dialog here has a `Dialog.Trigger`,
- * so Kobalte has nothing to return focus to and leaves it on `<body>`. The
- * element that had focus when a dialog opened takes it back when it closes; if
- * that element is gone — the shell switched while the dialog was open — the
- * current shell's control for that dialog does. After a sign-in succeeds,
- * neither exists, and focus stays where Kobalte leaves it.
+ * Focus goes back where it came from. No dialog here has a `DialogTrigger`.
+ * The element that had focus when a dialog opened takes it back when it
+ * closes; if that element is gone — the shell switched while the dialog was
+ * open — the current shell's control for that dialog does (`finalFocus`).
+ * After a sign-in succeeds, neither exists, and focus stays where the dialog
+ * leaves it.
  */
 export function ShellDialogsProvider(props: {
   /** True once the dialogs are wanted. */
@@ -96,27 +96,19 @@ export function ShellDialogsProvider(props: {
     else if (current() === dialog) setCurrent(null);
   }
 
-  function returnFocus(event: Event) {
+  function returnFocus(): HTMLElement | null {
     const record = opener;
-    opener = null;
-    if (!record) return;
-    const target = record.element?.isConnected
+    if (!record) return null;
+    return record.element?.isConnected
       ? record.element
       : document.querySelector<HTMLElement>(`[data-dialog-return="${record.dialog}"]`);
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
   }
 
   return (
     <ShellDialogsContext value={{ open, load, ready, failed }}>
       {props.children}
       <Show when={ready()}>
-        <ShellDialogSet
-          open={current()}
-          onOpenChange={onOpenChange}
-          onCloseAutoFocus={returnFocus}
-        />
+        <ShellDialogSet open={current()} onOpenChange={onOpenChange} finalFocus={returnFocus} />
       </Show>
     </ShellDialogsContext>
   );
