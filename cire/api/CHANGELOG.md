@@ -1,5 +1,11 @@
 # @cire/api
 
+## 0.75.4
+
+### Patch Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
 ## 0.75.3
 
 ### Patch Changes
