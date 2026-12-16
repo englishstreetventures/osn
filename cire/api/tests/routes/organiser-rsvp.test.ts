@@ -2066,7 +2066,7 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     }
   });
 
-  it("shows no answer behind a maybe, a record that does not cover it, another household or another event, and says which kinds are kept", async () => {
+  it("shows no answer behind a maybe, a record that does not cover it, a withdrawn invite, another household or another event, and says which kinds are kept", async () => {
     const { db, app, path } = setUp();
     const [ada, bo, cleo] = [
       guestByName(db, "Ada"),
@@ -2111,6 +2111,15 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     const household = await opened(app, path);
     expect(household.answers.map((a) => a.questionId)).toEqual([BUS]);
     expect(household.hidden).toEqual(["meal", "answers"]);
+
+    db.update(rsvps).set({ dietaryConsentVersion: GUEST_RSVP_CONSENT.version }).run();
+    db.update(rsvps).set({ status: "attending" }).where(eq(rsvps.guestId, bo)).run();
+    expect((await opened(app, path)).hidden).toEqual([]);
+    db.update(families).set({ deactivatedAt: new Date() }).run();
+    expect(await opened(app, path)).toMatchObject({
+      answers: [],
+      hidden: ["meal", "answers", "household_answers"],
+    });
   });
 
   it("offers no question below gold, and still shows the answers on file with their wording", async () => {

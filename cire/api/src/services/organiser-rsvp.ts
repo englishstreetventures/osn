@@ -220,9 +220,10 @@ export const organiserRsvpService = {
   /**
    * One reply for the organiser's form: what is stored, the questions its event
    * asks, and what each status would delete. An answer the couple may not read
-   * ({@link personAnswerShows}, {@link householdAnswerShows}) is named by kind
-   * alone, in `hidden` and `removedBy`. One statement, so every part of the
-   * result is of one moment.
+   * ({@link personAnswerShows}, {@link householdAnswerShows}), and any of a
+   * household whose invite was withdrawn, is named by kind alone, in `hidden`
+   * and `removedBy`. One statement, so every part of the result is of one
+   * moment.
    */
   read(
     target: ReplyTarget,
@@ -248,11 +249,13 @@ export const organiserRsvpService = {
             questions: eventQuestionsJson({ ...at, weddingId: sql`${weddingId}` }).as(
               "reply_questions",
             ),
-            answers: recordedAnswersJson({
+            answers: sql<
+              string | null
+            >`CASE WHEN ${families.deactivatedAt} IS NULL THEN ${recordedAnswersJson({
               ...at,
               guestId: sql`${guestId}`,
               familyId: outerColumn(guests.familyId),
-            }).as("reply_answers"),
+            })} END`.as("reply_answers"),
           })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))
