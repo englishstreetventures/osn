@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Dev environment (cire + OSN identity)
@@ -536,8 +536,9 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      stop with it ([[cire-billing#Configuration]]).
    - Optional, one value for both osn-api and cire-api:
      `CIRE_INTERNAL_REVOKE_SECRET` (at least 32 characters, `openssl rand -base64 32`).
-     With it, sign out everywhere else and revoking cire's connection end the
-     account's cire organiser sessions
+     With it, sign out everywhere else, revoking cire's connection, an email
+     change, a disowned recovery and an account's deletion end the account's
+     cire organiser sessions, and a profile's deletion that profile's
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in

@@ -1529,8 +1529,9 @@ const byProfile = (
   });
 
 /**
- * Ends the organiser sessions of `profileIds` (they key by profile). Answers
- * how many it ended, or a dry run how many it would. One statement.
+ * Deletes the organiser sessions of `profileIds`, and the row that marks when
+ * a profile's were last revoked (both key by profile). Answers how many rows
+ * it deleted, or a dry run how many it would. One statement.
  */
 export function replayEndSessions(input: {
   readonly profileIds: ReadonlyArray<string>;

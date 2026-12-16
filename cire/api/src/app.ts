@@ -370,10 +370,10 @@ export interface AppOptions {
   /**
    * Shared secret for the internal back-channel organiser-session revoke
    * endpoint (`POST /internal/revoke-organiser-sessions`). osn-api presents it
-   * as `Authorization: Bearer` when an account signs out everywhere else or
-   * revokes cire's connection. Absent ⇒
-   * the endpoint is DISABLED (503). Built from `CIRE_INTERNAL_REVOKE_SECRET` in
-   * `index.ts`; tests inject a literal.
+   * as `Authorization: Bearer` when an account's cire sessions must end
+   * (`routes/internal-revoke.ts`). Absent ⇒ the endpoint is DISABLED (503).
+   * Built from `CIRE_INTERNAL_REVOKE_SECRET` in `index.ts`; tests inject a
+   * literal.
    */
   internalRevokeSecret?: string | null;
   /**

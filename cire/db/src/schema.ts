@@ -1051,6 +1051,12 @@ export const sessions = sqliteTable(
   ],
 );
 
+/**
+ * A sign-in to the organiser or vendor portal, or the guest site, with a
+ * Musubi account. A row whose id starts `osr_` is no sign-in: it marks when a
+ * profile's sessions were last revoked, holds nothing else about the person,
+ * and expires within the hour (`cire/api/src/services/organiser-session.ts`).
+ */
 export const organiserSessions = sqliteTable(
   "organiser_sessions",
   {

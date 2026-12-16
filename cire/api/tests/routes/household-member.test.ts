@@ -131,14 +131,17 @@ async function signIn(
 ): Promise<string> {
   const { token } = await Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId: profileId,
-        osnSub: `sub_${profileId}`,
-        email: null,
-        handle: "alice",
-        displayName: "Alice A",
-        avatarUrl,
-      })
+      .create(
+        {
+          osnProfileId: profileId,
+          osnSub: `sub_${profileId}`,
+          email: null,
+          handle: "alice",
+          displayName: "Alice A",
+          avatarUrl,
+        },
+        new Date(),
+      )
       .pipe(Effect.provideService(DbService, db)),
   );
   return `cire_org_session=${token}`;

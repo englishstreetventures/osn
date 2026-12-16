@@ -379,6 +379,7 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
         appRuntime,
         deletionRecords,
+        cireOrganiserRevoke,
       ),
     )
     .use(
@@ -456,6 +457,7 @@ export function createApp(deps: AppDeps) {
           secret: deletionReplaySecret,
           bucket: deletionRecordBucket,
           authConfig: sharedAuthConfig,
+          cireOrganiserRevoke,
         },
         DbLive,
         observabilityLayer,

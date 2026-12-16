@@ -26,6 +26,7 @@ import {
   replayRemoveGuestLinks,
   replayRemoveSeats,
 } from "../../src/services/account-erasure";
+import { organiserSessionService } from "../../src/services/organiser-session";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
@@ -729,16 +730,17 @@ describe("replayCleanUp", () => {
 });
 
 describe("replayEndSessions", () => {
-  it("ends the organiser sessions of the account's profiles, and no other account's", async () => {
+  it("deletes the organiser sessions and the revoke marks of the account's profiles, and no other account's", async () => {
     const db = makeDb();
     signedIn(db, P);
     signedIn(db, P2);
     signedIn(db, B);
+    await run(db, organiserSessionService.revokeAllForProfile(P3));
     const before = snapshot(db);
 
-    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: true }))).toBe(2);
+    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: true }))).toBe(3);
     expect(snapshot(db)).toBe(before);
-    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: false }))).toBe(2);
+    expect(await run(db, replayEndSessions({ profileIds: PROFILES, dryRun: false }))).toBe(3);
     expect(
       db
         .select({ p: organiserSessions.osnProfileId })
@@ -867,6 +869,27 @@ describe("replayRemoveGuestLinks", () => {
       { profile: P, role: "editor" },
     ]);
     expect(await removeLinks(db, false)).toEqual({ removedLinks: 0, clearedReplies: 0 });
+  });
+
+  it("deletes a link a deleted profile handed to one the record does not name, and keeps one made since the restore", async () => {
+    const db = makeDb();
+    seedNamed(db, "w_moved", P, ACCOUNT);
+    seedNamed(db, "w_since", P, ACCOUNT, UNTIL);
+    await run(db, organiserSessionService.revokeAllForProfile(P, undefined, undefined, "usr_new"));
+    const links = () =>
+      db
+        .select({ id: guestAccountLinks.id, profile: guestAccountLinks.osnProfileId })
+        .from(guestAccountLinks)
+        .all()
+        .toSorted((a, b) => a.id.localeCompare(b.id));
+    expect(links()).toEqual([
+      { id: "gal_w_moved", profile: "usr_new" },
+      { id: "gal_w_since", profile: "usr_new" },
+    ]);
+
+    expect(await removeLinks(db, true)).toEqual({ removedLinks: 1, clearedReplies: 1 });
+    expect(await removeLinks(db, false)).toEqual({ removedLinks: 1, clearedReplies: 1 });
+    expect(links()).toEqual([{ id: "gal_w_since", profile: "usr_new" }]);
   });
 
   it("a dry run answers what a live run would and writes nothing", async () => {

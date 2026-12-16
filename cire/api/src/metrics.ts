@@ -439,7 +439,8 @@ type VendorClaimReviewEvent =
 type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
-type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
+/** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
+type OrganiserSessionCreatedAttrs = { result: "ok" | "error" | "revoked" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */
@@ -1548,8 +1549,9 @@ export const metricSessionCreated = (result: "ok" | "error"): void =>
 export const metricSessionSwept = (result: "ok" | "error", count = 1): void =>
   sessionSwept.add(count, { result });
 
-export const metricOrganiserSessionCreated = (result: "ok" | "error"): void =>
-  organiserSessionCreated.inc({ result });
+export const metricOrganiserSessionCreated = (
+  result: OrganiserSessionCreatedAttrs["result"],
+): void => organiserSessionCreated.inc({ result });
 
 /** Same shape as `metricSessionSwept`, for the organiser table. */
 export const metricOrganiserSessionSwept = (result: "ok" | "error", count = 1): void =>
