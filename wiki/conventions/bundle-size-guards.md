@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 244444 B | 244500 B *(raised for Solid 2, then for guest email and the RSVP form's questions — see below)* |
-| cire/host | static | 604202 B | 604202 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks — see below)* |
+| cire/host | static | 624290 B | 624290 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download, 52 B for the guest editor's address checks and 20088 B for the Questions page and the form a host records a reply in — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -630,6 +630,22 @@ that total.
 *Measured 2026-12-16 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with `guard-bundle-size.sh .`, on `main` at
 `8048f869b` and on `feat/cire-guest-comms-pipeline` with that commit merged in.*
+
+The couple write what guests are asked on a Questions page, and a host records
+a reply with its meal and answers. The total grows by 20088 B, from 604202 B to
+624290 B across 114 files, and the threshold is that total. The page is lazy:
+its chunk is 11396 B, and a visit that never opens it does not load it. The
+form is not, because the RSVPs view that opens it loads with the portal, so the
+first visit grows by 8516 B, from 329708 B in 76 files to 338224 B in 79. What
+the page and that view share, the reply's rules, the upgrade dialog and the
+strip of events among them, is now a chunk of its own (7112 B), and the drawn
+tabs another (3141 B).
+
+*Measured 2026-12-16 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
+cire/host build`, which ends with `guard-bundle-size.sh .`, on this branch with
+its own `cire/host/src` and again with that of `b46a19f48`, which gives 604227 B
+on the same machine. The first visit is `OrganiserApp` and every chunk it
+imports statically, each counted with gzip level 6.*
 
 ### `cire/invites` raised for guest email
 

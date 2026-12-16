@@ -126,7 +126,11 @@ cire/invites   worker  244500   # measured 244444
 # cire/host is then raised by 52 B for the guest editor's check on stray dots in an address, its check of only an
 # address the organiser changed, and the import error that names stray dots (2026-12-16), on main's 604150 from the
 # same machine. The threshold is the measured total.
-cire/host      static  604202   # measured 604202
+# cire/host is then raised by 20088 B for the couple's Questions page and the form a host records a reply in, with its
+# meal, answers and refusals (englishstreetventures/osn#1404, englishstreetventures/osn#1405, 2026-12-16): the page's
+# own lazy chunk 11396 B, and 8516 B in the first visit, since the RSVPs view that opens the form loads with the
+# portal. main's source measured 604227 on this machine. The threshold is the measured total.
+cire/host      static  624290   # measured 624290
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
