@@ -34,17 +34,6 @@ const priya: FamilyMember = {
   eventIds: ["event-1"],
 };
 
-const household: FamilyMember[] = [
-  priya,
-  ...["Ravi", "Anita", "Dev", "Meera", "Arjun", "Kavya", "Rohit"].map((firstName, i) => ({
-    guestId: `guest-${i}`,
-    firstName,
-    lastName: "Sharma",
-    nickname: null,
-    eventIds: ["event-1"],
-  })),
-];
-
 afterEach(async () => {
   cleanup();
   await page.viewport(...NARROW);
@@ -72,15 +61,6 @@ async function settle() {
   await Promise.allSettled(panel.getAnimations({ subtree: true }).map((a) => a.finished));
 }
 
-async function scrollTrackToEnd(fieldset: HTMLElement) {
-  const group = within(fieldset).getByRole("group", { name: /dietary requirements/i });
-  const track = group.firstElementChild as HTMLElement;
-  track.scrollLeft = track.scrollWidth;
-  await new Promise(requestAnimationFrame);
-  expect(track.scrollLeft).toBeGreaterThan(0);
-  return track;
-}
-
 describe("dietary picker, in the sheet", () => {
   it("shows the presets inline on a phone, with no control to open first", async () => {
     await page.viewport(...NARROW);
@@ -90,18 +70,9 @@ describe("dietary picker, in the sheet", () => {
       within(fieldset).queryByRole("button", { name: /add dietary requirements/i }),
     ).toBeNull();
   });
-
-  it("scrolls the preset track sideways without moving the sheet", async () => {
-    await page.viewport(...NARROW);
-    const { fieldset } = openAttending();
-    const group = within(fieldset).getByRole("group", { name: /dietary requirements/i });
-    const track = group.firstElementChild as HTMLElement;
-    expect(track.scrollWidth).toBeGreaterThan(track.clientWidth);
-    expect(group.clientWidth).toBeLessThanOrEqual(window.innerWidth);
-  });
 });
 
-describe("from `md:`, the pills wrap", () => {
+describe("the pills wrap at every width", () => {
   for (const [name, size] of [
     ["1024px", WIDE],
     ["1440px", DESKTOP],
@@ -135,22 +106,9 @@ describe("from `md:`, the pills wrap", () => {
     });
   }
 
-  it("still scrolls sideways on a phone, where the sheet is the screen's width", async () => {
-    await page.viewport(...NARROW);
-    const { fieldset } = openAttending();
-    await settle();
-    const group = within(fieldset).getByRole("group", { name: /dietary requirements/i });
-    const track = group.firstElementChild as HTMLElement;
-    expect(track.scrollWidth).toBeGreaterThan(track.clientWidth);
-    const pills = within(fieldset)
-      .getAllByRole("checkbox")
-      .map((box) => Math.round((box.closest("label") as HTMLElement).getBoundingClientRect().top));
-    expect(new Set(pills).size).toBe(1);
-  });
-
   for (const [width, shape] of [
-    [767, "bottom sheet, sideways track"],
-    [768, "centred panel, wrapped pills"],
+    [767, "bottom sheet"],
+    [768, "centred panel"],
   ] as const) {
     it(`is a ${shape} at ${width}px`, async () => {
       await page.viewport(width, 900);
@@ -171,22 +129,17 @@ describe("from `md:`, the pills wrap", () => {
         onTheFloor: Math.abs(sheet.bottom - window.innerHeight) < 1,
         scrolls: track.scrollWidth > track.clientWidth,
         rows: rows > 1 ? "several" : "one",
-      }).toEqual(
-        width < 768
-          ? { onTheFloor: true, scrolls: true, rows: "one" }
-          : { onTheFloor: false, scrolls: false, rows: "several" },
-      );
+      }).toEqual({ onTheFloor: width < 768, scrolls: false, rows: "several" });
     });
   }
 });
 
-describe("ticking a pill after scrolling the track", () => {
+describe("ticking the last pill on a phone", () => {
   for (const [name, size] of [["phone", NARROW]] as const) {
     it(`leaves the sheet where it was, on ${name}`, async () => {
       await page.viewport(...size);
       const { fieldset } = openAttending();
       await settle();
-      await scrollTrackToEnd(fieldset);
 
       const dialog = document.querySelector("dialog") as HTMLElement;
       const boxes = within(fieldset).getAllByRole("checkbox") as HTMLInputElement[];
@@ -205,7 +158,7 @@ describe("ticking a pill after scrolling the track", () => {
 });
 
 describe("a stored key this build does not know", () => {
-  async function untickStoredKey(size: readonly [number, number], scrolls: boolean) {
+  async function untickStoredKey(size: readonly [number, number]) {
     await page.viewport(...size);
     render(() => (
       <EventSheet
@@ -229,10 +182,8 @@ describe("a stored key this build does not know", () => {
     ));
     const fieldset = screen.getByRole("group", { name: /priya sharma/i }) as HTMLElement;
     await settle();
-    const track = scrolls
-      ? await scrollTrackToEnd(fieldset)
-      : (within(fieldset).getByRole("group", { name: /dietary requirements/i })
-          .firstElementChild as HTMLElement);
+    const track = within(fieldset).getByRole("group", { name: /dietary requirements/i })
+      .firstElementChild as HTMLElement;
 
     const box = within(fieldset).getByRole("checkbox", {
       name: "A future key",
@@ -258,56 +209,66 @@ describe("a stored key this build does not know", () => {
     return track;
   }
 
-  it("is inside the wrapped pills and unticks in place, on desktop", async () => {
-    const track = await untickStoredKey(WIDE, false);
-    expect(track.scrollWidth).toBeLessThanOrEqual(track.clientWidth);
-  });
-
-  it("is reachable at the end of the track and unticks in place, on phone", async () => {
-    await untickStoredKey(NARROW, true);
-    const dialog = document.querySelector("dialog") as HTMLElement;
-    expect(dialog.scrollLeft).toBe(0);
-    expect((document.querySelector("dialog [tabindex='0']") as HTMLElement).scrollLeft).toBe(0);
-  });
+  for (const [name, size] of [
+    ["desktop", WIDE],
+    ["phone", NARROW],
+  ] as const) {
+    it(`is inside the wrapped pills and unticks in place, on ${name}`, async () => {
+      const track = await untickStoredKey(size);
+      expect(track.scrollWidth).toBeLessThanOrEqual(track.clientWidth);
+      const dialog = document.querySelector("dialog") as HTMLElement;
+      expect(dialog.scrollLeft).toBe(0);
+      expect((document.querySelector("dialog [tabindex='0']") as HTMLElement).scrollLeft).toBe(0);
+    });
+  }
 });
 
-describe("the close chip", () => {
-  for (const [name, size] of [["phone", NARROW]] as const) {
-    it(`stays above a pill scrolled under it, on ${name}`, async () => {
-      await page.viewport(...size);
-      const { fieldset } = openAttending(household);
-      await settle();
-      await scrollTrackToEnd(fieldset);
+describe("on a phone, the pills wrap", () => {
+  const TICKED = ["vegan", "halal", "kosher", "jain", "nuts", "gluten", "shellfish", "other"];
+  for (const width of [320, 390]) {
+    for (const closed of [false, true]) {
+      it(`keeps every ticked pill inside the visible width, with no sideways scroll, at ${width}px${closed ? ", read-only" : ""}`, async () => {
+        await page.viewport(width, 800);
+        render(() => (
+          <EventSheet
+            panel="rsvp"
+            siteUrl="https://invite.test/w"
+            event={event}
+            members={[priya]}
+            existingRsvps={[
+              {
+                guestId: "guest-priya",
+                eventId: "event-1",
+                status: "attending",
+                dietary: "",
+                dietaryPresets: TICKED,
+                consentCurrent: true,
+              },
+            ]}
+            apiUrl="https://api.test"
+            closed={closed}
+            replied={closed}
+            onClose={() => {}}
+          />
+        ));
+        const fieldset = screen.getByRole("group", { name: /priya sharma/i }) as HTMLElement;
+        await settle();
 
-      const chip = screen.getByRole("button", { name: /close/i });
-      const pill = (within(fieldset).getAllByRole("checkbox").at(-1) as HTMLElement).closest(
-        "label",
-      ) as HTMLElement;
-      const scrollport = document.querySelector("dialog [tabindex='0']") as HTMLElement;
+        const group = within(fieldset).getByRole("group", { name: /dietary requirements/i });
+        const track = group.firstElementChild as HTMLElement;
+        expect(track.scrollWidth).toBeLessThanOrEqual(track.clientWidth);
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
-      scrollport.scrollTop += pill.getBoundingClientRect().top - chip.getBoundingClientRect().top;
-      await new Promise(requestAnimationFrame);
-
-      const c = chip.getBoundingClientRect();
-      const p = pill.getBoundingClientRect();
-      const overlap = {
-        left: Math.max(c.left, p.left),
-        right: Math.min(c.right, p.right),
-        top: Math.max(c.top, p.top),
-        bottom: Math.min(c.bottom, p.bottom),
-      };
-      expect(overlap.right, "the pill and the chip must actually meet").toBeGreaterThan(
-        overlap.left,
-      );
-      expect(overlap.bottom, "the pill and the chip must actually meet").toBeGreaterThan(
-        overlap.top,
-      );
-
-      const hit = document.elementFromPoint(
-        (overlap.left + overlap.right) / 2,
-        (overlap.top + overlap.bottom) / 2,
-      );
-      expect(chip.contains(hit)).toBe(true);
-    });
+        const checked = within(fieldset)
+          .getAllByRole("checkbox")
+          .filter((box) => (box as HTMLInputElement).checked);
+        expect(checked.length).toBe(TICKED.length);
+        for (const box of checked) {
+          const pill = (box.closest("label") as HTMLElement).getBoundingClientRect();
+          expect(pill.left).toBeGreaterThanOrEqual(0);
+          expect(pill.right).toBeLessThanOrEqual(window.innerWidth);
+        }
+      });
+    }
   }
 });

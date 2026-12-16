@@ -219,7 +219,7 @@ interface Settle {
  *   back to `touch-action: auto` and the swipe stands down; the badge still
  *   moves between the panels.
  * - A touch in a text field, or in a box that scrolls sideways of its own
- *   (the dietary chips, the moodboard), belongs to that, not to the sheet.
+ *   (the moodboard), belongs to that, not to the sheet.
  * - The arriving panel is held to the height it will have at rest, from where
  *   the panels start under the bar to the sheet's bottom edge, so the form's
  *   action bar is drawn where it will rest rather than under a short form,

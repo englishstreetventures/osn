@@ -106,8 +106,7 @@ const TEXT_ENTRY = "input, textarea, select, [contenteditable]:not([contentedita
 /**
  * Whether a touch that went down on `target` belongs to something other than
  * the sheet: a text field, where a sideways drag moves the caret, or a box
- * between it and `root` that itself scrolls sideways — the dietary chips, the
- * moodboard — where the drag is that box's scroll. `computed` is
+ * between it and `root` that itself scrolls sideways — the moodboard — where the drag is that box's scroll. `computed` is
  * `getComputedStyle`, passed in so the layout question can be answered
  * without a layout engine.
  */

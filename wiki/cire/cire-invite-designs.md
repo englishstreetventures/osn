@@ -546,8 +546,7 @@ event and the panel to open on.
   sheet's drag settles on too.
   The wrapper is `touch-action: pan-y pinch-zoom`, so vertical scroll and
   zoom stay the browser's. A mouse drag, a drag that starts in a text field,
-  and a drag on a box that scrolls sideways of its own (the dietary chips, the
-  moodboard) never move the panel, and nor does a drag on the bar, which is
+  and a drag on a box that scrolls sideways of its own (the moodboard) never move the panel, and nor does a drag on the bar, which is
   outside the panels. The same rule gates the badge and the swipe: from the
   details while RSVPs are open or a reply is on file, from the form while it
   is not busy. Once a drag begins it clears any text selection a
@@ -1005,8 +1004,11 @@ classic draws one rule above the first.
 
 **The dietary pills.** Under the pointer an unticked pill goes halfway, as the
 answer pair does, and its focus is the house outline 2px off its edge, drawn
-from the checkbox's own `:focus-visible`; the phone's scrolling track keeps 4px
-of room round each pill so the ring and the outline are not cut.
+from the checkbox's own `:focus-visible`. The pills wrap into rows, one band
+under another, at every width, phones included, and in the closed read-only
+form too: nothing scrolls sideways, so a ticked pill is never off screen
+(`DietaryPresets` `wrap`; `tests/components/DietaryPresets.browser.test.tsx`
+checks it at 320 and 390px).
 
 **Motion.** The guest site's motion rules — the ladder, what moves on which
 rung, what must not move, and the reduced-motion clamp — are in
@@ -1019,8 +1021,7 @@ runs on `--dur-fast` and `--ease-out`; a choice being made — the answer pair
 `--dur-base` and `--ease-in-out` (`cire/host/DESIGN.md` §4, One motion rule).
 Under the pointer an unticked dietary pill goes halfway, as the pair does, and
 its focus is the house outline 2px off its edge, drawn from the checkbox's
-own `:focus-visible`; the phone's scrolling track keeps 4px of room round
-each pill so the ring and the outline are not cut.
+own `:focus-visible`.
 
 A block that opens under a control grows through `Reveal` (`@cire/ui/reveal`),
 the owner's choice (2026-11-10, englishstreetventures/osn#2164): the dietary

@@ -715,8 +715,7 @@ final sign-off now turns only on the residual retention gaps below.
   and send it back with the reply, so changing one answer never erases
   another. They also show it, labelled from the key itself (`presetLabel` in
   `@cire/dietary`: `no_pork` reads "No pork"). On the guest sheet it is a
-  checked pill after every known one — at the end of the scrolling track on
-  a phone — which the guest can untick, so the consent box's "any dietary
+  checked pill after every known one, wrapped in with the rest, which the guest can untick, so the consent box's "any dietary
   requirements, meal choices and answers above" names something the guest can
   find. On the organiser
   portal it appears in the table cell, the search and the picker's

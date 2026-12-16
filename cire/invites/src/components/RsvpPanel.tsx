@@ -763,7 +763,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                           onChange={(next) => changeReply(guestId, { dietaryPresets: next })}
                           disabled={props.closed}
                           label={`Dietary requirements for ${member.firstName}`}
-                          wrap="md"
+                          wrap
                         />
                       </div>
 

@@ -95,6 +95,10 @@ each take the direction of their own words (`dir="auto"`), so one in Hebrew or
 Arabic ends on the correct side. Every one of them breaks inside a word too
 long for its line.
 
+The dietary pills wrap into rows, one band under another, at every width, phones
+and the closed read-only form included. Nothing in the form scrolls sideways, so
+a ticked pill is never out of sight.
+
 Labels are sentence case at normal tracking; small caps are for what is not a
 label (`wiki/cire/cire-invite-designs.md` §Corners, labels and motion).
 
