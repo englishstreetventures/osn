@@ -138,6 +138,11 @@ async function touch(type: "touchStart" | "touchMove" | "touchEnd", at?: { x: nu
 
 const aFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
+const UI_SDK_PRESS_HOLD_MS = 200;
+// WARNING: UI SDK reads a press shorter than its 200 ms hold as a click, so a shorter wait here tests nothing.
+const holdPastUiSdkPressHold = () =>
+  new Promise((resolve) => setTimeout(resolve, UI_SDK_PRESS_HOLD_MS + 50));
+
 describe("SeatingView in Chromium", () => {
   it("seats a guest dragged onto a table, painting the row above the cards it crosses", async () => {
     await page.viewport(1280, 900);
@@ -475,20 +480,34 @@ describe("SeatingView in Chromium", () => {
     },
   );
 
-  it("shuts a guest's menu on a press on their first button released away from it, and keeps it shut", async () => {
+  it("shuts a guest's menu on a press on their first button released away from it, then opens it from Enter but not from a press dragged onto that button", async () => {
     await page.viewport(1280, 900);
     await renderChart();
     const at = centre(screen.getByRole("button", { name: "Seat Ada Alpha" }));
     await mouse("mouseMoved", at);
     await mouse("mousePressed", at);
-    const pressedAt = performance.now();
     await screen.findByRole("menu");
-    await waitFor(() => expect(performance.now() - pressedAt).toBeGreaterThan(250));
+    await holdPastUiSdkPressHold();
     const away = { x: 4, y: 4 };
     expect(document.elementFromPoint(away.x, away.y)?.closest("button, [role=menu]")).toBeNull();
     await mouse("mouseMoved", away);
     await mouse("mouseReleased", away);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await aFrame();
+    await aFrame();
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    expect(document.activeElement).toBe(trigger);
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("menu");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await mouse("mouseMoved", away);
+    await mouse("mousePressed", away);
+    await mouse("mouseMoved", centre(trigger));
+    await mouse("mouseReleased", centre(trigger));
     await aFrame();
     await aFrame();
     expect(screen.queryByRole("menu")).toBeNull();

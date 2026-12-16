@@ -1083,16 +1083,24 @@ const pressOn: MenuOpener = (trigger) => {
     new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
   );
   const doc = trigger.ownerDocument;
+  const swallowEcho = (event: MouseEvent) => {
+    if (event.target instanceof Node && trigger.contains(event.target)) {
+      event.stopImmediatePropagation();
+    }
+  };
   const end = (event: PointerEvent) => {
     doc.removeEventListener("pointerup", end);
     doc.removeEventListener("pointercancel", end);
     if (
-      event.type === "pointerup" &&
-      event.target instanceof Node &&
-      trigger.contains(event.target)
+      event.type !== "pointerup" ||
+      !(event.target instanceof Node) ||
+      !trigger.contains(event.target)
     ) {
-      trigger.click();
+      return;
     }
+    trigger.click();
+    doc.addEventListener("click", swallowEcho, true);
+    setTimeout(() => doc.removeEventListener("click", swallowEcho, true), 0);
   };
   doc.addEventListener("pointerup", end);
   doc.addEventListener("pointercancel", end);

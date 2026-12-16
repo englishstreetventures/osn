@@ -359,6 +359,7 @@ describe("the one household menu", () => {
     await closeMenu();
     expect(document.activeElement).toBe(jones);
     finish();
+    await vi.waitFor(() => expect(screen.queryByText(/^Deactivated$/)).toBeNull());
   });
 
   it("hands focus from Deactivate to its dialog, and back to the household's button when the dialog closes", async () => {

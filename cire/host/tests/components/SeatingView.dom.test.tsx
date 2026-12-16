@@ -275,6 +275,7 @@ function fakeApi(opts: FakeOptions = {}) {
 
 const table = (name: string) => screen.getByRole("region", { name });
 const pool = () => screen.getByRole("region", { name: "Not seated" });
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function renderView(props: { canEdit?: boolean; canManage?: boolean } = {}) {
   const view = render(() => (
@@ -488,6 +489,38 @@ describe("SeatingView — guest menus", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("menu")).not.toBeNull();
+  });
+
+  it("keeps the menu a press on a guest's first button opened through the browser's own click that ends it", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(trigger, { detail: 1 });
+    await nextTask();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("menu")).not.toBeNull();
+
+    fireEvent.click(trigger, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("lets through a click the browser sends elsewhere as that press ends", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    let heard = 0;
+    const listen = () => (heard += 1);
+    const elsewhere = table("Table 1");
+    elsewhere.addEventListener("click", listen);
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(elsewhere, { detail: 1 });
+    elsewhere.removeEventListener("click", listen);
+    expect(heard).toBe(1);
   });
 
   it("opens nothing unasked when an editor's role comes back", async () => {
