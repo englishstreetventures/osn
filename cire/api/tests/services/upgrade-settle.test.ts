@@ -1,0 +1,1200 @@
+import { describe, expect, it } from "bun:test";
+
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+
+import { DbService } from "../../src/db";
+import { createDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
+import {
+  type BillingBinding,
+  createPurchaseClient,
+  type PurchaseStatus,
+} from "../../src/services/billing";
+import { createPurchaseSettler } from "../../src/services/upgrade-settle";
+import { NOTICE_TIMEOUT, type RefundNotice } from "../../src/services/upgrades";
+import { beforeStatement } from "../test-helpers";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
+
+type Db = ReturnType<typeof createDb>;
+type Method = "purchaseStatus" | "completePurchase" | "refundPurchase" | "acknowledgePurchase";
+
+const REF = "upg_bloom";
+const WEDDING = "wed_bloom";
+const SEEDED_S = 1_790_000_000;
+const NOW_MS = 1_800_000_000_000;
+const NOW_S = NOW_MS / 1000;
+const OPEN = ["pending", "expired", "failed", "mismatch"] as const;
+
+const REFUND_ANSWERS: ReadonlySet<string> = new Set(["refunding", "refunded", "refund_failed"]);
+
+function worker(
+  status: PurchaseStatus,
+  over: { readonly productId?: string; readonly amountTotal?: number | null } = {},
+) {
+  const held = { status, acknowledged: null as PurchaseStatus | null };
+  const failing = new Map<Method, string>();
+  const during = new Map<Method, () => void>();
+  const turn = <A extends object>(method: Method, answer: () => A) => {
+    during.get(method)?.();
+    during.delete(method);
+    const error = failing.get(method);
+    return Promise.resolve(error === undefined ? answer() : { ok: false, error });
+  };
+  const fake = fakeBillingBinding({
+    purchaseStatus: ({ reference }) =>
+      turn("purchaseStatus", () => ({
+        ok: true,
+        reference,
+        productId: over.productId ?? "wedding_gold",
+        status: held.status,
+        acknowledgedStatus: held.acknowledged,
+        currency: "AUD",
+        amountTotal: over.amountTotal === undefined ? 7900 : over.amountTotal,
+        amountTax: null,
+        amountRefundedByPerson: 0,
+        expiresAt: NOW_MS,
+      })),
+    completePurchase: () =>
+      turn("completePurchase", () => {
+        if (held.status !== "paid" && held.status !== "completed") {
+          return { ok: false, error: "purchase_state_refused" };
+        }
+        held.status = "completed";
+        return { ok: true, status: "completed" };
+      }),
+    refundPurchase: () =>
+      turn("refundPurchase", () => {
+        if (held.status === "paid") held.status = "refunding";
+        return REFUND_ANSWERS.has(held.status)
+          ? { ok: true, status: held.status }
+          : { ok: false, error: "purchase_state_refused" };
+      }),
+    acknowledgePurchase: ({ status: said }) =>
+      turn("acknowledgePurchase", () => {
+        if (held.status === said) held.acknowledged = said;
+        return { ok: true, status: held.status, acknowledged: held.status === said };
+      }),
+  } as Partial<BillingBinding>);
+  return {
+    held,
+    failing,
+    during,
+    binding: fake.binding,
+    calls: fake.calls,
+    said: () =>
+      fake.calls.map(({ method, input }) =>
+        method === "acknowledgePurchase" ? `${method} ${input.status}` : method,
+      ),
+  };
+}
+
+type FakeWorker = ReturnType<typeof worker>;
+
+interface Seed {
+  readonly tier?: string;
+  readonly grantedBy?: string;
+  readonly deleted?: boolean;
+  readonly noWedding?: boolean;
+  readonly row?: {
+    readonly status: string;
+    readonly product?: string;
+    readonly fromTier?: "ivory" | "gold" | null;
+    readonly shape?: string;
+  };
+  readonly sale?: boolean;
+  readonly refund?: {
+    readonly status: string;
+    readonly shape?: string;
+    readonly notified?: boolean;
+  };
+}
+
+function seed(db: Db, given: Seed) {
+  if (given.noWedding !== true) {
+    db.$client
+      .query(
+        `INSERT INTO weddings (id, slug, display_name, code_style, currency, tier, tier_granted_by,
+           deleted_at, created_at, updated_at)
+         VALUES (?, 'bloom', 'Bloom', 'secure', 'AUD', ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        WEDDING,
+        given.tier ?? "ivory",
+        given.grantedBy ?? null,
+        given.deleted === true ? SEEDED_S : null,
+        SEEDED_S,
+        SEEDED_S,
+      );
+  }
+  if (given.row !== undefined) {
+    db.$client
+      .query(
+        `INSERT INTO wedding_upgrade_purchases
+           (id, wedding_id, entitlement, from_tier, status, checkout_session_id,
+            created_by_osn_profile_id, created_at, updated_at, billing_shape)
+         VALUES (?, ?, ?, ?, ?, 'cs_bloom', 'usr_owner', ?, ?, ?)`,
+      )
+      .run(
+        REF,
+        WEDDING,
+        given.row.product ?? "gold",
+        given.row.fromTier === undefined ? "ivory" : given.row.fromTier,
+        given.row.status,
+        SEEDED_S,
+        SEEDED_S,
+        given.row.shape ?? "billing_worker",
+      );
+  }
+  if (given.sale === true) {
+    db.$client
+      .query(
+        `INSERT INTO platform_sales (id, purchase_id, entitlement, amount_minor, currency, settled_at)
+         VALUES ('sal_seed', ?, 'gold', 7900, 'AUD', ?)`,
+      )
+      .run(REF, SEEDED_S);
+  }
+  if (given.refund !== undefined) {
+    db.$client
+      .query(
+        `INSERT INTO platform_refunds
+           (id, purchase_id, entitlement, amount_minor, currency, reason, status,
+            owners_notified_at, created_at, updated_at, billing_shape)
+         VALUES ('rfd_seed', ?, 'gold', 7900, 'AUD', 'already_held', ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        REF,
+        given.refund.status,
+        given.refund.notified === true ? SEEDED_S : null,
+        SEEDED_S,
+        SEEDED_S,
+        given.refund.shape ?? "billing_worker",
+      );
+  }
+}
+
+const one = (db: Db, text: string): unknown => db.$client.query(text).get() ?? null;
+
+function records(db: Db) {
+  return {
+    row: one(db, "SELECT status FROM wedding_upgrade_purchases") as { status: string } | null,
+    tier: one(db, "SELECT tier, tier_source, tier_granted_by FROM weddings"),
+    sales: db.$client.query("SELECT entitlement, amount_minor, currency FROM platform_sales").all(),
+    refunds: db.$client.query("SELECT status, reason FROM platform_refunds").all(),
+  };
+}
+
+function watchWrites(db: Db): string[] {
+  const client = db.$client;
+  const query = client.query.bind(client);
+  const writes: string[] = [];
+  Object.defineProperty(client, "query", {
+    configurable: true,
+    value: (text: string) => {
+      const write = /^(insert into|update) "(\w+)"/i.exec(text);
+      if (write) writes.push(`${write[1]} ${write[2]}`);
+      return query(text);
+    },
+  });
+  return writes;
+}
+
+function failStatements(db: Db, pattern: RegExp): () => void {
+  const client = db.$client;
+  const query = client.query.bind(client);
+  let broken = true;
+  Object.defineProperty(client, "query", {
+    configurable: true,
+    value: (text: string) => {
+      if (broken && pattern.test(text)) throw new Error("D1_ERROR: storage reset");
+      return query(text);
+    },
+  });
+  return () => {
+    broken = false;
+  };
+}
+
+function settler(
+  db: Db,
+  from: FakeWorker,
+  notifyRefund?: (refund: RefundNotice) => Effect.Effect<boolean, never, DbService>,
+) {
+  let minted = 0;
+  const { settle } = createPurchaseSettler({
+    purchases: createPurchaseClient(from.binding),
+    notifyRefund,
+    now: () => NOW_MS,
+    newId: (prefix) => `${prefix}_${(minted += 1)}`,
+  });
+  return () => Effect.runPromise(settle(REF).pipe(Effect.provideService(DbService, db)));
+}
+
+const mailbox = () => {
+  const sent: RefundNotice[] = [];
+  return {
+    sent,
+    notify: (refund: RefundNotice) =>
+      Effect.sync(() => {
+        sent.push(refund);
+        return true;
+      }),
+  };
+};
+
+const settled = (tier: string, outcome: string) =>
+  counterValue(CIRE_METRICS.upgradePurchaseSettled, { tier, outcome });
+
+const PLACED = "upgrade settle found records it cannot place";
+const GOLD_SALE = { entitlement: "gold", amount_minor: 7900, currency: "AUD" };
+
+describe("settle: a purchase whose page closed unpaid", () => {
+  it.each(["pending", "failed", "mismatch"])(
+    "closes a row that is %s, in one write, and tells the Worker nothing",
+    async (status) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status } });
+      const from = worker("expired");
+      const writes = watchWrites(db);
+      const before = await settled("gold", "expired");
+      expect(await settler(db, from)()).toBe("done");
+      expect(writes).toEqual(["update wedding_upgrade_purchases"]);
+      expect(one(db, "SELECT status, updated_at FROM wedding_upgrade_purchases")).toEqual({
+        status: "expired",
+        updated_at: NOW_S,
+      });
+      expect(from.said()).toEqual(["purchaseStatus"]);
+      expect(await settled("gold", "expired")).toBe(before + 1);
+    },
+  );
+
+  it("writes nothing for a row already expired", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "expired" } });
+    const from = worker("expired");
+    const writes = watchWrites(db);
+    const before = await settled("gold", "replayed");
+    expect(await settler(db, from)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    expect(await settled("gold", "replayed")).toBe(before + 1);
+  });
+
+  it("writes nothing with no row, and says so at info alone", async () => {
+    const db = createDb(":memory:");
+    const from = worker("expired");
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(logs).toContain("upgrade settle for an expired purchase cire does not hold");
+    expect(logs).not.toContain("ERROR");
+  });
+});
+
+describe("settle: nothing to do yet", () => {
+  it.each([
+    ["open", { row: { status: "pending" } }],
+    ["refunding", { row: { status: "refunding" }, refund: { status: "refunding" } }],
+    ["completed", { row: { status: "succeeded" }, sale: true }],
+  ] as const)("a %s purchase writes nothing and calls nothing", async (status, given) => {
+    const db = createDb(":memory:");
+    seed(db, given);
+    const from = worker(status);
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    expect(logs).not.toContain("ERROR");
+  });
+
+  it("logs a completed purchase with no sale at error, and still writes nothing", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("completed");
+    const writes = watchWrites(db);
+    const before = await settled("gold", "unknown");
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("upgrade settle for a completed purchase with no sale");
+    expect(logs).toContain(REF);
+    expect(await settled("gold", "unknown")).toBe(before + 1);
+  });
+});
+
+describe("settle: a paid purchase cire can grant", () => {
+  it.each(OPEN)("grants a row that is %s, then completes it at the Worker", async (status) => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status } });
+    const from = worker("paid");
+    const before = await settled("gold", "granted");
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db)).toEqual({
+      row: { status: "succeeded" },
+      tier: { tier: "gold", tier_source: "purchase", tier_granted_by: `stripe:${REF}` },
+      sales: [GOLD_SALE],
+      refunds: [],
+    });
+    expect(
+      one(
+        db,
+        "SELECT amount_minor, currency, payment_intent_id, updated_at FROM wedding_upgrade_purchases",
+      ),
+    ).toEqual({
+      amount_minor: 7900,
+      currency: "AUD",
+      payment_intent_id: null,
+      updated_at: NOW_S,
+    });
+    expect(one(db, "SELECT id, purchase_id, settled_at FROM platform_sales")).toEqual({
+      id: "sal_1",
+      purchase_id: REF,
+      settled_at: NOW_S,
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+    expect(await settled("gold", "granted")).toBe(before + 1);
+  });
+
+  it.each([
+    ["wedding_crimson", "crimson", "ivory", "ivory"],
+    ["wedding_crimson_from_gold", "crimson", "gold", "gold"],
+  ] as const)("grants %s to a wedding on the tier it was priced from", async (...given) => {
+    const [productId, product, fromTier, tier] = given;
+    const db = createDb(":memory:");
+    seed(db, { tier, row: { status: "pending", product, fromTier } });
+    const from = worker("paid", { productId });
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db).tier).toMatchObject({ tier: "crimson" });
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+  });
+
+  it("completes a purchase whose sale is recorded already, writing nothing", async () => {
+    const db = createDb(":memory:");
+    seed(db, { tier: "gold", row: { status: "succeeded" }, sale: true });
+    const from = worker("paid");
+    const writes = watchWrites(db);
+    const before = await settled("gold", "replayed");
+    expect(await settler(db, from)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+    expect(await settled("gold", "replayed")).toBe(before + 1);
+  });
+
+  it("completes, and never refunds, a sold purchase whose wedding is purged", async () => {
+    const db = createDb(":memory:");
+    seed(db, { noWedding: true, sale: true });
+    const from = worker("paid");
+    const writes = watchWrites(db);
+    expect(await settler(db, from)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+  });
+
+  it("makes one sale and one raise of two settles of one payment", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("paid");
+    const granted = await settled("gold", "granted");
+    const settle = settler(db, from);
+    const other = settler(db, from);
+    expect(await Promise.all([settle(), other()])).toEqual(["done", "done"]);
+    expect(records(db)).toMatchObject({
+      row: { status: "succeeded" },
+      tier: { tier: "gold" },
+      sales: [GOLD_SALE],
+      refunds: [],
+    });
+    expect(from.held.status).toBe("completed");
+    expect(await settled("gold", "granted")).toBe(granted + 1);
+  });
+
+  it("tells the Worker only once the sale is recorded", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("paid");
+    let atCall: unknown = null;
+    from.during.set("completePurchase", () => {
+      atCall = records(db);
+    });
+    await settler(db, from)();
+    expect(atCall).toMatchObject({ row: { status: "succeeded" }, sales: [GOLD_SALE] });
+  });
+
+  it("tells the Worker nothing when the grant fails to write, and finishes on the next settle", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("paid");
+    const repair = failStatements(db, /^update "wedding_upgrade_purchases"/i);
+    const settle = settler(db, from);
+    const logs = await captureLogs(async () => {
+      expect(await settle()).toBe("retry");
+    });
+    expect(logs).toContain("upgrade settle failed");
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    repair();
+    expect(await settle()).toBe("done");
+    expect(records(db).sales).toEqual([GOLD_SALE]);
+    expect(from.held.status).toBe("completed");
+  });
+});
+
+describe("settle: a paid purchase cire cannot grant", () => {
+  it.each([
+    ["wedding_not_live", { deleted: true, row: { status: "pending" } }, "wedding_gold"],
+    ["already_held", { tier: "gold", row: { status: "expired" } }, "wedding_gold"],
+    [
+      "not_from_tier",
+      { tier: "ivory", row: { status: "failed", product: "crimson", fromTier: "gold" } },
+      "wedding_crimson_from_gold",
+    ],
+    ["unknown_tier", { tier: "platinum", row: { status: "mismatch" } }, "wedding_gold"],
+  ] as const)("claims a refund for %s, then asks the Worker for it", async (...given) => {
+    const [reason, seeded, productId] = given;
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    const from = worker("paid", { productId });
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).toContain("upgrade settle refunding a payment it cannot grant");
+    expect(logs).toContain(reason);
+    const after = records(db);
+    expect(after.row).toEqual({ status: "refunding" });
+    expect(after.refunds).toEqual([{ status: "refunding", reason }]);
+    expect(after.sales).toEqual([]);
+    expect(after.tier).toMatchObject({
+      tier: "tier" in seeded ? seeded.tier : "ivory",
+      tier_granted_by: null,
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "refundPurchase"]);
+  });
+
+  it("records the claim as the Worker's, with what was paid and no Stripe id", async () => {
+    const db = createDb(":memory:");
+    seed(db, { tier: "gold", row: { status: "pending" } });
+    await settler(db, worker("paid"))();
+    expect(one(db, "SELECT * FROM platform_refunds")).toEqual({
+      id: "rfd_1",
+      purchase_id: REF,
+      entitlement: "gold",
+      payment_intent_id: null,
+      amount_minor: 7900,
+      currency: "AUD",
+      reason: "already_held",
+      status: "refunding",
+      refund_id: null,
+      owners_notified_at: null,
+      created_at: NOW_S,
+      updated_at: NOW_S,
+      billing_shape: "billing_worker",
+    });
+    expect(
+      one(db, "SELECT amount_minor, currency, updated_at FROM wedding_upgrade_purchases"),
+    ).toEqual({ amount_minor: 7900, currency: "AUD", updated_at: NOW_S });
+  });
+
+  it.each([
+    ["wedding_gold", "gold"],
+    ["wedding_crimson", "crimson"],
+    ["wedding_crimson_from_gold", "crimson"],
+  ])("claims one refund of %s for a purged wedding, however often it hears", async (...given) => {
+    const [productId, tier] = given;
+    const db = createDb(":memory:");
+    const from = worker("paid", { productId });
+    const settle = settler(db, from);
+    expect(await settle()).toBe("done");
+    from.held.status = "paid";
+    expect(await settle()).toBe("done");
+    expect(db.$client.query("SELECT * FROM platform_refunds").all()).toEqual([
+      {
+        id: "rfd_1",
+        purchase_id: REF,
+        entitlement: tier,
+        payment_intent_id: null,
+        amount_minor: 7900,
+        currency: "AUD",
+        reason: "wedding_not_live",
+        status: "refunding",
+        refund_id: null,
+        owners_notified_at: null,
+        created_at: NOW_S,
+        updated_at: NOW_S,
+        billing_shape: "billing_worker",
+      },
+    ]);
+    expect(from.said()).toEqual([
+      "purchaseStatus",
+      "refundPurchase",
+      "purchaseStatus",
+      "refundPurchase",
+    ]);
+  });
+
+  it("asks again for a refund whose call was lost, writing nothing", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+    const from = worker("paid");
+    const writes = watchWrites(db);
+    expect(await settler(db, from)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "refundPurchase"]);
+  });
+
+  it.each([true, false])(
+    "reopens a refund marked failed before asking for it (wedding purged: %p)",
+    async (noWedding) => {
+      const db = createDb(":memory:");
+      seed(db, {
+        noWedding,
+        ...(noWedding ? {} : { row: { status: "refund_failed" } }),
+        refund: { status: "refund_failed" },
+      });
+      const from = worker("paid");
+      let atCall: unknown = null;
+      from.during.set("refundPurchase", () => {
+        atCall = records(db);
+      });
+      expect(await settler(db, from)()).toBe("done");
+      expect(atCall).toMatchObject({
+        row: noWedding ? null : { status: "refunding" },
+        refunds: [{ status: "refunding" }],
+      });
+      expect(one(db, "SELECT updated_at FROM platform_refunds")).toEqual({ updated_at: NOW_S });
+      expect(from.said()).toEqual(["purchaseStatus", "refundPurchase"]);
+    },
+  );
+
+  it("asks the Worker for a refund only once its record reads refunding", async () => {
+    const db = createDb(":memory:");
+    seed(db, { tier: "gold", row: { status: "pending" } });
+    const from = worker("paid");
+    let atCall: unknown = null;
+    from.during.set("refundPurchase", () => {
+      atCall = records(db);
+    });
+    await settler(db, from)();
+    expect(atCall).toMatchObject({
+      row: { status: "refunding" },
+      refunds: [{ status: "refunding" }],
+    });
+  });
+
+  it("asks for no refund when the claim fails to write", async () => {
+    const db = createDb(":memory:");
+    seed(db, { tier: "gold", row: { status: "pending" } });
+    const from = worker("paid");
+    const repair = failStatements(db, /^insert into "platform_refunds"/i);
+    const settle = settler(db, from);
+    expect(await settle()).toBe("retry");
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    repair();
+  });
+});
+
+describe("settle: the wedding changes between the read and the write", () => {
+  it.each([
+    ["is deleted", "UPDATE weddings SET deleted_at = 1", "wedding_not_live", "ivory"],
+    ["reaches the tier", "UPDATE weddings SET tier = 'gold'", "already_held", "gold"],
+  ])("refunds, with no raise and no sale, when it %s", async (_, change, reason, tier) => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("paid");
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/i, () => db.$client.exec(change));
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db)).toEqual({
+      row: { status: "refunding" },
+      tier: { tier, tier_source: null, tier_granted_by: null },
+      sales: [],
+      refunds: [{ status: "refunding", reason }],
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "refundPurchase"]);
+  });
+
+  it("grants, and claims no refund, when it is restored", async () => {
+    const db = createDb(":memory:");
+    seed(db, { deleted: true, row: { status: "pending" } });
+    const from = worker("paid");
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/i, () =>
+      db.$client.exec("UPDATE weddings SET deleted_at = NULL"),
+    );
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db)).toMatchObject({
+      row: { status: "succeeded" },
+      tier: { tier: "gold" },
+      sales: [GOLD_SALE],
+      refunds: [],
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+  });
+
+  it("claims the refund without a row when it is purged", async () => {
+    const db = createDb(":memory:");
+    seed(db, { deleted: true, row: { status: "pending" } });
+    const from = worker("paid");
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/i, () =>
+      db.$client.exec("PRAGMA foreign_keys = ON; DELETE FROM weddings"),
+    );
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db)).toEqual({
+      row: null,
+      tier: null,
+      sales: [],
+      refunds: [{ status: "refunding", reason: "wedding_not_live" }],
+    });
+  });
+
+  it.each([
+    ["a purchase row", "wedding_upgrade_purchases"],
+    ["a sale", "platform_sales"],
+  ])("claims nothing without a row when %s has appeared since", async (_, table) => {
+    const db = createDb(":memory:");
+    seed(db, {});
+    const from = worker("paid");
+    beforeStatement(db, /^insert into "platform_refunds"/i, () => {
+      db.$client.exec(
+        table === "platform_sales"
+          ? `INSERT INTO platform_sales VALUES ('sal_x', '${REF}', 'gold', 7900, 'AUD', 1)`
+          : `INSERT INTO wedding_upgrade_purchases
+               (id, wedding_id, entitlement, from_tier, created_by_osn_profile_id, created_at,
+                updated_at, billing_shape)
+             VALUES ('${REF}', '${WEDDING}', 'gold', 'ivory', 'usr_owner', 1, 1, 'billing_worker')`,
+      );
+    });
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db).refunds).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "completePurchase"]);
+  });
+
+  it("gives up after three rounds of writes that do not land, and asks to be tried again", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    db.$client.exec(
+      `CREATE TRIGGER hold AFTER UPDATE ON wedding_upgrade_purchases
+       BEGIN UPDATE wedding_upgrade_purchases SET status = 'pending' WHERE id = new.id; END`,
+    );
+    const from = worker("paid");
+    const before = await settled("gold", "unknown");
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("retry");
+    });
+    expect(writes.filter((w) => w === "update wedding_upgrade_purchases")).toHaveLength(3);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("upgrade settle could not decide");
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    expect(await settled("gold", "unknown")).toBe(before + 1);
+  });
+});
+
+describe("settle: a refund the Worker made", () => {
+  it.each(["refunding", "refund_failed", "refunded"])(
+    "moves a record that is %s to auto_refunded, acknowledges it and mails the owners once",
+    async (status) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status }, refund: { status } });
+      const from = worker("refunded");
+      const mail = mailbox();
+      const settle = settler(db, from, mail.notify);
+      const before = await settled("gold", "auto_refunded");
+      expect(await settle()).toBe("done");
+      expect(await settle()).toBe("done");
+      expect(records(db)).toMatchObject({
+        row: { status: "auto_refunded" },
+        refunds: [{ status: "auto_refunded" }],
+      });
+      expect(
+        one(
+          db,
+          `SELECT r.updated_at AS record, r.owners_notified_at AS mailed, p.updated_at AS row
+           FROM platform_refunds r, wedding_upgrade_purchases p`,
+        ),
+      ).toEqual({ record: NOW_S, mailed: NOW_S, row: NOW_S });
+      expect(from.said()).toEqual([
+        "purchaseStatus",
+        "acknowledgePurchase refunded",
+        "purchaseStatus",
+        "acknowledgePurchase refunded",
+      ]);
+      expect(mail.sent).toEqual([
+        { weddingId: WEDDING, tier: "gold", amountMinor: 7900, currency: "AUD" },
+      ]);
+      expect(await settled("gold", "auto_refunded")).toBe(before + 1);
+    },
+  );
+
+  it("acknowledges one already recorded, with no write and no mail", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } });
+    const from = worker("refunded");
+    const mail = mailbox();
+    const writes = watchWrites(db);
+    expect(await settler(db, from, mail.notify)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refunded"]);
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("mails nobody for a purged wedding", async () => {
+    const db = createDb(":memory:");
+    seed(db, { noWedding: true, refund: { status: "refunding" } });
+    const from = worker("refunded");
+    const mail = mailbox();
+    expect(await settler(db, from, mail.notify)()).toBe("done");
+    expect(records(db).refunds).toMatchObject([{ status: "auto_refunded" }]);
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("mails nobody twice for a refund the owners heard of before", async () => {
+    const db = createDb(":memory:");
+    seed(db, {
+      row: { status: "refund_failed" },
+      refund: { status: "refund_failed", notified: true },
+    });
+    const mail = mailbox();
+    await settler(db, worker("refunded"), mail.notify)();
+    expect(records(db).refunds).toMatchObject([{ status: "auto_refunded" }]);
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("settles where cire sends no owner mail", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+    const from = worker("refunded");
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).not.toContain("upgrade refund notice failed");
+    expect(one(db, "SELECT owners_notified_at FROM platform_refunds")).toEqual({
+      owners_notified_at: null,
+    });
+  });
+
+  it.each([
+    ["says it sent nothing", () => Effect.succeed(false), false],
+    ["fails", () => Effect.die(new Error("resend down")), true],
+  ] as const)(
+    "leaves the mail unmarked, and the refund settled, when the notice %s",
+    async (_, notify, warned) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+      const logs = await captureLogs(async () => {
+        expect(await settler(db, worker("refunded"), notify)()).toBe("done");
+      });
+      expect(one(db, "SELECT status, owners_notified_at FROM platform_refunds")).toEqual({
+        status: "auto_refunded",
+        owners_notified_at: null,
+      });
+      expect(logs.includes("upgrade refund notice failed")).toBe(warned);
+    },
+  );
+
+  it("waits for a slow notice no longer than its limit", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+    const { settle } = createPurchaseSettler({
+      purchases: createPurchaseClient(worker("refunded").binding),
+      notifyRefund: () => Effect.never,
+    });
+    const answer = await Effect.runPromise(
+      Effect.gen(function* () {
+        const settling = yield* Effect.forkChild(settle(REF));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust(NOTICE_TIMEOUT);
+        return yield* TestClock.withLive(
+          Effect.sleep("20 millis").pipe(Effect.map(() => settling.pollUnsafe())),
+        );
+      }).pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
+    );
+    expect(answer).toMatchObject({ _tag: "Success", value: "done" });
+  });
+
+  it.each(["refunding", "auto_refunded"])(
+    "marks a record that is %s refund_failed, acknowledges it and mails nobody",
+    async (status) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status }, refund: { status } });
+      const from = worker("refund_failed");
+      const mail = mailbox();
+      const before = await settled("gold", "refund_failed");
+      const logs = await captureLogs(async () => {
+        expect(await settler(db, from, mail.notify)()).toBe("done");
+      });
+      expect(records(db)).toMatchObject({
+        row: { status: "refund_failed" },
+        refunds: [{ status: "refund_failed" }],
+      });
+      expect(logs).toContain("ERROR");
+      expect(logs).toContain("upgrade refund failed; a person must return the money");
+      expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refund_failed"]);
+      expect(mail.sent).toEqual([]);
+      expect(await settled("gold", "refund_failed")).toBe(before + 1);
+    },
+  );
+
+  it("acknowledges a failure already recorded, writing nothing and saying nothing more", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refund_failed" }, refund: { status: "refund_failed" } });
+    const from = worker("refund_failed");
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refund_failed"]);
+    expect(logs).not.toContain("ERROR");
+  });
+
+  it("follows a refund that fails after it landed, and one that lands after it failed", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+    const from = worker("refunded");
+    const mail = mailbox();
+    const settle = settler(db, from, mail.notify);
+    const seen: unknown[] = [];
+    await settle();
+    seen.push(records(db).refunds);
+    from.held.status = "refund_failed";
+    await settle();
+    seen.push(records(db).refunds);
+    from.held.status = "refunded";
+    await settle();
+    seen.push(records(db).refunds);
+    const reason = "already_held";
+    expect(seen).toEqual([
+      [{ status: "auto_refunded", reason }],
+      [{ status: "refund_failed", reason }],
+      [{ status: "auto_refunded", reason }],
+    ]);
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("ends on the failure, with no mail, when one overtakes a slow settle of the refund", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+    const from = worker("refunded");
+    const mail = mailbox();
+    beforeStatement(db, /^update "platform_refunds"/i, () => {
+      from.held.status = "refund_failed";
+      from.held.acknowledged = "refund_failed";
+      db.$client.exec("UPDATE platform_refunds SET status = 'refund_failed'");
+      db.$client.exec("UPDATE wedding_upgrade_purchases SET status = 'refund_failed'");
+    });
+    const settle = settler(db, from, mail.notify);
+    expect(await settle()).toBe("retry");
+    expect(records(db)).toMatchObject({
+      row: { status: "refund_failed" },
+      refunds: [{ status: "refund_failed" }],
+    });
+    expect(from.said()).toEqual([
+      "purchaseStatus",
+      "acknowledgePurchase refunded",
+      "purchaseStatus",
+    ]);
+    expect(await settle()).toBe("done");
+    expect(records(db).refunds).toMatchObject([{ status: "refund_failed" }]);
+    expect(mail.sent).toEqual([]);
+  });
+});
+
+describe("settle: a refund a person made", () => {
+  it.each([
+    ["pending", undefined],
+    ["refunding", "refunding"],
+    ["refund_failed", "refund_failed"],
+    ["auto_refunded", "auto_refunded"],
+  ])("marks a %s purchase refunded, its record too, and acknowledges it", async (...given) => {
+    const [status, refund] = given;
+    const db = createDb(":memory:");
+    seed(db, {
+      tier: "gold",
+      row: { status },
+      ...(refund === undefined ? {} : { refund: { status: refund } }),
+    });
+    const from = worker("refunded_by_person");
+    const mail = mailbox();
+    const before = await settled("gold", "refunded");
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from, mail.notify)()).toBe("done");
+    });
+    expect(records(db)).toMatchObject({
+      row: { status: "refunded" },
+      tier: { tier: "gold" },
+      refunds: refund === undefined ? [] : [{ status: "refunded" }],
+    });
+    expect(one(db, "SELECT updated_at FROM wedding_upgrade_purchases")).toEqual({
+      updated_at: NOW_S,
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refunded_by_person"]);
+    expect(mail.sent).toEqual([]);
+    expect(logs).not.toContain("ERROR");
+    expect(await settled("gold", "refunded")).toBe(before + 1);
+  });
+
+  it("moves the record alone once the wedding is purged", async () => {
+    const db = createDb(":memory:");
+    seed(db, { noWedding: true, refund: { status: "refund_failed" } });
+    const from = worker("refunded_by_person");
+    expect(await settler(db, from)()).toBe("done");
+    expect(one(db, "SELECT status, updated_at FROM platform_refunds")).toEqual({
+      status: "refunded",
+      updated_at: NOW_S,
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refunded_by_person"]);
+  });
+
+  it.each([
+    ["a row refunded and no record", { row: { status: "refunded" } }],
+    [
+      "a row and a record both refunded",
+      { row: { status: "refunded" }, refund: { status: "refunded" } },
+    ],
+    ["a record refunded and no row", { noWedding: true, refund: { status: "refunded" } }],
+    ["neither row nor record", { noWedding: true }],
+  ] as const)("acknowledges %s, writing nothing", async (_, given) => {
+    const db = createDb(":memory:");
+    seed(db, given);
+    const from = worker("refunded_by_person");
+    const writes = watchWrites(db);
+    expect(await settler(db, from)()).toBe("done");
+    expect(writes).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus", "acknowledgePurchase refunded_by_person"]);
+  });
+
+  it("says once that a wedding refunded after its grant may still hold the tier", async () => {
+    const db = createDb(":memory:");
+    seed(db, { tier: "gold", row: { status: "succeeded" }, sale: true });
+    const from = worker("refunded_by_person");
+    const settle = settler(db, from);
+    const line = "upgrade refunded by a person after its grant";
+    const first = await captureLogs(async () => {
+      await settle();
+    });
+    expect(first).toContain("ERROR");
+    expect(first).toContain(line);
+    expect(records(db)).toMatchObject({ row: { status: "refunded" }, tier: { tier: "gold" } });
+    const second = await captureLogs(async () => {
+      await settle();
+    });
+    expect(second).not.toContain(line);
+  });
+});
+
+describe("settle: records that do not fit the purchase", () => {
+  const OLD = "stripe_platform";
+
+  it.each([
+    ["a row of cire's own Stripe path", { row: { status: "pending", shape: OLD } }],
+    [
+      "a refund record of cire's own Stripe path",
+      { noWedding: true, refund: { status: "refunding", shape: OLD } },
+    ],
+    ["a granted row with no sale", { row: { status: "succeeded" } }],
+    [
+      "a refund already recorded as made",
+      { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } },
+    ],
+    ["a row bought at another tier", { row: { status: "pending", product: "crimson" } }],
+    ["a row of a product that names no tier", { row: { status: "pending", product: "ai" } }],
+  ] as const)("alarms on a payment beside %s, and leaves the Worker alarming", async (...given) => {
+    const [, seeded] = given;
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    const before = records(db);
+    const from = worker("paid");
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(records(db)).toEqual(before);
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain(PLACED);
+    expect(logs).toContain(REF);
+    expect(from.said()).toEqual(["purchaseStatus"]);
+  });
+
+  it.each([
+    ["wedding_gold", "crimson", "ivory"],
+    ["wedding_crimson", "gold", "ivory"],
+    ["wedding_crimson", "crimson", "gold"],
+    ["wedding_crimson_from_gold", "crimson", "ivory"],
+    ["wedding_silver", "gold", "ivory"],
+  ] as const)(
+    "places no payment for %s on a row that bought %s from %s",
+    async (productId, product, fromTier) => {
+      const db = createDb(":memory:");
+      seed(db, { tier: fromTier, row: { status: "pending", product, fromTier } });
+      const from = worker("paid", { productId });
+      const before = await settled(product, "unknown");
+      const logs = await captureLogs(async () => {
+        expect(await settler(db, from)()).toBe("done");
+      });
+      expect(logs).toContain(PLACED);
+      expect(records(db)).toMatchObject({ row: { status: "pending" }, sales: [], refunds: [] });
+      expect(from.said()).toEqual(["purchaseStatus"]);
+      expect(await settled(product, "unknown")).toBe(before + 1);
+    },
+  );
+
+  it("places no payment for a product it does not know on a purged wedding", async () => {
+    const db = createDb(":memory:");
+    const from = worker("paid", { productId: "wedding_silver" });
+    const before = await settled("unmapped", "unknown");
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).toContain(PLACED);
+    expect(records(db).refunds).toEqual([]);
+    expect(from.said()).toEqual(["purchaseStatus"]);
+    expect(await settled("unmapped", "unknown")).toBe(before + 1);
+  });
+
+  it.each([null, 0])("never records a sale or a claim of %p", async (amountTotal) => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("paid", { amountTotal });
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).toContain(PLACED);
+    expect(records(db)).toMatchObject({ row: { status: "pending" }, sales: [], refunds: [] });
+    expect(from.said()).toEqual(["purchaseStatus"]);
+  });
+
+  it.each([
+    ["refunded", { row: { status: "succeeded" }, sale: true }],
+    ["refund_failed", { row: { status: "refunded" }, refund: { status: "refunded" } }],
+    ["refunded_by_person", { row: { status: "pending", shape: OLD } }],
+    ["refunded", { row: { status: "refunding" }, refund: { status: "refunding", shape: OLD } }],
+  ] as const)("alarms once on a %s purchase, and acknowledges it", async (status, given) => {
+    const db = createDb(":memory:");
+    seed(db, given);
+    const before = records(db);
+    const from = worker(status);
+    const writes = watchWrites(db);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(writes).toEqual([]);
+    expect(records(db)).toEqual(before);
+    expect(logs).toContain(PLACED);
+    expect(from.said()).toEqual(["purchaseStatus", `acknowledgePurchase ${status}`]);
+  });
+
+  it.each([
+    ["cire's own Stripe path", { row: { status: "pending", shape: OLD } }],
+    ["a grant", { tier: "gold", row: { status: "succeeded" }, sale: true }],
+  ] as const)(
+    "alarms on an expired purchase beside %s, with no acknowledgement",
+    async (...given) => {
+      const [, seeded] = given;
+      const db = createDb(":memory:");
+      seed(db, seeded);
+      const before = records(db);
+      const from = worker("expired");
+      const logs = await captureLogs(async () => {
+        expect(await settler(db, from)()).toBe("done");
+      });
+      expect(records(db)).toEqual(before);
+      expect(logs).toContain(PLACED);
+      expect(from.said()).toEqual(["purchaseStatus"]);
+    },
+  );
+});
+
+describe("settle: the Worker moves on before an acknowledgement of records cire cannot place", () => {
+  it("reads the purchase again, and acknowledges where it now stands", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("refunded");
+    from.during.set("acknowledgePurchase", () => {
+      from.held.status = "refund_failed";
+    });
+    expect(await settler(db, from)()).toBe("done");
+    expect(from.said()).toEqual([
+      "purchaseStatus",
+      "acknowledgePurchase refunded",
+      "purchaseStatus",
+      "acknowledgePurchase refund_failed",
+    ]);
+    expect(records(db).row).toEqual({ status: "pending" });
+  });
+});
+
+describe("settle: what the Worker refuses", () => {
+  it.each([
+    ["purchaseStatus", "paid", { row: { status: "pending" } }],
+    ["completePurchase", "paid", { row: { status: "pending" } }],
+    ["refundPurchase", "paid", { tier: "gold", row: { status: "pending" } }],
+    [
+      "acknowledgePurchase",
+      "refunded",
+      { row: { status: "refunding" }, refund: { status: "refunding" } },
+    ],
+  ] as const)("asks to be tried again when %s is unavailable, then finishes", async (...given) => {
+    const [method, status, seeded] = given;
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    const from = worker(status);
+    from.failing.set(method, "unavailable");
+    const settle = settler(db, from);
+    expect(await settle()).toBe("retry");
+    from.failing.clear();
+    from.calls.length = 0;
+    expect(await settle()).toBe("done");
+    expect(from.said()).toContain(
+      method === "acknowledgePurchase" ? "acknowledgePurchase refunded" : method,
+    );
+  });
+
+  it("asks to be tried again while the Worker sells nothing", async () => {
+    const db = createDb(":memory:");
+    const from = worker("paid");
+    from.failing.set("purchaseStatus", "purchases_off");
+    expect(await settler(db, from)()).toBe("retry");
+  });
+
+  it.each([
+    ["purchaseStatus", "purchase_not_found", "paid"],
+    ["purchaseStatus", "invalid_reference", "paid"],
+    ["acknowledgePurchase", "acknowledgement_refused", "refunded"],
+  ] as const)("ends, at error, when %s answers %s", async (method, reason, status) => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } });
+    const from = worker(status);
+    from.failing.set(method, reason);
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("upgrade settle refused by the billing Worker");
+    expect(logs).toContain(reason);
+    expect(logs).toContain(REF);
+  });
+
+  it.each([
+    ["completePurchase", { row: { status: "pending" } }],
+    ["refundPurchase", { tier: "gold", row: { status: "pending" } }],
+  ] as const)("ends, at info, when the purchase moved on before %s", async (method, seeded) => {
+    const db = createDb(":memory:");
+    seed(db, seeded);
+    const from = worker("paid");
+    from.during.set(method, () => {
+      from.held.status = "refunded_by_person";
+    });
+    const logs = await captureLogs(async () => {
+      expect(await settler(db, from)()).toBe("done");
+    });
+    expect(logs).toContain("upgrade settle overtaken at the billing Worker");
+    expect(logs).not.toMatch(/ERROR[^\n]*overtaken/);
+  });
+});
