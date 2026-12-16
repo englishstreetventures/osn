@@ -39,6 +39,9 @@
 /* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
    A page that draws `Dialog` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/dialog.tsx";
+/* Nor `Modal`'s header, title, close and footer parts: no page here draws
+   them. A page that draws one needs this line gone. */
+@source not "../../../../shared/ui/src/ui/modal-parts.tsx";
 /* The toast package's own styles. It reads the `--toast-*` custom properties
    the palette block below emits, so an invite's toasts are the organiser's
    colours with contrast already enforced against the surface they sit on. */
@@ -1069,7 +1072,8 @@
   fire and no state machine stalls waiting for one.
 */
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* A `Modal` panel keeps its own reduced-motion fade, which moves nothing. */
+  *:not(.ui-modal),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;

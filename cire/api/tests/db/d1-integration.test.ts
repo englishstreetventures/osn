@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -48,6 +48,7 @@ import {
   weddingEntitlements,
   weddingHosts,
   weddingInviteCustomisations,
+  weddingReplayHolds,
   weddings,
   platformRefunds,
   weddingUpgradePurchases,
@@ -95,6 +96,12 @@ import {
   headRevision,
 } from "../../src/services/changes";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
+import {
+  holdWedding,
+  placeWeddingHolds,
+  readWeddingHolds,
+  releaseWeddingHolds,
+} from "../../src/services/deletion-replay-holds";
 import {
   ClaimInvalid,
   createDirectoryService,
@@ -458,14 +465,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
         updatedAt: now,
       });
       const { token } = await run(
-        organiserSessionService.create({
-          osnProfileId: "usr_d1",
-          osnSub: "pw_usr_d1",
-          email: null,
-          handle: null,
-          displayName: null,
-          avatarUrl: null,
-        }),
+        organiserSessionService.create(
+          {
+            osnProfileId: "usr_d1",
+            osnSub: "pw_usr_d1",
+            email: null,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        ),
       );
 
       const onBinding: string[] = [];
@@ -1067,17 +1077,21 @@ describe("cire/api over real D1 (Miniflare)", () => {
         return d1.batch(statements);
       },
     });
-    const signIn = (email: string) =>
+    const signIn = (email: string, began = new Date()) =>
       Effect.runPromise(
         organiserSessionService
-          .create({
-            osnProfileId: "usr_d1_sign_in",
-            osnSub: "pw_d1_sign_in",
-            email,
-            handle: null,
-            displayName: null,
-            avatarUrl: null,
-          })
+          .create(
+            {
+              osnProfileId: "usr_d1_sign_in",
+              osnSub: "pw_d1_sign_in",
+              email,
+              handle: null,
+              displayName: null,
+              avatarUrl: null,
+            },
+            began,
+            60,
+          )
           .pipe(Effect.provideService(DbService, counted)),
       );
     const state = async () => ({
@@ -1085,7 +1099,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
         await db
           .select({ id: organiserSessions.id })
           .from(organiserSessions)
-          .where(eq(organiserSessions.osnProfileId, "usr_d1_sign_in"))
+          .where(
+            and(
+              eq(organiserSessions.osnProfileId, "usr_d1_sign_in"),
+              isNotNull(organiserSessions.email),
+            ),
+          )
       ).length,
       kept: (
         await db
@@ -1114,8 +1133,183 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_keep").run();
     }
 
+    const began = new Date();
     await run(organiserSessionService.revokeAllForProfile("usr_d1_sign_in"));
     expect(await state()).toEqual({ sessions: 0, kept: null });
+
+    await expect(signIn("second@example.test", began)).rejects.toMatchObject({
+      _tag: "OrganiserSessionRevoked",
+    });
+    expect(await state()).toEqual({ sessions: 0, kept: null });
+    await signIn("third@example.test", new Date(Date.now() + 60_000));
+    expect(await state()).toEqual({ sessions: 1, kept: "third@example.test" });
+  });
+
+  it("a revoke keeps its mark's later time and id, spares a sign-in made since, and does nothing a second time, on D1", async () => {
+    const profile = "usr_d1_revoke_order";
+    const start = Date.UTC(2026, 0, 1);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const address = async () =>
+      (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_revoke_order"))
+      )[0]?.email;
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_revoke_order",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_revoke_order",
+      osnProfileId: profile,
+      accountEmail: "old@example.test",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: new Date(start),
+      updatedAt: new Date(start),
+    });
+    const signIn = (began: number) =>
+      run(
+        organiserSessionService.create(
+          {
+            osnProfileId: profile,
+            osnSub: "pw_d1_revoke_order",
+            email: "new@example.test",
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + began * 1000),
+        ),
+      );
+    const revoke = (at: number, requestId: string) => {
+      setSystemTime(new Date(start + at * 1000));
+      return run(
+        organiserSessionService.revokeAllForProfile(profile, "acc_d1_revoke_order", requestId),
+      );
+    };
+    const state = async () => {
+      const rows = await db
+        .select()
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, profile));
+      const marks = rows.filter((row) => row.id.startsWith("osr_"));
+      return {
+        sessions: rows.length - marks.length,
+        marks: marks.map((row) => [(row.createdAt.getTime() - start) / 1000, row.token]),
+        address: await address(),
+      };
+    };
+
+    try {
+      setSystemTime(new Date(start + 5_000));
+      await signIn(5);
+      await revoke(10, second);
+      expect(await state()).toEqual({
+        sessions: 0,
+        marks: [[10, `osr_${profile} ${second}`]],
+        address: null,
+      });
+
+      setSystemTime(new Date(start + 11_000));
+      await signIn(11);
+      await revoke(9, first);
+      const marks = [[10, `osr_${profile} ${first} ${second}`]];
+      expect(await state()).toEqual({ sessions: 1, marks, address: "new@example.test" });
+      await expect(signIn(10)).rejects.toMatchObject({ _tag: "OrganiserSessionRevoked" });
+
+      await signIn(12);
+      await revoke(15, second);
+      await revoke(16, first);
+      expect(await state()).toEqual({ sessions: 2, marks, address: "new@example.test" });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  it("a deleted profile's guest links move with their address, and the profile that takes them stores the next one, on D1", async () => {
+    const [gone, heir] = ["usr_d1_gone", "usr_d1_heir"];
+    const account = "acc_d1_links_move";
+    const start = Date.UTC(2026, 0, 1);
+    const at = (second: number) => setSystemTime(new Date(start + second * 1000));
+    const link = async () =>
+      (
+        await db
+          .select({
+            profile: guestAccountLinks.osnProfileId,
+            email: guestAccountLinks.accountEmail,
+          })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_links_move"))
+      )[0];
+    const signIn = (second: number, osnProfileId: string, email: string) => {
+      at(second);
+      return run(
+        organiserSessionService.create(
+          {
+            osnProfileId,
+            osnSub: "pw_d1_links_move",
+            email,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + second * 1000),
+        ),
+      );
+    };
+    const revoke = (
+      second: number,
+      osnProfileId: string,
+      osnAccountId?: string,
+      links?: string,
+    ) => {
+      at(second);
+      return run(
+        organiserSessionService.revokeAllForProfile(
+          osnProfileId,
+          osnAccountId,
+          crypto.randomUUID(),
+          links,
+        ),
+      );
+    };
+
+    try {
+      at(0);
+      await db.insert(guestAccountLinks).values({
+        id: "gal_d1_links_move",
+        guestId: GUEST_1,
+        familyId: FAMILY_ID,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnAccountId: account,
+        osnProfileId: gone,
+        accountEmail: "old@example.test",
+        emailNoticeVersion: "account-email-2026-12-15",
+        linkedAt: new Date(start),
+        updatedAt: new Date(start),
+      });
+      await signIn(1, gone, "old@example.test");
+
+      await revoke(10, gone, undefined, heir);
+      expect(await link()).toEqual({ profile: heir, email: "old@example.test" });
+      const left = await db
+        .select({ id: organiserSessions.id })
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, gone));
+      expect(left).toEqual([{ id: `osr_${gone}` }]);
+
+      await revoke(9, gone, account);
+      expect(await link()).toEqual({ profile: heir, email: null });
+      await signIn(11, heir, "new@example.test");
+      expect(await link()).toEqual({ profile: heir, email: "new@example.test" });
+    } finally {
+      setSystemTime();
+      await db.delete(guestAccountLinks).where(eq(guestAccountLinks.id, "gal_d1_links_move"));
+      await db
+        .delete(organiserSessions)
+        .where(inArray(organiserSessions.osnProfileId, [gone, heir]));
+    }
   });
 
   it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {
@@ -5453,17 +5647,61 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "purges a past-window wedding on D1: the real key reads, the cascade, and the R2 reap",
+    "purges a past-window wedding on D1: the real key reads, the cascade, the R2 reap, and the replay holds' writes",
     async () => {
       const gone = "wed_d1_gone";
       const live = "wed_d1_live";
-      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      const dayMs = 24 * 60 * 60 * 1000;
+      const eightDaysAgo = new Date(Date.now() - 8 * dayMs);
       for (const statement of [
         ...fullWeddingStatements(gone, { deletedAt: eightDaysAgo }),
         ...fullWeddingStatements(live),
       ]) {
         await db.run(statement);
       }
+
+      const held = "wed_d1_held";
+      await db.insert(weddings).values({
+        id: held,
+        slug: held,
+        displayName: held,
+        createdAt: eightDaysAgo,
+        updatedAt: eightDaysAgo,
+        deletedAt: eightDaysAgo,
+      });
+      await db.insert(weddingHosts).values(ownerSeat(held, "usr_d1_held", eightDaysAgo));
+      const sinceMs = Date.now() - 6 * dayMs;
+      expect(await run(placeWeddingHolds(sinceMs, Date.now() - 5 * dayMs, false))).toBe(2);
+      const holdRow = async (weddingId: string) =>
+        (
+          await db
+            .select({
+              key: weddingReplayHolds.key,
+              deletedAt: weddingReplayHolds.deletedAt,
+              releasedAt: weddingReplayHolds.releasedAt,
+            })
+            .from(weddingReplayHolds)
+            .where(eq(weddingReplayHolds.weddingId, weddingId))
+        )[0];
+      const bystander = await holdRow(held);
+      expect(bystander!.key).toMatch(/^[0-9a-f]{32}$/);
+
+      const nineDaysAgo = new Date(Date.now() - 9 * dayMs);
+      await db.update(weddings).set({ deletedAt: nineDaysAgo }).where(eq(weddings.id, gone));
+      expect(await run(holdWedding(gone, sinceMs))).toBe(1);
+      const moved = await holdRow(gone);
+      expect(moved!.deletedAt.getTime()).toBe(Math.floor(nineDaysAgo.getTime() / 1000) * 1000);
+      const subjects = async () =>
+        (await run(readWeddingHolds(Date.now())))
+          .map((entry) => `${entry.subject}:${entry.reason}`)
+          .toSorted();
+      expect(await subjects()).toEqual([`${gone}:window_passed`, `${held}:window_passed`]);
+
+      expect(await run(releaseWeddingHolds([moved!.key]))).toBe(1);
+      expect(await subjects()).toEqual([`${held}:window_passed`]);
+      expect(await run(holdWedding(gone, sinceMs))).toBe(0);
+      expect((await holdRow(gone))!.releasedAt).not.toBeNull();
+      expect(await holdRow(held)).toEqual(bystander);
       const reaped: string[] = [];
       const bucket = { delete: (keys: string | string[]) => void reaped.push(...[keys].flat()) };
       await db.run(
@@ -5485,7 +5723,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(result.purged).toBe(1);
       expect(result.errors).toBe(0);
+      expect(result.replayHeld).toBe(1);
       expect(handedBack).toEqual([`acct_retired_${gone}`]);
+      expect(await holdRow(gone)).toBeUndefined();
+      expect(await holdRow(held)).toEqual(bystander);
 
       const keys = fullWeddingKeys(gone);
       expect(reaped.toSorted()).toEqual([...keys.sheets, ...keys.assets].toSorted());

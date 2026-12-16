@@ -42,6 +42,9 @@
 /* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
    A page that draws `Dialog` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/dialog.tsx";
+/* Nor `Modal`'s header, title, close and footer parts: no page here draws
+   them. A page that draws one needs this line gone. */
+@source not "../../../../shared/ui/src/ui/modal-parts.tsx";
 
 /* Brand tokens — kept byte-identical to cire/invites's theme block so the marketing
    site, the invites it advertises, and the organiser portal all read as one
@@ -176,13 +179,14 @@
 
   /* Honour reduced-motion globally: the smooth-scroll above and every CSS
      transition and animation snap off. Motion on this site is CSS alone; the
-     demo sheet's modal (`@shared/ui`) reads the same media query itself. */
+     demo sheet's modal (`@shared/ui`) reads the same media query itself and
+     keeps a fade that moves nothing, which the clamp leaves alone. */
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
     }
 
-    *,
+    *:not(.ui-modal),
     *::before,
     *::after {
       animation-duration: 0.001ms !important;

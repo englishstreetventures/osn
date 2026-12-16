@@ -2964,14 +2964,17 @@ describe("GET /changes/head", () => {
     const { app, db } = buildApp();
     const { token } = await Effect.runPromise(
       organiserSessionService
-        .create({
-          osnProfileId: "usr_dev_bootstrap_owner",
-          osnSub: "pw_owner",
-          email: "owner@example.test",
-          handle: "owner",
-          displayName: "Owner",
-          avatarUrl: null,
-        })
+        .create(
+          {
+            osnProfileId: "usr_dev_bootstrap_owner",
+            osnSub: "pw_owner",
+            email: "owner@example.test",
+            handle: "owner",
+            displayName: "Owner",
+            avatarUrl: null,
+          },
+          new Date(),
+        )
         .pipe(Effect.provideService(DbService, db)),
     );
     const res = await appRequest(app, `${CHANGES_BASE}/head`, {

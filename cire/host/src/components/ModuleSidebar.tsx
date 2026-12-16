@@ -274,7 +274,7 @@ function LockedRow(props: {
  *   on one screen with no scrolling. The sheet is `@shared/ui`'s `Dialog`
  *   (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
  *   and `aria-modal` come from the library; focus goes back to More on close
- *   (`restoreFocus`), or to the rail's open module when More has gone with the
+ *   (`returnFocus`), or to the rail's open module when More has gone with the
  *   bar. When the open module is not one of the bar's four, More wears its
  *   icon and name.
  *
@@ -347,13 +347,10 @@ export default function ModuleSidebar(props: {
 
   const current = () => moduleDef(props.active);
 
-  const restoreFocus = () => {
-    if (sheetTrigger?.isConnected) {
-      sheetTrigger.focus();
-      return;
-    }
-    document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]')?.focus();
-  };
+  const returnFocus = () =>
+    sheetTrigger?.isConnected
+      ? sheetTrigger
+      : document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]');
 
   const inMenu = () => !(PHONE_TABS as readonly Module[]).includes(props.active);
   const moreWord = () => (inMenu() ? current().label : "More");
@@ -563,7 +560,7 @@ export default function ModuleSidebar(props: {
                         if (!open) haptic("dismiss");
                         setSheetOpen(open);
                       }}
-                      onClosed={restoreFocus}
+                      returnFocus={returnFocus}
                     >
                       <nav aria-label="All wedding modules" class="px-4 pt-3 pb-5">
                         <ul class="grid grid-cols-3 gap-2 @md/menu:grid-cols-4">

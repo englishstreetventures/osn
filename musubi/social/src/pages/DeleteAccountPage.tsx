@@ -380,13 +380,19 @@ export function DeleteAccountPage() {
                 </Show>
 
                 <Show when={unreached().length > 0}>
-                  <Notice tone="danger" size="inline" alert>
+                  <Notice
+                    tone="danger"
+                    size="inline"
+                    alert
+                    action={
+                      <Show when={!loading()}>
+                        <TryAgain onClick={() => void loadPreview()} />
+                      </Show>
+                    }
+                  >
                     {joinNames(unreached().map(appName))} didn't answer, so we can't check what you
                     have there. Your account can't be deleted until{" "}
-                    {unreached().length === 1 ? "it does" : "they do"}.{" "}
-                    <Show when={!loading()}>
-                      <TryAgain onClick={() => void loadPreview()} />
-                    </Show>
+                    {unreached().length === 1 ? "it does" : "they do"}.
                   </Notice>
                 </Show>
 
@@ -403,9 +409,14 @@ export function DeleteAccountPage() {
                       when={loadError() !== undefined && !loading()}
                       fallback={<PreviewLoading />}
                     >
-                      <Notice tone="danger" size="inline" alert>
+                      <Notice
+                        tone="danger"
+                        size="inline"
+                        alert
+                        action={<TryAgain onClick={() => void loadPreview()} />}
+                      >
                         What you have in each app didn't load.
-                        {loadDetail(loadError())} <TryAgain onClick={() => void loadPreview()} />
+                        {loadDetail(loadError())}
                       </Notice>
                     </Show>
                   }
@@ -470,17 +481,21 @@ export function DeleteAccountPage() {
                 <StepHeading ref={(el) => (heading = el)}>Confirm</StepHeading>
                 <Show when={problem()} keyed>
                   {(current) => (
-                    <Notice tone="danger" size="inline" alert>
-                      {current.kind === "session" ? (
-                        <>
-                          For your security, sign in again to finish this.{" "}
+                    <Notice
+                      tone="danger"
+                      size="inline"
+                      alert
+                      action={
+                        current.kind === "session" ? (
                           <NoticeAction onClick={() => void signInAgain()}>
                             Sign in again
                           </NoticeAction>
-                        </>
-                      ) : (
-                        current.text
-                      )}
+                        ) : undefined
+                      }
+                    >
+                      {current.kind === "session"
+                        ? "For your security, sign in again to finish this."
+                        : current.text}
                     </Notice>
                   )}
                 </Show>

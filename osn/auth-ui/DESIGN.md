@@ -458,8 +458,8 @@ As built:
   it. The title comes first and wraps; Cancel, when the page gives one, sits
   at the row's end, `ghost`, `sm`, 40px tall below `md` (`max-md:h-10`), and
   never shrinks. A
-  dialog holds one `AuthHeader` at a time: Kobalte gives every `DialogTitle`
-  in one dialog the same id, so with two mounted, the dialog loses its name
+  dialog holds one `AuthHeader` at a time: the dialog gives every `DialogTitle`
+  in it the same id, so with two mounted, the dialog loses its name
   when either goes. A view whose title changes (`SignIn`'s "Recover your
   account") passes the new `title` to the header it has, and a step inside a
   view mounts no second one.
@@ -551,8 +551,9 @@ page, centred under the step's action. They are "Lost your passkey?" (under
 `SignIn`'s field in a dialog, under Continue on a page), "Use another method"
 on the step-up's emailed-link wait and code step, and `RecoveryLoginForm`'s
 "Back to sign in", "Back" and, after a failed enrolment, "Start again".
-`@shared/ui`'s `NoticeAction` is the action that ends an error line
-(`wiki/shared/component-library.md` §Notice). A link inside a sentence is an `<a>` wearing
+`@shared/ui`'s `NoticeAction` is the action that ends an error line, passed
+as the `Notice`'s `action` so it sits outside the line's alert, which an open
+dialog leaves operable (`wiki/shared/component-library.md` §Notice). A link inside a sentence is an `<a>` wearing
 `buttonVariants({ variant: "link", size: "inline" })`: `Register`'s "Terms of
 Service" and "Privacy Notice", in the agreement line on its details step, each
 to the address the host passes in `legal`, each opening a tab of its own
@@ -1274,7 +1275,7 @@ focus-visible:ring-ui-focus focus-visible:outline-hidden`), on a
 `rounded-ui-sm` corner; `@shared/ui`'s `NoticeAction` draws the same ring.
 
 **The step-up sheet.** As it opens, focus moves to "Use passkey", the
-footer's action, which the sheet puts it on itself (`onOpenAutoFocus`), since
+footer's action, which the sheet puts it on itself (`initialFocus`), since
 the other factors and Cancel come before it in the page; with `passkeyOnly` it
 is the busy passkey button, which keeps focus through the wait. Focus stays inside it while it is open. As it closes, focus
 goes back to the control that had it when the sheet mounted, read before the
@@ -1612,7 +1613,7 @@ As built:
   sent, not the field's later value. `SignIn.dom.test.tsx` hides a page's Cancel while one is held, and puts focus on
   Continue when sign-in comes back with the identifier filled in, in the
   field when it comes back empty.
-  happy-dom drops a click inside Kobalte's dialog once timers are faked, so
+  happy-dom drops a click inside a dialog once timers are faked, so
   the cases in a dialog run on real time with short sessions.
 - **Error lines in the package tests.** Each view's tests plant text in a
   thrown error's `message` and check it never reaches the screen, check a
@@ -1659,9 +1660,10 @@ As built:
   the passkey again with `passkeyOnly`; focus left where the host put it after
   the token; and, with an exit that never ends, the token handed over within
   300ms, no second outcome while it closes, and nothing for a host that
-  removed it. happy-dom never ends a Kobalte exit (it reports
-  `animationName` as `""`), so the views' tests that open the sheet set every
-  animation to `none` first, the reduced-motion path (`tests/helpers/motion.ts`).
+  removed it. happy-dom runs no animation, so a closed sheet leaves at once
+  there; `exitThatNeverEnds` (`tests/helpers/motion.ts`) gives the sheet an
+  exit that never finishes, which UI SDK lets go after its declared 250ms and
+  a 50ms margin.
   `RecoveryCodesView.dom.test.tsx` opens the sheet from its closing rotation
   dialog and closes it with Escape. Each view that opens the sheet has a case
   for its one line (`PasskeysView`, `TotpView`, `RecoveryCodesView`,
@@ -1936,9 +1938,12 @@ rename changes, the line about the last passkey and the none notice, `CheckEmail
 warnings and its new codes, and `TotpView`'s "Copied" and its two lines: feedback lands at once, and "Copied" leaves at once
 two seconds later, on a line held for it (`TotpView`'s, Copy's own row), so nothing else moves. Leave on its
 question hands the answer over once the sheet's exit has ended, as the step-up
-does (`src/sheet-exit.ts`, internal): the sheet slides down, as every sheet does as it
+does (the dialog's `onOpenChangeComplete`): the sheet slides down, as every sheet does as it
 closes (`musubi/social/DESIGN.md` §Motion), and only then does the move it
-lets run take the page away. Beyond the shared sheet's slide and drag, a view
+lets run take the page away. The wait is the exit's declared length and 50ms
+more, at most: a tab the browser has hidden, which runs no animation, still
+hands over, and a host that retimes the exit longer delays the hand-over by
+as much. Beyond the shared sheet's slide and drag, a view
 never moves a panel, a field or an error across the screen, and never loads an
 animation library. A motion a view needs that the host does not have goes into
 the host's `DESIGN.md` first.

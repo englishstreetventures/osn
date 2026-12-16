@@ -334,6 +334,7 @@ describe("<DeleteAccountPage /> lands each refusal", () => {
 
     const line = await screen.findByText(/Cire and Pulse didn't answer/);
     expect(line.textContent).toContain("Your account can't be deleted until they do.");
+    expect(line.closest('[role="alert"]')?.contains(button("Try again"))).toBe(false);
     expect(button("Continue").hasAttribute("disabled")).toBe(true);
     expect(screen.queryByText("Nothing else needs an answer.")).toBeNull();
 
@@ -483,7 +484,9 @@ describe("<DeleteAccountPage /> when a read or the renewal fails", () => {
     fireEvent.click(button("Continue"));
     await screen.findByRole("heading", { name: "What needs an answer" });
 
-    expect(await screen.findByText(/didn't load/)).toBeTruthy();
+    const line = await screen.findByText(/didn't load/);
+    expect(line.closest('[role="alert"]')).not.toBeNull();
+    expect(line.closest('[role="alert"]')?.contains(button("Try again"))).toBe(false);
     expect(button("Continue").hasAttribute("disabled")).toBe(true);
     fireEvent.click(button("Try again"));
 

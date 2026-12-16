@@ -536,6 +536,7 @@ describe("on a phone", () => {
 
       await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
       const sheet = await vi.waitFor(() => screen.getByRole("dialog", { name: "Wedding modules" }));
+      await expect.poll(() => sheet.hasAttribute("data-starting-style")).toBe(false);
       await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
       for (const label of ["Overview", "Guests", "Settings"]) {
         expect(width(within(sheet).getByText(label))).toBeGreaterThan(20);

@@ -343,9 +343,14 @@ export default function BillingPanel(props: {
                 when={problem().kind !== "not_mounted"}
                 fallback={<Notice tone="info">Billing isn't available here yet.</Notice>}
               >
-                <Notice tone={problem().kind === "rate_limited" ? "warn" : "danger"} alert>
-                  {problem().message}{" "}
-                  <NoticeAction onClick={() => props.billing.refresh()}>Try again</NoticeAction>
+                <Notice
+                  tone={problem().kind === "rate_limited" ? "warn" : "danger"}
+                  alert
+                  action={
+                    <NoticeAction onClick={() => props.billing.refresh()}>Try again</NoticeAction>
+                  }
+                >
+                  {problem().message}
                 </Notice>
               </Show>
             )}
@@ -367,6 +372,7 @@ export default function BillingPanel(props: {
                     <Notice tone="info">
                       Stripe is still confirming your subscription. It can take a minute to show
                       here.{" "}
+                      {/* oxlint-disable-next-line house/no-control-in-live-region -- cire/vendor renders no Dialog or Modal, so no open dialog leaves this control pressable behind it */}
                       <NoticeAction onClick={() => props.billing.refresh()}>
                         Check again
                       </NoticeAction>
@@ -375,6 +381,7 @@ export default function BillingPanel(props: {
                   <Match when={props.billing.poll() === "rate_limited"}>
                     <Notice tone="warn">
                       Too many billing requests. Try again in a minute.{" "}
+                      {/* oxlint-disable-next-line house/no-control-in-live-region -- cire/vendor renders no Dialog or Modal, so no open dialog leaves this control pressable behind it */}
                       <NoticeAction onClick={() => props.billing.refresh()}>
                         Check again
                       </NoticeAction>
@@ -391,6 +398,7 @@ export default function BillingPanel(props: {
                   <Match when={props.billing.returning() === "return"}>
                     <Notice tone="info" size="sm">
                       Changes made in Stripe can take a minute to show here.{" "}
+                      {/* oxlint-disable-next-line house/no-control-in-live-region -- cire/vendor renders no Dialog or Modal, so no open dialog leaves this control pressable behind it */}
                       <NoticeAction onClick={() => props.billing.refresh()}>Refresh</NoticeAction>
                     </Notice>
                   </Match>

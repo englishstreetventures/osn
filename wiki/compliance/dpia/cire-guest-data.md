@@ -209,8 +209,8 @@ final sign-off now turns only on the residual retention gaps below.
   mailed at the account's address instead, only when the guest linked after
   the link box told them so (the link keeps that wording's version), and that
   address is kept on the link, refreshed when a profile that made one of
-  the account's links signs in to cire, and cleared when Musubi revokes cire's access. The basis is
-  the hosts' legitimate interest in reaching a guest where they use the account
+  the account's links signs in to cire, and cleared when Musubi revokes cire's
+  access or the account's email changes. The basis is the hosts' legitimate interest in reaching a guest where they use the account
   they linked (Art. 6(1)(f)), weighed in §2. An account links only to the guest it names, or after the
   person confirms the seat is theirs; a host can take a link off a seat, which
   tells them nothing about the account. The unsubscribe in an email sent there
@@ -386,8 +386,8 @@ final sign-off now turns only on the residual retention gaps below.
       the seat's own, for every seat the account is linked to. The guest can
       unlink on the invitation or in the portal, and a host can take a wrong
       link off. Hosts never see the address, and see no stop while the link
-      is there. The copy goes with the link, when Musubi revokes cire's access, and with the guest
-      data ([[retention]]).
+      is there. The copy goes with the link, when Musubi revokes cire's access,
+      when the account's email changes, and with the guest data ([[retention]]).
 
     The emails are few, expected and easy to stop, so the guest's interests do
     not outweigh the hosts'. How to object is in

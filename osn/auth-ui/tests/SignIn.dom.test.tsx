@@ -1,4 +1,4 @@
-import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
@@ -75,6 +75,11 @@ const sampleUser = {
   displayName: "Alice",
   avatarUrl: null,
 };
+
+function describes(field: HTMLElement, line: HTMLElement): boolean {
+  const ids = field.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.some((id) => document.getElementById(id)?.contains(line) ?? false);
+}
 
 function fillIdentifier(value: string) {
   const input = screen.getByLabelText(/Email or @handle/) as HTMLInputElement;
@@ -304,8 +309,7 @@ describe("SignIn component", () => {
     it("ties the line to the identifier field", async () => {
       const alert = await submitAndFail(apiError("PLANTED-signin-tie"));
       const field = screen.getByLabelText(/Email or @handle/);
-      expect(alert.id).not.toBe("");
-      expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+      expect(describes(field, alert)).toBe(true);
       expect(field.getAttribute("aria-invalid")).toBe("true");
     });
 
@@ -323,7 +327,7 @@ describe("SignIn component", () => {
         expect(alert.textContent).toContain(sentence);
         expect(alertsText()).not.toContain("PLANTED");
         const field = screen.getByLabelText(/Email or @handle/);
-        expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+        expect(describes(field, alert)).toBe(true);
         expect(field.getAttribute("aria-invalid")).toBeNull();
       },
     );
@@ -346,10 +350,10 @@ describe("SignIn component", () => {
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain(PASSKEY_NOT_USED);
       expect(alert.textContent).not.toContain("PLANTED");
-      const way = alert.querySelector("button");
-      expect(way?.textContent).toBe("Lost your passkey?");
-      expect(way?.getAttribute("type")).toBe("button");
-      fireEvent.click(way!);
+      const way = within(alert.parentElement!).getByRole("button", { name: "Lost your passkey?" });
+      expect(alert.contains(way)).toBe(false);
+      expect(way.getAttribute("type")).toBe("button");
+      fireEvent.click(way);
       await waitFor(() => screen.getByRole("button", { name: /Use a recovery code/i }));
     });
 

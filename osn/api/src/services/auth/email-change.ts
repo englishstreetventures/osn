@@ -1,4 +1,10 @@
-import { accounts, emailChanges, securityEvents, sessions } from "@osn/db/schema";
+import {
+  accounts,
+  emailChanges,
+  oauthAuthorizationCodes,
+  securityEvents,
+  sessions,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { driverErrorText, rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
@@ -47,6 +53,9 @@ const EXPIRED = { status: "expired" } as const;
 const eventIdOf = (changeId: string): string => `sev_${changeId.slice("ech_".length)}`;
 
 const LINK_REFUSED = "Invalid or expired link";
+const CHANGE_LIMIT_REACHED = "Email change limit reached (2 per 7 days)";
+
+type OnChanged = (accountId: string) => Effect.Effect<void, never, Db>;
 
 export function createEmailChangeModule(
   ctx: AuthContext,
@@ -184,9 +193,7 @@ export function createEmailChangeModule(
 
       const windowStart = Math.floor(Date.now() / 1000) - EMAIL_CHANGE_WINDOW_SECONDS;
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
-        );
+        return yield* Effect.fail(new AuthError({ message: CHANGE_LIMIT_REACHED }));
       }
 
       const taken = yield* addressTaken(normalised);
@@ -253,6 +260,21 @@ export function createEmailChangeModule(
       return { status: "sent" } as const;
     }).pipe(withEmailChange("resend"));
 
+  const announceChange = (
+    accountId: string,
+    previousEmail: string,
+    newEmail: string,
+    onChanged: OnChanged,
+  ) =>
+    forkBackground(
+      securityEventsModule
+        .notifySecurityEventTo(previousEmail, "email_changed", "email-changed", { newEmail })
+        .pipe(
+          Effect.timeout("10 seconds"),
+          Effect.catch(() => Effect.void),
+        ),
+    ).pipe(Effect.andThen(onChanged(accountId)));
+
   const commitEmailChange = (
     accountId: string,
     previousEmail: string,
@@ -261,7 +283,8 @@ export function createEmailChangeModule(
     nowSec: number,
     windowStart: number,
     changeId: string,
-    eventMeta?: SessionMeta,
+    eventMeta: SessionMeta | undefined,
+    onChanged: OnChanged,
   ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -310,6 +333,9 @@ export function createEmailChangeModule(
           ),
       );
       const wipe = db.delete(sessions).where(and(otherSessions, ownChangeRecorded));
+      const dropCodes = db
+        .delete(oauthAuthorizationCodes)
+        .where(and(eq(oauthAuthorizationCodes.accountId, accountId), ownChangeRecorded));
       const event = db.insert(securityEvents).select(
         db
           .select({
@@ -323,26 +349,11 @@ export function createEmailChangeModule(
           .from(emailChanges)
           .where(eq(emailChanges.id, changeId)),
       );
-      const notifyPrevious = forkBackground(
-        securityEventsModule
-          .notifySecurityEventTo(previousEmail, "email_changed", "email-changed", { newEmail })
-          .pipe(
-            Effect.timeout("10 seconds"),
-            Effect.catch(() => Effect.void),
-          ),
-      );
-      const notifyIfChanged = Effect.tryPromise(() =>
-        db
-          .select({
-            email: accounts.email,
-            recorded: sql<number>`${ownChangeRecorded}`.mapWith(Number),
-          })
-          .from(accounts)
-          .where(eq(accounts.id, accountId))
-          .limit(1),
-      ).pipe(
-        Effect.flatMap(([row]) =>
-          row && (row.email === newEmail || row.recorded === 1) ? notifyPrevious : Effect.void,
+      const announceIfRecorded = recordOfChange(accountId, changeId).pipe(
+        Effect.flatMap((recorded) =>
+          recorded
+            ? announceChange(accountId, recorded.previousEmail, newEmail, onChanged)
+            : Effect.void,
         ),
         Effect.ignore,
       );
@@ -351,8 +362,8 @@ export function createEmailChangeModule(
         try: async () => {
           try {
             const [, recorded] = canBatch(db)
-              ? await db.batch([swap, record, wipe, event])
-              : ([await swap, await record, await wipe, await event] as const);
+              ? await db.batch([swap, record, wipe, dropCodes, event])
+              : ([await swap, await record, await wipe, await dropCodes, await event] as const);
             if (rowsChanged(recorded) !== 1)
               return { ok: false as const, reason: "capped" as const };
             return { ok: true as const, email: newEmail };
@@ -365,22 +376,24 @@ export function createEmailChangeModule(
           }
         },
         catch: (cause) => new DatabaseError({ cause }),
-      }).pipe(Effect.tapError(() => notifyIfChanged));
+      }).pipe(Effect.tapError(() => announceIfRecorded));
 
-      if (!changed.ok && changed.reason === "capped") {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
-        );
-      }
       if (!changed.ok) {
-        return yield* Effect.fail(
-          new AuthError({ message: LINK_REFUSED, metricResult: "conflict" }),
+        return yield* answerRecordedOr(
+          changed.reason === "capped"
+            ? new AuthError({ message: CHANGE_LIMIT_REACHED })
+            : new AuthError({ message: LINK_REFUSED, metricResult: "conflict" }),
+          accountId,
+          newEmail,
+          changeId,
+          eventMeta,
+          onChanged,
         );
       }
 
       metricSessionSecurityInvalidation("email_change");
       metricSecurityEventRecorded("email_changed");
-      yield* notifyPrevious;
+      yield* announceChange(accountId, previousEmail, newEmail, onChanged);
       return { email: changed.email };
     });
 
@@ -423,22 +436,37 @@ export function createEmailChangeModule(
       return { email: newEmail };
     });
 
-  const changeRecorded = (
+  const recordOfChange = (
     accountId: string,
     changeId: string,
-  ): Effect.Effect<boolean, DatabaseError, Db> =>
+  ): Effect.Effect<{ previousEmail: string } | undefined, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
-            .select({ id: emailChanges.id })
+            .select({ previousEmail: emailChanges.previousEmail })
             .from(emailChanges)
             .where(and(eq(emailChanges.id, changeId), eq(emailChanges.accountId, accountId)))
             .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      return rows.length > 0;
+      return rows[0];
+    });
+
+  const answerRecordedOr = (
+    refusal: AuthError,
+    accountId: string,
+    newEmail: string,
+    changeId: string,
+    eventMeta: SessionMeta | undefined,
+    onChanged: OnChanged,
+  ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
+    Effect.gen(function* () {
+      const recorded = yield* recordOfChange(accountId, changeId);
+      if (!recorded) return yield* Effect.fail(refusal);
+      yield* announceChange(accountId, recorded.previousEmail, newEmail, onChanged);
+      return yield* recordedChange(accountId, newEmail, changeId, eventMeta);
     });
 
   const completeEmailChange = (
@@ -449,6 +477,7 @@ export function createEmailChangeModule(
     stepUpToken: string,
     currentSessionHash: string,
     eventMeta?: SessionMeta,
+    onChanged: OnChanged = () => Effect.void,
   ): Effect.Effect<
     { email: string },
     AuthError | DatabaseError | CoordinationError,
@@ -494,14 +523,17 @@ export function createEmailChangeModule(
         if (claimed.claim.accountId !== accountId || changeId === undefined) {
           return yield* Effect.fail(new AuthError({ message: LINK_REFUSED }));
         }
-        const result = (yield* changeRecorded(accountId, changeId))
-          ? yield* recordedChange(accountId, pending.newEmail, changeId, eventMeta)
+        const result = (yield* recordOfChange(accountId, changeId))
+          ? yield* onChanged(accountId).pipe(
+              Effect.andThen(recordedChange(accountId, pending.newEmail, changeId, eventMeta)),
+            )
           : yield* finishChange(
               accountId,
               pending.newEmail,
               currentSessionHash,
               changeId,
               eventMeta,
+              onChanged,
             );
         if (!(yield* links.spend(requestId, claimed))) return null;
         return result;
@@ -524,7 +556,8 @@ export function createEmailChangeModule(
     newEmail: string,
     currentSessionHash: string,
     changeId: string,
-    eventMeta?: SessionMeta,
+    eventMeta: SessionMeta | undefined,
+    onChanged: OnChanged,
   ): Effect.Effect<{ email: string }, AuthError | DatabaseError, Db | EmailService> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -544,8 +577,13 @@ export function createEmailChangeModule(
         return yield* Effect.fail(new AuthError({ message: "Account not found" }));
       }
       if ((yield* changesSince(accountId, windowStart)) >= EMAIL_CHANGE_LIMIT) {
-        return yield* Effect.fail(
-          new AuthError({ message: "Email change limit reached (2 per 7 days)" }),
+        return yield* answerRecordedOr(
+          new AuthError({ message: CHANGE_LIMIT_REACHED }),
+          accountId,
+          newEmail,
+          changeId,
+          eventMeta,
+          onChanged,
         );
       }
       return yield* commitEmailChange(
@@ -557,6 +595,7 @@ export function createEmailChangeModule(
         windowStart,
         changeId,
         eventMeta,
+        onChanged,
       );
     });
 

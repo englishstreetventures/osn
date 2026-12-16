@@ -1,4 +1,5 @@
 import Disclosure from "@cire/ui/disclosure";
+import { Modal } from "@shared/ui/ui/modal";
 import { render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { commands } from "vitest/browser";
@@ -38,6 +39,23 @@ describe("prefers-reduced-motion", () => {
     const cs = getComputedStyle(el);
     expect(Number.parseFloat(cs.animationDuration)).toBeLessThan(0.001);
     expect(cs.animationIterationCount).toBe("1");
+  });
+
+  it("leaves a Modal's panel its own fade, which moves nothing", async () => {
+    await emulate({ reducedMotion: "reduce" });
+    const { unmount } = render(() => (
+      <Modal open onClose={() => {}} label="Privacy choices">
+        <p>Inside</p>
+      </Modal>
+    ));
+    onTestFinished(unmount);
+    const dialog = document.querySelector("dialog");
+    if (!dialog) throw new Error("no dialog rendered");
+    const style = getComputedStyle(dialog);
+
+    expect(style.transitionProperty).toBe("opacity");
+    expect(Number.parseFloat(style.transitionDuration)).toBeGreaterThan(0.05);
+    expect(style.transform).toBe("none");
   });
 
   it("keeps the spinner turning, because a frozen spinner reads as 'nothing is happening'", async () => {

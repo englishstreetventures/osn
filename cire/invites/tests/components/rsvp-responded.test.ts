@@ -62,7 +62,7 @@ describe("tick keyframe (global.css)", () => {
   it("actually clamps BOTH transitions and animations under reduced motion", () => {
     const reduced = GLOBAL_CSS.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*$/);
     expect(reduced).not.toBeNull();
-    expect(reduced![0]).toMatch(/\*,/);
+    expect(reduced![0]).toMatch(/\*:not\(\.ui-modal\),/);
     expect(reduced![0]).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
     expect(reduced![0]).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
   });

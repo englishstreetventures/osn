@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-16
 ---
 
 # Emailed links
@@ -485,9 +485,23 @@ before it mails, reads, replaces or spends anything
   TOTP) and completes. Complete checks the request is this account's,
   confirmed, and still its pending change before it verifies the step-up
   token, so a stale request spends no token; then claims the request beside
-  the preflight and commits the move, its record and the revocation of every
-  other session in one batch. The pending entry is removed after the answer,
-  only while it still names this request.
+  the preflight and commits the move, its record, the revocation of every
+  other session and the deletion of the account's OIDC authorization codes in
+  flight in one batch. The pending entry is removed after the answer, only
+  while it still names this request.
+- **The change reaches cire.** Once it is stored, osn-api asks cire-api in the
+  background to end the account's cire sessions and drop the old address from
+  its guest links ([[sessions#Sign out everywhere else reaches cire]], trigger
+  `email_changed`). The session that made the change stays signed in to OSN,
+  and is signed out of cire like the rest. A commit that failed after the
+  change was stored asks too, and so does each retry that finds it stored,
+  each time as a new request to cire. A refused change asks nothing.
+- **A retry answers for the change already on record.** Complete looks for the
+  request's own `email_changes` row before it starts, when the week's limit is
+  reached, and when its commit stores nothing. Finding it, it answers with the
+  new address as the first try would have, rather than refusing; in the last
+  two cases it also mails the notice to the old address that row holds. A
+  commit that fails with the row there mails that address too.
 - **One live change per account**: a new begin replaces the pending change,
   and the older request can no longer complete.
 - **Lockout.** A wrong pick counts against the new address on the same

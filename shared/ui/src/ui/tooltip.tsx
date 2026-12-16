@@ -12,7 +12,7 @@ const SKIP_DELAY = 300;
 const LAYER = 'dialog, [role="dialog"], [role="alertdialog"], [data-slot="popover-content"]';
 
 const PANEL =
-  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:max-w-ui-xs base:rounded-ui-md base:border base:px-2 base:py-1 base:text-ui-xs base:leading-ui-snug base:shadow-md " +
+  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:max-w-ui-xs base:rounded-ui-md base:border base:px-2 base:py-1 base:text-ui-xs base:leading-ui-snug base:shadow-md " +
   "base:data-[open]:not-data-[instant]:animate-in base:data-[open]:fade-in-0 base:data-[open]:zoom-in base:data-[side=top]:origin-bottom base:data-[side=bottom]:origin-top";
 
 type Via = "pointer" | "keyboard";
@@ -254,7 +254,6 @@ export function Tooltip(props: TooltipProps) {
             container={portalMount() ?? document.body}
             aria-hidden="true"
             data-instant={instant() ? "" : undefined}
-            data-kb-top-layer=""
             class={PANEL}
             onPointerMove={track}
             onPointerLeave={leave(

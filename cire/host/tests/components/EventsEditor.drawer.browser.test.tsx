@@ -276,3 +276,23 @@ describe("the rest of the drawer", () => {
     expect(within(drawer).getByLabelText("Venue name")).toBeTruthy();
   });
 });
+
+describe("the event drawer, closing", () => {
+  afterEach(() => cleanup());
+
+  it.each(["Escape", "Done"])(
+    "plays the exit on %s, then leaves, with the focus back on Edit",
+    async (how) => {
+      const { drawer } = await openDrawer(1280, 900);
+      const edit = screen.getByRole("button", { name: "Edit" });
+      if (how === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(within(drawer).getByRole("button", { name: "Done" }));
+      await new Promise(requestAnimationFrame);
+      expect((drawer as HTMLDialogElement).open).toBe(true);
+      expect(drawer.hasAttribute("data-closing")).toBe(true);
+
+      await vi.waitFor(() => expect(drawer.isConnected).toBe(false));
+      expect(document.activeElement).toBe(edit);
+    },
+  );
+});

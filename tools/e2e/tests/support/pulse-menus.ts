@@ -15,6 +15,8 @@ const SIZES = [
 ] as const;
 const SCHEMES = ["light", "dark"] as const;
 const CONTRACT_SCALE_ENTER = 0.96;
+const MODAL_SCALE_ENTER = 0.98;
+const MODAL_RISE_ENTER = 24;
 const PULSE_ROW_CORNER = "6px";
 
 /** The avatar trigger, the last menu trigger in the page's header. */
@@ -80,16 +82,23 @@ export async function pulseMenus(flow: Flow, page: Page): Promise<void> {
     await page.setViewportSize(SIZES[1]);
     await dark(page, false);
     const filters = page.getByRole("dialog", { name: "More filters" });
-    const opened = await holdOverlay(page, '[role="dialog"]', "ui-enter", 0);
+    const opened = await holdOverlay(page, "dialog", "modal-in", 0);
     await flow.step("pulse menus: open More filters", async () => {
       await page.getByRole("button", { name: "More filters" }).click();
       await expect(filters).toBeVisible();
     });
-    zooms(flow, "More filters dialog at 1440 (light)", await opened());
-    await flow.step("pulse menus: close More filters", async () => {
+    const rising = await opened();
+    const what = "More filters dialog at 1440 (light)";
+    flow.check(`${what}: grows from 98%`, MODAL_SCALE_ENTER, rising.scale);
+    flow.check(`${what}: rises 24px as it opens`, MODAL_RISE_ENTER, rising.rise);
+    const leaving = await holdOverlay(page, "dialog", "modal-out", 0.5);
+    await flow.step("pulse menus: close More filters on Escape", async () => {
       await page.keyboard.press("Escape");
       await expect(filters).toHaveCount(0);
     });
+    const left = await leaving();
+    flow.check(`${what}: Escape plays the exit`, false, left.identity);
+    flow.check(`${what}: half faded halfway out`, true, left.opacity > 0 && left.opacity < 1);
 
     await flow.step("pulse menus: open /settings", async () => {
       await page.goto(`${ORIGINS.pulseWeb}/settings`);

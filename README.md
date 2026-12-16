@@ -271,7 +271,7 @@ bun run dev:osn          # identity API
 bun run dev:social       # identity API + social app
 bun run dev:pulse        # pulse API + app, identity API, zap API
 bun run dev:zap          # zap API + identity API
-bun run dev:cire         # cire API + guest + organiser, identity API
+bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe
 bun run dev:apis         # backends only
 ```
 

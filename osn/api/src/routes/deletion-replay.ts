@@ -10,9 +10,14 @@ import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import { Effect, Layer } from "effect";
 import { Elysia, status, t } from "elysia";
 
+import { forkBackground } from "../lib/background";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { createAuthService, type AuthConfig } from "../services/auth";
+import {
+  type CireOrganiserRevokeConfig,
+  revokeCireSessionsOfProfile,
+} from "../services/cire-organiser-revoke";
 import { releaseOsnHolds, REPLAY_RELEASE_MAX, replayOsnRecords } from "../services/deletion-replay";
 import { createProfileService } from "../services/profile";
 
@@ -25,6 +30,8 @@ export interface DeletionReplayRouteConfig {
   /** The `DELETION_RECORDS` bucket; null where none is bound, and every call answers 501. */
   readonly bucket: DeletionRecordBucket | null;
   readonly authConfig: AuthConfig;
+  /** cire's back-channel, for the sessions of a profile the replay deletes again. */
+  readonly cireOrganiserRevoke: CireOrganiserRevokeConfig;
 }
 
 export interface DeletionReplayRouteOptions {
@@ -174,7 +181,18 @@ export function createDeletionReplayRoutes(
             cursor,
             holdRequestsBefore: before ?? null,
             heldHandleDigest: auth.heldHandleDigest,
-            deleteProfile: (accountId, profileId) => profiles.deleteProfile(accountId, profileId),
+            deleteProfile: (accountId, profileId) =>
+              profiles.deleteProfile(accountId, profileId, undefined, (outcome) =>
+                forkBackground(
+                  revokeCireSessionsOfProfile(
+                    config.cireOrganiserRevoke,
+                    accountId,
+                    profileId,
+                    outcome,
+                    "profile_deleted",
+                  ),
+                ),
+              ),
             nowMs,
           }).pipe(
             Effect.map((answer) => ({ ok: true as const, answer })),

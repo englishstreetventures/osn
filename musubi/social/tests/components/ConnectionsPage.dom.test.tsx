@@ -375,8 +375,10 @@ describe("<ConnectionsPage /> — no connections yet", () => {
     ]);
     const link = await screen.findByRole("link", { name: "Discover" });
     expect(link.getAttribute("href")).toBe("/discover");
-    expect(link.closest("output")?.textContent).toBe(
+    expect(link.parentElement?.textContent).toBe(
       "No connections yet. Discover people to connect with.",
     );
+    expect(link.closest("output")).toBeNull();
+    expect(link.parentElement?.querySelector("output")?.textContent).toBe("No connections yet.");
   });
 });

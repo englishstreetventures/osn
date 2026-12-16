@@ -90,6 +90,31 @@ describe("Modal", () => {
     expect(getByText("inside")).toBeTruthy();
   });
 
+  it("gives the focus to the control marked autofocus when it opens from closed", async () => {
+    const [open, setOpen] = createSignal(false);
+    const { getByText, container } = render(() => (
+      <Modal open={open()} onClose={() => setOpen(false)} label="Test dialog">
+        <button type="button">first</button>
+        <input aria-label="wanted" autofocus />
+      </Modal>
+    ));
+    const dialog = container.querySelector("dialog");
+    if (!dialog) throw new Error("no dialog rendered");
+
+    for (const round of [1, 2]) {
+      setOpen(true);
+      flush();
+      await vi.waitFor(() =>
+        expect(document.activeElement, `opening ${round}`).toBe(
+          getByText("first").nextElementSibling,
+        ),
+      );
+      setOpen(false);
+      flush();
+      while (dialog.open) await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+
   it("tells the caller when the element closes itself, so `open` cannot desync", async () => {
     const { open, dialog } = mount();
     dialog().close();
@@ -204,6 +229,40 @@ describe("Modal", () => {
     expect(el.contains(top)).toBe(true);
 
     trap.remove();
+  });
+});
+
+describe("Modal — the defaults a caller inherits", () => {
+  const paint = (value: string) => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = value;
+    document.body.append(probe);
+    const computed = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return computed;
+  };
+
+  it("a centred panel: at most 30rem wide, 24px in, capped at 85vh, on the raised surface", () => {
+    const { dialog } = mount();
+    const style = getComputedStyle(dialog());
+    expect(style.maxWidth).toBe(`${30 * 16}px`);
+    expect([style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]).toEqual([
+      "24px",
+      "24px",
+      "24px",
+      "24px",
+    ]);
+    expect(style.maxHeight).toBe(`${Math.round(window.innerHeight * 0.85 * 100) / 100}px`);
+    expect(style.overflowY).toBe("auto");
+    expect(style.backgroundColor).toBe(paint("var(--color-ui-surface-raised)"));
+  });
+
+  it("a frame: no padding, clipped, a column", () => {
+    const { dialog } = mount({ frame: true });
+    const style = getComputedStyle(dialog());
+    expect(style.paddingTop).toBe("0px");
+    expect(style.overflowY).toBe("clip");
+    expect(style.flexDirection).toBe("column");
   });
 });
 
@@ -356,6 +415,19 @@ describe("Modal — the exit", () => {
     expect(dialog().open).toBe(false);
   });
 
+  it("closes past a paused animation inside it, once the wait it was given runs out", async () => {
+    const { open, setOpen, dialog } = mount();
+    const stuck = dialog().animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 });
+    stuck.pause();
+
+    setOpen(false);
+    flush();
+    await waitForClosed(dialog(), 1000);
+
+    expect(dialog().open).toBe(false);
+    expect(open()).toBe(false);
+  });
+
   it("does not leave the page inert when it unmounts mid-exit", async () => {
     const { setOpen, unmount, dialog } = mount();
     const el = dialog();
@@ -422,22 +494,31 @@ describe("Modal under prefers-reduced-motion", () => {
       options,
     );
 
-  it("collapses the choreography to 1ms rather than removing it", async () => {
+  it("fades in on its own entry time, and does not rise", async () => {
     await emulate({ reducedMotion: "reduce" });
     const { dialog } = mount();
+    const runs = transitions(dialog()).filter((t) => !onBackdrop(t));
 
-    expect(getComputedStyle(dialog()).transitionDuration).toBe("0.001s");
+    expect(runs.map((t) => t.transitionProperty)).toEqual(["opacity"]);
+    expect(duration(runs[0]!)).toBe(250);
+    expect(getComputedStyle(dialog()).transform).toBe("none");
   });
 
-  it("fades its backdrop out in 1ms too", async () => {
+  it("fades out, its backdrop with it, on its own exit time, and does not sink", async () => {
     await emulate({ reducedMotion: "reduce" });
     const { dialog, setOpen } = mount();
     await Promise.all(transitions(dialog()).map((t) => t.finished));
     setOpen(false);
     flush();
-    const backdrop = transitions(dialog()).find(onBackdrop);
+    const runs = transitions(dialog());
+    const panel = runs.filter((t) => !onBackdrop(t));
+    const backdrop = runs.find(onBackdrop);
+
+    expect(panel.map((t) => t.transitionProperty)).toEqual(["opacity"]);
+    expect(duration(panel[0]!)).toBe(150);
     expect(backdrop).toBeDefined();
-    expect(duration(backdrop!)).toBe(1);
+    expect(duration(backdrop!)).toBe(150);
+    expect(getComputedStyle(dialog()).transform).toBe("none");
     await vi.waitFor(() => expect(dialog().open).toBe(false));
   });
 

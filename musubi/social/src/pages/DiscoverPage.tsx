@@ -100,12 +100,17 @@ export function DiscoverPage() {
             <Show
               when={(recommendations()?.suggestions.length ?? 0) > 0}
               fallback={
-                <EmptyNote>
-                  No suggestions yet.{" "}
-                  <a href="/search" class={buttonVariants({ variant: "link", size: "inline" })}>
-                    Search for someone
-                  </a>
-                  , or join an organisation to find people you already share one with.
+                <EmptyNote
+                  after={
+                    <>
+                      <a href="/search" class={buttonVariants({ variant: "link", size: "inline" })}>
+                        Search for someone
+                      </a>
+                      , or join an organisation to find people you already share one with.
+                    </>
+                  }
+                >
+                  No suggestions yet.
                 </EmptyNote>
               }
             >

@@ -206,7 +206,7 @@ export interface AppDeps {
   deletionRecords: DeletionRecordStore;
   /**
    * Where a deleted organisation's billing is forgotten: the `BILLING`
-   * binding (or the local stand-in) and the issuer its references name. See
+   * binding (or the local billing Worker) and the issuer its references name. See
    * `services/organisation-billing`.
    */
   organisationBilling: OrganisationBillingConfig;
@@ -379,6 +379,7 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
         appRuntime,
         deletionRecords,
+        cireOrganiserRevoke,
       ),
     )
     .use(
@@ -456,6 +457,7 @@ export function createApp(deps: AppDeps) {
           secret: deletionReplaySecret,
           bucket: deletionRecordBucket,
           authConfig: sharedAuthConfig,
+          cireOrganiserRevoke,
         },
         DbLive,
         observabilityLayer,

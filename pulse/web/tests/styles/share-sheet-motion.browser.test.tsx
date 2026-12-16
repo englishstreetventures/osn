@@ -46,7 +46,7 @@ async function openHeld(): Promise<{ frame: Frame; runs: Animation[]; panel: HTM
     const panel = event.target;
     if (held || !["transform", "opacity"].includes(event.propertyName)) return;
     if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
-    if (!panel.hasAttribute("data-expanded")) return;
+    if (!panel.hasAttribute("data-open") || panel.hasAttribute("data-starting-style")) return;
     const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
     for (const run of runs) {
       run.pause();

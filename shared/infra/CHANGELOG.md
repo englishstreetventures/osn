@@ -1,5 +1,21 @@
 # @shared/infra
 
+## 0.18.0
+
+### Minor Changes
+
+- 0219166: Move the billing Worker into the cire stack. `@shared/billing-worker` holds the Worker for any product, built from a catalogue the product supplies, and names its metrics `osn.billing_worker.*`. `@cire/billing` holds Cire's vendor plans and the entry the cire stack deploys as `billing-api-cire-<stage>`, at `billing.cireweddings.com` on production and `billing.cire.<DEV_DOMAIN>` on dev, with `billing-db-dev` and `billing-db-prod` adopted by the cire stack. cire-api binds it inside the stack. The musubi stack declares neither the Worker nor its database, and osn-api's `BILLING` binding waits for englishstreetventures/osn#2773. The musubi, zap and pulse stacks' tests skip billing Worker changes.
+
+### Patch Changes
+
+- 070ee2a: Export `@shared/infra/production-sites`, the production hosts and names alone, for a package that type-checks without the stacks' build code.
+
+## 0.17.1
+
+### Patch Changes
+
+- 6437210: The secret inventory forbids `CIRE_DELETION_REPLAY_SECRET` on cire-api production, so a release that ships cire-api refuses while an operator's replay of the deletion records has left it on the Worker. A new list, `PER_RUN_WORKFLOW_SECRETS`, names the production Environment secrets one operator run puts and deletes (`CIRE_DELETION_REPLAY_SECRET`): `secrets:check-github` allows each and requires none, and its new `githubAllowed(tier)` returns every name the Environment may hold but need not.
+
 ## 0.17.0
 
 ### Minor Changes

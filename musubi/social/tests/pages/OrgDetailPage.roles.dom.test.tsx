@@ -94,7 +94,7 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
 async function removeThrough(handle: string, name: string) {
   fireEvent.click(screen.getByRole("button", { name: `Remove @${handle}` }));
   const sheet = await screen.findByRole("dialog", { name: `Remove ${name} from Acme?` });
-  fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Remove", hidden: true }));
 }
 
 async function rosterShown() {
@@ -188,7 +188,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
     await waitFor(() => expect(sheetClosed()).toBe(true));
-    fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Remove", hidden: true }));
     expect(screen.queryByRole("button", { name: "Removing @bob" })).toBeNull();
     expect(mocks.removeMember).not.toHaveBeenCalled();
   });
@@ -202,7 +202,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
     await waitFor(() => expect(sheetClosed()).toBe(true));
-    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete", hidden: true }));
     expect(mocks.deleteOrg).not.toHaveBeenCalled();
   });
 
@@ -215,7 +215,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
     await waitFor(() => expect(sheetClosed()).toBe(true));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save", hidden: true }));
     expect(mocks.updateOrg).not.toHaveBeenCalled();
   });
 
@@ -226,7 +226,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     await rosterShown();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete", hidden: true }));
     await within(sheet).findByRole("button", { name: "Deleting…" });
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
@@ -269,7 +269,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     await rosterShown();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete", hidden: true }));
     await within(sheet).findByRole("button", { name: "Deleting…" });
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
@@ -309,7 +309,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     await rosterShown();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit organisation" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save", hidden: true }));
     await within(dialog).findByRole("button", { name: "Saving…" });
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));

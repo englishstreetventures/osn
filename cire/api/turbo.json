@@ -38,6 +38,10 @@
         "$TURBO_ROOT$/cire/invite-designs/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/shared/billing-worker/package.json",
+        "$TURBO_ROOT$/cire/billing/src/**",
+        "$TURBO_ROOT$/cire/billing/package.json",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
@@ -61,6 +65,10 @@
         "$TURBO_ROOT$/cire/invite-designs/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/shared/billing-worker/package.json",
+        "$TURBO_ROOT$/cire/billing/src/**",
+        "$TURBO_ROOT$/cire/billing/package.json",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"

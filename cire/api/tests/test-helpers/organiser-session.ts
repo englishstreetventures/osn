@@ -20,14 +20,17 @@ export function seedOrganiserSession(
 ): Promise<string> {
   return Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId,
-        osnSub: `pw_${osnProfileId}`,
-        email: `${osnProfileId}@example.test`,
-        handle: osnProfileId,
-        displayName,
-        avatarUrl: null,
-      })
+      .create(
+        {
+          osnProfileId,
+          osnSub: `pw_${osnProfileId}`,
+          email: `${osnProfileId}@example.test`,
+          handle: osnProfileId,
+          displayName,
+          avatarUrl: null,
+        },
+        new Date(),
+      )
       .pipe(
         Effect.provideService(DbService, db),
         Effect.map((session) => session.token),

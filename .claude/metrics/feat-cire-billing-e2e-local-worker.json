@@ -1,0 +1,172 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-billing-e2e-local-worker",
+    "base_sha": "4aadff4832ed7382202bd23188923c8c7bb43886",
+    "head_sha": "8a75ab66cf737bb289d2211440bf2f59712281f4",
+    "generated_at": "2026-12-16T06:28:05.287Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 1180,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-16T05:28:16.171Z",
+    "last_ts": "2026-12-16T06:08:05.844Z",
+    "span_seconds": 2390,
+    "active_seconds": 1119,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 9.873948399999996,
+    "tokens": {
+      "input": 116,
+      "output": 121959,
+      "thinking": 50869,
+      "cache_write_5m": 901442,
+      "cache_write_1h": 0,
+      "cache_read": 7317736
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 116,
+          "output": 121959,
+          "thinking": 50869,
+          "cache_write_5m": 901442,
+          "cache_write_1h": 0,
+          "cache_read": 7317736
+        },
+        "usd_equivalent": 9.873948399999996,
+        "messages": 58
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 116,
+          "output": 121959,
+          "thinking": 50869,
+          "cache_write_5m": 901442,
+          "cache_write_1h": 0,
+          "cache_read": 7317736
+        },
+        "usd_equivalent": 9.873948399999996,
+        "messages": 58
+      }
+    },
+    "effort": {
+      "high": 42,
+      "xhigh": 16
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 17,
+      "docs": 11,
+      "config": 5,
+      "source": 20
+    },
+    "loc": {
+      "generated": {
+        "added": 13,
+        "deleted": 3
+      },
+      "test": {
+        "added": 182,
+        "deleted": 57
+      },
+      "docs": {
+        "added": 49,
+        "deleted": 29
+      },
+      "config": {
+        "added": 20,
+        "deleted": 12
+      },
+      "source": {
+        "added": 201,
+        "deleted": 98
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/infra",
+      "musubi/infra",
+      "osn/api",
+      "shared/dev-urls",
+      "tools/e2e",
+      "tools/local-billing"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 142,
+      "SubagentHandback": 4,
+      "Skill": 3
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 0
+    },
+    "skills": {
+      "review-security": 1,
+      "review-performance": 1,
+      "review-tests": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 58,
+      "with_tools": 58,
+      "with_one_tool": 16,
+      "context_median": 140376,
+      "context_p90": 234344
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 2,
+    "located": 2,
+    "acted_on": 1,
+    "paired": 2,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 1,
+    "acted_on_paired_by_test": 1
+  }
+}

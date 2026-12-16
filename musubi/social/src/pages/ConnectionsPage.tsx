@@ -215,12 +215,21 @@ export function ConnectionsPage() {
               <Show
                 when={(all()?.connections.length ?? 0) > 0}
                 fallback={
-                  <EmptyNote size="section">
-                    No connections yet.{" "}
-                    <a href="/discover" class={buttonVariants({ variant: "link", size: "inline" })}>
-                      Discover
-                    </a>{" "}
-                    people to connect with.
+                  <EmptyNote
+                    size="section"
+                    after={
+                      <>
+                        <a
+                          href="/discover"
+                          class={buttonVariants({ variant: "link", size: "inline" })}
+                        >
+                          Discover
+                        </a>{" "}
+                        people to connect with.
+                      </>
+                    }
+                  >
+                    No connections yet.
                   </EmptyNote>
                 }
               >

@@ -15,7 +15,7 @@ describe("localBillingBinding", () => {
   });
 
   it.each([
-    "https://billing.musubi.social",
+    "https://billing.cireweddings.com",
     "http://127.0.0.1.evil.example:4595",
     "http://user:pass@127.0.0.1:4595",
     "http://user@127.0.0.1:4595",
@@ -23,6 +23,12 @@ describe("localBillingBinding", () => {
     "http://127.0.0.1:4595/?to=elsewhere",
     "http://127.0.0.1:4595/#elsewhere",
     "ftp://127.0.0.1:4595",
+    "https://billing.cire.localhost.evil.example",
+    "https://evil-localhost",
+    "https://billing.cire.localhost.",
+    "https://user@billing.cire.localhost",
+    "https://billing.cire.localhost/forget",
+    "http://billing.cire.localhost:1355",
     "not a url",
   ])("refuses %s, naming the variable and never the value", (value) => {
     let message = "";
@@ -32,7 +38,7 @@ describe("localBillingBinding", () => {
       message = (error as Error).message;
     }
     expect(message).toContain("BILLING_HTTP_URL");
-    expect(message).toContain("billing stand-in");
+    expect(message).toContain("local billing Worker");
     expect(message).not.toContain("evil");
     expect(message).not.toContain("musubi.social");
   });
@@ -42,6 +48,8 @@ describe("localBillingBinding", () => {
     "http://localhost:4595/",
     "http://[::1]:4595",
     "https://localhost:4595",
+    "https://billing.cire.localhost",
+    "https://rsvp-sheet.billing.cire.localhost",
   ])("takes the bare loopback origin %s", (value) => {
     expect(localBillingBinding({ BILLING_HTTP_URL: value })).not.toBeNull();
   });
@@ -55,7 +63,7 @@ describe("localBillingBinding", () => {
     stopServer = () => server.stop(true);
     const binding = localBillingBinding({ BILLING_HTTP_URL: `http://127.0.0.1:${server.port}` });
     await expect(binding!.forget("http://localhost:4000:org_a")).rejects.toThrow(
-      "billing stand-in forget answered 500",
+      "local billing Worker: forget answered 500",
     );
   });
 });

@@ -1051,6 +1051,12 @@ export const sessions = sqliteTable(
   ],
 );
 
+/**
+ * A sign-in to the organiser or vendor portal, or the guest site, with a
+ * Musubi account. A row whose id starts `osr_` is no sign-in: it marks when a
+ * profile's sessions were last revoked, holds nothing else about the person,
+ * and expires within the hour (`cire/api/src/services/organiser-session.ts`).
+ */
 export const organiserSessions = sqliteTable(
   "organiser_sessions",
   {
@@ -1585,4 +1591,19 @@ export const rsvpHouseholdAnswers = sqliteTable(
       sql`(option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1`,
     ),
   ],
+);
+
+export const weddingReplayHolds = sqliteTable(
+  "wedding_replay_holds",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    since: integer("since").notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp" }).notNull(),
+    placedAt: integer("placed_at", { mode: "timestamp" }).notNull(),
+    releasedAt: integer("released_at", { mode: "timestamp" }),
+    key: text("key").notNull().unique(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.since] })],
 );

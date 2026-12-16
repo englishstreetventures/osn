@@ -16,6 +16,7 @@ import {
   instrumentDeletionRecords,
   settleDeletionRecord,
 } from "../lib/deletion-records";
+import { type RunSecret, runSecretFor } from "../lib/run-secret";
 import { metricOperatorErasure } from "../metrics";
 import type { OperatorErasureResult } from "../metrics";
 import { runCire } from "../observability";
@@ -69,7 +70,7 @@ const answersInBounds = (choices: Readonly<Record<string, "delete">> | undefined
 
 export interface OperatorErasureRouteOptions {
   /** The bearer the operator presents; absent, or too short, the route answers 503. */
-  readonly secret: string | null;
+  readonly secret: RunSecret;
   /** Per-IP limiter for refused callers (fail-closed on an unresolved IP). */
   readonly limiter: RateLimiterBackend;
   /** osn-api's account lookup; absent (no ARC key), the route answers 503. */
@@ -127,7 +128,7 @@ async function accountOf(
 export const createInternalOperatorErasureRoutes = (
   db: Db,
   {
-    secret,
+    secret: runSecret,
     limiter,
     bridge,
     organiserOrigin,
@@ -148,6 +149,7 @@ export const createInternalOperatorErasureRoutes = (
     "/erase-cire-data",
     { parse: () => ({}) },
     async ({ request, set }) => {
+      const secret = runSecretFor(runSecret, request);
       if (!secret || secret.length < MIN_OPERATOR_ERASURE_SECRET_LENGTH) {
         return answer(set, 503, "disabled", { error: "unavailable" });
       }

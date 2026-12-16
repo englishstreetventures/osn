@@ -20,26 +20,19 @@ import { X } from "./icons";
  * bottom bar shows, so the shared dialog's drag and spring ship in a chunk a
  * phone fetches as the bar mounts and a desk never fetches at all.
  *
- * Kobalte gives focus back only to a trigger of its own, and the bar's More is
- * a plain button, so `onClosed` is where the caller puts focus back.
+ * The bar's More is a plain button, not a trigger of the dialog's own, so
+ * `returnFocus` names where focus goes back as the sheet closes, read at the
+ * close; `null` leaves it to the dialog.
  */
 export default function MenuSheet(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onClosed: () => void;
+  returnFocus: () => HTMLElement | null;
   children: JSX.Element;
 }) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent
-        presentation="bottom"
-        class="@container/menu"
-        onCloseAutoFocus={(event: Event) => {
-          if (event.defaultPrevented) return;
-          event.preventDefault();
-          props.onClosed();
-        }}
-      >
+      <DialogContent presentation="bottom" class="@container/menu" finalFocus={props.returnFocus}>
         <DialogHeader>
           <DialogTitle>Wedding modules</DialogTitle>
           <DialogClose

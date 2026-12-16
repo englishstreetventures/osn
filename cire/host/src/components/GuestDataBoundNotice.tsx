@@ -39,15 +39,17 @@ export default function GuestDataBoundNotice(props: {
           alert={props.announce}
           class="max-w-prose"
           data-testid="guest-data-bound"
-        >
-          <div class="flex flex-col gap-3">
-            <p class="font-medium">{w().headline}</p>
-            <p class="wrap-anywhere">{w().detail}</p>
-            <div>
+          action={
+            <div class="mt-3">
               <Button variant="outline" size="sm" onClick={() => props.onFix()}>
                 {w().action}
               </Button>
             </div>
+          }
+        >
+          <div class="flex flex-col gap-3">
+            <p class="font-medium">{w().headline}</p>
+            <p class="wrap-anywhere">{w().detail}</p>
           </div>
         </Notice>
       )}

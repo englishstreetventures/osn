@@ -17,11 +17,17 @@ import { Layer } from "effect";
 import { Elysia, t } from "elysia";
 
 import { resolveAccountId } from "../lib/auth-derive";
+import { forkBackground } from "../lib/background";
 import { instrumentDeletionRecords } from "../lib/deletion-records";
 import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAuthRateLimited } from "../metrics";
 import { createAuthService, type AuthConfig } from "../services/auth";
+import {
+  type CireOrganiserRevokeConfig,
+  DISABLED_CIRE_ORGANISER_REVOKE,
+  revokeCireSessionsOfProfile,
+} from "../services/cire-organiser-revoke";
 import { createProfileService } from "../services/profile";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse, publicProfile } from "./auth/response-schemas";
@@ -50,6 +56,7 @@ export function createProfileRoutes(
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
   runtime?: AppRuntime,
   deletionRecords: DeletionRecordStore = missingDeletionRecordStore(),
+  cireOrganiserRevoke: CireOrganiserRevokeConfig = DISABLED_CIRE_ORGANISER_REVOKE,
 ) {
   for (const [key, backend] of Object.entries(rateLimiters)) {
     if (typeof (backend as RateLimiterBackend)?.check !== "function") {
@@ -187,7 +194,21 @@ export function createProfileRoutes(
                 profileId: body.profile_id,
               }),
               perform: (beforeWrite) =>
-                profile.deleteProfile(principal.accountId, body.profile_id, beforeWrite),
+                profile.deleteProfile(
+                  principal.accountId,
+                  body.profile_id,
+                  beforeWrite,
+                  (outcome) =>
+                    forkBackground(
+                      revokeCireSessionsOfProfile(
+                        cireOrganiserRevoke,
+                        principal.accountId,
+                        body.profile_id,
+                        outcome,
+                        "profile_deleted",
+                      ),
+                    ),
+                ),
               accepted: () => true,
               refused: (error) => error._tag === "AuthError",
             }),

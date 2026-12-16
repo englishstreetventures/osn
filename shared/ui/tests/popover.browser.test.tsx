@@ -450,14 +450,20 @@ describe("where the panel renders", () => {
   });
 });
 
-describe("inside a Kobalte Dialog", () => {
+describe("inside a Dialog", () => {
   function mount() {
     const [open, setOpen] = createSignal(true);
     const pressed = vi.fn();
     const outside = vi.fn();
     render(() => (
-      <Dialog open={open()} onOpenChange={setOpen}>
-        <DialogContent onInteractOutside={outside}>
+      <Dialog
+        open={open()}
+        onOpenChange={(next, details) => {
+          if (details.reason === "outside-press") outside();
+          setOpen(next);
+        }}
+      >
+        <DialogContent>
           <DialogTitle>Sign up</DialogTitle>
           <Popover>
             <PopoverTrigger>Open the panel</PopoverTrigger>
@@ -490,6 +496,8 @@ describe("inside a Kobalte Dialog", () => {
       expect(outside).not.toHaveBeenCalled();
       expect(open()).toBe(true);
       expect(panel()).not.toBeNull();
+      expect(dialog()!.contains(panel())).toBe(false);
+      expect(inside.closest("[inert]")).toBeNull();
       for (let node: HTMLElement | null = inside; node; node = node.parentElement) {
         expect(node.getAttribute("aria-hidden")).not.toBe("true");
       }
@@ -518,12 +526,18 @@ describe("inside a Kobalte Dialog", () => {
   }
 });
 
-it("lets a press outside reach a Kobalte Dialog with no popover open", async () => {
+it("lets a press outside reach a Dialog with no popover open", async () => {
   const [open, setOpen] = createSignal(true);
   const outside = vi.fn();
   render(() => (
-    <Dialog open={open()} onOpenChange={setOpen}>
-      <DialogContent onInteractOutside={outside}>
+    <Dialog
+      open={open()}
+      onOpenChange={(next, details) => {
+        if (details.reason === "outside-press") outside();
+        setOpen(next);
+      }}
+    >
+      <DialogContent>
         <DialogTitle>Sign up</DialogTitle>
         <Popover>
           <PopoverTrigger>Open the panel</PopoverTrigger>

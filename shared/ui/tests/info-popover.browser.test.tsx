@@ -117,7 +117,7 @@ describe("InfoPopover", () => {
     }
   });
 
-  it("does not drag a Kobalte sheet it was opened from", async () => {
+  it("does not drag a sheet it was opened from", async () => {
     await page.viewport(390, 844);
     const [isOpen, setOpen] = createSignal(true);
     render(() => (
