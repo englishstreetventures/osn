@@ -1828,19 +1828,20 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   });
 
   it("lets a change to one member's reply pass when another's save removes nothing of the household's", async () => {
-    const { db, app, path } = setUp();
-    const cleo = guestByName(db, "Cleo");
-    const bo = guestByName(db, "Bo");
-    heldFor(db, bo);
-    mealFor(db, bo);
-    heldFor(db, cleo);
-    const { basis } = await opened(app, path);
-    db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, cleo)).run();
-    beforeStatement(db, /^(insert|delete|update)/i, () => {
-      db.update(rsvps).set({ status: "declined" }).where(eq(rsvps.guestId, cleo)).run();
-    });
-    const no = { status: "declined", basis, confirmedRemoval: ["meal"] };
-    expect((await put(app, path, EDITOR, no)).status).toBe(200);
+    for (const confirmedRemoval of [[], ["meal"]]) {
+      const { db, app, path } = setUp();
+      const [bo, cleo] = [guestByName(db, "Bo"), guestByName(db, "Cleo")];
+      heldFor(db, bo);
+      if (confirmedRemoval.length > 0) mealFor(db, bo);
+      heldFor(db, cleo);
+      const { basis } = await opened(app, path);
+      db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, cleo)).run();
+      beforeStatement(db, /^(insert|delete|update)/i, () => {
+        db.update(rsvps).set({ status: "declined" }).where(eq(rsvps.guestId, cleo)).run();
+      });
+      const no = { status: "declined", basis, confirmedRemoval };
+      expect((await put(app, path, EDITOR, no)).status).toBe(200);
+    }
   });
 
   it("names a renamed plus-one before anything else that moved, and takes one with no last name", async () => {
