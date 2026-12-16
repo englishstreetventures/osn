@@ -68,3 +68,20 @@ describe("the menu's, the popover's, the chip's and the badge's parts", () => {
     expect(typeof refused).toBe("function");
   });
 });
+
+describe("the menu panel's key and focus handlers", () => {
+  it("take a function, not a bound pair the panel would drop", () => {
+    const key = (_: string, event: KeyboardEvent) => event.key;
+    const focus = (_: string, event: FocusEvent) => event.type;
+    const refused = () => (
+      <>
+        <DropdownMenuContent onKeyDown={(event) => event.key} onFocusIn={(event) => event.type} />
+        {/* @ts-expect-error — a bound pair is not a menu panel's key handler. */}
+        <DropdownMenuContent onKeyDown={[key, "row"]} />
+        {/* @ts-expect-error — nor its focus handler. */}
+        <DropdownMenuContent onFocusIn={[focus, "row"]} />
+      </>
+    );
+    expect(typeof refused).toBe("function");
+  });
+});

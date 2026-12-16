@@ -174,10 +174,27 @@ const MENU_ROW = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemr
 
 const usable = (row: Element) => !row.hasAttribute("data-disabled");
 
+const rendered = (el: Element) =>
+  !el.closest("[inert]") &&
+  (typeof el.checkVisibility === "function"
+    ? el.checkVisibility({ visibilityProperty: true })
+    : !el.closest("[hidden]"));
+
 function rowsOf(panel: HTMLElement): HTMLElement[] {
-  return [...panel.querySelectorAll<HTMLElement>(MENU_ROW)].filter(
+  const rows = [...panel.querySelectorAll<HTMLElement>(MENU_ROW)].filter(
     (row) => row.closest('[role="menu"]') === panel,
   );
+  return rendered(panel) ? rows.filter(rendered) : rows;
+}
+
+function currentOf(rows: HTMLElement[]): number {
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  return at === -1 ? rows.findIndex((row) => row.hasAttribute("data-highlighted")) : at;
+}
+
+function reach(row: HTMLElement) {
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
 }
 
 type Move = 1 | -1 | "first" | "last";
@@ -202,13 +219,70 @@ function moveFor(key: string): Move | undefined {
 function rowFor(panel: HTMLElement, move: Move): HTMLElement | undefined {
   const rows = rowsOf(panel);
   const by = move === 1 || move === "first" ? 1 : -1;
-  const at = typeof move === "string" ? -1 : rows.indexOf(document.activeElement as HTMLElement);
+  const at = typeof move === "string" ? -1 : currentOf(rows);
   const from = at === -1 ? (by === 1 ? -1 : rows.length) : at;
   for (let step = 1; step <= rows.length; step++) {
     const row = rows[(from + by * step + rows.length * 2) % rows.length];
     if (row && usable(row)) return row;
   }
   return undefined;
+}
+
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+function textOf(el: Element): string {
+  if (el.getAttribute("aria-hidden") === "true") return "";
+  let text = "";
+  for (let child = el.firstChild; child; child = child.nextSibling) {
+    if (child instanceof Element) {
+      if (!child.hasAttribute("hidden")) text += textOf(child);
+    } else if (child.nodeType === Node.TEXT_NODE) {
+      text += child.nodeValue ?? "";
+    }
+  }
+  return text;
+}
+
+function labelOf(row: Element): string {
+  return textOf(row).replace(/\s+/g, " ").trim() || (row.getAttribute("aria-label") ?? "");
+}
+
+const TYPEAHEAD_WAIT = 500;
+
+function createRowSearch() {
+  let query = "";
+  let last = "";
+  let stepping = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    query = "";
+    last = "";
+    stepping = false;
+    clearTimeout(timer);
+  };
+  const scan = (rows: HTMLElement[], prefix: string, start: number) => {
+    for (let step = 0; step < rows.length; step++) {
+      const row = rows[(((start + step) % rows.length) + rows.length) % rows.length];
+      if (row && usable(row) && fold(labelOf(row)).startsWith(prefix)) return row;
+    }
+    return undefined;
+  };
+  const startOf = (at: number, typed: string) => (typed.length === 1 ? at + 1 : Math.max(at, 0));
+  const find = (key: string, rows: HTMLElement[], at: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(reset, TYPEAHEAD_WAIT);
+    const char = fold(key).trim() || key;
+    stepping = char === last && (stepping || query.length === 1);
+    last = char;
+    query += char;
+    if (stepping) return scan(rows, query, Math.max(at, 0)) ?? scan(rows, char, startOf(at, char));
+    return scan(rows, query, startOf(at, query));
+  };
+  return { find, reset, active: () => query.length > 0 };
 }
 
 function rectOf(anchor: Anchor): PanelRect {
@@ -255,7 +329,11 @@ function DropdownMenuTrigger(props: DropdownMenuTriggerProps) {
   );
 }
 
-type DropdownMenuContentProps = PartProps<SafeProps<"div">> & {
+type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | "onFocusIn"> & {
+  /** Runs before the menu's own keys; `event.preventDefault()` stops them. */
+  onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>;
+  /** Runs before the menu moves focus off a disabled row it opened onto. */
+  onFocusIn?: JSX.FocusEventHandler<HTMLDivElement, FocusEvent>;
   /** The look of the panel and everything in it (`menu-classes.ts`). */
   variant?: MenuVariant;
   /** Where the panel renders; `null` leaves it where UI SDK puts it. */
@@ -274,7 +352,8 @@ type DropdownMenuContentProps = PartProps<SafeProps<"div">> & {
  * Arrow keys, Home and End move between the rows that are not disabled,
  * wrapping from the last to the first and back, and a menu that opens onto
  * its first or last row lands on the first or last that is not disabled.
- * Typing a row's first letters moves to it; Escape closes the menu and gives
+ * Typing a row's first letters moves to the next row that is not disabled
+ * and starts with them, and stays put when none does; Escape closes the menu and gives
  * focus back to the trigger, or to `finalFocus`, for a menu opened by
  * something other than its own trigger.
  *
@@ -310,25 +389,41 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
       : (props.container ??
         portalMount() ??
         (typeof document === "undefined" ? null : document.body));
-  const onKeyDown = (event: KeyboardEvent & { currentTarget: HTMLDivElement; target: Element }) => {
-    if (typeof props.onKeyDown === "function") props.onKeyDown(event);
+  const search = createRowSearch();
+  const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    props.onKeyDown?.(event);
+    const menu = event.currentTarget;
+    if (event.defaultPrevented || event.target.closest('[role="menu"]') !== menu) return;
     const move = moveFor(event.key);
-    if (event.defaultPrevented || move === undefined) return;
-    if (event.target.closest('[role="menu"]') !== event.currentTarget) return;
-    const row = rowFor(event.currentTarget, move);
-    if (!row) return;
-    event.preventDefault();
-    row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
+    if (move !== undefined) {
+      event.preventDefault();
+      const row = rowFor(menu, move);
+      if (row) reach(row);
+      return;
+    }
+    if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === " " && !search.active()) return;
+    const rows = rowsOf(menu);
+    const row = search.find(event.key, rows, currentOf(rows));
+    if (row) {
+      event.preventDefault();
+      reach(row);
+    } else if (event.key === " ") {
+      search.reset();
+    } else {
+      event.preventDefault();
+    }
   };
-  const onFocusIn = (event: FocusEvent & { currentTarget: HTMLDivElement; target: Element }) => {
-    if (typeof props.onFocusIn === "function") props.onFocusIn(event);
+  const onFocusIn: JSX.FocusEventHandler<HTMLDivElement, FocusEvent> = (event) => {
+    props.onFocusIn?.(event);
+    const menu = event.currentTarget;
     const row = event.target;
     const from = event.relatedTarget;
+    if (from instanceof Node && menu.contains(from)) return;
+    search.reset();
     if (!row.matches(MENU_ROW) || usable(row)) return;
-    if (from instanceof Node && event.currentTarget.contains(from)) return;
-    const rows = rowsOf(event.currentTarget);
-    const to = rowFor(event.currentTarget, row === rows.at(-1) ? "last" : "first");
+    const rows = rowsOf(menu);
+    const to = rowFor(menu, row === rows.at(-1) ? "last" : "first");
     if (!to) return;
     queueMicrotask(() => {
       if (document.activeElement === row) to.focus({ preventScroll: true });

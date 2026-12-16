@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -833,15 +833,15 @@ describe("the menu's placement", () => {
         </DropdownMenu>
       </div>
     ));
-    const flush = screen.getByRole("button", { name: "Open menu" }).getBoundingClientRect();
+    const snug = screen.getByRole("button", { name: "Open menu" }).getBoundingClientRect();
     const spaced = screen
       .getByRole("button", { name: "Open the spaced menu" })
       .getBoundingClientRect();
     await open();
     let panel = screen.getByRole("menu");
     await settled(panel);
-    expect(panel.getBoundingClientRect().top).toBeCloseTo(flush.bottom, 0);
-    expect(panel.getBoundingClientRect().left).toBeCloseTo(flush.left, 0);
+    expect(panel.getBoundingClientRect().top).toBeCloseTo(snug.bottom, 0);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(snug.left, 0);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await open("Open the spaced menu");
@@ -978,6 +978,101 @@ describe("a menu with disabled rows", () => {
     menu!.open("last");
     await landsOn("Share");
   });
+
+  it("moves by the arrows and End past rows nobody can see", async () => {
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+          <DropdownMenuItem style="display: none">Secret</DropdownMenuItem>
+          <DropdownMenuItem>Share</DropdownMenuItem>
+          <DropdownMenuItem style="display: none">Extra</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    screen.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await landsOn("Rename");
+    expect(screen.getAllByRole("menuitem", { hidden: true })).toHaveLength(4);
+    await press("{ArrowDown}", "Share");
+    await press("{ArrowDown}", "Rename");
+    await press("{End}", "Share");
+    await press("{ArrowUp}", "Rename");
+  });
+});
+
+describe("typing a row's first letters", () => {
+  const typed = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+  function Lettered() {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Copy</DropdownMenuItem>
+          <DropdownMenuItem disabled>Delete</DropdownMenuItem>
+          <DropdownMenuItem>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem disabled>Move</DropdownMenuItem>
+          <DropdownMenuItem>Copy link</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  const focused = (name: string) => {
+    const row = screen.getByRole("menuitem", { name });
+    expect(document.activeElement).toBe(row);
+    expect([...document.querySelectorAll("[data-highlighted]")]).toEqual([row]);
+  };
+
+  async function opened() {
+    render(() => <Lettered />);
+    screen.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => focused("Copy"));
+  }
+
+  it("lands on the next usable row that starts with them, passing a disabled one", async () => {
+    await opened();
+    expect(screen.getByRole("menuitem", { name: "Delete" }).hasAttribute("data-disabled")).toBe(
+      true,
+    );
+    await userEvent.keyboard("d");
+    await vi.waitFor(() => focused("Duplicate"));
+  });
+
+  it("stays where it was when only a disabled row starts with them", async () => {
+    await opened();
+    await userEvent.keyboard("d");
+    await vi.waitFor(() => focused("Duplicate"));
+    await typed();
+    expect(screen.getByRole("menuitem", { name: "Move" }).hasAttribute("data-disabled")).toBe(true);
+    await userEvent.keyboard("m");
+    await settle();
+    focused("Duplicate");
+  });
+
+  it("reads a space inside a name as part of it, and chooses nothing", async () => {
+    const chosen = vi.fn();
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={chosen}>Copy</DropdownMenuItem>
+          <DropdownMenuItem disabled>Copy draft</DropdownMenuItem>
+          <DropdownMenuItem onSelect={chosen}>Copy link</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    screen.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => focused("Copy"));
+    await userEvent.keyboard("copy l");
+    await vi.waitFor(() => focused("Copy link"));
+    expect(chosen).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
 });
 
 describe("a menu that holds its own open state", () => {
@@ -1005,6 +1100,59 @@ describe("a menu that holds its own open state", () => {
     refuse = false;
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+});
+
+describe("a menu its caller holds open", () => {
+  it("stays open through an Escape its caller ignores, and closes when the caller closes it", async () => {
+    const [shown, setShown] = createSignal(false);
+    const done = vi.fn();
+    render(() => (
+      <DropdownMenu
+        open={shown()}
+        onOpenChange={(opened) => {
+          if (opened) setShown(true);
+        }}
+        onOpenChangeComplete={done}
+      >
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    expect(screen.getByRole("menu")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await settle();
+    expect(screen.getByRole("menu")).toBeTruthy();
+    setShown(false);
+    flush();
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await settle();
+    expect(done.mock.calls.filter(([opened]) => opened === false)).toHaveLength(1);
+  });
+});
+
+describe("a menu whose trigger leaves the layout", () => {
+  it("closes itself, as UI SDK does for an anchor nobody can see", async () => {
+    const reasons: string[] = [];
+    render(() => (
+      <DropdownMenu
+        onOpenChange={(opened, details) => {
+          if (!opened) reasons.push(details.reason);
+        }}
+      >
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    screen.getByRole("button", { name: "Open menu" }).style.display = "none";
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull(), { timeout: 3000 });
+    expect(reasons).toEqual(["anchor-hidden"]);
   });
 });
 
