@@ -64,7 +64,9 @@ export function AccountMenu(props: {
   return (
     <DropdownMenu
       onOpenChange={(isOpen) => {
-        if (isOpen) preloadCreateProfile();
+        if (!isOpen) return;
+        addOnClose = false;
+        preloadCreateProfile();
       }}
       onOpenChangeComplete={(isOpen) => {
         if (isOpen || !addOnClose) return;
