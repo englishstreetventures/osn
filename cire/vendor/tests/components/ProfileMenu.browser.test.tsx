@@ -6,6 +6,8 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/styles/global.css";
 
 import ProfileMenu from "../../src/components/ProfileMenu";
+import TopBar from "../../src/components/TopBar";
+import { useFallbackFonts } from "../test-support/fonts";
 
 const SESSION = {
   osnProfileId: "usr_fixture",
@@ -18,6 +20,7 @@ const SESSION = {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute("style");
   document.documentElement.removeAttribute("data-theme");
 });
 
@@ -59,20 +62,31 @@ describe("the vendor's account menu", () => {
 });
 
 describe("the vendor's account menu on a 390px phone", () => {
-  it("opens below its trigger as a popover inside the screen, and Escape hands focus back", async () => {
+  const bar = () => (
+    <div class="@container/frame">
+      <TopBar
+        session={SESSION}
+        view="listings"
+        onView={() => {}}
+        onHome={() => {}}
+        onSignOut={() => {}}
+      />
+    </div>
+  );
+  const trigger = () => screen.getByRole("button", { name: /account menu/i });
+
+  it("opens below its trigger in the bar as a popover inside the screen, and Escape hands focus back", async () => {
     await page.viewport(390, 844);
-    render(() => (
-      <div class="flex justify-end p-2">
-        <ProfileMenu session={SESSION} onSignOut={() => {}} />
-      </div>
-    ));
-    const trigger = await screen.findByRole("button", { name: /account menu/i });
-    expect(trigger.hasAttribute("aria-haspopup")).toBe(true);
-    await userEvent.click(trigger);
+    useFallbackFonts();
+    render(bar);
+    await userEvent.hover(trigger());
+    await waitFor(() => expect(trigger().hasAttribute("aria-expanded")).toBe(true));
+    expect(trigger().getAttribute("aria-haspopup")).toBe("menu");
+    await userEvent.click(trigger());
     const panel = await waitFor(() => screen.getByRole("menu"));
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
     await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => {})));
-    const from = trigger.getBoundingClientRect();
+    const from = trigger().getBoundingClientRect();
     const box = panel.getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(390);
@@ -83,15 +97,30 @@ describe("the vendor's account menu on a 390px phone", () => {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
 
     await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
-    await waitFor(() => expect(document.activeElement).not.toBe(trigger));
+    await waitFor(() =>
+      expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true),
+    );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("opens from a press on the bar's stand-in before the menu's code has arrived, focus in the menu", async () => {
+    await page.viewport(390, 844);
+    render(bar);
+    const standIn = trigger();
+    expect(standIn.hasAttribute("aria-expanded")).toBe(false);
+    fireEvent.click(standIn);
+    const panel = await waitFor(() => screen.getByRole("menu"));
+    expect(trigger()).not.toBe(standIn);
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
   });
 });

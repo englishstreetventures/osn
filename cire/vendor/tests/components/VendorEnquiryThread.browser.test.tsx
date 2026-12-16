@@ -47,21 +47,15 @@ async function rightClickOpens(words: HTMLElement) {
   const record = (event: MouseEvent) => (at = { x: event.clientX, y: event.clientY });
   window.addEventListener("contextmenu", record, true);
   try {
-    await userEvent.hover(words);
-    await vi.waitFor(
-      async () => {
-        if (!menu()) {
-          window.getSelection()?.removeAllRanges();
-          await userEvent.click(words, { button: "right", position: { x: 6, y: 6 } });
-        }
-        expect(menu()).not.toBeNull();
-      },
-      { timeout: 5_000, interval: 100 },
-    );
+    await userEvent.click(words, { button: "right", position: { x: 40, y: 10 } });
   } finally {
     window.removeEventListener("contextmenu", record, true);
   }
-  return { panel: menu()!, at };
+  const panel = await waitFor(() => {
+    expect(menu()).not.toBeNull();
+    return menu()!;
+  });
+  return { panel, at };
 }
 
 describe("a message's info in the vendor's thread, on a 390px phone", () => {
@@ -80,8 +74,8 @@ describe("a message's info in the vendor's thread, on a 390px phone", () => {
     expect(box.top).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(390);
     expect(box.bottom).toBeLessThanOrEqual(844);
-    expect(Math.abs(box.top - at.y)).toBeLessThanOrEqual(12);
-    expect(Math.min(Math.abs(box.left - at.x), Math.abs(box.right - at.x))).toBeLessThanOrEqual(12);
+    expect(Math.abs(box.top - at.y)).toBeLessThanOrEqual(4);
+    expect(Math.min(Math.abs(box.left - at.x), Math.abs(box.right - at.x))).toBeLessThanOrEqual(4);
     expect(box.bottom).toBeLessThan(844 - 16);
     expect(box.width).toBeLessThan(390 - 16);
 

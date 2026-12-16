@@ -6,15 +6,17 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuHandle,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  type DropdownMenuHandleValue,
 } from "@shared/ui/ui/dropdown-menu";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { For, onSettled, Show } from "solid-js";
 
 import { accountName } from "../lib/account-name";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -70,7 +72,8 @@ export default function ProfileMenu(props: {
   session: RpSession | null | undefined;
   onSignOut: () => void;
   /**
-   * Open as soon as this mounts.
+   * Open as soon as this mounts, with focus on the panel, as a press on the
+   * trigger would.
    *
    * Set by `TopBar` when the vendor clicked the placeholder before this chunk
    * had landed. Without it that click is simply swallowed — the button they
@@ -79,11 +82,11 @@ export default function ProfileMenu(props: {
    */
   autoOpen?: boolean;
 }) {
-  const [open, setOpen] = createSignal(false);
+  let menu: DropdownMenuHandleValue | undefined;
 
   onSettled(() => {
     if (!props.autoOpen) return;
-    requestAnimationFrame(() => setOpen(true));
+    requestAnimationFrame(() => menu?.open(true));
   });
 
   const name = () => accountName(props.session);
@@ -95,8 +98,12 @@ export default function ProfileMenu(props: {
   };
 
   return (
-    <DropdownMenu placement="bottom-end" gutter={8} open={open()} onOpenChange={setOpen}>
-      <DropdownMenuTrigger as={AvatarButton} aria-label="Account menu">
+    <DropdownMenu placement="bottom-end" gutter={8}>
+      <DropdownMenuHandle ref={(handle) => (menu = handle)} />
+      <DropdownMenuTrigger
+        render={(attrs) => <AvatarButton {...attrs} />}
+        aria-label="Account menu"
+      >
         <PersonAvatar
           fallback="initial"
           name={name()}

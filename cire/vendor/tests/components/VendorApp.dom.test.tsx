@@ -198,7 +198,7 @@ describe("VendorApp", () => {
       { timeout: 4_000 },
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
-    fireEvent.pointerUp(await screen.findByText(/sign out/i), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /sign out/i }));
     await waitFor(() => expect(signOutToLogin).toHaveBeenCalledTimes(1));
     expect(redirectToLogin).not.toHaveBeenCalled();
   });
