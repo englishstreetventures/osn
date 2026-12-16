@@ -1,5 +1,33 @@
 # @cire/api
 
+## 0.75.0
+
+### Minor Changes
+
+- 6437210: After a restore of `cire-db`, an operator replays cire-api's deletion records: `POST /internal/deletion-records/replay`, behind a bearer secret (`CIRE_DELETION_REPLAY_SECRET`, at least 32 characters) the operator puts on the Worker for one run and deletes after; without it the route answers 501. A replay call (`since`, `restoredAt`, `run`, `dryRun` and, after the first, `cursor`) applies again each account erasure, guest-link removal, wedding delete or restore and guest address removal the records hold, bounded to the ids they list and to 40 D1 statements a call; it holds from the purge each wedding left soft-deleted with an owner seat, lists in the run's operator list what the records cannot settle, and answers counts, flags and the cursor to go on from. A release call (`release`, up to 200 hold keys, and `dryRun`) frees held weddings for the purge. It refuses, in order: a body neither shape takes (422), the secret off (501), a bearer missing or wrong (401, or 429 once its address has spent ten a minute), no bucket (501 `no_bucket`), a window out of bounds, a cursor that is not one or a repeated key (400), then a live call without `sweep/stop` (409 `sweeps_not_stopped`), a window past 700 records (409 `window_too_large`) and a cursor outside the window (409 `window_changed`). New counters `cire.deletion.replay.records` and `cire.deletion.replay.holds`. The daily wedding purge now skips a wedding a replay holds, and waits while `sweep/stop` stands in the deletion-record bucket or the bucket cannot answer; the hold's helpers are in `services/deletion-replay-holds.ts`.
+
+### Patch Changes
+
+- 6437210: The deletion replay after a restore of `cire-db` now:
+
+  - sends a live account's stages to D1 as one batch, and a wedding's guarded write with its hold as another, so each subject's writes land together or not at all; one statement deletes every wedding an account's records list, so an account costs at most 33 statements;
+  - carries a restored guest account link's email stop to its seat before it deletes the link, as the live removal does, and clears the confirmation-ask counts that name an erased account's profiles;
+  - charges a dry call the reads it sends (`CIRE_REPLAY_DRY_COST`), while still sending an account too big for a live call to the operator;
+  - ends a `too_large` account's organiser sessions, one statement, and leaves the rest to the operator;
+  - keeps a guest's address the guest gave themselves at or after the restore's end, sending the guest to the operator `refused`, and clears and suppresses an organiser's newer address;
+  - takes only the seats and guest account links created before the restore's end, and in an account's clean-up and its clearing of wedding deleters touches only rows written before then, so what a person who erased their Cire data does after the restore stays;
+  - counts the route's refused bearers on `cire.deletion.replay.bearer_refusals` by `result`;
+  - reads its bearer from each request's `env`, and so does the operator's erasure, so each follows its secret as it is put and deleted.
+
+  The daily wedding purge logs `wedding purge held after a restore` at error level once a standing hold among the due weddings is more than 7 days old (`REPLAY_HOLD_OVERDUE_S`).
+
+- Updated dependencies [6437210]
+- Updated dependencies [6437210]
+  - @cire/db@0.49.0
+  - @shared/db-utils@0.15.3
+  - @shared/crypto@0.18.11
+  - @shared/osn-auth-client@0.9.1
+
 ## 0.74.0
 
 ### Minor Changes

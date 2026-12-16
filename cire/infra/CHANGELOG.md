@@ -1,5 +1,13 @@
 # @cire/infra
 
+## 0.7.3
+
+### Patch Changes
+
+- 6437210: The check of what cire-api reads on dev names `CIRE_DELETION_REPLAY_SECRET` as deliberately unset there: without it the replay of the deletion records answers 501.
+- Updated dependencies [6437210]
+  - @shared/infra@0.17.1
+
 ## 0.7.2
 
 ### Patch Changes
