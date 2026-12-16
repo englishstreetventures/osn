@@ -1414,10 +1414,11 @@ for (const variant of ["default", "accent"] as const) {
 }
 
 describe("a menu its caller holds open", () => {
-  it("stays open through an Escape its caller ignores, and closes when the caller closes it", async () => {
+  it("stays open through an Escape its caller ignores, and reports one close when the caller closes it", async () => {
     const [shown, setShown] = createSignal(false);
     const done = vi.fn<(opened: boolean) => void>();
     let heardClose: (() => void) | undefined;
+    let heardOpen: (() => void) | undefined;
     const reasons: string[] = [];
     render(() => (
       <DropdownMenu
@@ -1428,7 +1429,8 @@ describe("a menu its caller holds open", () => {
         }}
         onOpenChangeComplete={(opened) => {
           done(opened);
-          if (!opened) heardClose?.();
+          if (opened) heardOpen?.();
+          else heardClose?.();
         }}
       >
         <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
@@ -1447,7 +1449,11 @@ describe("a menu its caller holds open", () => {
     flush();
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await closed;
-    expect(done.mock.calls.filter(([opened]) => opened === false)).toHaveLength(1);
+    const reopened = new Promise<void>((resolve) => (heardOpen = resolve));
+    setShown(true);
+    flush();
+    await reopened;
+    expect(done.mock.calls.map(([opened]) => opened)).toEqual([true, false, true]);
   });
 });
 
