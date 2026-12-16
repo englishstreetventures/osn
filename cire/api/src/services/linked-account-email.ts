@@ -19,8 +19,9 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string, by?: SQL) =>
  * linked, and every one `osnAccountId` did when it is known, whichever of its
  * profiles made the link. Runs in the batch that ends the profile's organiser
  * sessions when osn-api revokes them (connection revoked, sign out everywhere,
- * recovery disowned, email changed, profile deleted, account erasure); the next
- * sign-in on cire fills it again. A link that holds no address is not written.
+ * recovery disowned, email changed, account erasure); the next sign-in on cire
+ * fills it again. A link that holds no address is not written, and none is
+ * where `when` is false.
  *
  * `mark` says what the profile's revokes have done already: `seen`, this very
  * request, so nothing is left to clear; `later`, one no earlier than it, at
@@ -33,6 +34,7 @@ export function clearLinkedAccountEmailsStatement(
   osnProfileId: string,
   osnAccountId: string | undefined,
   mark: { readonly seen: SQL; readonly later: SQL; readonly at: SQL; readonly signedIn: SQL },
+  when?: SQL,
 ): BatchItem<"sqlite"> {
   const ofProfile = linksOfAccountsOf(db, osnProfileId);
   const writtenSince = linksOfAccountsOf(
@@ -51,8 +53,33 @@ export function clearLinkedAccountEmailsStatement(
           : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
         not(mark.seen),
         or(not(mark.later), not(mark.signedIn), not(writtenSince)),
+        when,
       ),
     );
+}
+
+/**
+ * Give the guest links `osnProfileId` holds to `toProfileId`, another profile
+ * of the same account, with the address they hold. A sign-in stores its address
+ * on an account's links only when its profile holds one of them, so the links
+ * of a deleted profile go to one that can still sign in. `updated_at` becomes
+ * `now`, or the second after `toMarkAt`, when the taker's sessions were last
+ * revoked, if that is later: its sign-ins so far did not write these links.
+ */
+export function moveLinksStatement(
+  db: Db,
+  osnProfileId: string,
+  toProfileId: string,
+  toMarkAt: SQL,
+  now: Date,
+): BatchItem<"sqlite"> {
+  return db
+    .update(guestAccountLinks)
+    .set({
+      osnProfileId: toProfileId,
+      updatedAt: sql`max(${sql.param(now, guestAccountLinks.updatedAt)}, coalesce(${toMarkAt} + 1, 0))`,
+    })
+    .where(eq(guestAccountLinks.osnProfileId, osnProfileId));
 }
 
 /**

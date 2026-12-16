@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
-import { guests } from "@cire/db";
+import { guestAccountLinks, guests } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -161,6 +161,32 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(accountEmails(db)).toEqual({ [ada!]: null, [bo!]: "bystander@example.test" });
   });
 
+  it("moves the profile's guest links to the one the request names, with the address they hold", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const ada = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all()[0]!.id;
+    insertGuestAccountLink(db, {
+      guestId: ada,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    const body = { osnProfileId: "usr_target", linksProfileId: "usr_heir" };
+    expect((await post(app, SECRET, body)).status).toBe(200);
+    expect(
+      db
+        .select({ profile: guestAccountLinks.osnProfileId, email: guestAccountLinks.accountEmail })
+        .from(guestAccountLinks)
+        .all(),
+    ).toEqual([{ profile: "usr_heir", email: "target@example.test" }]);
+  });
+
   describe("a request with an id", () => {
     const REQUEST = "0f0e0d0c-0b0a-4908-8706-050403020100";
     const body = { osnProfileId: "usr_target", requestId: REQUEST };
@@ -278,6 +304,12 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     [
       "an account id over 64 characters",
       { osnProfileId: "usr_abc", osnAccountId: `acc_${"a".repeat(61)}` },
+    ],
+    ["a links profile of another kind", { osnProfileId: "usr_abc", linksProfileId: "acc_abc" }],
+    ["a character past the links profile", { osnProfileId: "usr_abc", linksProfileId: "usr_b;" }],
+    [
+      "a links profile over 64 characters",
+      { osnProfileId: "usr_abc", linksProfileId: `usr_${"a".repeat(61)}` },
     ],
     ["a request id that is no UUID", { osnProfileId: "usr_abc", requestId: "a" }],
     [

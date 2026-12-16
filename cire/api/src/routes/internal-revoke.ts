@@ -25,10 +25,12 @@ const PREFIX = "/internal";
  * without touching the normal 7-day sliding window. It maps 1:1 onto
  * `revokeAllForProfile`.
  *
- * The body is `{ osnProfileId, osnAccountId?, requestId? }`. With the account id, the
- * address kept for the account's guest links goes whichever profile made them,
- * one that has since been deleted included; without it, only where this profile
- * made one. osn-api leaves it out for a deleted profile, whose account lives on.
+ * The body is `{ osnProfileId, osnAccountId?, linksProfileId?, requestId? }`.
+ * With the account id, the address kept for the account's guest links goes
+ * whichever profile made them; without it, only where this profile made one.
+ * For a deleted profile, whose account lives on, osn-api sends `linksProfileId`
+ * in its place: the profile that holds the deleted one's guest links from now
+ * on, with the address they hold.
  * `requestId` is a UUID, the same in every try of one request, so a try of a
  * request already carried out changes nothing; a request without one is always
  * new. A field the route does not know is ignored, because the two Workers
@@ -81,11 +83,14 @@ const bearer = (header: string | null): string | null => {
 /** The shortest secret the route accepts; a shorter one leaves it disabled (503). */
 export const MIN_REVOKE_SECRET_LENGTH = 32;
 
+const ProfileId = Schema.String.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
+);
+
 const RevokeBody = Schema.Struct({
-  osnProfileId: Schema.String.check(
-    Schema.isMaxLength(64),
-    Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
-  ),
+  osnProfileId: ProfileId,
+  linksProfileId: Schema.optional(ProfileId),
   osnAccountId: Schema.optional(
     Schema.String.check(Schema.isMaxLength(64), Schema.isPattern(/^acc_[A-Za-z0-9_]+$/)),
   ),
@@ -128,14 +133,16 @@ export const createInternalRevokeRoutes = (
         set.status = 400;
         return { error: "invalid_request" };
       }
-      const { osnProfileId, osnAccountId, requestId } = body.value;
+      const { osnProfileId, osnAccountId, requestId, linksProfileId } = body.value;
 
       const ok = await runCire(
-        organiserSessionService.revokeAllForProfile(osnProfileId, osnAccountId, requestId).pipe(
-          Effect.as(true),
-          Effect.provideService(DbService, db),
-          Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),
-        ),
+        organiserSessionService
+          .revokeAllForProfile(osnProfileId, osnAccountId, requestId, linksProfileId)
+          .pipe(
+            Effect.as(true),
+            Effect.provideService(DbService, db),
+            Effect.catchTag("OrganiserSessionWriteError", () => Effect.succeed(false)),
+          ),
       );
       if (!ok) {
         metricOrganiserSessionRevoked("error");

@@ -1216,6 +1216,91 @@ describe("cire/api over real D1 (Miniflare)", () => {
     }
   });
 
+  it("a deleted profile's guest links move with their address, and the profile that takes them stores the next one, on D1", async () => {
+    const [gone, heir] = ["usr_d1_gone", "usr_d1_heir"];
+    const account = "acc_d1_links_move";
+    const start = Date.UTC(2026, 0, 1);
+    const at = (second: number) => setSystemTime(new Date(start + second * 1000));
+    const link = async () =>
+      (
+        await db
+          .select({
+            profile: guestAccountLinks.osnProfileId,
+            email: guestAccountLinks.accountEmail,
+          })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_links_move"))
+      )[0];
+    const signIn = (second: number, osnProfileId: string, email: string) => {
+      at(second);
+      return run(
+        organiserSessionService.create(
+          {
+            osnProfileId,
+            osnSub: "pw_d1_links_move",
+            email,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + second * 1000),
+        ),
+      );
+    };
+    const revoke = (
+      second: number,
+      osnProfileId: string,
+      osnAccountId?: string,
+      links?: string,
+    ) => {
+      at(second);
+      return run(
+        organiserSessionService.revokeAllForProfile(
+          osnProfileId,
+          osnAccountId,
+          crypto.randomUUID(),
+          links,
+        ),
+      );
+    };
+
+    try {
+      at(0);
+      await db.insert(guestAccountLinks).values({
+        id: "gal_d1_links_move",
+        guestId: GUEST_1,
+        familyId: FAMILY_ID,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnAccountId: account,
+        osnProfileId: gone,
+        accountEmail: "old@example.test",
+        emailNoticeVersion: "account-email-2026-12-15",
+        linkedAt: new Date(start),
+        updatedAt: new Date(start),
+      });
+      await signIn(1, gone, "old@example.test");
+
+      await revoke(10, gone, undefined, heir);
+      expect(await link()).toEqual({ profile: heir, email: "old@example.test" });
+      const left = await db
+        .select({ id: organiserSessions.id })
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, gone));
+      expect(left).toEqual([{ id: `osr_${gone}` }]);
+
+      await revoke(9, gone, account);
+      expect(await link()).toEqual({ profile: heir, email: null });
+      await signIn(11, heir, "new@example.test");
+      expect(await link()).toEqual({ profile: heir, email: "new@example.test" });
+    } finally {
+      setSystemTime();
+      await db.delete(guestAccountLinks).where(eq(guestAccountLinks.id, "gal_d1_links_move"));
+      await db
+        .delete(organiserSessions)
+        .where(inArray(organiserSessions.osnProfileId, [gone, heir]));
+    }
+  });
+
   it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     await db.insert(guestAccountLinks).values({

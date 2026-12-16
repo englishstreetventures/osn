@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
-import { guests, organiserSessions } from "@cire/db";
+import { guestAccountLinks, guests, organiserSessions } from "@cire/db";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -512,6 +512,197 @@ describe("revokes that commit out of order, or twice", () => {
         expect((yield* held).marks).toHaveLength(2);
       }),
     ),
+  );
+});
+
+describe("a revoke that names the profile its guest links go to", () => {
+  const START = Date.UTC(2026, 0, 1);
+  const OLD = "old@example.test";
+  const ACCOUNT = "acc_person";
+  const [GONE, HEIR, OTHER] = ["usr_gone", "usr_heir", "usr_other"] as const;
+
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const setup = () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const guestNamed = (name: string) =>
+      db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id;
+    const at = (second: number) => setSystemTime(new Date(START + second * 1000));
+    const run = <A, E>(work: Effect.Effect<A, E, DbService>) =>
+      Effect.runPromise(work.pipe(Effect.provideService(DbService, db)));
+    return {
+      at,
+      link: (name: string, osnProfileId: string, osnAccountId: string = ACCOUNT) =>
+        insertGuestAccountLink(db, {
+          guestId: guestNamed(name),
+          osnAccountId,
+          osnProfileId,
+          accountEmail: OLD,
+        }),
+      revoke: (
+        second: number,
+        osnProfileId: string,
+        to: { account?: string; links?: string; id?: string } = {},
+      ) => {
+        at(second);
+        return run(
+          organiserSessionService.revokeAllForProfile(
+            osnProfileId,
+            to.account,
+            to.id ?? crypto.randomUUID(),
+            to.links,
+          ),
+        );
+      },
+      signIn: (second: number, osnProfileId: string, email: string, began = second) => {
+        at(second);
+        return run(
+          organiserSessionService.create(
+            identity({ osnProfileId, email }),
+            new Date(START + began * 1000),
+          ),
+        );
+      },
+      links: () =>
+        Object.fromEntries(
+          db
+            .select({
+              name: guests.firstName,
+              profile: guestAccountLinks.osnProfileId,
+              email: guestAccountLinks.accountEmail,
+            })
+            .from(guestAccountLinks)
+            .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
+            .all()
+            .map(({ name, profile, email }) => [name, [profile, email]]),
+        ),
+      sessions: () =>
+        db
+          .select()
+          .from(organiserSessions)
+          .all()
+          .filter((row) => row.id.startsWith("oss_"))
+          .map((row) => row.osnProfileId),
+    };
+  };
+
+  it("moves that profile's links and keeps their address, ends its sessions alone, and touches no other link", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    w.link("Bo", OTHER);
+    w.link("Cleo", "usr_bystander", "acc_bystander");
+    await w.signIn(1, GONE, OLD);
+    await w.signIn(1, HEIR, OLD);
+
+    await w.revoke(10, GONE, { links: HEIR });
+
+    expect(w.links()).toEqual({
+      Ada: [HEIR, OLD],
+      Bo: [OTHER, OLD],
+      Cleo: ["usr_bystander", OLD],
+    });
+    expect(w.sessions()).toEqual([HEIR]);
+    await expect(w.signIn(11, GONE, OLD, 10)).rejects.toThrow();
+  });
+
+  it("lets the profile that took the links store the account's next address", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    await w.signIn(1, HEIR, OLD);
+    await w.revoke(10, GONE, { links: HEIR });
+
+    await w.revoke(20, HEIR, { account: ACCOUNT });
+    expect(w.links()).toEqual({ Ada: [HEIR, null] });
+    await w.signIn(21, HEIR, "new@example.test");
+    expect(w.links()).toEqual({ Ada: [HEIR, "new@example.test"] });
+  });
+
+  it("still clears the account's addresses for an older request of that profile that names the account", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    await w.revoke(10, GONE, { links: HEIR });
+    await w.revoke(9, GONE, { account: ACCOUNT });
+    expect(w.links()).toEqual({ Ada: [HEIR, null] });
+  });
+
+  it("clears every address of the account when that profile holds a sign-in and the one that takes over was revoked", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    w.link("Bo", OTHER);
+    w.link("Cleo", "usr_bystander", "acc_bystander");
+    await w.revoke(10, HEIR, { account: ACCOUNT });
+    await w.signIn(11, GONE, OLD, 9);
+    expect(w.links()).toMatchObject({ Ada: [GONE, OLD], Bo: [OTHER, OLD] });
+
+    await w.revoke(12, GONE, { links: HEIR });
+    expect(w.links()).toEqual({
+      Ada: [HEIR, null],
+      Bo: [OTHER, null],
+      Cleo: ["usr_bystander", OLD],
+    });
+  });
+
+  it.each([
+    ["it holds no sign-in", false],
+    ["the one that takes over was not revoked", true],
+  ] as const)("keeps the addresses when %s", async (_, signedIn) => {
+    const w = setup();
+    w.at(0);
+    w.link("Bo", OTHER);
+    if (!signedIn) await w.revoke(5, HEIR);
+    w.link("Ada", GONE);
+    if (signedIn) await w.signIn(6, GONE, OLD);
+    await w.revoke(10, GONE, { links: HEIR });
+    expect(w.links()).toEqual({ Ada: [HEIR, OLD], Bo: [OTHER, OLD] });
+  });
+
+  it("ends the sessions alone when the links stay where they are", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    await w.revoke(5, GONE);
+    await w.signIn(6, GONE, OLD);
+    await w.revoke(10, GONE, { links: GONE });
+    expect(w.sessions()).toEqual([]);
+    expect(w.links()).toEqual({ Ada: [GONE, OLD] });
+    await expect(w.signIn(11, GONE, OLD, 10)).rejects.toThrow();
+  });
+
+  it("clears the addresses for an older request after one that left the links alone", async () => {
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    await w.revoke(10, GONE, { links: GONE });
+    await w.revoke(9, GONE, { account: ACCOUNT });
+    expect(w.links()).toEqual({ Ada: [GONE, null] });
+  });
+
+  it.each([
+    ["after it signed in", 12],
+    ["before its last revoke, and commits after it signed in", 8],
+  ] as const)(
+    "clears every address for an older request of a profile that took a link over in a request received %s",
+    async (_, received) => {
+      const w = setup();
+      w.at(0);
+      w.link("Bo", OTHER);
+      w.link("Ada", GONE);
+      await w.revoke(10, HEIR);
+      await w.signIn(11, HEIR, "new@example.test");
+      await w.revoke(received, GONE, { links: HEIR });
+      expect(w.links()).toEqual({ Ada: [HEIR, OLD], Bo: [OTHER, OLD] });
+
+      await w.revoke(9, HEIR, { account: ACCOUNT });
+      expect(w.links()).toEqual({ Ada: [HEIR, null], Bo: [OTHER, null] });
+      expect(w.sessions()).toEqual([HEIR]);
+    },
   );
 });
 

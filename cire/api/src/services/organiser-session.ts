@@ -14,6 +14,7 @@ import {
 import {
   clearLinkedAccountEmailsStatement,
   keepLinkedAccountEmailsStatement,
+  moveLinksStatement,
 } from "./linked-account-email";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 
@@ -314,26 +315,35 @@ export const organiserSessionService = {
    * request no later than the mark ends no session, since every session left
    * began after the mark, and leaves the addresses such a session's sign-in
    * stored. A caller with no id gets a new one each time.
+   *
+   * `linksProfileId` is the profile of the same account that holds this one's
+   * guest links from now on: another, for a profile that has been deleted, or
+   * this one, for a profile that may still stand. The links move to it and keep
+   * their address, since the account and its address stand. When the deleted
+   * profile holds a session here and the one taking over has a mark, the
+   * account's addresses are cleared too, and the next sign-in stores the
+   * current one.
    */
   revokeAllForProfile(
     osnProfileId: string,
     osnAccountId?: string,
     requestId: string = crypto.randomUUID(),
+    linksProfileId?: string,
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = new Date();
       const mark = revokeMarkId(osnProfileId);
       const holdsId = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
-      const marked = (held: SQL) =>
+      const marked = (id: string, held?: SQL) =>
         exists(
           db
             .select({ id: organiserSessions.id })
             .from(organiserSessions)
-            .where(and(eq(organiserSessions.id, mark), held)),
+            .where(and(eq(organiserSessions.id, id), held)),
         );
-      const seen = marked(holdsId);
-      const later = marked(gte(organiserSessions.createdAt, now));
+      const seen = marked(mark, holdsId);
+      const later = marked(mark, gte(organiserSessions.createdAt, now));
       const own = and(
         eq(organiserSessions.osnProfileId, osnProfileId),
         ne(organiserSessions.id, mark),
@@ -341,17 +351,27 @@ export const organiserSessionService = {
       const signedIn = exists(
         db.select({ id: organiserSessions.id }).from(organiserSessions).where(own),
       );
-      const at = sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${mark})`;
+      const markedAt = (id: string) =>
+        sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${id})`;
+      const heir = linksProfileId === osnProfileId ? undefined : linksProfileId;
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId, {
-              seen,
-              later,
-              at,
-              signedIn,
-            }),
+            ...(linksProfileId !== osnProfileId
+              ? [
+                  clearLinkedAccountEmailsStatement(
+                    db,
+                    osnProfileId,
+                    osnAccountId,
+                    { seen, later, at: markedAt(mark), signedIn },
+                    heir ? and(signedIn, marked(revokeMarkId(heir))) : undefined,
+                  ),
+                ]
+              : []),
             db.delete(organiserSessions).where(and(own, not(seen), not(later))),
+            ...(heir
+              ? [moveLinksStatement(db, osnProfileId, heir, markedAt(revokeMarkId(heir)), now)]
+              : []),
             db
               .insert(organiserSessions)
               .values({
