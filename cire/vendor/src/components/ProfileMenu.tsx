@@ -83,6 +83,9 @@ export default function ProfileMenu(props: {
   autoOpen?: boolean;
 }) {
   let menu!: DropdownMenuHandleValue;
+  const keepMenu = (handle: DropdownMenuHandleValue) => {
+    menu = handle;
+  };
 
   onSettled(() => {
     if (!props.autoOpen) return;
@@ -99,7 +102,7 @@ export default function ProfileMenu(props: {
 
   return (
     <DropdownMenu placement="bottom-end" gutter={8}>
-      <DropdownMenuHandle ref={(handle) => (menu = handle)} />
+      <DropdownMenuHandle ref={keepMenu} />
       <DropdownMenuTrigger
         render={(attrs) => <AvatarButton {...attrs} />}
         aria-label="Account menu"

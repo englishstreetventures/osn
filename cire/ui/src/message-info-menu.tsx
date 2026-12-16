@@ -8,7 +8,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   type DropdownMenuHandleValue,
-  type DropdownMenuOpenChangeDetails,
 } from "@shared/ui/ui/dropdown-menu";
 import type { JSX } from "@solidjs/web";
 import { createEffect } from "solid-js";
@@ -24,45 +23,45 @@ import type { MessageThreadItem } from "./message-bubble";
  *
  * The thread decides when it opens and where; this module only draws it. It
  * is the house `DropdownMenu` with no trigger, anchored at the point the
- * thread hands it. It opens when the thread hands it a message, through the
- * menu's handle as a trigger would, so focus lands on the panel and the arrow
- * keys move between its rows; `onClose` tells the thread it has closed.
+ * thread hands it. It opens each time the thread hands it a message at a new
+ * point, even the message it has just closed for, through the menu's handle
+ * as a trigger would, so focus lands on the panel and the arrow keys move
+ * between its rows; `onClose` tells the thread it has closed.
  * Keeping a trigger out is what lets the thread leave a phone's long press
  * and a right-click on selected words to the browser.
  *
  * A press outside it only closes it, as it does every house menu: the press
- * reaches nothing under it, and focus is left alone. Focus goes back to the
- * message when the reader closes the menu from inside it: Escape, "Copy
- * text", or Tab, which then moves on from the message.
+ * reaches nothing under it. Focus goes back to the message on Escape and
+ * "Copy text" at once, and after a press outside once the menu has gone,
+ * unless the press put focus somewhere itself, as a touch on a field does.
+ * Tab closes it and moves on, as Tab would from the message.
  *
  * It renders where every house menu does: into the last open modal
  * `<dialog>`, else `<body>`.
  */
 
 export interface MessageInfoMenuProps {
-  /** The message the menu is about; the menu opens when one arrives. */
+  /** The message the menu is about; null once the menu has closed. */
   message: MessageThreadItem | null;
-  /** Where it opens, in viewport pixels. */
+  /** Where it opens, in viewport pixels; a new point with a message opens it. */
   at: { x: number; y: number };
   onClose: () => void;
-  /** Focus back to the message, as the menu closes. */
-  onReturnFocus: () => void;
+  /** The message's row, where focus goes back as the menu closes. */
+  returnFocusTo: () => HTMLElement | undefined;
   /** When the clipboard refuses: select the words so the reader can copy them. */
   onCopyRefused: () => void;
 }
 
-const handsFocusBack = (details: DropdownMenuOpenChangeDetails) =>
-  details.reason === "escape-key" ||
-  details.reason === "item-press" ||
-  details.reason === "focus-out";
-
 export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Element {
   let menu!: DropdownMenuHandleValue;
+  const keepMenu = (handle: DropdownMenuHandleValue) => {
+    menu = handle;
+  };
 
   createEffect(
-    () => props.message,
-    (message) => {
-      if (message) menu.open(true);
+    () => (props.message ? props.at : null),
+    (at) => {
+      if (at) menu.open(true);
     },
   );
 
@@ -85,10 +84,8 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
 
   return (
     <DropdownMenu
-      onOpenChange={(open, details) => {
-        if (open) return;
-        if (handsFocusBack(details)) props.onReturnFocus();
-        props.onClose();
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
       }}
       modal="pointer"
       placement="right-start"
@@ -96,8 +93,12 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
       shift={2}
       anchor={props.at}
     >
-      <DropdownMenuHandle ref={(handle) => (menu = handle)} />
-      <DropdownMenuContent variant="accent" aria-label="Message info" finalFocus="none">
+      <DropdownMenuHandle ref={keepMenu} />
+      <DropdownMenuContent
+        variant="accent"
+        aria-label="Message info"
+        finalFocus={props.returnFocusTo}
+      >
         <DropdownMenuGroup>
           <DropdownMenuLabel tone="identity" class="block">
             {who()}

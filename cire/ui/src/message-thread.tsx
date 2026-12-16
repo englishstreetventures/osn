@@ -299,7 +299,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             message={menuFor()}
             at={menuAt()}
             onClose={() => setMenuFor(null)}
-            onReturnFocus={() => rowById(chosenId())?.focus()}
+            returnFocusTo={() => rowById(chosenId())}
             onCopyRefused={() => {
               const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
               if (fill) window.getSelection()?.selectAllChildren(fill);

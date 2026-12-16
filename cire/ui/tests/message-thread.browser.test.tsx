@@ -166,7 +166,7 @@ describe("MessageThread under a pointer and a finger", () => {
     await waitFor(() => expect(window.getSelection()?.toString()).toContain("120 guests"));
   });
 
-  it("hands focus back to the message after Copy text; a click outside only closes it, reaching nothing", async () => {
+  it("hands focus back to the message after Copy text, and after a click outside that reaches nothing", async () => {
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
       configurable: true,
@@ -192,8 +192,7 @@ describe("MessageThread under a pointer and a finger", () => {
     await userEvent.click(elsewhere);
     await waitFor(() => expect(menu()).toBeNull());
     expect(pressed).not.toHaveBeenCalled();
-    expect(document.activeElement).not.toBe(elsewhere);
-    expect(document.activeElement).not.toBe(theirs);
+    await waitFor(() => expect(document.activeElement).toBe(theirs));
     await userEvent.click(elsewhere);
     expect(pressed).toHaveBeenCalledOnce();
   });
@@ -217,6 +216,47 @@ describe("MessageThread under a pointer and a finger", () => {
     expect((await menuOpens()).textContent).toContain("You sent");
     await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
     await waitFor(() => expect(menu()?.textContent).toContain("They sent"));
+  });
+
+  it("opens the info again at the new point on a second right-click on the same message", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const words = screen.getByText("Is the barn free on 14 March?");
+    let at = { x: 0, y: 0 };
+    const record = (event: MouseEvent) => (at = { x: event.clientX, y: event.clientY });
+    window.addEventListener("contextmenu", record, true);
+    try {
+      await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+      const first = await menuOpens();
+      await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+      await userEvent.click(words, { button: "right", position: { x: 40, y: 4 } });
+    } finally {
+      window.removeEventListener("contextmenu", record, true);
+    }
+    await waitFor(async () => {
+      const panel = menu();
+      expect(panel).not.toBeNull();
+      await Promise.all(panel!.getAnimations().map((a) => a.finished.catch(() => {})));
+      const box = panel!.getBoundingClientRect();
+      expect(box.left - at.x).toBeCloseTo(2, 0);
+      expect(box.top - at.y).toBeCloseTo(2, 0);
+      expect(panel!.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  it("opens the info again when one script task closes it and right-clicks the same message", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const first = row("Is the barn free on 14 March?");
+    await userEvent.click(first, { button: "right" });
+    await menuOpens();
+    const at = { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 20 };
+    first.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at, buttons: 2, pointerType: "mouse" }),
+    );
+    first.dispatchEvent(new MouseEvent("contextmenu", at));
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    const panel = await menuOpens();
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
   });
 
   it("leaves a right-click on words already selected to the browser", async () => {
