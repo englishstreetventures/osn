@@ -227,6 +227,40 @@ describe("surface-out-of-stack.sh", () => {
     expect(summary).toBe("");
   });
 
+  test("two unfinished files are counted as two", async () => {
+    const { exitCode, summary, annotations } = await typeCheck({
+      stderr: `${TURBO}${outOfStack("src/a.ts")}\n${TURBO}${outOfStack("src/b.ts")}\n`,
+      exit: 1,
+    });
+    expect(exitCode).toBe(1);
+    expect(annotations).toHaveLength(1);
+    expect(annotations[0]).toContain(
+      "Bun did not finish checking 2 files, so errors in them may be missing.%0A",
+    );
+    expect(annotations[0]).toContain(outOfStack("src/b.ts"));
+    expect(summary).toContain("Bun did not finish checking 2 files");
+    expect(summary).not.toContain("The first");
+  });
+
+  test("past 40 unfinished files, the annotation and summary show the first 40 and say so", async () => {
+    const paths = Array.from({ length: 41 }, (_, i) => `src/f${i + 1}.ts`);
+    const { exitCode, summary, annotations } = await typeCheck({
+      stderr: paths.map((path) => `${outOfStack(path)}\n`).join(""),
+      exit: 1,
+    });
+    expect(exitCode).toBe(1);
+    expect(annotations).toHaveLength(1);
+    expect(annotations[0]).toContain(
+      "41 files, so errors in them may be missing. The first 40:%0A",
+    );
+    expect(annotations[0]).toContain(outOfStack("src/f40.ts"));
+    expect(annotations[0]).not.toContain(outOfStack("src/f41.ts"));
+    expect(summary).toContain("Bun did not finish checking 41 files");
+    expect(summary).toContain("The first 40:");
+    expect(summary).toContain(outOfStack("src/f40.ts"));
+    expect(summary).not.toContain(outOfStack("src/f41.ts"));
+  });
+
   test("a command that does not exist passes its status through", async () => {
     const { exitCode, annotations } = await guard(
       ["Type check", "surface-out-of-stack-no-such-command"],
