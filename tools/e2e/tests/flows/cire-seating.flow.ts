@@ -593,39 +593,27 @@ function consentOnFile(): string {
 
 async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   const asked = await flow.step(
-    "ask a meal and a household question, then reword both",
+    "ask a meal and a household question on the Questions page, then reword both",
     async () => {
-      const ask = (body: object) =>
-        callApi<{ question: AskedQuestion }>(page, "POST", `${WEDDING_API}/rsvp-questions`, {
-          eventId,
-          ...body,
-        });
       const [lastDish, ...dishes] = questions.meal.options.toReversed();
-      const meal = await ask({
-        kind: "meal",
-        scope: "person",
-        prompt: "Dinner?",
-        options: dishes.toReversed(),
-      });
-      const bus = await ask({ kind: "yes_no", scope: "household", prompt: "Bus?" });
-      const change = (method: string, path: string, body: object) =>
-        callApi<{ question: AskedQuestion }>(
-          page,
-          method,
-          `${WEDDING_API}/rsvp-questions/${path}`,
-          body,
-        );
-      const mealId = meal.json().question.id;
-      const dish = await change("POST", `${mealId}/options`, { label: lastDish });
-      const mealNow = await change("PATCH", mealId, { prompt: questions.meal.prompt });
-      const busNow = await change("PATCH", bus.json().question.id, questions.bus);
+      await openQuestions(page);
+      await askQuestion(page, { prompt: "Dinner?", choices: dishes.toReversed() });
+      await askQuestion(page, { prompt: "Bus?", kind: "Yes or no", who: "The household, once" });
+      await rewordQuestion(page, "Dinner?", questions.meal.prompt, lastDish);
+      await rewordQuestion(page, "Bus?", questions.bus.prompt);
+      await shootPortal(page, "questions", page.getByRole("button", { name: "Add a question" }));
       const allowed = await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
         allowed: true,
       });
-      expect([meal, bus, dish, mealNow, busNow, allowed].map((call) => call.status)).toEqual(
-        Array.from({ length: 6 }, () => 200),
+      expect(allowed.status).toBe(200);
+      const read = await callApi<{ questions: AskedQuestion[] }>(
+        page,
+        "GET",
+        `${WEDDING_API}/rsvp-questions?event=${eventId}`,
       );
-      return { meal: mealNow.json().question, bus: busNow.json().question };
+      const [meal, bus] = read.json().questions;
+      if (!meal || !bus) throw new Error("The page stored fewer than two questions.");
+      return { meal, bus };
     },
   );
   const [lamb, barramundi] = asked.meal.options;
@@ -888,12 +876,22 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   const changed = await flow.step(
     "take the barramundi off the menu, and give the preview household a meal",
     async () => {
-      const retired = await callApi(
-        page,
-        "PUT",
-        `${WEDDING_API}/rsvp-questions/${asked.meal.id}/options/${barramundi?.id}/retired`,
-        { retired: true },
+      await page.reload();
+      await openQuestions(page);
+      await page.getByRole("button", { name: `Edit “${questions.meal.prompt}”` }).click();
+      const menu = page.getByRole("form", { name: `Edit “${questions.meal.prompt}”` });
+      const dish = menu.getByRole("listitem").filter({ hasText: barramundiWords });
+      const held = (await dish.getByText("chose this").textContent()) ?? "";
+      const retiring = page.waitForResponse(
+        (r) =>
+          r.request().method() === "PUT" &&
+          r.url() ===
+            `${WEDDING_API}/rsvp-questions/${asked.meal.id}/options/${barramundi?.id}/retired`,
       );
+      await dish.getByRole("button", { name: `Retire choice “${barramundiWords}”` }).click();
+      const retired = (await retiring).status();
+      await expect(dish.getByText("No longer offered")).toBeVisible();
+      await shootPortal(page, "questions-retired-choice", dish);
       const minted = await callApi<{ publicId: string }>(
         page,
         "POST",
@@ -919,10 +917,11 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         preview?.id ?? "missing",
         lamb?.id ?? "missing",
       );
-      return { statuses: `${retired.status} ${minted.status}`, code: minted.json().publicId };
+      return { held, statuses: `${retired} ${minted.status}`, code: minted.json().publicId };
     },
   );
   flow.check("retired and previewed", "200 200", changed.statuses);
+  flow.check("the page says how many chose the dish", "1 answer chose this", changed.held);
 
   const after = await flow.step("read the meals again", () => readMeals(page));
   flow.check(
@@ -1002,6 +1001,177 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   return { before, after, putBack };
 }
 
+const QUESTION_SHOTS = resolve(SCREENSHOT_DIR, "cire-rsvp-questions");
+
+async function shootPortal(page: Page, view: string, target: Locator): Promise<void> {
+  mkdirSync(QUESTION_SHOTS, { recursive: true });
+  const before = page.viewportSize();
+  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.mouse.move(0, 0);
+    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(target).toBeInViewport();
+    await page.screenshot({
+      path: resolve(QUESTION_SHOTS, `portal-${view}-${size.width}.png`),
+      animations: "disabled",
+    });
+  }
+  if (before) await page.setViewportSize(before);
+}
+
+async function openQuestions(page: Page): Promise<void> {
+  await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/questions/${eventId}`);
+  await expect(page.getByRole("button", { name: "Add a question" })).toBeVisible({
+    timeout: 60_000,
+  });
+}
+
+const questionWrite = (page: Page, method: string) =>
+  page.waitForResponse(
+    (r) => r.request().method() === method && r.url().startsWith(`${WEDDING_API}/rsvp-questions`),
+  );
+
+interface NewQuestion {
+  prompt: string;
+  kind?: string;
+  who?: string;
+  choices?: readonly string[];
+}
+
+async function askQuestion(page: Page, ask: NewQuestion): Promise<void> {
+  await page.getByRole("button", { name: "Add a question" }).click();
+  const form = page.getByRole("form", { name: "Add a question for Reception" });
+  if (ask.kind) await form.getByRole("radio", { name: ask.kind, exact: true }).check();
+  if (ask.who) await form.getByRole("radio", { name: ask.who, exact: true }).check();
+  await form.getByLabel("Question", { exact: true }).fill(ask.prompt);
+  for (const [i, choice] of (ask.choices ?? []).entries()) {
+    await form.getByLabel(`Choice ${i + 1}`, { exact: true }).fill(choice);
+  }
+  const added = questionWrite(page, "POST");
+  await form.getByRole("button", { name: "Add question" }).click();
+  expect((await added).status()).toBe(200);
+  await expect(
+    page
+      .getByRole("list", { name: "Questions for Reception" })
+      .getByText(ask.prompt, { exact: true }),
+  ).toBeVisible();
+}
+
+async function rewordQuestion(
+  page: Page,
+  from: string,
+  to: string,
+  extraChoice?: string,
+): Promise<void> {
+  await page.getByRole("button", { name: `Edit “${from}”` }).click();
+  const form = page.getByRole("form", { name: `Edit “${from}”` });
+  await form.getByLabel("Question", { exact: true }).fill(to);
+  if (extraChoice) await form.getByLabel("New choice").fill(extraChoice);
+  const last = questionWrite(page, extraChoice ? "POST" : "PATCH");
+  await form.getByRole("button", { name: "Save question" }).click();
+  expect((await last).status()).toBe(200);
+  await expect(page.getByRole("button", { name: `Edit “${to}”` })).toBeFocused();
+}
+
+function cyReply(): string {
+  const row = queryOne<{ held: string | null }>(
+    DB_FILES.cire,
+    `SELECT r.status || ' | dietary: ' || coalesce(nullif(r.dietary, ''), 'none')
+              || ' | consent: ' || coalesce(r.dietary_consent_version, 'none')
+              || ' | meal: ' || coalesce((SELECT o.label || ' by ' || a.answered_by
+                                            FROM rsvp_answers a
+                                            JOIN rsvp_question_options o ON o.id = a.option_id
+                                           WHERE a.guest_id = r.guest_id
+                                             AND a.event_id = r.event_id), 'none') AS held
+       FROM rsvps r WHERE r.guest_id = ? AND r.event_id = ?`,
+    cy.guestId,
+    eventId,
+  );
+  return row?.held ?? "no reply";
+}
+
+async function recordSteps(flow: Flow, editor: Page, page: Page): Promise<void> {
+  const { later, cyDietary, hostConsent } = questions;
+  const [chicken] = later.options;
+
+  await flow.step("ask another meal on the Questions page", async () => {
+    await openQuestions(editor);
+    await askQuestion(editor, { prompt: later.prompt, choices: later.options });
+  });
+
+  const openCy = async () => {
+    await page.getByRole("button", { name: `Edit reply for ${cy.name}` }).click();
+    const status = page.getByLabel("Status", { exact: true });
+    await expect(status).toBeVisible();
+    return status;
+  };
+  const save = page.getByRole("button", { name: "Save reply" });
+  const saved = () =>
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url() === `${WEDDING_API}/guests/${cy.guestId}/rsvps/${eventId}`,
+    );
+
+  const recorded = await flow.step(`record ${cy.name}'s meal and dietary need`, async () => {
+    await openCy();
+    await page
+      .getByRole("radiogroup", { name: later.prompt, exact: true })
+      .getByRole("radio", { name: chicken, exact: true })
+      .check();
+    await page.getByLabel("Anything else").fill(cyDietary);
+    const box = page.getByRole("checkbox", { name: /^I confirm the guest consented/ });
+    const opened = await box.isChecked();
+    await box.check();
+    await shootPortal(page, "record-a-reply", box);
+    const response = saved();
+    await save.click();
+    const status = (await response).status();
+    await expect(save).toBeHidden();
+    return `${opened ? "ticked" : "unticked"} ${status}`;
+  });
+  flow.check("the host's box opens unticked, and the reply is saved", "unticked 200", recorded);
+  const onFile = `attending | dietary: ${cyDietary} | consent: ${hostConsent} | meal: ${chicken} by organiser`;
+  flow.check("the meal is stored as the host's record, on their attestation", onFile, cyReply());
+
+  const warned = await flow.step(`start a no for ${cy.name}, and think again`, async () => {
+    await (await openCy()).selectOption("declined");
+    await save.click();
+    const dialog = page.getByRole("dialog", { name: "Record a no for Cy?" });
+    await expect(dialog).toBeVisible();
+    await shootPortal(page, "record-a-no", dialog);
+    const words = (await dialog.getByText("Recording a no").textContent()) ?? "";
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    return words;
+  });
+  flow.check(
+    "a no says what it deletes",
+    "Recording a no for Cy deletes their dietary requirements and meal choice for Reception. This cannot be undone.",
+    warned,
+  );
+  flow.check("cancelling deletes nothing", onFile, cyReply());
+
+  const declined = await flow.step(`record the no for ${cy.name}`, async () => {
+    await save.click();
+    const response = saved();
+    await page.getByRole("button", { name: "Record the no" }).click();
+    const status = (await response).status();
+    await expect(save).toBeHidden();
+    return status;
+  });
+  flow.check("the no is saved", 200, declined);
+  flow.check(
+    "the no deletes the dietary need, the meal and the consent record",
+    "declined | dietary: none | consent: none | meal: none",
+    cyReply(),
+  );
+}
+
 test("cire-seating", async ({ page, flow, context }) => {
   await signInToCireHost(flow, page);
 
@@ -1009,11 +1179,12 @@ test("cire-seating", async ({ page, flow, context }) => {
 
   const meals = await answerSteps(flow, page, context);
 
+  const replies = await flow.newPage(context);
   const rsvps = await flow.step("download the RSVP sheet from the RSVPs page", async () => {
-    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps`);
-    await expect(page.getByRole("tablist", { name: "Events" })).toBeVisible();
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download RSVPs CSV" }).click();
+    await replies.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps`);
+    await expect(replies.getByRole("tablist", { name: "Events" })).toBeVisible({ timeout: 60_000 });
+    const download = replies.waitForEvent("download");
+    await replies.getByRole("button", { name: "Download RSVPs CSV" }).click();
     const file = await download;
     const stream = await file.createReadStream();
     const chunks: Buffer[] = [];
@@ -1527,4 +1698,6 @@ test("cire-seating", async ({ page, flow, context }) => {
     locked.lines.join("\n"),
     taken.text,
   );
+
+  await recordSteps(flow, page, replies);
 });

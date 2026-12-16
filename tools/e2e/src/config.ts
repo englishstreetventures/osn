@@ -511,6 +511,14 @@ export const CIRE_ORGANISER = {
         "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue. I confirm that Pat agreed to this too. See our privacy notice (opens in a new tab).",
       guestConsent: "2026-12-15",
       plusOneConsent: "inviter-2026-12-15",
+      /** What the flow asks once the first two are retired, for a host to
+       *  record Cy's answer to over the phone. */
+      later: {
+        prompt: "What would you like for lunch?",
+        options: ["Roast chicken", "Garden risotto"],
+      },
+      cyDietary: "No shellfish",
+      hostConsent: "organiser-2026-12-15",
     },
   },
   /**

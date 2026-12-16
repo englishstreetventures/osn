@@ -257,7 +257,7 @@ describe("the RSVP page's event tabs", () => {
     const tabNames = nodes
       .filter((node) => !node.ignored && node.role?.value === "tab")
       .map((node) => node.name?.value);
-    expect(tabNames.slice(3)).toEqual([
+    expect(tabNames.slice(4)).toEqual([
       `Ceremony, ${rowsOf(THREE, 0)} guests`,
       `Reception, ${rowsOf(THREE, 1)} guests, changed since you last looked`,
       `Farewell brunch, ${rowsOf(THREE, 2)} guests`,
