@@ -20,12 +20,13 @@ import {
   RECONCILE_PER_RUN,
   REFUND_GIVE_UP_MS,
   reportRefundsWaiting,
+  reportTiersStillHeld,
   STALE_PENDING_MS,
   tierForProduct,
   UpgradeConflict,
   upgradeConflictReason,
 } from "../../src/services/upgrades";
-import { beforeStatement, failLikeD1 } from "../test-helpers";
+import { beforeStatement, boundParameterCount, failLikeD1 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
@@ -2678,6 +2679,132 @@ describe("reportRefundsWaiting", () => {
     const db = createDb();
     seedRefund(db, { id: "upg_1", product: "gold", status: "auto_refunded" });
     expect(await captureLogs(() => run(db, reportRefundsWaiting))).toBe("");
+  });
+});
+
+describe("reportTiersStillHeld", () => {
+  const REFUNDED_MS = BASE_MS + 5000;
+
+  function refundedUpgrade(
+    given: {
+      tier?: Tier;
+      source?: string | null;
+      deleted?: boolean;
+      sale?: boolean;
+      product?: string;
+      status?: string;
+      keeps?: Omit<Parameters<typeof seedPurchase>[1], "id">;
+    } = {},
+  ) {
+    const db = createDb();
+    seedWedding(db, "wed_test", given.tier ?? "gold");
+    db.$client
+      .query("UPDATE weddings SET tier_source = ?, deleted_at = ?")
+      .run(given.source === undefined ? "purchase" : given.source, given.deleted ? 1 : null);
+    seedPurchase(db, {
+      id: "upg_refunded",
+      product: given.product ?? "gold",
+      status: given.status ?? "refunded",
+      updatedMs: REFUNDED_MS,
+    });
+    if (given.sale !== false) {
+      db.$client.exec(
+        "INSERT INTO platform_sales VALUES ('sal_1', 'upg_refunded', 'gold', 7900, 'AUD', 1)",
+      );
+    }
+    if (given.keeps !== undefined) {
+      seedPurchase(db, { status: "succeeded", ...given.keeps, id: "upg_kept" });
+    }
+    return db;
+  }
+
+  it.each([
+    ["holds the tier it paid for", {}],
+    ["holds a higher one", { tier: "crimson" }],
+    ["bought a product that gave the tier under another name", { product: "registry" }],
+    [
+      "holds it by a later step that was priced from the refunded one",
+      { tier: "crimson", keeps: { product: "crimson", fromTier: "gold" } },
+    ],
+    [
+      "has another purchase that is open",
+      {
+        tier: "gold",
+        keeps: { product: "gold", status: "pending", createdMs: REFUNDED_MS + 1000 },
+      },
+    ],
+    [
+      "has a purchase of a lower tier",
+      { tier: "crimson", product: "crimson", keeps: { product: "gold" } },
+    ],
+  ] as const)("counts a refunded upgrade whose wedding %s", async (_, given) => {
+    const db = refundedUpgrade(given);
+    const logs = await captureLogs(() => run(db, reportTiersStillHeld));
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("refunded upgrades still hold their tier");
+    expect(logs).toContain('"count":1');
+  });
+
+  it.each([
+    ["was lowered", { tier: "ivory" }],
+    ["was given the tier by a person", { source: "comp" }],
+    ["has no recorded source for its tier", { source: null }],
+    ["is deleted", { deleted: true }],
+    ["never had the sale", { sale: false }],
+    ["bought nothing that gives a tier", { product: "ai" }],
+    ["has not been refunded", { status: "succeeded" }],
+    ["had its refund made by cire", { status: "auto_refunded" }],
+    ["paid for the tier again from ivory", { keeps: { product: "gold" } }],
+    ["paid for it from no tier", { keeps: { product: "gold", fromTier: null } }],
+    [
+      "paid for a higher one from ivory",
+      { tier: "crimson", keeps: { product: "crimson", fromTier: "ivory" } },
+    ],
+    [
+      "paid for a higher one after the refund",
+      {
+        tier: "crimson",
+        keeps: { product: "crimson", fromTier: "gold", createdMs: REFUNDED_MS + 1000 },
+      },
+    ],
+  ] as const)("says nothing of an upgrade whose wedding %s", async (_, given) => {
+    const db = refundedUpgrade(given);
+    expect(await captureLogs(() => run(db, reportTiersStillHeld))).toBe("");
+  });
+
+  it("searches one wedding's purchases for another that gives the tier, not every sale", async () => {
+    const db = refundedUpgrade();
+    const client = db.$client;
+    const query = client.query.bind(client);
+    let text = "";
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (statement: string) => {
+        text = statement;
+        return query(statement);
+      },
+    });
+    await captureLogs(() => run(db, reportTiersStillHeld));
+    const plan = query(`EXPLAIN QUERY PLAN ${text}`).all(
+      ...Array.from({ length: boundParameterCount(text) }, () => 1),
+    ) as { detail: string }[];
+    const steps = plan.map(({ detail }) => detail).join("\n");
+    expect(steps).toContain(
+      "SEARCH kept USING INDEX wedding_upgrade_purchases_wedding_entitlement_idx (wedding_id=?)",
+    );
+    expect(steps).not.toContain("SCAN");
+  });
+
+  it("keeps another wedding's purchase out of it", async () => {
+    const db = refundedUpgrade();
+    seedWedding(db, "wed_other", "gold");
+    seedPurchase(db, {
+      id: "upg_other",
+      product: "gold",
+      status: "succeeded",
+      weddingId: "wed_other",
+    });
+    expect(await captureLogs(() => run(db, reportTiersStillHeld))).toContain('"count":1');
   });
 });
 

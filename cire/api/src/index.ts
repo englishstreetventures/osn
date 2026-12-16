@@ -50,6 +50,7 @@ import {
   type RefundNotice,
   type RefundNoticeResult,
   reportRefundsWaiting,
+  reportTiersStillHeld,
 } from "./services/upgrades";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 import {
@@ -383,6 +384,18 @@ const handler: ExportedHandler<Env> = {
         reportRefundsWaiting.pipe(
           Effect.catchDefect((cause) =>
             Effect.logError("scheduled count of waiting refunds failed", { cause: String(cause) }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
+    runSweep(() =>
+      runCire(
+        reportTiersStillHeld.pipe(
+          Effect.catchDefect((cause) =>
+            Effect.logError("scheduled count of refunded upgrades that hold their tier failed", {
+              cause: String(cause),
+            }),
           ),
           Effect.provide(dbLayer),
         ),

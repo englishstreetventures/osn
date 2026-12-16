@@ -2,19 +2,23 @@ import { platformRefunds, platformSales, weddingUpgradePurchases, weddings } fro
 import {
   and,
   asc,
+  type Column,
   count,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lte,
   not,
+  notExists,
   notInArray,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery, driverErrorText } from "../db";
@@ -28,6 +32,7 @@ import {
   type Tier,
   TIERS,
   tierAtLeast,
+  tierRankSql,
   tierService,
   tiersBelow,
 } from "./tiers";
@@ -141,6 +146,63 @@ export const reportRefundsWaiting: Effect.Effect<void, never, DbService> = Effec
   }
 }).pipe(Effect.withSpan("cire.upgrade.reportRefundsWaiting"));
 
+/**
+ * Logs how many purchases returned by a person, whoever held the payment,
+ * still lend their wedding its tier. Nothing lowers a tier on its own, and
+ * the settle that learns of such a refund says so once. A wedding is left out
+ * once a person sets its tier, or while another purchase of that tier or a
+ * higher one stands by itself: priced from ivory, or made after the refund.
+ * The unary plus keeps SQLite off the status index there, so it searches one
+ * wedding's purchases and not every sale. The daily cron runs it on every tier.
+ */
+export const reportTiersStillHeld: Effect.Effect<void, never, DbService> = Effect.gen(function* () {
+  const db = yield* DbService;
+  const kept = alias(weddingUpgradePurchases, "kept");
+  const paidFor = productRankSql(weddingUpgradePurchases.entitlement);
+  const held = yield* dbQuery(() =>
+    db
+      .select({ n: count() })
+      .from(weddingUpgradePurchases)
+      .innerJoin(
+        weddings,
+        and(
+          eq(weddings.id, weddingUpgradePurchases.weddingId),
+          isNull(weddings.deletedAt),
+          eq(weddings.tierSource, "purchase"),
+        ),
+      )
+      .innerJoin(platformSales, eq(platformSales.purchaseId, weddingUpgradePurchases.id))
+      .where(
+        and(
+          eq(weddingUpgradePurchases.status, "refunded"),
+          gte(tierRankSql(weddings.tier), paidFor),
+          notExists(
+            db
+              .select({ id: kept.id })
+              .from(kept)
+              .where(
+                and(
+                  eq(kept.weddingId, weddingUpgradePurchases.weddingId),
+                  sql`+${kept.status} = 'succeeded'`,
+                  gte(productRankSql(kept.entitlement), paidFor),
+                  or(
+                    isNull(kept.fromTier),
+                    eq(kept.fromTier, "ivory"),
+                    gt(kept.createdAt, weddingUpgradePurchases.updatedAt),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      )
+      .all(),
+  );
+  const waiting = held[0]?.n ?? 0;
+  if (waiting > 0) {
+    yield* Effect.logError("refunded upgrades still hold their tier", { count: waiting });
+  }
+}).pipe(Effect.withSpan("cire.upgrade.reportTiersStillHeld"));
+
 function readBack(result: unknown): string | undefined {
   return Array.isArray(result) ? (result[0] as { status?: string } | undefined)?.status : undefined;
 }
@@ -223,6 +285,13 @@ export function tierForProduct(product: string): PaidTier | null {
 }
 
 const TIER_PRODUCTS = ["gold", "registry", "capacity_500", "crimson", "vendors", "capacity_1000"];
+
+const productRankSql = (product: Column): SQL<number> => {
+  const ranks = TIER_PRODUCTS.map(
+    (name) => sql`WHEN ${name} THEN ${TIERS.indexOf(tierForProduct(name) ?? "ivory")}`,
+  );
+  return sql<number>`(CASE ${product} ${sql.join(ranks, sql` `)} END)`;
+};
 
 /**
  * The products whose purchase granted a tier ranked above `tier` — what a
