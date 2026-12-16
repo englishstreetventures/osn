@@ -692,8 +692,8 @@ export function organiserAuthOptions(
 
 /**
  * The cire API's Elysia app. Returned as `AnyElysia`: nothing reads its route
- * types, and the chain's inferred type names DTOs the route modules do not
- * export, which `declaration` refuses with TS4058.
+ * types, so `ReturnType<typeof createApp>` (in `worker-app.ts` and the tests)
+ * carries none of them.
  *
  * @see wiki/cire/cire-development.md — where a route is mounted, and the type
  * limits on the chain.
