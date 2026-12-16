@@ -1074,9 +1074,10 @@ describe("HostsPanel", () => {
       expect(scopeSelect("@bob").value).toBe("own");
 
       pick("@bob", "full");
-      screen
-        .getByRole("dialog", { name: /Confirm showing the whole run sheet/i })
-        .dispatchEvent(new Event("close"));
+      fireEvent.keyDown(
+        screen.getByRole("dialog", { name: /Confirm showing the whole run sheet/i }),
+        { key: "Escape" },
+      );
 
       await waitFor(() => expect(scopeSelect("@bob").value).toBe("own"));
       expect(authFetchMock).toHaveBeenCalledTimes(1);

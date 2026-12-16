@@ -97,6 +97,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   );
 
   const dismiss = () => {
+    if (!props.open) return;
     haptic("dismiss");
     props.onClose();
   };

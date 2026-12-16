@@ -217,7 +217,8 @@ describe("the create-account dialog on a short phone", () => {
       expect(Number(band().opacity)).toBe(1);
       const card = theme === "dark" ? "rgb(36, 36, 36)" : "rgb(255, 255, 255)";
       expect(getComputedStyle(sheet).backgroundColor).toBe(card);
-      expect(band().backgroundImage).toBe(`linear-gradient(${card}, rgba(0, 0, 0, 0))`);
+      expect(band().backgroundColor).toBe(card);
+      expect(band().maskImage).toBe("linear-gradient(rgb(0, 0, 0), rgba(0, 0, 0, 0))");
       await page.screenshot({ path: `${SHOTS}/create-account-short-end-${theme}.png` });
     });
   }

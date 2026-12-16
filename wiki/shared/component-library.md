@@ -1971,11 +1971,19 @@ as `Skeletons`, `SkeletonGrounds`, `SkeletonInPlace` and `SkeletonPlayground`
 ### Overlays: `Modal`, and why its exit is deferred
 
 `@shared/ui`'s `Modal` is the platform's `<dialog>` with `showModal()`. The focus
-trap, Escape-to-close, background inertness and `::backdrop` all come from the
-browser, and the element renders in the **top layer** — above every stacking
+trap, background inertness and `::backdrop` come from the browser, and the
+element renders in the **top layer** — above every stacking
 context in the document by definition, which is what makes it immune to the
 `transform`-traps-`position: fixed` bug documented in [[frontend-patterns]]. It
 therefore needs **no `z-index` and no portal**.
+
+A `Modal` mounted open takes its first focus from the browser: the descendant
+marked `autofocus`, or else the first one that can take focus. Opened from
+closed, its content mounts just after `showModal()`, so the browser finds
+nothing and focuses the `<dialog>` itself; `Modal` then moves the focus to a
+descendant marked `autofocus`, if one is there. A caller that wants a field or
+a button focused on every opening marks it `autofocus` (pulse's More filters
+marks From, its guest list the ×).
 
 `@shared/ui` ships a Kobalte-backed `Dialog` too. Which to reach for, and why
 `Modal` exists at all, is [[native-dialog-over-kobalte]] — not re-argued here.
@@ -2002,10 +2010,13 @@ So `Modal` sets `data-closing`, lets its own stylesheet run the exit, and calls
 `getAnimations({ subtree: true })` rather than a named transition, so an app
 animating the panel with Motion One or the Web Animations API is waited out the
 same way — the hook is animation-library-agnostic without naming a library.
-It leaves out endless animations: a loading spinner inside the dialog loops
-until whatever it waits on arrives, its `finished` never settles, and waiting
-on it would hold the dialog invisible but still modal, with the page behind it
-inert.
+It waits only on animations that run on the document's clock and end: a
+loading spinner loops until whatever it waits on arrives, and a header's
+scroll-edge fade runs on the panel's scroll timeline, which no amount of time
+finishes. Waiting on either would hold the dialog invisible but still modal,
+with the page behind it inert. The wait is also capped at the longest
+remaining animation plus 50ms, so a `finished` that never settles cannot hold
+the page either.
 
 Timing is two custom properties, so an app retimes rather than restyles:
 
@@ -2023,9 +2034,11 @@ rather than vanishing when `close()` runs. Cire sets both durations on a desk
 only, from its own ladder (`cire/host/DESIGN.md` §Motion); on touch it runs
 these. The motion tokens are in [[design-tokens]] §Motion.
 
-`prefers-reduced-motion` drops every one of them to 1ms rather than `none`:
-the exit is _awaited_, and a transition that never started is one there is
-nothing to wait for.
+Under `prefers-reduced-motion` the panel and its backdrop still fade, on the
+same times, but the panel neither rises nor sinks: its `transform` stays `none`
+and only `opacity` transitions (the owner's choice on #2804, 2026-12-15). The
+exit is still a transition, so `Modal` still waits for it. cire's three apps
+leave `.ui-modal` out of their reduced-motion clamp, so it reaches them too.
 
 `Modal`'s backdrop paints `--ui-scrim`, the contract's scrim role, which `Dialog`'s
 overlay reads too; unmapped it is black at 50%, and cire maps it onto its deep
@@ -2039,6 +2052,81 @@ dialog, so a mapping on `:root` reaches it.
 > unmounts the dialog the instant the value goes null, and the exit silently
 > does not play. Put the `Show` _inside_ the modal instead, or hold the last
 > value in a signal.
+
+#### Escape, the backdrop and `onClose`
+
+`Modal` handles Escape itself rather than leaving it to the browser, because
+the browser's Escape calls `close()` at once and the exit never plays. Escape
+and a backdrop press **ask**: `Modal` calls `onClose`, and the exit plays when
+the caller sets `open` to false in that handler. A caller that ignores the
+request — busy saving — keeps the dialog open, with nothing stale left behind.
+
+| Close | What `Modal` calls |
+| --- | --- |
+| Escape, a backdrop press, `ModalClose` or `useModalClose()` | `onClose` once, at the press; `afterClose` once the exit has finished |
+| The caller sets `open` to false | `onClose` once, after the exit; then `afterClose` |
+| The element closes itself (`<form method="dialog">`, an outside `.close()`, a `cancel` the browser would not let a page refuse) | `onClose` once, at once; then `afterClose` |
+| The component unmounts while open | Nothing |
+
+A second Escape during the exit is swallowed, so holding the key does not cut
+the exit short or call `onClose` twice. From the start of its exit to `close()`
+the dialog takes no key or press, whichever way the close began: it stops
+`keydown`, `pointerdown` and `click` in the capture phase, so a focused button
+inside the fading panel, the caller's own key handlers and a second press do
+nothing. The focus stays where it was inside the panel until `close()` returns
+it to the opener, as `cire/invites/DESIGN.md` §What must not move asks; `inert`
+would drop it to the page for the exit. A reopen mid-exit lets go. A caller whose own button calls the
+same function `onClose` does gets the post-exit call as well; guard that
+function on `open` (`cire/host`'s `EnquireDialog`, `UpgradeDialog` and
+`DirectoryBrowseView` do).
+
+**Where the Escape listener sits.** Every popup inside a dialog — UI SDK's
+layers, Kobalte's `DismissableLayer`, Solid's delegated handlers, cire's
+`LinkMenu` — takes its own Escape and calls `preventDefault()`. `Modal` must
+decide after all of them, or one press closes the menu and the dialog. So it
+listens on `window` in the capture phase and, on an Escape, adds a one-shot
+`window` listener in the bubble phase during that same dispatch: the browser
+runs it after every keydown listener registered before the press. It acts
+only on an Escape nobody prevented, not mid-composition, aimed inside this
+dialog, or aimed at the page (focus on `<body>`) while this `Modal` is the
+topmost open one. It then calls `preventDefault()`, refuses for
+`closedby="none"`, and dispatches a cancelable `cancel` a caller can refuse.
+A trusted `cancel` from another close request, such as Android's back gesture,
+is refused and asked the same way where the browser lets it be.
+
+**A dialog mounted only while open** — the parent unmounts it from `onClose` —
+cannot play the exit. Hold a local `open`, set it false from `onClose`, and
+leave the parent from **`afterClose`**, which runs once the dialog has closed
+and its exit has finished, for every close and never on an unmount.
+`cire/invites`' `AnimatedModal` and `ConsentPreferences` and `cire/host`'s
+`EventDrawer` and `ImageCropModal` work this way.
+
+The tests are `shared/ui/tests/modal-escape.browser.test.tsx`, beside the
+`DropdownMenu`-in-`Modal` case in `dropdown-menu.browser.test.tsx`.
+
+#### `ModalHeader`, `ModalTitle`, `ModalClose`, `ModalFooter`
+
+`@shared/ui/ui/modal-parts` holds the parts a `Modal` with a title row uses.
+They import `Modal` and nothing from `dialog.tsx` or Kobalte, so a page that
+draws a `Modal` ships no Kobalte (`shared/ui/tests/ui/modal-imports.test.ts`
+walks the imports).
+
+| Part | What it draws |
+| --- | --- |
+| `ModalHeader` | The title row. Put it first in a `frame` `Modal`: as the frame's own child above a sibling that scrolls, or as the first child of the box that scrolls. It sticks to the top of that box, fills with the panel's own background (`raised`, `surface`, `ground` or a caller's `bg-*`), and fades the content scrolling under it with the scroll-edge band. While mounted it sets its parent's scroll timeline and a `scroll-padding-top` that keeps a field reached by Tab clear of it, and gives that parent the panel's fill by `inherit` when it has none of its own. A header taller than a third of the panel stops sticking |
+| `ModalTitle` | `DialogTitle`'s look on a plain `h2`; give it an `id` and pass that as `labelledBy` |
+| `ModalClose` | `DialogClose`'s glyph on a plain `button`. A press asks `Modal` to close, as Escape does; an `onClick` that calls `preventDefault()` keeps it open |
+| `ModalFooter` | `DialogFooter`'s row |
+
+`useModalClose()` from `@shared/ui/ui/modal` returns the same request for
+any other control inside the panel, such as Apply in pulse's More filters.
+`Dialog`'s `DialogHeader` uses the same sticking code. The band's fill and
+mask are the `scroll-edge-fade` utility in [[design-tokens]]. A header that
+is the `frame` panel's own child gets no band, since the frame does not
+scroll; pulse's More filters puts its header inside the scrolling child, and
+the lab's `ModalWithHeader` story shows the same shape. cire's guest site,
+landing and vendor portal exclude `modal-parts.tsx` from their CSS scan, as
+they exclude `dialog.tsx`.
 
 #### Overriding a `Modal` default: plain utilities, never `base:` ones
 
@@ -2157,8 +2245,8 @@ covers every browser:
 | Prop on `Modal` | What it stops |
 | --- | --- |
 | `dismissable={false}` | The backdrop click, which `Modal` handles itself |
-| `closedby="none"` | Escape and the back gesture, in browsers that support the attribute; the request never reaches the dialog, so the back gesture goes back a page instead |
-| `onCancel={(e) => e.preventDefault()}` | Escape and the back gesture where `closedby` is unsupported, by refusing the `cancel` they fire |
+| `closedby="none"` | Escape in every browser (`Modal` reads the attribute before it acts), and the back gesture in browsers that support the attribute; there the request never reaches the dialog, so the back gesture goes back a page instead |
+| `onCancel={(e) => e.preventDefault()}` | The back gesture where `closedby` is unsupported, by refusing the `cancel` it fires; Escape's `cancel` too |
 | `onClose` that mounts a fresh `Modal` | The case a browser will not let a page refuse: it allows a refused `cancel` only after the user has interacted, and otherwise closes the dialog regardless. Where `closedby` is unsupported, the back gesture therefore does nothing until the dialog is answered |
 
 An unmount never fires `onClose` (the listener is removed first), so closing
@@ -2166,13 +2254,14 @@ the dialog by answering it cannot trigger the reopen.
 
 `Modal` attaches its `close` listener by hand, not through JSX: `close` does not bubble and is not in Solid's delegated-event list, so whether a JSX handler attaches at all depends on framework internals, and without the listener Escape left `open` true.
 
-**`onClose` always sets `open` back to false.** Escape and the back gesture
-close the element before `onClose` runs, so a guard that returns early — "not
-while saving" — leaves `open` true against a closed dialog, and the next
-`open={true}` changes nothing: the dialog cannot be opened again until a
-reload. A dialog that must stay up takes the four props above; work that ends
-after its dialog closed reports through a toast
-(`cire/host/src/components/ChecklistStarter.tsx` does both halves).
+**`onClose` may refuse Escape and the backdrop, never a close the element made
+itself.** For a request, a guard that returns early — "not while saving" —
+keeps the dialog open. A close the browser forced, or a `<form method="dialog">`,
+reaches `onClose` after the element has closed; a guard there leaves `open`
+true against a closed dialog, and the next `open={true}` changes nothing: the
+dialog cannot be opened again until a reload. A dialog that must stay up takes
+the four props above; work that ends after its dialog closed reports through
+a toast (`cire/host/src/components/ChecklistStarter.tsx` does both halves).
 
 #### What has to sit above a modal — and why a `z-index` will not do it
 

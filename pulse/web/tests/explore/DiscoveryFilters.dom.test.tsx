@@ -1,5 +1,5 @@
-import { render, cleanup, screen } from "@tools/solid-testing";
-import { describe, it, expect, afterEach } from "vitest";
+import { render, cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { describe, it, expect, afterEach, vi } from "vitest";
 
 import {
   DiscoveryFilters,
@@ -59,6 +59,24 @@ describe("DiscoveryFilters component", () => {
       />
     ));
     expect(screen.getByText(/Only events hosted by or RSVPed by friends/)).toBeTruthy();
+  });
+
+  it("applies the friends-only box once it is ticked", () => {
+    const onApply = vi.fn();
+    render(() => (
+      <DiscoveryFilters
+        open
+        onOpenChange={() => {}}
+        signedIn
+        value={emptyFilters()}
+        onApply={onApply}
+      />
+    ));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Only events hosted by or RSVPed by friends/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ friendsOnly: true }));
   });
 
   it("location explainer reflects the granted state when coords are set", () => {

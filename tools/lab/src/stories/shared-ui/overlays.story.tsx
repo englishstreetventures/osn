@@ -27,7 +27,8 @@ import { Field } from "@shared/ui/ui/field";
 import { InfoPopover } from "@shared/ui/ui/info-popover";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
-import { Modal } from "@shared/ui/ui/modal";
+import { Modal, type ModalSurface, useModalClose } from "@shared/ui/ui/modal";
+import { ModalClose, ModalFooter, ModalHeader, ModalTitle } from "@shared/ui/ui/modal-parts";
 import {
   Popover,
   PopoverContent,
@@ -605,8 +606,8 @@ export const NativeModal = () => {
       <Modal open={open()} onClose={() => setOpen(false)} label="Leave this event?">
         <h2 class="text-title font-semibold">Leave this event?</h2>
         <p class="text-body text-muted-foreground mt-2">
-          Your RSVP is removed and the host is told. Press Escape, click the backdrop, or use the
-          button — all three close it, and all three report the close.
+          Your RSVP is removed and the host is told. Press Escape, click the backdrop, or use a
+          button: each plays the same exit, and each reports the close once.
         </p>
         <div class="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -626,7 +627,7 @@ export const NativeModal = () => {
       >
         <h2 class="text-title font-semibold">Unsaved changes</h2>
         <p class="text-body text-muted-foreground mt-2">
-          Clicking the backdrop does nothing here. Escape still closes it, from the platform.
+          Clicking the backdrop does nothing here. Escape still closes it, with the same exit.
         </p>
         <div class="mt-6 flex justify-end">
           <Button variant="outline" onClick={() => setGuarded(false)}>
@@ -636,6 +637,58 @@ export const NativeModal = () => {
       </Modal>
     </div>
   );
+};
+
+function ModalDone() {
+  const close = useModalClose();
+  return <Button onClick={() => close?.()}>Save</Button>;
+}
+
+/**
+ * A `Modal` whose body is taller than its cap, built from the parts in
+ * `@shared/ui/ui/modal-parts`. Scroll it: the title row stays at the top with
+ * no line under it, and a 16px fade of the panel's own surface comes in under
+ * the row over the first 16px, then holds. Switch the surface: the row and the
+ * fade follow it. The ×, Save, Escape and the backdrop each play the exit and
+ * report the close once. Shift+Tab up the fields: none stops under the row or
+ * the fade.
+ */
+export const ModalWithHeader: Story<{ surface: string } & StoryArgs> = {
+  args: { surface: "raised" },
+  controls: { surface: { kind: "select", options: ["raised", "surface", "ground"] } },
+  render: (args) => {
+    const [open, setOpen] = createSignal(false);
+    return (
+      <>
+        <Button variant="outline" onClick={() => setOpen(true)}>
+          Open a long modal
+        </Button>
+        <Modal
+          open={open()}
+          onClose={() => setOpen(false)}
+          labelledBy="lab-modal-header-title"
+          surface={args.surface as ModalSurface}
+          frame
+          class="max-h-[85dvh] max-w-lg"
+        >
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <ModalHeader>
+              <ModalTitle id="lab-modal-header-title">Edit organisation</ModalTitle>
+              <ModalClose aria-label="Close">×</ModalClose>
+            </ModalHeader>
+            <div class="flex flex-col gap-4 p-4">
+              {Array.from({ length: 16 }, (_, i) => (
+                <Field label={`Field ${i + 1}`}>{(field) => <Input {...field} />}</Field>
+              ))}
+            </div>
+            <ModalFooter>
+              <ModalDone />
+            </ModalFooter>
+          </div>
+        </Modal>
+      </>
+    );
+  },
 };
 
 /**

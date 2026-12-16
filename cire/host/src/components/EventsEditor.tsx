@@ -525,10 +525,7 @@ export default function EventsEditor(props: { weddingId: string }) {
             storedErrors={storedByKey().get(evt().key) ?? []}
             eventDetails={store.eventDetails()}
             onPatch={(patch) => store.updateEvent(evt().key, patch)}
-            onClose={() => {
-              haptic("dismiss");
-              setEditingKey(null);
-            }}
+            onClose={() => setEditingKey(null)}
           />
         )}
       </Show>
@@ -745,6 +742,12 @@ function EventDrawer(props: {
   onPatch: (patch: Parameters<ReturnType<typeof createGuestEventDraft>["updateEvent"]>[1]) => void;
   onClose: () => void;
 }) {
+  const [open, setOpen] = createSignal(true);
+  const dismiss = () => {
+    if (!open()) return;
+    haptic("dismiss");
+    setOpen(false);
+  };
   const start = createMemo(() => splitIso(props.event.startAt));
   const end = createMemo(() => splitIso(props.event.endAt));
 
@@ -803,10 +806,17 @@ function EventDrawer(props: {
   };
 
   return (
-    <Modal open onClose={props.onClose} label="Edit event" presentation="drawer" class="max-w-md">
+    <Modal
+      open={open()}
+      onClose={dismiss}
+      afterClose={props.onClose}
+      label="Edit event"
+      presentation="drawer"
+      class="max-w-md"
+    >
       <div class="mb-6 flex items-center justify-between">
         <h2 class="font-display text-gold-ink text-ui-lg">Event details</h2>
-        <Button variant="bare" size="icon" type="button" onClick={props.onClose} aria-label="Close">
+        <Button variant="bare" size="icon" type="button" onClick={dismiss} aria-label="Close">
           ✕
         </Button>
       </div>
@@ -1126,7 +1136,7 @@ function EventDrawer(props: {
           )}
         </Field>
 
-        <Button variant="primary" onClick={props.onClose} class="mt-2 self-start">
+        <Button variant="primary" onClick={dismiss} class="mt-2 self-start">
           Done
         </Button>
       </div>

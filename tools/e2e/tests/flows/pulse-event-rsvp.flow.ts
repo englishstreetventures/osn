@@ -218,6 +218,7 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await guestButton("See all").click();
     const dialog = guestPage.getByRole("dialog", { name: "Guest list" });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
     for (const name of ["Going", "Maybe", "Not going"]) {
       await expect(dialog.getByRole("tab", { name, exact: true }), `"${name}" tab`).toBeVisible();
     }
@@ -228,6 +229,7 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     await expect(dialog.getByText("No one here yet.", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(guestButton("See all")).toBeFocused();
   });
 
   const calendar = await flow.step("guest: open the calendar from the nav", async () => {

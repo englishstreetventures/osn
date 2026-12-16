@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import {
@@ -447,6 +447,30 @@ describe("inside a Modal", () => {
     expect(screen.getByRole("menu").hasAttribute("data-kb-top-layer")).toBe(true);
     await userEvent.click(item);
     expect(picked()).toBe("copy");
+  });
+
+  it("takes Escape for itself, and leaves the modal open", async () => {
+    const onClose = vi.fn();
+    render(() => (
+      <Modal open onClose={onClose} label="Test dialog">
+        <DropdownMenu>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent variant="accent">
+            <DropdownMenuItem>Copy message</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div style={{ height: "160px" }} />
+      </Modal>
+    ));
+    const dialog = document.querySelector("dialog")!;
+    await openByKeyboard();
+    expect(screen.getByRole("menu")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog.matches(":modal")).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
   });
 
   it("mounts into the upper of two open modals, where the click lands", async () => {

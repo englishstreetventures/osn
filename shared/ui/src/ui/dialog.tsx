@@ -24,6 +24,14 @@ import {
 
 import { readsLinearEasing, settleCurve } from "../lib/spring";
 import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
+import {
+  CLOSE_GLYPH,
+  FOOTER_ROW,
+  HEADER_ROW,
+  SCROLL_EDGE,
+  stickyHeader,
+  TITLE_TYPE,
+} from "./modal-parts";
 import type { PartProps } from "./props";
 import {
   CLOSE_ENDS_WITHIN_PX,
@@ -68,10 +76,7 @@ function Dialog(props: DialogRootProps) {
 const DialogTrigger = KobalteDialog.Trigger;
 const DIALOG_CLOSE_TREATMENT = {
   bare: "",
-  glyph:
-    "base:text-ui-ink-secondary base:hover:text-ui-ink base:text-ui-lg base:leading-none " +
-    "base:cursor-pointer base:[transition-property:color] " +
-    "base:[transition-duration:var(--ui-dur-fast)] base:[transition-timing-function:var(--ui-ease-out)]",
+  glyph: CLOSE_GLYPH,
 } satisfies Readonly<Record<"bare" | "glyph", string>>;
 
 /**
@@ -690,10 +695,6 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
   );
 };
 
-const SCROLL_EDGE =
-  "supports-[animation-timeline:scroll()]:base:border-b-transparent " +
-  "supports-[animation-timeline:scroll()]:base:after:scroll-edge-fade";
-
 const SHEET_HANDLE = "max-md:base:touch-none max-md:base:select-none";
 const BOTTOM_HANDLE = "base:touch-none base:select-none";
 
@@ -701,22 +702,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class", "ref");
   const sheet = useContext(SheetHandleContext);
   let header: HTMLDivElement | undefined;
-  onSettled(() => {
-    const row = header;
-    const panel = row?.closest<HTMLElement>('[role="dialog"]');
-    if (!row || !panel || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const tall = row.offsetHeight > panel.clientHeight / 3;
-      row.style.position = tall ? "static" : "";
-      panel.style.setProperty("--ui-dialog-header-height", `${tall ? 0 : row.offsetHeight}px`);
-    });
-    observer.observe(row);
-    observer.observe(panel);
-    return () => {
-      observer.disconnect();
-      panel.style.removeProperty("--ui-dialog-header-height");
-    };
-  });
+  onSettled(() => (header ? stickyHeader(header) : undefined));
   return (
     <div
       ref={(el) => {
@@ -725,8 +711,8 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
       }}
       data-dialog-header=""
       class={clsx(
-        "base:sticky base:top-0 base:z-1 base:bg-ui-surface",
-        "base:flex base:items-center base:justify-between base:border-b base:border-ui-hairline base:p-4",
+        HEADER_ROW,
+        "base:bg-ui-surface",
         SCROLL_EDGE,
         sheet && (sheet.always ? BOTTOM_HANDLE : SHEET_HANDLE),
         sheet &&
@@ -746,15 +732,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
 
 const DialogFooter: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class");
-  return (
-    <div
-      class={clsx(
-        "base:flex base:items-center base:justify-end base:gap-2 base:border-t base:border-ui-hairline base:p-4",
-        props.class,
-      )}
-      {...others}
-    />
-  );
+  return <div class={clsx(FOOTER_ROW, props.class)} {...others} />;
 };
 
 /**
@@ -764,12 +742,7 @@ const DialogFooter: Component<ComponentProps<"div">> = (props) => {
  */
 const DialogTitle: Component<PartProps<ComponentProps<"h2">>> = (props) => {
   const others = omit(props, "class");
-  return (
-    <KobalteDialog.Title
-      class={clsx("base:text-ui-ink base:text-ui-md base:font-ui-title", props.class)}
-      {...others}
-    />
-  );
+  return <KobalteDialog.Title class={clsx(TITLE_TYPE, props.class)} {...others} />;
 };
 
 const DialogDescription: Component<PartProps<ComponentProps<"p">>> = (props) => {

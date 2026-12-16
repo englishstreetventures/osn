@@ -36,6 +36,9 @@ vi.mock("../../src/lib/households-store", async (importOriginal) => ({
 const scheduleChangedMock = vi.hoisted(() => vi.fn());
 vi.mock("../../src/lib/schedule-changed", () => ({ scheduleChanged: scheduleChangedMock }));
 
+const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
+
 import EventsEditor from "../../src/components/EventsEditor";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
@@ -165,6 +168,9 @@ beforeEach(() => {
   });
 });
 
+const drawerGone = () =>
+  waitFor(() => expect(document.querySelector('dialog[aria-label="Edit event"]')).toBeNull());
+
 describe("EventsEditor", () => {
   afterEach(() => {
     cleanup();
@@ -182,6 +188,20 @@ describe("EventsEditor", () => {
     render(() => <EventsEditor weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText("Ceremony")).toBeTruthy());
     expect(screen.getByText("Reception")).toBeTruthy();
+  });
+
+  it.each(["Done", "Close"])("buzzes dismiss once when the drawer closes on %s", async (name) => {
+    primeLoad();
+    render(() => <EventsEditor weddingId="wed_a" />);
+    await waitFor(() => expect(screen.getByText("Ceremony")).toBeTruthy());
+    fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]!);
+    await waitFor(() => expect(screen.getByLabelText("Venue name")).toBeTruthy());
+    haptic.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name }));
+    await drawerGone();
+
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
   });
 
   it("mounting reads the change head, then /events only — not /guests or /households", async () => {
@@ -240,7 +260,10 @@ describe("EventsEditor", () => {
 
     const edit = (i: number) =>
       fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[i]!);
-    const done = () => fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const done = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await drawerGone();
+    };
 
     edit(0);
     await waitFor(() => expect(screen.getByLabelText("Venue name")).toBeTruthy());
@@ -252,7 +275,7 @@ describe("EventsEditor", () => {
     expect(description.value).toBe("Mass at 3.");
     fireEvent.input(venue, { target: { value: "St Mary's Hall" } });
     fireEvent.input(description, { target: { value: "Mass at 3.\nDrinks after." } });
-    done();
+    await done();
 
     edit(1);
     await waitFor(() =>
@@ -261,7 +284,7 @@ describe("EventsEditor", () => {
       ),
     );
     fireEvent.input(screen.getByLabelText("Venue name"), { target: { value: "" } });
-    done();
+    await done();
 
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Save changes/i })));
     await waitFor(() =>
@@ -653,6 +676,7 @@ describe("EventsEditor", () => {
       timezone: "AEST",
     });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await drawerGone();
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Edit$/i })[0]!);
     const warning = (

@@ -62,6 +62,7 @@ it("keeps the title row and its × in place on a short phone, the fade in pulse'
   expect(Number(band().opacity)).toBe(1);
   const card = resolved("oklch(1 0 0)");
   expect(getComputedStyle(sheet).backgroundColor).toBe(card);
-  expect(band().backgroundImage).toBe(`linear-gradient(${card}, rgba(0, 0, 0, 0))`);
+  expect(band().backgroundColor).toBe(card);
+  expect(band().maskImage).toBe("linear-gradient(rgb(0, 0, 0), rgba(0, 0, 0, 0))");
   await page.screenshot({ path: shot("390-short-end") });
 });
