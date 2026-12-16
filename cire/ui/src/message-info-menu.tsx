@@ -10,7 +10,7 @@ import {
   type DropdownMenuHandleValue,
 } from "@shared/ui/ui/dropdown-menu";
 import type { JSX } from "@solidjs/web";
-import { createEffect } from "solid-js";
+import { createEffect, createMemo } from "solid-js";
 
 import { fullDateTime } from "./lib/message-time";
 import type { MessageThreadItem } from "./message-bubble";
@@ -36,8 +36,9 @@ import type { MessageThreadItem } from "./message-bubble";
  * "Copy text" at once, and after a press outside once the menu has gone,
  * unless the press put focus somewhere itself, as a touch on a field does.
  * Tab closes it and moves on, as Tab would from the message. When the
- * thread takes its message away, it closes, and focus goes to the row
- * `returnFocusTo` gives.
+ * thread takes its message away, it closes, and focus goes where
+ * `returnFocusTo` says. While it is open it shows the message as the thread
+ * hands it now, and keeps focus where it is.
  *
  * It renders where every house menu does: into the last open modal
  * `<dialog>`, else `<body>`.
@@ -45,8 +46,9 @@ import type { MessageThreadItem } from "./message-bubble";
 
 export interface MessageInfoMenuProps {
   /**
-   * The message the menu is about. Null closes the menu: the thread passes it
-   * once the menu has closed, or once the message has left the thread.
+   * The message the menu is about, as it reads now. Null closes the menu: the
+   * thread passes it once the menu has closed, or once the message has left
+   * the thread.
    */
   message: MessageThreadItem | null;
   /**
@@ -56,8 +58,8 @@ export interface MessageInfoMenuProps {
   at: { x: number; y: number };
   onClose: () => void;
   /**
-   * Where focus goes back as the menu closes: the message's row, or the
-   * thread's tab stop once the message has gone.
+   * Where focus goes back as the menu closes: the message's row, or, once
+   * the message has gone, whatever the thread gives focus to instead.
    */
   returnFocusTo: () => HTMLElement | undefined;
   /** When the clipboard refuses: select the words so the reader can copy them. */
@@ -70,8 +72,9 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
     menu = handle;
   };
 
+  const shown = createMemo(() => props.message !== null);
   createEffect(
-    () => (props.message ? props.at : null),
+    () => (shown() ? props.at : null),
     (at) => {
       if (at) menu.open(true);
       else menu.close();

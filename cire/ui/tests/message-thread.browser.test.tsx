@@ -297,6 +297,58 @@ describe("MessageThread under a pointer and a finger", () => {
     );
   });
 
+  it("closes the info when its thread's only message is deleted, and gives focus to the reply box", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => (
+      <MessageThread messages={messages()} emptyHint="Hint" reply={{ onSend: vi.fn() }} />
+    ));
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox")));
+  });
+
+  it("closes the info when its thread's only message is deleted, and gives focus to the line saying none are left", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByText("No messages yet").parentElement),
+    );
+  });
+
+  it("shows what the open message says now, when it changes while the info is open", async () => {
+    const waiting: MessageThreadItem = {
+      id: "pending",
+      from: "me",
+      body: "Are you free?",
+      sentAt: now,
+      undelivered: true,
+    };
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([waiting]);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Are you free?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("{ArrowDown}");
+    const copyRow = screen.getByRole("menuitem", { name: /Copy text/ });
+    await waitFor(() => expect(document.activeElement).toBe(copyRow));
+    setMessages([{ ...waiting, undelivered: false }]);
+    flush();
+    await waitFor(() => expect(panel.textContent).toContain("You sent"));
+    expect(panel.textContent).not.toContain("not delivered yet");
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    expect(document.activeElement).toBe(copyRow);
+  });
+
   it("leaves the info shut when messages come back to a thread that emptied with it open", async () => {
     const [messages, setMessages] = createSignal(THREAD);
     render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
@@ -312,6 +364,17 @@ describe("MessageThread under a pointer and a finger", () => {
     await new Promise(requestAnimationFrame);
     await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
     expect(menu()).toBeNull();
+  });
+
+  it("mounts without a warning or an error in the console", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const error = vi.spyOn(console, "error");
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("opens the info again when one script task closes it and right-clicks the same message at the same point", async () => {
@@ -718,6 +781,14 @@ describe("MessageThread as painted", () => {
     expect(getComputedStyle(theirs!).borderTopWidth).toBe("1px");
     expect(getComputedStyle(theirs!).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(mine!.getBoundingClientRect().height).toBe(theirs!.getBoundingClientRect().height);
+  });
+
+  it("puts the reply box one gap under the line saying a thread has no messages", () => {
+    render(() => <MessageThread messages={[]} emptyHint="Hint" reply={{ onSend: vi.fn() }} />);
+    const none = screen.getByText("No messages yet").parentElement!;
+    const reply = screen.getByRole("textbox", { name: "Reply" });
+    const gap = reply.getBoundingClientRect().top - none.getBoundingClientRect().bottom;
+    expect(gap).toBe(16);
   });
 
   it("draws the reply box at the look COMPOSER_SIZE names", () => {
