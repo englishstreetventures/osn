@@ -333,23 +333,31 @@ describe("revokes that commit out of order, or twice", () => {
   });
   const withLink = (
     osnProfileId: string,
-    test: (address: () => string | null | undefined) => Effect.Effect<void, unknown, DbService>,
+    test: (
+      address: () => string | null | undefined,
+      link: (name: string, profile: string, accountEmail: string) => string,
+    ) => Effect.Effect<void, unknown, DbService>,
   ) => {
     const db = createDb(":memory:");
     seedDb(db);
-    const guestId = db
-      .select({ id: guests.id })
-      .from(guests)
-      .where(eq(guests.firstName, "Ada"))
-      .all()[0]!.id;
-    insertGuestAccountLink(db, {
-      guestId,
-      osnAccountId: "acc_organiser",
-      osnProfileId,
-      accountEmail: "old@example.test",
-    });
+    const link = (name: string, profile: string, accountEmail: string) => {
+      const guestId = db
+        .select({ id: guests.id })
+        .from(guests)
+        .where(eq(guests.firstName, name))
+        .all()[0]!.id;
+      insertGuestAccountLink(db, {
+        guestId,
+        osnAccountId: "acc_organiser",
+        osnProfileId: profile,
+        accountEmail,
+      });
+      return guestId;
+    };
+    setSystemTime(new Date(START));
+    const ada = link("Ada", osnProfileId, "old@example.test");
     return Effect.runPromise(
-      test(() => accountEmails(db)[guestId]).pipe(Effect.provideService(DbService, db)),
+      test(() => accountEmails(db)[ada], link).pipe(Effect.provideService(DbService, db)),
     );
   };
 
@@ -418,6 +426,19 @@ describe("revokes that commit out of order, or twice", () => {
         expect(address()).toBe("at-11@example.test");
         yield* revoke(12, C, "acc_organiser");
         expect(address()).toBeNull();
+      }),
+    ));
+
+  it("clears every address for an older request when the profile made its link since the newer one", () =>
+    withLink("usr_organiser_other", (address, link) =>
+      Effect.gen(function* () {
+        yield* revoke(10, B);
+        yield* signIn(11);
+        yield* at(12);
+        link("Bo", "usr_organiser", "at-11@example.test");
+        yield* revoke(9, A, "acc_organiser");
+        expect(address()).toBeNull();
+        expect((yield* held).sessions).toEqual(["at-11@example.test"]);
       }),
     ));
 

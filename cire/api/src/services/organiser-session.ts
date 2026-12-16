@@ -312,9 +312,8 @@ export const organiserSessionService = {
    * profile's last eight requests. `requestId` is the caller's own, the same in
    * every try of one request: one the mark holds already changes nothing. A
    * request no later than the mark ends no session, since every session left
-   * began after the mark, and forgets only the addresses the later request could
-   * not find, which may have named no account. A caller with no id gets a new
-   * one each time.
+   * began after the mark, and leaves the addresses such a session's sign-in
+   * stored. A caller with no id gets a new one each time.
    */
   revokeAllForProfile(
     osnProfileId: string,
@@ -326,29 +325,33 @@ export const organiserSessionService = {
       const now = new Date();
       const mark = revokeMarkId(osnProfileId);
       const holdsId = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
-      const markWhere = (held: SQL) =>
+      const marked = (held: SQL) =>
         exists(
           db
             .select({ id: organiserSessions.id })
             .from(organiserSessions)
             .where(and(eq(organiserSessions.id, mark), held)),
         );
-      const seen = markWhere(holdsId);
-      const later = markWhere(gte(organiserSessions.createdAt, now));
+      const seen = marked(holdsId);
+      const later = marked(gte(organiserSessions.createdAt, now));
+      const own = and(
+        eq(organiserSessions.osnProfileId, osnProfileId),
+        ne(organiserSessions.id, mark),
+      );
+      const signedIn = exists(
+        db.select({ id: organiserSessions.id }).from(organiserSessions).where(own),
+      );
+      const at = sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${mark})`;
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            db
-              .delete(organiserSessions)
-              .where(
-                and(
-                  eq(organiserSessions.osnProfileId, osnProfileId),
-                  ne(organiserSessions.id, mark),
-                  not(seen),
-                  not(later),
-                ),
-              ),
-            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId, { seen, later }),
+            clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId, {
+              seen,
+              later,
+              at,
+              signedIn,
+            }),
+            db.delete(organiserSessions).where(and(own, not(seen), not(later))),
             db
               .insert(organiserSessions)
               .values({

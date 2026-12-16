@@ -1,17 +1,17 @@
 import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
-import { and, eq, exists, inArray, isNotNull, not, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, lte, not, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
 
-const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
+const linksOfAccountsOf = (db: Db, osnProfileId: string, by?: SQL) =>
   inArray(
     guestAccountLinks.osnAccountId,
     db
       .select({ id: guestAccountLinks.osnAccountId })
       .from(guestAccountLinks)
-      .where(eq(guestAccountLinks.osnProfileId, osnProfileId)),
+      .where(and(eq(guestAccountLinks.osnProfileId, osnProfileId), by)),
   );
 
 /**
@@ -22,18 +22,24 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string) =>
  * recovery disowned, email changed, profile deleted, account erasure); the next
  * sign-in on cire fills it again. A link that holds no address is not written.
  *
- * `done` says what the profile's revokes have done already: `seen`, this very
- * request, so nothing is left to clear; `later`, one no earlier than it, which
- * cleared every link found by the profile, so only those found by the account
- * alone are left.
+ * `mark` says what the profile's revokes have done already: `seen`, this very
+ * request, so nothing is left to clear; `later`, one no earlier than it, at
+ * `at`. After a later one, a profile that is `signedIn` signed in since, and
+ * that sign-in wrote every link of the accounts it held a link for by then, so
+ * those stand.
  */
 export function clearLinkedAccountEmailsStatement(
   db: Db,
   osnProfileId: string,
   osnAccountId: string | undefined,
-  done: { readonly seen: SQL; readonly later: SQL },
+  mark: { readonly seen: SQL; readonly later: SQL; readonly at: SQL; readonly signedIn: SQL },
 ): BatchItem<"sqlite"> {
   const ofProfile = linksOfAccountsOf(db, osnProfileId);
+  const writtenSince = linksOfAccountsOf(
+    db,
+    osnProfileId,
+    lte(guestAccountLinks.updatedAt, mark.at),
+  );
   return db
     .update(guestAccountLinks)
     .set({ accountEmail: null })
@@ -43,8 +49,8 @@ export function clearLinkedAccountEmailsStatement(
         osnAccountId === undefined
           ? ofProfile
           : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
-        not(done.seen),
-        or(not(done.later), not(ofProfile)),
+        not(mark.seen),
+        or(not(mark.later), not(mark.signedIn), not(writtenSince)),
       ),
     );
 }
