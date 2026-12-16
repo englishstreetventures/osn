@@ -580,6 +580,14 @@ const linksOf = (
         sql`${guestAccountLinks.linkedAt} < ${restoredS}`,
       );
 
+const stopsToCarry = (links: SQL, restoredS: number | null): SQL =>
+  restoredS === null
+    ? links
+    : allOf(
+        links,
+        sql`NOT EXISTS (SELECT 1 FROM ${guests} later WHERE later.id = ${outerColumn(guestAccountLinks.guestId)} AND later.email_source = 'guest' AND later.email_consent_at >= ${restoredS} AND later.email_consent_at > ${outerColumn(guestAccountLinks.mailStoppedAt)})`,
+      );
+
 function cleanUpSteps(
   db: Db,
   input: CleanUpInput,
@@ -618,7 +626,7 @@ function cleanUpSteps(
       before(hostRsvpNotices.updatedAt),
       (where) => db.delete(hostRsvpNotices).where(where),
     ),
-    carried: host ? [] : carryAccountStopStatements(db, links, now),
+    carried: host ? [] : carryAccountStopStatements(db, stopsToCarry(links, restoredS), now),
     rest: [
       ...(host
         ? []
@@ -1426,7 +1434,8 @@ export function replayCleanUpStage(
  * written since stays whole, though it names the account: an account
  * `cire_data_erased` leaves can link, be seated and write again. On a row the
  * restore wrote, a value naming the account is cleared even when it was set
- * since, which no column dates.
+ * since, which no column dates. A link's stop is not carried to a seat whose
+ * guest gave an address of their own since the restore, later than the stop.
  *
  * Answers how many rows its statements changed, a row two of them change
  * counted twice and the carried stops not counted; a dry run answers how many they would change on the rows as
@@ -1582,7 +1591,11 @@ export function replayRemoveGuestLinksStage(
   const links = restoredLinks(input);
   return {
     statements: [
-      ...carryAccountStopStatements(db, links, new Date()),
+      ...carryAccountStopStatements(
+        db,
+        stopsToCarry(links, restoredBeforeS(input.untilMs)),
+        new Date(),
+      ),
       clearViaLinkFor(db, links),
       db.delete(guestAccountLinks).where(links),
     ],
@@ -1595,6 +1608,7 @@ export function replayRemoveGuestLinksStage(
 
 /**
  * Carries the stop on each link to its seat ({@link carryAccountStopStatements}),
+ * unless its guest gave an address of their own since the restore and the stop,
  * clears the "signed in" mark on the replies the seats linked to the account
  * sent, then deletes the guest account links naming `accountId` or one of
  * `profileIds`, and nothing else: a link the restored rows hold for another

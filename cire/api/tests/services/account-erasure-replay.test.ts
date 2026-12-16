@@ -1026,6 +1026,38 @@ describe("a stop on a restored guest link", () => {
     });
   }
 
+  for (const [name, removal] of Object.entries(removals)) {
+    it(`${name} leaves the address a guest gave since the restore unstopped, unless the stop is later`, async () => {
+      const db = makeDb();
+      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
+        stoppedLink(db, id, ACCOUNT);
+      }
+      db.run(
+        sql`UPDATE guests SET email_consent_at = ${SINCE_S} WHERE id IN ('gst_w_given', 'gst_w_given_then_stopped')`,
+      );
+      db.run(
+        sql`UPDATE guest_account_links SET mail_stopped_at = ${SINCE_S} WHERE id = 'gal_w_given_then_stopped'`,
+      );
+      db.run(
+        sql`UPDATE guests SET email_source = 'organiser_attested', email_consent_at = NULL, email_consent_version = NULL, email_attested_by_osn_profile_id = ${B} WHERE id = 'gst_w_organiser'`,
+      );
+      db.run(
+        sql`UPDATE guests SET email_consent_at = ${SINCE_S - 1} WHERE id = 'gst_w_given_before'`,
+      );
+
+      await run(db, removal(false));
+
+      expect(stopsOf(db).map((row) => row.guest)).toEqual([
+        "gst_w_given_before",
+        "gst_w_given_then_stopped",
+        "gst_w_organiser",
+      ]);
+      expect(confirmAfter(db, "w_given")).toBeNull();
+      expect(Number(confirmAfter(db, "w_given_then_stopped"))).toBeGreaterThan(0);
+      expect(db.select({ id: guestAccountLinks.id }).from(guestAccountLinks).all()).toEqual([]);
+    });
+  }
+
   it("the host clean-up keeps the link and carries nothing", async () => {
     const db = makeDb();
     stoppedLink(db, "w_stopped", ACCOUNT);
