@@ -36,6 +36,12 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
 
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
 
+/**
+ * How a profile delete ended: its row is `"deleted"`, or the write failed and
+ * whether the row went is `"unknown"`.
+ */
+export type ProfileDeleteOutcome = "deleted" | "unknown";
+
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 }
@@ -187,7 +193,8 @@ export function createProfileService(authService: AuthService) {
     accountId: string,
     targetProfileId: string,
     beforeWrite: (deletion: { readonly at: number }) => Effect.Effect<void, E> = () => Effect.void,
-    onDeleted: Effect.Effect<void, never, Db> = Effect.void,
+    onWritten: (outcome: ProfileDeleteOutcome) => Effect.Effect<void, never, Db> = () =>
+      Effect.void,
   ): Effect.Effect<{ defaultProfileId: string }, AuthError | DatabaseError | E, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -318,16 +325,10 @@ export function createProfileService(authService: AuthService) {
           )
           .limit(1),
       };
-      const onDeletedIfGone = Effect.tryPromise(() =>
-        db.select({ id: users.id }).from(users).where(eq(users.id, targetProfileId)).limit(1),
-      ).pipe(
-        Effect.flatMap((rows) => (rows.length === 0 ? onDeleted : Effect.void)),
-        Effect.ignore,
-      );
       const { outcome: after } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
-      }).pipe(Effect.tapError(() => onDeletedIfGone));
+      }).pipe(Effect.tapError(() => onWritten("unknown")));
       const first = after[0];
       if (!first || first.id === targetProfileId) {
         const ownsNow = yield* Effect.tryPromise({
@@ -348,7 +349,7 @@ export function createProfileService(authService: AuthService) {
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-      yield* onDeleted;
+      yield* onWritten("deleted");
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 

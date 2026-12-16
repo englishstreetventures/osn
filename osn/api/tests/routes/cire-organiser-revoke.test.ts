@@ -716,17 +716,18 @@ describe("POST /profiles/delete ends that profile's cire organiser sessions", ()
     return { h, ada, remaining };
   }
 
-  it("names the deleted profile alone, and not the account", async () => {
+  it("names the deleted profile and not the account, and gives its links to the profile last used with cire", async () => {
     const { h, ada } = await ready();
     h.addProfile(ada.accountId, THIRD, "ada_third");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.grantConsent(ada.accountId, THIRD, CIRE_CLIENT_ID);
+    h.grantConsent(ada.accountId, ada.profileId, "cid_other_app");
     const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
     const calls = fakeCire();
 
     const res = await h.deleteProfile(ada.accessToken, SECOND);
 
     expect(res.status).toBe(200);
-    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND }]);
+    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND, linksProfileId: THIRD }]);
     expect(counted.mock.calls).toEqual([["profile_deleted", "ok"]]);
   });
 
@@ -751,34 +752,33 @@ describe("POST /profiles/delete ends that profile's cire organiser sessions", ()
     expect(calls).toEqual([]);
   });
 
-  it("sends nothing when the delete stores nothing", async () => {
-    const { h, ada, remaining } = await ready();
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
-    h.sqlite.run(
+  it.each([
+    [
+      "stores nothing",
       `CREATE TRIGGER refuse_delete BEFORE DELETE ON users
        BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
-    );
-    const calls = fakeCire();
-
-    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
-    expect(remaining()).toEqual([ada.profileId, SECOND].toSorted());
-    expect(calls).toEqual([]);
-  });
-
-  it("names the profile when the delete fails after its row is gone", async () => {
-    const { h, ada, remaining } = await ready();
-    h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [ada.profileId]);
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
-    h.sqlite.run(
+      true,
+    ],
+    [
+      "fails after the row is gone",
       `CREATE TRIGGER fail_default BEFORE UPDATE OF is_default ON users
        BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
-    );
-    const calls = fakeCire();
+      false,
+    ],
+  ] as const)(
+    "ends its sessions and leaves its links where they are when the delete %s",
+    async (_, fault, stands) => {
+      const { h, ada, remaining } = await ready();
+      h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [ada.profileId]);
+      h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+      h.sqlite.run(fault);
+      const calls = fakeCire();
 
-    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
-    expect(remaining()).toEqual([ada.profileId]);
-    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND }]);
-  });
+      expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
+      expect(remaining()).toEqual(stands ? [ada.profileId, SECOND].toSorted() : [ada.profileId]);
+      expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND, linksProfileId: SECOND }]);
+    },
+  );
 
   it("deletes the profile, and logs which event failed, when cire refuses", async () => {
     const { h, ada, remaining } = await ready();

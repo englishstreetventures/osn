@@ -830,7 +830,13 @@ describe("a profile deletion", () => {
     expect(await run({ dryRun: true })).toMatchObject({ applied: 1 });
     expect(asked).toEqual([]);
     expect(await run()).toMatchObject({ applied: 1 });
-    expect(asked).toEqual([expect.objectContaining({ osnProfileId: second.id })]);
+    expect(asked).toEqual([
+      {
+        osnProfileId: second.id,
+        linksProfileId: w.eraser.profile.id,
+        requestId: expect.any(String),
+      },
+    ]);
     expect(await run()).toMatchObject({ unchanged: 1 });
     expect(asked).toHaveLength(1);
   });
@@ -1552,26 +1558,29 @@ describe("found in review", () => {
   });
 
   it("costs each kind of step no more than its planned statements", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
     const cases = [
       ["account_deletion_requested", async (w: World) => w.requestDeletion()],
-      [
-        "profile_deleted",
-        async (w: World) => w.deleteProfile((await w.addProfile("erasercost")).id),
-      ],
+      ["profile_deleted", async (w: World, second: string) => w.deleteProfile(second)],
     ] as const;
     for (const [kind, act] of cases) {
       // oxlint-disable-next-line no-await-in-loop -- one world each
       const w = await world();
-      if (kind === "profile_deleted") {
-        // oxlint-disable-next-line no-await-in-loop -- one world each
-        await w.addProfile("erasersnap");
-      }
+      w.signedInToCire();
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      const second = await w.addProfile("erasersnap");
       const snap = w.snapshot();
       // oxlint-disable-next-line no-await-in-loop -- one world each
-      await act(w);
+      await act(w, second.id);
       const r = restore(w, snap);
+      const handed: Promise<unknown>[] = [];
       // oxlint-disable-next-line no-await-in-loop -- one world each
-      await r.replay(snap.at);
+      const { counts: got } = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, () =>
+        r.replay(snap.at),
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      await Promise.all(handed);
+      expect(got[kind]?.applied).toBe(1);
       expect({
         kind,
         within:

@@ -198,14 +198,16 @@ export function createProfileRoutes(
                   principal.accountId,
                   body.profile_id,
                   beforeWrite,
-                  forkBackground(
-                    revokeCireSessionsOfProfile(
-                      cireOrganiserRevoke,
-                      principal.accountId,
-                      body.profile_id,
-                      "profile_deleted",
+                  (outcome) =>
+                    forkBackground(
+                      revokeCireSessionsOfProfile(
+                        cireOrganiserRevoke,
+                        principal.accountId,
+                        body.profile_id,
+                        outcome,
+                        "profile_deleted",
+                      ),
                     ),
-                  ),
                 ),
               accepted: () => true,
               refused: (error) => error._tag === "AuthError",

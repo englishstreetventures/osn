@@ -29,6 +29,7 @@ const WINDOW_HEADING = "Your account is set to be deleted";
 const LEAVER_HOUSEHOLD = "fam_e2e_leaver";
 
 const CIRE_SESSIONS = { kept: "oss_e2e_leaver_kept", side: "oss_e2e_leaver_side" };
+const CIRE_LINK = "gal_e2e_leaver_side";
 
 test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   test.slow();
@@ -118,9 +119,18 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(sheet).toHaveCount(0);
   });
   flow.check("the account holds both profiles", `${P.handle} ${sideHandle}`, accountProfiles());
-  await flow.step("cire holds a session for each profile", async () => {
-    signBothProfilesInToCireInDb(profileIdOf(sideHandle));
-  });
+  const sideId = profileIdOf(sideHandle);
+  await flow.step(
+    "cire holds a session for each profile, and a guest link of the second",
+    async () => {
+      signBothProfilesInToCireInDb(sideId);
+    },
+  );
+  flow.check(
+    "cire's guest link: the profile that holds it, its address",
+    `the second ${P.email}`,
+    guestLink(sideId),
+  );
   flow.check("cire's sessions: the person's profile, the second", "1 1", sessionsHeldByCire());
   const deleteSide = page.getByRole("button", { name: `Delete @${sideHandle}` });
   await flow.step("delete it from Settings → Profile, after the sheet asks", async () => {
@@ -140,7 +150,13 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     expect.poll(sessionsHeldByCire, { timeout: 15_000 }).toBe("1 0"),
   );
   flow.check("cire keeps the session of the profile that stays", "1 0", sessionsHeldByCire());
+  flow.check(
+    "the guest link goes to the profile that stays, with its address",
+    `the person's ${P.email}`,
+    guestLink(sideId),
+  );
   writeRow(DB_FILES.cire, "DELETE FROM organiser_sessions WHERE id = ?", CIRE_SESSIONS.kept);
+  writeRow(DB_FILES.cire, "DELETE FROM guest_account_links WHERE id = ?", CIRE_LINK);
   await flow.step("back to Settings → Account", async () => {
     await page
       .getByRole("navigation", { name: "Settings sections" })
@@ -844,6 +860,44 @@ function signBothProfilesInToCireInDb(sideProfileId: string): void {
       now,
     );
   }
+  const seat = queryOne<{ guestId: string; familyId: string; weddingId: string }>(
+    DB_FILES.cire,
+    `SELECT g.id AS guestId, f.id AS familyId, f.wedding_id AS weddingId
+     FROM guests g JOIN families f ON f.id = g.family_id
+     WHERE f.kind = 'guest' AND f.id NOT IN (SELECT family_id FROM guest_account_links)
+     ORDER BY g.id LIMIT 1`,
+  );
+  if (!seat) throw new Error("no guest household without a linked seat");
+  writeRow(
+    DB_FILES.cire,
+    `INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id,
+       osn_profile_id, account_email, email_notice_version, linked_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'e2e', ?, ?)`,
+    CIRE_LINK,
+    seat.guestId,
+    seat.familyId,
+    seat.weddingId,
+    P.accountId,
+    sideProfileId,
+    P.email,
+    now,
+    now,
+  );
+}
+
+function guestLink(sideProfileId: string): string {
+  const row = queryOne<{ profile: string; address: string | null }>(
+    DB_FILES.cire,
+    "SELECT osn_profile_id AS profile, account_email AS address FROM guest_account_links WHERE id = ?",
+    CIRE_LINK,
+  );
+  const holder =
+    row?.profile === sideProfileId
+      ? "the second"
+      : row?.profile === P.profileId
+        ? "the person's"
+        : "another";
+  return `${holder} ${row?.address ?? "none"}`;
 }
 
 function sessionsHeldByCire(): string {
