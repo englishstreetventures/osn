@@ -1073,6 +1073,19 @@ describe("a menu with disabled rows", () => {
     await landsOn("Rename");
   });
 
+  it("moves by PageDown to the last usable row and by PageUp to the first", async () => {
+    render(() => <Gapped />);
+    screen.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await landsOn("Rename");
+    const ends = ["Archive", "Delete"].map((name) => screen.getByRole("menuitem", { name }));
+    expect(ends.map((row) => row.hasAttribute("data-disabled"))).toEqual([true, true]);
+    await press("{PageDown}", "Share");
+    await press("{PageDown}", "Share");
+    await press("{PageUp}", "Rename");
+    await press("{PageUp}", "Rename");
+  });
+
   it("opens from a handle on the first or the last usable row", async () => {
     render(() => <Gapped />);
     menu!.open("first");
