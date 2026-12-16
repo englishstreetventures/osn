@@ -70,7 +70,8 @@ organisation).
 | `portal({ ref, returnUrl })` | D1 and Stripe | `{ url }` |
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |
 | `forget(ref)` | Stripe, then D1 | `{ forgotten }`, false when the Worker held nothing for `ref`. See [[#Erasure]] |
-| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, expiresAt }`, `expiresAt` in epoch ms |
+| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, sessionId, expiresAt }`: `sessionId` is the Stripe Checkout session's id, `expiresAt` in epoch ms |
+| `products()` | Stripe, for the prices its five-minute cache lacks | `{ products }`: each product's id, name, currency, `unitAmount` in minor units, and `available`, false with a null amount where `purchase` would refuse its price |
 | `purchaseStatus({ reference })` | D1 only | the purchase's product, status, acknowledged status, currency, amounts and `expiresAt` in epoch ms |
 | `completePurchase({ reference })` | D1 only | `{ status: "completed" }` |
 | `refundPurchase({ reference })` | D1, then Stripe | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person` |
@@ -149,7 +150,9 @@ Each purchase call checks, in this order: the Worker sells (`purchases_off`);
 (`invalid_reference`); for `acknowledgePurchase`, `status` is a purchase
 status (`invalid_status`). `purchase` then refuses with `purchase_disabled`
 while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or with a key that is
-not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does. All of
+not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does.
+`products` refuses as `purchase` does, so a consumer never lists what it could
+not sell. All of
 these answer before Stripe or D1. The other purchase calls answer whatever
 the flag says, so a purchase made while it was on can still be refunded and
 acknowledged.
@@ -164,6 +167,8 @@ else, at most 100 messages to a `sendBatch`. A send that throws fails the
 package's hook, which never fails the call or the webhook: the purchase waits
 unacknowledged, and the tick's run sends it again. The consumer must accept a
 change it has seen before, and calls `acknowledgePurchase` once it has acted.
+Cire's does both in its settle
+([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
 ## Erasure
 

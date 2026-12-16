@@ -22,7 +22,7 @@ related:
   - "[[cire-billing]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-16
 ---
 
 # @shared/billing
@@ -425,12 +425,20 @@ none of them takes a consumer: another consumer's purchase does not exist for
 them. `consumer` is typed to the consumers the configured products name, and
 `productId` to that consumer's products. The handle exists in the Effect API
 and through `./promise`. On a billing that sells nothing, `purchase` fails
-`UnknownProduct`, the next four `PurchaseNotFound` and `forgetPurchase`
-answers `false`, with no Stripe call and no purchase read.
+`UnknownProduct`, the next four `PurchaseNotFound`, `forgetPurchase`
+answers `false` and `products` an empty list, with no Stripe call and no
+purchase read.
+
+`products` prices each product through the check and the per-instance cache
+`purchase` uses ([[#Starting a purchase]]), reading every price the cache lacks
+in one Stripe call, so a product it lists as `available` is one `purchase`
+sells. One whose price `purchase` would refuse as `ProductUnavailable` is
+`available: false` with a null `unitAmount`.
 
 | Call | Answers | Refuses |
 |---|---|---|
-| `purchase({ reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, expiresAt }` | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
+| `products()` | this consumer's products: `productId`, `name`, `currency`, `unitAmount`, `available` | provider errors |
+| `purchase({ reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, sessionId, expiresAt }`, `sessionId` being the Checkout session's id | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
 | `purchaseStatus({ reference })` | status, acknowledged status, currency, amounts, `expiresAt`; an `open` purchase past `expiresAt` reads `expired` | `PurchaseNotFound` |
 | `completePurchase({ reference })` | `{ status: "completed" }`; a repeat writes nothing | `PurchaseNotFound`, `PurchaseStateRefused` |
 | `refundPurchase({ reference })` | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person`; a repeat calls no Stripe | `PurchaseNotFound`, `PurchaseStateRefused` |
@@ -869,7 +877,7 @@ Purchases were checked on 2026-12-09, at each page's current version:
   `.access.apply`, `.reconcile`, `.sweep`, `.reapply`, `.prune_webhook_events`,
   `.forget_customer`, `.sync`, `.purchase`, `.purchase_status`,
   `.complete_purchase`, `.refund_purchase`, `.acknowledge_purchase`,
-  `.forget_purchase`, `.purchase_changes` (each hook call),
+  `.forget_purchase`, `.products`, `.purchase_changes` (each hook call),
   `.reconcile_purchases`,
   `billing.stripe.<op>`, `billing.storage.<operation>`. On a Worker,
   Cloudflare traces each outbound call as a `fetch` span.
