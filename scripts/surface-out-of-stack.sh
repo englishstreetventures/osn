@@ -16,9 +16,11 @@
 # The first is Bun's checker running past its fixed per-task stack; the second
 # is source nested too deeply to parse. Either way the file's other errors may
 # be missing. Bun exits non-zero for both. The command's stderr is merged into
-# what is read, and colour codes are stripped first. A line matches only where
-# `error: ` starts it or follows a space (turbo's `@pkg:task: ` prefix), so an
-# error excerpt that quotes the message inside source text does not.
+# what is read, and colour codes and carriage returns are stripped first. A
+# line matches only when it is one of the two lines whole, from `error: ` to
+# its fixed ending, alone or after turbo's `<package>:<task>: ` prefix, which
+# is then dropped. So a type error or a source excerpt that quotes either
+# message, wherever in its line, is not taken for it.
 #
 # Each run's output goes to the step's log and to a file under $RUNNER_TEMP.
 # The annotation and the summary list each matching line once, in order, at
@@ -56,8 +58,8 @@ esc=$(printf '\033')
 
 LC_ALL=C tr -d '\r' <"$dir/run.log" |
   LC_ALL=C sed "s/$esc\[[0-9;]*[A-Za-z]//g" |
-  LC_ALL=C grep -oE '(^|[[:space:]])error: (ran out of stack in .*|the code in .* is nested too deeply: errors in this file may be missing\.)' |
-  LC_ALL=C sed 's/^[[:space:]]*//' |
+  LC_ALL=C grep -E '^([@A-Za-z0-9._/-]+:[A-Za-z0-9:._-]+: )?error: (ran out of stack in .+\. This is a bug in Bun: errors in this file may be missing\.|the code in .+ is nested too deeply: errors in this file may be missing\.)$' |
+  LC_ALL=C sed -E 's/^[@A-Za-z0-9._/-]+:[A-Za-z0-9:._-]+: //' |
   LC_ALL=C awk '!seen[$0]++' >"$dir/incomplete"
 
 found=$(wc -l <"$dir/incomplete" | tr -d ' ')

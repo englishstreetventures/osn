@@ -206,6 +206,27 @@ describe("surface-out-of-stack.sh", () => {
     expect(summary).toBe("");
   });
 
+  test("a type error whose message quotes Bun's line after a space is not taken for it", async () => {
+    const { exitCode, summary, annotations } = await typeCheck({
+      stdout: `${TURBO}src/a.ts(1,19): error TS2322: Type '"see ${outOfStack("x.ts")}"' is not assignable to type 'number'.\n`,
+      stderr: `${TURBO}Found 1 error in 1 file\n`,
+      exit: 4,
+    });
+    expect(exitCode).toBe(4);
+    expect(annotations).toEqual([]);
+    expect(summary).toBe("");
+  });
+
+  test("a line that starts like Bun's but lacks its fixed ending, or is indented, is not taken for it", async () => {
+    const { exitCode, summary, annotations } = await typeCheck({
+      stderr: `error: ${RAN_OUT} x.ts, chosen text\n  ${outOfStack("y.ts")}\n`,
+      exit: 0,
+    });
+    expect(exitCode).toBe(0);
+    expect(annotations).toEqual([]);
+    expect(summary).toBe("");
+  });
+
   test("a command that does not exist passes its status through", async () => {
     const { exitCode, annotations } = await guard(
       ["Type check", "surface-out-of-stack-no-such-command"],
