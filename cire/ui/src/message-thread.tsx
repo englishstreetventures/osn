@@ -1,6 +1,14 @@
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js";
 
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
@@ -47,6 +55,26 @@ function clickPointer(event: MouseEvent, fallback: string): string {
     : fallback;
 }
 
+const LINE_RING =
+  "base:rounded-ui-lg base:focus-visible:outline-2 base:focus-visible:outline-solid base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
+
+function StateLine(props: { onLeaveWithFocus: () => void; class?: string; children: JSX.Element }) {
+  let line: HTMLDivElement | undefined;
+  onCleanup(() => {
+    if (line?.contains(document.activeElement)) props.onLeaveWithFocus();
+  });
+  return (
+    <div
+      ref={line}
+      data-thread-line=""
+      tabindex="-1"
+      class={props.class ? `${LINE_RING} ${props.class}` : LINE_RING}
+    >
+      {props.children}
+    </div>
+  );
+}
+
 /**
  * An enquiry thread: the messages between a couple and a vendor, read from
  * either side, and the box to reply in. Both portals render it (host
@@ -91,7 +119,12 @@ function clickPointer(event: MouseEvent, fallback: string): string {
  * The open info reads its message by id, so it shows the message as it is
  * now. When that message goes, the info closes and focus goes to the
  * thread's tab stop, the newest message left; with none left, to the reply
- * box, or else to the "No messages yet" line.
+ * box, or else to the line the thread shows in their place: "No messages
+ * yet", the failed read, or "Loading messages…". When a line holding focus
+ * gives way, focus moves on in the same order, so a message that arrives
+ * takes it; focus that something else has taken stays put. A message that
+ * leaves in the same moment as its right-click opens no info, then or when
+ * it comes back.
  */
 export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const ordered = createMemo(() => orderMessages(props.messages));
@@ -116,11 +149,19 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     return id === null ? null : (byId().get(id) ?? null);
   });
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
+  createEffect(
+    () => {
+      const id = menuId();
+      return id !== null && !byId().has(id);
+    },
+    (gone) => {
+      if (gone) setMenuId(null);
+    },
+  );
 
   const idPrefix = createUniqueId();
   let thread: HTMLDivElement | undefined;
   let root: HTMLDivElement | undefined;
-  let emptyLine: HTMLDivElement | undefined;
   let lastPointer = "mouse";
   let selectedAtRightPress = false;
   let keyMenuAt = Number.NEGATIVE_INFINITY;
@@ -144,8 +185,16 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     [
       rowById(currentId()),
       thread?.querySelector<HTMLElement>("textarea[name='reply']"),
-      emptyLine,
+      thread?.querySelector<HTMLElement>("[data-thread-line]"),
     ].find((el): el is HTMLElement => el?.isConnected === true);
+
+  function regainFocus() {
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      focusTarget()?.focus();
+    });
+  }
 
   function moveTo(row: HTMLElement | undefined) {
     if (!row) return;
@@ -247,23 +296,26 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     <div ref={thread} class="base:flex base:flex-col base:gap-4">
       <Show when={props.error}>
         {(error) => (
-          <Notice tone="danger" alert>
-            {error()}
-          </Notice>
+          <StateLine onLeaveWithFocus={regainFocus}>
+            <Notice tone="danger" alert>
+              {error()}
+            </Notice>
+          </StateLine>
         )}
       </Show>
       <Show when={props.loading && ordered().length === 0}>
-        <Loading label="Loading messages…" />
+        <StateLine onLeaveWithFocus={regainFocus}>
+          <Loading label="Loading messages…" />
+        </StateLine>
       </Show>
       <Show when={empty()}>
-        <div
-          ref={emptyLine}
-          tabindex="-1"
-          class="base:rounded-ui-lg base:text-center base:text-ui-ink-secondary base:focus-visible:outline-2 base:focus-visible:outline-solid base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus"
+        <StateLine
+          onLeaveWithFocus={regainFocus}
+          class="base:text-center base:text-ui-ink-secondary"
         >
           <p class="base:text-ui-sm base:leading-5">No messages yet</p>
           <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
-        </div>
+        </StateLine>
       </Show>
       <div
         ref={(el) => {

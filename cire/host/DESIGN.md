@@ -1671,18 +1671,19 @@ choice):
   point, and its code ships with the thread's, so the first right-click opens
   it. It shows the message as it reads now and closes when the message is
   deleted. Focus goes back to the message, or, once that has gone, to the
-  thread's newest message, else the reply box, else the "No messages yet"
-  line.
+  thread's newest message, else the reply box, else the line standing in for
+  the messages: "No messages yet", the failed read or the loading line.
 - **The keyboard.** The messages are one tab stop, the newest by default; the
   arrow keys, Home and End move between them, Enter or Space shows the time,
   Escape hides it, Shift+F10 or the menu key opens the info at the message.
   The focused message wears the 2px focus ring, 2px off, at its 16px corner.
 - **No messages.** "No messages yet" at the `sm` step and the side's next step
   under it at `xs` ("Your reply will start the thread."), centred in the
-  secondary ink, the voice of the time lines. It takes focus only when the
+  secondary ink, the voice of the time lines. Loading is `Loading`; a failed
+  read is a `Notice` alert. Each of the three lines takes focus only when the
   info closes on the last message and there is no reply box, and then wears a
-  message's focus ring. Loading is `Loading`; a failed read is a `Notice`
-  alert.
+  message's focus ring. When the line holding focus gives way, focus moves on
+  in the same order, so the message that arrives takes it.
 - **The reply box.** One 34px line with the 14px field corner, the shared
   control's look at the `form` size, growing with the words to five lines and
   then scrolling. There is no send button while the box is empty; the round

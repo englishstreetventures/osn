@@ -325,6 +325,103 @@ describe("MessageThread under a pointer and a finger", () => {
     );
   });
 
+  for (const [state, status, role] of [
+    ["reads it again", { loading: true }, "status"],
+    ["has failed to read it", { error: "The messages did not load." }, "alert"],
+  ] as const) {
+    it(`closes the info when its thread's only message is deleted while it ${state}, and gives focus to what the thread says instead`, async () => {
+      const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(
+        THREAD.slice(0, 1),
+      );
+      const [reading, setReading] = createSignal<{ loading?: boolean; error?: string }>({});
+      render(() => (
+        <MessageThread
+          messages={messages()}
+          loading={reading().loading}
+          error={reading().error}
+          emptyHint="Hint"
+        />
+      ));
+      await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+      const panel = await menuOpens();
+      await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+      setMessages([]);
+      setReading(status);
+      flush();
+      await waitFor(() => expect(menu()).toBeNull());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole(role).parentElement),
+      );
+    });
+  }
+
+  it("hands focus on the line saying none are left to the thread's tab stop when a message arrives", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>(THREAD.slice(0, 1));
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages([]);
+    flush();
+    const line = screen.getByText("No messages yet").parentElement;
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    setMessages(THREAD.slice(2));
+    flush();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
+  });
+
+  it("takes no focus when the messages it was loading arrive and nothing had focus", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    const [loading, setLoading] = createSignal(true);
+    render(() => <MessageThread messages={messages()} loading={loading()} emptyHint="Hint" />);
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    setMessages(THREAD);
+    setLoading(false);
+    flush();
+    expect(row("It is. I'll send a quote today.")).toBeTruthy();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves focus where the same task put it, after the line holding it gives way", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    render(() => (
+      <>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    const line = screen.getByText("No messages yet").parentElement!;
+    line.focus();
+    expect(document.activeElement).toBe(line);
+    setMessages(THREAD);
+    flush();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await new Promise(requestAnimationFrame);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("leaves the info shut when its message goes in the task that right-clicked it, and comes back", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    row("Is the barn free on 14 March?").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    setMessages(THREAD.filter((m) => m.id !== "a"));
+    flush();
+    setMessages(THREAD);
+    flush();
+    await waitFor(() => expect(row("Is the barn free on 14 March?")).toBeTruthy());
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()).toBeNull();
+  });
+
   it("shows what the open message says now, when it changes while the info is open", async () => {
     const waiting: MessageThreadItem = {
       id: "pending",
@@ -781,6 +878,50 @@ describe("MessageThread as painted", () => {
     expect(getComputedStyle(theirs!).borderTopWidth).toBe("1px");
     expect(getComputedStyle(theirs!).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(mine!.getBoundingClientRect().height).toBe(theirs!.getBoundingClientRect().height);
+  });
+
+  it("rings each line standing in for the messages as it rings a message, and centres the empty one", async () => {
+    const [shown, setShown] = createSignal<{
+      messages: readonly MessageThreadItem[];
+      loading?: boolean;
+      error?: string;
+    }>({ messages: THREAD.slice(2) });
+    render(() => (
+      <OnGround ramp="dark" class="">
+        <MessageThread
+          messages={shown().messages}
+          loading={shown().loading}
+          error={shown().error}
+          emptyHint="Hint"
+        />
+      </OnGround>
+    ));
+    const ringOf = (el: HTMLElement) => {
+      const style = getComputedStyle(el);
+      return [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.outlineColor];
+    };
+    await userEvent.keyboard("{Tab}");
+    const message = row("It is. I'll send a quote today.");
+    expect(document.activeElement).toBe(message);
+    const ring = ringOf(message);
+    expect(ring.slice(0, 3)).toEqual(["solid", "2px", "2px"]);
+    for (const [state, line] of [
+      [{ messages: [] }, () => screen.getByText("No messages yet").parentElement!],
+      [{ messages: [], loading: true }, () => screen.getByRole("status").parentElement!],
+      [
+        { messages: [], error: "The messages did not load." },
+        () => screen.getByRole("alert").parentElement!,
+      ],
+    ] as const) {
+      setShown(state);
+      flush();
+      line().focus();
+      expect(document.activeElement).toBe(line());
+      expect(ringOf(line())).toEqual(ring);
+    }
+    setShown({ messages: [] });
+    flush();
+    expect(getComputedStyle(screen.getByText("No messages yet")).textAlign).toBe("center");
   });
 
   it("puts the reply box one gap under the line saying a thread has no messages", () => {
