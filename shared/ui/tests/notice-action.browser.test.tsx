@@ -134,3 +134,80 @@ describe("NoticeAction's focus", () => {
     expect(style.outlineStyle).toBe("none");
   });
 });
+
+describe("Notice's action", () => {
+  const LONG = "Your profiles didn't load, and the list of them is not here yet.";
+
+  function geometry(box: HTMLElement) {
+    const frame = box.getBoundingClientRect();
+    const action = box.querySelector("button")!.getBoundingClientRect();
+    return {
+      width: frame.width,
+      height: frame.height,
+      left: action.left - frame.left,
+      top: action.top - frame.top,
+      actionWidth: action.width,
+    };
+  }
+
+  it.each([240, 480])(
+    "draws an action at the end of the line, where it sat as a child, at %ipx",
+    (width) => {
+      render(() => (
+        <div style={{ width: `${width}px` }}>
+          <Notice tone="danger" size="inline" data-testid="child">
+            {LONG} <NoticeAction onClick={() => {}}>Try again</NoticeAction>
+          </Notice>
+          <Notice
+            tone="danger"
+            size="inline"
+            alert
+            data-testid="slot"
+            action={<NoticeAction onClick={() => {}}>Try again</NoticeAction>}
+          >
+            {LONG}
+          </Notice>
+        </div>
+      ));
+      expect(geometry(screen.getByTestId("slot"))).toEqual(geometry(screen.getByTestId("child")));
+    },
+  );
+
+  it("draws a button below a paragraph where it sat as a child", () => {
+    const reload = () => (
+      <Button class="mt-3" variant="outline" size="sm">
+        Reload and keep my edits
+      </Button>
+    );
+    render(() => (
+      <div style={{ width: "360px" }}>
+        <Notice tone="danger" data-testid="child">
+          <p>Someone else saved while you were editing.</p>
+          {reload()}
+        </Notice>
+        <Notice tone="danger" alert data-testid="slot" action={reload()}>
+          <p>Someone else saved while you were editing.</p>
+        </Notice>
+      </div>
+    ));
+    expect(geometry(screen.getByTestId("slot"))).toEqual(geometry(screen.getByTestId("child")));
+  });
+
+  it("announces the words and the mark's word, and leaves the action out of the alert", () => {
+    render(() => (
+      <Notice
+        tone="danger"
+        size="inline"
+        alert
+        data-testid="slot"
+        action={<NoticeAction onClick={() => {}}>Try again</NoticeAction>}
+      >
+        Your profiles didn't load.
+      </Notice>
+    ));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("Error: Your profiles didn't load.");
+    expect(screen.getByTestId("slot").hasAttribute("role")).toBe(false);
+    expect(alert.contains(screen.getByRole("button", { name: "Try again" }))).toBe(false);
+  });
+});

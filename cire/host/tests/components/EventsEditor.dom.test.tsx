@@ -1011,7 +1011,10 @@ describe("EventsEditor", () => {
     const failure = screen
       .getAllByRole("alert")
       .find((alert) => /Someone else changed the schedule/.test(alert.textContent ?? ""))!;
-    expect(within(failure).getByRole("button", { name: /Reload and keep my edits/i })).toBeTruthy();
+    const reload = within(failure.parentElement!).getByRole("button", {
+      name: /Reload and keep my edits/i,
+    });
+    expect(failure.contains(reload)).toBe(false);
     expect(screen.queryByRole("dialog", { name: /Review changes before applying/i })).toBeNull();
   });
 

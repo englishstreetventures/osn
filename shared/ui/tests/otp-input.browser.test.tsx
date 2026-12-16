@@ -263,7 +263,7 @@ describe("OtpInput focus", () => {
     expect(document.activeElement).toBe(box(1));
   });
 
-  it("autofocus lands on box 1 inside a Kobalte dialog whose close button comes first", async () => {
+  it("autofocus lands on box 1 inside a dialog whose close button comes first", async () => {
     render(() => (
       <Dialog open>
         <DialogContent>

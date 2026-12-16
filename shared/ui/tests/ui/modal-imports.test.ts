@@ -38,19 +38,20 @@ function graph(entry: string): { files: Set<string>; packages: Set<string> } {
 describe.each(["ui/modal.tsx", "ui/modal-parts.tsx"])("%s's import graph", (entry) => {
   const { files, packages } = graph(resolve(SRC, entry));
 
-  it("reaches no `dialog.tsx`, which reads Kobalte's dialog at load", () => {
+  it("reaches no `dialog.tsx`, which loads UI SDK's dialog and the sheet drag", () => {
     expect([...files].map((f) => f.slice(SRC.length + 1))).not.toContain("ui/dialog.tsx");
     expect(files.size).toBeGreaterThan(0);
   });
 
-  it("loads no Kobalte", () => {
+  it("loads no Kobalte and no UI SDK dialog", () => {
     expect([...packages].filter((p) => p.startsWith("@kobalte"))).toEqual([]);
+    expect([...packages].filter((p) => p.startsWith("@ui-sdk/solid/dialog"))).toEqual([]);
   });
 });
 
 describe("the walk itself", () => {
-  it("does see `dialog.tsx`'s own Kobalte import, so a pass means something", () => {
+  it("does see `dialog.tsx`'s own UI SDK dialog import, so a pass means something", () => {
     const { packages } = graph(resolve(SRC, "ui/dialog.tsx"));
-    expect([...packages].some((p) => p.startsWith("@kobalte/core/dialog"))).toBe(true);
+    expect([...packages].some((p) => p.startsWith("@ui-sdk/solid/dialog"))).toBe(true);
   });
 });

@@ -30,16 +30,22 @@ export function PageErrorBoundary(props: { children?: JSX.Element }) {
         );
         return (
           <div class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
-            <Notice tone="danger" size="inline" alert>
-              This page didn't load.{" "}
-              <NoticeAction
-                onClick={() => {
-                  setAttempt((n) => n + 1);
-                  reset();
-                }}
-              >
-                Try again
-              </NoticeAction>
+            <Notice
+              tone="danger"
+              size="inline"
+              alert
+              action={
+                <NoticeAction
+                  onClick={() => {
+                    setAttempt((n) => n + 1);
+                    reset();
+                  }}
+                >
+                  Try again
+                </NoticeAction>
+              }
+            >
+              This page didn't load.
             </Notice>
           </div>
         );

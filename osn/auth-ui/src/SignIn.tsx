@@ -336,12 +336,18 @@ export function SignIn(props: SignInProps) {
                   />
                   <Show when={error()}>
                     {(line) => (
-                      <Notice tone="danger" size="inline" alert id={errorId}>
+                      <Notice
+                        tone="danger"
+                        size="inline"
+                        alert
+                        id={errorId}
+                        action={
+                          <Show when={line().passkey}>
+                            <NoticeAction onClick={openRecovery}>Lost your passkey?</NoticeAction>
+                          </Show>
+                        }
+                      >
                         {line().text}
-                        <Show when={line().passkey}>
-                          {" "}
-                          <NoticeAction onClick={openRecovery}>Lost your passkey?</NoticeAction>
-                        </Show>
                       </Notice>
                     )}
                   </Show>

@@ -47,7 +47,11 @@ async function open(options: {
       </DialogContent>
     </Dialog>
   ));
-  const panel = await vi.waitFor(() => screen.getByRole("dialog"));
+  const panel = await vi.waitFor(() => {
+    const el = screen.getByRole("dialog");
+    if (el.hasAttribute("data-starting-style")) throw new Error("its entry has not started");
+    return el;
+  });
   for (const run of document.getAnimations()) {
     if (run.timeline instanceof DocumentTimeline) run.finish();
   }

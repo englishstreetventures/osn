@@ -19,7 +19,6 @@ import { AuthHeader } from "./AuthHeader";
 import { createCopy } from "./clipboard";
 import { LoadFailed } from "./LoadFailed";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
-import { exitWaitMs, OnUnmount } from "./sheet-exit";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 import { stepAction, ViewStep } from "./ViewParts";
 
@@ -161,6 +160,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   const rotateLineId = createUniqueId();
   const leaveLineId = createUniqueId();
   let heading: HTMLHeadingElement | undefined;
+  let generate: HTMLButtonElement | undefined;
 
   const unsaved = () => busy() || (codes() !== null && !acknowledged());
   let generating: Promise<void> | null = null;
@@ -175,8 +175,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   let questionOut = false;
   let settleAsk: ((leave: boolean) => void) | null = null;
   let leaving: (() => void) | null = null;
-  let leaveFallback: ReturnType<typeof setTimeout> | undefined;
-  let leavePanel: HTMLDivElement | undefined;
   async function askToLeave(): Promise<boolean> {
     if (!unsaved()) return true;
     if (questionOut) return false;
@@ -204,11 +202,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     }
     leaving = () => {
       leaving = null;
-      clearTimeout(leaveFallback);
       settle(true);
     };
-    flush();
-    leaveFallback = setTimeout(() => leaving?.(), exitWaitMs(leavePanel));
   }
   const unsavedCodes: UnsavedCodes = { askToLeave };
 
@@ -311,6 +306,9 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
 
   function cancelStepUp() {
     setPending(false);
+    flush();
+    const active = document.activeElement;
+    if (active === null || active === document.body) generate?.focus();
   }
 
   function copyToClipboard() {
@@ -406,6 +404,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
               )}
             </Show>
             <Button
+              ref={generate}
               variant={noCodes() ? "default" : "secondary"}
               class="self-start max-md:h-10"
               onClick={requestGenerate}
@@ -498,9 +497,11 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         onOpenChange={(open) => {
           if (!open) answer(false);
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) queueMicrotask(() => leaving?.());
+        }}
       >
-        <DialogContent ref={(el) => (leavePanel = el)} presentation="sheet" class="md:max-w-sm">
-          <OnUnmount onGone={() => queueMicrotask(() => leaving?.())} />
+        <DialogContent presentation="sheet" class="md:max-w-sm">
           <AuthHeader host="dialog" title="Leave without saving your codes?" />
           <ViewStep
             host="dialog"

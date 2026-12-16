@@ -230,8 +230,8 @@ is that Musubi's look is the lab's default, base rules included: every story
 inherits Musubi's hairline on a bare `border`, its 2px `--ui-focus` outline on
 `:focus-visible`, and its `transition-ui-colors` utility, which `tools/lab/src/lab.css`
 does not define again. Its contract block reaches every story too: shared
-dialog and card titles draw at 14px and 500, and every Kobalte overlay fades
-with no scale, as in Musubi. A story that shows the contract's default lends
+dialog and card titles draw at 14px and 500, and every overlay drawn with the
+shared entry and exit fades with no scale, as in Musubi. A story that shows the contract's default lends
 `initial` for the tokens it needs, as `DialogStory` does. A story with its own
 design language sets the `--ui-*` contract inline on a wrapper instead of
 importing its own CSS ([[#Stories for auth and cire components]]); cire's

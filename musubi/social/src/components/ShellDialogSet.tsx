@@ -12,7 +12,7 @@ import type { ShellDialog } from "./ShellDialogs";
 export function ShellDialogSet(props: {
   open: ShellDialog | null;
   onOpenChange: (dialog: ShellDialog, open: boolean) => void;
-  onCloseAutoFocus: (event: Event) => void;
+  finalFocus: () => HTMLElement | null;
 }) {
   return (
     <AuthDialogs
@@ -20,7 +20,7 @@ export function ShellDialogSet(props: {
       onShowRegisterChange={(open) => props.onOpenChange("register", open)}
       showSignIn={props.open === "sign-in"}
       onShowSignInChange={(open) => props.onOpenChange("sign-in", open)}
-      onCloseAutoFocus={props.onCloseAutoFocus}
+      finalFocus={props.finalFocus}
     />
   );
 }

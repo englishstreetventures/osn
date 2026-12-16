@@ -1,21 +1,29 @@
+import { Portal, type ComponentProps, type JSX } from "@solidjs/web";
 import {
-  Dialog as KobalteDialog,
-  useDialogContext,
-  type DialogContentOptions,
-  type DialogContextValue,
-  type DialogRootProps,
-} from "@kobalte/core/dialog";
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import type { ComponentProps, JSX, ValidComponent } from "@solidjs/web";
+  createDialogController,
+  Dialog as SdkDialog,
+  DialogBackdrop as SdkDialogBackdrop,
+  DialogClose as SdkDialogClose,
+  DialogContent as SdkDialogContent,
+  DialogDescription as SdkDialogDescription,
+  DialogTitle as SdkDialogTitle,
+  DialogTrigger as SdkDialogTrigger,
+  type DialogDismissAttemptDetails,
+  type DialogFinalFocus,
+  type DialogInitialFocus,
+  type DialogOpenChangeDetails,
+} from "@ui-sdk/solid/dialog";
 import { clsx } from "clsx";
 import {
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   flush,
   omit,
   onSettled,
   Show,
+  untrack,
   useContext,
   type Accessor,
   type Component,
@@ -23,7 +31,6 @@ import {
 } from "solid-js";
 
 import { readsLinearEasing, settleCurve } from "../lib/spring";
-import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
 import {
   CLOSE_GLYPH,
   FOOTER_ROW,
@@ -32,7 +39,7 @@ import {
   stickyHeader,
   TITLE_TYPE,
 } from "./modal-parts";
-import type { PartProps } from "./props";
+import type { PartProps, SafeProps } from "./props";
 import {
   CLOSE_ENDS_WITHIN_PX,
   closesOnRelease,
@@ -44,103 +51,173 @@ import {
   type DragSample,
 } from "./sheet-drag";
 
+interface DialogState {
+  open: Accessor<boolean>;
+  dismissible: () => boolean;
+  close: (event?: Event) => void;
+  scrim: Accessor<HTMLElement | undefined>;
+  setScrim: (el: HTMLElement) => void;
+  drag: { sync?: (open: boolean) => void };
+}
+
+const DialogStateContext = createContext<DialogState | null>(null);
+
+const TOASTER = [".ui-toaster"];
+const SHIELD_LAYER = "2147483000";
+
+type DialogProps = {
+  /** Whether the dialog is open. Pass it with `onOpenChange` to control the dialog. */
+  open?: boolean;
+  /** Whether the dialog starts open, when nothing passes `open`. */
+  defaultOpen?: boolean;
+  /**
+   * Runs when the dialog asks to open or close, with why in `details.reason`.
+   * A controlled dialog changes only when its host passes the new `open`; a
+   * host that leaves `open` alone refuses.
+   */
+  onOpenChange?: (open: boolean, details: DialogOpenChangeDetails) => void;
+  /** Runs once the dialog has finished opening or closing, after its animation. */
+  onOpenChangeComplete?: (open: boolean) => void;
+  /**
+   * False while the host refuses to be dismissed: Escape, a press outside and
+   * Android's back then do nothing but call `onDismissAttempt`, and a drag of
+   * the sheet gives with resistance and goes back, calling nothing. A close
+   * button inside the dialog is the host's to disable. Defaults to true.
+   */
+  dismissible?: boolean;
+  /** Runs when a dismissal was refused because `dismissible` is false. */
+  onDismissAttempt?: (details: DialogDismissAttemptDetails) => void;
+  children?: JSX.Element;
+};
+
 /**
- * The dialog's root: Kobalte's, with the open state held here so the scrim and
- * the panel stay drawn while they leave (`exit-hold.ts`). It takes Kobalte's
- * root props, `open`, `defaultOpen` and `onOpenChange` among them, as
- * Kobalte's root does.
+ * The dialog's root: UI SDK's modal dialog, drawn in `<body>`. While it is
+ * open the rest of the page is inert to the pointer, the keyboard and
+ * assistive tech, except the toaster (`.ui-toaster`), so a toast is still
+ * announced, and every live region on the page as it opens (`aria-live`,
+ * `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with
+ * whatever is inside it; a node added to `<body>` after it opens is not made
+ * inert. While it leaves, a clear layer over the page takes any press, so a
+ * tap during the exit reaches nothing. Focus goes back as it closes: to the
+ * content's `finalFocus` where one is given, else to where it was before the
+ * dialog opened. When that has gone, a dialog its own `DialogTrigger` opened
+ * gives it to the nearest control still on the page, and any other leaves it
+ * on `<body>`.
  */
-function Dialog(props: DialogRootProps) {
+function Dialog(props: DialogProps) {
   const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);
-  const isOpen = () => props.open ?? held();
-  const change = (open: boolean) => {
-    setHeld(open);
-    props.onOpenChange?.(open);
+  const [present, setPresent] = createSignal(false);
+  const [scrim, setScrim] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
+  const controller = createDialogController();
+  const drag: DialogState["drag"] = {};
+  let last: boolean | undefined;
+  const open = createMemo(() => {
+    const value = props.open ?? held();
+    if (value !== last) {
+      last = value;
+      const sync = drag.sync;
+      if (sync) untrack(() => sync(value));
+    }
+    return value;
+  });
+  createEffect(open, (value) => {
+    if (value) setPresent(true);
+  });
+  const change = (value: boolean, details: DialogOpenChangeDetails) => {
+    setHeld(value);
+    props.onOpenChange?.(value, details);
   };
-  const exit = createExitHold(isOpen);
-  const others = omit(props, "open", "defaultOpen", "onOpenChange", "forceMount", "children");
+  const complete = (value: boolean) => {
+    if (!value) setPresent(false);
+    props.onOpenChangeComplete?.(value);
+  };
+  const state: DialogState = {
+    open,
+    dismissible: () => props.dismissible !== false,
+    close: (event) => {
+      controller.close({ reason: "swipe", event });
+    },
+    scrim,
+    setScrim,
+    drag,
+  };
   return (
-    <ExitHoldContext value={exit}>
-      <KobalteDialog
-        {...others}
-        open={isOpen()}
+    <DialogStateContext value={state}>
+      <SdkDialog
+        open={open()}
         onOpenChange={change}
-        forceMount={props.forceMount === true || exit.mounted()}
+        onOpenChangeComplete={complete}
+        dismissible={props.dismissible !== false}
+        onDismissAttempt={props.onDismissAttempt}
+        persistentElements={TOASTER}
+        container={typeof document === "undefined" ? undefined : document.body}
+        controller={controller}
       >
         {props.children}
-      </KobalteDialog>
-    </ExitHoldContext>
+      </SdkDialog>
+      <Show when={!open() && present()}>
+        <Portal>
+          <div
+            data-dialog-shield=""
+            class="base:fixed base:inset-0"
+            style={{ "z-index": SHIELD_LAYER }}
+          />
+        </Portal>
+      </Show>
+    </DialogStateContext>
   );
 }
 
-const DialogTrigger = KobalteDialog.Trigger;
+type DialogTriggerProps = Omit<
+  ComponentProps<typeof SdkDialogTrigger>,
+  "innerHTML" | "innerText" | "textContent" | "controller"
+>;
+
+/** The button that opens the dialog: a native `<button type="button">`, unless `render` draws it. */
+function DialogTrigger(props: DialogTriggerProps) {
+  return <SdkDialogTrigger {...props} />;
+}
+
 const DIALOG_CLOSE_TREATMENT = {
   bare: "",
   glyph: CLOSE_GLYPH,
 } satisfies Readonly<Record<"bare" | "glyph", string>>;
 
-/**
- * Polymorphic, because `as={Button}` is the documented way to spell the labelled
- * close control the `bare` treatment exists for. A concrete
- * `ComponentProps<"button">` here would drop Kobalte's `as` from the type while
- * leaving it working at runtime — the prop lands in `others` and Kobalte honours
- * it — so the contract and the behaviour would disagree silently.
- */
-type DialogCloseProps<T extends ValidComponent = "button"> = PolymorphicProps<
-  T,
-  { treatment?: keyof typeof DIALOG_CLOSE_TREATMENT; class?: string; children?: JSX.Element }
->;
+type DialogCloseProps = Omit<
+  ComponentProps<typeof SdkDialogClose>,
+  "class" | "innerHTML" | "innerText" | "textContent"
+> & {
+  treatment?: keyof typeof DIALOG_CLOSE_TREATMENT;
+  class?: string;
+};
 
-function DialogClose<T extends ValidComponent = "button">(props: DialogCloseProps<T>) {
-  const own = props as DialogCloseProps;
-  const others = omit(own, "class", "treatment");
+/**
+ * A button that closes the dialog: a native `<button>`, unless `render` draws
+ * it, as `render={(attrs) => <Button {...attrs} variant="outline" />}` draws
+ * the labelled close control the `bare` treatment is for. `treatment="glyph"`
+ * is the corner cross.
+ */
+function DialogClose(props: DialogCloseProps) {
+  const others = omit(props, "class", "treatment");
   return (
-    <KobalteDialog.CloseButton
-      class={clsx(DIALOG_CLOSE_TREATMENT[own.treatment ?? "bare"], own.class)}
-      {...(others as object)}
+    <SdkDialogClose
+      class={clsx(DIALOG_CLOSE_TREATMENT[props.treatment ?? "bare"], props.class)}
+      {...others}
     />
   );
 }
 
-const DialogPortal: ParentComponent = (props) => {
-  return <KobalteDialog.Portal>{props.children}</KobalteDialog.Portal>;
-};
-
 const DIALOG_SCRIM_MOTION = {
   centred:
-    "base:data-[expanded]:animate-in base:data-[closed]:animate-out base:data-[closed]:fade-out-0 base:data-[expanded]:fade-in-0",
+    "base:data-[open]:animate-in base:data-[open]:fade-in-0 base:data-[ending-style]:animate-out base:data-[ending-style]:fade-out-0",
   sheet:
-    "md:base:data-[expanded]:animate-in md:base:data-[closed]:animate-out md:base:data-[closed]:fade-out-0 md:base:data-[expanded]:fade-in-0 " +
-    "max-md:base:data-[expanded]:animate-sheet-in max-md:base:data-[closed]:animate-sheet-out " +
-    "max-md:base:data-[closed]:opacity-0 max-md:base:starting:opacity-0",
+    "md:base:data-[open]:animate-in md:base:data-[open]:fade-in-0 md:base:data-[ending-style]:animate-out md:base:data-[ending-style]:fade-out-0 " +
+    "max-md:base:data-[open]:animate-sheet-in max-md:base:data-[ending-style]:animate-sheet-out " +
+    "max-md:base:data-[ending-style]:opacity-0 max-md:base:data-[starting-style]:opacity-0",
   bottom:
-    "base:data-[expanded]:animate-sheet-in base:data-[closed]:animate-sheet-out " +
-    "base:data-[closed]:opacity-0 base:starting:opacity-0",
+    "base:data-[open]:animate-sheet-in base:data-[ending-style]:animate-sheet-out " +
+    "base:data-[ending-style]:opacity-0 base:data-[starting-style]:opacity-0",
 } satisfies Readonly<Record<"centred" | "sheet" | "bottom", string>>;
-
-/**
- * The veil behind the panel. It paints the contract's scrim role,
- * `--ui-scrim`, which `Modal`'s `::backdrop` reads too, so an app that maps it
- * once gets one backdrop for both; unmapped, it is black at 50%.
- * `presentation` matches the panel's, which `DialogContent` passes on.
- */
-const DialogOverlay: Component<
-  PartProps<ComponentProps<"div">> & { presentation?: keyof typeof DIALOG_SCRIM_MOTION }
-> = (props) => {
-  const others = omit(props, "class", "presentation", "ref");
-  const ref = useExitPart<HTMLDivElement>(props.ref);
-  return (
-    <KobalteDialog.Overlay
-      ref={ref}
-      class={clsx(
-        "base:fixed base:inset-0 base:z-50 base:bg-ui-scrim",
-        DIALOG_SCRIM_MOTION[props.presentation ?? "centred"],
-        props.class,
-      )}
-      {...others}
-    />
-  );
-};
 
 const DIALOG_CENTRED =
   "base:top-1/2 base:left-1/2 base:max-w-lg base:-translate-x-1/2 base:-translate-y-1/2 base:rounded-ui-lg";
@@ -164,14 +241,14 @@ const DIALOG_PRESENTATION = {
 
 const DIALOG_MOTION = {
   centred:
-    "base:data-[expanded]:animate-in base:data-[closed]:animate-out base:data-[closed]:fade-out-0 base:data-[expanded]:fade-in-0 base:data-[closed]:zoom-out base:data-[expanded]:zoom-in",
+    "base:data-[open]:animate-in base:data-[open]:fade-in-0 base:data-[open]:zoom-in base:data-[ending-style]:animate-out base:data-[ending-style]:fade-out-0 base:data-[ending-style]:zoom-out",
   sheet:
-    "md:base:data-[expanded]:animate-in md:base:data-[closed]:animate-out md:base:data-[closed]:fade-out-0 md:base:data-[expanded]:fade-in-0 md:base:data-[closed]:zoom-out md:base:data-[expanded]:zoom-in " +
-    "max-md:base:data-[expanded]:animate-sheet-in max-md:base:data-[closed]:animate-sheet-out " +
-    "max-md:base:data-[closed]:sheet-hidden max-md:base:starting:sheet-hidden",
+    "md:base:data-[open]:animate-in md:base:data-[open]:fade-in-0 md:base:data-[open]:zoom-in md:base:data-[ending-style]:animate-out md:base:data-[ending-style]:fade-out-0 md:base:data-[ending-style]:zoom-out " +
+    "max-md:base:data-[open]:animate-sheet-in max-md:base:data-[ending-style]:animate-sheet-out " +
+    "max-md:base:data-[ending-style]:sheet-hidden max-md:base:data-[starting-style]:sheet-hidden",
   bottom:
-    "base:data-[expanded]:animate-sheet-in base:data-[closed]:animate-sheet-out " +
-    "base:data-[closed]:sheet-hidden base:starting:sheet-hidden",
+    "base:data-[open]:animate-sheet-in base:data-[ending-style]:animate-sheet-out " +
+    "base:data-[ending-style]:sheet-hidden base:data-[starting-style]:sheet-hidden",
 } satisfies Readonly<Record<keyof typeof DIALOG_PRESENTATION, string>>;
 
 const DIALOG_SCROLL_PADDING =
@@ -179,7 +256,7 @@ const DIALOG_SCROLL_PADDING =
 
 interface SheetHandle {
   dragging: Accessor<boolean>;
-  always: boolean;
+  presentation: () => keyof typeof DIALOG_PRESENTATION;
 }
 const SheetHandleContext = createContext<SheetHandle | null>(null);
 
@@ -224,18 +301,34 @@ function transitionOf(el: Element, property: string): Animation | undefined {
     .find((a) => a instanceof CSSTransition && a.transitionProperty === property);
 }
 
+function raiseToasters(event: Event) {
+  if ((event as ToggleEvent).newState !== "open") return;
+  for (const toaster of document.querySelectorAll<HTMLElement>(".ui-toaster:popover-open")) {
+    toaster.hidePopover();
+    toaster.showPopover();
+  }
+}
+
+function revealFocus(event: FocusEvent) {
+  const target = event.target;
+  if (target instanceof HTMLElement && target.matches(":focus-visible")) {
+    target.scrollIntoView({ block: "nearest" });
+  }
+}
+
 function sheetDrag(
   panel: HTMLElement,
-  context: DialogContextValue,
-  options: { dismissible: () => boolean; setDragging: (dragging: boolean) => void },
+  dialog: DialogState,
+  setDragging: (dragging: boolean) => void,
 ) {
   let phase: SheetPhase = "idle";
   let press: Press | undefined;
   let landing = 0;
   let landingTimer: ReturnType<typeof setTimeout> | undefined;
   let swallowUntil = 0;
+  let leavingMotion = true;
 
-  const scrim = () => context.overlayRef();
+  const scrim = () => dialog.scrim();
   const style = () => getComputedStyle(panel);
   const draggable = () => style().getPropertyValue("--ui-sheet-drag").trim() === "1";
   const fades = () => style().getPropertyValue("--ui-sheet-transition").trim() === "opacity";
@@ -280,6 +373,7 @@ function sheetDrag(
   }
 
   const moving = () => phase === "settling" || transitionOf(panel, "transform") !== undefined;
+  const leaving = () => phase === "dismissing";
 
   function startDrag(p: Press, event: PointerEvent, fromPress: boolean) {
     const caught = moving();
@@ -291,11 +385,11 @@ function sheetDrag(
     p.base = caught ? freeze(motion) : 0;
     if (!caught) hold(motion);
     p.originY = caught || !fromPress ? event.clientY : p.y0;
-    p.refused = !options.dismissible();
+    p.refused = !dialog.dismissible();
     p.dragging = true;
     phase = "dragging";
     panel.setAttribute("data-dragging", "");
-    options.setDragging(true);
+    setDragging(true);
     panel.style.boxShadow = `0 ${p.height - corner}px 0 0 ${surface}, var(--ui-elev-2)`;
     if (p.type !== "touch") window.getSelection()?.removeAllRanges();
   }
@@ -312,7 +406,7 @@ function sheetDrag(
     swallowUntil = 0;
     if (press || !event.isPrimary) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (!context.isOpen() || phase === "closing" || phase === "dismissing") return;
+    if (!dialog.open() || phase === "closing" || phase === "dismissing") return;
     const target = event.target;
     if (!(target instanceof Element) || target.closest(TEXT_ENTRY)) return;
     if (!draggable()) return;
@@ -378,7 +472,7 @@ function sheetDrag(
   function onPointerUp(event: PointerEvent) {
     if (!press || event.pointerId !== press.id) return;
     press.samples.push({ y: event.clientY, t: event.timeStamp });
-    end(false);
+    end(false, event);
   }
   function onPointerCancel(event: PointerEvent) {
     if (press && event.pointerId === press.id) end(true);
@@ -400,20 +494,24 @@ function sheetDrag(
     event.stopPropagation();
   }
 
-  function end(cancelled: boolean) {
-    const p = press;
-    press = undefined;
+  function unlisten() {
     window.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerup", onPointerUp, true);
     window.removeEventListener("pointercancel", onPointerCancel, true);
+  }
+
+  function end(cancelled: boolean, event?: Event) {
+    const p = press;
+    press = undefined;
+    unlisten();
     if (!p) return;
     if (panel.hasPointerCapture?.(p.id)) panel.releasePointerCapture(p.id);
     if (!p.dragging) return;
     panel.removeAttribute("data-dragging");
-    options.setDragging(false);
+    setDragging(false);
     if (p.moved) swallowUntil = performance.now() + 350;
     const speed = cancelled ? 0 : releaseSpeed(p.samples);
-    const refused = p.refused || !options.dismissible();
+    const refused = p.refused || !dialog.dismissible();
     const closes = closesOnRelease({
       offset: p.offset,
       travel: (p.samples[p.samples.length - 1]?.y ?? p.y0) - p.y0,
@@ -422,14 +520,14 @@ function sheetDrag(
       refused,
       cancelled,
     });
-    const leaving = sheetSpeed(speed, p.raw, p.height, refused);
-    if (closes && dismiss(p, leaving)) return;
-    springBack(p, leaving);
+    const pace = sheetSpeed(speed, p.raw, p.height, refused);
+    if (closes && dismiss(p, pace, event)) return;
+    springBack(p, pace);
   }
 
-  function dismiss(p: Press, speed: number): boolean {
-    const motion = !fades();
-    const curve = motion
+  function dismiss(p: Press, speed: number, event?: Event): boolean {
+    leavingMotion = !fades();
+    const curve = leavingMotion
       ? settleCurve(p.offset, p.height, speed, { endWithinPx: CLOSE_ENDS_WITHIN_PX })
       : null;
     const timed = [panel, scrim()].filter((el) => el !== undefined);
@@ -441,18 +539,14 @@ function sheetDrag(
       el.style.transitionDuration = time;
       el.style.transitionTimingFunction = readsLinearEasing() ? curve.easing : curve.fallback;
     }
-    context.close();
     flush();
-    if (context.isOpen()) {
-      for (const el of timed) el.style.removeProperty("transition");
-      hold();
-      phase = "dragging";
-      return false;
-    }
-    phase = "dismissing";
-    if (motion) panel.style.removeProperty("transform");
-    scrim()?.style.removeProperty("opacity");
-    return true;
+    dialog.close(event);
+    flush();
+    if (leaving()) return true;
+    for (const el of timed) el.style.removeProperty("transition");
+    hold();
+    phase = "dragging";
+    return false;
   }
 
   function springBack(p: Press, speed: number) {
@@ -526,16 +620,20 @@ function sheetDrag(
       phase = "idle";
       return;
     }
-    if (phase === "closing" || phase === "dismissing") return;
+    if (phase === "closing") {
+      phase = "dismissing";
+      if (leavingMotion) panel.style.removeProperty("transform");
+      scrim()?.style.removeProperty("opacity");
+      return;
+    }
+    if (phase === "dismissing") return;
     if (press) {
       const p = press;
       press = undefined;
-      window.removeEventListener("pointermove", onPointerMove, true);
-      window.removeEventListener("pointerup", onPointerUp, true);
-      window.removeEventListener("pointercancel", onPointerCancel, true);
+      unlisten();
       if (panel.hasPointerCapture?.(p.id)) panel.releasePointerCapture(p.id);
       panel.removeAttribute("data-dragging");
-      options.setDragging(false);
+      setDragging(false);
     }
     if (phase === "idle") return;
     cancelLanding();
@@ -560,143 +658,135 @@ function sheetDrag(
   };
 }
 
-function SheetDrag(props: {
-  dismissible: () => boolean;
-  setDragging: (dragging: boolean) => void;
-}) {
-  const context = useDialogContext();
-  let drag: ReturnType<typeof sheetDrag> | undefined;
-  createEffect(
-    () => context.contentRef(),
-    (panel) => {
-      if (!panel) return;
-      const wired = sheetDrag(panel, context, props);
-      drag = wired;
-      return () => {
-        wired.detach();
-        if (drag === wired) drag = undefined;
-      };
-    },
-  );
-  createEffect(
-    () => context.isOpen(),
-    (open) => {
-      drag?.openChanged(open);
-    },
-    { defer: true },
-  );
-  return null;
-}
-
-type DialogContentProps = PartProps<ComponentProps<"div">> &
-  Pick<
-    DialogContentOptions,
-    "onEscapeKeyDown" | "onInteractOutside" | "onOpenAutoFocus" | "onCloseAutoFocus"
-  > & {
-    presentation?: keyof typeof DIALOG_PRESENTATION;
-    /**
-     * False while the host refuses to close: a drag then gives with resistance
-     * and goes back, and Escape and a press outside do nothing. A close button
-     * inside the dialog is the host's to disable, as `StepUpDialog` disables
-     * Cancel. Defaults to true.
-     */
-    dismissible?: boolean;
-  };
+type DialogContentProps = PartProps<SafeProps<"div">> & {
+  presentation?: keyof typeof DIALOG_PRESENTATION;
+  /**
+   * Where focus goes as it opens: by default an `autofocus` control, else the
+   * first control, else the panel. `"content"` is the panel itself, `"none"`
+   * leaves focus where it is, and an element, a selector or a function names
+   * one.
+   */
+  initialFocus?: DialogInitialFocus;
+  /**
+   * Where focus goes as it closes: an element, a selector, or a function read
+   * at the close, which may run twice and so must not change anything; one
+   * that returns `null` falls back to where focus was before it opened.
+   * `"none"` leaves focus alone, for a host that places it itself.
+   */
+  finalFocus?: DialogFinalFocus;
+};
 
 /**
- * The panel. Its plane is `--ui-surface`, its shadow the contract's raised
- * elevation, `--ui-elev-2` — the one `Modal`, the raised `Card` and the accent
- * menu cast — so an app that maps it once themes every raised panel.
+ * The scrim and the panel. The scrim paints the contract's scrim role,
+ * `--ui-scrim`, which `Modal`'s `::backdrop` reads too, so an app that maps it
+ * once gets one backdrop for both; unmapped, it is black at 50%. The panel's
+ * plane is `--ui-surface`, its shadow the contract's raised elevation,
+ * `--ui-elev-2` — the one `Modal`, the raised `Card` and the accent menu cast
+ * — so an app that maps it once themes every raised panel.
  *
- * At every width, sheet or card, it is at most 85% of the window tall and
- * scrolls past that, as one box, header and footer included. It names its
+ * At every width, sheet or card, the panel is at most 85% of the window tall
+ * and scrolls past that, as one box, header and footer included. It names its
  * scroll position (`scroll-edge-timeline`) for the fade under `DialogHeader`,
  * and keeps focus clear of that header as it scrolls (`DIALOG_SCROLL_PADDING`),
- * a control the focus trap wraps onto included: the trap focuses it with the
- * browser's own scroll into view.
+ * a control the focus trap wraps onto included.
  *
- * As a sheet below `md` it can be dragged down to close (`sheetDrag`); while a
- * drag holds it, no text in it is selected. `dismissible={false}` refuses the
- * drag, Escape and a press outside. A press on a node marked
- * `data-kb-top-layer`, such as a `PopoverContent` opened from inside it, is
- * not outside, and never reaches `onInteractOutside`. A host closes or refuses in
- * `onOpenChange` at once: one that closes later is read as a refusal, and
- * its sheet springs back before it leaves.
+ * `presentation="sheet"` is a sheet below `md` and the card from `md`;
+ * `"bottom"` is a sheet at every width. A sheet can be dragged down to close
+ * (`sheetDrag`); while a drag holds it, no text in it is selected. The root's
+ * `dismissible={false}` refuses the drag. A host closes or refuses in
+ * `onOpenChange`: one that refuses and closes later sees its sheet spring back
+ * and then leave from where it is.
+ *
+ * A popover, info popover or tooltip opened from inside it draws above it and
+ * takes presses; a press on one is not a press outside. A toaster in the top
+ * layer is raised above it as it opens, so toasts keep painting over the
+ * scrim where they did.
  */
 const DialogContent: ParentComponent<DialogContentProps> = (props) => {
+  const dialog = useContext(DialogStateContext);
+  if (!dialog) throw new Error("DialogContent must be used inside <Dialog>.");
   const others = omit(
     props,
     "class",
     "children",
     "presentation",
-    "dismissible",
-    "onEscapeKeyDown",
-    "onInteractOutside",
-    "onOpenAutoFocus",
+    "initialFocus",
+    "finalFocus",
     "ref",
   );
-  const ref = useExitPart<HTMLDivElement>(props.ref);
   const presentation = () => props.presentation ?? "centred";
-  const dismissible = () => props.dismissible !== false;
-  const [dragging, setDragging] = createSignal(false);
-  const onEscapeKeyDown: DialogContentOptions["onEscapeKeyDown"] = (event) => {
-    props.onEscapeKeyDown?.(event);
-    if (!dismissible()) event.preventDefault();
-  };
-  const onInteractOutside: DialogContentOptions["onInteractOutside"] = (event) => {
-    const target = event.target;
-    if (target instanceof Element && target.closest("[data-kb-top-layer]") !== null) {
-      event.preventDefault();
-      return;
-    }
-    props.onInteractOutside?.(event);
-    if (!dismissible()) event.preventDefault();
-  };
-  const onOpenAutoFocus = (event: Event) => {
-    props.onOpenAutoFocus?.(event);
-    const panel = event.currentTarget;
-    const active = document.activeElement;
-    if (panel instanceof Element && active !== panel && panel.contains(active)) {
-      event.preventDefault();
-    }
-  };
+  const [panel, setPanel] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
+  const [dragging, setDragging] = createSignal(false, { ownedWrite: true });
+  createEffect(
+    () => [panel(), presentation() !== "centred"] as const,
+    ([el, sheet]) => {
+      if (!el) return;
+      el.addEventListener("toggle", raiseToasters);
+      el.addEventListener("focusin", revealFocus);
+      const wired = sheet ? sheetDrag(el, dialog, setDragging) : undefined;
+      if (wired) dialog.drag.sync = wired.openChanged;
+      return () => {
+        el.removeEventListener("toggle", raiseToasters);
+        el.removeEventListener("focusin", revealFocus);
+        if (!wired) return;
+        wired.detach();
+        if (dialog.drag.sync === wired.openChanged) dialog.drag.sync = undefined;
+      };
+    },
+  );
   return (
-    <DialogPortal>
-      <DialogOverlay presentation={presentation()} />
-      <KobalteDialog.Content
-        ref={ref}
+    <>
+      <SdkDialogBackdrop
+        ref={(el: HTMLElement) => {
+          dialog.setScrim(el);
+        }}
         class={clsx(
-          "base:bg-ui-surface base:border-ui-hairline base:fixed base:z-50 base:w-full base:border base:shadow-[var(--ui-elev-2)] base:focus:outline-none",
+          "base:fixed base:inset-0 base:z-50 base:bg-ui-scrim",
+          DIALOG_SCRIM_MOTION[presentation()],
+        )}
+      />
+      <SdkDialogContent
+        ref={[
+          (el: HTMLElement) => {
+            setPanel(el);
+          },
+          props.ref,
+        ]}
+        initialFocus={props.initialFocus}
+        finalFocus={props.finalFocus}
+        class={clsx(
+          "base:bg-ui-surface base:border-ui-hairline base:fixed base:z-50 base:w-full base:border base:shadow-[var(--ui-elev-2)] base:outline-none",
           presentation() !== "bottom" && DIALOG_CENTRED,
           "base:max-h-[85dvh] base:overflow-y-auto base:scroll-edge-timeline",
           "base:data-[dragging]:select-none max-md:base:data-[dragging]:cursor-grabbing",
           DIALOG_SCROLL_PADDING,
           DIALOG_PRESENTATION[presentation()],
           DIALOG_MOTION[presentation()],
+          "[&[data-ending-style]_*]:transition-none",
           props.class,
         )}
-        onEscapeKeyDown={onEscapeKeyDown}
-        onInteractOutside={onInteractOutside}
-        onOpenAutoFocus={onOpenAutoFocus}
         {...others}
       >
-        <Show when={presentation() !== "centred"}>
-          <SheetDrag dismissible={dismissible} setDragging={setDragging} />
-        </Show>
-        <SheetHandleContext
-          value={
-            presentation() === "centred" ? null : { dragging, always: presentation() === "bottom" }
-          }
-        >
-          {props.children}
-        </SheetHandleContext>
-      </KobalteDialog.Content>
-    </DialogPortal>
+        <SheetHandleContext value={{ dragging, presentation }}>{props.children}</SheetHandleContext>
+      </SdkDialogContent>
+    </>
   );
 };
 
 const SHEET_HANDLE = "max-md:base:touch-none max-md:base:select-none";
 const BOTTOM_HANDLE = "base:touch-none base:select-none";
+
+function handleClasses(sheet: SheetHandle | null) {
+  const presentation = sheet?.presentation() ?? "centred";
+  if (!sheet || presentation === "centred") return undefined;
+  if (presentation === "bottom") {
+    return [BOTTOM_HANDLE, sheet.dragging() ? "base:cursor-grabbing" : "base:cursor-grab"];
+  }
+  return [
+    SHEET_HANDLE,
+    sheet.dragging() ? "max-md:base:cursor-grabbing" : "max-md:base:cursor-grab",
+  ];
+}
 
 const DialogHeader: Component<ComponentProps<"div">> = (props) => {
   const others = omit(props, "class", "ref");
@@ -710,21 +800,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
         if (typeof props.ref === "function") props.ref(el);
       }}
       data-dialog-header=""
-      class={clsx(
-        HEADER_ROW,
-        "base:bg-ui-surface",
-        SCROLL_EDGE,
-        sheet && (sheet.always ? BOTTOM_HANDLE : SHEET_HANDLE),
-        sheet &&
-          (sheet.always
-            ? sheet.dragging()
-              ? "base:cursor-grabbing"
-              : "base:cursor-grab"
-            : sheet.dragging()
-              ? "max-md:base:cursor-grabbing"
-              : "max-md:base:cursor-grab"),
-        props.class,
-      )}
+      class={clsx(HEADER_ROW, "base:bg-ui-surface", SCROLL_EDGE, handleClasses(sheet), props.class)}
       {...others}
     />
   );
@@ -735,35 +811,40 @@ const DialogFooter: Component<ComponentProps<"div">> = (props) => {
   return <div class={clsx(FOOTER_ROW, props.class)} {...others} />;
 };
 
-/**
- * The dialog's heading. Its weight is the contract's title weight,
- * `--ui-weight-title` through `font-ui-title`, which falls back to 600, so an
- * app that maps nothing keeps the semibold title it always had.
- */
-const DialogTitle: Component<PartProps<ComponentProps<"h2">>> = (props) => {
-  const others = omit(props, "class");
-  return <KobalteDialog.Title class={clsx(TITLE_TYPE, props.class)} {...others} />;
+type TextPartProps<P> = Omit<P, "class" | "innerHTML" | "innerText" | "textContent"> & {
+  class?: string;
 };
 
-const DialogDescription: Component<PartProps<ComponentProps<"p">>> = (props) => {
+/**
+ * The dialog's heading, which names it: an `<h2>`, unless `render` draws it.
+ * Its weight is the contract's title weight, `--ui-weight-title` through
+ * `font-ui-title`, which falls back to 600, so an app that maps nothing keeps
+ * the semibold title it always had.
+ */
+function DialogTitle(props: TextPartProps<ComponentProps<typeof SdkDialogTitle>>) {
+  const others = omit(props, "class");
+  return <SdkDialogTitle class={clsx(TITLE_TYPE, props.class)} {...others} />;
+}
+
+/** A sentence that describes the dialog while it is open: a `<p>`, unless `render` draws it. */
+function DialogDescription(props: TextPartProps<ComponentProps<typeof SdkDialogDescription>>) {
   const others = omit(props, "class");
   return (
-    <KobalteDialog.Description
+    <SdkDialogDescription
       class={clsx("base:text-ui-ink-secondary base:text-ui-base", props.class)}
       {...others}
     />
   );
-};
+}
 
 export {
   Dialog,
   DialogTrigger,
   DialogClose,
-  DialogPortal,
-  DialogOverlay,
   DialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,
   DialogDescription,
 };
+export type { DialogProps, DialogContentProps, DialogCloseProps, DialogTriggerProps };

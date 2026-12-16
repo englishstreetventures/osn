@@ -85,6 +85,7 @@ function expectSecondaryCancel(sheet: HTMLElement) {
 }
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document
     .getAnimations()
     .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));

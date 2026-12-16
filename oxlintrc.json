@@ -176,6 +176,12 @@
     // "error", so the count is zero, not tolerated.
     "house/no-base-variant-at-call-site": "error",
 
+    // An open Dialog (UI SDK's) leaves every live region on the page readable
+    // and operable, so its announcements still reach a screen reader. A
+    // control inside one would stay pressable behind the dialog, so a live
+    // region holds words only; a Notice takes its control as `action`.
+    "house/no-control-in-live-region": "error",
+
     // Only the last doc block in front of a declaration is attached to it, so
     // a stack means an editor shows the reader the wrong text and whatever the
     // earlier block described has quietly lost its comment. Raised to "error"
@@ -519,6 +525,39 @@
               {
                 "group": ["@osn/api", "@osn/api/**", "@osn/db", "@osn/db/**", "!@osn/db/display-name"],
                 "message": "pulse-api calls osn-api over HTTP (services/graphBridge.ts); of OSN's packages it imports only @osn/db/display-name (wiki/shared/s2s-patterns.md)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // cire/vendor renders no Dialog: four of its controls sit inside a live
+      // region (BillingPanel.tsx's status line, ClaimApp.tsx's listing link),
+      // each suppressing house/no-control-in-live-region on that ground. A
+      // Dialog leaves every live region on the page operable, so the first
+      // one here would leave those controls pressable behind it. A later
+      // override's options replace an earlier one's, so the law-set pattern is
+      // repeated here.
+      "files": ["cire/vendor/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/laws/**"],
+                "message": "A Bend law set ships in nothing; import its model only from tests (wiki/osn/account-deletion-laws.md)."
+              },
+              {
+                "group": [
+                  "@shared/ui/ui/dialog",
+                  "@shared/ui/ui/modal",
+                  "@ui-sdk/*/dialog",
+                  "@ui-sdk/*/alert-dialog",
+                  "@ui-sdk/*/drawer"
+                ],
+                "message": "cire/vendor renders no Dialog, and four controls in live regions rest on that (BillingPanel.tsx, ClaimApp.tsx, each with a house/no-control-in-live-region suppression). Move those controls out of their regions and drop the suppressions before a dialog comes here (wiki/conventions/house-lint-rules.md)."
               }
             ]
           }

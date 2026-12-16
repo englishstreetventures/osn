@@ -75,7 +75,7 @@ function LeaveDialog(props: {
 }) {
   return (
     <Dialog>
-      <DialogTrigger as={Button}>Open dialog</DialogTrigger>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open dialog</DialogTrigger>
       <DialogContent presentation={props.presentation}>
         <DialogHeader>
           <DialogTitle ref={props.title}>Leave this event?</DialogTitle>
@@ -87,10 +87,10 @@ function LeaveDialog(props: {
           {props.children}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Stay
           </DialogClose>
-          <DialogClose as={Button} variant="destructive">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="destructive" />}>
             Leave
           </DialogClose>
         </DialogFooter>
@@ -211,9 +211,9 @@ export const DialogSheetDrag: Story<{ body: string; dismissible: boolean } & Sto
     dismissible: { kind: "boolean" },
   },
   render: (args) => (
-    <Dialog>
-      <DialogTrigger as={Button}>Open a sheet</DialogTrigger>
-      <DialogContent presentation="sheet" dismissible={args.dismissible}>
+    <Dialog dismissible={args.dismissible}>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open a sheet</DialogTrigger>
+      <DialogContent presentation="sheet">
         <DialogHeader>
           <DialogTitle>{args.body === "tall" ? "Switch profile" : "Leave this event?"}</DialogTitle>
         </DialogHeader>
@@ -233,10 +233,10 @@ export const DialogSheetDrag: Story<{ body: string; dismissible: boolean } & Sto
           )}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Stay
           </DialogClose>
-          <DialogClose as={Button} variant="destructive">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="destructive" />}>
             Leave
           </DialogClose>
         </DialogFooter>
@@ -260,7 +260,7 @@ export const DialogScrollEdge: Story<{ presentation: string } & StoryArgs> = {
   controls: { presentation: { kind: "select", options: ["sheet", "centred"] } },
   render: (args) => (
     <Dialog>
-      <DialogTrigger as={Button}>Open a long dialog</DialogTrigger>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open a long dialog</DialogTrigger>
       <DialogContent presentation={args.presentation === "centred" ? "centred" : "sheet"}>
         <DialogHeader>
           <DialogTitle>Edit organisation</DialogTitle>
@@ -271,10 +271,10 @@ export const DialogScrollEdge: Story<{ presentation: string } & StoryArgs> = {
           ))}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Cancel
           </DialogClose>
-          <DialogClose as={Button}>Save</DialogClose>
+          <DialogClose render={(attrs) => <Button {...attrs} />}>Save</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

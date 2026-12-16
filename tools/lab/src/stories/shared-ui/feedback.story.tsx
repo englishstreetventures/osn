@@ -188,7 +188,8 @@ export const NoticeInCire = () => (
 
 /**
  * `NoticeAction`, the underlined button that ends a line and does something
- * about it. It keeps the line's ink in every tone, so check it on each: the
+ * about it, passed as the notice's `action`, so it sits after the words and
+ * outside the line's alert. It keeps the line's ink in every tone, so check it on each: the
  * underline and its 500 weight tell it from the words, never its colour. Tab
  * onto it for `Button`'s focus ring; it does not press. Each press counts
  * below, so the keyboard can be checked too. The boxed sample is `warn`:
@@ -203,31 +204,43 @@ export const NoticeActions = () => {
         <h3 class="text-meta text-subtle">inline, each tone</h3>
         <For each={TONES}>
           {(tone) => (
-            <Notice size="inline" tone={tone}>
-              Your profiles didn't load. <NoticeAction onClick={press}>Try again</NoticeAction>
+            <Notice
+              size="inline"
+              tone={tone}
+              action={<NoticeAction onClick={press}>Try again</NoticeAction>}
+            >
+              Your profiles didn't load.
             </Notice>
           )}
         </For>
       </section>
       <section class="flex flex-col gap-3">
         <h3 class="text-meta text-subtle">under a field</h3>
-        <Notice size="inline" tone="danger">
-          That passkey didn't work. <NoticeAction onClick={press}>Lost your passkey?</NoticeAction>
+        <Notice
+          size="inline"
+          tone="danger"
+          alert
+          action={<NoticeAction onClick={press}>Lost your passkey?</NoticeAction>}
+        >
+          That passkey didn't work.
         </Notice>
       </section>
       <section class="flex flex-col gap-3">
         <h3 class="text-meta text-subtle">in a box</h3>
-        <Notice tone="warn">
-          For your security, sign in again to finish this.{" "}
-          <NoticeAction onClick={press}>Sign in again</NoticeAction>
+        <Notice tone="warn" action={<NoticeAction onClick={press}>Sign in again</NoticeAction>}>
+          For your security, sign in again to finish this.
         </Notice>
       </section>
       <section class="flex flex-col gap-3">
         <h3 class="text-meta text-subtle">a line that wraps, 240px</h3>
         <div class="w-60">
-          <Notice size="inline" tone="danger">
-            Too many attempts. Wait a while, then try again.{" "}
-            <NoticeAction onClick={press}>Try again</NoticeAction>
+          <Notice
+            size="inline"
+            tone="danger"
+            alert
+            action={<NoticeAction onClick={press}>Try again</NoticeAction>}
+          >
+            Too many attempts. Wait a while, then try again.
           </Notice>
         </div>
       </section>

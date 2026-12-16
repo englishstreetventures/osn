@@ -45,18 +45,16 @@ export function CreateProfileSheet() {
       onOpenChange={(next) => {
         if (!next) closeCreateProfile();
       }}
+      dismissible={!creating()}
     >
       <ResponsiveDialogContent
-        dismissible={!creating()}
         ref={() => {
           const active = document.activeElement;
           opener = active instanceof HTMLElement && active !== document.body ? active : null;
         }}
-        onCloseAutoFocus={(event) => {
-          if (opener?.isConnected) return;
-          event.preventDefault();
-          document.querySelector<HTMLElement>("[data-account-menu]")?.focus();
-        }}
+        finalFocus={() =>
+          opener?.isConnected ? opener : document.querySelector<HTMLElement>("[data-account-menu]")
+        }
       >
         <AuthHeader host="dialog" title="Create a new profile" />
         <CreateProfileForm

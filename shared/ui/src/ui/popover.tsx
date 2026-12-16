@@ -80,7 +80,7 @@ const POPOVER_PADDING = {
 } satisfies Readonly<Record<"none" | "tight" | "default" | "loose", string>>;
 
 const PANEL_BOX =
-  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:pointer-events-auto base:z-50 base:w-60 base:rounded-ui-md base:border base:outline-none";
+  "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:w-60 base:rounded-ui-md base:border base:outline-none";
 
 const PANEL = {
   default: `${PANEL_BOX} base:wrap-break-word base:text-ui-sm base:shadow-md`,
@@ -150,9 +150,9 @@ type PopoverContentProps = PartProps<SafeProps<"div">> &
  * stays in that place's form and inherits what the house panel does not set;
  * in `<body>` where the browser has no top layer; and inside another UI SDK
  * popup, in that popup's container. `undefined` is the house default, so an
- * expression that can be `undefined` ends in `?? null`. It carries `data-kb-top-layer`, so a Kobalte
- * `Dialog` it opens from neither hides it from assistive tech nor counts a
- * press on it as outside.
+ * expression that can be `undefined` ends in `?? null`. Opened from inside a
+ * `Dialog`, it draws above it, stays readable, and a press on it is not a
+ * press outside the dialog.
  *
  * `variant="accent"` is cire's portal look, as the menu's `accent`
  * (`menu-classes.ts`): the same raised panel on the app's own `--elev-2`
@@ -217,7 +217,6 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
       initialFocus={props.initialFocus ?? "none"}
       finalFocus={props.finalFocus}
       container={container()}
-      data-kb-top-layer=""
       class={clsx(
         PANEL[props.variant ?? "default"],
         props.focusRing !== false && [OUTLINE, (props.initialFocus ?? "none") === "none" && RING],
@@ -227,9 +226,7 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
       )}
       {...others}
     >
-      <div data-kb-top-layer="" class="contents">
-        {props.children}
-      </div>
+      {props.children}
     </SdkPopoverContent>
   );
 };

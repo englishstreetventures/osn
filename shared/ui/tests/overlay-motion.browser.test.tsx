@@ -538,12 +538,12 @@ describe("a sheet's slide", () => {
 
   function holdSheet(way: "in" | "out", seek: Seek) {
     let caught: Caught | undefined;
-    const state = way === "in" ? "data-expanded" : "data-closed";
+    const state = way === "in" ? "data-open" : "data-ending-style";
     const listen = (event: TransitionEvent) => {
       if (caught || !SHEET_MOVES.has(event.propertyName)) return;
       const panel = event.target;
       if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
-      if (!panel.hasAttribute(state)) return;
+      if (!panel.hasAttribute(state) || panel.hasAttribute("data-starting-style")) return;
       const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
       for (const run of runs) {
         run.pause();
@@ -617,7 +617,7 @@ describe("a sheet's slide", () => {
     moved.stop();
     runs.stop();
     const on = (target: Element, property: string) =>
-      moved.ran.filter((r) => r.target === target && r.property === property);
+      moved.ran.filter((r) => r.target === target && r.property === property && !r.starting);
     return {
       panel: on(panel, "transform"),
       scrim: on(scrim, "opacity"),
@@ -884,7 +884,7 @@ describe("a sheet's slide", () => {
     release([...held.runs, ...turned.runs]);
     await settled(turned.panel);
     expect(Math.abs(readSheet(turned.panel).shift)).toBeLessThanOrEqual(0.5);
-    expect(turned.panel.hasAttribute("data-expanded")).toBe(true);
+    expect(turned.panel.hasAttribute("data-open")).toBe(true);
   });
 
   it("carried from 1440px to 390px while open, moves to the bottom edge without sliding", async () => {
@@ -1024,7 +1024,9 @@ describe("a sheet's slide", () => {
       await gone();
       moved.stop();
       runs.stop();
-      const mine = moved.ran.filter((r) => r.target === panel || r.target === scrim);
+      const mine = moved.ran.filter(
+        (r) => (r.target === panel || r.target === scrim) && !r.starting,
+      );
       expect(mine.filter((r) => r.property !== "opacity").map((r) => r.property)).toEqual([]);
       const curve = rootEasing("--ui-ease-sheet");
       const sheetPace = [

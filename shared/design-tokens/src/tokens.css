@@ -349,7 +349,8 @@
  * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
- * the way shadcn/ui does — `data-[expanded]:animate-in`, `fade-out-0` — with
+ * the way shadcn/ui does — `data-[open]:animate-in` (`data-[expanded]` on
+ * Kobalte's `DropdownMenu`), `fade-out-0` — with
  * class names from the `tailwindcss-animate` plugin, which this repository
  * does not install. They are defined here instead: one mechanism, built on the
  * motion tokens above, with no dependency and nothing for an app to install.
@@ -373,15 +374,16 @@
  * arrivals onto its own curve leaves its exits where they were.
  *
  * Kobalte unmounts a closed panel at once. `@shared/ui`'s exit hold
- * (`exit-hold.ts`) keeps a Kobalte panel drawn while its own animations and
- * transitions run, and lets it go when they end. `Popover` is UI SDK's, which
- * holds the panel in `data-ending-style` while the exit it starts runs.
+ * (`exit-hold.ts`) keeps a Kobalte panel (`DropdownMenu`) drawn while its own
+ * animations and transitions run, and lets it go when they end. `Dialog`,
+ * `Popover` and `Tooltip` are UI SDK's, which holds the panel in
+ * `data-ending-style` while the exit it starts runs.
  *
  * Reduced motion has one home: the block after the utilities switches
  * `--ui-enter-animation` and `--ui-exit-animation` to `none`, which the two
  * `animation-name`s read. Every overlay drawn with these utilities stops
  * moving with nothing written on its own class string, and with nothing
- * running on a closing panel the exit hold lets it go at once. A `Dialog`
+ * running on a closing panel the exit hold, or UI SDK, lets it go at once. A `Dialog`
  * sheet below `md` is the one exception: the same block turns its slide into
  * a fade (below).
  *
@@ -389,13 +391,14 @@
  * through `@starting-style` and the top layer — see
  * wiki/decisions/native-dialog-over-kobalte.md.
  *
- * `Dialog` as a sheet below `md` is the one Kobalte overlay that moves by
+ * `Dialog` as a sheet below `md` is the one overlay that moves by
  * transitions: `animate-sheet-in` and `animate-sheet-out`, after the two
  * zoom utilities. It slides on `transform` and its scrim fades on `opacity`,
- * from `@starting-style` in and to the closed state out, so a sheet closed or
- * reopened part-way turns round from where it is, which keyframes cannot do.
- * The two utilities run no keyframes: the exit hold counts transitions, so
- * the slide out is what keeps a closing sheet drawn. `sheet-hidden` is where
+ * in from where `data-starting-style` puts it and out to where
+ * `data-ending-style` does, so a sheet closed or reopened part-way turns
+ * round from where it is, which keyframes cannot do. The two utilities run
+ * no keyframes: UI SDK counts transitions, so the slide out is what keeps a
+ * closing sheet drawn. `sheet-hidden` is where
  * a sheet comes from and goes to: its own height below the bottom edge, at
  * full opacity.
  */

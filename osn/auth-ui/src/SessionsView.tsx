@@ -89,12 +89,7 @@ export function SessionsView(props: SessionsViewProps) {
   const sheetLineId = createUniqueId();
   const [heading, setHeading] = createSignal<HTMLHeadingElement>();
   let everywhereElse: HTMLButtonElement | undefined;
-  function onCloseAutoFocus(event: Event) {
-    if (event.defaultPrevented || !everywhereElse?.isConnected) return;
-    event.preventDefault();
-    everywhereElse.focus();
-  }
-  const focusHooks = { onCloseAutoFocus };
+  const returnFocus = () => (everywhereElse?.isConnected ? everywhereElse : null);
 
   async function run<R>(
     what: string,
@@ -242,13 +237,9 @@ export function SessionsView(props: SessionsViewProps) {
         onOpenChange={(open) => {
           if (!open && busy() === null) setAsking(false);
         }}
+        dismissible={busy() === null}
       >
-        <DialogContent
-          presentation="sheet"
-          class="md:max-w-sm"
-          dismissible={busy() === null}
-          {...focusHooks}
-        >
+        <DialogContent presentation="sheet" class="md:max-w-sm" finalFocus={returnFocus}>
           <AuthHeader host="dialog" title="Sign out every other device?" />
           <ViewStep
             host="dialog"
