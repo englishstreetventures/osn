@@ -35,14 +35,19 @@ import type { MessageThreadItem } from "./message-bubble";
  * reaches nothing under it. Focus goes back to the message on Escape and
  * "Copy text" at once, and after a press outside once the menu has gone,
  * unless the press put focus somewhere itself, as a touch on a field does.
- * Tab closes it and moves on, as Tab would from the message.
+ * Tab closes it and moves on, as Tab would from the message. When the
+ * thread takes its message away, it closes, and focus goes to the row
+ * `returnFocusTo` gives.
  *
  * It renders where every house menu does: into the last open modal
  * `<dialog>`, else `<body>`.
  */
 
 export interface MessageInfoMenuProps {
-  /** The message the menu is about; null once the menu has closed. */
+  /**
+   * The message the menu is about. Null closes the menu: the thread passes it
+   * once the menu has closed, or once the message has left the thread.
+   */
   message: MessageThreadItem | null;
   /**
    * Where it opens, in viewport pixels. Each point the thread hands it with a
@@ -50,7 +55,10 @@ export interface MessageInfoMenuProps {
    */
   at: { x: number; y: number };
   onClose: () => void;
-  /** The message's row, where focus goes back as the menu closes. */
+  /**
+   * Where focus goes back as the menu closes: the message's row, or the
+   * thread's tab stop once the message has gone.
+   */
   returnFocusTo: () => HTMLElement | undefined;
   /** When the clipboard refuses: select the words so the reader can copy them. */
   onCopyRefused: () => void;
@@ -66,6 +74,7 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
     () => (props.message ? props.at : null),
     (at) => {
       if (at) menu.open(true);
+      else menu.close();
     },
   );
 

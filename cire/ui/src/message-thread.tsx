@@ -88,6 +88,8 @@ function clickPointer(event: MouseEvent, fallback: string): string {
  *
  * Messages are matched by id, so a send, a refetch or a new message from the
  * other side keeps every row that is still there — and the focus in it.
+ * When the message whose info is open goes, the info closes and focus goes
+ * to the thread's tab stop: the newest message, since the chosen one has gone.
  */
 export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const ordered = createMemo(() => orderMessages(props.messages));
@@ -109,9 +111,12 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const [menuFor, setMenuFor] = createSignal<MessageThreadItem | null>(null);
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
   createEffect(
-    () => ordered().length > 0,
-    (any) => {
-      if (!any) setMenuFor(null);
+    () => {
+      const open = menuFor();
+      return open !== null && !byId().has(open.id);
+    },
+    (gone) => {
+      if (gone) setMenuFor(null);
     },
   );
 
@@ -305,7 +310,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             message={menuFor()}
             at={menuAt()}
             onClose={() => setMenuFor(null)}
-            returnFocusTo={() => rowById(chosenId())}
+            returnFocusTo={() => rowById(currentId())}
             onCopyRefused={() => {
               const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
               if (fill) window.getSelection()?.selectAllChildren(fill);

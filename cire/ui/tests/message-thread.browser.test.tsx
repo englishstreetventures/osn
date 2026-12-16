@@ -249,11 +249,52 @@ describe("MessageThread under a pointer and a finger", () => {
     await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
     const first = await menuOpens();
     await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
-    await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    let shut = false;
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector("[role='menu'][data-open]")) shut = true;
+    });
+    watch.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-open"],
+    });
+    try {
+      await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    } finally {
+      watch.disconnect();
+    }
+    expect(shut).toBe(true);
     await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
     const panel = await menuOpens();
     expect(panel.hasAttribute("data-open")).toBe(true);
     await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+  });
+
+  it("closes the info when its message is deleted, and gives focus to the thread's current message", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => (
+      <>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    row("Is the barn free on 14 March?").dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    const panel = await menuOpens();
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    setMessages(THREAD.filter((m) => m.id !== "b"));
+    flush();
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()?.hasAttribute("data-open")).toBe(true);
+    setMessages(THREAD.filter((m) => m.id === "c"));
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
   });
 
   it("leaves the info shut when messages come back to a thread that emptied with it open", async () => {
@@ -273,12 +314,13 @@ describe("MessageThread under a pointer and a finger", () => {
     expect(menu()).toBeNull();
   });
 
-  it("opens the info again when one script task closes it and right-clicks the same message", async () => {
+  it("opens the info again when one script task closes it and right-clicks the same message at the same point", async () => {
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
     const first = row("Is the barn free on 14 March?");
-    await userEvent.click(first, { button: "right" });
-    await menuOpens();
     const at = { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 20 };
+    first.dispatchEvent(new MouseEvent("contextmenu", at));
+    const opened = await menuOpens();
+    await waitFor(() => expect(opened.contains(document.activeElement)).toBe(true));
     first.dispatchEvent(
       new PointerEvent("pointerdown", { ...at, buttons: 2, pointerType: "mouse" }),
     );
