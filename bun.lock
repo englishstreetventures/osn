@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.75.3",
+      "version": "0.75.4",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -446,7 +446,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.5",
+      "version": "3.66.6",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -765,7 +765,7 @@
     },
     "shared/dev-urls": {
       "name": "@shared/dev-urls",
-      "version": "0.2.4",
+      "version": "0.3.0",
       "bin": {
         "dev-env": "./src/cli.ts",
       },
@@ -1009,7 +1009,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.1.14",
+      "version": "0.2.0",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1053,7 +1053,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",

@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.66.17
+
+### Patch Changes
+
+- Updated dependencies [e8692e1]
+  - @cire/dietary@0.2.1
+  - @cire/ui@0.7.8
+
 ## 0.66.16
 
 ### Patch Changes
