@@ -739,3 +739,268 @@ describe("a handle on the menu", () => {
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Edit" }));
   });
 });
+
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+async function settled(panel: HTMLElement) {
+  await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished));
+  await frame();
+}
+
+describe("an accent menu closing", () => {
+  it("leaves the page within one frame, while a row is mid colour-transition", async () => {
+    const root = document.documentElement.style;
+    root.setProperty("--dur-fast", "2s");
+    try {
+      render(() => (
+        <DropdownMenu>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent variant="accent">
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+            <DropdownMenuItem>Share</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ));
+      await openByKeyboard();
+      await userEvent.keyboard("{ArrowDown}");
+      const panel = screen.getByRole("menu");
+      const row = screen.getByRole("menuitem", { name: "Share" });
+      await vi.waitFor(() => expect(document.activeElement).toBe(row));
+      expect(
+        row
+          .getAnimations()
+          .some((run) => run instanceof CSSTransition && run.playState === "running"),
+      ).toBe(true);
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+      await frame();
+      expect(panel.isConnected).toBe(false);
+    } finally {
+      root.removeProperty("--dur-fast");
+    }
+  });
+});
+
+describe("a default menu closing", () => {
+  it("leaves though its exit animation never ends, and a paused animation sits on it", async () => {
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await open();
+    const panel = screen.getByRole("menu");
+    await settled(panel);
+    panel.style.animationIterationCount = "infinite";
+    const paused = panel.animate([{ outlineColor: "red" }, { outlineColor: "blue" }], 60_000);
+    paused.pause();
+    let exit: string | undefined;
+    const listen = (event: AnimationEvent) => {
+      if (event.target === panel && event.animationName === "ui-exit") {
+        exit = getComputedStyle(panel).animationIterationCount;
+      }
+    };
+    document.addEventListener("animationstart", listen, true);
+    try {
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => expect(panel.isConnected).toBe(false), { timeout: 2000 });
+      expect(exit).toBe("infinite");
+    } finally {
+      document.removeEventListener("animationstart", listen, true);
+      paused.cancel();
+    }
+  });
+});
+
+describe("the menu's placement", () => {
+  it("meets its trigger's bottom edge by default, and stands a gutter off when given one", async () => {
+    render(() => (
+      <div style={{ padding: "80px", display: "flex", gap: "160px" }}>
+        <DropdownMenu placement="bottom-start">
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu placement="bottom-start" gutter={6}>
+          <DropdownMenuTrigger>Open the spaced menu</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Share</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ));
+    const flush = screen.getByRole("button", { name: "Open menu" }).getBoundingClientRect();
+    const spaced = screen
+      .getByRole("button", { name: "Open the spaced menu" })
+      .getBoundingClientRect();
+    await open();
+    let panel = screen.getByRole("menu");
+    await settled(panel);
+    expect(panel.getBoundingClientRect().top).toBeCloseTo(flush.bottom, 0);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(flush.left, 0);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await open("Open the spaced menu");
+    panel = screen.getByRole("menu");
+    await settled(panel);
+    expect(panel.getBoundingClientRect().top - spaced.bottom).toBeCloseTo(6, 0);
+  });
+
+  it("lines up with its trigger's end where a start would run past the window's 8px edge", async () => {
+    render(() => (
+      <div style={{ position: "absolute", right: "40px", top: "100px" }}>
+        <DropdownMenu placement="bottom-start">
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent class="w-60">
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ));
+    await open();
+    const panel = screen.getByRole("menu");
+    await settled(panel);
+    expect(panel.dataset.align).toBe("end");
+    expect(panel.getBoundingClientRect().right).toBeCloseTo(
+      screen.getByRole("button", { name: "Open menu" }).getBoundingClientRect().right,
+      0,
+    );
+  });
+
+  it("opens at the point it is given as its anchor", async () => {
+    let menu: DropdownMenuHandleValue | undefined;
+    render(() => (
+      <DropdownMenu placement="bottom-start" anchor={{ x: 120, y: 90 }}>
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    menu!.open(true);
+    const panel = await screen.findByRole("menu");
+    await settled(panel);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(120, 0);
+    expect(panel.getBoundingClientRect().top).toBeCloseTo(90, 0);
+  });
+
+  it("reads its anchor's rectangle again on each open, and follows it", async () => {
+    let menu: DropdownMenuHandleValue | undefined;
+    let rect = { x: 100, y: 80, width: 40, height: 20 };
+    const anchor = { getBoundingClientRect: () => rect };
+    render(() => (
+      <DropdownMenu placement="bottom-start" anchor={anchor}>
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    menu!.open(true);
+    let panel = await screen.findByRole("menu");
+    await settled(panel);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(100, 0);
+    expect(panel.getBoundingClientRect().top).toBeCloseTo(100, 0);
+    menu!.close();
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    rect = { x: 300, y: 200, width: 40, height: 20 };
+    menu!.open(true);
+    panel = await screen.findByRole("menu");
+    await settled(panel);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(300, 0);
+    expect(panel.getBoundingClientRect().top).toBeCloseTo(220, 0);
+  });
+});
+
+describe("a menu with disabled rows", () => {
+  let menu: DropdownMenuHandleValue | undefined;
+
+  function Gapped() {
+    return (
+      <DropdownMenu>
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent variant="accent">
+          <DropdownMenuItem disabled>Archive</DropdownMenuItem>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+          <DropdownMenuItem disabled>Move</DropdownMenuItem>
+          <DropdownMenuItem>Share</DropdownMenuItem>
+          <DropdownMenuItem disabled>Delete</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  const landsOn = (name: string) =>
+    vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name })));
+
+  async function press(key: string, name: string) {
+    await userEvent.keyboard(key);
+    await landsOn(name);
+  }
+
+  it("moves by the arrows, Home and End past them, wrapping both ways", async () => {
+    render(() => <Gapped />);
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    await landsOn("Rename");
+    await press("{ArrowDown}", "Share");
+    await press("{ArrowDown}", "Rename");
+    await press("{ArrowUp}", "Share");
+    await press("{ArrowUp}", "Rename");
+    await press("{End}", "Share");
+    await press("{Home}", "Rename");
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    await userEvent.keyboard("{ArrowUp}");
+    await landsOn("Share");
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    await userEvent.keyboard("{ArrowDown}");
+    await landsOn("Rename");
+  });
+
+  it("opens from a handle on the first or the last usable row", async () => {
+    render(() => <Gapped />);
+    menu!.open("first");
+    await landsOn("Rename");
+    menu!.close();
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    menu!.open("last");
+    await landsOn("Share");
+  });
+});
+
+describe("the menu's close callback", () => {
+  it("runs once the menu has closed: by Escape, by a chosen row and by a press outside", async () => {
+    const done = vi.fn();
+    render(() => (
+      <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+        <DropdownMenu onOpenChangeComplete={done}>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <p>Outside the menu</p>
+      </div>
+    ));
+    const closes = () => done.mock.calls.filter(([open]) => open === false).length;
+    await openByKeyboard();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(closes()).toBe(1));
+    await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await vi.waitFor(() => expect(closes()).toBe(2));
+    await open();
+    await userEvent.click(screen.getByText("Outside the menu"));
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await vi.waitFor(() => expect(closes()).toBe(3));
+  });
+});
