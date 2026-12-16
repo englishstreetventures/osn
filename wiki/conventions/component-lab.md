@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-16
 ---
 
 # Component Lab
@@ -274,6 +274,23 @@ and a story that throws on import becomes a `LoadFailure` row in the sidebar
 rather than a red build. `@shared/toast` and `@shared/sortable` are the case
 that made it necessary — their co-located benches are the only coverage of drag
 feel, the shift/settle animation and toast enter/leave.
+
+**Each story renders in a test of its own**, named by its id, under Vitest's
+default five-second limit; the file loads the registry with a top-level `await`
+so it can list them. Do not fold them back into one test that loops. On a laptop
+the whole set renders in about half a second, but in CI's Build & Test job, on
+four cores beside every other package's suite, the same set took 6.6 to 39
+seconds as one test, so a single limit over all of them fails on a slow runner
+whatever the branch, `main` included. Split, the slowest story is
+`cire/host/ModuleSidebar/Rail`, under a second on a heavily loaded laptop, and a
+story that throws, runs slow or logs a warning is named in the output.
+
+*Measured 2026-12-16 — `bunx --bun vitest run --reporter=verbose` in `tools/lab`
+on a ten-core Mac: 286 stories in 0.45–0.48 s, `ModuleSidebar/Rail` 35–40 ms;
+with 300 `yes` processes running, 9.7–11.4 s as one test, and at most 862 ms
+for one story when split. CI: the one test's line in the Build & Test logs of
+38 `ci.yml` runs on 2026-12-15 and 2026-12-16, 6,559–38,724 ms; the slowest,
+over its 30-second limit, was a push to `main`.*
 
 **A story that cannot run headless opts out**, in its own `meta`:
 
