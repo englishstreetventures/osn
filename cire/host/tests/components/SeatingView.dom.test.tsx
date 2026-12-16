@@ -507,6 +507,35 @@ describe("SeatingView — guest menus", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
+  it("sends no click for a press on a guest's first button that the browser cancels, and toggles once on the next press", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    let clicks = 0;
+    const heard = () => (clicks += 1);
+    trigger.addEventListener("click", heard);
+    fireEvent.pointerCancel(trigger);
+    await nextTask();
+    const expanded = trigger.getAttribute("aria-expanded");
+    const shown = screen.queryByRole("menu") !== null;
+    fireEvent.pointerUp(trigger, { button: 0 });
+    await nextTask();
+    trigger.removeEventListener("click", heard);
+    expect(clicks).toBe(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe(expanded);
+    expect(screen.queryByRole("menu") !== null).toBe(shown);
+
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(trigger, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu") !== null).toBe(!shown));
+    await nextTask();
+    expect(trigger.getAttribute("aria-expanded")).toBe(String(!shown));
+    expect(screen.queryByRole("menu") !== null).toBe(!shown);
+  });
+
   it("lets through a click the browser sends elsewhere as that press ends", async () => {
     fakeApi();
     await renderView();
