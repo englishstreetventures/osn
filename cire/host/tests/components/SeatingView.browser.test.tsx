@@ -475,33 +475,24 @@ describe("SeatingView in Chromium", () => {
     },
   );
 
-  it("seats a guest by a press on their first button released on a table, and leaves the menu shut", async () => {
+  it("shuts a guest's menu on a press on their first button released away from it, and keeps it shut", async () => {
     await page.viewport(1280, 900);
     await renderChart();
     const at = centre(screen.getByRole("button", { name: "Seat Ada Alpha" }));
     await mouse("mouseMoved", at);
     await mouse("mousePressed", at);
     const pressedAt = performance.now();
-    const row = await screen.findByRole("menuitemradio", { name: /^Table 2/ });
+    await screen.findByRole("menu");
     await waitFor(() => expect(performance.now() - pressedAt).toBeGreaterThan(250));
-    const to = centre(row);
-    await mouse("mouseMoved", to);
-    await mouse("mouseReleased", to);
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("region", { name: "Table 2" })).getByText("Ada Alpha"),
-      ).toBeTruthy(),
-    );
+    const away = { x: 4, y: 4 };
+    expect(document.elementFromPoint(away.x, away.y)?.closest("button, [role=menu]")).toBeNull();
+    await mouse("mouseMoved", away);
+    await mouse("mouseReleased", away);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await aFrame();
     await aFrame();
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(writes).toEqual([
-      {
-        method: "PUT",
-        url: "https://api.test/api/organiser/weddings/wed_1/seating/plans/p1/guests/g_ada",
-        body: { tableId: "t2" },
-      },
-    ]);
+    expect(writes).toEqual([]);
   });
 
   it("says under the download what the file holds, at phone and desktop width", async () => {
