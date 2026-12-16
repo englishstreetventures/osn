@@ -744,6 +744,17 @@ describe("the guest links a revoke and a sign-in write", () => {
   it.each([
     ["a revoke clears a kept address", OLD, revoke, { rows: 1, address: null }],
     ["a revoke leaves a link with no address alone", null, revoke, { rows: 0, address: null }],
+    [
+      "a revoke that leaves the links where they are writes none",
+      OLD,
+      organiserSessionService.revokeAllForProfile(
+        "usr_organiser",
+        undefined,
+        undefined,
+        "usr_organiser",
+      ),
+      { rows: 0, address: OLD },
+    ],
     ["a sign-in fills an empty address", null, signIn(NEW), { rows: 1, address: NEW }],
     ["a sign-in replaces another address", OLD, signIn(NEW), { rows: 1, address: NEW }],
     ["a sign-in leaves the address it brings alone", NEW, signIn(NEW), { rows: 0, address: NEW }],

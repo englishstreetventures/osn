@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
 import { guestAccountLinks, guests } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
@@ -217,6 +217,18 @@ describe("POST /internal/revoke-organiser-sessions", () => {
       expect((await post(app, SECRET, other)).status).toBe(200);
       expect(await isLive(db, since)).toBe(false);
     });
+  });
+
+  it("answers 500, which osn-api asks again on, when its write fails", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    db.run(
+      sql`CREATE TRIGGER fail_mark BEFORE INSERT ON organiser_sessions BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    );
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+    const res = await post(app, SECRET, { osnProfileId: "usr_target" });
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "revoke_failed" });
   });
 
   it("ignores a field it does not know", async () => {
