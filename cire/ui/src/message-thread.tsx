@@ -192,7 +192,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     queueMicrotask(() => {
       const active = document.activeElement;
       if (active && active !== document.body) return;
-      focusTarget()?.focus();
+      focusTarget()?.focus({ preventScroll: true });
     });
   }
 

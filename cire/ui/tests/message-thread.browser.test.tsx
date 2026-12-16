@@ -372,6 +372,28 @@ describe("MessageThread under a pointer and a finger", () => {
     );
   });
 
+  it("hands focus on the line saying none are left to a message that arrives without scrolling the page", async () => {
+    const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
+    render(() => (
+      <div style={{ "padding-top": "3000px", "padding-bottom": "3000px" }}>
+        <MessageThread messages={messages()} emptyHint="Hint" />
+      </div>
+    ));
+    const line = screen.getByText("No messages yet").parentElement!;
+    line.focus();
+    window.scrollTo(0, 120);
+    await new Promise(requestAnimationFrame);
+    expect(window.scrollY).toBe(120);
+    expect(line.getBoundingClientRect().top).toBeGreaterThan(window.innerHeight);
+    setMessages(THREAD.slice(2));
+    flush();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(row("It is. I'll send a quote today.")),
+    );
+    await new Promise(requestAnimationFrame);
+    expect(window.scrollY).toBe(120);
+  });
+
   it("takes no focus when the messages it was loading arrive and nothing had focus", async () => {
     const [messages, setMessages] = createSignal<readonly MessageThreadItem[]>([]);
     const [loading, setLoading] = createSignal(true);
