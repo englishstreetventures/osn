@@ -2,6 +2,7 @@ import type { DesignMeta } from "@cire/invite-designs";
 import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { EmailService, makeLogEmailLive } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
@@ -24,6 +25,7 @@ import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import type { RunSecret } from "./lib/run-secret";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -39,6 +41,7 @@ import { createCspReportRoutes } from "./routes/csp-report";
 import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
@@ -192,6 +195,7 @@ const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 6
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
@@ -302,6 +306,23 @@ export interface AppOptions {
    */
   deletionRecords?: DeletionRecordStore;
   /**
+   * The bucket `deletionRecords` writes to, read whole by the operator's
+   * replay of the deletion records after a restore
+   * (`POST /internal/deletion-records/replay`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry. Absent, the replay answers
+   * 501.
+   */
+  deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * The bearer the operator presents to that replay. Built from
+   * `CIRE_DELETION_REPLAY_SECRET`, which the operator puts on the Worker for a
+   * run and deletes after. Absent, or shorter than 32 characters ⇒ the route
+   * answers 501.
+   */
+  deletionReplaySecret?: RunSecret;
+  /** Override the deletion replay's rate limiter (useful for testing). */
+  deletionReplayLimiter?: RateLimiterBackend;
+  /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
    * restore of the database cannot tell an owner twice
@@ -372,7 +393,7 @@ export interface AppOptions {
    * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
    * route answers 503.
    */
-  operatorErasureSecret?: string | null;
+  operatorErasureSecret?: RunSecret;
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**
@@ -715,6 +736,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
+    deletionRecordBucket = null,
+    deletionReplaySecret = null,
+    deletionReplayLimiter = defaultDeletionReplayLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -932,6 +956,13 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         deletionRecords,
         signals: weddingSignals,
+      }),
+    )
+    .use(
+      createInternalDeletionReplayRoutes(db, {
+        secret: deletionReplaySecret,
+        bucket: deletionRecordBucket,
+        limiter: deletionReplayLimiter,
       }),
     )
     .use(

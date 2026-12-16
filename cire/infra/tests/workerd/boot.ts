@@ -61,10 +61,11 @@ async function secretsOf(names: readonly string[]): Promise<Record<string, strin
   return Object.fromEntries(names.map((name) => [name, parsed[name] ?? randomHex(32)]));
 }
 
-/** A booted cire-api, the `env` names it was given, and what workerd logged. */
+/** A booted cire-api, the `env` names and secret values it was given, and what workerd logged. */
 export interface Booted {
   readonly mf: Miniflare;
   readonly served: readonly string[];
+  readonly secrets: Readonly<Record<string, string>>;
   readonly logs: string[];
 }
 
@@ -131,6 +132,7 @@ export async function bootCireApi(
   return {
     mf,
     served: [...Object.keys(api.vars), ...Object.keys(secrets), ...bindings.map(([name]) => name)],
+    secrets,
     logs,
   };
 }

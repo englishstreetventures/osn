@@ -16,6 +16,7 @@ import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { resendEmailConfig } from "./lib/resend-email";
+import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { assetReconcileService } from "./services/asset-reconcile";
@@ -28,6 +29,7 @@ import {
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
 import { createOrganiserEmailLookupFromEnv } from "./services/osn-bridge";
+import { purgeUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
 import { retentionService, type GiftSummaryNotice } from "./services/retention";
@@ -134,6 +136,7 @@ const handler: ExportedHandler<Env> = {
     const { app, realtime } = await workerFor(env, env.DB);
 
     setExecutionCtx(request, ctx);
+    setRunSecrets(request, env);
     const response = await runInD1Session(env.DB, () => realtime(request) ?? app.fetch(request));
 
     return response;
@@ -304,18 +307,22 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        maintenanceSweeps
-          .purgeDeletedWeddings(
-            new Date(),
-            { sheets: env.SHEETS, assets: env.ASSETS },
-            { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
-          )
-          .pipe(
+        purgeUnlessStopped(
+          Effect.suspend(() =>
+            maintenanceSweeps.purgeDeletedWeddings(
+              new Date(),
+              { sheets: env.SHEETS, assets: env.ASSETS },
+              { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
+            ),
+          ).pipe(
+            Effect.asVoid,
             Effect.catch((err) =>
               Effect.logError("scheduled wedding purge failed", { reason: err.reason }),
             ),
             Effect.provide(dbLayer),
           ),
+          { bucket: env.DELETION_RECORDS, deployed: isDeployedTier(env), nowMs: Date.now() },
+        ),
       ),
     );
 
