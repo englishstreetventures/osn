@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.75.0",
+      "version": "0.75.1",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -65,7 +65,7 @@
     },
     "cire/billing": {
       "name": "@cire/billing",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/billing-worker": "workspace:*",
@@ -178,7 +178,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.7.3",
+      "version": "0.8.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -372,7 +372,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.11.4",
+      "version": "0.12.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -446,7 +446,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.3",
+      "version": "3.66.4",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -594,7 +594,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -669,7 +669,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.4.2",
+      "version": "0.5.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -688,7 +688,7 @@
     },
     "shared/billing-worker": {
       "name": "@shared/billing-worker",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -800,7 +800,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.17.1",
+      "version": "0.18.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -1198,7 +1198,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.5.3",
+      "version": "0.5.4",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",

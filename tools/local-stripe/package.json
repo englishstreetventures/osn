@@ -1,6 +1,6 @@
 {
   "name": "@tools/local-stripe",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "A Stripe that lives in the process: the API calls the billing Worker makes, and its signed webhooks, for local development and tests",
   "type": "module",
