@@ -346,8 +346,8 @@ owners, each with an `owner` seat. Two consequences:
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
   **family id** (`guests.family_id`), which no guest id finds. A no leaves
-  none to read: it deletes the guest's own, and the household's once nobody of
-  it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
+  none to read: it deletes the guest's own, with their dietary needs, and the
+  household's once nobody of it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
   hidden from the couple in four cases:
   1. an organiser has since recorded the guest as maybe;
   2. it is a household answer, and nobody invited attends while a member has
@@ -363,7 +363,8 @@ owners, each with an `owner` seat. Two consequences:
   with `answers: [{ questionId, clear: true }]`
   (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
   `dietaryAttestedName`. Both pass at any plan tier. The invite's RSVP form
-  offers the first, and no portal screen offers the second yet. The last answer of a reply with no dietary needs takes the
+  offers the first, and the portal's record form the second, for an answer the
+  couple can see. The last answer of a reply with no dietary needs takes the
   consent record with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
@@ -438,8 +439,8 @@ owners, each with an `owner` seat. Two consequences:
   `rsvp_changes` rows (which guest changed which reply, and when — no content)
   are part of that household's data: an access request returns them, and
   deleting the `families` row cascades them. That includes the
-  `host_status_set` rows an organiser's status-only save writes under the
-  household; an access answer returns them without `actor_osn_profile_id`
+  `host_status_set` rows an organiser's save writes under the household when it
+  sets a status and gives no dietary answer; an access answer returns them without `actor_osn_profile_id`
   (see the organiser attribution entry below). An organiser's
   `host_rsvp_notices` rows (their read marker and digest switch, per wedding)
   are part of the organiser's cire data; removing their seat deletes the row,
@@ -448,8 +449,8 @@ owners, each with an `owner` seat. Two consequences:
 - **Organiser attribution on RSVPs (migrations 0080, 0084).** `rsvps.recorded_by_osn_profile_id`
   and `rsvps.dietary_attested_by_osn_profile_id` name the co-host who last
   wrote a guest's reply and who attested its dietary consent, and
-  `rsvp_changes.actor_osn_profile_id` names the co-host on each status-only
-  save's change-log row. An access request from the household leaves all
+  `rsvp_changes.actor_osn_profile_id` names the co-host on the
+  change-log row of each save that set a status and gave no dietary answer. An access request from the household leaves all
   three out, as it leaves out
   `note_hidden_by_osn_profile_id`: they identify a co-host (Art. 15(4)), and
   the household sees only that a host wrote. They are the organiser's data in

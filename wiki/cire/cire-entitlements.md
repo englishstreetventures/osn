@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -195,6 +195,7 @@ gives an answer, and answers 402.
 | `GET …/budget.csv`, `GET …/tasks.csv` | The budget lines, payments and tasks the couple entered; they can take them away whatever tier the wedding is on ([[cire-budget]], [[cire-checklist-tasks]]) |
 | `GET …/seating.csv` | The seating plans the couple set out: each event's plan in use, or every plan with `?plans=all` (the archive's `seating-plans.csv`), the file the locked card offers; they can take them away whatever tier the wedding is on ([[cire-seating]]) |
 | `GET …/rsvp-questions`, `GET …/rsvp-answers`, `GET …/rsvp-answers.csv`, `GET …/catering.csv`, `GET …/catering-totals.csv` | What the couple asked and what their guests answered; a wedding that leaves Gold keeps both, and its owners can take them away ([[cire-rsvp-questions#Leaving Gold]]) |
+| `GET` and `PUT …/guests/:guestId/rsvps/:eventId` | One reply, as an organiser reads and records it. Below Gold the read offers no question and still shows the answers on file, and the save may clear one; giving one is the 402 above ([[cire-rsvp-questions#One reply, for an organiser]]) |
 | `GET …/module-rows` | How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and `seating.csv?plans=all` would carry (`{ budgetLines, tasks, gifts, seats }`; `seats` counts a row for each seat in every plan, so a guest seated in two plans is two, and one for each table nobody sits at), so a locked card offers a download only when there is something in it |
 | `POST …/archive` | The whole wedding as one ZIP, the gift, budget, checklist, seating, vendor and registry rows included: how an owner takes the wedding away, at any tier, before deleting it or their account ([[cire-development#CSV exports]]). `cire/api/tests/routes/wedding-archive.test.ts` downloads it for an Ivory wedding |
 | `PUT …/settings` with `budgetTotalMinor` | A single number written by onboarding, not the budget module ([[cire-budget]]) |

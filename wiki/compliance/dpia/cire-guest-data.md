@@ -100,27 +100,32 @@ final sign-off now turns only on the residual retention gaps below.
   household, the wedding's owners and its editor and viewer co-hosts. Both
   read one only while the reply holds that record, and the hosts only while it
   says the guest is coming: every reader asks the same test of the record as
-  the writers do (`consentCovers`).
+  the writers do (`consentCovers`). An owner or editor who opens one reply to
+  record it is told which kinds of answer are kept that they may not read (a
+  meal, an answer, a household's), so that they know what a no would delete,
+  and never what one says. The token their save then names is an HMAC under a
+  key the server holds, so it gives away nothing of those answers either
+  ([[cire-rsvp-questions#The read]]).
   A dietary-only tick by another kind of writer is refused over it (422), so
   the record always names what its own writer agreed to. **Withdrawing is as
   easy as giving** (Art. 7(3)): the household gets its own answers whatever
   the reply's status and whether or not the question is still asked, and clears
   them at any plan tier until the RSVP deadline. **A no withdraws them too**:
-  it deletes the guest's answers at that event, whoever records it, and the
-  household's once every member invited has said no and no guest they bring is
-  coming ([[cire-rsvp-questions#A no removes the answers]]), so nothing is
-  kept about a meal nobody will eat (Art. 5(1)(c)). A maybe, which an
+  it deletes the guest's answers and their dietary requirements at that event,
+  whoever records it, and the
+  household's answers once every member invited has said no and no guest they
+  bring is coming ([[cire-rsvp-questions#A no removes the answers]]), so nothing
+  is kept about a meal nobody will eat (Art. 5(1)(c)). A maybe, which an
   organiser records and the invite does not offer, hides the guest's answers from the hosts and keeps
   them where the household can clear them. The consent record goes with the last answer or dietary need
-  it stood for, and an answer given for the household goes once no member's
+  it stood for, with a no unless it covers a household answer that stays, and an answer given for the household goes once no member's
   reply holds consent that covers it, as when the guest who gave it is taken
   off the list. An owner may
   download the answers, and catering lists with meals and dietary needs, for
   the caterer. Answers go with the guest's invitation and with the 1-year
   guest-data sweep ([[retention]]). The guest
   privacy notice names this data, its basis, who may be given it and how to
-  withdraw it, and the hosts' notice lists it among guest information. No
-  screen lets a couple write a question yet, so no guest is asked one.
+  withdraw it, and the hosts' notice lists it among guest information.
 - **Relayed dietary consent.** A household member often answers for others,
   and the sheet asks for consent once per submission. The record now shows
   which member ticked the box for whom, which makes visible a gap that already
@@ -430,24 +435,32 @@ final sign-off now turns only on the residual retention gaps below.
     per-guest consent from a per-browser store — and the organiser-attested
     path has no guest browser at all.
   - **Organiser-attested variant (PR 5b).** When an organiser records a
-    phone/paper RSVP with dietary text, the guest is not present to tick the
+    phone/paper RSVP with dietary needs, a meal choice or an answer to the
+    couple's questions, the guest is not present to tick the
     form opt-in. The Art. 9(2)(a) condition is instead met by the **organiser's
-    explicit attestation** that the guest consented to storing their dietary
-    requirements: the record UI gates the dietary field behind an "I confirm the
-    guest consented…" checkbox (mirroring the guest opt-in), and the API rejects
-    (422) any non-empty dietary submitted without it — identical to the guest
+    explicit attestation** that the guest consented to storing them: the record
+    UI shows one "I confirm the guest consented…" checkbox for all of it
+    (mirroring the guest opt-in), and the API rejects
+    (422) any of it submitted without the tick — identical to the guest
     path. The row is stamped `consent_source = 'organiser_attested'` alongside
     the same server-set `dietary_consent_at` / `dietary_consent_version`
     evidence, so the stored record distinguishes **guest-given** from
     **organiser-attested** consent (who asserted it, when, which copy version).
     The version names the organiser's own wording, not the guest's:
-    `ORGANISER_DIETARY_ATTESTATION` in `@cire/dietary` holds the sentence
-    beside its version (currently `"organiser-2026-10-01"`), the portal renders
-    that sentence and sends that version, and the API refuses (422
-    `dietary_attestation_outdated`) dietary data sent with any other. Organiser
+    `ORGANISER_RSVP_ATTESTATION` in `@cire/dietary` holds the sentence
+    beside its version (currently `"organiser-2026-12-15"`): "I confirm the
+    guest consented to any dietary requirements, meal choices and answers to
+    the couple's questions being stored for this wedding and shared with the
+    couple, their caterers and the venue." The portal renders
+    that sentence and sends that version. The API also takes the older
+    `ORGANISER_DIETARY_ATTESTATION` (`"organiser-2026-10-01"`), from a page
+    loaded before the newer words, for dietary requirements and for no answer,
+    and refuses (422 `dietary_attestation_outdated`) dietary data sent with any
+    other. Organiser
     rows stored before that version carry the guest's `"2026-09-17"`.
     The box opens unticked every time, and appears only once the organiser
-    edits the dietary answer. **A save that leaves the dietary answer as it
+    gives something to store: an edited dietary answer, or a meal or answer
+    given or changed. **A yes or a maybe that leaves the dietary answer as it
     was is status-only**: the portal sends no dietary field, and the API sets
     the status and keeps the stored answer, its consent record and its
     `consent_source`, whoever gave them (owner decision). So a guest's own
@@ -459,7 +472,7 @@ final sign-off now turns only on the residual retention gaps below.
     so with several editor seats each write and each attestation traces to one
     person. The writer column holds the latest organiser writer only: once
     anyone saves over a row, the earlier writer is gone from it. So every
-    status-only save also writes a `host_status_set` row to the RSVP change log
+    save that gives no dietary answer, any no among them, also writes a `host_status_set` row to the RSVP change log
     naming the organiser (`rsvp_changes.actor_osn_profile_id`, migration 0084),
     in the same D1 batch as the status, and that row keeps who set the status
     for 90 days whatever is written over the reply after
@@ -475,26 +488,36 @@ final sign-off now turns only on the residual retention gaps below.
     with only a host's, it does show where they came from; the household
     those replies are about is its only recipient. A household rename of a plus-one clears the attester
     with the consent record it named.
-    One trade-off stands, accepted by the owner: a guest an organiser marks as
-    declined keeps their stored dietary answer until the guest or an
-    organiser clears it (the guest's own invite clears it when they decline).
-    Their meal choice and answers to the couple's questions are deleted with
-    the no.
+    **A no an organiser records keeps nothing the guest gave** (owner
+    decision): their dietary answer, meal choice and answers at that event are
+    deleted with it, as they are when the guest declines on the invite. The
+    consent record goes too, except a member's that covers an answer given for
+    their household, while that answer stays. Since the organiser is deleting
+    what somebody else wrote, the API first names each kind and refuses the
+    save until the organiser has confirmed all of them over the reply as it
+    stands (409 `removal_unconfirmed`, `reply_changed`;
+    [[cire-rsvp-questions#The save]]): a guest's newer reply or answer is
+    never deleted unseen (Art. 5(1)(d) and (f)). Migration
+    `20261216053157_clear_declined_dietary` emptied the dietary answers of
+    replies already declined, and each of their consent records with nothing
+    left under it.
     The RSVP export leaves the dietary cell blank for any declined reply, so
     the sheet that reaches caterers carries no requirement for someone who is
     not coming (Art. 5(1)(c)).
     **A plus-one's dietary data** may be recorded by an organiser under an
-    attestation of its own, which speaks of the plus-one:
-    `ORGANISER_PLUS_ONE_DIETARY_ATTESTATION` in `@cire/dietary`, currently
-    `"organiser-plus-one-2026-10-01"`, worded "I confirm the plus-one consented
-    to their dietary requirements being stored and shared with the caterers
-    for this wedding." The portal shows it in place of the guest wording on a
+    attestation of its own, which speaks of the plus-one and covers their meal
+    choice and answers too:
+    `ORGANISER_PLUS_ONE_RSVP_ATTESTATION` in `@cire/dietary`, currently
+    `"organiser-plus-one-2026-12-15"`, worded as the guest's but for "I confirm
+    the plus-one consented". The portal shows it in place of the guest wording on a
     plus-one's reply and sends its version and the plus-one's full name; the
     API stores a plus-one's dietary data from the organiser only under that
-    version (422 `plus_one_dietary_unavailable` for the guest wording, 422
+    version or the older dietary-only one
+    (`ORGANISER_PLUS_ONE_DIETARY_ATTESTATION`, `"organiser-plus-one-2026-10-01"`),
+    and their answers only under the first (422 `plus_one_dietary_unavailable` for the guest wording, 422
     `dietary_attestation_mismatch` for the plus-one wording on anyone else's
     reply) and for the name the row carries now (409 `plus_one_changed`, as on
-    the invite). The row is stamped `'organiser_attested'` with that version.
+    the invite). The row is stamped `'organiser_attested'` with the version sent.
     The owners (as the wedding's **joint controllers** — §1 Roles) are accountable for
     the truth of the attestation; cire (processor) captures it. No new
     subprocessor, no new data class beyond the `consent_source` discriminator.
@@ -538,10 +561,11 @@ final sign-off now turns only on the residual retention gaps below.
     in the same write, since a new name may be a different person
     (Art. 5(1)(d)). **An organiser may record a plus-one's
     dietary data only under the organiser's plus-one attestation** (the
-    organiser-attested variant above). **An organiser's status-only recording
+    organiser-attested variant above). **An organiser's status-only yes or maybe
     for a plus-one keeps the household's dietary answer, its consent record and
     `consent_source = 'inviter_attested'`**, and changes only the status (owner
-    decision, englishstreetventures/osn#1251), as it does for every guest. The
+    decision, englishstreetventures/osn#1251), as it does for every guest; a no
+    deletes the answer and the record, as any no does (above). On a reply kept so, the
     column then states the dietary data's consent basis, which is still the
     household's attestation, and no longer who wrote the status; who wrote it
     is `rsvps.recorded_by_osn_profile_id` and the save's `host_status_set`
