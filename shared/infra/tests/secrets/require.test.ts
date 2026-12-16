@@ -249,6 +249,28 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     ).toBe("s3cr3t".padEnd(32, "x"));
   });
 
+  test("CIRE_GUEST_LINK_SECRET is optional for cire-api on dev, refused under 32 characters when set, and taken at 32", () => {
+    const name = "CIRE_GUEST_LINK_SECRET";
+    const unset: Record<string, string> = { ...envFor("cire-api", "dev") };
+    delete unset[name];
+    expect(requireSecrets({ worker: "cire-api", stage: "dev", env: unset })[name]).toBeUndefined();
+    const short = "s3cr3t".padEnd(31, "x");
+    const error = thrown(() =>
+      requireSecrets({
+        worker: "cire-api",
+        stage: "dev",
+        env: { ...envFor("cire-api", "dev"), [name]: short },
+      }),
+    );
+    expect(error).toMatchObject({ breaksRule: [name] });
+    expect((error as Error).message).toContain("at least 32 characters");
+    expect((error as Error).message).not.toContain(short);
+    const long = { ...envFor("cire-api", "dev"), [name]: "s3cr3t".padEnd(32, "x") };
+    expect(
+      Redacted.value(requireSecrets({ worker: "cire-api", stage: "dev", env: long })[name]!),
+    ).toBe("s3cr3t".padEnd(32, "x"));
+  });
+
   test("INTERNAL_SERVICE_SECRET under 32 characters is refused on dev for both Workers that hold it; 32 is taken", () => {
     const short = "s3cr3t".padEnd(31, "x");
     for (const worker of ["osn-api", "zap-api"] as const) {

@@ -215,7 +215,7 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:` rows of `owner_notice_budget`; an enquiry the person opened
+    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
     that never reached a chat; and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
@@ -494,7 +494,37 @@ owners, each with an `owner` seat. Two consequences:
   it in the guest editor; deleting the guest deletes the row. A guest asking never to be
   emailed again keeps their suppression row, which is the record of that
   objection (Art. 21(3)); deleting it as well is erasure of the objection, and
-  an operator does it by hand on request. The same hand delete — by
+  an operator does it by hand on request.
+  The same hash finds the address's `email_confirmations` row (when it was
+  confirmed) and, over the address with any `+tag` taken off (and the dots, for
+  Gmail), its `email_confirmation_asks` row (how often it was asked, and when
+  last). The guest's `guest_comms_log` rows are found by their
+  `guest_id`: which wedding emails went, were skipped or failed, and when; no
+  address is kept there. How many confirmation emails the mailbox had that day
+  sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
+  `asks-by:` with the host's profile id). Only cire-api's
+  `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
+  with the next confirmation email or owner notice after the day. An
+  unsubscribe from a guest email is the seat's
+  `unsubscribed` suppression row and is treated as the objection above. When
+  the guest who made an opt-out for the whole wedding has been deleted, saving
+  the address again on any seat's invitation undoes it, and the address must
+  then be confirmed afresh. A
+  guest whose seat is linked to a Musubi account is mailed at that
+  account's address instead, on the hosts' legitimate interest in reaching a
+  guest where they use the account they linked (Art. 6(1)(f); how to object is
+  in [[#Art. 21 — Right to object]]). It is kept in
+  `guest_account_links.account_email` with the
+  link-box wording's version (`email_notice_version`) and any stop
+  (`mail_stopped_at`); access finds it by the account id with the rest of the
+  link, and erasure goes with the link, leaving a stop on the seat itself
+  (`reason = 'account_stopped'`, a hash of the seat's own address and nothing of
+  the account's), so erasing an account does not start the emails again. A
+  host's removal of the link leaves no stop: stopped or not, the guest is asked
+  to confirm their own address again before any other email. A guest
+  linked to an account that is not theirs may ask a host, who can remove the
+  link ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]).
+  The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household
   made against someone's address the hosts had put on its seat, when the person whose address it is asks. An erasure request from the
   attesting **organiser** replaces their id in the same pass that removes their
@@ -686,9 +716,29 @@ Same `GET /account/export` JSON bundle. Format is machine-readable + commonly us
 
 ### Art. 21 — Right to object
 
-Today: no marketing email, no LI-based processing of individuals beyond
-fraud detection and security. Objection to fraud detection / security =
-account suspension (we cannot serve the user without those). Document.
+Today: no marketing email. [[data-map]] names every processing that rests on
+legitimate interests (Art. 6(1)(f)); an objection can be made to each. Objection
+to fraud detection / security = account suspension (we cannot serve the user
+without those). Document.
+
+**A wedding's emails at a linked Musubi account's address** (cire) rest on the
+hosts' legitimate interest in reaching a guest where they use the account they
+linked ([[dpia/cire-guest-data#2. Necessity and proportionality]]). The guest
+objects in any of these ways, and gives no reason:
+
+- The stop link in an email sent there. It ends this wedding's emails at the
+  account's address and at the seat's own, for every seat the account is linked
+  to.
+- Unlinking on the invitation, or "Remove my Cire data" in the portal. Cire's
+  copy of the address goes with the link. A stop already made stays with the
+  seat.
+- Asking a host to take the link off. The guest then confirms their own address
+  again before any other email goes there.
+- Writing to the privacy address, which the stop link's page names when a link
+  does not open. Nothing in the product takes this request: it is done by hand.
+
+Emails at the address a guest or a host gave rest on consent, so stopping those
+withdraws it ([[#Art. 17 — Right of erasure]], "Guest email addresses").
 
 If a marketing channel ever lands (e.g. event-host newsletter from
 Pulse), this becomes operational: object → flag account → exclude from

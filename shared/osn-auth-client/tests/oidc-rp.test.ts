@@ -401,6 +401,12 @@ describe("completeLogin — ID token verification", () => {
     expect(result.identity.avatarUrl).toBeNull();
   });
 
+  it("leaves out an address the issuer does not say is proven", async () => {
+    const result = await completeWith({ emailVerified: false });
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.identity).toMatchObject({ osnProfileId: TEST_PROFILE_ID, email: null });
+  });
+
   it("refuses a token with no osn_profile_id (not first-party)", async () => {
     const result = await completeWith({ osnProfileId: null });
     expect(result.ok).toBe(false);

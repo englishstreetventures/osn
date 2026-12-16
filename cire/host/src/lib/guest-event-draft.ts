@@ -660,7 +660,9 @@ export interface FieldError {
  *   - a guest needs a non-blank first name;
  *   - no two guests in one household share a first name (case/space-insensitive)
  *     — the fallback match key;
- *   - name/nickname length bounds.
+ *   - name/nickname length bounds;
+ *   - an address the organiser set is one address. One left as it was loaded is
+ *     not sent, so it holds nothing back.
  * Empty-household is a WARNING server-side (not blocking), so it's not returned
  * here as a hard error.
  */
@@ -807,7 +809,8 @@ export function validateDraft(draft: DraftState, baseline?: DraftState): FieldEr
       if (g.nickname && tooLong(g.nickname)) {
         errors.push({ key: g.key, message: "Nickname is too long." });
       }
-      if (g.email !== undefined && g.email.trim().length > 0 && parseGuestEmail(g.email) === null) {
+      const address = emailEdit(g)?.email ?? null;
+      if (address !== null && parseGuestEmail(address) === null) {
         errors.push({ key: g.key, message: EMAIL_ERROR });
       }
     }

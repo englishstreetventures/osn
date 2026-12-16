@@ -29,9 +29,11 @@ import { Data, Effect } from "effect";
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
+import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
 import { accountLinksWhere, clearViaLinkFor, viaLinkRepliesWhere } from "./account-link";
+import { carryAccountStopStatements } from "./email-suppression";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -48,7 +50,7 @@ export const DELETED_PROFILE = "deleted";
 /**
  * Weddings the person owns that one erasure call takes, each its own batch.
  * Counting every statement singly, a call makes at most 1 (the read of owned
- * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 22
+ * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 24
  * (the account's clean-up), inside the 50 D1 queries one Worker invocation may
  * make on Workers Free; a host's removal, 1 + 3 per wedding + 19.
  */
@@ -555,6 +557,7 @@ interface CleanUpStep {
 
 interface CleanUpSteps {
   readonly notices: CleanUpStep;
+  readonly carried: ReadonlyArray<BatchItem<"sqlite">>;
   readonly rest: ReadonlyArray<CleanUpStep>;
 }
 
@@ -577,7 +580,12 @@ const linksOf = (
         sql`${guestAccountLinks.linkedAt} < ${restoredS}`,
       );
 
-function cleanUpSteps(db: Db, input: CleanUpInput, restoredS: number | null): CleanUpSteps {
+function cleanUpSteps(
+  db: Db,
+  input: CleanUpInput,
+  restoredS: number | null,
+  now: Date,
+): CleanUpSteps {
   const p = input.profileIds;
   const host = input.scope === "host";
   const keepsHeld = input.scope === "all_but_payout";
@@ -610,6 +618,7 @@ function cleanUpSteps(db: Db, input: CleanUpInput, restoredS: number | null): Cl
       before(hostRsvpNotices.updatedAt),
       (where) => db.delete(hostRsvpNotices).where(where),
     ),
+    carried: host ? [] : carryAccountStopStatements(db, links, now),
     rest: [
       ...(host
         ? []
@@ -633,14 +642,8 @@ function cleanUpSteps(db: Db, input: CleanUpInput, restoredS: number | null): Cl
         dayBefore(realtimeSubscribeBudget.day),
         (where) => db.delete(realtimeSubscribeBudget).where(where),
       ),
-      step(
-        ownerNoticeBudget,
-        inArray(
-          ownerNoticeBudget.key,
-          sql`(SELECT 'actor:' || value FROM json_each(${JSON.stringify(p)}))`,
-        ),
-        dayBefore(ownerNoticeBudget.day),
-        (where) => db.delete(ownerNoticeBudget).where(where),
+      step(ownerNoticeBudget, countsOnProfileOf(p), dayBefore(ownerNoticeBudget.day), (where) =>
+        db.delete(ownerNoticeBudget).where(where),
       ),
       step(
         weddings,
@@ -820,7 +823,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const p = input.profileIds;
     const host = input.scope === "host";
     const keepsHeld = input.scope === "all_but_payout";
-    const { notices, rest } = cleanUpSteps(db, input, null);
+    const { notices, carried, rest } = cleanUpSteps(db, input, null, now);
 
     const results = yield* Effect.tryPromise({
       try: () =>
@@ -867,6 +870,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
                   .where(and(inProfiles(organiserSessions.osnProfileId, p), noSeatOf(p))),
               ]
             : []),
+          ...carried,
           ...rest.map((step) => step.write),
           db
             .select({
@@ -1090,11 +1094,11 @@ export const REPLAY_ERASURE_COST = {
   /** The guarded seat delete, its notice rows, and the read of the seats the guard kept. */
   removeSeats: 3,
   /** The live clean-up's writes, less its seat delete and a host's session delete. */
-  cleanUp: { account: 19, all_but_payout: 19, host: 16 },
+  cleanUp: { account: 21, all_but_payout: 21, host: 16 },
   endSessions: 1,
   clearDeleters: 1,
-  /** The "signed in" mark, then the links. */
-  removeGuestLinks: 2,
+  /** The two that carry a link's stop to its seat, the "signed in" mark, then the links. */
+  removeGuestLinks: 4,
 } as const;
 
 /** Which replay entry point a failed statement belongs to. */
@@ -1376,17 +1380,26 @@ interface ReplayCleanUpInput {
 
 /**
  * {@link replayCleanUp}'s writes, unsent. Answers how many rows they changed,
- * a row two of them change counted twice.
+ * a row two of them change counted twice and the stops carried to seats not
+ * counted: each goes with a link that is.
  */
 export function replayCleanUpStage(
   db: Db,
   input: ReplayCleanUpInput,
 ): ReplayStage<{ readonly changed: number }> {
-  const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
+  const { notices, carried, rest } = cleanUpSteps(
+    db,
+    input,
+    restoredBeforeS(input.untilMs),
+    new Date(),
+  );
   return {
-    statements: [notices, ...rest].map((step) => step.write),
-    answer: (results) => ({
-      changed: results.reduce<number>((sum, result) => sum + rowsChanged(result), 0),
+    statements: [notices.write, ...carried, ...rest.map((step) => step.write)],
+    answer: ([noticesGone, ...results]) => ({
+      changed: [noticesGone, ...results.slice(carried.length)].reduce<number>(
+        (sum, result) => sum + rowsChanged(result),
+        0,
+      ),
     }),
   };
 }
@@ -1397,8 +1410,9 @@ export function replayCleanUpStage(
  * takes the seats the records list. Nor does it end sessions or read what the
  * live call answered from; {@link replayEndSessions} ends sessions by the
  * records. The scopes are the live ones: `account` deletes the account's guest
- * account links, first clearing the "signed in" mark on the replies their
- * seats sent; `all_but_payout` does the same but keeps the record of who holds
+ * account links, first carrying each link's stop to its seat
+ * ({@link carryAccountStopStatements}) and clearing the "signed in" mark on
+ * the replies their seats sent; `all_but_payout` does the same but keeps the record of who holds
  * a wedding's payout account where that holder still sits there as an owner;
  * `host` keeps the guest account links and vendor listing claims. A wedding's
  * deleter is cleared only once no seat of the profiles is left, as live
@@ -1415,7 +1429,7 @@ export function replayCleanUpStage(
  * since, which no column dates.
  *
  * Answers how many rows its statements changed, a row two of them change
- * counted twice; a dry run answers how many they would change on the rows as
+ * counted twice and the carried stops not counted; a dry run answers how many they would change on the rows as
  * they stand, in one read, and writes nothing.
  */
 export function replayCleanUp(
@@ -1424,7 +1438,7 @@ export function replayCleanUp(
   return Effect.gen(function* () {
     const db = yield* DbService;
     if (!input.dryRun) return yield* sendStage("cleanUp", db, replayCleanUpStage(db, input));
-    const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs));
+    const { notices, rest } = cleanUpSteps(db, input, restoredBeforeS(input.untilMs), new Date());
     const rows = yield* replayQuery("cleanUp", () =>
       db.all<{ changed: number }>(
         sql`SELECT ${sql.join(
@@ -1560,15 +1574,19 @@ export interface ReplayLinksAnswer {
   readonly clearedReplies: number;
 }
 
-/** {@link replayRemoveGuestLinks}'s writes, unsent: the mark, then the links. */
+/** {@link replayRemoveGuestLinks}'s writes, unsent: the stops, the mark, then the links. */
 export function replayRemoveGuestLinksStage(
   db: Db,
   input: ReplayLinksInput,
 ): ReplayStage<ReplayLinksAnswer> {
   const links = restoredLinks(input);
   return {
-    statements: [clearViaLinkFor(db, links), db.delete(guestAccountLinks).where(links)],
-    answer: ([cleared, deleted]) => ({
+    statements: [
+      ...carryAccountStopStatements(db, links, new Date()),
+      clearViaLinkFor(db, links),
+      db.delete(guestAccountLinks).where(links),
+    ],
+    answer: ([, , cleared, deleted]) => ({
       removedLinks: rowsChanged(deleted),
       clearedReplies: rowsChanged(cleared),
     }),
@@ -1576,12 +1594,13 @@ export function replayRemoveGuestLinksStage(
 }
 
 /**
- * Clears the "signed in" mark on the replies the seats linked to the account
+ * Carries the stop on each link to its seat ({@link carryAccountStopStatements}),
+ * clears the "signed in" mark on the replies the seats linked to the account
  * sent, then deletes the guest account links naming `accountId` or one of
  * `profileIds`, and nothing else: a link the restored rows hold for another
  * account stays, and so does one made since the restore, linked at or after
  * the second the restore finished (`untilMs`, rounded up), with the mark on
- * the replies sent through it. One batch, the mark first, as the live guest
+ * the replies sent through it. One batch, the links last, as the live guest
  * removal sends it (`accountLinkService.removeForAccount`). Answers what it
  * removed, or a dry run what it would, in one read.
  */

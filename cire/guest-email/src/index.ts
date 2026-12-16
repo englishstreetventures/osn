@@ -5,6 +5,8 @@ const MAX_LOCAL_PART_LENGTH = 64;
 
 const FORBIDDEN = /[^\u0021-\u007e]|[,;"<>()[\]\\]/u;
 
+const STRAY_DOT = /^\.|\.$|\.\./;
+
 /**
  * The stored form of an address: surrounding space removed and lower-cased,
  * so two spellings of one address store one value. The comparison the import
@@ -18,11 +20,13 @@ export function normaliseGuestEmail(raw: string): string {
 
 /**
  * Whether an already-normalised address is one this product will store: one
- * `@`, a local part of 1–64 characters, a domain of dot-separated non-empty
- * labels with at least one dot, printable ASCII only and nothing else from
- * {@link FORBIDDEN}, and at most {@link MAX_GUEST_EMAIL_LENGTH} characters in
- * all. Deliberately not a full RFC 5322 parser: it refuses what cannot be one
- * deliverable address, and any second spelling of one.
+ * `@`, a local part of 1–64 characters whose name and `+tag`s each neither
+ * start nor end with a dot nor hold two together, a domain of dot-separated
+ * non-empty labels with at least one dot, printable ASCII only and nothing else
+ * from {@link FORBIDDEN}, and at most {@link MAX_GUEST_EMAIL_LENGTH} characters
+ * in all. Deliberately not a full RFC 5322 parser: it refuses what cannot be one
+ * deliverable address, and any second spelling of one. For an address being
+ * given: one already stored is not checked again.
  */
 export function isValidGuestEmail(address: string): boolean {
   if (address.length > MAX_GUEST_EMAIL_LENGTH) return false;
@@ -31,6 +35,7 @@ export function isValidGuestEmail(address: string): boolean {
   if (parts.length !== 2) return false;
   const [local = "", domain = ""] = parts;
   if (local.length === 0 || local.length > MAX_LOCAL_PART_LENGTH) return false;
+  if (local.split("+").some((part) => STRAY_DOT.test(part))) return false;
   const labels = domain.split(".");
   if (labels.length < 2) return false;
   return labels.every((label) => label.length > 0);
@@ -40,6 +45,21 @@ export function isValidGuestEmail(address: string): boolean {
 export function parseGuestEmail(raw: string): string | null {
   const address = normaliseGuestEmail(raw);
   return isValidGuestEmail(address) ? address : null;
+}
+
+/**
+ * The mailbox an already-normalised address reaches, as far as its spelling
+ * shows: without a `+tag`, and at Gmail (`gmail.com`, `googlemail.com`, one
+ * service) without dots. For counting the emails sent to one mailbox, never
+ * for sending: mail goes to the address as it was given.
+ */
+export function guestMailbox(address: string): string {
+  const [local = "", domain = ""] = address.split("@");
+  const gmail = domain === "gmail.com" || domain === "googlemail.com";
+  const untagged = local.replace(/\+.*$/, "");
+  const box = gmail ? untagged.replaceAll(".", "") : untagged;
+  if (box === "") return address;
+  return `${box}@${gmail ? "gmail.com" : domain}`;
 }
 
 /**
@@ -60,6 +80,25 @@ export const GUEST_EMAIL_CONSENT = {
   /** Prefixed, so the stored value alone says whose words it names. */
   version: "guest-email-2026-10-21",
   text: "I’d like emails about this wedding from my hosts, sent through Cire to this address. I can remove it here at any time.",
+} as const;
+
+/**
+ * What a guest is told, in the "Link your musubi account" box before its Link
+ * button, about where the wedding's emails go once the seat is linked, and the
+ * version that names those words.
+ *
+ * The invite sends `version` with the link; the API refuses a link whose
+ * version is present and not this one, and stores it in
+ * `guest_account_links.email_notice_version`. Only a link holding a version
+ * is ever mailed at the account's address, so a link made without the words
+ * on screen keeps the seat's own address.
+ *
+ * Changing `text` means changing `version` in the same commit.
+ */
+export const ACCOUNT_EMAIL_NOTICE = {
+  /** Prefixed, so the stored value alone says whose words it names. */
+  version: "account-email-2026-12-15",
+  text: "Once linked, this wedding’s emails go to your musubi account’s email address instead of any address saved on this invite.",
 } as const;
 
 /**

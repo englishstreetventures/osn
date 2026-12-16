@@ -175,6 +175,8 @@ const BEFORE_GUARD = new Set([
   "POST /internal/account-deleted",
   "POST /internal/account-export",
   "POST /api/rsvp-digest/stop",
+  "POST /api/guest-comms/unsubscribe",
+  "POST /api/guest-comms/confirm",
   "POST /api/invite/resolve",
 ]);
 const EXEMPT = new Set(["POST /api/stripe/webhook", "POST /api/stripe/platform-webhook"]);

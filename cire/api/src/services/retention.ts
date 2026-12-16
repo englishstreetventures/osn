@@ -1,7 +1,10 @@
 import {
+  emailConfirmationAsks,
+  emailConfirmations,
   emailSuppressions,
   events,
   families,
+  guestCommsLog,
   guestEvents,
   guests,
   imports,
@@ -401,7 +404,7 @@ export const retentionService = {
           Number,
         );
       const kept = sql<number>`(${undated} and not ${dueByCreation})`.mapWith(Number);
-      const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}))`;
+      const holdsGuestData = sql`(exists (select 1 from ${families} where ${outerColumn(families.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${imports} where ${outerColumn(imports.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailSuppressions} where ${outerColumn(emailSuppressions.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailConfirmations} where ${outerColumn(emailConfirmations.weddingId)} = ${outerColumn(weddings.id)}) or exists (select 1 from ${emailConfirmationAsks} where ${outerColumn(emailConfirmationAsks.weddingId)} = ${outerColumn(weddings.id)}))`;
       const rows = yield* dbQuery(() =>
         db
           .select({
@@ -557,6 +560,13 @@ export const retentionService = {
                 db
                   .delete(emailSuppressions)
                   .where(inArray(emailSuppressions.weddingId, jsonEachIn(ids))),
+                db
+                  .delete(emailConfirmations)
+                  .where(inArray(emailConfirmations.weddingId, jsonEachIn(ids))),
+                db
+                  .delete(emailConfirmationAsks)
+                  .where(inArray(emailConfirmationAsks.weddingId, jsonEachIn(ids))),
+                db.delete(guestCommsLog).where(inArray(guestCommsLog.weddingId, jsonEachIn(ids))),
               ];
               if (familyIds.length > 0) {
                 stmts.push(

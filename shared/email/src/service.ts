@@ -80,6 +80,8 @@ export interface EmailServiceImpl {
 export interface KeyedBatchResult {
   readonly accepted: number;
   readonly refused: number;
+  /** The positions, in the inputs, of the addresses refused, ascending. */
+  readonly refusedIndexes: readonly number[];
 }
 
 export class EmailService extends Context.Service<EmailService, EmailServiceImpl>()(

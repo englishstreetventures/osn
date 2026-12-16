@@ -941,6 +941,147 @@ const STAGE_OF = {
   removeGuestLinks: "removeGuestLinks",
 } as const;
 
+describe("a stop on a restored guest link", () => {
+  const STOPPED_S = NOW_S - 3_600;
+  const SINCE_S = UNTIL_MS / 1000;
+
+  function stoppedLink(db: TestDb, id: string, account: string, linkedS = NOW_S): void {
+    seedNamed(db, id, B, account);
+    db.run(sql`DELETE FROM email_suppressions WHERE wedding_id = ${id}`);
+    db.run(
+      sql`UPDATE guests SET email = ${`${id}@example.com`}, email_hash = ${`hash_${id}`}, email_source = 'guest', email_consent_at = ${NOW_S}, email_consent_version = 'v1', email_attested_by_osn_profile_id = NULL WHERE id = ${`gst_${id}`}`,
+    );
+    db.run(
+      sql`UPDATE guest_account_links SET osn_profile_id = 'usr_any', mail_stopped_at = ${STOPPED_S}, linked_at = ${linkedS} WHERE id = ${`gal_${id}`}`,
+    );
+  }
+
+  const stopsOf = (db: TestDb) =>
+    db.all<{ guest: string; hash: string; reason: string; at: number }>(
+      sql`SELECT guest_id AS guest, email_hash AS hash, reason, created_at AS at FROM email_suppressions ORDER BY guest_id`,
+    );
+  const confirmAfter = (db: TestDb, id: string) =>
+    valueOf(db, "guests", "email_confirm_after", `id = 'gst_${id}'`);
+
+  const removals: Record<
+    string,
+    (dryRun: boolean) => Effect.Effect<unknown, ReplayErasureError, DbService>
+  > = {
+    "the link removal": (dryRun: boolean) =>
+      replayRemoveGuestLinks({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        untilMs: UNTIL_MS,
+        dryRun,
+      }),
+    "the account clean-up": (dryRun: boolean) =>
+      replayCleanUp({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: "account",
+        untilMs: UNTIL_MS,
+        dryRun,
+      }),
+    "the all_but_payout clean-up": (dryRun: boolean) =>
+      replayCleanUp({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: "all_but_payout",
+        untilMs: UNTIL_MS,
+        dryRun,
+      }),
+  };
+
+  for (const [name, removal] of Object.entries(removals)) {
+    it(`${name} carries it to the seat, and leaves another account's link and one made since the restore`, async () => {
+      const db = makeDb();
+      stoppedLink(db, "w_stopped", ACCOUNT);
+      stoppedLink(db, "w_bystander", BYSTANDER_ACCOUNT);
+      stoppedLink(db, "w_since", ACCOUNT, SINCE_S);
+      const before = snapshot(db);
+
+      const dry = await run(db, removal(true));
+      expect(snapshot(db)).toBe(before);
+      expect(await run(db, removal(false))).toEqual(dry);
+
+      expect(stopsOf(db)).toEqual([
+        {
+          guest: "gst_w_stopped",
+          hash: "hash_w_stopped",
+          reason: "account_stopped",
+          at: STOPPED_S,
+        },
+      ]);
+      expect(Number(confirmAfter(db, "w_stopped"))).toBeGreaterThan(0);
+      expect(confirmAfter(db, "w_bystander")).toBeNull();
+      expect(confirmAfter(db, "w_since")).toBeNull();
+      expect(
+        db
+          .select({ id: guestAccountLinks.id })
+          .from(guestAccountLinks)
+          .all()
+          .map((row) => row.id)
+          .toSorted(),
+      ).toEqual(["gal_w_bystander", "gal_w_since"]);
+    });
+  }
+
+  it("the host clean-up keeps the link and carries nothing", async () => {
+    const db = makeDb();
+    stoppedLink(db, "w_stopped", ACCOUNT);
+
+    await run(
+      db,
+      replayCleanUp({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: "host",
+        untilMs: UNTIL_MS,
+        dryRun: false,
+      }),
+    );
+
+    expect(stopsOf(db)).toEqual([]);
+    expect(confirmAfter(db, "w_stopped")).toBeNull();
+  });
+
+  it("the clean-up deletes every budget row of the account's from before the restore's day, the confirmation asks included", async () => {
+    const db = makeDb();
+    const keys = (profile: string) => [
+      `actor:${profile}`,
+      `asks:${profile}`,
+      `asks-by:${profile}:tag`,
+    ];
+    for (const key of [...keys(P), ...keys(B)]) {
+      for (const day of [DAY_BEFORE_RESTORE, RESTORE_DAY]) {
+        db.run(sql`INSERT INTO owner_notice_budget (key, day, sent) VALUES (${key}, ${day}, 1)`);
+      }
+    }
+
+    await run(
+      db,
+      replayCleanUp({
+        accountId: ACCOUNT,
+        profileIds: PROFILES,
+        scope: "host",
+        untilMs: UNTIL_MS,
+        dryRun: false,
+      }),
+    );
+
+    expect(
+      db
+        .all<{ key: string }>(
+          sql`SELECT key FROM owner_notice_budget WHERE day = ${DAY_BEFORE_RESTORE} ORDER BY key`,
+        )
+        .map((row) => row.key),
+    ).toEqual(keys(B).toSorted());
+    expect(
+      db.all(sql`SELECT key FROM owner_notice_budget WHERE day = ${RESTORE_DAY}`),
+    ).toHaveLength(6);
+  });
+});
+
 describe("REPLAY_ERASURE_COST", () => {
   const statementsOf = async (effect: Effect.Effect<unknown, unknown, DbService>) => {
     const db = makeDb();

@@ -79,7 +79,11 @@ describe("ResendEmailLive.sendKeyedBatch", () => {
   it("sends the batch in one call, under the key, in permissive validation", async () => {
     responder = () => Response.json({ data: ADDRESSES.map((_, i) => ({ id: `id-${i}` })) });
     const result = await run(ADDRESSES.map(notice));
-    expect(Result.isSuccess(result) && result.success).toEqual({ accepted: 3, refused: 0 });
+    expect(Result.isSuccess(result) && result.success).toEqual({
+      accepted: 3,
+      refused: 0,
+      refusedIndexes: [],
+    });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(BATCH_URL);
     expect(calls[0]!.headers.get("authorization")).toBe(`Bearer ${KEY}`);
@@ -159,7 +163,11 @@ describe("ResendEmailLive.sendKeyedBatch", () => {
         ],
       });
     const result = await run(ADDRESSES.map(notice), logger);
-    expect(Result.isSuccess(result) && result.success).toEqual({ accepted: 2, refused: 1 });
+    expect(Result.isSuccess(result) && result.success).toEqual({
+      accepted: 2,
+      refused: 1,
+      refusedIndexes: [1],
+    });
     const logged = logger.lines.join("\n");
     for (const address of ADDRESSES) expect(logged).not.toContain(address);
   });
@@ -167,6 +175,10 @@ describe("ResendEmailLive.sendKeyedBatch", () => {
   it("counts every address accepted when a 2xx body cannot be read", async () => {
     responder = () => new Response("ok", { status: 200 });
     const result = await run(ADDRESSES.map(notice));
-    expect(Result.isSuccess(result) && result.success).toEqual({ accepted: 3, refused: 0 });
+    expect(Result.isSuccess(result) && result.success).toEqual({
+      accepted: 3,
+      refused: 0,
+      refusedIndexes: [],
+    });
   });
 });

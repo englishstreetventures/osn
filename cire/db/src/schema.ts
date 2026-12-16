@@ -131,6 +131,7 @@ export const guests = sqliteTable(
     emailConsentVersion: text("email_consent_version"),
     emailAttestedByOsnProfileId: text("email_attested_by_osn_profile_id"),
     emailHash: text("email_hash"),
+    emailConfirmAfter: integer("email_confirm_after", { mode: "timestamp" }),
   },
   (t) => [
     index("guests_family_id_sort_idx").on(t.familyId, t.sortOrder),
@@ -140,15 +141,33 @@ export const guests = sqliteTable(
   ],
 );
 
+/** Why an address is on a wedding's suppression list. */
+export const SUPPRESSION_REASONS = [
+  "guest_removed",
+  "guest_corrected",
+  "guest_removed_own",
+  "unsubscribed",
+  "account_stopped",
+] as const;
+
+/** The reasons that bind only the seat the row names, never the whole wedding. */
+export const SEAT_ONLY_SUPPRESSIONS = [
+  "guest_removed_own",
+  "account_stopped",
+] as const satisfies readonly (typeof SUPPRESSION_REASONS)[number][];
+
 /**
  * Addresses a wedding must not email: the suppression list guest comms read
  * before every send (migration 20261026144244_guest_emails). A row is
  * written when a guest removes an address the hosts added to their seat
  * (`reason = 'guest_removed'`), when a guest replaces one with a different
  * address (`reason = 'guest_corrected'`: the guest has said the hosts' address
- * is wrong), and when a guest removes an address they gave themselves
- * (`reason = 'guest_removed_own'`). Sending code adds its own reasons (an
- * unsubscribe, a bounce) without DDL, since `reason` has no CHECK.
+ * is wrong), when a guest removes an address they gave themselves
+ * (`reason = 'guest_removed_own'`), when someone stops the emails from a link
+ * in one of them (`reason = 'unsubscribed'`), and when a seat's link to a
+ * Musubi account goes after that account stopped them
+ * (`reason = 'account_stopped'`). A new reason needs the trigger pair changed
+ * with it.
  *
  * Holds no address: `email_hash` is the SHA-256 hex of
  * `wedding_id + ":" + address` (`hashGuestEmail` in
@@ -159,13 +178,17 @@ export const guests = sqliteTable(
  *
  * An address is suppressed for a seat when a row matches
  * `(wedding_id, email_hash)` and either binds the wedding — every reason but
- * `guest_removed_own` — or is a `guest_removed_own` row that seat made: one
- * seat's objection to an address the hosts added stops mail to every seat
- * holding it, while removing an address the guest typed binds that seat alone.
- * `guest_id` is the seat that made the row, and only that seat putting the
- * address back clears it, so one household cannot undo another's opt-out.
- * When the guest row goes the opt-out stays, with `guest_id` NULL; a
- * `guest_removed_own` row left so binds nobody.
+ * those in {@link SEAT_ONLY_SUPPRESSIONS} — or is a seat-only row that seat
+ * holds: one seat's objection to an address the hosts added stops mail to
+ * every seat holding it, while removing an address the guest typed binds that
+ * seat alone. `account_stopped` is seat-only too: the seat's linked Musubi
+ * account had stopped the emails, and its link is gone. `guest_id` is the seat
+ * the row came from, and only that seat putting the address back clears it, so
+ * one household cannot undo another's opt-out. When the guest row goes the
+ * opt-out stays, with `guest_id` NULL: one that binds the wedding is then
+ * cleared by any seat that gives the address, which has to be confirmed again
+ * before any other email, and a seat-only row left so binds nobody. A trigger
+ * pair refuses a reason outside the list.
  */
 export const emailSuppressions = sqliteTable(
   "email_suppressions",
@@ -176,9 +199,7 @@ export const emailSuppressions = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     emailHash: text("email_hash").notNull(),
     guestId: text("guest_id").references(() => guests.id, { onDelete: "set null" }),
-    reason: text("reason", {
-      enum: ["guest_removed", "guest_corrected", "guest_removed_own"],
-    }).notNull(),
+    reason: text("reason", { enum: SUPPRESSION_REASONS }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },
   (t) => [
@@ -186,6 +207,109 @@ export const emailSuppressions = sqliteTable(
     index("email_suppressions_guest_idx")
       .on(t.guestId)
       .where(sql`guest_id IS NOT NULL`),
+  ],
+);
+
+/** The kinds of email a wedding sends its guests. */
+export const GUEST_MAIL_KINDS = [
+  "address_confirmation",
+  "save_the_date",
+  "invite_live",
+  "rsvp_chaser",
+  "rsvp_reminder",
+  "event_update",
+] as const;
+export type GuestMailKind = (typeof GUEST_MAIL_KINDS)[number];
+
+/** What came of one email to one guest. */
+export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "skipped"] as const;
+
+/**
+ * One row per guest address the guest comms pipeline was asked to mail, per
+ * kind of email: what happened to it. Holds no address, no hash and no body.
+ * An `unknown` row is written before its email goes and is the send's claim on
+ * that guest and kind, so a second send finds it and does not mail them again.
+ * `via_account` marks a seat mailed at its linked Musubi account's address or
+ * stopped from it; a host-facing read reports such a row as "linked account"
+ * and no more, so its result tells a host nothing about that address or the
+ * stop. An `address_confirmation` row keeps what came of the ask, `skipped` /
+ * `mailbox_full` when it was held back because the mailbox had its day's asks
+ * from every wedding together. A host-facing read or count shows every such row
+ * as "asked" and no more, whatever its result and reason.
+ */
+export const guestCommsLog = sqliteTable(
+  "guest_comms_log",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    guestId: text("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: GUEST_MAIL_KINDS }).notNull(),
+    result: text("result", { enum: GUEST_MAIL_RESULTS }).notNull(),
+    reason: text("reason"),
+    viaAccount: integer("via_account", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("guest_comms_log_wedding_idx").on(t.weddingId, t.createdAt),
+    index("guest_comms_log_guest_idx").on(t.guestId, t.kind, t.createdAt),
+    check(
+      "guest_comms_log_kind_ck",
+      sql`kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+    ),
+    check(
+      "guest_comms_log_result_ck",
+      sql`result in ('sent','failed','unknown','not_sent','skipped')`,
+    ),
+  ],
+);
+
+/**
+ * Addresses a wedding may mail: whoever reads the mailbox confirmed it from the
+ * link in the confirmation email. Keyed like the suppression list, by the
+ * wedding and the address's hash, so a changed address is unconfirmed by
+ * construction.
+ */
+export const emailConfirmations = sqliteTable(
+  "email_confirmations",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    emailHash: text("email_hash").notNull(),
+    confirmedAt: integer("confirmed_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.emailHash] })],
+);
+
+/**
+ * The confirmation emails a wedding has sent one mailbox, which bound the next:
+ * one every 7 days, 3 in all, until a guest saves an address of that mailbox
+ * again. `mailbox_hash` is the suppression list's hash taken over the address's
+ * mailbox form (`guestMailbox` in `@cire/guest-email`: no `+tag`, no dots at
+ * Gmail), so one mailbox is counted once however its address is spelled; it
+ * equals `email_hash` when the two forms are the same. `claim_id` names the
+ * batch that made the latest ask, so only that batch gives it back when the
+ * email did not go. An ask held back (`mailbox_full` in `guest_comms_log`) is
+ * counted and timed here like one that was made.
+ */
+export const emailConfirmationAsks = sqliteTable(
+  "email_confirmation_asks",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    mailboxHash: text("mailbox_hash").notNull(),
+    claimId: text("claim_id"),
+    requestedAt: integer("requested_at", { mode: "timestamp" }),
+    requests: integer("requests").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.mailboxHash] }),
+    check("email_confirmation_asks_requests_ck", sql`requests >= 0`),
   ],
 );
 
@@ -863,10 +987,17 @@ export const hostRsvpNotices = sqliteTable(
 );
 
 /**
- * The owner-notice email budget: how many notice emails one key has caused on
- * one UTC day. A key is `wedding:<id>` or `actor:<osn profile id>`. Shared by
- * every Worker isolate, which an in-memory limiter is not. Rows older than the
- * current day are deleted by the next notice.
+ * Emails counted against a key on one UTC day, shared by every Worker isolate,
+ * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
+ * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
+ * address confirmations count on `asks:<osn profile id>`, the profile that sends,
+ * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
+ * `asks-by:<osn profile id>:<tag>`, that profile's asks of that mailbox. The tag is
+ * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
+ * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
+ * address can be tested against it. Rows older than the current day are deleted
+ * by the next notice or the next send to guests, through the index on `day`, so
+ * that delete reads only the rows it removes.
  */
 export const ownerNoticeBudget = sqliteTable(
   "owner_notice_budget",
@@ -875,7 +1006,7 @@ export const ownerNoticeBudget = sqliteTable(
     day: text("day").notNull(),
     sent: integer("sent").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.key, t.day] })],
+  (t) => [primaryKey({ columns: [t.key, t.day] }), index("owner_notice_budget_day_idx").on(t.day)],
 );
 
 /**
@@ -941,6 +1072,13 @@ export const organiserSessions = sqliteTable(
   ],
 );
 
+/**
+ * A household member's seat tied to their Musubi account. `account_email` is
+ * the account's address, kept only for a link made with the account-email
+ * notice on screen, whose version `email_notice_version` names; a trigger pair
+ * refuses an address with no version. `mail_stopped_at` is when the account's
+ * holder stopped this wedding's emails from a link in one of them.
+ */
 export const guestAccountLinks = sqliteTable(
   "guest_account_links",
   {
@@ -956,6 +1094,9 @@ export const guestAccountLinks = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     osnAccountId: text("osn_account_id").notNull(),
     osnProfileId: text("osn_profile_id").notNull(),
+    accountEmail: text("account_email"),
+    emailNoticeVersion: text("email_notice_version"),
+    mailStoppedAt: integer("mail_stopped_at", { mode: "timestamp" }),
     linkedAt: integer("linked_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },

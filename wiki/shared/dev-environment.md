@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-15
 ---
 
 # Dev environment (cire + OSN identity)
@@ -516,6 +516,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
      -base64 32`, cire-api's alone; [[production-deploy#5.12 The owner-notice mark key 🔑]]),
+     optionally `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
+     same way, cire-api's alone; [[production-deploy#5.13 The guest link key 🔑]]),
      `STRIPE_SECRET_KEY` (a
      test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`,
      `STRIPE_PLATFORM_WEBHOOK_SECRET`. The musubi stack job's `cire_seed` step
@@ -547,7 +549,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    dev rule: a `STRIPE_SECRET_KEY` or `BILLING_STRIPE_SECRET_KEY` that is not
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
-   `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
+   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set),
+   `INTERNAL_SERVICE_SECRET` or
    `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
    equal to `INTERNAL_SERVICE_SECRET`
    ([[infrastructure-as-code#GitHub Environment secrets]]).

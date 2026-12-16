@@ -6,7 +6,7 @@ import {
   isValidRsvpSaveResponse,
   readAccountLink,
   readMember,
-  readMemberEmail,
+  readMemberMail,
 } from "../../src/components/utils";
 
 describe("isValidClaimResponse", () => {
@@ -525,7 +525,7 @@ describe("readMember", () => {
   });
 });
 
-describe("readMemberEmail", () => {
+describe("readMemberMail", () => {
   const base = { publicId: "X", familyName: "Y", members: [], events: [], rsvps: [] };
   const email = { address: "cleo@example.test", source: "guest" };
 
@@ -538,21 +538,38 @@ describe("readMemberEmail", () => {
       { address: "cleo@example.test", source: "someone" },
     ]) {
       const result = { ...base, member: { guestId: "g-1", email: bad } };
-      expect(readMemberEmail(result)).toBeNull();
+      expect(readMemberMail(result)).toEqual({ email: null, delivery: null });
       expect(readMember(result)).toEqual({ guestId: "g-1" });
       expect(isValidClaimResponse(result)).toBe(true);
     }
   });
 
   it("reads the chosen member's address and who gave it", () => {
-    expect(readMemberEmail({ ...base, member: { guestId: "g-1", email } })).toEqual(email);
+    expect(readMemberMail({ ...base, member: { guestId: "g-1", email } }).email).toEqual(email);
     expect(
-      readMemberEmail({
+      readMemberMail({
         ...base,
         member: { guestId: "g-1", email: { ...email, source: "organiser_attested" } },
-      }),
+      }).email,
     ).toEqual({ ...email, source: "organiser_attested" });
-    expect(readMemberEmail({ ...base, member: null })).toBeNull();
+    for (const none of [null, { ...base }, { ...base, member: null }]) {
+      expect(readMemberMail(none)).toEqual({ email: null, delivery: null });
+    }
+  });
+
+  it("reads where their emails go, and nothing from a value this build does not know", () => {
+    const delivery = (value: unknown) =>
+      readMemberMail({ ...base, member: { guestId: "g-1", email, delivery: value } });
+    for (const known of ["account", "stopped"] as const) {
+      expect(delivery(known)).toEqual({ email, delivery: known });
+    }
+    for (const unknown of [undefined, null, 7, "post"]) {
+      expect(delivery(unknown)).toEqual({ email, delivery: null });
+    }
+    expect(readMemberMail({ ...base, member: { guestId: "g-1", delivery: "account" } })).toEqual({
+      email: null,
+      delivery: "account",
+    });
   });
 });
 

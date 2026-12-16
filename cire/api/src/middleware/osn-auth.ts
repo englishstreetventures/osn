@@ -9,7 +9,10 @@ import { DbService } from "../db";
 import type { Db } from "../db";
 import { parseOrganiserSessionToken } from "../lib/cookie";
 import { runCire } from "../observability";
-import { organiserSessionService } from "../services/organiser-session";
+import {
+  organiserSessionService,
+  type ValidatedOrganiserSession,
+} from "../services/organiser-session";
 
 export interface OsnAuthOptions extends SharedOsnAuthOptions {
   /**
@@ -19,17 +22,12 @@ export interface OsnAuthOptions extends SharedOsnAuthOptions {
   db?: Db;
 }
 
-/**
- * The OSN profile behind a request, or undefined. The `cire_org_session`
- * cookie is tried first, then an `Authorization: Bearer` OSN access token —
- * see {@link osnAuth} for why each exists. `osnAuth()` resolves from this; the
- * realtime subscribe route, which runs before the Elysia app, calls it
- * directly.
- */
-export async function resolveOsnProfileId(
-  request: Request,
-  options: OsnAuthOptions,
-): Promise<string | undefined> {
+interface OsnCaller {
+  readonly osnProfileId: string | undefined;
+  readonly organiserSession: ValidatedOrganiserSession | null;
+}
+
+async function resolveOsnCaller(request: Request, options: OsnAuthOptions): Promise<OsnCaller> {
   const { db } = options;
   if (db) {
     const token = parseOrganiserSessionToken(request.headers.get("cookie"));
@@ -40,7 +38,7 @@ export async function resolveOsnProfileId(
           Effect.catchTag("OrganiserSessionInvalid", () => Effect.succeed(null)),
         ),
       );
-      if (session) return session.osnProfileId;
+      if (session) return { osnProfileId: session.osnProfileId, organiserSession: session };
     }
   }
 
@@ -50,7 +48,21 @@ export async function resolveOsnProfileId(
     audience: options.audience,
     issuer: options.issuer,
   });
-  return claims?.profileId;
+  return { osnProfileId: claims?.profileId, organiserSession: null };
+}
+
+/**
+ * The OSN profile behind a request, or undefined. The `cire_org_session`
+ * cookie is tried first, then an `Authorization: Bearer` OSN access token —
+ * see {@link osnAuth} for why each exists. For a caller outside that
+ * middleware, as the realtime subscribe route is, which runs before the Elysia
+ * app.
+ */
+export async function resolveOsnProfileId(
+  request: Request,
+  options: OsnAuthOptions,
+): Promise<string | undefined> {
+  return (await resolveOsnCaller(request, options)).osnProfileId;
 }
 
 /**
@@ -72,6 +84,9 @@ export async function resolveOsnProfileId(
  *    key directly. Verified by the shared client, audience enforced inside the
  *    single `jwtVerify` pass.
  *
+ * A handler also reads `organiserSession`: the cookie's validated session, with
+ * the address and names of the sign-in, or null for a Bearer caller.
+ *
  * Neither ⇒ 401. Note the response code: `@osn/client`'s `authFetch` reads a
  * 401 as "token expired" and throws the session away, so an authenticated but
  * *forbidden* caller must get 403 from the role gates downstream, never 401.
@@ -81,12 +96,12 @@ export async function resolveOsnProfileId(
  * state-changing method and the cookie is `SameSite=Lax`; that pair is the
  * whole defence and both have to stay.
  *
- * **Order.** The lookup is an Elysia `resolve`, so it runs in the before-handle
+ * **Order.** The lookup is an Elysia `derive`, so it runs in the before-handle
  * phase in `.use` order, like `sessionAuth()`. A per-IP `rateLimitMiddleware`
  * mounted before this plugin answers a refused request with 429 before the
  * organiser session query or the token verify runs. Everything that reads
  * `osnProfileId` mounts after it: the role gates (`weddingMember()` and the
- * rest, resolves too) and `rateLimitMiddlewareByUser`.
+ * rest, derives too) and `rateLimitMiddlewareByUser`.
  *
  * Unnamed: Elysia deduplicates a named plugin, and this one carries no state
  * worth sharing.
@@ -94,7 +109,7 @@ export async function resolveOsnProfileId(
 export function osnAuth(options: OsnAuthOptions) {
   return new Elysia()
     .derive("plugin", async ({ request }) => ({
-      osnProfileId: await resolveOsnProfileId(request, options),
+      ...(await resolveOsnCaller(request, options)),
     }))
     .onBeforeHandle("plugin", ({ osnProfileId, set }) => {
       if (!osnProfileId) {

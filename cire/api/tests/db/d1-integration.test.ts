@@ -6,14 +6,18 @@ import { join } from "node:path";
 import {
   directoryVendorCategories,
   directoryVendors,
+  emailConfirmations,
   emailSuppressions,
   events,
   families,
   guestAccountLinks,
+  guestCommsLog,
   guestEvents,
   guests,
   hostRsvpNotices,
   imports,
+  organiserSessions,
+  ownerNoticeBudget,
   registryClaims,
   registryContributions,
   registryItems,
@@ -54,7 +58,7 @@ import { GUEST_RSVP_CONSENT, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -71,6 +75,7 @@ import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
+import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -101,6 +106,7 @@ import {
 import { hashGuestEmail } from "../../src/services/email-suppression";
 import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/enquiries";
 import { giftExportService } from "../../src/services/gift-export";
+import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
 import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
@@ -161,6 +167,7 @@ import {
 } from "../../src/services/wedding-settings";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
@@ -965,8 +972,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
-  it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
-    const now = new Date();
+  it("F39: unlinking a seat carries its stop, clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "unlink@example.test");
+    await db.update(guests).set({ emailHash }).where(eq(guests.id, GUEST_1));
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_unlink",
       guestId: GUEST_1,
@@ -974,6 +983,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnAccountId: "acc_d1_unlink",
       osnProfileId: "usr_d1_unlink",
+      mailStoppedAt: now,
       linkedAt: now,
       updatedAt: now,
     });
@@ -994,6 +1004,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(rsvps.id, "rsvp_d1_unlink"))
       )[0]?.viaLink,
       links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+      stops: await db
+        .select({ reason: emailSuppressions.reason, at: emailSuppressions.createdAt })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.emailHash, emailHash)),
+      confirmAfresh:
+        (
+          await db
+            .select({ after: guests.emailConfirmAfter })
+            .from(guests)
+            .where(eq(guests.id, GUEST_1))
+        )[0]?.after instanceof Date,
     });
     const unlink = accountLinkService.unlink({
       familyId: FAMILY_ID,
@@ -1009,13 +1030,209 @@ describe("cire/api over real D1 (Miniflare)", () => {
     try {
       const exit = await run(Effect.exit(unlink));
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(await state()).toEqual({ viaLink: true, links: 1 });
+      expect(await state()).toEqual({
+        viaLink: true,
+        links: 1,
+        stops: [],
+        confirmAfresh: false,
+      });
     } finally {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
     await run(unlink);
-    expect(await state()).toEqual({ viaLink: false, links: 0 });
+    expect(await state()).toEqual({
+      viaLink: false,
+      links: 0,
+      stops: [{ reason: "account_stopped", at: now }],
+      confirmAfresh: true,
+    });
+  });
+
+  it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_sign_in",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_sign_in",
+      osnProfileId: "usr_d1_sign_in",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    let calls = 0;
+    const counted = createD1Db({
+      prepare: (query) => d1.prepare(query),
+      batch: (statements) => {
+        calls += 1;
+        return d1.batch(statements);
+      },
+    });
+    const signIn = (email: string) =>
+      Effect.runPromise(
+        organiserSessionService
+          .create({
+            osnProfileId: "usr_d1_sign_in",
+            osnSub: "pw_d1_sign_in",
+            email,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          })
+          .pipe(Effect.provideService(DbService, counted)),
+      );
+    const state = async () => ({
+      sessions: (
+        await db
+          .select({ id: organiserSessions.id })
+          .from(organiserSessions)
+          .where(eq(organiserSessions.osnProfileId, "usr_d1_sign_in"))
+      ).length,
+      kept: (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_sign_in"))
+      )[0]?.email,
+    });
+
+    await signIn("first@example.test");
+    expect({ calls, ...(await state()) }).toEqual({
+      calls: 1,
+      sessions: 1,
+      kept: "first@example.test",
+    });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_keep BEFORE UPDATE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      await signIn("second@example.test");
+      expect(await state()).toEqual({ sessions: 2, kept: "first@example.test" });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_keep").run();
+    }
+
+    await run(organiserSessionService.revokeAllForProfile("usr_d1_sign_in"));
+    expect(await state()).toEqual({ sessions: 0, kept: null });
+  });
+
+  it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_host",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_host",
+      osnProfileId: "usr_d1_host",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    const state = async () => ({
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+      confirmAfresh: (
+        await db
+          .select({ id: guests.id, after: guests.emailConfirmAfter })
+          .from(guests)
+          .where(isNotNull(guests.emailConfirmAfter))
+      ).map((row) => row.id),
+    });
+    const removal = (guestId: string) =>
+      accountLinkService.removeByHost({ weddingId: BOOTSTRAP_WEDDING_ID, guestId });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      expect(Exit.isFailure(await run(Effect.exit(removal(GUEST_1))))).toBe(true);
+      expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    expect(Exit.isFailure(await run(Effect.exit(removal("gst_nobody"))))).toBe(true);
+    await run(removal(GUEST_2));
+    expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
+    await run(removal(GUEST_1));
+    expect(await state()).toEqual({ links: 0, confirmAfresh: [GUEST_1] });
+  });
+
+  it("a guest with an account link is deleted together with the confirmations of their address and of one no guest has, or none is, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone@example.test");
+    await db.insert(guests).values({
+      id: "gst_d1_gone",
+      familyId: FAMILY_ID,
+      firstName: "Gone",
+      email: "gone@example.test",
+      emailHash,
+      emailSource: "guest",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_gone",
+      guestId: "gst_d1_gone",
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_gone",
+      osnProfileId: "usr_d1_gone",
+      mailStoppedAt: now,
+      linkedAt: now,
+      updatedAt: now,
+    });
+    const earlier = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone.before@example.test");
+    for (const hash of [emailHash, earlier]) {
+      await db
+        .insert(emailConfirmations)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash: hash, confirmedAt: now });
+    }
+    const state = async () => ({
+      guests: (await db.select().from(guests).where(eq(guests.id, "gst_d1_gone"))).length,
+      confirmed: (
+        await db
+          .select()
+          .from(emailConfirmations)
+          .where(inArray(emailConfirmations.emailHash, [emailHash, earlier]))
+      ).length,
+    });
+    const plan: ImportPlan = {
+      eventCreates: [],
+      eventUpdates: [],
+      eventRemoves: [],
+      familyCreates: [],
+      familyUpdates: [],
+      familyRemoves: [],
+      guestCreates: [],
+      guestUpdates: [],
+      guestRemoves: [{ id: "gst_d1_gone", firstName: "Gone" }],
+      eventLinkCreates: [],
+      eventLinkRemoves: [],
+      warnings: [],
+    };
+    const removal = applyImport("imp_gone", plan, BOOTSTRAP_WEDDING_ID);
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_guest_delete BEFORE DELETE ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      expect(Exit.isFailure(await run(Effect.exit(removal)))).toBe(true);
+      expect(await state()).toEqual({ guests: 1, confirmed: 2 });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_guest_delete").run();
+    }
+
+    await run(removal);
+    expect(await state()).toEqual({ guests: 0, confirmed: 0 });
   });
 
   it(
@@ -1069,6 +1286,39 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("guest email save answers, from inside its batch, where the seat's mail goes once it has run", async () => {
+    const address = "again@example.test";
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address);
+    const stopped = (guestId: string) =>
+      db.insert(emailSuppressions).values({
+        id: `sup_${guestId}`,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash,
+        guestId,
+        reason: "unsubscribed",
+        createdAt: new Date(),
+      });
+    const seat = {
+      guestId: GUEST_1,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      email: address,
+      rsvpClosed: false,
+      optOuts: 1,
+    };
+    const email = { address, source: "guest" as const };
+    const { familyId } = await run(claimService.lookup(PUBLIC_ID));
+    const read = () => run(guestEmailService.memberMail(familyId, GUEST_1));
+
+    await stopped(GUEST_1);
+    expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email });
+    expect(await read()).toEqual({ email });
+
+    await stopped(GUEST_2);
+    const still = { email, delivery: "stopped" as const };
+    expect(await run(guestEmailService.setOwn(seat, address))).toEqual(still);
+    expect(await read()).toEqual(still);
+  });
 
   it(
     "applyImport removes events with their linked tasks in one D1 batch: chosen ones deleted, the rest frozen on their own event's clock",
@@ -3479,6 +3729,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       async () => {
         const link = (guestId: string, osnAccountId: string) =>
           accountLinkService.link({
+            signIn: null,
+            confirmed: true,
+            emailNoticeVersion: null,
             familyId: FAMILY_ID,
             guestId,
             osnAccountId,
@@ -6964,6 +7217,232 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 1 WHERE id = 'enq_email'",
       )
       .run();
+  });
+});
+
+describe("guest comms over real D1 (Miniflare)", () => {
+  const COMMS_NOW = new Date("2026-12-15T10:00:00Z");
+
+  async function commsWedding(weddingId: string, seats: number, confirmed: boolean) {
+    const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+    await db.run(
+      insertManyViaJsonEach(
+        families,
+        Array.from({ length: 100 }, (_, i) => ({
+          id: `fam_${weddingId}_${i}`,
+          weddingId,
+          publicId: `${weddingId}-${i}`,
+          familyName: `Family ${i}`,
+          ...stamps,
+        })),
+      ),
+    );
+    const guestRows = await Promise.all(
+      Array.from({ length: seats }, async (_, i) => {
+        const email = `guest${i}@example.test`;
+        return {
+          id: `gst_${weddingId}_${String(i).padStart(4, "0")}`,
+          familyId: `fam_${weddingId}_${i % 100}`,
+          firstName: `Guest ${i}`,
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest" as const,
+          ...stamps,
+        };
+      }),
+    );
+    for (let i = 0; i < guestRows.length; i += 250) {
+      const rows = guestRows.slice(i, i + 250);
+      await db.run(insertManyViaJsonEach(guests, rows));
+      if (!confirmed) continue;
+      await db.run(
+        insertManyViaJsonEach(
+          emailConfirmations,
+          rows.map((r) => ({ weddingId, emailHash: r.emailHash, confirmedAt: COMMS_NOW })),
+        ),
+      );
+    }
+  }
+
+  const sendComms = (
+    handle: Db,
+    weddingId: string,
+    hostOsnProfileId: string,
+    layer: ReturnType<typeof fakeKeyedEmail>["layer"],
+  ) =>
+    Effect.runPromise(
+      guestCommsService
+        .send(
+          {
+            weddingId,
+            kind: "save_the_date",
+            households: "all",
+            hostOsnProfileId,
+            compose: () => ({
+              template: "guest-address-confirmation",
+              data: { confirmUrl: "https://kind.example.test" },
+            }),
+          },
+          {
+            links: {
+              apiOrigin: "https://api.example.test",
+              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+              privacyNoticeUrl: "https://invite.example.test/privacy",
+            },
+            now: COMMS_NOW,
+          },
+        )
+        .pipe(Effect.provideService(DbService, handle), Effect.provide(layer)),
+    );
+
+  const loggedIn = async (weddingId: string) =>
+    Object.fromEntries(
+      (
+        await db
+          .select({ kind: guestCommsLog.kind, result: guestCommsLog.result, n: count() })
+          .from(guestCommsLog)
+          .where(eq(guestCommsLog.weddingId, weddingId))
+          .groupBy(guestCommsLog.kind, guestCommsLog.result)
+      ).map((r) => [`${r.kind}/${r.result}`, r.n]),
+    );
+
+  it("D1 sends 1,000 unconfirmed addresses in 12 D1 calls and 10 keyed batches, and logs every one", async () => {
+    const weddingId = "wed_comms_d1";
+    await commsWedding(weddingId, 1000, false);
+    let prepared = 0;
+    let batched = 0;
+    let batches = 0;
+    const counted = createD1Db({
+      prepare: (query) => {
+        prepared += 1;
+        return d1.prepare(query);
+      },
+      batch: (statements) => {
+        batches += 1;
+        batched += statements.length;
+        return d1.batch(statements);
+      },
+    });
+    const { calls, layer } = fakeKeyedEmail();
+    await sendComms(counted, weddingId, "usr_comms_1000", layer);
+
+    expect(prepared - batched + batches).toBe(12);
+    expect(calls.map((c) => c.inputs.length)).toEqual(Array.from({ length: 10 }, () => 100));
+    expect(await loggedIn(weddingId)).toEqual({
+      "address_confirmation/sent": 1000,
+      "save_the_date/skipped": 1000,
+    });
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
+    ).toEqual([{ sent: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-to:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-by:usr_comms_1000:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
+    await db.delete(weddings).where(eq(weddings.id, weddingId));
+  });
+
+  it("two sends at once mail each confirmed guest once, and ask each other one once", async () => {
+    for (const confirmed of [true, false]) {
+      const weddingId = confirmed ? "wed_comms_race" : "wed_comms_race_asks";
+      await commsWedding(weddingId, 150, confirmed);
+      const senders = [fakeKeyedEmail(), fakeKeyedEmail()];
+      await Promise.all(
+        senders.map(({ layer }, i) => sendComms(db, weddingId, `usr_race_${i}`, layer)),
+      );
+      const mailed = senders.flatMap(({ calls }) =>
+        calls.flatMap((c) => c.inputs.map((input) => input.to)),
+      );
+      expect(mailed).toHaveLength(150);
+      expect(new Set(mailed).size).toBe(150);
+      expect(await loggedIn(weddingId)).toEqual(
+        confirmed
+          ? { "save_the_date/sent": 150, "save_the_date/skipped": 150 }
+          : { "address_confirmation/sent": 150, "save_the_date/skipped": 300 },
+      );
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
+
+  it.each([
+    [
+      "eight hosts, each with their own wedding, mail it 5 times",
+      8,
+      (i: number) => `usr_many_${i}`,
+      5,
+    ],
+    ["one host with four weddings mails it twice", 4, () => "usr_many", 2],
+  ] as const)(
+    "sends at once ask one mailbox no more than its day allows: %s",
+    async (_, n, hostOf, most) => {
+      const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+      const email = `asked.by.${n}@example.test`;
+      const weddingIds = Array.from({ length: n }, (_unused, i) => `wed_comms_mailbox_${n}_${i}`);
+      for (const weddingId of weddingIds) {
+        const familyId = `fam_${weddingId}`;
+        await db
+          .insert(weddings)
+          .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+        await db
+          .insert(families)
+          .values({ id: familyId, weddingId, publicId: weddingId, familyName: "Many", ...stamps });
+        await db.insert(guests).values({
+          id: `gst_${weddingId}`,
+          familyId,
+          firstName: "Asked",
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest",
+          ...stamps,
+        });
+      }
+      const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+      await Promise.all(
+        senders.map(({ weddingId, layer }, i) => sendComms(db, weddingId, hostOf(i), layer)),
+      );
+      expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(most);
+      for (const weddingId of weddingIds) {
+        await db.delete(weddings).where(eq(weddings.id, weddingId));
+      }
+    },
+  );
+
+  it("one host's sends at once, for two weddings, ask no more than 1,000 addresses in a day", async () => {
+    const weddingIds = ["wed_comms_cap_a", "wed_comms_cap_b"];
+    for (const weddingId of weddingIds) await commsWedding(weddingId, 120, false);
+    await db
+      .insert(ownerNoticeBudget)
+      .values({ key: "asks:usr_cap", day: "2026-12-15", sent: 850 });
+    const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+    await Promise.all(
+      senders.map(({ weddingId, layer }) => sendComms(db, weddingId, "usr_cap", layer)),
+    );
+    expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(150);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_cap")),
+    ).toEqual([{ sent: 1000 }]);
+    for (const weddingId of weddingIds) {
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
   });
 });
 

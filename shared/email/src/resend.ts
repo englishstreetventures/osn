@@ -397,7 +397,7 @@ const sendKeyedBatch = (
     if (inputs.length > RESEND_BATCH_LIMIT) {
       return yield* Effect.fail(new EmailError({ reason: "dispatch_failed" }));
     }
-    if (inputs.length === 0) return { accepted: 0, refused: 0 };
+    if (inputs.length === 0) return { accepted: 0, refused: 0, refusedIndexes: [] };
     const started = Date.now();
     const payloads = yield* renderPayloads(config, inputs, started);
     const record = (outcome: BatchOutcome, which: readonly SendEmailInput[] = inputs) => {
@@ -419,7 +419,11 @@ const sendKeyedBatch = (
       "sent",
       inputs.filter((_, i) => !refused.has(i)),
     );
-    return { accepted: inputs.length - refused.size, refused: refused.size };
+    return {
+      accepted: inputs.length - refused.size,
+      refused: refused.size,
+      refusedIndexes: [...refused].toSorted((a, b) => a - b),
+    };
   }).pipe(Effect.withSpan("email.send_keyed_batch", { attributes: { size: inputs.length } }));
 
 /**

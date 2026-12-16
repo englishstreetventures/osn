@@ -1,6 +1,6 @@
 {
   "name": "@cire/api",
-  "version": "0.73.0",
+  "version": "0.74.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -17,7 +17,7 @@
     "test": "bun test --preload ./tests/test-helpers/metrics-harness.ts --path-ignore-patterns='tests/db/d1-integration.test.ts' --path-ignore-patterns='tests/db/deletion-replay-entry.test.ts' --path-ignore-patterns='tests/workerd/**'",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "types": "wrangler types",
-    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/d1-integration.test.ts tests/db/migrate-wrapper.test.ts tests/db/deletion-replay-entry.test.ts tests/workerd/entry.test.ts",
+    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/d1-integration.test.ts tests/db/migrate-wrapper.test.ts tests/db/deletion-replay-entry.test.ts tests/workerd/entry.test.ts tests/workerd/guest-comms-send.test.ts",
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
     "mint-unlock-code": "bun run scripts/mint-unlock-code.ts"
   },

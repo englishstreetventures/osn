@@ -1570,8 +1570,25 @@ describe("guest addresses in the draft", () => {
     const store = makeDraft();
     store.load(EVENTS, WITH_EMAILS, [], REVISION);
     store.updateGuest(guestKey(store, "Ben"), { email: "   " });
-    store.updateGuest(guestKey(store, "Ada"), { email: "Ada@Example.test " });
-    expect(validateDraft(store.draft)).toEqual([]);
+    for (const email of ["Ada@Example.test ", "Ada.New@Example.test "]) {
+      store.updateGuest(guestKey(store, "Ada"), { email });
+      expect(validateDraft(store.draft)).toEqual([]);
+    }
+  });
+
+  it("holds back no save for a stored address the check refuses, until the organiser changes it", () => {
+    const store = makeDraft();
+    const [ada, ...rest] = WITH_EMAILS;
+    store.load(EVENTS, [{ ...ada!, email: "ada.@example.test" }, ...rest], [], REVISION);
+    store.updateGuest(guestKey(store, "Ada"), { nickname: "A" });
+    expect(store.errors()).toEqual([]);
+    expect(wireGuest(store, "Ada")).not.toHaveProperty("email");
+    store.updateGuest(guestKey(store, "Ada"), { email: "a..da@example.test" });
+    expect(store.errors().map((e) => e.message)).toEqual([
+      "Enter one email address, like name@example.com.",
+    ]);
+    store.updateGuest(guestKey(store, "Ada"), { email: "" });
+    expect(store.errors()).toEqual([]);
   });
 
   it("refuses to save a cell that is not one address", () => {

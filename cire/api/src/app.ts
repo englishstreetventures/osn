@@ -20,6 +20,7 @@ import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
 import { deriveDigestStopKey } from "./lib/digest-stop";
+import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
@@ -37,6 +38,7 @@ import {
   createClaimSignoutRoutes,
 } from "./routes/claim";
 import { createCspReportRoutes } from "./routes/csp-report";
+import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
 import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
@@ -50,6 +52,7 @@ import {
 } from "./routes/invite";
 import { createInviteFaqRoutes } from "./routes/invite-faq";
 import { createOrganiserAccountRoutes } from "./routes/organiser-account";
+import { createOrganiserAccountLinkRoutes } from "./routes/organiser-account-link";
 import { createOrganiserChangeRoutes } from "./routes/organiser-changes";
 import { createOrganiserEnquiriesRoutes } from "./routes/organiser-enquiries";
 import { createOrganiserHandleSearchRoutes } from "./routes/organiser-handle-search";
@@ -158,6 +161,7 @@ const defaultExportLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_0
 const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 60_000 });
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+const defaultGuestLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
@@ -193,6 +197,7 @@ const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, window
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
+const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
 function digestStopKeyOnce(secret: string): () => Promise<CryptoKey> {
   let key: Promise<CryptoKey> | undefined;
@@ -265,6 +270,8 @@ export interface AppOptions {
   remintLimiter?: RateLimiterBackend;
   /** Override the co-host add/remove rate limiter (useful for testing). */
   hostLimiter?: RateLimiterBackend;
+  /** Override the host's removal-of-a-guest's-account-link rate limiter (useful for testing). */
+  guestLinkLimiter?: RateLimiterBackend;
   /** Override the wedding delete + restore rate limiter (useful for testing). */
   weddingLifecycleLimiter?: RateLimiterBackend;
   /** Override the removal-of-a-host's-data rate limiter (useful for testing). */
@@ -398,6 +405,15 @@ export interface AppOptions {
   digestStopSecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
+  /**
+   * `CIRE_GUEST_LINK_SECRET`, read in `worker-app.ts` (and `local.ts`): the guest
+   * email unsubscribe and confirm links are sealed under keys derived from it
+   * (`lib/guest-comms-links.ts`). Absent or under 32 characters ⇒ the link
+   * routes answer 503 and the guest comms pipeline's delivery is off.
+   */
+  guestLinkSecret?: string | null;
+  /** Override the guest email link routes' rate limiter (useful for testing). */
+  guestCommsLinkLimiter?: RateLimiterBackend;
   /**
    * Resolves an OSN profile id to its account id (server-to-server, ARC) for
    * the optional guest account-linking POST. When omitted, the link endpoint
@@ -700,6 +716,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
     hostLimiter = defaultHostLimiter,
+    guestLinkLimiter = defaultGuestLinkLimiter,
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
@@ -735,6 +752,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
+    guestLinkSecret = null,
+    guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -967,6 +986,12 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: digestStopLimiter,
       }),
     )
+    .use(
+      createGuestCommsLinkRoutes(db, {
+        keys: guestLinkKeysFor(guestLinkSecret),
+        limiter: guestCommsLinkLimiter,
+      }),
+    )
     .use(createInviteResolveRoutes(db))
     // WARNING: originGuard covers only the routes mounted after it.
     .use(originGuard(corsOrigins))
@@ -1068,6 +1093,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
     .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
+    .use(createOrganiserAccountLinkRoutes(db, osnAuthOptions, guestLinkLimiter))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
     .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))

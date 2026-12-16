@@ -46,6 +46,8 @@ export const CIRE_METRICS = {
   rsvpChangeRecorded: "cire.rsvp_change.recorded",
   rsvpChangeSwept: "cire.rsvp_change.swept",
   rsvpDigestEmails: "cire.rsvp_digest.emails",
+  guestCommsAddresses: "cire.guest_comms.addresses",
+  guestCommsLinks: "cire.guest_comms.links",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
   plusOneChanged: "cire.plus_one.changed",
   plusOneBlocked: "cire.plus_one.blocked",
@@ -158,6 +160,8 @@ type AccountLinkResult =
   | "profile_not_found"
   | "osn_unavailable"
   | "already_linked"
+  | "other_guest_matches"
+  | "confirmation_required"
   | "disabled"
   | "error";
 
@@ -537,6 +541,20 @@ type RsvpChangeSweptAttrs = { result: "ok" | "error" };
  * the next run.
  */
 export type RsvpDigestOutcome = "sent" | "failed" | "no_address" | "lookup_failed" | "deferred";
+/** Which guest email a comms log row is about. */
+export type GuestCommsMetricKind =
+  | "address_confirmation"
+  | "save_the_date"
+  | "invite_live"
+  | "rsvp_chaser"
+  | "rsvp_reminder"
+  | "event_update";
+/** What happened to one address: the comms log's result. */
+export type GuestCommsMetricOutcome = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
+type GuestCommsAddressesAttrs = { kind: GuestCommsMetricKind; outcome: GuestCommsMetricOutcome };
+/** One follow of a guest email's link, by what came of it. */
+export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
+type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
 type RsvpDigestEmailsAttrs = { outcome: RsvpDigestOutcome };
 /** What happened to a plus-one row. Bounded, one per write path. */
 type PlusOneAction = "added" | "renamed" | "removed";
@@ -807,7 +825,9 @@ type ImageTransformAttrs = {
   format: OutputFormat;
 };
 type AccountLinkRequestsAttrs = { result: AccountLinkResult };
-type AccountLinkUnlinksAttrs = { result: "ok" | "error" };
+/** Who took the account off the seat: the guest signed in to it, or a host. */
+export type AccountLinkUnlinkActor = "guest" | "host";
+type AccountLinkUnlinksAttrs = { result: "ok" | "error"; by: AccountLinkUnlinkActor };
 /** How a household session's member was chosen. */
 type HouseholdMemberSource = "picked" | "auto_single";
 type HouseholdMemberChosenAttrs = { source: HouseholdMemberSource };
@@ -1111,6 +1131,18 @@ const rsvpDigestEmails = createCounter<RsvpDigestEmailsAttrs>({
   unit: "{email}",
 });
 
+const guestCommsAddresses = createCounter<GuestCommsAddressesAttrs>({
+  name: CIRE_METRICS.guestCommsAddresses,
+  description: "Guest addresses a guest comms send handled, by email kind and result",
+  unit: "{address}",
+});
+
+const guestCommsLinks = createCounter<GuestCommsLinksAttrs>({
+  name: CIRE_METRICS.guestCommsLinks,
+  description: "Guest email unsubscribe and confirm links acted on, by outcome",
+  unit: "{request}",
+});
+
 const plusOneChanged = createCounter<PlusOneChangedAttrs>({
   name: CIRE_METRICS.plusOneChanged,
   description: "Plus-one rows named, renamed or removed, by action and actor",
@@ -1244,7 +1276,7 @@ const accountLinkRequests = createCounter<AccountLinkRequestsAttrs>({
 
 const accountLinkUnlinks = createCounter<AccountLinkUnlinksAttrs>({
   name: CIRE_METRICS.accountLinkUnlinks,
-  description: "Guest account-link removals, by outcome",
+  description: "Guest account-link removals, by outcome and by whom",
   unit: "{unlink}",
 });
 
@@ -1601,6 +1633,19 @@ export const metricRsvpChangeSwept = (result: "ok" | "error", count = 1): void =
 export const metricRsvpDigestEmails = (outcome: RsvpDigestOutcome, count = 1): void =>
   rsvpDigestEmails.add(count, { outcome });
 
+/** `count` addresses of one kind of guest email ended as `outcome`. */
+export const metricGuestCommsAddresses = (
+  kind: GuestCommsMetricKind,
+  outcome: GuestCommsMetricOutcome,
+  count: number,
+): void => guestCommsAddresses.add(count, { kind, outcome });
+
+/** One POST to a guest email's unsubscribe or confirm link. */
+export const metricGuestCommsLink = (
+  link: "unsubscribe" | "confirm",
+  outcome: GuestCommsLinkOutcome,
+): void => guestCommsLinks.add(1, { link, outcome });
+
 export const metricPlusOneChanged = (action: PlusOneAction, actor: PlusOneActor, count = 1): void =>
   plusOneChanged.add(count, { action, actor });
 
@@ -1770,8 +1815,8 @@ export const metricImageTransform = (
 export const metricAccountLinkRequest = (result: AccountLinkResult): void =>
   accountLinkRequests.inc({ result });
 
-export const metricAccountLinkUnlink = (result: "ok" | "error"): void =>
-  accountLinkUnlinks.inc({ result });
+export const metricAccountLinkUnlink = (result: "ok" | "error", by: AccountLinkUnlinkActor): void =>
+  accountLinkUnlinks.inc({ result, by });
 
 export const metricHouseholdMemberChosen = (source: HouseholdMemberSource): void =>
   householdMemberChosen.inc({ source });

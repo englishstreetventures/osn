@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[coordination-store]]"
   - "[[social]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-15
 ---
 
 # Session introspection + revocation
@@ -105,7 +105,7 @@ A sign-in with no session cookie ends nothing, and so does one that is refused o
 
 ### Sign out everywhere else reaches cire
 
-cire's organiser portal keeps its own 7-day session, minted from an OSN sign-in and keyed on the OSN profile id ([[cire-auth]]). Once `POST /sessions/revoke-all-other` has deleted the OSN sessions, it deletes every OIDC authorization code in flight for the account: a code is bound to the account, not to the session that minted it, so one held from a revoked session would otherwise still open a cire session in the minute it lives. Then osn-api asks cire-api to end the organiser sessions of every live profile on the account: one `POST <CIRE_API_URL>/internal/revoke-organiser-sessions` per profile, body `{ "osnProfileId": … }`, `Authorization: Bearer <CIRE_INTERNAL_REVOKE_SECRET>`. That includes the session on the device that asked, since cire cannot tell devices apart; the portal then sends the organiser to its sign-in page. Revoking cire's connection does the same ([[oidc-provider]]), and so does asking for the account's deletion: `DELETE /account` sends the calls, with trigger `account_deletion`, once it has scheduled a new deletion, while the profiles still exist ([[dsar#Cire (wedding-invite) data]]). `CIRE_API_URL` is also where the account deletion reaches cire, so it is one setting for both.
+cire's organiser portal keeps its own 7-day session, minted from an OSN sign-in and keyed on the OSN profile id ([[cire-auth]]). Once `POST /sessions/revoke-all-other` has deleted the OSN sessions, it deletes every OIDC authorization code in flight for the account: a code is bound to the account, not to the session that minted it, so one held from a revoked session would otherwise still open a cire session in the minute it lives. Then osn-api asks cire-api to end the organiser sessions of every live profile on the account: one `POST <CIRE_API_URL>/internal/revoke-organiser-sessions` per profile, body `{ "osnProfileId": …, "osnAccountId": … }` (the account id lets cire also clear the account address it keeps on that account's guest links, [[cire-guest-comms#Linked Musubi accounts]]), `Authorization: Bearer <CIRE_INTERNAL_REVOKE_SECRET>`. That includes the session on the device that asked, since cire cannot tell devices apart; the portal then sends the organiser to its sign-in page. Revoking cire's connection does the same ([[oidc-provider]]), and so does asking for the account's deletion: `DELETE /account` sends the calls, with trigger `account_deletion`, once it has scheduled a new deletion, while the profiles still exist ([[dsar#Cire (wedding-invite) data]]). `CIRE_API_URL` is also where the account deletion reaches cire, so it is one setting for both.
 
 - **Only accounts that have signed in to cire.** cire's sign-in always records a consent row for cire's client before it issues the code that opens a cire session, and only account erasure deletes that row, so the profile lookup sends nothing for an account with none. A revoked consent still counts: a session can outlive it.
 - **In the background.** The route forks the calls with `forkBackground` ([source](../../osn/api/src/routes/auth/context.ts)), so the response never waits for cire-api; on workerd the request's `waitUntil` keeps the isolate alive for them.

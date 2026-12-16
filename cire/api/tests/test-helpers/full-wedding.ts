@@ -51,6 +51,9 @@ export const WEDDING_CHILD_TABLES = [
   "rsvp_household_answers",
   "run_of_show_items",
   "email_suppressions",
+  "email_confirmations",
+  "email_confirmation_asks",
+  "guest_comms_log",
 ] as const;
 
 /** The household's claim code {@link fullWeddingStatements} writes. Upper
@@ -138,6 +141,9 @@ export function fullWeddingStatements(
     sql`INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES (${fam}, ${id}, ${fullWeddingCode(id)}, 'Family', ${s}, ${s})`,
     sql`INSERT INTO guests (id, family_id, first_name, created_at, updated_at, email, email_source, email_consent_at, email_consent_version, email_hash) VALUES (${guest}, ${fam}, 'Ada', ${s}, ${s}, 'ada@example.test', 'guest', ${s}, 'guest-email-2026-10-21', ${`hash_${id}`})`,
     sql`INSERT INTO email_suppressions (id, wedding_id, email_hash, guest_id, reason, created_at) VALUES (${`sup_${id}`}, ${id}, ${`hash_${id}`}, ${guest}, 'guest_removed', ${s})`,
+    sql`INSERT INTO email_confirmations (wedding_id, email_hash, confirmed_at) VALUES (${id}, ${`hash_${id}`}, ${s})`,
+    sql`INSERT INTO email_confirmation_asks (wedding_id, mailbox_hash, claim_id, requested_at, requests) VALUES (${id}, ${`hash_${id}`}, 'claim', ${s}, 1)`,
+    sql`INSERT INTO guest_comms_log (id, wedding_id, guest_id, kind, result, reason, via_account, created_at) VALUES (${`gcl_${id}`}, ${id}, ${guest}, 'save_the_date', 'sent', NULL, 0, ${s})`,
     sql`INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, event_image_key) VALUES (${event}, ${id}, 'ceremony', 'Ceremony', '2027-01-01T10:00', '2027-01-01T11:00', 'UTC', ${assets.event})`,
     sql`INSERT INTO guest_events (guest_id, event_id) VALUES (${guest}, ${event})`,
     sql`INSERT INTO run_of_show_items (event_id, wedding_id, sort_order, time, label) VALUES (${event}, ${id}, 0, '16:00', 'Ceremony')`,
@@ -153,7 +159,7 @@ export function fullWeddingStatements(
     sql`INSERT INTO rsvp_changes (wedding_id, family_id, guest_id, kind, created_at) VALUES (${id}, ${fam}, ${guest}, 'attending', ${s})`,
     sql`INSERT INTO host_rsvp_notices (wedding_id, osn_profile_id, updated_at) VALUES (${id}, ${owner}, ${s})`,
     sql`INSERT INTO sessions (id, family_id, token, expires_at, created_at) VALUES (${`ses_${id}`}, ${fam}, ${`tok_${id}`}, ${s + 86_400}, ${s})`,
-    sql`INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id, osn_profile_id, linked_at, updated_at) VALUES (${`gal_${id}`}, ${guest}, ${fam}, ${id}, 'acc_1', 'usr_guest', ${s}, ${s})`,
+    sql`INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id, osn_profile_id, account_email, email_notice_version, mail_stopped_at, linked_at, updated_at) VALUES (${`gal_${id}`}, ${guest}, ${fam}, ${id}, 'acc_1', 'usr_guest', 'account@example.test', 'account-email-2026-12-15', ${s}, ${s}, ${s})`,
     sql`INSERT INTO wedding_invite_customisations (wedding_id, updated_at, story_heading, ${slots.columns}) VALUES (${id}, ${s}, 'Our story', ${slots.values})`,
     sql`INSERT INTO wedding_faqs (id, wedding_id, question, answer, created_at, updated_at) VALUES (${`faq_${id}`}, ${id}, 'Q', 'A', ${s}, ${s})`,
     sql`INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, before_events_r2_key, before_guests_r2_key, summary, status) VALUES (${`imp_${id}`}, ${id}, ${s}, 'csv', ${keys.sheets[0]!}, ${keys.sheets[1]!}, ${keys.sheets[2]!}, ${keys.sheets[3]!}, '{}', 'applied')`,

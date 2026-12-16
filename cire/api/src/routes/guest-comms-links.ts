@@ -1,0 +1,214 @@
+import { LEGAL_ENTITY } from "@shared/legal";
+import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Effect } from "effect";
+import { Elysia } from "elysia";
+
+import { DbService } from "../db";
+import type { Db } from "../db";
+import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/guest-comms-links";
+import { linkPage, linkPageResponse, tooManyLinksResponse } from "../lib/link-page";
+import { metricGuestCommsLink } from "../metrics";
+import { rateLimitMiddleware } from "../middleware/rate-limit";
+import { runCire } from "../observability";
+import {
+  type ConfirmResult,
+  guestCommsService,
+  type UnsubscribeResult,
+} from "../services/guest-comms";
+
+/**
+ * The two links in every email to a wedding's guests, which work without
+ * signing in:
+ *
+ *   GET  /api/guest-comms/unsubscribe?t=<token>   a page asking to confirm
+ *   POST /api/guest-comms/unsubscribe?t=<token>   stops this wedding's emails to the address
+ *   GET  /api/guest-comms/confirm?t=<token>       a page asking to confirm
+ *   POST /api/guest-comms/confirm?t=<token>       confirms the address for the wedding
+ *
+ * Each email names the unsubscribe POST in its `List-Unsubscribe` and
+ * `List-Unsubscribe-Post` headers (RFC 8058), so a mail client can stop it in
+ * one click. A token (`lib/guest-comms-links.ts`) is sealed under
+ * `CIRE_GUEST_LINK_SECRET`, with a key of its own for each link, and names one
+ * seat, one wedding and where the email went; nothing happens without a valid
+ * one.
+ *
+ * GET never changes anything: mail scanners and link previews fetch every link
+ * in a message. The page's button POSTs back to the same URL.
+ *
+ * Mounted BEFORE the app-wide CSRF origin guard: a mail client's one-click POST
+ * carries no Origin, and the page's own form carries this API's origin, which
+ * is not a site origin. The sealed token is what authorises the request.
+ *
+ * The page says what is now true: stopped, confirmed, confirmed at an address
+ * whose emails are stopped, or that the link no longer applies because nothing
+ * was there to change. Only the link's holder sees it, and it names nobody.
+ * Each link has its own pages for a bad link, a missing key and a failed
+ * write, because one reader wants the emails and the other does not. Over the
+ * limit the answer is a page too. Without a key no email carries a link, and
+ * the routes answer 503.
+ */
+export interface GuestCommsLinkRouteOptions {
+  /** Both link keys, derived on first use, or `null` when guest links are off. */
+  keys: (() => Promise<GuestLinkKeys>) | null;
+  /** Per-IP limiter. Generous: a real person clicks once. */
+  limiter: RateLimiterBackend;
+}
+
+const UNSUBSCRIBE_PATH = "/api/guest-comms/unsubscribe";
+const CONFIRM_PATH = "/api/guest-comms/confirm";
+
+type Link = "unsubscribe" | "confirm";
+
+const PRIVACY_EMAIL = `<a href="mailto:${LEGAL_ENTITY.privacyEmail}">${LEGAL_ENTITY.privacyEmail}</a>`;
+
+const OTHER_WAYS = `remove your email address on your invitation. If your invitation is linked to your musubi account, unlink it there as well. Or write to ${PRIVACY_EMAIL} and we will stop them.`;
+
+const NOT_CONFIRMED = "Until you confirm, we send no wedding emails to this address.";
+
+type LinkPages = Record<"ask" | "nothing" | "invalid" | "unavailable" | "failed", string>;
+
+const PAGES = {
+  unsubscribe: {
+    ask: linkPage(
+      "Stop emails about this wedding",
+      `<h1>Stop emails about this wedding?</h1><p>You will stop getting emails about this wedding at this address.</p><form method="post"><button type="submit">Stop these emails</button></form>`,
+    ),
+    nothing: linkPage(
+      "Link no longer applies",
+      `<h1>This link no longer applies</h1><p>There was nothing here to stop, and nothing was changed.</p><p>If you still get emails about this wedding, use the stop link in the newest one. Or write to ${PRIVACY_EMAIL} and we will stop them.</p>`,
+    ),
+    invalid: linkPage(
+      "Link not recognised",
+      `<h1>This link is not recognised</h1><p>It may be incomplete. To stop these emails, ${OTHER_WAYS}</p>`,
+    ),
+    unavailable: linkPage(
+      "Not available",
+      `<h1>This link is not available right now</h1><p>To stop these emails, ${OTHER_WAYS}</p>`,
+    ),
+    failed: linkPage(
+      "Something went wrong",
+      `<h1>Something went wrong</h1><p>We could not stop these emails just now. Go back and press the button again in a moment.</p><p>If that does not work, ${OTHER_WAYS}</p>`,
+    ),
+  },
+  confirm: {
+    ask: linkPage(
+      "Confirm your email",
+      `<h1>Confirm your email?</h1><p>This wedding’s hosts can then send you its news at this address. Each email has a link that stops them.</p><form method="post"><button type="submit">Confirm my email</button></form>`,
+    ),
+    nothing: linkPage(
+      "Link no longer applies",
+      `<h1>This link no longer applies</h1><p>This wedding is no longer on Cire, so there is nothing to confirm.</p>`,
+    ),
+    invalid: linkPage(
+      "Link not recognised",
+      `<h1>This link is not recognised</h1><p>It may be incomplete. Go back to the email and press “Confirm my email” again, or copy the whole link under the button.</p><p>${NOT_CONFIRMED}</p>`,
+    ),
+    unavailable: linkPage(
+      "Not available",
+      `<h1>This link is not available right now</h1><p>Please try again later. ${NOT_CONFIRMED}</p>`,
+    ),
+    failed: linkPage(
+      "Something went wrong",
+      `<h1>Something went wrong</h1><p>We could not confirm your email just now. Go back and press the button again in a moment.</p>`,
+    ),
+  },
+} satisfies Record<Link, LinkPages>;
+
+const DONE = {
+  addressStopped: linkPage(
+    "Emails stopped",
+    `<h1>Emails stopped</h1><p>We will not email this address about this wedding again.</p><p>If you change your mind, open your invitation and press “Start emails again” under “Wedding emails”. If it is not there, save this address there again.</p>`,
+  ),
+  accountStopped: linkPage(
+    "Emails stopped",
+    `<h1>Emails stopped</h1><p>You will get no more emails for this invitation. If we also email this address for another guest, those emails have their own stop link.</p><p>To start again, unlink your musubi account on your invitation, then link it again.</p>`,
+  ),
+  confirmed: linkPage(
+    "Email confirmed",
+    `<h1>Thank you</h1><p>Your email is confirmed. You will get this wedding’s news here the next time your hosts send some. Each email has a link that stops them.</p>`,
+  ),
+  confirmedStopped: linkPage(
+    "Email confirmed, but emails are stopped",
+    `<h1>Email confirmed, but emails are stopped</h1><p>This address is confirmed, but this wedding’s emails to it are stopped.</p><p>To start them again, open your invitation and go to “Wedding emails”. If “Start emails again” is not there, save this address there again.</p>`,
+  ),
+} as const;
+
+async function targetOf(
+  keys: () => Promise<GuestLinkKeys>,
+  link: Link,
+  token: string,
+): Promise<GuestLinkTarget | null> {
+  const target = await openGuestLink((await keys())[link], token);
+  if (link === "confirm" && target?.to.address === undefined) return null;
+  return target;
+}
+
+const act = (db: Db, link: Link, target: GuestLinkTarget) =>
+  runCire(
+    (link === "unsubscribe"
+      ? guestCommsService.unsubscribe(target)
+      : guestCommsService.confirm({
+          weddingId: target.weddingId,
+          guestId: target.guestId,
+          emailHash: target.to.address!,
+        })
+    ).pipe(
+      Effect.provideService(DbService, db),
+      Effect.catch(() => Effect.succeed("failed" as const)),
+      Effect.catchDefect(() => Effect.succeed("failed" as const)),
+    ),
+  );
+
+const answerPage = (
+  link: Link,
+  target: GuestLinkTarget,
+  result: UnsubscribeResult | ConfirmResult,
+): string => {
+  if (result === "nothing") return PAGES[link].nothing;
+  if (link === "unsubscribe") {
+    return target.to.account === undefined ? DONE.addressStopped : DONE.accountStopped;
+  }
+  return result === "stopped" ? DONE.confirmedStopped : DONE.confirmed;
+};
+
+export const createGuestCommsLinkRoutes = (
+  db: Db,
+  { keys, limiter }: GuestCommsLinkRouteOptions,
+) => {
+  const routes = new Elysia().use(rateLimitMiddleware(limiter, tooManyLinksResponse));
+  for (const [path, link] of [
+    [UNSUBSCRIBE_PATH, "unsubscribe"],
+    [CONFIRM_PATH, "confirm"],
+  ] as const) {
+    routes
+      .get(path, async ({ query }) => {
+        if (!keys) return linkPageResponse(PAGES[link].unavailable, 503);
+        const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
+        if (!target) return linkPageResponse(PAGES[link].invalid, 400);
+        return linkPageResponse(PAGES[link].ask, 200);
+      })
+      .post(path, { parse: () => ({}) }, async ({ query }) => {
+        if (!keys) {
+          metricGuestCommsLink(link, "unavailable");
+          return linkPageResponse(PAGES[link].unavailable, 503);
+        }
+        const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
+        if (!target) {
+          metricGuestCommsLink(link, "invalid");
+          await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
+          return linkPageResponse(PAGES[link].invalid, 400);
+        }
+        const result = await act(db, link, target);
+        if (result === "failed") {
+          metricGuestCommsLink(link, "failed");
+          await runCire(Effect.logError("guest comms link write failed", { link }));
+          return linkPageResponse(PAGES[link].failed, 500);
+        }
+        const outcome = result === "nothing" ? "nothing" : "done";
+        metricGuestCommsLink(link, outcome);
+        await runCire(Effect.logInfo("guest comms link", { link, outcome }));
+        return linkPageResponse(answerPage(link, target, result), 200);
+      });
+  }
+  return routes;
+};

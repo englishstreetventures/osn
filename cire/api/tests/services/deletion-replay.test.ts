@@ -502,6 +502,11 @@ const ERASED_ONCE_COST =
   REPLAY_ERASURE_COST.clearDeleters +
   REPLAY_ERASURE_COST.endSessions;
 
+const confirmFrom = (db: TestDb) =>
+  db.all<{ id: string; at: number }>(
+    sql`SELECT id, email_confirm_after AS at FROM guests WHERE email_confirm_after IS NOT NULL ORDER BY id`,
+  );
+
 describe("each kind replays its live call on the rows restored to before it", () => {
   for (const kind of ["account_erased", "organiser_data_removed", "cire_data_erased"] as const) {
     it(`${kind} leaves the rows its live call left`, async () => {
@@ -516,9 +521,13 @@ describe("each kind replays its live call on the rows restored to before it", ()
       seedAccount(db);
       const bystander = bystanderRows(db);
       const { bucket } = await bucketWith([record]);
+      const startedS = Math.floor(Date.now() / 1000);
       const [result] = await replayAll(db, bucket);
 
       expect(tally(result!.counts)).toEqual({ [kind]: { applied: 1 } });
+      expect(confirmFrom(db).map((row) => row.id)).toEqual(confirmFrom(live).map((row) => row.id));
+      for (const row of confirmFrom(db)) expect(row.at).toBeGreaterThanOrEqual(startedS);
+      for (const of of [db, live]) of.run(sql`UPDATE guests SET email_confirm_after = NULL`);
       expect(rowsOf(db)).toEqual(rowsOf(live));
       expect(bystanderRows(db)).toEqual(bystander);
       expect(await operatorEntries(bucket)).toEqual([]);
