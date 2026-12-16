@@ -7,6 +7,7 @@
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "$TURBO_ROOT$/shared/*/src/**",
+        "!$TURBO_ROOT$/shared/billing-worker/**",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
         "$TURBO_ROOT$/scripts/smoke-check.ts",
         "$TURBO_ROOT$/scripts/deploy-surfaces.ts",

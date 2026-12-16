@@ -291,7 +291,7 @@ describe("judge", () => {
 
   test("a JSON probe naming a status passes that status with its fields, and nothing else", async () => {
     const webhook: Probe = {
-      url: "https://billing.musubi.example.test/webhook",
+      url: "https://billing.cire.example.test/webhook",
       post: "{}",
       expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
     };
@@ -491,7 +491,7 @@ describe("probeOnce", () => {
   });
 
   test("a probe with a body is sent as a POST carrying it as JSON; one without is a GET with none", async () => {
-    const url = "https://billing.musubi.example.test/webhook";
+    const url = "https://billing.cire.example.test/webhook";
     const http = fakeFetch({
       [url]: json({ received: false, outcome: "invalid_signature" }, 400),
       "https://id.musubi.social/health": HEALTHY,
@@ -1785,8 +1785,8 @@ describe("SMOKE_TARGETS", () => {
     ).toEqual({
       cire_api: "cire-api-production",
       cire_invites: "cire-invites",
+      cire_billing: "billing-api-cire-production",
       osn_api: "osn-api-production",
-      billing_api: "billing-api-production",
       zap_api: "zap-api-production",
       cire_host: "cire-host",
       cire_vendor: "cire-vendor",
@@ -1799,19 +1799,21 @@ describe("SMOKE_TARGETS", () => {
   });
 
   test("checks the billing Worker on both tiers with one unsigned POST to its webhook, expecting 400 invalid_signature", () => {
-    const production = productionTarget("billing_api")?.probes({
-      origin: "https://billing.musubi.social",
+    const production = productionTarget("cire_billing")?.probes({
+      origin: "https://billing.cireweddings.com",
     });
     expect(production).toEqual([
       {
-        url: "https://billing.musubi.social/webhook",
+        url: "https://billing.cireweddings.com/webhook",
         post: "{}",
         expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
       },
     ]);
-    expect(devTarget("billing_api")?.probes({ origin: "https://billing.musubi.social" })).toEqual(
-      production,
-    );
+    expect(
+      devTarget("cire_billing")?.probes({ origin: "https://billing.cireweddings.com" }),
+    ).toEqual(production);
+    expect(devTarget("cire_billing")?.worker).toBe("billing-api-cire-dev");
+    expect(devTarget("cire_billing")?.access).toBe(false);
   });
 
   test("checks osn-api's JWKS on both tiers", () => {

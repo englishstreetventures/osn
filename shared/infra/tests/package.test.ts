@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vitest";
 
+import { SECRET_INVENTORY } from "../src/secrets/inventory";
 import config, { D1_TIER, READS_REPO, RUNS_ALCHEMY } from "../vitest.config";
 import { ASSET_SITES, SOURCES } from "./support/asset-sites";
 
@@ -272,6 +273,7 @@ describe("the vitest projects", () => {
       "$TURBO_ROOT$/cire/db/migrations-archive/**",
       "$TURBO_ROOT$/osn/db/drizzle/**",
       "$TURBO_ROOT$/zap/db/drizzle/**",
+      "$TURBO_ROOT$/shared/billing-worker/migrations/**",
       "$TURBO_ROOT$/cire/api/wrangler.toml",
       "$TURBO_ROOT$/osn/api/wrangler.toml",
       "$TURBO_ROOT$/zap/api/wrangler.toml",
@@ -286,13 +288,16 @@ describe("the vitest projects", () => {
 });
 
 describe("the repo project's cache", () => {
-  test("PK1: every asset site's public directory, and every stack declaration, is a test:repo input", () => {
+  test("PK1: every asset site's public directory, every stack declaration, and the source every Worker's secrets are read from, is a test:repo input", () => {
     const inputs = packageTurbo().tasks["test:repo"]?.inputs ?? [];
     expect(ASSET_SITES.length).toBeGreaterThan(0);
     for (const { publicDir } of ASSET_SITES)
       expect(inputs).toContain(`$TURBO_ROOT$/${publicDir}/**`);
     expect(SOURCES.length).toBeGreaterThan(0);
     for (const source of SOURCES) expect(inputs).toContain(`$TURBO_ROOT$/${source}`);
+    expect(SECRET_INVENTORY.length).toBeGreaterThan(0);
+    for (const { sourceDir } of SECRET_INVENTORY)
+      expect(inputs).toContain(`$TURBO_ROOT$/${sourceDir}/**`);
   });
 });
 
