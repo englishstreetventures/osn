@@ -754,31 +754,47 @@ describe("POST /profiles/delete ends that profile's cire organiser sessions", ()
 
   it.each([
     [
-      "stores nothing",
+      "leaves its links where they are when the delete stores nothing",
       `CREATE TRIGGER refuse_delete BEFORE DELETE ON users
        BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
       true,
     ],
     [
-      "fails after the row is gone",
+      "gives its links to the profile last used with cire when the delete fails after the row is gone",
       `CREATE TRIGGER fail_default BEFORE UPDATE OF is_default ON users
        BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
       false,
     ],
-  ] as const)(
-    "ends its sessions and leaves its links where they are when the delete %s",
-    async (_, fault, stands) => {
-      const { h, ada, remaining } = await ready();
-      h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [ada.profileId]);
-      h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
-      h.sqlite.run(fault);
-      const calls = fakeCire();
+  ] as const)("ends its sessions and %s", async (_, fault, stands) => {
+    const { h, ada, remaining } = await ready();
+    h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [ada.profileId]);
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.sqlite.run(fault);
+    const calls = fakeCire();
 
-      expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
-      expect(remaining()).toEqual(stands ? [ada.profileId, SECOND].toSorted() : [ada.profileId]);
-      expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND, linksProfileId: SECOND }]);
-    },
-  );
+    expect((await h.deleteProfile(ada.accessToken, SECOND)).status).toBe(500);
+    expect(remaining()).toEqual(stands ? [ada.profileId, SECOND].toSorted() : [ada.profileId]);
+    expect(calls.map((c) => c.body)).toEqual([
+      { osnProfileId: SECOND, linksProfileId: stands ? SECOND : ada.profileId },
+    ]);
+  });
+
+  it("ends its sessions and leaves its links where they are when the delete fails and its row cannot be read", async () => {
+    const { h, ada, remaining } = await ready();
+    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    const calls = fakeCire();
+    const lastWrite = h.hold(/^update "users"/);
+
+    const deleting = h.deleteProfile(ada.accessToken, SECOND);
+    await lastWrite.reached;
+    h.sqlite.run("ALTER TABLE users RENAME COLUMN id TO away");
+    lastWrite.release();
+
+    expect((await deleting).status).toBe(500);
+    h.sqlite.run("ALTER TABLE users RENAME COLUMN away TO id");
+    expect(remaining()).toEqual([ada.profileId]);
+    expect(calls.map((c) => c.body)).toEqual([{ osnProfileId: SECOND, linksProfileId: SECOND }]);
+  });
 
   it("deletes the profile, and logs which event failed, when cire refuses", async () => {
     const { h, ada, remaining } = await ready();

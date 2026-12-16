@@ -37,8 +37,9 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
 
 /**
- * How a profile delete ended: its row is `"deleted"`, or the write failed and
- * whether the row went is `"unknown"`.
+ * How a profile delete ended: its row is `"deleted"`, also when the write
+ * failed and a read after it finds no row. When that read finds the row or
+ * fails too, whether the row goes is `"unknown"`.
  */
 export type ProfileDeleteOutcome = "deleted" | "unknown";
 
@@ -328,7 +329,21 @@ export function createProfileService(authService: AuthService) {
       const { outcome: after } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
-      }).pipe(Effect.tapError(() => onWritten("unknown")));
+      }).pipe(
+        Effect.tapError(() =>
+          Effect.tryPromise(async () => {
+            const rows = await db
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.id, targetProfileId))
+              .limit(1);
+            return rows.length === 0;
+          }).pipe(
+            Effect.catch(() => Effect.succeed(false)),
+            Effect.flatMap((gone) => onWritten(gone ? "deleted" : "unknown")),
+          ),
+        ),
+      );
       const first = after[0];
       if (!first || first.id === targetProfileId) {
         const ownsNow = yield* Effect.tryPromise({
