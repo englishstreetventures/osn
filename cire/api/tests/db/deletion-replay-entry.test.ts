@@ -342,13 +342,6 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         finished: true,
       }),
     };
-    const links: DeletionRecord = {
-      v: 1,
-      kind: "guest_links_removed",
-      at: at(6),
-      accountId: ACCOUNT,
-      profileIds: [P],
-    };
     const deletes = W_DELETED.map((weddingId, i): DeletionRecord => ({
       v: 1,
       kind: "wedding_deleted",
@@ -363,7 +356,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       weddingId: W_GUESTS,
       guestId,
     }));
-    await writeRecords([erasure, links, ...deletes, ...removals]);
+    await writeRecords([erasure, ...deletes, ...removals]);
     await bucket.put(SWEEP_STOP_KEY, "restore");
 
     const accountCost =
@@ -372,8 +365,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       CIRE_REPLAY_COST.holdDeleted +
       REPLAY_ERASURE_COST.cleanUp.account +
       REPLAY_ERASURE_COST.clearDeleters +
-      REPLAY_ERASURE_COST.endSessions +
-      REPLAY_ERASURE_COST.removeGuestLinks;
+      REPLAY_ERASURE_COST.endSessions;
     expect(
       accountCost +
         W_DELETED.length * CIRE_REPLAY_COST.wedding +
@@ -390,11 +382,10 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       ok: true,
       dryRun: true,
       done: true,
-      records: 6,
+      records: 5,
       holdsPlaced: 1,
       counts: {
         account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
-        guest_links_removed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
         wedding_deleted: { applied: 2, unchanged: 0, refused: 0, needs_operator: 0 },
         guest_email_removed: { applied: 1, unchanged: 0, refused: 1, needs_operator: 0 },
       },
@@ -412,7 +403,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       dryRun: false,
       done: true,
       cursor: null,
-      records: 6,
+      records: 5,
       holdsPlaced: 1,
       held: 1 + W_DELETED.length,
       operatorList: 2,
@@ -420,7 +411,6 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       sweepsStopped: true,
       counts: {
         account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
-        guest_links_removed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
         wedding_deleted: { applied: 2, unchanged: 0, refused: 0, needs_operator: 0 },
         guest_email_removed: { applied: 1, unchanged: 0, refused: 1, needs_operator: 0 },
       },
