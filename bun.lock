@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.75.2",
+      "version": "0.75.3",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -56,6 +56,7 @@
         "@opentelemetry/sdk-metrics": "2.12.1",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
+        "@tools/local-billing": "workspace:*",
         "@types/node": "26.2.0",
         "jose": "6.2.19",
         "miniflare": "^4.20260730.0",
