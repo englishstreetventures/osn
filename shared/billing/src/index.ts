@@ -26,6 +26,7 @@ export {
   type PaidPeriodStatus,
   type PortalError,
   type ProductIdFor,
+  type ProductOffer,
   type PurchaseCalls,
   type PurchaseChange,
   type PurchaseError,

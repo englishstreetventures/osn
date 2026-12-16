@@ -362,11 +362,25 @@ export interface PurchaseRef {
 }
 
 export interface PurchaseStarted {
+  /** The Checkout session behind `url`, at the provider. */
+  readonly sessionId: string;
   /** The Checkout page; the same page for every call on one reference while it is open. */
   readonly url: string;
   readonly reused: boolean;
   /** When the page closes. */
   readonly expiresAt: Date;
+}
+
+/** One product a consumer buys, with the amount the provider would charge for it. */
+export interface ProductOffer<ProductId extends string = string> {
+  readonly productId: ProductId;
+  readonly name: string;
+  /** Upper-case ISO. */
+  readonly currency: string;
+  /** Minor units, tax included when the product's price includes it; `null` when not `available`. */
+  readonly unitAmount: number | null;
+  /** False when `purchase` would refuse it with `ProductUnavailable`. */
+  readonly available: boolean;
 }
 
 export interface PurchaseView<ProductId extends string = string> {
@@ -405,6 +419,11 @@ export type ForgetError = ApplyError | BillingProviderError;
  * not exist to them.
  */
 export interface PurchaseCalls<ProductId extends string = string> {
+  /**
+   * Every product this consumer buys, priced by the check and the cache
+   * `purchase` uses, with at most one provider call. Empty when nothing is sold.
+   */
+  products(): Effect.Effect<readonly ProductOffer<ProductId>[], BillingProviderError>;
   /**
    * Opens, or answers again, the Checkout page for one purchase. One page per
    * reference: a retry answers the open page, and a reference whose page

@@ -24,6 +24,7 @@ import {
   completePurchase,
   forget,
   portal,
+  products,
   purchase,
   purchaseStatus,
   refundPurchase,
@@ -383,6 +384,57 @@ describe("purchase", () => {
   });
 });
 
+describe("products", () => {
+  it("answers each product the consumer buys with the amount Stripe holds", async () => {
+    const { deps } = await harness({ selling: true });
+    expect(await products(deps)).toEqual({
+      ok: true,
+      products: [
+        {
+          productId: "wedding_gold",
+          name: "Gold",
+          currency: "AUD",
+          unitAmount: 7900,
+          available: true,
+        },
+        {
+          productId: "wedding_crimson",
+          name: "Crimson",
+          currency: "AUD",
+          unitAmount: 14_900,
+          available: true,
+        },
+      ],
+    });
+  });
+
+  it("refuses while BILLING_PURCHASE_ENABLED is off, before Stripe is called", async () => {
+    const { deps, stripe } = await harness({ selling: true, purchaseEnabled: false });
+    expect(await products(deps)).toEqual({ ok: false, error: "purchase_disabled" });
+    expect(stripe.calls).toEqual([]);
+  });
+
+  it("answers unavailable when Stripe is down", async () => {
+    const { deps, stripe } = await harness({ selling: true });
+    stripe.setIntercept(() => new Response("upstream down", { status: 503 }));
+    expect(await products(deps)).toEqual({ ok: false, error: "unavailable" });
+  });
+});
+
+describe("the Checkout session a purchase answers", () => {
+  it("is the one Stripe opened, on the first call and on a retry", async () => {
+    const { db, deps } = await harness({ selling: true });
+    const started = await purchase(deps, purchaseInput());
+    const again = await purchase(deps, purchaseInput());
+    const [row] = await db.select().from(billingPurchases);
+    expect(row?.providerSessionId).toEqual(expect.stringMatching(/^cs_/));
+    expect([started, again]).toMatchObject([
+      { ok: true, sessionId: row?.providerSessionId, reused: false },
+      { ok: true, sessionId: row?.providerSessionId, reused: true },
+    ]);
+  });
+});
+
 describe("T12: the purchase answers", () => {
   it("carry their dates as epoch milliseconds, which survive a structured clone unchanged", async () => {
     const { deps } = await harness({ selling: true });
@@ -452,6 +504,7 @@ describe("the calls that settle a purchase", () => {
 
 describe("T3: every purchase call on a Worker that sells nothing", () => {
   it.each([
+    ["products", (deps: ServiceDepsOf) => products(deps)],
     ["purchase", (deps: ServiceDepsOf) => purchase(deps, purchaseInput())],
     ["purchaseStatus", (deps: ServiceDepsOf) => purchaseStatus(deps, { reference: "upg_1" })],
     ["completePurchase", (deps: ServiceDepsOf) => completePurchase(deps, { reference: "upg_1" })],
@@ -673,6 +726,7 @@ describe("T10: each refusal a purchase call can answer", () => {
       const { deps } = await harness({ selling: true });
       const { entries, run } = logged();
       const purchases = {
+        products: failing(error),
         purchase: failing(error),
         purchaseStatus: failing(error),
         completePurchase: failing(error),

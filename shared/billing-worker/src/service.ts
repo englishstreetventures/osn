@@ -13,6 +13,7 @@ import {
   type CurrencyNotOffered,
   type NoBillingCustomer,
   type PlanUnavailable,
+  type ProductOffer,
   type ProductUnavailable,
   type PurchaseCalls,
   type PurchaseNotFound,
@@ -34,7 +35,7 @@ import { metricCall, type BindingMethod, type CallRefusal, type PurchaseRefusal 
 import { InvalidCustomerRef, parseCustomerRef } from "./refs";
 
 export type { BindingMethod, CallRefusal, PurchaseRefusal } from "./metrics";
-export type { PurchaseStatus, RefundAnswer } from "@shared/billing";
+export type { ProductOffer, PurchaseStatus, RefundAnswer } from "@shared/billing";
 
 /** The billing calls the binding's methods make. */
 export type ServiceBilling<
@@ -48,7 +49,12 @@ export type ServiceBilling<
 /** The purchase calls the binding's methods make, all for the catalogue's one consumer. */
 export type ServicePurchases<ProductId extends string = string> = Pick<
   PurchaseCalls<ProductId>,
-  "purchase" | "purchaseStatus" | "completePurchase" | "refundPurchase" | "acknowledgePurchase"
+  | "products"
+  | "purchase"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase"
 >;
 
 export interface ServiceDeps<
@@ -63,7 +69,7 @@ export interface ServiceDeps<
   readonly checkoutEnabled: boolean;
   /** The catalogue consumer's purchase calls; `null` while the Worker sells nothing, and every purchase call answers `purchases_off`. */
   readonly purchases: ServicePurchases<ProductId> | null;
-  /** `BILLING_PURCHASE_ENABLED` is `true`; `purchase` refuses otherwise, and the other purchase calls still answer. */
+  /** `BILLING_PURCHASE_ENABLED` is `true`; `purchase` and `products` refuse otherwise, and the other purchase calls still answer. */
   readonly purchaseEnabled: boolean;
   /** Runs a call that cannot fail, with the Worker's logger and tracer. */
   readonly run: <A>(effect: Effect.Effect<A>) => Promise<A>;
@@ -115,8 +121,17 @@ export interface PurchaseRefused {
 
 export type PurchaseAnswer<A extends object> = ({ readonly ok: true } & A) | PurchaseRefused;
 
-/** The Checkout page for one purchase; `expiresAt` is when it closes, epoch milliseconds. */
+/** Every product the catalogue's consumer buys, as `purchase` would sell it. */
+export type ProductsAnswer<ProductId extends string = string> = PurchaseAnswer<{
+  readonly products: readonly ProductOffer<ProductId>[];
+}>;
+
+/**
+ * The Checkout page for one purchase; `sessionId` is Stripe's id for it, and
+ * `expiresAt` is when it closes, epoch milliseconds.
+ */
 export type PurchaseStartedAnswer = PurchaseAnswer<{
+  readonly sessionId: string;
   readonly url: string;
   readonly reused: boolean;
   readonly expiresAt: number;
@@ -170,6 +185,7 @@ export interface BillingServiceCalls<
   portal(input: PortalRequest): Promise<PortalAnswer>;
   catalogue(): Promise<CatalogueAnswer<PlanId>>;
   forget(ref: string): Promise<ForgetAnswer>;
+  products(): Promise<ProductsAnswer<ProductId>>;
   purchase(input: PurchaseRequest<ProductId>): Promise<PurchaseStartedAnswer>;
   purchaseStatus(input: PurchaseRefRequest): Promise<PurchaseStatusAnswer<ProductId>>;
   completePurchase(input: PurchaseRefRequest): Promise<CompletePurchaseAnswer>;
@@ -511,6 +527,25 @@ const purchasesFor = <ProductId extends string>(
 };
 
 /**
+ * Every product the consumer buys, with the amount Stripe holds for it.
+ * Cached per isolate. Refused wherever `purchase` is, so a caller never lists
+ * what it could not buy.
+ */
+export const products = <PlanId extends string, FeatureId extends string, ProductId extends string>(
+  deps: ServiceDeps<PlanId, FeatureId, ProductId>,
+): Promise<ProductsAnswer<ProductId>> =>
+  deps.run(
+    purchaseCall(
+      "products",
+      Effect.gen(function* () {
+        const purchases = yield* purchasesFor(deps, true);
+        if (!deps.purchaseEnabled) return yield* refused("purchase_disabled");
+        return { products: yield* purchases.products() };
+      }),
+    ),
+  );
+
+/**
  * Opens, or answers again, the Stripe Checkout page for one purchase, for
  * the catalogue's consumer whatever the input names. Refused before Stripe
  * or the database while the Worker sells nothing or purchase is off.
@@ -532,7 +567,12 @@ export const purchase = <PlanId extends string, FeatureId extends string, Produc
           cancelUrl: input.cancelUrl,
           replaces: input.replaces,
         });
-        return { url: started.url, reused: started.reused, expiresAt: started.expiresAt.getTime() };
+        return {
+          sessionId: started.sessionId,
+          url: started.url,
+          reused: started.reused,
+          expiresAt: started.expiresAt.getTime(),
+        };
       }),
     ),
   );

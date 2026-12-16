@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BILLING_METRICS, DEFAULT_TUNING, type PurchaseStorage } from "../../src";
+import { BILLING_METRICS, DEFAULT_TUNING, type AnyProduct, type PurchaseStorage } from "../../src";
 import {
   APP_ORIGIN,
   badge,
@@ -284,6 +284,7 @@ describe("purchase", () => {
       submit_type: "pay",
     });
     expect(started).toEqual({
+      sessionId: row.providerSessionId,
       url: `https://checkout.stripe.test/${row.providerSessionId}`,
       reused: false,
       expiresAt: new Date(expiresAt * 1000),
@@ -562,6 +563,96 @@ describe("purchase", () => {
       calls,
       [],
     ]);
+  });
+});
+
+describe("products", () => {
+  const fromGold: AnyProduct = {
+    ...crimson,
+    id: "wedding_crimson_from_gold",
+    name: "Crimson, from Gold",
+    lookupKey: "crimson_from_gold_v1",
+  };
+  const lookups = (h: Harness) => h.stripe.callsTo("GET", "/v1/prices");
+
+  it("lists the consumer's products alone, from one price lookup, with one whose price is missing or another product's unavailable", async () => {
+    const h = await sellingHarness();
+    const cire = h.rebuild([gold, crimson, badge, fromGold]).forConsumer("cire");
+    editPrice(h, "price_crimson", { metadata: { product_id: "wedding_gold" } });
+    expect(await run(cire.products())).toEqual([
+      {
+        productId: "wedding_gold",
+        name: "Gold",
+        currency: "AUD",
+        unitAmount: 7900,
+        available: true,
+      },
+      {
+        productId: "wedding_crimson",
+        name: "Crimson",
+        currency: "AUD",
+        unitAmount: null,
+        available: false,
+      },
+      {
+        productId: "wedding_crimson_from_gold",
+        name: "Crimson, from Gold",
+        currency: "AUD",
+        unitAmount: null,
+        available: false,
+      },
+    ]);
+    expect(
+      lookups(h).map((call) =>
+        [...call.query].flatMap(([key, value]) => (key.startsWith("lookup_keys[") ? [value] : [])),
+      ),
+    ).toEqual([["wedding_gold_v1", "crimson_v1", "crimson_from_gold_v1"]]);
+  });
+
+  it("shares the price cache with purchase: it looks up only what the cache lacks, and again once it lapses", async () => {
+    const h = await sellingHarness();
+    await run(h.cire.purchase(buy()));
+    const listed = await run(h.cire.products());
+    expect(listed.map((product) => product.available)).toEqual([true, true]);
+    expect(lookups(h).at(-1)?.query.get("lookup_keys[0]")).toBe("crimson_v1");
+    expect(lookups(h)).toHaveLength(2);
+    await run(h.cire.purchase(buy({ reference: "upg_2", productId: "wedding_crimson" })));
+    expect(await run(h.cire.products())).toEqual(listed);
+    expect(lookups(h)).toHaveLength(2);
+    h.advance(DEFAULT_TUNING.catalogueTtlMs);
+    await run(h.cire.products());
+    expect(lookups(h)).toHaveLength(3);
+  });
+
+  it("answers the amount in the product's currency when the price's own currency is another", async () => {
+    const h = await sellingHarness();
+    editPrice(h, "price_gold", {
+      currency: "usd",
+      unit_amount: 5500,
+      currency_options: {
+        usd: { unit_amount: 5500, tax_behavior: "inclusive" },
+        aud: { unit_amount: 7900, tax_behavior: "inclusive" },
+      },
+    });
+    const [listed] = await run(h.cire.products());
+    expect(listed).toMatchObject({ currency: "AUD", unitAmount: 7900, available: true });
+  });
+
+  it("fails while Stripe is down, and lists every product once it is back", async () => {
+    const h = await sellingHarness();
+    h.stripe.setIntercept(() => new Response("upstream down", { status: 503 }));
+    expect((await flip(h.cire.products()))._tag).toBe("BillingProviderError");
+    h.stripe.setIntercept(() => undefined);
+    expect((await run(h.cire.products())).map((product) => product.available)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("lists nothing, calling no one, on a billing that sells nothing", async () => {
+    const h = await createHarness();
+    expect(await run(h.cire.products())).toEqual([]);
+    expect(h.stripe.calls).toEqual([]);
   });
 });
 
