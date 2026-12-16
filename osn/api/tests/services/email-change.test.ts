@@ -334,7 +334,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         email: string;
       };
       expect(row.email).toBe("ec-fault-new@example.com");
-      expect(recipientsOf(captured.notices())).toEqual(["ec-fault@example.com"]);
+      expect(captured.notices()).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -737,16 +737,45 @@ describe("a retry that meets its own earlier commit", () => {
   const OLD = "ec-late@example.com";
   const NEW = "ec-late-new@example.com";
 
-  for (const [when, earlier, at] of [
-    ["its own record is already there", 0, /^update "accounts" set "email"/],
-    ["that commit was the week's last change", 1, /^update "accounts" set "email"/],
+  const answered = { _tag: "Success", success: { email: NEW } };
+  const failed = { _tag: "Failure", failure: { _tag: "DatabaseError" } };
+
+  for (const [name, earlier, at, fault, outcome, events] of [
     [
-      "that commit lands before the retry counts the week's changes",
+      "is answered as the change it is when its own record is already there",
+      0,
+      /^update "accounts" set "email"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "is answered as the change it is when that commit was the week's last change",
+      1,
+      /^update "accounts" set "email"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "is answered as the change it is when that commit lands before the retry counts the week's changes",
       1,
       /^select "email" from "accounts"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "fails when the database does",
+      0,
+      /^select "email" from "accounts"/,
+      `CREATE TRIGGER fail_record BEFORE INSERT ON email_changes
+         BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+      failed,
+      0,
     ],
   ] as const) {
-    it.live(`is answered as the change it is, and announced once, when ${when}`, () => {
+    it.live(`${name}, and tells the old address once`, () => {
       const { db, sqlite, email } = createTestLayerWithSqlite();
       const held = holdQueries(db);
       const layer = Layer.merge(Layer.succeed(Db, { db: held.db }), email.layer);
@@ -807,15 +836,13 @@ describe("a retry that meets its own earlier commit", () => {
          VALUES (?, ?, ?, ?, ?)`,
           [stored.id, accountId, OLD, NEW, stored.completed_at],
         );
+        if (fault !== null) sqlite.run(fault);
         step.release();
 
-        expect(yield* Fiber.join(retry)).toMatchObject({
-          _tag: "Success",
-          success: { email: NEW },
-        });
+        expect(yield* Fiber.join(retry)).toMatchObject(outcome);
         expect(asked).toEqual([accountId]);
         expect(recipientsOf(notices().slice(before))).toEqual([OLD]);
-        expect(changeEventsOf(sqlite, accountId)).toBe(1);
+        expect(changeEventsOf(sqlite, accountId)).toBe(events);
       }).pipe(Effect.provide(layer));
     });
   }

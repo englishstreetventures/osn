@@ -500,7 +500,8 @@ before it mails, reads, replaces or spends anything
   request's own `email_changes` row before it starts, when the week's limit is
   reached, and when its commit stores nothing. Finding it, it answers with the
   new address as the first try would have, rather than refusing; in the last
-  two cases it also mails the notice to the old address that row holds.
+  two cases it also mails the notice to the old address that row holds. A
+  commit that fails with the row there mails that address too.
 - **One live change per account**: a new begin replaces the pending change,
   and the older request can no longer complete.
 - **Lockout.** A wrong pick counts against the new address on the same

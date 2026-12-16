@@ -349,19 +349,11 @@ export function createEmailChangeModule(
           .from(emailChanges)
           .where(eq(emailChanges.id, changeId)),
       );
-      const announce = announceChange(accountId, previousEmail, newEmail, onChanged);
-      const announceIfChanged = Effect.tryPromise(() =>
-        db
-          .select({
-            email: accounts.email,
-            recorded: sql<number>`${ownChangeRecorded}`.mapWith(Number),
-          })
-          .from(accounts)
-          .where(eq(accounts.id, accountId))
-          .limit(1),
-      ).pipe(
-        Effect.flatMap(([row]) =>
-          row && (row.email === newEmail || row.recorded === 1) ? announce : Effect.void,
+      const announceIfRecorded = recordOfChange(accountId, changeId).pipe(
+        Effect.flatMap((recorded) =>
+          recorded
+            ? announceChange(accountId, recorded.previousEmail, newEmail, onChanged)
+            : Effect.void,
         ),
         Effect.ignore,
       );
@@ -384,7 +376,7 @@ export function createEmailChangeModule(
           }
         },
         catch: (cause) => new DatabaseError({ cause }),
-      }).pipe(Effect.tapError(() => announceIfChanged));
+      }).pipe(Effect.tapError(() => announceIfRecorded));
 
       if (!changed.ok) {
         return yield* answerRecordedOr(
@@ -401,7 +393,7 @@ export function createEmailChangeModule(
 
       metricSessionSecurityInvalidation("email_change");
       metricSecurityEventRecorded("email_changed");
-      yield* announce;
+      yield* announceChange(accountId, previousEmail, newEmail, onChanged);
       return { email: changed.email };
     });
 
