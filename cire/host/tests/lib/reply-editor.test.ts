@@ -198,9 +198,9 @@ describe("a form's save", () => {
   });
 
   it.each([
-    ["the save", [refused(401, "unauthorised")]],
+    ["the save", [refused(401, "Unauthorized")]],
     ["the save, with no answer", [expired()]],
-    ["the read after it", [refused(409, "reply_changed"), refused(401, "unauthorised")]],
+    ["the read after it", [refused(409, "reply_changed"), refused(401, "Unauthorized")]],
   ])("signs the host out when the session ended at %s", async (_at, answers) => {
     const { editor, said } = await typed(...answers);
     expect(await editor.save()).toBeNull();

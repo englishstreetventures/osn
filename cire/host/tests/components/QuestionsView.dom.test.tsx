@@ -368,11 +368,11 @@ describe("the Questions page", () => {
       ]);
     });
 
-    it("sends the order of the live questions, and reads it again when refused", async () => {
+    it("sends every question in its new order, and reads the list again when refused", async () => {
       let refuse = false;
       serve(
         () => ({ evt_2: [SONG, OLD, BUS] }),
-        () => (refuse ? json({ error: "order_mismatch" }, 409) : json({ ok: true })),
+        () => (refuse ? json({ error: "Internal error" }, 500) : json({ ok: true })),
       );
       show();
       await live();
@@ -380,10 +380,10 @@ describe("the Questions page", () => {
         fireEvent.keyDown(screen.getByRole("button", { name: /^Reorder Song/ }), { key });
       move("ArrowDown");
       await waitFor(() => expect(writes).toHaveLength(1));
-      expect(writes[0]).toMatchObject({
+      expect(writes[0]).toEqual({
         method: "PUT",
         path: "/order",
-        body: { eventId: "evt_2" },
+        body: { eventId: "evt_2", orderedIds: ["Bus", "Song", "Hotel"] },
       });
       expect(prompts(await live())).toEqual(["Bus?", "Song?"]);
       expect(reads).toHaveLength(1);
@@ -529,7 +529,7 @@ describe("the Questions page", () => {
     ["a write", true],
   ])("sends a host whose session ended at %s to sign in (answered: %s)", async (at, answered) => {
     const expired = async () => {
-      if (answered) return json({ error: "unauthorised" }, 401);
+      if (answered) return json({ error: "Unauthorized" }, 401);
       throw new Error("AuthExpiredError");
     };
     serve(() => ({ evt_2: [SONG] }));
