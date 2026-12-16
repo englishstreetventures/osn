@@ -690,6 +690,7 @@ describe("POST /api/rsvp and the member step", () => {
           eventId,
           status: "declined",
           recordedByOsnProfileId: "usr_organiser",
+          plusOne: false,
         })
         .pipe(Effect.provideService(DbService, db)),
     );

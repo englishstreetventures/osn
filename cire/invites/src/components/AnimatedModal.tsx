@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, onSettled, Show } from "solid-js";
 
 import { filterThemeVars } from "./invite-theme";
+import { trackHeight } from "./track-height";
 
 interface AnimatedModalProps {
   onClose: () => void;
@@ -157,16 +158,7 @@ export function AnimatedModal(props: AnimatedModalProps) {
   let scroller: HTMLDivElement | undefined;
   let bar: HTMLDivElement | undefined;
 
-  onSettled(() => {
-    if (!bar || !scroller || typeof ResizeObserver === "undefined") return;
-    const port = scroller;
-    const observer = new ResizeObserver(([entry]) => {
-      const height = entry?.borderBoxSize[0]?.blockSize;
-      if (height !== undefined) port.style.setProperty("--sheet-bar", `${height}px`);
-    });
-    observer.observe(bar, { box: "border-box" });
-    return () => observer.disconnect();
-  });
+  onSettled(() => trackHeight(bar, scroller, "--sheet-bar"));
 
   onSettled(() => {
     const root = document.documentElement;
@@ -194,7 +186,7 @@ export function AnimatedModal(props: AnimatedModalProps) {
       frame
       presentation="sheet"
       style={filterThemeVars(props.themeVars)}
-      class="max-w-column-md h-[70dvh] md:mb-8 md:h-[min(85vh,640px)]"
+      class="max-w-column-md h-[70dvh] min-h-[min(16rem,85dvh)] md:mb-8 md:h-[min(85vh,640px)]"
     >
       <Show when={!props.toolbar}>
         <div class="absolute top-2 right-2 z-10 flex items-center gap-1">

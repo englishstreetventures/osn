@@ -6,12 +6,15 @@ import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show }
 import { invitedMembers } from "./plus-one";
 import {
   hasUnansweredEvents,
+  isSamePerson,
   isValidPlusOneSaveResponse,
   plusOneOf,
   plusOneRefusalMessage,
+  removalTakesHousehold,
   withPlusOneRemoved,
   withPlusOneSaved,
 } from "./plus-one-updates";
+import { readAnswers } from "./rsvp-answers";
 import type { ClaimResult, FamilyMember, RsvpSummary } from "./types";
 import { formatNames } from "./utils";
 
@@ -37,6 +40,8 @@ interface PlusOnePromptProps {
   members: readonly FamilyMember[];
   /** The claim result's replies, for the reminder to answer for a guest. */
   rsvps: readonly RsvpSummary[];
+  /** The claim result's `answers`, for what a new name clears. */
+  answers?: unknown;
   /** The RSVP deadline has passed: show named guests, change nothing. */
   closed: boolean;
   /** Apply a change to the page's claim result. */
@@ -53,6 +58,13 @@ const NAME_MAX = 100;
 const LABEL = "font-body text-text-muted text-ui-sm block";
 
 const FIRST_NAME_MISSING = "Please enter your guest's first name.";
+
+function clearedWords(dietary: boolean, answers: boolean): string {
+  return formatNames([
+    ...(dietary ? ["dietary requirements"] : []),
+    ...(answers ? ["meal choice", "answers"] : []),
+  ]);
+}
 
 export function PlusOnePrompt(props: PlusOnePromptProps) {
   const headingId = createUniqueId();
@@ -114,10 +126,12 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
                 apiUrl={props.apiUrl}
                 inviter={inviter}
                 plusOne={plusOneOf(props.members, inviter.guestId)}
+                members={props.members}
                 allowed={inviter.plusOneAllowed === true}
                 closed={props.closed}
                 labelled={!alone()}
                 rsvps={props.rsvps}
+                answers={props.answers}
                 onChange={props.onChange}
                 onGone={rowGone}
               />
@@ -145,10 +159,12 @@ interface PlusOneRowProps {
   apiUrl: string;
   inviter: FamilyMember;
   plusOne: FamilyMember | undefined;
+  members: readonly FamilyMember[];
   allowed: boolean;
   closed: boolean;
   labelled: boolean;
   rsvps: readonly RsvpSummary[];
+  answers?: unknown;
   onChange: (update: (result: ClaimResult) => ClaimResult) => void;
   onGone: (message: string) => void;
 }
@@ -185,15 +201,23 @@ function PlusOneRow(props: PlusOneRowProps) {
   const open = () => !props.closed;
   const showForm = () => open() && (props.plusOne ? mode() === "edit" : props.allowed);
 
-  const hasDietaryOnFile = () => {
-    const guest = props.plusOne;
-    if (!guest) return false;
-    return props.rsvps.some(
-      (r) =>
-        r.guestId === guest.guestId &&
-        (r.dietary.trim().length > 0 || (r.dietaryPresets?.length ?? 0) > 0),
+  const onFile = createMemo(() => {
+    const id = props.plusOne?.guestId;
+    return {
+      dietary: props.rsvps.some(
+        (r) =>
+          r.guestId === id && (r.dietary.trim().length > 0 || (r.dietaryPresets?.length ?? 0) > 0),
+      ),
+      answers: readAnswers(props.answers).some((a) => a.guestId !== null && a.guestId === id),
+    };
+  });
+  const onFileWords = () => clearedWords(onFile().dietary, onFile().answers);
+
+  const takesHousehold = () =>
+    removalTakesHousehold(
+      { members: props.members, rsvps: props.rsvps, answers: props.answers },
+      props.inviter.guestId,
     );
-  };
 
   function focusNamed() {
     (changeButton ?? removeButton)?.focus();
@@ -233,7 +257,8 @@ function PlusOneRow(props: PlusOneRowProps) {
       firstInput?.focus();
       return;
     }
-    const adding = props.plusOne === undefined;
+    const before = props.plusOne;
+    const held = onFile();
     const res = await request({
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -248,12 +273,17 @@ function PlusOneRow(props: PlusOneRowProps) {
     }
     props.onChange((result) => withPlusOneSaved(result, saved));
     setMode("view");
-    const cleared =
-      saved.dietaryCleared === true
-        ? " The dietary requirements given for them were cleared. Add them again under Respond."
-        : "";
+    const renamed =
+      before?.guestId === saved.plusOne.guestId && !isSamePerson(before, saved.plusOne);
+    const gone = clearedWords(
+      saved.dietaryCleared === true || (renamed && held.dietary),
+      saved.answersCleared === true || (renamed && held.answers),
+    );
+    const cleared = gone
+      ? ` The ${gone} given for them were cleared. Add them again under Respond.`
+      : "";
     const shown = fullName(saved.plusOne);
-    if (adding && !saved.created) {
+    if (before === undefined && !saved.created) {
       setNotice(
         shown === fullName({ firstName, lastName })
           ? `A guest was already added, so their name was changed to ${shown}.${cleared}`
@@ -372,6 +402,9 @@ function PlusOneRow(props: PlusOneRowProps) {
                 <p class="text-text text-ui-sm font-light">
                   Remove {fullName(guest())}? Any replies you&apos;ve given for them are removed
                   too.
+                  {takesHousehold()
+                    ? " Your household's answers for any event nobody else is coming to are removed as well."
+                    : ""}
                 </p>
                 <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <Button variant="danger" onClick={() => void remove()} disabled={busy()}>
@@ -428,11 +461,12 @@ function PlusOneRow(props: PlusOneRowProps) {
               disabled={busy()}
             />
           </div>
-          <Show when={props.plusOne && hasDietaryOnFile()}>
-            <p class="text-text-muted text-ui-sm font-light">
-              Changing the name clears the dietary requirements you gave for{" "}
-              {props.plusOne?.firstName}.
-            </p>
+          <Show when={onFileWords()}>
+            {(what) => (
+              <p class="text-text-muted text-ui-sm font-light">
+                {`Changing the name clears the ${what()} you gave for ${props.plusOne?.firstName}.`}
+              </p>
+            )}
           </Show>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button type="submit" variant="cta" disabled={busy()}>

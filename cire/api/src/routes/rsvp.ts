@@ -4,6 +4,8 @@ import {
   GUEST_RSVP_CONSENT,
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
+  parsePresets,
+  serialisePresets,
   type DietaryPreset,
 } from "@cire/dietary";
 import type { RateLimiterBackend } from "@shared/rate-limit";
@@ -38,6 +40,7 @@ import {
   answersOnConsent,
   decodeAnswerContext,
   givesAnswer,
+  heldAnswers,
   NO_ANSWER_CONTEXT,
   planAnswers,
   type AnswerPlan,
@@ -56,6 +59,30 @@ function withOtherForFreeText(rsvp: {
   if (rsvp.dietary.trim().length === 0) return rsvp.dietaryPresets;
   if (rsvp.dietaryPresets.includes("other")) return rsvp.dietaryPresets;
   return [...rsvp.dietaryPresets, "other"];
+}
+
+type LeftAlone = BulkRsvpBody["rsvps"][number]["unchanged"];
+
+function stillAsShown(shown: LeftAlone, stored: PriorReply | undefined): boolean {
+  if (shown === undefined) return true;
+  const presets = serialisePresets(parsePresets(stored?.dietaryPresets ?? ""));
+  return (
+    (shown.status === undefined || shown.status === stored?.status) &&
+    (shown.dietary === undefined || shown.dietary === (stored?.dietary ?? "")) &&
+    (shown.dietaryPresets === undefined || serialisePresets(shown.dietaryPresets) === presets)
+  );
+}
+
+function partsLeftAlone(
+  shown: LeftAlone,
+  stored: PriorReply = { status: "", dietary: "", dietaryPresets: "" },
+): RsvpInput["onFile"] {
+  if (shown === undefined) return undefined;
+  return {
+    status: shown.status === undefined ? undefined : stored.status,
+    dietary: shown.dietary === undefined ? undefined : stored.dietary,
+    dietaryPresets: shown.dietaryPresets === undefined ? undefined : stored.dietaryPresets,
+  };
 }
 
 export interface RsvpRouteOptions {
@@ -174,6 +201,10 @@ export const createRsvpRoutes = (
                       sql<ConsentSource | null>`CASE WHEN ${guests.plusOneOfGuestId} IS NULL THEN CASE WHEN ${answersOnConsent.guest} THEN ${rsvps.consentSource} END WHEN ${answersOnConsent.plusOne} THEN ${rsvps.consentSource} END`.as(
                         "answers_consent",
                       ),
+                    plusOneAnswers:
+                      sql<number>`(${guests.plusOneOfGuestId} IS NOT NULL AND ${heldAnswers})`
+                        .mapWith(Number)
+                        .as("plus_one_answers"),
                     plusOneOf: guests.plusOneOfGuestId,
                     firstName: guests.firstName,
                     lastName: guests.lastName,
@@ -340,14 +371,29 @@ export const createRsvpRoutes = (
           }
           const carries = (rsvp: { guestId: string; eventId: string }): boolean =>
             plan?.carrying.has(pairKey(rsvp.guestId, rsvp.eventId)) === true;
-          const speaksFor = (rsvp: (typeof body.rsvps)[number]): boolean =>
-            hasDietaryData(rsvp) ||
-            carries(rsvp) ||
-            plan?.clearing.has(pairKey(rsvp.guestId, rsvp.eventId)) === true;
+          const plusOneHolds = new Set(
+            familyGuestEvents.flatMap((row) =>
+              row.eventId !== null &&
+              row.plusOneOf !== null &&
+              (row.plusOneAnswers === 1 || !!row.priorDietary || !!row.priorDietaryPresets)
+                ? [pairKey(row.guestId, row.eventId)]
+                : [],
+            ),
+          );
+          const needsName = (rsvp: (typeof body.rsvps)[number]): boolean => {
+            const pair = pairKey(rsvp.guestId, rsvp.eventId);
+            return (
+              hasDietaryData(rsvp) ||
+              covers(rsvp) ||
+              carries(rsvp) ||
+              plan?.clearing.has(pair) === true ||
+              plusOneHolds.has(pair)
+            );
+          };
 
-          for (const rsvp of body.rsvps) {
+          for (const rsvp of lastByPair.values()) {
             const plusOneName = plusOneNames.get(rsvp.guestId);
-            if (plusOneName === undefined || !speaksFor(rsvp)) continue;
+            if (plusOneName === undefined) continue;
             if (
               hasDietaryData(rsvp) &&
               rsvp.dietaryAttestation !== PLUS_ONE_DIETARY_ATTESTATION.version &&
@@ -357,11 +403,29 @@ export const createRsvpRoutes = (
               yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
               return { error: "plus_one_dietary_unavailable" };
             }
+            if (rsvp.dietaryAttestedName === "" && !needsName(rsvp)) continue;
             if (rsvp.dietaryAttestedName.trim() !== plusOneName) {
               set.status = 409;
               yield* Effect.sync(() => metricRsvpBlocked("plus_one_dietary"));
               return { error: "plus_one_changed" };
             }
+          }
+
+          const prior = new Map<string, PriorReply>();
+          for (const row of familyGuestEvents) {
+            if (row.eventId === null || row.priorStatus === null) continue;
+            prior.set(pairKey(row.guestId, row.eventId), {
+              status: row.priorStatus,
+              dietary: row.priorDietary ?? "",
+              dietaryPresets: row.priorDietaryPresets ?? "",
+            });
+          }
+          for (const rsvp of lastByPair.values()) {
+            const stored = prior.get(pairKey(rsvp.guestId, rsvp.eventId));
+            if (stillAsShown(rsvp.unchanged, stored)) continue;
+            set.status = 409;
+            yield* Effect.sync(() => metricRsvpBlocked("reply_changed"));
+            return { error: "reply_changed" };
           }
 
           const answersConsent = new Map(
@@ -387,7 +451,6 @@ export const createRsvpRoutes = (
 
           const replies = body.rsvps.map((rsvp): RsvpInput => {
             const plusOne = plusOneNames.has(rsvp.guestId);
-            const named = plusOne && speaksFor(rsvp);
             const covered = covers(rsvp);
             return {
               guestId: rsvp.guestId,
@@ -403,22 +466,17 @@ export const createRsvpRoutes = (
                   ? PLUS_ONE_RSVP_ATTESTATION.version
                   : GUEST_RSVP_CONSENT.version
                 : undefined,
-              answersConsent: covered && (named || !plusOne) ? "stamp" : "keep",
+              answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
               submittedViaLink,
-              attestedName: named ? rsvp.dietaryAttestedName : undefined,
+              attestedName: plusOneNames.get(rsvp.guestId),
+              onFile: partsLeftAlone(
+                rsvp.unchanged,
+                prior.get(pairKey(rsvp.guestId, rsvp.eventId)),
+              ),
             };
           });
 
-          const prior = new Map<string, PriorReply>();
-          for (const row of familyGuestEvents) {
-            if (row.eventId === null || row.priorStatus === null) continue;
-            prior.set(pairKey(row.guestId, row.eventId), {
-              status: row.priorStatus,
-              dietary: row.priorDietary ?? "",
-              dietaryPresets: row.priorDietaryPresets ?? "",
-            });
-          }
           const changes = classifyRsvpChanges(prior, replies, plan?.changed);
 
           const saved = yield* rsvpService.submitRsvpsAndList(
@@ -468,6 +526,14 @@ export const createRsvpRoutes = (
               yield* Effect.sync(() => metricRsvpBlocked("consent_outdated"));
               set.status = 422;
               return { error: "dietary_consent_outdated" };
+            }),
+          ),
+          Effect.catchTag("ReplyChanged", () =>
+            Effect.gen(function* () {
+              yield* Effect.logWarning("rsvp refused: a reply left alone changed during the write");
+              yield* Effect.sync(() => metricRsvpBlocked("reply_changed"));
+              set.status = 409;
+              return { error: "reply_changed" };
             }),
           ),
           Effect.catchTag("QuestionChanged", () =>

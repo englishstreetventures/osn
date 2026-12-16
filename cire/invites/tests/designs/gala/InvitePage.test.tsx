@@ -4,8 +4,9 @@ import { createRenderEffect, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { noteClaimed } from "../../../src/components/claim-session";
+import type { InviteSync } from "../../../src/components/claim-session";
 import { TOTAL_DURATION_MS } from "../../../src/components/rsvp-responded";
-import type { ClaimResult, RsvpSummary } from "../../../src/components/types";
+import type { ClaimResult, FamilyMember, RsvpSummary } from "../../../src/components/types";
 import InvitePage from "../../../src/designs/gala/InvitePage";
 import type { RevealHooks } from "../../../src/designs/gala/UnlockReveal.motion";
 import { noSession, withSession } from "../../test-support/claim-fetch";
@@ -22,6 +23,11 @@ vi.mock("../../../src/components/EventSheet", () => ({
     return <div data-testid={`${String(props.panel)}-sheet-stub`} />;
   },
 }));
+
+function saveLands(rsvps: RsvpSummary[]) {
+  const sheet = capturedProps.value!;
+  (sheet.onSubmitted as InviteSync["takeSaved"])(rsvps, undefined, sheet.members as FamilyMember[]);
+}
 
 const turnstileThemes: (string | undefined)[] = [];
 
@@ -101,7 +107,7 @@ const claim: ClaimResult = {
       status: "attending",
       dietary: "Vegetarian",
       dietaryPresets: [],
-      dietaryConsentCurrent: true,
+      consentCurrent: true,
     },
   ],
 };
@@ -345,7 +351,7 @@ describe("gala InvitePage", () => {
     });
     fireEvent.click(respondButtonFor(document.body, "Mehndi"));
     await waitFor(() => expect(capturedProps.value).not.toBeNull());
-    (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(claim.rsvps);
+    saveLands(claim.rsvps);
 
     await waitFor(() => expect(capturedProps.value!.existingRsvps).toEqual(claim.rsvps));
     expect(getByText("Dear Priya")).toBeTruthy();
@@ -533,10 +539,10 @@ describe("gala InvitePage", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
-    (props.onSubmitted as (r: RsvpSummary[]) => void)(updated);
+    saveLands(updated);
 
     (props.onClose as () => void)();
     capturedProps.value = null;
@@ -948,14 +954,14 @@ describe("gala InvitePage", () => {
       await waitFor(() => expect(respondButtonFor(document.body, "Mehndi")).toBeTruthy());
       fireEvent.click(respondButtonFor(document.body, "Mehndi"));
       await waitFor(() => expect(capturedProps.value).not.toBeNull());
-      (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)([
+      saveLands([
         {
           guestId: "guest-1",
           eventId: "event-1",
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ]);
 
@@ -1471,7 +1477,7 @@ describe("gala InvitePage", () => {
         expect(capturedProps.value).not.toBeNull();
         expect((capturedProps.value!.event as { id: string }).id).toBe("event-2");
 
-        (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)([
+        saveLands([
           ...claimBothEvents.rsvps,
           {
             guestId: "guest-1",
@@ -1479,7 +1485,7 @@ describe("gala InvitePage", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]);
 
@@ -1565,10 +1571,10 @@ describe("gala InvitePage", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
-      (capturedProps.value!.onSubmitted as (r: RsvpSummary[]) => void)(recorded);
+      saveLands(recorded);
       expect(respondButtonFor(container, "Mehndi").hasAttribute("data-rsvp-confirmed")).toBe(false);
 
       (capturedProps.value!.onClose as () => void)();

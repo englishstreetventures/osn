@@ -68,6 +68,13 @@ export interface EventSummary {
    * payload (older API) or a test fixture without it falls back to no crop.
    */
   imageCrop?: ImageCrop | null;
+  /**
+   * The questions the couple ask about this event, as they arrived. Unproven,
+   * like the run of show: read only through `readQuestions`, which keeps the
+   * ones this build can draw, so a bad one costs the guest that question and
+   * never the invite. Absent below the Gold tier, and from an older API.
+   */
+  questions?: unknown;
 }
 
 export interface FamilyMember {
@@ -116,6 +123,11 @@ export interface PlusOneSaved {
    * which clears nothing — so absent reads as false.
    */
   dietaryCleared?: boolean;
+  /**
+   * The rename cleared the plus-one's meal choice and answers, with the consent
+   * behind them. Absent reads as false, like `dietaryCleared`.
+   */
+  answersCleared?: boolean;
 }
 
 export interface RsvpSummary {
@@ -131,7 +143,10 @@ export interface RsvpSummary {
    */
   dietaryPresets?: readonly string[];
   /**
-   * Whether this row's Art. 9(2)(a) consent was given against the copy shown now.
+   * Whether this row's Art. 9(2)(a) consent was given by this person, or for a
+   * plus-one by the household, against the copy that names dietary
+   * requirements, meal choices and answers. The older dietary-only wording is
+   * not current.
    *
    * The sheet asks for consent once per submission rather than once per guest,
    * so it has to know which members are already covered: one person's prior
@@ -140,7 +155,7 @@ export interface RsvpSummary {
    * asked afresh. The server computes it, because the server owns the version.
    * Optional on the wire; absent reads as not covered, so the box opens unticked.
    */
-  dietaryConsentCurrent?: boolean;
+  consentCurrent?: boolean;
   /**
    * The household member whose session sent this reply, for "Answered by".
    * Present only while the member step is on; null when no member sent it (an
@@ -148,6 +163,13 @@ export interface RsvpSummary {
    * so no line is drawn.
    */
   submittedBy?: { guestId: string; firstName: string } | null;
+}
+
+/** The household's replies and answers on file, for every event. `answers` is
+ *  unproven, as in {@link ClaimResult}. */
+export interface StoredReplies {
+  rsvps: RsvpSummary[];
+  answers?: unknown;
 }
 
 /**
@@ -215,6 +237,19 @@ export interface ClaimResult {
   members: FamilyMember[];
   events: EventSummary[];
   rsvps: RsvpSummary[];
+  /**
+   * The household's meal choices and answers on file, as they arrived: from the
+   * claim, then from each save. Unproven, like an event's `questions`: read only
+   * through `readAnswers`. Absent from a household with none below Gold.
+   */
+  answers?: unknown;
+  /**
+   * Each event's `questions` as the page last read them again, by event id, for
+   * a page whose copy fell behind what is stored (`createInviteSync`). Never on
+   * the wire. Kept beside the events rather than written into them, so every
+   * event stays the object its card and its open sheet were drawn from.
+   */
+  questionsRead?: ReadonlyMap<string, unknown>;
   /**
    * The invite's CLOSING SECTION — the couple's sign-off to this household.
    * Delivered here rather than in the public `GET /api/invite/:slug` because it

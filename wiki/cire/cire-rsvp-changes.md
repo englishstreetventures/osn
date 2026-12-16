@@ -12,7 +12,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # RSVP changes
 
@@ -35,7 +35,7 @@ Only the household's writes. `POST /api/rsvp` compares each guest×event pair wi
 | Kind | Meaning |
 |---|---|
 | `reply_new` | The pair had no stored reply |
-| `reply_edited` | Its status, dietary text or dietary picks differ (picks compared in stored, canonical order), or the save changes an answer to one of the couple's questions ([[cire-rsvp-questions]]). A household answer's change is logged on the member who sent it, else the first invited member; clearing an answer nobody had stored logs nothing |
+| `reply_edited` | Its status, dietary text or dietary picks differ (picks compared in stored, canonical order), or the save changes an answer to one of the couple's questions ([[cire-rsvp-questions]]). A household answer's change is logged on the member who sent it, else the first invited member; clearing an answer nobody had stored logs nothing. A no that deletes answers is one change, its status |
 | `plus_one_added`, `plus_one_renamed`, `plus_one_removed` | Written by the household's own plus-one writes, with no event — see below |
 
 An identical re-submit writes nothing, and a pair named twice in one body is judged once, from its last entry. `POST /api/rsvp` sits behind the same per-IP limiter as the other guest writes (20 a minute, `defaultRsvpLimiter` in `cire/api/src/app.ts`), since each submit can add up to 200 rows to the log. A submit carries at least one reply; a body with none is refused with a 400. A reply an organiser records (`PUT …/guests/:guestId/rsvps/:eventId`) is never a change: a full reply is not logged at all, and a status-only save writes only the audit row below. The log stores ids, the kind and the time; dietary content and answers are compared in the route and never stored.

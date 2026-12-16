@@ -42,7 +42,7 @@ describe("pulseKeysRegistered", () => {
     const dbPath = join(dir, "osn.db");
     const sqlite = new Database(dbPath);
     try {
-      applySchema(sqlite);
+      sqlite.transaction(() => applySchema(sqlite))();
       sqlite.run(
         "INSERT INTO service_accounts (service_id, allowed_scopes, created_at, updated_at) VALUES ('pulse-api', 'graph:read', 0, 0)",
       );

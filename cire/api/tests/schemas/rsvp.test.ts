@@ -4,11 +4,7 @@ import {
   DIETARY_CONSENT_VERSION as SEED_DIETARY_CONSENT_VERSION,
   ORGANISER_DIETARY_CONSENT_VERSION as SEED_ORGANISER_DIETARY_CONSENT_VERSION,
 } from "@cire/db/seed";
-import {
-  DIETARY_PRESETS,
-  GUEST_DIETARY_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
-} from "@cire/dietary";
+import { DIETARY_PRESETS, GUEST_RSVP_CONSENT, ORGANISER_DIETARY_ATTESTATION } from "@cire/dietary";
 import { Schema } from "effect";
 
 import { BulkRsvpBody, OrganiserRsvpBody, RsvpBody } from "../../src/schemas/rsvp";
@@ -115,8 +111,8 @@ describe("OrganiserRsvpBody.dietaryAttestation", () => {
 });
 
 describe("seeded consent versions", () => {
-  it("match the versions the API stamps", () => {
-    expect(SEED_DIETARY_CONSENT_VERSION).toBe(GUEST_DIETARY_CONSENT.version);
+  it("match the versions a reply made today holds", () => {
+    expect(SEED_DIETARY_CONSENT_VERSION).toBe(GUEST_RSVP_CONSENT.version);
     expect(SEED_ORGANISER_DIETARY_CONSENT_VERSION).toBe(ORGANISER_DIETARY_ATTESTATION.version);
   });
 });

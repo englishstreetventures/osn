@@ -20,8 +20,9 @@ import { events as eventsData } from "@cire/db/seed";
 import {
   GUEST_DIETARY_CONSENT,
   GUEST_RSVP_CONSENT,
-  ORGANISER_DIETARY_ATTESTATION,
+  ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
@@ -155,7 +156,7 @@ describe("claimService.lookup", () => {
   );
 
   it(
-    "reports dietaryConsentCurrent per row, false once the stored version is superseded",
+    "reports consentCurrent per row, false for a record of the wording that named dietary needs alone",
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
@@ -189,14 +190,14 @@ describe("claimService.lookup", () => {
             ),
           );
 
-        yield* insertRsvp(HINDU_ID, GUEST_DIETARY_CONSENT.version);
-        yield* insertRsvp(RECEPTION_ID, "2000-01-01");
+        yield* insertRsvp(HINDU_ID, GUEST_RSVP_CONSENT.version);
+        yield* insertRsvp(RECEPTION_ID, GUEST_DIETARY_CONSENT.version);
 
         const result = yield* claimService.lookup("TESTONE-IVY-AA11");
         const current = result.rsvps.find((r) => r.eventId === HINDU_ID);
         const stale = result.rsvps.find((r) => r.eventId === RECEPTION_ID);
-        expect(current?.dietaryConsentCurrent).toBe(true);
-        expect(stale?.dietaryConsentCurrent).toBe(false);
+        expect(current?.consentCurrent).toBe(true);
+        expect(stale?.consentCurrent).toBe(false);
         expect(current?.dietaryPresets).toEqual(["halal"]);
         expect(stale?.dietaryPresets).toEqual(["halal"]);
       }),
@@ -958,17 +959,21 @@ describe("plus-ones in the claim payload and the organiser guest read", () => {
           createdAt: new Date(),
         })
         .run();
-    reply(bo.id, first, "guest", GUEST_DIETARY_CONSENT.version);
-    reply(bo.id, second, "organiser_attested", ORGANISER_DIETARY_ATTESTATION.version);
-    reply(samId, first, "inviter_attested", PLUS_ONE_DIETARY_ATTESTATION.version);
-    reply(samId, second, "inviter_attested", GUEST_DIETARY_CONSENT.version);
+    const cleo = guestNamed(db, "Cleo");
+    reply(bo.id, first, "guest", GUEST_RSVP_CONSENT.version);
+    reply(bo.id, second, "organiser_attested", ORGANISER_RSVP_ATTESTATION.version);
+    reply(cleo.id, first, "guest", GUEST_DIETARY_CONSENT.version);
+    reply(cleo.id, second, "guest", PLUS_ONE_RSVP_ATTESTATION.version);
+    reply(samId, first, "inviter_attested", PLUS_ONE_RSVP_ATTESTATION.version);
+    reply(samId, second, "inviter_attested", PLUS_ONE_DIETARY_ATTESTATION.version);
 
     const claim = await run(claimService.lookup("TESTTWO-OAK-BB22"));
     const current = (guestId: string, eventId: string) =>
-      claim.rsvps.find((r) => r.guestId === guestId && r.eventId === eventId)
-        ?.dietaryConsentCurrent;
+      claim.rsvps.find((r) => r.guestId === guestId && r.eventId === eventId)?.consentCurrent;
     expect(current(bo.id, first)).toBe(true);
     expect(current(bo.id, second)).toBe(false);
+    expect(current(cleo.id, first)).toBe(false);
+    expect(current(cleo.id, second)).toBe(false);
     expect(current(samId, first)).toBe(true);
     expect(current(samId, second)).toBe(false);
   });
@@ -1024,6 +1029,7 @@ describe("householdReplied in the claim payload", () => {
           eventId,
           status: "declined",
           recordedByOsnProfileId: "osn-profile-host",
+          plusOne: false,
         }),
       );
     return { db, bo, first, second, run, lookup, reply, organiserReply, statusOnly };
@@ -1085,7 +1091,7 @@ describe("householdReplied in the claim payload", () => {
       expect(Object.keys(row).toSorted()).toEqual(
         [
           "dietary",
-          "dietaryConsentCurrent",
+          "consentCurrent",
           "dietaryPresets",
           "eventId",
           "guestId",
@@ -1256,15 +1262,6 @@ describe("what the claim payload hides of the couple's questions and the answers
     const again = await claim();
     expect(again.answers).toEqual([]);
     expect(again.events.flatMap((e) => e.questions ?? [])).toHaveLength(2);
-  });
-
-  it("hides every answer once no one attends, keeping the rows", async () => {
-    const { db, seen, boReply } = setUp();
-    boReply({ status: "declined" });
-    expect(await seen()).toEqual([]);
-    boReply({ status: "maybe" });
-    expect(await seen()).toEqual([]);
-    expect(db.select().from(rsvpAnswers).all()).toHaveLength(2);
   });
 
   it("hides every answer while no reply holds consent to the copy that names answers", async () => {
