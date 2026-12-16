@@ -24,6 +24,7 @@ export const bundleSource: BundleSource = {
     }
     return {
       main: props.main,
+      worker: props,
       bindings: bindingKinds(props.env ?? {}),
       build: props.build,
       compatibility: {
