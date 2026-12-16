@@ -311,7 +311,7 @@ function makeService(
     notifyRefund: (notice) =>
       Effect.sync(() => {
         notices.push(notice);
-        return true;
+        return "sent" as const;
       }),
   });
 }
@@ -2587,7 +2587,7 @@ describe("reconcile", () => {
   });
 
   it("records the owners as told only when the notice went out", async () => {
-    for (const sent of [true, false]) {
+    for (const mail of ["sent", "not_sent", "unknown"] as const) {
       const db = createDb();
       seedWedding(db);
       seedPurchase(db, {
@@ -2602,12 +2602,12 @@ describe("reconcile", () => {
         stripe: stripe.client,
         catalogue: createUpgradeCatalogue({ stripe: stripe.client, prices: PRICES }),
         now: () => BASE_MS + DAY,
-        notifyRefund: () => Effect.succeed(sent),
+        notifyRefund: () => Effect.succeed(mail),
       });
       await run(db, svc.reconcile());
       const record = refundRecords(db)[0];
-      expect(record?.status, String(sent)).toBe("auto_refunded");
-      expect(record?.owners_notified_at === null, String(sent)).toBe(!sent);
+      expect(record?.status, mail).toBe("auto_refunded");
+      expect(record?.owners_notified_at === null, mail).toBe(mail !== "sent");
     }
   });
 

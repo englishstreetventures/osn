@@ -697,7 +697,7 @@ describe("upgrades need the platform webhook secret on the Worker", () => {
 });
 
 describe("D1 session routing at the entry points", () => {
-  function probeD1() {
+  function probeD1(refuse?: RegExp) {
     const constraints: string[] = [];
     const sessionQueries: string[][] = [];
     const bindingQueries: string[] = [];
@@ -718,6 +718,7 @@ describe("D1 session routing at the entry points", () => {
         const session = DB.withSession(constraint);
         return {
           prepare: (query: string) => {
+            if (refuse?.test(query) === true) throw new Error("D1_ERROR: storage reset");
             queries.push(query);
             const statement = session.prepare(query);
             return new Proxy(statement as object, {
@@ -1009,8 +1010,9 @@ describe("D1 session routing at the entry points", () => {
     extraEnv: Record<string, unknown> = {},
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
+    refuse?: RegExp,
   ) => {
-    const probe = probeD1();
+    const probe = probeD1(refuse);
     const env = {
       ...BASE_ENV,
       DELETION_RECORDS: memoryDeletionRecordBucket(),
@@ -1148,6 +1150,15 @@ describe("D1 session routing at the entry points", () => {
       await DB.prepare("DELETE FROM platform_refunds WHERE id = 'rfd_cron_waiting'").run();
     }
   });
+
+  it.each([["count of waiting refunds", /^select count\(\*\).* from "platform_refunds"/]])(
+    "logs a %s that failed, at error",
+    async (count, read) => {
+      const logs = await captureLogs(() => runCron({}, undefined, DAILY_CRON, read));
+      expect(logs).toContain("ERROR");
+      expect(logs).toContain(`scheduled ${count} failed`);
+    },
+  );
 
   it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
     const { pending, probe } = await runCron(
@@ -1949,7 +1960,11 @@ describe("D1 session routing at the entry points", () => {
       acknowledgePurchase: async ({ status }) => ({ ok: true, status, acknowledged: true }),
     });
 
-    async function runQueue(bodies: readonly unknown[], env: Record<string, unknown>) {
+    async function runQueue(
+      bodies: readonly unknown[],
+      env: Record<string, unknown>,
+      tracing: object = {},
+    ) {
       const probe = probeD1();
       const outcomes = bodies.map(() => "left");
       let retriedAll = false;
@@ -1979,7 +1994,7 @@ describe("D1 session routing at the entry points", () => {
           handler.queue!(
             batch,
             { ...BASE_ENV, DB: probe.binding, ...env } as unknown as Parameters<QueueHandler>[1],
-            ctx,
+            { ...ctx, tracing: { ...ctx.tracing, ...tracing } } as unknown as ExecutionContext,
           ),
         ),
       );
@@ -2043,7 +2058,10 @@ describe("D1 session routing at the entry points", () => {
           .first<{ status: string }>()
       )?.status;
 
-    it("settles each message on one session for the batch, and acks it", async () => {
+    const isRecordsRead = (query: string | undefined) =>
+      query?.startsWith("select") === true && query.includes("from (select 1)");
+
+    it("settles each message, and acks it", async () => {
       const { binding } = fakeBillingBinding(purchases(() => "paid"));
       const before = await queued("settled");
       const run = await runQueue([await seedUpgrade("q_one"), await seedUpgrade("q_two")], {
@@ -2052,14 +2070,51 @@ describe("D1 session routing at the entry points", () => {
       expect(run.outcomes).toEqual(["acked", "acked"]);
       expect(await rowStatus("q_one")).toBe("succeeded");
       expect(await rowStatus("q_two")).toBe("succeeded");
-      expect(run.probe.constraints).toEqual([D1_SESSION_CONSTRAINT]);
       expect(run.probe.bindingQueries).toEqual([]);
       expect(await queued("settled")).toBe(before + 2);
     });
 
+    it("reads Cire's records from the primary every round, so each look sees every commit before it", async () => {
+      const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+      const bodies = [await seedUpgrade("q_look_1"), await seedUpgrade("q_look_2")];
+      const run = await runQueue(bodies, { BILLING: binding });
+      expect(run.logs).toContain("upgrade settle found records it cannot place");
+      const looks = run.probe.sessionQueries.filter((queries) => queries.some(isRecordsRead));
+      expect(looks).toHaveLength(4);
+      expect(looks.every(([first]) => isRecordsRead(first))).toBe(true);
+      expect(looks.flat().filter(isRecordsRead)).toHaveLength(4);
+      expect(new Set(run.probe.constraints)).toEqual(new Set([D1_SESSION_CONSTRAINT]));
+    });
+
+    it("opens a span for each settle and for each call to the Worker, in the run's trace", async () => {
+      const { binding } = fakeBillingBinding(purchases(() => "paid"));
+      const opened: string[] = [];
+      await runQueue(
+        [await seedUpgrade("q_traced")],
+        { BILLING: binding },
+        {
+          startSpan: (name: string) => {
+            opened.push(name);
+            return new StubSpan();
+          },
+        },
+      );
+      expect(opened).toContain("cire.upgrade.queue.settle");
+      expect(opened).toContain("cire.billing.purchaseStatus");
+      expect(opened).toContain("cire.billing.completePurchase");
+    });
+
     it("acks a message it cannot read, asking nobody about it", async () => {
       const { binding, calls } = fakeBillingBinding();
-      const bodies = [null, "upg_q", {}, { reference: 7 }, { reference: "" }, { reference: "a b" }];
+      const bodies = [
+        null,
+        "upg_q",
+        {},
+        { reference: 7 },
+        { reference: "" },
+        { reference: "a b" },
+        { reference: "a".repeat(129) },
+      ];
       const before = await queued("malformed");
       const run = await runQueue(bodies, { BILLING: binding });
       expect(run.outcomes).toEqual(bodies.map(() => "acked"));
@@ -2100,7 +2155,7 @@ describe("D1 session routing at the entry points", () => {
       expect(run.logs).toContain(name);
     });
 
-    const stubMail = () => {
+    const stubMail = (refused?: number) => {
       const subjects: string[] = [];
       const spy = spyOn(globalThis, "fetch").mockImplementation(((
         input: string | URL | Request,
@@ -2117,6 +2172,8 @@ describe("D1 session routing at the entry points", () => {
           );
         }
         if (url.startsWith("https://api.resend.com/")) {
+          if (refused !== undefined)
+            return Promise.resolve(new Response("{}", { status: refused }));
           for (const one of [body].flat()) subjects.push(String(one.subject));
           return Promise.resolve(Response.json({ id: "email_test", data: [{ id: "email_test" }] }));
         }
@@ -2171,42 +2228,126 @@ describe("D1 session routing at the entry points", () => {
       }
     });
 
+    const D1_QUERIES = 50;
+    const WORKER_INVOCATIONS = 32;
+
+    const cost = (
+      run: Awaited<ReturnType<typeof runQueue>>,
+      calls: ReturnType<typeof fakeBillingBinding>["calls"],
+    ) => {
+      const invocations = 1 + calls.length;
+      expect(run.statements.length).toBeLessThanOrEqual(D1_QUERIES);
+      expect(invocations).toBeLessThanOrEqual(WORKER_INVOCATIONS);
+      return { statements: run.statements.length, invocations };
+    };
+
     it.each([
-      ["grant", "paid", {}, 20],
-      ["claim", "paid", { tier: "gold" }, 16],
-      ["refunded", "refunded", { status: "refunding", refund: "refunding" }, 32],
-      ["refund_failed", "refund_failed", { status: "refunding", refund: "refunding" }, 16],
-      ["by_person", "refunded_by_person", { status: "refunding", refund: "refunding" }, 16],
-      ["expired", "expired", {}, 12],
-    ] as const)("settles four messages that each %s inside 50 queries", async (...given) => {
-      const [path, status, seeded, queries] = given;
+      ["grant", "paid", {}, 16, 9],
+      ["claim", "paid", { tier: "gold" }, 16, 13],
+      ["refunded", "refunded", { status: "refunding", refund: "refunding" }, 28, 9],
+      ["refund_failed", "refund_failed", { status: "refunding", refund: "refunding" }, 12, 9],
+      ["by_person", "refunded_by_person", { status: "refunding", refund: "refunding" }, 16, 9],
+      ["expired", "expired", {}, 8, 5],
+    ] as const)("settles four messages that each %s inside both limits", async (...given) => {
+      const [path, status, seeded, statements, invocations] = given;
       const mail = stubMail();
       try {
-        const { binding } = fakeBillingBinding(purchases(() => status));
+        const { binding, calls } = fakeBillingBinding(purchases(() => status));
         const run = await runQueue(await four(`n_${path}`, seeded), {
           BILLING: binding,
           RESEND_API_KEY: "re_test",
           ...(await osnArc()),
         });
         expect(run.outcomes).toEqual(["acked", "acked", "acked", "acked"]);
-        expect(run.statements).toHaveLength(queries);
+        expect(cost(run, calls)).toEqual({ statements, invocations });
       } finally {
         mail.restore();
       }
     });
 
-    it("stays inside 50 queries when no write of any of four messages lands", async () => {
-      const { binding } = fakeBillingBinding(purchases(() => "paid"));
-      const bodies = await four("n_stuck", {});
-      await DB.exec(
-        "CREATE TRIGGER hold_queue_rows AFTER UPDATE ON wedding_upgrade_purchases BEGIN UPDATE wedding_upgrade_purchases SET status = 'pending' WHERE id = new.id; END",
-      );
+    it.each([
+      ["grant", "paid", {}],
+      ["hand refund", "refunded_by_person", { status: "refunding", refund: "refunding" }],
+    ] as const)(
+      "stays inside both limits when no write of any %s lands in three rounds",
+      async (path, status, seeded) => {
+        const { binding, calls } = fakeBillingBinding(purchases(() => status));
+        const bodies = await four(`n_stuck_${status}`, seeded);
+        await DB.exec(
+          "CREATE TRIGGER hold_rows BEFORE UPDATE ON wedding_upgrade_purchases BEGIN SELECT RAISE(IGNORE); END",
+        );
+        await DB.exec(
+          "CREATE TRIGGER hold_refunds BEFORE UPDATE ON platform_refunds BEGIN SELECT RAISE(IGNORE); END",
+        );
+        try {
+          const run = await runQueue(bodies, { BILLING: binding });
+          expect(run.outcomes, path).toEqual(["retried", "retried", "retried", "retried"]);
+          expect(cost(run, calls)).toEqual({ statements: 48, invocations: 13 });
+        } finally {
+          await DB.exec("DROP TRIGGER hold_rows");
+          await DB.exec("DROP TRIGGER hold_refunds");
+        }
+      },
+    );
+
+    const flipping = (first: "refunded" | "refund_failed", acknowledgedAt: number) => {
+      const reads = new Map<string, number>();
+      const other = first === "refunded" ? "refund_failed" : "refunded";
+      const reply = purchases((reference) => {
+        const read = (reads.get(reference) ?? 0) + 1;
+        reads.set(reference, read);
+        return read % 2 === 1 ? first : other;
+      });
+      return fakeBillingBinding({
+        ...reply,
+        acknowledgePurchase: async ({ reference, status }) => ({
+          ok: true,
+          status,
+          acknowledged: (reads.get(reference) ?? 0) >= acknowledgedAt,
+        }),
+      });
+    };
+
+    it.each([
+      [
+        "every acknowledgement is overtaken",
+        "refused",
+        "refunded",
+        4,
+        "retried",
+        { statements: 36, invocations: 25 },
+      ],
+      [
+        "the refund lands in the last round, and the mail is left",
+        "last",
+        "refunded",
+        3,
+        "retried",
+        { statements: 36, invocations: 25 },
+      ],
+      [
+        "the refund lands in the second round, and the mail is refused",
+        "second",
+        "refund_failed",
+        2,
+        "acked",
+        { statements: 44, invocations: 17 },
+      ],
+    ] as const)("stays inside both limits when %s", async (...given) => {
+      const [, path, first, acknowledgedAt, outcome, expected] = given;
+      const mail = stubMail(422);
       try {
-        const run = await runQueue(bodies, { BILLING: binding });
-        expect(run.outcomes).toEqual(["retried", "retried", "retried", "retried"]);
-        expect(run.statements).toHaveLength(48);
+        const { binding, calls } = flipping(first, acknowledgedAt);
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue(await four(`n_flip_${path}`, refunding), {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+          ...(await osnArc()),
+        });
+        expect(run.outcomes).toEqual([outcome, outcome, outcome, outcome]);
+        expect(cost(run, calls)).toEqual(expected);
       } finally {
-        await DB.exec("DROP TRIGGER hold_queue_rows");
+        mail.restore();
       }
     });
   });

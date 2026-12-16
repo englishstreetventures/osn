@@ -1,5 +1,5 @@
 import { platformRefunds, platformSales, weddingUpgradePurchases, weddings } from "@cire/db";
-import { and, eq, inArray, isNull, ne, not, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, not, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery } from "../db";
@@ -11,9 +11,9 @@ import {
   grantable,
   isOpen,
   NOTICE_TIMEOUT,
-  OPEN_STATUSES,
   purchaseReads,
   type RefundNotice,
+  type RefundNoticeResult,
   refundReason,
   type RefundReason,
   tierForProduct,
@@ -25,10 +25,15 @@ export type SettleAnswer = "done" | "retry";
 /** What {@link createPurchaseSettler} settles with. */
 export interface PurchaseSettlerDeps {
   readonly purchases: PurchaseClient;
-  /** Emails the wedding's owners that a payment was refunded, and says whether it sent. Absent where cire sends no owner mail. */
+  /** Emails the wedding's owners that a payment was refunded, and says what became of the mail. Absent where cire sends no owner mail. */
   readonly notifyRefund?:
-    | ((refund: RefundNotice) => Effect.Effect<boolean, never, DbService>)
+    | ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>)
     | undefined;
+  /**
+   * Runs a read that must see every commit made before it, which a read
+   * replica may not. Absent where the database has none.
+   */
+  readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   readonly now?: () => number;
   readonly newId?: (prefix: string) => string;
 }
@@ -59,9 +64,6 @@ const SOLD: ReadonlyMap<string, { tier: PaidTier; from: "ivory" | "gold" | null 
 type PurchaseRowStatus = (typeof weddingUpgradePurchases.$inferSelect)["status"];
 type RefundStatus = (typeof platformRefunds.$inferSelect)["status"];
 
-const REFUND_LANDED_FROM = ["refunding", "refund_failed", "refunded"] as const;
-const REFUND_FAILED_FROM = ["refunding", "auto_refunded"] as const;
-
 interface PurchaseRow {
   readonly id: string;
   readonly weddingId: string;
@@ -74,15 +76,30 @@ interface PurchaseRow {
   readonly weddingLive: number | null;
 }
 
+interface RefundRecord {
+  readonly status: RefundStatus;
+  readonly held: boolean;
+  readonly ownersNotified: boolean;
+}
+
 interface Records {
   readonly row: PurchaseRow | null;
   readonly sold: boolean;
-  readonly refund: {
-    readonly status: RefundStatus;
-    readonly held: boolean;
-    readonly ownersNotified: boolean;
-  } | null;
+  readonly refund: RefundRecord | null;
 }
+
+type RefundMove = "refunding" | "auto_refunded" | "refund_failed";
+
+const movesFrom = (status: PurchaseRowStatus, to: RefundMove): boolean => {
+  switch (to) {
+    case "refunding":
+      return status === "refund_failed";
+    case "auto_refunded":
+      return status === "refunding" || status === "refund_failed" || status === "refunded";
+    case "refund_failed":
+      return status === "refunding" || status === "auto_refunded";
+  }
+};
 
 type Step =
   | { readonly kind: "wait" }
@@ -97,11 +114,7 @@ type Step =
       readonly tier: PaidTier;
       readonly reason: RefundReason;
     }
-  | {
-      readonly kind: "move_refund";
-      readonly from: readonly RefundStatus[];
-      readonly to: RefundStatus;
-    }
+  | { readonly kind: "move_refund"; readonly refund: RefundRecord; readonly to: RefundMove }
   | { readonly kind: "refund_by_person" }
   | { readonly kind: "complete" }
   | { readonly kind: "refund" }
@@ -118,9 +131,7 @@ const unplaced = (view: PurchaseView): Step => ({
 const paidStep = (view: PurchaseView, { row, sold, refund }: Records): Step => {
   if (sold) return { kind: "complete" };
   if (refund?.status === "refunding") return { kind: "refund" };
-  if (refund?.status === "refund_failed") {
-    return { kind: "move_refund", from: ["refund_failed"], to: "refunding" };
-  }
+  if (refund?.status === "refund_failed") return { kind: "move_refund", refund, to: "refunding" };
   const product = SOLD.get(view.productId);
   if (refund !== null || product === undefined || !view.amountTotal) return unplaced(view);
   if (row === null) {
@@ -160,12 +171,12 @@ const stepFor = (view: PurchaseView, records: Records): Step => {
       if (refund === null) return unplaced(view);
       return refund.status === "auto_refunded"
         ? { kind: "acknowledge" }
-        : { kind: "move_refund", from: REFUND_LANDED_FROM, to: "auto_refunded" };
+        : { kind: "move_refund", refund, to: "auto_refunded" };
     case "refund_failed":
       if (refund === null || refund.status === "refunded") return unplaced(view);
       return refund.status === "refund_failed"
         ? { kind: "acknowledge" }
-        : { kind: "move_refund", from: REFUND_FAILED_FROM, to: "refund_failed" };
+        : { kind: "move_refund", refund, to: "refund_failed" };
     case "refunded_by_person":
       return (row === null || row.status === "refunded") &&
         (refund === null || refund.status === "refunded")
@@ -174,40 +185,53 @@ const stepFor = (view: PurchaseView, records: Records): Step => {
   }
 };
 
-const wrote = (result: unknown): boolean => Array.isArray(result) && result.length > 0;
+const hasRows = (result: unknown): boolean => Array.isArray(result) && result.length > 0;
+
+const rowStands = (reference: string, row: PurchaseRow | null): SQL =>
+  row === null
+    ? sql`NOT EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${reference})`
+    : purchaseReads(reference, row.status);
+
+const refundStands = (reference: string, status: RefundStatus | null): SQL =>
+  status === null
+    ? sql`NOT EXISTS (SELECT 1 FROM ${platformRefunds} WHERE ${platformRefunds.purchaseId} = ${reference})`
+    : sql`EXISTS (SELECT 1 FROM ${platformRefunds} WHERE ${platformRefunds.purchaseId} = ${reference} AND ${platformRefunds.status} = ${status})`;
 
 /** The settle for upgrades the billing Worker sold, by the table in `wiki/cire/cire-upgrades.md`. */
 export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettler {
   const now = deps.now ?? (() => Date.now());
   const newId = deps.newId ?? ((prefix: string) => `${prefix}_${crypto.randomUUID()}`);
+  const fromPrimary = deps.fromPrimary ?? (<A>(read: () => Promise<A>) => read());
 
   const read = (db: Db, reference: string): Effect.Effect<Records> =>
     dbQuery(() =>
-      db
-        .select({
-          id: weddingUpgradePurchases.id,
-          weddingId: weddingUpgradePurchases.weddingId,
-          product: weddingUpgradePurchases.entitlement,
-          status: weddingUpgradePurchases.status,
-          fromTier: weddingUpgradePurchases.fromTier,
-          rowHolder: weddingUpgradePurchases.paymentHolder,
-          weddingTier: weddings.tier,
-          weddingGrantedBy: weddings.tierGrantedBy,
-          weddingLive:
-            sql<number>`(${weddings.id} IS NOT NULL AND ${weddings.deletedAt} IS NULL)`.mapWith(
-              Number,
-            ),
-          saleId: platformSales.id,
-          refundStatus: platformRefunds.status,
-          refundHolder: platformRefunds.paymentHolder,
-          ownersNotifiedAt: platformRefunds.ownersNotifiedAt,
-        })
-        .from(sql`(select 1)`)
-        .leftJoin(weddingUpgradePurchases, eq(weddingUpgradePurchases.id, reference))
-        .leftJoin(weddings, eq(weddings.id, weddingUpgradePurchases.weddingId))
-        .leftJoin(platformSales, eq(platformSales.purchaseId, reference))
-        .leftJoin(platformRefunds, eq(platformRefunds.purchaseId, reference))
-        .all(),
+      fromPrimary(async () =>
+        db
+          .select({
+            id: weddingUpgradePurchases.id,
+            weddingId: weddingUpgradePurchases.weddingId,
+            product: weddingUpgradePurchases.entitlement,
+            status: weddingUpgradePurchases.status,
+            fromTier: weddingUpgradePurchases.fromTier,
+            rowHolder: weddingUpgradePurchases.paymentHolder,
+            weddingTier: weddings.tier,
+            weddingGrantedBy: weddings.tierGrantedBy,
+            weddingLive:
+              sql<number>`(${weddings.id} IS NOT NULL AND ${weddings.deletedAt} IS NULL)`.mapWith(
+                Number,
+              ),
+            saleId: platformSales.id,
+            refundStatus: platformRefunds.status,
+            refundHolder: platformRefunds.paymentHolder,
+            ownersNotifiedAt: platformRefunds.ownersNotifiedAt,
+          })
+          .from(sql`(select 1)`)
+          .leftJoin(weddingUpgradePurchases, eq(weddingUpgradePurchases.id, reference))
+          .leftJoin(weddings, eq(weddings.id, weddingUpgradePurchases.weddingId))
+          .leftJoin(platformSales, eq(platformSales.purchaseId, reference))
+          .leftJoin(platformRefunds, eq(platformRefunds.purchaseId, reference))
+          .all(),
+      ),
     ).pipe(
       Effect.map((rows) => {
         const found = rows[0]!;
@@ -229,6 +253,28 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
       }),
     );
 
+  const rowAsRead = (row: PurchaseRow): SQL | undefined =>
+    and(
+      eq(weddingUpgradePurchases.id, row.id),
+      WORKER_PURCHASE,
+      eq(weddingUpgradePurchases.status, row.status),
+    );
+
+  const refundAsRead = (reference: string, refund: RefundRecord): SQL | undefined =>
+    and(
+      eq(platformRefunds.purchaseId, reference),
+      WORKER_REFUND,
+      eq(platformRefunds.status, refund.status),
+    );
+
+  const expire = (db: Db, row: PurchaseRow, refund: RefundRecord | null) => [
+    db
+      .update(weddingUpgradePurchases)
+      .set({ status: "expired", updatedAt: new Date(now()) })
+      .where(and(rowAsRead(row), refundStands(row.id, refund?.status ?? null)))
+      .returning({ id: weddingUpgradePurchases.id }),
+  ];
+
   const grant = (db: Db, view: PurchaseView, row: PurchaseRow, tier: PaidTier) => {
     const at = new Date(now());
     return [
@@ -240,15 +286,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           currency: view.currency,
           updatedAt: at,
         })
-        .where(
-          and(
-            eq(weddingUpgradePurchases.id, row.id),
-            WORKER_PURCHASE,
-            // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
-            inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
-            grantable(row, tier),
-          ),
-        )
+        .where(and(rowAsRead(row), refundStands(row.id, null), grantable(row, tier)))
         .returning({ id: weddingUpgradePurchases.id }),
       tierService.tierGrantStatement(
         db,
@@ -286,7 +324,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
     view: PurchaseView,
     tier: PaidTier,
     reason: RefundReason,
-    when: SQL,
+    when: SQL | undefined,
   ) => {
     const at = new Date(now());
     return db
@@ -311,7 +349,8 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           .from(sql`(select 1)`)
           .where(when),
       )
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: platformRefunds.id });
   };
 
   const claim = (
@@ -328,7 +367,10 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           view,
           tier,
           reason,
-          sql`NOT EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${view.reference}) AND NOT EXISTS (SELECT 1 FROM ${platformSales} WHERE ${platformSales.purchaseId} = ${view.reference})`,
+          and(
+            rowStands(view.reference, null),
+            sql`NOT EXISTS (SELECT 1 FROM ${platformSales} WHERE ${platformSales.purchaseId} = ${view.reference})`,
+          ),
         ),
       ];
     }
@@ -341,15 +383,8 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           currency: view.currency,
           updatedAt: new Date(now()),
         })
-        .where(
-          and(
-            eq(weddingUpgradePurchases.id, row.id),
-            WORKER_PURCHASE,
-            // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
-            inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
-            not(grantable(row, tier)),
-          ),
-        ),
+        .where(and(rowAsRead(row), refundStands(row.id, null), not(grantable(row, tier))))
+        .returning({ id: weddingUpgradePurchases.id }),
       refundRecord(db, view, tier, reason, purchaseReads(row.id, "refunding")),
     ];
   };
@@ -357,225 +392,240 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
   const moveRefund = (
     db: Db,
     reference: string,
-    from: readonly RefundStatus[],
-    to: RefundStatus,
+    row: PurchaseRow | null,
+    refund: RefundRecord,
+    to: RefundMove,
   ) => {
     const set = { status: to, updatedAt: new Date(now()) };
     return [
       db
         .update(platformRefunds)
         .set(set)
-        .where(
-          and(
-            eq(platformRefunds.purchaseId, reference),
-            WORKER_REFUND,
-            // oxlint-disable-next-line house/no-unbounded-in-array -- at most three values: the refund statuses one move starts from
-            inArray(platformRefunds.status, [...from]),
-          ),
-        )
+        .where(and(refundAsRead(reference, refund), rowStands(reference, row)))
         .returning({ id: platformRefunds.id }),
-      db
-        .update(weddingUpgradePurchases)
-        .set(set)
-        .where(
-          and(
-            eq(weddingUpgradePurchases.id, reference),
-            WORKER_PURCHASE,
-            // oxlint-disable-next-line house/no-unbounded-in-array -- at most three values: the refund statuses one move starts from
-            inArray(weddingUpgradePurchases.status, [...from]),
-          ),
-        ),
+      ...(row !== null && movesFrom(row.status, to)
+        ? [
+            db
+              .update(weddingUpgradePurchases)
+              .set(set)
+              .where(and(rowAsRead(row), refundStands(reference, to))),
+          ]
+        : []),
     ];
   };
 
-  const refundByPerson = (db: Db, reference: string) => {
+  const refundByPerson = (db: Db, reference: string, { row, refund }: Records) => {
     const set = { status: "refunded", updatedAt: new Date(now()) } as const;
+    const moves = [
+      ...(refund !== null && refund.status !== "refunded"
+        ? [
+            db
+              .update(platformRefunds)
+              .set(set)
+              .where(and(refundAsRead(reference, refund), rowStands(reference, row)))
+              .returning({ id: platformRefunds.id }),
+          ]
+        : []),
+      ...(row !== null && row.status !== "refunded"
+        ? [
+            db
+              .update(weddingUpgradePurchases)
+              .set(set)
+              .where(
+                and(rowAsRead(row), refundStands(reference, refund === null ? null : "refunded")),
+              )
+              .returning({ id: weddingUpgradePurchases.id }),
+          ]
+        : []),
+    ];
     return [
+      ...moves,
       db
-        .update(weddingUpgradePurchases)
-        .set(set)
-        .where(
-          and(
-            eq(weddingUpgradePurchases.id, reference),
-            WORKER_PURCHASE,
-            ne(weddingUpgradePurchases.status, "refunded"),
-          ),
-        )
-        .returning({ id: weddingUpgradePurchases.id }),
-      db
-        .update(platformRefunds)
-        .set(set)
-        .where(
-          and(
-            eq(platformRefunds.purchaseId, reference),
-            WORKER_REFUND,
-            ne(platformRefunds.status, "refunded"),
-          ),
-        )
-        .returning({ id: platformRefunds.id }),
+        .select({ id: platformSales.id })
+        .from(platformSales)
+        .where(eq(platformSales.purchaseId, reference)),
     ];
   };
 
-  const notifyOwners = (db: Db, reference: string, notice: RefundNotice) =>
+  const notifyOwners = (
+    db: Db,
+    reference: string,
+    notify: NonNullable<PurchaseSettlerDeps["notifyRefund"]>,
+    notice: RefundNotice,
+  ) =>
     Effect.gen(function* () {
-      if (deps.notifyRefund === undefined) return;
-      const sent = yield* deps.notifyRefund(notice).pipe(Effect.timeout(NOTICE_TIMEOUT));
-      if (!sent) return;
-      yield* dbQuery(() =>
+      const claimed = yield* dbQuery(() =>
         db
           .update(platformRefunds)
           .set({ ownersNotifiedAt: new Date(now()) })
           .where(
             and(
               eq(platformRefunds.purchaseId, reference),
+              WORKER_REFUND,
+              eq(platformRefunds.status, "auto_refunded"),
               isNull(platformRefunds.ownersNotifiedAt),
             ),
           )
+          .returning({ id: platformRefunds.id })
+          .all(),
+      );
+      if (claimed.length === 0) return;
+      const mail = yield* notify(notice).pipe(
+        Effect.timeout(NOTICE_TIMEOUT),
+        Effect.catchCause(() => Effect.succeed<RefundNoticeResult>("unknown")),
+      );
+      if (mail === "unknown") {
+        yield* Effect.logWarning("upgrade refund notice failed", { purchaseId: reference });
+      }
+      if (mail !== "not_sent") return;
+      yield* dbQuery(() =>
+        db
+          .update(platformRefunds)
+          .set({ ownersNotifiedAt: null })
+          .where(eq(platformRefunds.purchaseId, reference))
           .run(),
       );
-    }).pipe(
-      Effect.catchCause(() =>
-        Effect.logWarning("upgrade refund notice failed", { purchaseId: reference }),
-      ),
-    );
+    });
 
   const rounds = (reference: string): Effect.Effect<SettleAnswer, PurchaseRefused, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
-      let view = yield* deps.purchases.purchaseStatus(reference);
-      let landed = false;
       let moved = false;
+      let suspected = "";
       let label: PaidTier | "unmapped" = "unmapped";
+      let lastStatus: PurchaseView["status"] | null = null;
 
       for (let round = 1; round <= MAX_ROUNDS; round += 1) {
         const records = yield* read(db, reference);
+        const view = yield* deps.purchases.purchaseStatus(reference);
         const { row, refund } = records;
         const step = stepFor(view, records);
+        lastStatus = view.status;
         label = tierForProduct(row?.product ?? "") ?? SOLD.get(view.productId)?.tier ?? "unmapped";
         const count = (outcome: Parameters<typeof metricUpgradePurchaseSettled>[1]) =>
           metricUpgradePurchaseSettled(label, outcome);
-        const acknowledge = deps.purchases.acknowledgePurchase(reference, view.status);
+        const write = (statements: Parameters<typeof commitBatchResults>[1]) =>
+          dbQuery(() => commitBatchResults(db, statements));
+        const acknowledge = deps.purchases
+          .acknowledgePurchase(reference, view.status)
+          .pipe(Effect.map(({ acknowledged }) => acknowledged));
+        const tellOwners = Effect.gen(function* () {
+          const notify = deps.notifyRefund;
+          if (view.status !== "refunded" || notify === undefined) return "done" as const;
+          if (row === null || refund === null || refund.ownersNotified) return "done" as const;
+          if (round === MAX_ROUNDS) {
+            yield* Effect.logInfo("upgrade settle leaves the owners' mail to its next run", {
+              purchaseId: reference,
+            });
+            return "retry" as const;
+          }
+          yield* notifyOwners(db, reference, notify, {
+            weddingId: row.weddingId,
+            tier: tierForProduct(row.product),
+            amountMinor: view.amountTotal,
+            currency: view.currency,
+          });
+          return "done" as const;
+        });
 
         switch (step.kind) {
           case "wait":
             return "done";
           case "settled":
-            if (!moved) count("replayed");
+            count("replayed");
             return "done";
           case "not_held":
             yield* Effect.logInfo("upgrade settle for an expired purchase cire does not hold", {
               purchaseId: reference,
             });
             return "done";
-          case "unknown":
-            count("unknown");
-            yield* Effect.logError(step.line, {
-              purchaseId: reference,
+          case "unknown": {
+            const found = {
               purchaseStatus: view.status,
               product: view.productId,
               rowStatus: row?.status ?? null,
               refundStatus: refund?.status ?? null,
               sold: records.sold,
-            });
-            if (!step.acknowledge || (yield* acknowledge).acknowledged) return "done";
-            view = yield* deps.purchases.purchaseStatus(reference);
-            break;
-          case "complete":
-            if (!moved) count("replayed");
-            yield* deps.purchases.completePurchase(reference);
-            return "done";
-          case "refund":
-            yield* deps.purchases.refundPurchase(reference);
-            return "done";
-          case "acknowledge": {
-            const answer = yield* acknowledge;
-            if (!answer.acknowledged) {
-              view = yield* deps.purchases.purchaseStatus(reference);
+            };
+            const finding = JSON.stringify([step.line, found]);
+            if (finding !== suspected) {
+              suspected = finding;
               break;
             }
+            count("unknown");
+            yield* Effect.logError(step.line, { purchaseId: reference, ...found });
+            if (!step.acknowledge || (yield* acknowledge)) return "done";
+            break;
+          }
+          case "complete":
+            count("replayed");
+            yield* deps.purchases.completePurchase(reference);
+            return "done";
+          case "refund": {
+            const status = yield* deps.purchases.refundPurchase(reference).pipe(
+              Effect.map((answer) => answer.status),
+              Effect.catchTag("PurchaseRefused", (error) =>
+                error.reason === "purchase_state_refused"
+                  ? Effect.succeed(null)
+                  : Effect.fail(error),
+              ),
+            );
+            if (status === "refunding" || status === "refunded") return "done";
+            break;
+          }
+          case "acknowledge":
+            if (!(yield* acknowledge)) break;
             if (!moved) count("replayed");
-            if (landed && row !== null && refund?.ownersNotified === false) {
-              yield* notifyOwners(db, reference, {
-                weddingId: row.weddingId,
-                tier: tierForProduct(row.product),
-                amountMinor: view.amountTotal,
-                currency: view.currency,
-              });
-            }
+            return yield* tellOwners;
+          case "expire": {
+            const results = yield* write(expire(db, step.row, refund));
+            if (!hasRows(results[0])) break;
+            count("expired");
             return "done";
           }
-          case "expire": {
-            const results = yield* dbQuery(() =>
-              commitBatchResults(db, [
-                db
-                  .update(weddingUpgradePurchases)
-                  .set({ status: "expired", updatedAt: new Date(now()) })
-                  .where(
-                    and(
-                      eq(weddingUpgradePurchases.id, reference),
-                      WORKER_PURCHASE,
-                      // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
-                      inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
-                      ne(weddingUpgradePurchases.status, "expired"),
-                    ),
-                  )
-                  .returning({ id: weddingUpgradePurchases.id }),
-              ]),
-            );
-            if (wrote(results[0])) {
-              moved = true;
-              count("expired");
-            }
-            break;
-          }
           case "grant": {
-            const results = yield* dbQuery(() =>
-              commitBatchResults(db, grant(db, view, step.row, step.tier)),
-            );
-            if (wrote(results[0])) {
-              moved = true;
-              count("granted");
-            }
-            break;
+            const results = yield* write(grant(db, view, step.row, step.tier));
+            if (!hasRows(results[0])) break;
+            count("granted");
+            yield* deps.purchases.completePurchase(reference);
+            return "done";
           }
-          case "claim":
+          case "claim": {
+            const results = yield* write(claim(db, view, step.row, step.tier, step.reason));
+            if (!hasRows(results[0])) break;
             yield* Effect.logError("upgrade settle refunding a payment it cannot grant", {
               purchaseId: reference,
               reason: step.reason,
             });
-            yield* dbQuery(() =>
-              commitBatchResults(db, claim(db, view, step.row, step.tier, step.reason)),
-            );
             break;
+          }
           case "move_refund": {
-            const results = yield* dbQuery(() =>
-              commitBatchResults(db, moveRefund(db, reference, step.from, step.to)),
-            );
-            if (!wrote(results[0]) || step.to === "refunding") break;
+            const results = yield* write(moveRefund(db, reference, row, step.refund, step.to));
+            if (!hasRows(results[0]) || step.to === "refunding") break;
             moved = true;
-            landed = step.to === "auto_refunded";
-            count(landed ? "auto_refunded" : "refund_failed");
-            if (!landed) {
+            count(step.to);
+            if (step.to === "refund_failed") {
               yield* Effect.logError("upgrade refund failed; a person must return the money", {
                 purchaseId: reference,
               });
             }
-            break;
+            if (!(yield* acknowledge)) break;
+            return yield* tellOwners;
           }
           case "refund_by_person": {
-            const results = yield* dbQuery(() =>
-              commitBatchResults(db, refundByPerson(db, reference)),
-            );
-            if (!results.some(wrote)) break;
+            const results = yield* write(refundByPerson(db, reference, records));
+            if (!hasRows(results[0])) break;
             moved = true;
             count("refunded");
-            if (wrote(results[0]) && records.sold) {
+            const rowMoved = row !== null && row.status !== "refunded" && hasRows(results.at(-2));
+            if (rowMoved && hasRows(results.at(-1))) {
               yield* Effect.logError(
                 "upgrade refunded by a person after its grant; the wedding may still hold the tier (grant-tier --lower)",
                 { purchaseId: reference },
               );
             }
-            break;
+            if (!(yield* acknowledge)) break;
+            return "done";
           }
         }
       }
@@ -583,7 +633,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
       metricUpgradePurchaseSettled(label, "unknown");
       yield* Effect.logError("upgrade settle could not decide", {
         purchaseId: reference,
-        purchaseStatus: view.status,
+        purchaseStatus: lastStatus,
       });
       return "retry";
     });

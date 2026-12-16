@@ -45,7 +45,12 @@ import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
 import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
 import { settlePurchaseChanges } from "./services/upgrade-queue";
 import { createPurchaseSettler } from "./services/upgrade-settle";
-import { createUpgradeService, type RefundNotice, reportRefundsWaiting } from "./services/upgrades";
+import {
+  createUpgradeService,
+  type RefundNotice,
+  type RefundNoticeResult,
+  reportRefundsWaiting,
+} from "./services/upgrades";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 import {
   buildWorker,
@@ -118,14 +123,14 @@ const emailLookupFrom = (env: Env): Promise<OsnOrganiserEmailLookup | null> =>
 const refundNotifier = (
   env: Env,
   lookupOnce: () => Promise<OsnOrganiserEmailLookup | null>,
-): ((refund: RefundNotice) => Effect.Effect<boolean, never, DbService>) | undefined => {
+): ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>) | undefined => {
   const { config } = resendEmailConfig(env, isDeployedTier(env));
   if (config === null) return undefined;
   return (refund) =>
     Effect.promise(lookupOnce).pipe(
       Effect.flatMap((lookup) =>
         lookup === null
-          ? Effect.succeed(false)
+          ? Effect.succeed<RefundNoticeResult>("not_sent")
           : createOwnerNotices({
               lookup,
               emailLayer: makeResendEmailLive(config),
@@ -496,22 +501,24 @@ const handler: ExportedHandler<Env> = {
 
   async queue(batch, env, ctx) {
     installWorkersTracing(ctx.tracing);
-    if (!env.DB || !env.BILLING) {
+    const d1 = env.DB;
+    if (!d1 || !env.BILLING) {
       await runCire(
         Effect.logError("purchase changes handed back to the queue: a binding is missing", {
-          missing: env.DB ? "BILLING" : "DB",
+          missing: d1 ? "BILLING" : "DB",
         }),
       );
       batch.retryAll();
       return;
     }
-    const db = createD1Db(createSessionRoutedClient(env.DB, "queue"));
+    const db = createD1Db(createSessionRoutedClient(d1, "queue"));
     let lookup: Promise<OsnOrganiserEmailLookup | null> | undefined;
     const settler = createPurchaseSettler({
       purchases: createPurchaseClient(env.BILLING),
       notifyRefund: refundNotifier(env, () => (lookup ??= emailLookupFrom(env))),
+      fromPrimary: (read) => runInD1Session(d1, read),
     });
-    await runInD1Session(env.DB, () =>
+    await runInD1Session(d1, () =>
       runCire(settlePurchaseChanges(settler, batch).pipe(Effect.provideService(DbService, db))),
     );
   },

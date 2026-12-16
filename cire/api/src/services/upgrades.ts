@@ -308,11 +308,19 @@ interface UpgradeServiceDeps {
   newId?: (prefix: string) => string;
   /**
    * Emails the wedding's owners that a payment was refunded, once Stripe has
-   * accepted the refund, and says whether it sent. Absent where cire cannot
-   * send owner mail.
+   * accepted the refund, and says what became of the mail. Absent where cire
+   * cannot send owner mail.
    */
-  notifyRefund?: ((refund: RefundNotice) => Effect.Effect<boolean, never, DbService>) | undefined;
+  notifyRefund?:
+    | ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>)
+    | undefined;
 }
+
+/**
+ * What became of a refund notice: it went, nobody was mailed, or a send was
+ * asked for and nothing says whether it went.
+ */
+export type RefundNoticeResult = "sent" | "not_sent" | "unknown";
 
 /** What the owners are told about a refund cire made. */
 export interface RefundNotice {
@@ -543,7 +551,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           currency: row.currency,
         })
         .pipe(Effect.timeout(NOTICE_TIMEOUT));
-      if (!sent) return;
+      if (sent !== "sent") return;
       yield* dbQuery(() =>
         db
           .update(platformRefunds)

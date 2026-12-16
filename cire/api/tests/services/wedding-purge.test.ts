@@ -205,7 +205,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         notifyRefund: (notice) =>
           Effect.sync(() => {
             told.push(notice);
-            return true;
+            return "sent" as const;
           }),
       });
       const result = await Effect.runPromise(
