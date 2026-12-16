@@ -863,10 +863,7 @@ export default function GuestTable(props: GuestTableProps) {
     getBoundingClientRect: () => menuActionsButton()?.getBoundingClientRect() ?? new DOMRect(),
   };
   function menuClosed() {
-    const active = document.activeElement;
-    if (!active || active === document.body || active.closest('[role="menu"]')) {
-      menuActionsButton()?.focus({ preventScroll: true });
-    }
+    menuActionsButton()?.focus({ preventScroll: true });
     setMenuHeld(null);
     const confirm = confirmAfterMenu;
     confirmAfterMenu = null;

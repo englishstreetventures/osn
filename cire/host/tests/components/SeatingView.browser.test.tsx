@@ -475,6 +475,35 @@ describe("SeatingView in Chromium", () => {
     },
   );
 
+  it("seats a guest by a press on their first button released on a table, and leaves the menu shut", async () => {
+    await page.viewport(1280, 900);
+    await renderChart();
+    const at = centre(screen.getByRole("button", { name: "Seat Ada Alpha" }));
+    await mouse("mouseMoved", at);
+    await mouse("mousePressed", at);
+    const pressedAt = performance.now();
+    const row = await screen.findByRole("menuitemradio", { name: /^Table 2/ });
+    await waitFor(() => expect(performance.now() - pressedAt).toBeGreaterThan(250));
+    const to = centre(row);
+    await mouse("mouseMoved", to);
+    await mouse("mouseReleased", to);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("region", { name: "Table 2" })).getByText("Ada Alpha"),
+      ).toBeTruthy(),
+    );
+    await aFrame();
+    await aFrame();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(writes).toEqual([
+      {
+        method: "PUT",
+        url: "https://api.test/api/organiser/weddings/wed_1/seating/plans/p1/guests/g_ada",
+        body: { tableId: "t2" },
+      },
+    ]);
+  });
+
   it("says under the download what the file holds, at phone and desktop width", async () => {
     const measure = async (width: number) => {
       await page.viewport(width, 900);

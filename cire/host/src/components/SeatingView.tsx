@@ -1078,15 +1078,9 @@ const MENU_OPEN_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp"]);
 
 type MenuOpener = (trigger: HTMLElement) => void;
 
-function pressOn(trigger: HTMLElement, at: { clientX: number; clientY: number }) {
+const pressOn: MenuOpener = (trigger) => {
   trigger.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      bubbles: true,
-      button: 0,
-      pointerType: "mouse",
-      clientX: at.clientX,
-      clientY: at.clientY,
-    }),
+    new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
   );
   const doc = trigger.ownerDocument;
   const end = (event: PointerEvent) => {
@@ -1102,7 +1096,7 @@ function pressOn(trigger: HTMLElement, at: { clientX: number; clientY: number })
   };
   doc.addEventListener("pointerup", end);
   doc.addEventListener("pointercancel", end);
-}
+};
 
 function GuestRow(props: {
   guest: SeatingGuest;
@@ -1179,8 +1173,7 @@ function GuestMenu(props: {
           class={menuTriggerClass}
           onPointerDown={(e) => {
             if (e.pointerType === "touch" || e.button !== 0) return;
-            const at = { clientX: e.clientX, clientY: e.clientY };
-            replay((trigger) => queueMicrotask(() => pressOn(trigger, at)));
+            replay((trigger) => queueMicrotask(() => pressOn(trigger)));
           }}
           onClick={() => replay(click)}
           onKeyDown={(e) => {
