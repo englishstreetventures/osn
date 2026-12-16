@@ -89,10 +89,12 @@ type DropdownMenuProps = {
   onOpenChange?: (open: boolean, details: DropdownMenuOpenChangeDetails) => void;
   /**
    * Runs once the menu has finished opening or closing, after its animation:
-   * on every close, a press outside it included. A close runs it one task
-   * later, once focus has gone back where `DropdownMenuContent` says (unless
-   * `finalFocus` is `"none"`), so focus moved here stays where it is put,
-   * whatever closed the menu.
+   * on every close, a press outside it included. A close runs it once focus
+   * has gone back where `DropdownMenuContent` says (unless `finalFocus` is
+   * `"none"`), so focus moved here stays where it is put, whatever closed the
+   * menu. It runs before the next frame or event, so a caller that waits a
+   * frame for the panel to leave and then opens the menu again hears this
+   * close first.
    */
   onOpenChangeComplete?: (open: boolean) => void;
   /**
@@ -161,10 +163,13 @@ function DropdownMenu(props: DropdownMenuProps) {
       return;
     }
     const from = opened;
-    setTimeout(() => {
-      if (!isOpen()) giveFocusBack(state, from);
-      props.onOpenChangeComplete?.(false);
-    });
+    // WARNING: two microtasks, so this runs after the focus return UI SDK queues once this returns.
+    queueMicrotask(() =>
+      queueMicrotask(() => {
+        if (!isOpen()) giveFocusBack(state, from);
+        props.onOpenChangeComplete?.(false);
+      }),
+    );
   };
   return (
     <MenuStateContext value={state}>
@@ -410,10 +415,11 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
   /** Where the panel renders; `null` leaves it where UI SDK puts it. */
   container?: Element | null;
   /**
-   * Where focus goes first when the menu closes: an element, a function
-   * returning one, or a selector. `"trigger"`, the default, goes on to the
-   * trigger or what had focus before the open (see `DropdownMenuContent`);
-   * `"none"` leaves focus wherever it falls, the page included.
+   * Where focus goes first when the menu closes, unless Tab closed a menu
+   * with a trigger: an element, a function returning one, or a selector.
+   * `"trigger"`, the default, goes on to the trigger or what had focus before
+   * the open (see `DropdownMenuContent`); `"none"` leaves focus wherever it
+   * falls, the page included.
    */
   finalFocus?: MenuFinalFocus;
 };
@@ -431,15 +437,19 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
  * Typing a row's first letters moves to the next row that is not disabled
  * and starts with them, and stays put when none does.
  *
- * However the menu closes, focus goes to the first of these still on the
- * page: `finalFocus`; then, for a menu its trigger opened, the trigger and
- * then what had focus before it opened, or, for one a handle opened, the
- * other way round. UI SDK does this itself after Escape or a chosen row. After
- * a press outside, where UI SDK moves no focus, the menu does it once the
- * close has finished; on Tab it does it at once, so Tab moves on from there.
- * Focus that something else took, such as a field a touch outside focused,
- * stays there. `finalFocus="none"` leaves focus where it falls, and with none
- * of them left on the page, focus stays on the page.
+ * When the menu closes, focus goes to the first of these still on the page:
+ * `finalFocus`; then, for a menu its trigger opened, the trigger and then
+ * what had focus before it opened, or, for one a handle opened, the other way
+ * round. UI SDK does this itself after Escape or a chosen row, and with none
+ * of them left goes on to where a popup the menu opened from would send
+ * focus, then to a nearby control that takes focus. After a press outside,
+ * where UI SDK moves no focus, the menu does it once the close has finished,
+ * and with none of them left focus stays on the page. Tab is the exception:
+ * a menu with a trigger sends focus to the trigger, `finalFocus` or not, and
+ * Tab moves on from there; a menu with no trigger takes the same list at
+ * once, so Tab moves on from where it lands. Focus that something else took,
+ * such as a field a touch outside focused, stays there, and
+ * `finalFocus="none"` leaves focus where it falls.
  *
  * It renders into the last open modal `<dialog>` (`portalMount`), else
  * `<body>`, read as it opens; `container` overrides that, and
