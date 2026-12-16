@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ClassicInvitePage from "../../src/designs/classic/InvitePage";
 import GalaInvitePage from "../../src/designs/gala/InvitePage";
@@ -152,6 +152,13 @@ const answering = (name: string) =>
     .find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
 const alertText = () =>
   document.querySelector("dialog [role='alert']")?.textContent?.replace(/^Error: /, "");
+
+beforeAll(async () => {
+  await Promise.all([
+    import("../../src/components/EventSheet"),
+    import("../../src/components/EventCard"),
+  ]);
+}, 30_000);
 
 describe.each([
   ["classic", ClassicInvitePage],
