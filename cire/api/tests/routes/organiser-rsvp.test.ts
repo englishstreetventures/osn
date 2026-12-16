@@ -263,6 +263,9 @@ describe("PUT /api/organiser/weddings/:weddingId/guests/:guestId/rsvps/:eventId"
       dietary: "Vegetarian",
     });
     expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: "Dietary requirements need the guest's consent to store",
+    });
   });
 
   it("returns 422 when PRESETS alone are submitted without an attestation", async () => {
@@ -1561,10 +1564,9 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       "dietary",
       "answers",
     ]);
-    await expectUnconfirmed(await no({ answers: [clear(SONG)] }), [
-      ...personal,
-      "household_answers",
-    ]);
+    for (const answers of [[clear(SONG)], [mealAnswer]]) {
+      await expectUnconfirmed(await no({ answers }), [...personal, "household_answers"]);
+    }
     const cleared = await no({
       basis,
       confirmedRemoval: ["dietary"],
@@ -1828,14 +1830,17 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
   it("lets a change to one member's reply pass when another's save removes nothing of the household's", async () => {
     const { db, app, path } = setUp();
     const cleo = guestByName(db, "Cleo");
-    heldFor(db, guestByName(db, "Bo"));
+    const bo = guestByName(db, "Bo");
+    heldFor(db, bo);
+    mealFor(db, bo);
     heldFor(db, cleo);
     const { basis } = await opened(app, path);
     db.update(rsvps).set({ dietary: "Halal" }).where(eq(rsvps.guestId, cleo)).run();
     beforeStatement(db, /^(insert|delete|update)/i, () => {
       db.update(rsvps).set({ status: "declined" }).where(eq(rsvps.guestId, cleo)).run();
     });
-    expect((await put(app, path, EDITOR, { status: "declined", basis })).status).toBe(200);
+    const no = { status: "declined", basis, confirmedRemoval: ["meal"] };
+    expect((await put(app, path, EDITOR, no)).status).toBe(200);
   });
 
   it("names a renamed plus-one before anything else that moved, and takes one with no last name", async () => {
@@ -1862,6 +1867,23 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       await expectRefused(await put(app, path, EDITOR, renamed), 409, "plus_one_changed");
       const { dietaryAttestedName: _name, ...unnamed } = renamed;
       await expectRefused(await put(app, path, EDITOR, unnamed), 409, "reply_changed");
+    }
+  });
+
+  it("refuses with 409 plus_one_changed a save with no basis when the plus-one is renamed between its read and its write, by either write path", async () => {
+    for (const edit of [{}, { dietary: "" }]) {
+      const { db, app, stored } = setUp();
+      const samId = seedPlusOne(db, guestByName(db, "Bo"), { firstName: "Sam" });
+      beforeStatement(db, /^(insert|delete|update)/i, () => {
+        db.update(guests).set({ firstName: "Alex" }).where(eq(guests.id, samId)).run();
+      });
+      const body = { status: "maybe", dietaryAttestedName: "Sam", ...edit };
+      await expectRefused(
+        await put(app, samPath(db, samId), EDITOR, body),
+        409,
+        "plus_one_changed",
+      );
+      expect(stored().replies).toEqual([]);
     }
   });
 
@@ -2146,11 +2168,13 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
     expect(await opened(gold.app, gold.path)).toMatchObject({ canAsk: true, questions: [] });
   });
 
-  it("reads behind a limit of its own, apart from the save's", async () => {
-    const one = () => createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
-    const { db, app } = buildApp(one(), { organiserRsvpReadLimiter: one() });
+  it("reads behind a limit of its own, 60 a minute, apart from the save's", async () => {
+    const one = createRateLimiter({ maxRequests: 1, windowMs: 60_000 });
+    const { db, app } = buildApp(one, { organiserRsvpReadLimiter: undefined });
     const path = rsvpPath(db);
-    expect((await get(app, path, OWNER)).status).toBe(200);
+    for (let read = 0; read < 60; read++) {
+      expect((await get(app, path, OWNER)).status).toBe(200);
+    }
     expect((await get(app, path, OWNER)).status).toBe(429);
     expect((await put(app, path, OWNER, OK_BODY)).status).toBe(200);
     expect((await put(app, path, OWNER, OK_BODY)).status).toBe(429);
@@ -2181,16 +2205,21 @@ describe("PUT …/rsvps/:eventId — answers to the couple's questions", () => {
       db.update(rsvpAnswers).set({ textValue: "Zadok" }).where(eq(rsvpAnswers.guestId, bo)).run();
       await put(app, path, EDITOR, { status: "attending", basis });
       failStatements(db, (text) => /"rsvps"|basis_/.test(text));
-      expect((await get(app, path, EDITOR)).status).toBe(500);
-      expect((await put(app, path, EDITOR, { status: "attending" })).status).toBe(500);
+      await expectRefused(await get(app, path, EDITOR), 500, "Internal error");
+      await expectRefused(
+        await put(app, path, EDITOR, { status: "attending" }),
+        500,
+        "Internal error",
+      );
     });
-    for (const line of [
-      "a removal was not confirmed",
-      "the reply changed since it was read",
-      "organiser rsvp request failed",
-    ]) {
-      expect(logs).toContain(line);
-    }
+    expect(logs.split("\n").map((line) => line.replace(/^\[.*?\] (\w+) \(#\d+\)/, "$1"))).toEqual([
+      "INFO: organiser rsvp: a removal was not confirmed",
+      "WARN: organiser rsvp: the reply changed since it was read",
+      "ERROR: organiser rsvp request failed",
+      JSON.stringify({ weddingId: BOOTSTRAP_WEDDING_ID, operation: "read" }),
+      "ERROR: organiser rsvp request failed",
+      JSON.stringify({ weddingId: BOOTSTRAP_WEDDING_ID, operation: "record" }),
+    ]);
     for (const told of ["Sampleton", "Halal", "Waterloo", "Zadok", SONG, basis]) {
       expect(logs).not.toContain(told);
     }

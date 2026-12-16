@@ -20,6 +20,7 @@ import {
   MAX_ANSWERS_PER_SUBMIT,
   MAX_TEXT_ANSWER_CHARS,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
+  ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
   PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
@@ -2491,9 +2492,15 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
 
   it("a no leaves a record only where it covers an answer still held, on the reply sent and on any no of the household", async () => {
     const dietaryOnly = { ...covering, dietaryConsentVersion: GUEST_DIETARY_CONSENT.version };
+    const hosts = {
+      ...covering,
+      dietaryConsentVersion: ORGANISER_DIETARY_ATTESTATION.version,
+      consentSource: "organiser_attested",
+    } as const;
     for (const [record, kept] of [
       [covering, true],
       [dietaryOnly, false],
+      [hosts, false],
     ] as const) {
       const { qDb, bo, cleo, ada, send, stored, recordOf } = await setUp();
       const samId = seedPlusOne(qDb, bo.id, { firstName: "Sam" });
@@ -2507,6 +2514,7 @@ describe("POST /api/rsvp — answers to the couple's questions", () => {
       expect((await send({ rsvps: [reply(cleo.id, "declined", {})] })).status).toBe(200);
       expect(stored().household).toHaveLength(2);
       expect([recordOf(bo.id).at, recordOf(cleo.id).at]).toEqual([kept, kept]);
+      expect(recordOf(cleo.id).source).toBe("guest");
       expect(recordOf(samId).at).toBe(false);
     }
   });
