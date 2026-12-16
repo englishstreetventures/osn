@@ -35,6 +35,8 @@ const REVOKE_MARK_SECONDS = 60 * 60;
 
 const REVOKE_IDS_KEPT = 8;
 
+const ID_TOKEN_SECONDS = 5 * 60;
+
 const revokeMarkId = (osnProfileId: string): string => `osr_${osnProfileId}`;
 
 const PROFILE_FRESH_MS = 5 * 60 * 1000;
@@ -320,9 +322,9 @@ export const organiserSessionService = {
    * guest links from now on: another, for a profile that has been deleted, or
    * this one, for a profile that may still stand. The links move to it and keep
    * their address, since the account and its address stand. When the deleted
-   * profile holds a session here and the one taking over has a mark, the
-   * account's addresses are cleared too, and the next sign-in stores the
-   * current one.
+   * profile holds a session made no later than an ID token's life after the
+   * mark of the one taking over, the account's addresses are cleared too, and
+   * the next sign-in stores the current one.
    */
   revokeAllForProfile(
     osnProfileId: string,
@@ -335,22 +337,23 @@ export const organiserSessionService = {
       const now = new Date();
       const mark = revokeMarkId(osnProfileId);
       const holdsId = gt(sql`instr(${organiserSessions.token}, ${requestId})`, 0);
-      const marked = (id: string, held?: SQL) =>
+      const marked = (held: SQL) =>
         exists(
           db
             .select({ id: organiserSessions.id })
             .from(organiserSessions)
-            .where(and(eq(organiserSessions.id, id), held)),
+            .where(and(eq(organiserSessions.id, mark), held)),
         );
-      const seen = marked(mark, holdsId);
-      const later = marked(mark, gte(organiserSessions.createdAt, now));
+      const seen = marked(holdsId);
+      const later = marked(gte(organiserSessions.createdAt, now));
       const own = and(
         eq(organiserSessions.osnProfileId, osnProfileId),
         ne(organiserSessions.id, mark),
       );
-      const signedIn = exists(
-        db.select({ id: organiserSessions.id }).from(organiserSessions).where(own),
-      );
+      const signedIn = (made?: SQL) =>
+        exists(
+          db.select({ id: organiserSessions.id }).from(organiserSessions).where(and(own, made)),
+        );
       const markedAt = (id: string) =>
         sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${id})`;
       const heir = linksProfileId === osnProfileId ? undefined : linksProfileId;
@@ -363,8 +366,15 @@ export const organiserSessionService = {
                     db,
                     osnProfileId,
                     osnAccountId,
-                    { seen, later, at: markedAt(mark), signedIn },
-                    heir ? and(signedIn, marked(revokeMarkId(heir))) : undefined,
+                    { seen, later, at: markedAt(mark), signedIn: signedIn() },
+                    heir
+                      ? signedIn(
+                          lte(
+                            organiserSessions.createdAt,
+                            sql`${markedAt(revokeMarkId(heir))} + ${ID_TOKEN_SECONDS}`,
+                          ),
+                        )
+                      : undefined,
                   ),
                 ]
               : []),

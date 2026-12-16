@@ -663,6 +663,45 @@ describe("a revoke that names the profile its guest links go to", () => {
     expect(w.links()).toEqual({ Ada: [HEIR, OLD], Bo: [OTHER, OLD] });
   });
 
+  it.each([
+    ["clears", "five minutes", 310, null],
+    ["keeps", "more than five minutes", 311, "new@example.test"],
+  ] as const)(
+    "%s the addresses when that profile signed in %s after the one that takes over was revoked",
+    async (_, __, second, kept) => {
+      const w = setup();
+      w.at(0);
+      w.link("Ada", GONE);
+      await w.revoke(10, HEIR, { account: ACCOUNT });
+      await w.signIn(second, GONE, "new@example.test");
+      await w.revoke(400, GONE, { links: HEIR });
+      expect(w.links()).toEqual({ Ada: [HEIR, kept] });
+    },
+  );
+
+  it("keeps the account's new address when both profiles signed in again well before the delete", async () => {
+    const [MINUTE, HOUR] = [60, 60 * 60];
+    const w = setup();
+    w.at(0);
+    w.link("Ada", GONE);
+    w.link("Bo", HEIR);
+    await w.revoke(10, GONE, { account: ACCOUNT });
+    await w.revoke(10, HEIR, { account: ACCOUNT });
+    await w.signIn(15 * MINUTE, GONE, "new@example.test");
+    await w.signIn(16 * MINUTE, HEIR, "new@example.test");
+    expect(w.links()).toEqual({
+      Ada: [GONE, "new@example.test"],
+      Bo: [HEIR, "new@example.test"],
+    });
+
+    await w.revoke(20 * HOUR, GONE, { links: HEIR });
+    expect(w.links()).toEqual({
+      Ada: [HEIR, "new@example.test"],
+      Bo: [HEIR, "new@example.test"],
+    });
+    expect(w.sessions()).toEqual([HEIR]);
+  });
+
   it("ends the sessions alone when the links stay where they are", async () => {
     const w = setup();
     w.at(0);
