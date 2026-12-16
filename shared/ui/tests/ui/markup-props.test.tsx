@@ -69,6 +69,24 @@ describe("the menu's, the popover's, the chip's and the badge's parts", () => {
   });
 });
 
+describe("a menu link row", () => {
+  it("takes its address, target and rel as its own props, never as a property", () => {
+    const refused = () => (
+      <>
+        {/* @ts-expect-error — a link row's address is its href, which it checks. */}
+        <DropdownMenuItem as="a" href="/" prop:href="https://example.test/" />
+        {/* @ts-expect-error — nor is a part of its address set as a property. */}
+        <DropdownMenuItem as="a" href="mailto:hello@example.test" prop:protocol="https:" />
+        {/* @ts-expect-error — nor its target, which decides its rel. */}
+        <DropdownMenuItem as="a" href="/" prop:target="_blank" />
+        {/* @ts-expect-error — nor its rel. */}
+        <DropdownMenuItem as="a" href="/" target="_blank" prop:rel="opener" />
+      </>
+    );
+    expect(typeof refused).toBe("function");
+  });
+});
+
 describe("the menu panel's key and focus handlers", () => {
   it("take a function, not a bound pair the panel would drop", () => {
     const key = (_: string, event: KeyboardEvent) => event.key;

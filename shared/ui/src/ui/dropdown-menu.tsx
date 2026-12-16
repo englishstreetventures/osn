@@ -599,7 +599,7 @@ type DropdownMenuItemProps =
   | (Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> & ItemOptions & { as?: "div" })
   | (Omit<
       PartProps<SafeProps<"a">>,
-      keyof ItemOptions | "onClick" | "onKeyDown" | "href" | "target" | "rel"
+      keyof ItemOptions | "onClick" | "onKeyDown" | "href" | "target" | "rel" | `prop:${string}`
     > &
       Omit<ItemOptions, "closeOnSelect"> & {
         as: "a";
@@ -659,10 +659,18 @@ function relFor(target: string | undefined, rel: string | undefined): string | u
   return kept.join(" ");
 }
 
+const LINK_OWN = new Set(["as", "class", "disabled", "onSelect"]);
+
+const LINK_ADDRESS = new Set(["href", "target", "rel"]);
+
+const linkOwns = (key: string | symbol) =>
+  typeof key === "string" &&
+  (LINK_OWN.has(key) || key.startsWith("prop:") || LINK_ADDRESS.has(key.toLowerCase()));
+
 function LinkItem(props: LinkItemProps) {
   const variant = useVariant();
   const state = useContext(MenuStateContext);
-  const others = omit(props, "as", "class", "href", "rel", "target", "disabled", "onSelect");
+  const others = omit(props, linkOwns);
   return (
     <SdkMenuItem
       {...(others as SdkItemProps)}

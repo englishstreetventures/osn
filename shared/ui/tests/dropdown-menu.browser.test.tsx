@@ -304,6 +304,67 @@ describe("a link item", () => {
     expect(href("Web")).toBe("https://example.test/");
   });
 
+  it("keeps no address set as a property, whole or in part, or under a capitalised name", async () => {
+    const script: Record<string, unknown> = {
+      // oxlint-disable-next-line no-script-url -- the refusal under test
+      "prop:href": "javascript:alert(1)",
+    };
+    const [protocol, setProtocol] = createSignal("mailto:");
+    const scheme: Record<string, unknown> = {
+      get "prop:protocol"() {
+        return protocol();
+      },
+    };
+    // oxlint-disable-next-line no-script-url -- the refusal under test
+    const shouted: Record<string, unknown> = { HREF: "javascript:alert(1)" };
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem as="a" {...script}>
+            Script
+          </DropdownMenuItem>
+          <DropdownMenuItem as="a" href="mailto:alert(1)" {...scheme}>
+            Scheme
+          </DropdownMenuItem>
+          <DropdownMenuItem as="a" {...shouted}>
+            Shouted
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await open();
+    setProtocol("javascript:");
+    flush();
+    const href = (name: string) => screen.getByRole("menuitem", { name }).getAttribute("href");
+    expect(href("Script")).toBeNull();
+    expect(href("Scheme")).toBe("mailto:alert(1)");
+    expect(href("Shouted")).toBeNull();
+  });
+
+  it("opens no tab from a target set as a property, and keeps no rel set as one", async () => {
+    const tab: Record<string, unknown> = { "prop:target": "_blank" };
+    const opener: Record<string, unknown> = { "prop:rel": "opener" };
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem as="a" href="https://example.test/" {...tab}>
+            Tab
+          </DropdownMenuItem>
+          <DropdownMenuItem as="a" href="https://example.test/" target="_blank" {...opener}>
+            Opener
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await open();
+    const link = (name: string) => screen.getByRole("menuitem", { name });
+    expect(link("Tab").getAttribute("target")).toBeNull();
+    expect(link("Tab").getAttribute("rel")).toBeNull();
+    expect(link("Opener").getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("cuts the opener and the referrer for every new tab, keeping the caller's own rel", async () => {
     render(() => (
       <DropdownMenu>
