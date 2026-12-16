@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 
 # Contributing
@@ -127,6 +127,7 @@ Before opening a PR, verify:
 - [ ] Linting passes (`bun run lint`)
 - [ ] Formatting passes (`bun run fmt:check`)
 - [ ] Type check passes (`bun run typecheck`)
+- [ ] Evidence too long for the body published to the pull request's Artifacts tab once it opens, tied to its head and published again after each push -- E2E results, measurements, screens; never a review report, and nothing from a branch that touches a tracker finding (the `write-pr` skill, §Artifacts)
 - [ ] Opened as a draft if it waits on the owner -- a decision about the change still open, an approval only the owner can give, or a "not ready" only they can settle. Its `**Do not merge until**` line says which, it still runs CI, and only the owner marks it ready (the `prep-pr` skill, Step 9). A CODEOWNERS path or a default the session took does not make it one
 
 ## What CI runs for a change

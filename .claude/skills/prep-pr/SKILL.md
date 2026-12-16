@@ -764,13 +764,15 @@ with the lease pinned to it,
 `--force-with-lease=<branch>:<recorded head> --force-if-includes`. Then run
 `bun install --frozen-lockfile`, re-run the build and tests the resolution
 touched, and add a `## Test plan` row naming the new commit and saying its tree
-postdates the reviews, and publish its artifacts again (§Publish the evidence). Check again before reporting.
+postdates the reviews; then run again the command behind each artifact and publish it (§Publish the evidence). Check again before reporting.
 
 ### Publish the evidence
 
-Once the pull request is open, publish what this run produced that the body cannot hold whole, as `write-pr` §Artifacts says: `e2e-results` when Step 4 ran the E2E suite, `measurements` when a number in `## Impact` came from a command, `screens` when the run took more screenshots than the body shows. Each is built from this run's own output on the pushed head, passes that section's grep, and goes up with its `gh api -X PUT`. A pull request that closes a tracker issue publishes none, and no review report is ever one. A run that produced none of the three publishes nothing, and says so in the report. A failed publish is reported with GitHub's error and changes nothing else: the body already holds what the owner needs.
+Once the pull request is open, publish what this run produced that the body cannot hold whole, as `write-pr` §Artifacts says: `e2e-results` when Step 4 ran an E2E flow, `measurements` when a number in `## Impact` or a decision came from a command this run ran, `screens` when the run took more screenshots than the body shows. Each is built from this run's own output on the pushed head, in `/tmp/artifacts-<branch slug>/`, passes that section's grep, and goes up with its `gh api -X PUT`. Publish none when the branch fixes or leaves open a tracker finding, or stacks on or under one that does; and never a review report or a number from one. When Step 7 files a tracker finding after the artifacts are up, delete them, as that section says, before anything else. A run that produced none of the three, or has no network, publishes nothing and says so in the report. A failed publish is reported with GitHub's error, and the test-plan row that would have named it names no artifact.
 
-After any later push this run makes — a review fix, a red check fixed, the one rebase — run again the command behind each artifact the push changes and publish the new output; GitHub drops a version tied to an older commit from the tab's default list.
+After any later push this run makes — a review fix, a red check fixed, the one rebase — run again the command behind each artifact and publish the new output; GitHub's tab shows by default only the versions tied to the pull request's head.
+
+### Move the claimed issues
 
 Once the pull request is open, move each issue this branch's task claimed to In Review, as `next-batch` §Claim step 4 says: the `Claimed:` lines of this checkout's `NEW-FEAT.md`, and no one else's. When `orchestrate` dispatched the task (the brief carries `CLAIMED:`), it moves the card and this step leaves it. The report lists the issues as **Issues taken**, each with its Status now and whether the merge closes it: a `Closes` line does, a `Part of` line does not, and after the merge `next-batch` §Claim step 5 reads that one's Done when against `main` and closes it or puts it back.
 
@@ -800,7 +802,7 @@ dispatched it.
 
 Report the PR number, its base branch, whether it can merge (each view's
 answer), whether it opened as a draft and what it waits on, whether the stack
-is registered, the artifacts it published and the commit each describes, the issues it closes, and any close it could not make — a
+is registered, the artifacts it published with the commit each describes (or that it published none, and why), the issues it closes, and any close it could not make — a
 tracker line the classifier refused, or a stacked PR's closes — so the owner
 can make it by hand.
 
