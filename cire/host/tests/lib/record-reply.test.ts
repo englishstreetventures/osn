@@ -24,7 +24,10 @@ import {
   savable,
   saveBody,
   statusOf,
+  shortName,
+  textFault,
   tick,
+  unreadWords,
 } from "../../src/lib/record-reply";
 
 const MEAL: AskedQuestion = {
@@ -129,6 +132,13 @@ describe("the consent box", () => {
     expect(tick(tick(form, true), false).ticked).toBeNull();
   });
 
+  it("sends no consent over an unticked box", () => {
+    const body = saveBody(giveAnswer(opened(), MEAL.id, "rqo_beef"));
+    expect(body.answers).toHaveLength(1);
+    expect(body).not.toHaveProperty("dietaryConsent");
+    expect(body).not.toHaveProperty("dietaryAttestation");
+  });
+
   it("unticks for a value given after it, and not for one taken away", () => {
     const form = tick(giveAnswer(giveAnswer(opened(), MEAL.id, "rqo_beef"), BUS.id, "yes"), true);
     expect(giveAnswer(form, MEAL.id, "rqo_fish").ticked).toBeNull();
@@ -179,6 +189,37 @@ describe("what a save sends", () => {
     },
   );
 
+  it("sends a yes or a no as one, text without the space round it, and neither when put back", () => {
+    const form = opened({ answers: [BY_BUS, held(SONG.id, { textValue: "Waterloo" })] });
+    expect(saveBody(giveAnswer(form, BUS.id, "no")).answers).toEqual([
+      { questionId: BUS.id, rev: 1, boolValue: false },
+    ]);
+    expect(saveBody(giveAnswer(opened(), BUS.id, "yes")).answers).toEqual([
+      { questionId: BUS.id, rev: 1, boolValue: true },
+    ]);
+    expect(saveBody(giveAnswer(giveAnswer(form, BUS.id, "no"), BUS.id)).answers).toBeUndefined();
+    expect(saveBody(giveAnswer(form, BUS.id, "yes")).answers).toBeUndefined();
+    expect(saveBody(giveAnswer(form, SONG.id, " Waterloo ")).answers).toBeUndefined();
+    expect(saveBody(change(form, { dietaryText: " No nuts " })).dietary).toBe("No nuts");
+  });
+
+  it("stops a typed answer the API would refuse, and names the question", () => {
+    const typed = (words: string) => textFault(giveAnswer(opened(), SONG.id, words));
+    expect(typed("Waterloo")).toBeNull();
+    expect(typed("a".repeat(300))).toBeNull();
+    expect(typed("a".repeat(301))).toEqual({
+      questionId: SONG.id,
+      text: "“⁨A song?⁩”: please keep this answer to 300 characters.",
+    });
+    for (const unstorable of ["Water\u200bloo", "\u3164"]) {
+      expect(typed(unstorable)).toEqual({
+        questionId: SONG.id,
+        text: "“⁨A song?⁩”: this answer has characters we can't store. Please type it again.",
+      });
+    }
+    expect(textFault(giveAnswer(opened(), MEAL.id, "rqo_beef"))).toBeNull();
+  });
+
   it("sends a plus-one's name with every reply, and never a question of the household's", () => {
     const form = patForm({ answers: [BY_BUS] });
     expect(saveBody(form)).toEqual({
@@ -227,6 +268,97 @@ describe("the read under the drafts", () => {
     expect(saveBody(form).status).toBe("maybe");
   });
 
+  it("shows every kind of answer on file as it was given", () => {
+    const shown = (stored: HeldAnswer, scope: "person" | "household" = "person") =>
+      answerRows(opened({ answers: [stored] }), scope).find(
+        ({ questionId }) => questionId === stored.questionId,
+      );
+    expect(shown(BEEF)).toMatchObject({ value: "rqo_beef", held: true, cleared: false });
+    expect(shown(held(SONG.id, { textValue: "Waterloo" }))).toMatchObject({ value: "Waterloo" });
+    expect(shown(BY_BUS, "household")).toMatchObject({ value: "yes" });
+    expect(shown(held(BUS.id, { boolValue: false }), "household")).toMatchObject({ value: "no" });
+    expect(answerRows(opened(), "person")[0]).toMatchObject({ value: "", held: false });
+  });
+
+  it("shows an answer nobody is asked for any more in words, to clear and put back", () => {
+    const gone = (value: Partial<HeldAnswer>) =>
+      answerRows(
+        opened({
+          questions: [],
+          answers: [held("rqu_old", { asked: false, prompt: "Old?", ...value })],
+        }),
+        "person",
+      )[0];
+    expect(gone({ textValue: "Waterloo" })).toMatchObject({
+      prompt: "Old?",
+      question: null,
+      words: "Waterloo",
+      held: true,
+    });
+    expect(gone({ boolValue: true })?.words).toBe("Yes");
+    expect(gone({ boolValue: false })?.words).toBe("No");
+    expect(gone({ optionId: "rqo_old", retiredLabel: "Lamb" })?.words).toBe("Lamb");
+    expect(gone({ optionId: "rqo_old", retiredLabel: "Lamb", optionRetired: true })?.words).toBe(
+      "Lamb (no longer on offer)",
+    );
+  });
+
+  it("shows a guest who is not coming no answer of their own, and the household's in words", () => {
+    const hotel: AskedQuestion = {
+      ...MEAL,
+      id: "rqu_hotel",
+      kind: "single_choice",
+      scope: "household",
+    };
+    const stored = held(hotel.id, { guestId: null, optionId: "rqo_fish" });
+    const maybe = change(opened({ questions: [MEAL, hotel], answers: [BEEF, stored] }), {
+      status: "maybe",
+    });
+    expect(answerRows(maybe, "person")).toEqual([]);
+    expect(answerRows(maybe, "household")).toMatchObject([{ question: null, words: "Fish" }]);
+  });
+
+  it("tells an answer given from one cleared, or never there", () => {
+    const given = giveAnswer(opened(), MEAL.id, "rqo_fish");
+    expect(answerRows(given, "person")[0]).toMatchObject({ held: true, cleared: false });
+    const blank = giveAnswer(opened(), MEAL.id, null);
+    expect(answerRows(blank, "person")[0]).toMatchObject({
+      value: "",
+      held: false,
+      cleared: false,
+    });
+    expect(saveBody(blank).answers).toBeUndefined();
+  });
+
+  it("asks for no tick over dietary needs a no will not keep", () => {
+    const nuts = change(opened(), { status: "attending", dietaryText: "No nuts" });
+    expect(asksConsent(nuts)).toBe(true);
+    expect(asksConsent(change(nuts, { status: "declined" }))).toBe(false);
+  });
+
+  it("offers no control for a meal with no choice left, and shows the stored one", () => {
+    const form = opened({ questions: [{ ...MEAL, options: [] }], answers: [BEEF] });
+    expect(answerRows(form, "person")).toMatchObject([{ question: null, held: true }]);
+    expect(answerRows(opened({ questions: [{ ...MEAL, options: [] }] }), "person")).toEqual([]);
+  });
+
+  it("keeps a clear only while there is still an answer to clear", () => {
+    const cleared = giveAnswer(opened({ answers: [BEEF] }), MEAL.id, null);
+    expect(saveBody(land(cleared, read({ answers: [BEEF] }))).answers).toEqual([
+      { questionId: MEAL.id, clear: true },
+    ]);
+    expect(land(cleared, read()).answers.size).toBe(0);
+    const song = held(SONG.id, { textValue: "Waterloo" });
+    const typed = giveAnswer(opened(), SONG.id, "Mamma Mia");
+    expect(land(typed, read({ questions: [MEAL], answers: [BEEF] })).answers.size).toBe(0);
+    expect(land(typed, read({ questions: [MEAL], answers: [song] })).answers.size).toBe(1);
+  });
+
+  it("speaks of a member by the name they have now", () => {
+    expect(shortName(opened())).toBe("Ada");
+    expect(shortName(opened({ name: "Ida Sampleton" }))).toBe("Ida Sampleton");
+  });
+
   it("drops a draft the questions no longer fit, and keeps the rest under the new rev", () => {
     const form = giveAnswer(giveAnswer(opened(), MEAL.id, "rqo_beef"), SONG.id, "Waterloo");
     const song = { ...SONG, rev: 3 };
@@ -271,6 +403,16 @@ describe("the confirmation", () => {
     expect(removals(cleared([]))).toEqual([]);
     expect(saveBody(cleared([])).answers).toEqual([{ questionId: BUS.id, clear: true }]);
     expect(removals(cleared(["household_answers"]))).toEqual(["household_answers"]);
+
+    const hotel: AskedQuestion = { ...SONG, id: "rqu_hotel", scope: "household" };
+    const one = opened({
+      questions: [BUS, hotel],
+      answers: [BY_BUS, held(hotel.id, { guestId: null, textValue: "The Grand" })],
+      removedBy: { declined: ["dietary", "household_answers"], maybe: [] },
+    });
+    const declined = change(giveAnswer(one, BUS.id, null), { status: "declined" });
+    expect(removals(declined)).toEqual(["dietary", "household_answers"]);
+    expect(removals(giveAnswer(declined, hotel.id, null))).toEqual(["dietary"]);
   });
 });
 
@@ -289,6 +431,16 @@ describe("a form whose read failed", () => {
     expect(savable(change(form, { status: "declined" }))).toBe(false);
     expect(savable(openForm(PAT))).toBe(false);
     expect(savable(change(openForm(PAT), { status: "maybe" }))).toBe(false);
+
+    expect(unreadWords(form, null)).toBe(
+      "The questions could not be loaded. You can still save a yes or a maybe, with dietary requirements.",
+    );
+    expect(unreadWords(change(form, { status: "declined" }), "No luck.")).toBe(
+      "No luck. A no can only be saved once the questions have loaded.",
+    );
+    expect(unreadWords(openForm(PAT), null)).toBe(
+      "The questions could not be loaded. A plus-one's reply can only be saved once the questions have loaded.",
+    );
   });
 });
 
@@ -305,6 +457,16 @@ describe("answers out of the host's sight", () => {
       / The household's answers go out of sight too\.$/,
     );
     expect(maybeNote(maybe({ hidden: ["household_answers"], answers: [BY_BUS] }), true)).toBe("");
+    expect(maybeNote(maybe({ answers: [held(SONG.id, { textValue: "Waterloo" })] }), false)).toBe(
+      "Ada's own answers stay on file, out of sight here until their reply is Attending. Record a no to delete them.",
+    );
+    expect(maybeNote(opened({ hidden: ["meal"] }), true)).toBe("");
+    expect(maybeNote(change(openForm(ADA), { status: "maybe" }), false)).toBe("");
+    const last = maybe({
+      answers: [BEEF, BY_BUS],
+      removedBy: { declined: [], maybe: ["household_answers"] },
+    });
+    expect(maybeNote(last, false)).not.toMatch(/household/);
   });
 
   it("says an answer is on file unseen beside the questions that would replace it", () => {
@@ -317,6 +479,16 @@ describe("answers out of the host's sight", () => {
     );
     expect(hiddenNote(opened({ hidden: ["meal"] }), "household")).toBe("");
     expect(hiddenNote(opened({ hidden: ["household_answers"] }), "person")).toBe("");
+    expect(hiddenNote(opened({ hidden: ["answers"] }), "person")).toMatch(
+      /^Ada already has answers on file that are not shown here\..* replaces them\.$/,
+    );
+    const asksNothing = opened({ questions: [], hidden: ["meal"], answers: [] });
+    expect(hiddenNote(asksNothing, "person")).toBe("");
+    expect(hiddenNote(openForm(ADA), "person")).toBe("");
+    const old = held("rqu_old", { asked: false, prompt: "Old?", textValue: "Yes" });
+    expect(hiddenNote(opened({ questions: [], hidden: ["meal"], answers: [old] }), "person")).toBe(
+      "",
+    );
   });
 });
 
@@ -387,5 +559,37 @@ describe("a refused save", () => {
     const generic =
       "Something about this reply changed since you opened it. Please check it and save again.";
     expect(movedWords(before, read({ answers: [BY_BUS], hidden: ["meal"] }))).toBe(generic);
+
+    const untouched = opened({ answers: [BEEF] });
+    const fish = held(MEAL.id, { optionId: "rqo_fish" });
+    const song = held(SONG.id, { textValue: "Waterloo" });
+    expect(movedWords(untouched, read({ reply, answers: [fish, song] }))).toBe(
+      "The status, the dietary requirements, the answer to “⁨Dinner?⁩” and the answer to “⁨A song?⁩” changed since you opened this. Check the reply and save again.",
+    );
+    const picks = { ...read().reply!, dietaryPresets: ["nuts"] };
+    expect(movedWords(untouched, read({ reply: picks, answers: [BEEF] }))).toMatch(
+      /^The dietary requirements changed/,
+    );
+    expect(movedWords(untouched, read({ reply: null, answers: [BEEF] }))).toMatch(
+      /^The status and the dietary requirements changed/,
+    );
+    const drafted = change(giveAnswer(untouched, MEAL.id, "rqo_fish"), { status: "attending" });
+    expect(movedWords(drafted, read({ reply: { ...picks, status: "maybe" } }))).toMatch(
+      /^The dietary requirements changed/,
+    );
+    const picked = change(untouched, { dietaryPresets: ["halal", "dairy"] });
+    expect(movedWords(picked, read({ reply: picks, answers: [BEEF] }))).toBe(generic);
+    expect(movedWords(opened({ hidden: ["meal"] }), read({ answers: [BEEF] }))).toBe(generic);
+    const old = held("rqu_old", { asked: false, prompt: "Old?", textValue: "Yes" });
+    expect(movedWords(opened({ answers: [old] }), read({ questions: [] }))).toMatch(
+      /^The answer to “⁨Old\?⁩” changed/,
+    );
+    const pat = { name: "Pat Lee", plusOne: true };
+    expect(movedWords(patForm({ answers: [BY_BUS] }), read({ ...pat, answers: [bus] }))).toBe(
+      generic,
+    );
+    expect(movedWords(patForm({ answers: [BEEF] }), read({ ...pat, answers: [fish] }))).toMatch(
+      /^The answer to “⁨Dinner\?⁩” changed/,
+    );
   });
 });

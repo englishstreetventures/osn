@@ -18,8 +18,10 @@ vi.mock("@shared/toast", async () => {
 });
 
 import QuestionsView from "../../src/components/QuestionsView";
+import { __resetEventsCache } from "../../src/lib/events-store";
 import type { QuestionOption, RsvpQuestion } from "../../src/lib/rsvp-questions-api";
-import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
+import { deferred } from "../test-support/deferred";
+import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 const option = (id: string, over: Partial<QuestionOption> = {}): QuestionOption => ({
   id,
@@ -112,6 +114,7 @@ describe("the Questions page", () => {
   afterEach(() => {
     cleanup();
     resetOrganiserMocks();
+    __resetEventsCache();
     reads = [];
     writes = [];
   });
@@ -252,5 +255,299 @@ describe("the Questions page", () => {
     fireEvent.click(screen.getByRole("tab", { name: tab }));
     expect(onEvent).toHaveBeenCalledWith(other);
     await waitFor(() => expect(reads).toEqual([shown, other]));
+  });
+
+  describe("changing what is asked", () => {
+    const PLATES = question("Plates", {
+      kind: "single_choice",
+      options: [option("Beef"), option("Fish"), option("Tofu", { retired: true, answerCount: 1 })],
+    });
+    const prompts = (list: HTMLElement) =>
+      within(list)
+        .getAllByText(/\?$/)
+        .map((words) => words.textContent);
+
+    const rewriteAll = async () => {
+      await press("Edit “Plates?”");
+      type("Question", "Which plate?");
+      type("Words of “Beef”", "Lamb");
+      type("New choice", "Duck");
+      await press("Save question");
+    };
+    const REWRITES = [
+      { method: "PATCH", path: "/Plates", body: { prompt: "Which plate?" } },
+      { method: "PATCH", path: "/Plates/options/Beef", body: { label: "Lamb" } },
+      { method: "POST", path: "/Plates/options", body: { label: "Duck" } },
+    ];
+
+    it("sends each change of one save in turn, then closes", async () => {
+      serve(
+        () => ({ evt_2: [PLATES] }),
+        () => json({ question: PLATES }),
+      );
+      show();
+      await rewriteAll();
+      await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+      expect(writes).toEqual(REWRITES);
+    });
+
+    it("sends no change past one that was refused, and keeps the rest", async () => {
+      serve(
+        () => ({ evt_2: [PLATES] }),
+        () =>
+          writes.length > 1
+            ? json({ error: "option_answered" }, 409)
+            : json({ question: { ...PLATES, prompt: "Which plate?" } }),
+      );
+      show();
+      await rewriteAll();
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Someone has chosen this/);
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(writes).toEqual(REWRITES.slice(0, 2));
+      expect(screen.getByRole("textbox", { name: "New choice" })).toHaveValue("Duck");
+      expect(screen.getByRole("textbox", { name: "Words of “Beef”" })).toHaveValue("Lamb");
+    });
+
+    it("retires, restores and deletes one choice at once", async () => {
+      serve(
+        () => ({ evt_2: [PLATES] }),
+        () => json({ question: PLATES }),
+      );
+      show();
+      await press("Edit “Plates?”");
+      await press("Retire choice “Fish”");
+      await press("Restore choice “Tofu”");
+      await press("Delete choice “Beef”");
+      type("New choice", "Duck");
+      await press("Add choice");
+      await waitFor(() => expect(writes).toHaveLength(4));
+      expect(writes.map(({ method, path }) => `${method} ${path}`).toSorted()).toEqual([
+        "DELETE /Plates/options/Beef",
+        "POST /Plates/options",
+        "PUT /Plates/options/Fish/retired",
+        "PUT /Plates/options/Tofu/retired",
+      ]);
+      expect(writes.map(({ body }) => body.retired)).toEqual(expect.arrayContaining([true, false]));
+    });
+
+    it("saves no edit that says nothing, or the same thing", async () => {
+      serve(() => ({ evt_2: [PLATES] }));
+      show();
+      await press("Edit “Plates?”");
+      type("Question", "Which plate?");
+      type("Question", "Plates?");
+      expect(button("Save question")).toBeNull();
+      type("Words of “Fish”", " ");
+      await press("Save question");
+      expect(screen.getByRole("textbox", { name: "Words of “Fish”" })).toBeInvalid();
+      type("Words of “Fish”", "Fish");
+      type("New choice", "x".repeat(81));
+      await press("Add choice");
+      expect(screen.getByRole("textbox", { name: "New choice" })).toBeInvalid();
+      expect(writes).toEqual([]);
+    });
+
+    it("deletes a question nobody has answered, and puts back one it could not", async () => {
+      const BAND = question("Band");
+      let status = 409;
+      serve(
+        () => ({ evt_2: [BAND, BUS] }),
+        () => (status === 409 ? json({ error: "question_answered" }, 409) : json({ ok: true })),
+      );
+      show();
+      await live();
+      await press("Delete “Band?”");
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Someone has answered this/);
+      expect(prompts(await live())).toEqual(["Band?", "Bus?"]);
+      status = 200;
+      await press("Delete “Band?”");
+      await waitFor(async () => expect(prompts(await live())).toEqual(["Bus?"]));
+      expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+        "DELETE /Band",
+        "DELETE /Band",
+      ]);
+    });
+
+    it("sends the order of the live questions, and reads it again when refused", async () => {
+      let refuse = false;
+      serve(
+        () => ({ evt_2: [SONG, OLD, BUS] }),
+        () => (refuse ? json({ error: "order_mismatch" }, 409) : json({ ok: true })),
+      );
+      show();
+      await live();
+      const move = (key: string) =>
+        fireEvent.keyDown(screen.getByRole("button", { name: /^Reorder Song/ }), { key });
+      move("ArrowDown");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({
+        method: "PUT",
+        path: "/order",
+        body: { eventId: "evt_2" },
+      });
+      expect(prompts(await live())).toEqual(["Bus?", "Song?"]);
+      expect(reads).toHaveLength(1);
+      refuse = true;
+      move("ArrowUp");
+      await waitFor(() => expect(reads).toHaveLength(2));
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(writes).toHaveLength(2);
+    });
+
+    it("closes an edit of a question that has gone", async () => {
+      let gone = false;
+      serve(
+        () => ({ evt_2: gone ? [BUS] : [SONG, BUS] }),
+        () => {
+          gone = true;
+          return json({ error: "question_not_found" }, 404);
+        },
+      );
+      show();
+      await press("Edit “Song?”");
+      type("Question", "Which song?");
+      await press("Save question");
+      expect(await screen.findByRole("alert")).toHaveTextContent(/has been deleted/);
+      expect(screen.queryByRole("form")).toBeNull();
+      await waitFor(async () => expect(prompts(await live())).toEqual(["Bus?"]));
+    });
+
+    it("starts a meal with the choices written, and not with one", async () => {
+      serve(
+        () => ({ evt_2: [SONG] }),
+        () => json({ question: DINNER }),
+      );
+      show();
+      await press("Add a question");
+      await press("Add question");
+      expect(screen.getByRole("textbox", { name: "Question" })).toBeInvalid();
+      type("Question", "Dinner?");
+      type("Choice 2", "Fish");
+      await press("Add question");
+      expect(writes).toEqual([]);
+      await press("Add another choice");
+      type("Choice 3", "Beef");
+      await press("Add question");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]?.body).toEqual({
+        eventId: "evt_2",
+        kind: "meal",
+        scope: "person",
+        prompt: "Dinner?",
+        options: ["Fish", "Beef"],
+      });
+    });
+
+    it("asks a household for one choice, without the one taken out, and asks once", async () => {
+      const slow = deferred<Response>();
+      serve(() => ({ evt_2: [] }));
+      const served = authFetchMock.getMockImplementation()!;
+      authFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        const answer = served(url, init);
+        return init?.method === "POST" ? slow.promise : answer;
+      });
+      show();
+      await press("Add a question");
+      fireEvent.click(screen.getByRole("radio", { name: "One choice from a list" }));
+      fireEvent.click(screen.getByRole("radio", { name: "The household, once" }));
+      type("Question", "Which bus?");
+      await press("Add another choice");
+      type("Choice 1", "Early");
+      type("Choice 2", "Noon");
+      type("Choice 3", "L".repeat(81));
+      await press("Add question");
+      expect(screen.getByRole("textbox", { name: "Choice 3" })).toBeInvalid();
+      expect(writes).toEqual([]);
+      type("Choice 3", "Late");
+      await press("Remove choice 2");
+      await press("Add question");
+      await waitFor(() => expect(writes).toHaveLength(1));
+      fireEvent.submit(screen.getByRole("form"));
+      slow.resolve(json({ question: PLATES }));
+      await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.body).toEqual({
+        eventId: "evt_2",
+        kind: "single_choice",
+        scope: "household",
+        prompt: "Which bus?",
+        options: ["Early", "Late"],
+      });
+    });
+
+    it("offers no other choice once a question has had as many as it can hold", async () => {
+      const worn = Array.from({ length: 20 }, (_, i) =>
+        option(`Bus ${i}`, { retired: i > 1, answerCount: 1 }),
+      );
+      serve(() => ({ evt_2: [{ ...PLATES, options: worn }] }));
+      show();
+      await press("Edit “Plates?”");
+      expect(screen.getByText(/has had 20 choices/)).toBeVisible();
+      expect(screen.queryByRole("textbox", { name: "New choice" })).toBeNull();
+    });
+
+    it("keeps what was written when the question is refused", async () => {
+      serve(
+        () => ({ evt_2: [] }),
+        () => json({ error: "question_limit" }, 409),
+      );
+      show();
+      await press("Add a question");
+      fireEvent.click(screen.getByRole("radio", { name: "A short answer" }));
+      type("Question", "Song?");
+      await press("Add question");
+      expect(await screen.findByRole("alert")).toHaveTextContent(/at most 6/);
+      expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Song?");
+    });
+  });
+
+  it.each([
+    [500, "Internal error", /Could not load this event's questions/],
+    [404, "event_not_found", /event/],
+  ])("says a read answered %i %s, and reads again when asked", async (status, error, words) => {
+    let up = false;
+    serve(() => ({ evt_2: [SONG] }));
+    const served = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      up || !url.includes("/rsvp-questions") ? served(url, init) : json({ error }, status),
+    );
+    show();
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(button("Add a question")).toBeNull();
+    up = true;
+    await press("Try again");
+    expect(await live()).toHaveTextContent("Song?");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["events", false],
+    ["questions", false],
+    ["a write", false],
+    ["events", true],
+    ["questions", true],
+    ["a write", true],
+  ])("sends a host whose session ended at %s to sign in (answered: %s)", async (at, answered) => {
+    const expired = async () => {
+      if (answered) return json({ error: "unauthorised" }, 401);
+      throw new Error("AuthExpiredError");
+    };
+    serve(() => ({ evt_2: [SONG] }));
+    const served = authFetchMock.getMockImplementation()!;
+    authFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const read = url.endsWith("/events") ? "events" : "questions";
+      const here = (init?.method ?? "GET") === "GET" ? read : "a write";
+      return here === at ? expired() : served(url, init);
+    });
+    show();
+    if (at === "a write") await press("Retire “Song?”");
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+  });
+
+  it("says the events could not be read", async () => {
+    authFetchMock.mockImplementation(async () => json({}, 500));
+    show();
+    expect(await screen.findByText(/Could not load events/)).toBeVisible();
+    expect(screen.queryByRole("list")).toBeNull();
   });
 });

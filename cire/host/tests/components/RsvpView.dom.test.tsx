@@ -212,8 +212,7 @@ describe("RsvpView", () => {
     authFetchMock.mockResolvedValueOnce(json(view));
     render(() => <RsvpView weddingId="wed_a" />);
 
-    await waitFor(() => expect(tab("Ceremony")).toBeTruthy());
-    expect(screen.getByText(/Answered by Maya/)).toBeTruthy();
+    expect(await screen.findByText(/Answered by Maya/)).toBeTruthy();
     expect(screen.getByText(/Answered by Sam/)).toBeTruthy();
     expect(screen.getAllByText("linked musubi")).toHaveLength(1);
   });

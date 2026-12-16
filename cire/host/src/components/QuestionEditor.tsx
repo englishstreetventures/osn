@@ -161,7 +161,9 @@ export default function QuestionEditor(props: QuestionEditorProps) {
             <p dir="auto" class={WORDS}>
               {props.question.prompt}
             </p>
-            <p class={HINT}>{QUESTION_ANSWERED}</p>
+            <Show when={props.error !== QUESTION_ANSWERED}>
+              <p class={HINT}>{QUESTION_ANSWERED}</p>
+            </Show>
           </div>
         }
       >

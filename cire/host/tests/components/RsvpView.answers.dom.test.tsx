@@ -27,6 +27,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 
 import RsvpView from "../../src/components/RsvpView";
 import type { AskedQuestion, HeldAnswer, ReplyRead } from "../../src/lib/record-reply";
+import { deferred } from "../test-support/deferred";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
 import { mockViewport } from "../test-support/viewport";
 
@@ -131,12 +132,6 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { "Content-Type": "application/json" },
   });
-
-function deferred() {
-  let resolve!: (response: Response) => void;
-  const promise = new Promise<Response>((done) => (resolve = done));
-  return { promise, resolve };
-}
 
 type Answer = () => Response | Promise<Response>;
 const ok =
@@ -278,7 +273,7 @@ describe("recording a reply with its answers", () => {
   });
 
   it("keeps what was typed before the read landed, and takes the newer status under it", async () => {
-    const reading = deferred();
+    const reading = deferred<Response>();
     serve({ reads: [() => reading.promise] });
     await open();
     fireEvent.input(other(), { target: { value: "No nuts" } });
@@ -380,8 +375,8 @@ describe("recording a reply with its answers", () => {
   });
 
   it("gives up on a read after eight seconds, and takes it late unless the host tried again", async () => {
-    const slow = deferred();
-    const second = deferred();
+    const slow = deferred<Response>();
+    const second = deferred<Response>();
     serve({ reads: [() => slow.promise, () => second.promise] });
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     const edit = await screen.findByRole("button", { name: "Edit reply for Ada Sharma" });
@@ -403,7 +398,7 @@ describe("recording a reply with its answers", () => {
   });
 
   it("uses a read that lands late when the host has not tried again", async () => {
-    const slow = deferred();
+    const slow = deferred<Response>();
     serve({ reads: [() => slow.promise] });
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     const edit = await screen.findByRole("button", { name: "Edit reply for Ada Sharma" });
