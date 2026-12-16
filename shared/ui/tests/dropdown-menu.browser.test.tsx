@@ -1119,6 +1119,57 @@ describe("a menu with disabled rows", () => {
   });
 });
 
+describe("a caller's handlers on the panel", () => {
+  it("runs the caller's key handler first, and a key it prevents moves nothing", async () => {
+    const keys: string[] = [];
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent
+          onKeyDown={(event) => {
+            keys.push(event.key);
+            if (event.key === "ArrowDown") event.preventDefault();
+          }}
+        >
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+          <DropdownMenuItem>Share</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    const first = screen.getByRole("menuitem", { name: "Rename" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(first));
+    await userEvent.keyboard("{ArrowDown}");
+    await frame();
+    expect(keys).toEqual(["ArrowDown"]);
+    expect(document.activeElement).toBe(first);
+    await userEvent.keyboard("{End}");
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Share" })),
+    );
+    expect(keys).toEqual(["ArrowDown", "End"]);
+  });
+
+  it("runs the caller's focus handler when a row takes focus", async () => {
+    const focused: (string | null)[] = [];
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent
+          onFocusIn={(event) => focused.push((event.target as HTMLElement).textContent)}
+        >
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+          <DropdownMenuItem>Share</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    await vi.waitFor(() => expect(focused).toEqual(["Rename"]));
+    await userEvent.keyboard("{ArrowDown}");
+    await vi.waitFor(() => expect(focused).toEqual(["Rename", "Share"]));
+  });
+});
+
 describe("typing a row's first letters", () => {
   const TYPEAHEAD_RESET_MS = 500;
   // WARNING: dropdown-menu.tsx's TYPEAHEAD_WAIT forgets the typed letters 500 ms after the last key, so a shorter wait carries them into the next query.
