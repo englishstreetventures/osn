@@ -1682,8 +1682,11 @@ choice):
   secondary ink, the voice of the time lines. Loading is `Loading`; a failed
   read is a `Notice` alert. Each of the three lines takes focus only when the
   info closes on the last message and there is no reply box, and then wears a
-  message's focus ring. When the line holding focus gives way, focus moves on
-  in the same order, so the message that arrives takes it.
+  message's focus ring at the corner of what it draws: "No messages yet" and
+  the loading line, which draw no box of their own, at a message's 16px
+  corner; the failed read at its notice's corner. When the line holding focus
+  gives way, focus moves on in the same order, without scrolling the page, so
+  the message that arrives takes it.
 - **The reply box.** One 34px line with the 14px field corner, the shared
   control's look at the `form` size, growing with the words to five lines and
   then scrolling. There is no send button while the box is empty; the round

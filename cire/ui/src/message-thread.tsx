@@ -13,7 +13,11 @@ import {
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
 import Loading from "./loading";
-import MessageBubble, { type MessageSpacing, type MessageThreadItem } from "./message-bubble";
+import MessageBubble, {
+  MESSAGE_RING,
+  type MessageSpacing,
+  type MessageThreadItem,
+} from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
 import MessageInfoMenu from "./message-info-menu";
 
@@ -55,21 +59,13 @@ function clickPointer(event: MouseEvent, fallback: string): string {
     : fallback;
 }
 
-const LINE_RING =
-  "base:rounded-ui-lg base:focus-visible:outline-2 base:focus-visible:outline-solid base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus";
-
-function StateLine(props: { onLeaveWithFocus: () => void; class?: string; children: JSX.Element }) {
+function StateLine(props: { onLeaveWithFocus: () => void; class: string; children: JSX.Element }) {
   let line: HTMLDivElement | undefined;
   onCleanup(() => {
     if (line?.contains(document.activeElement)) props.onLeaveWithFocus();
   });
   return (
-    <div
-      ref={line}
-      data-thread-line=""
-      tabindex="-1"
-      class={props.class ? `${LINE_RING} ${props.class}` : LINE_RING}
-    >
+    <div ref={line} data-thread-line="" tabindex="-1" class={`${MESSAGE_RING} ${props.class}`}>
       {props.children}
     </div>
   );
@@ -296,7 +292,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     <div ref={thread} class="base:flex base:flex-col base:gap-4">
       <Show when={props.error}>
         {(error) => (
-          <StateLine onLeaveWithFocus={regainFocus}>
+          <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-sm">
             <Notice tone="danger" alert>
               {error()}
             </Notice>
@@ -304,14 +300,14 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
         )}
       </Show>
       <Show when={props.loading && ordered().length === 0}>
-        <StateLine onLeaveWithFocus={regainFocus}>
+        <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-lg">
           <Loading label="Loading messages…" />
         </StateLine>
       </Show>
       <Show when={empty()}>
         <StateLine
           onLeaveWithFocus={regainFocus}
-          class="base:text-center base:text-ui-ink-secondary"
+          class="base:rounded-ui-lg base:text-center base:text-ui-ink-secondary"
         >
           <p class="base:text-ui-sm base:leading-5">No messages yet</p>
           <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>

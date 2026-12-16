@@ -902,7 +902,7 @@ describe("MessageThread as painted", () => {
     expect(mine!.getBoundingClientRect().height).toBe(theirs!.getBoundingClientRect().height);
   });
 
-  it("rings each line standing in for the messages as it rings a message, and centres the empty one", async () => {
+  it("rings each line standing in for the messages as it rings a message, at the corner of what it draws, and centres the empty one", async () => {
     const [shown, setShown] = createSignal<{
       messages: readonly MessageThreadItem[];
       loading?: boolean;
@@ -927,12 +927,23 @@ describe("MessageThread as painted", () => {
     expect(document.activeElement).toBe(message);
     const ring = ringOf(message);
     expect(ring.slice(0, 3)).toEqual(["solid", "2px", "2px"]);
-    for (const [state, line] of [
-      [{ messages: [] }, () => screen.getByText("No messages yet").parentElement!],
-      [{ messages: [], loading: true }, () => screen.getByRole("status").parentElement!],
+    const messageCorner = getComputedStyle(message).borderRadius;
+    const noticeCorner = () => getComputedStyle(screen.getByRole("alert")).borderRadius;
+    for (const [state, line, corner] of [
+      [
+        { messages: [] },
+        () => screen.getByText("No messages yet").parentElement!,
+        () => messageCorner,
+      ],
+      [
+        { messages: [], loading: true },
+        () => screen.getByRole("status").parentElement!,
+        () => messageCorner,
+      ],
       [
         { messages: [], error: "The messages did not load." },
         () => screen.getByRole("alert").parentElement!,
+        noticeCorner,
       ],
     ] as const) {
       setShown(state);
@@ -940,7 +951,9 @@ describe("MessageThread as painted", () => {
       line().focus();
       expect(document.activeElement).toBe(line());
       expect(ringOf(line())).toEqual(ring);
+      expect(getComputedStyle(line()).borderRadius).toBe(corner());
     }
+    expect(noticeCorner()).not.toBe(messageCorner);
     setShown({ messages: [] });
     flush();
     expect(getComputedStyle(screen.getByText("No messages yet")).textAlign).toBe("center");
