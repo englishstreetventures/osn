@@ -4,7 +4,7 @@ import { BillingProviderError } from "../errors";
 import { metricPurchaseNotify, metricRefund } from "../metrics";
 import { isWaitingStatus } from "../products";
 import type { ProviderEvent, ProviderPaymentSession } from "../provider/port";
-import type { EventOutcome, PurchaseRecord } from "../storage/port";
+import type { EventOutcome, PurchaseRecord, PurchaseStorage } from "../storage/port";
 import {
   applyRefunds,
   move,
@@ -50,6 +50,12 @@ export const isPurchaseEvent = (event: ProviderEvent): event is PurchaseEvent =>
   event.kind === "charge_refunded" ||
   ((event.kind === "checkout_completed" || event.kind === "checkout_expired") &&
     event.mode === "payment");
+
+/** The purchase `event` acts on: by its Checkout session, else by its payment intent. One indexed read. */
+export const purchaseOfEvent = (purchases: PurchaseStorage, event: PurchaseEvent) =>
+  event.kind === "checkout_completed" || event.kind === "checkout_expired"
+    ? purchases.findPurchaseBySession(event.sessionId)
+    : purchases.findPurchaseByPaymentIntent(event.paymentIntentId);
 
 /**
  * Settles an `open` purchase from its paid session read-back, in one

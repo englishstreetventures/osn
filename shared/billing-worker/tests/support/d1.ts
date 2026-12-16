@@ -34,6 +34,7 @@ export function d1Database(): {
   const empty = async () => {
     const d1 = await boot();
     for (const table of [
+      "billing_purchases",
       "billing_grants",
       "billing_subscriptions",
       "billing_webhook_events",

@@ -116,7 +116,7 @@ function build(statements: readonly string[]): Database {
 }
 
 describe("the D1 schema", () => {
-  it("is what the migrations build: the four billing tables, as the schema declares them", async () => {
+  it("is what the migrations build: the five billing tables, as the schema declares them", async () => {
     const fromSchema = generateMigration(
       await generateDrizzleJson({}),
       await generateDrizzleJson({ ...schema }),
@@ -125,6 +125,7 @@ describe("the D1 schema", () => {
     expect(Object.keys(migrated)).toEqual([
       "billing_customers",
       "billing_grants",
+      "billing_purchases",
       "billing_subscriptions",
       "billing_webhook_events",
     ]);

@@ -14,6 +14,7 @@ import {
   paidPurchase,
   ref,
   sellingHarness,
+  sessionOf,
   type Harness,
 } from "../support/purchases";
 import { recordStatements } from "../support/statements";
@@ -94,28 +95,30 @@ const resendable = (h: Harness) =>
   );
 
 describe("purchase events with no products", () => {
-  it("acknowledge every purchase event unclaimed, with no Stripe call and no purchase read", async () => {
-    let purchaseCalls = 0;
+  const unsoldEvents = (session: Json) => [
+    { id: "evt_1", type: "charge.refunded", object: { id: "ch_1" } },
+    chargeRefunded("evt_2", "pi_1"),
+    refundFailed("evt_3", { id: "re_1", payment_intent: "pi_1", status: "failed" }),
+    completion("evt_4", session),
+    expiry("evt_5", session),
+    { id: "evt_6", type: "customer.created", object: { id: "cus_1" } },
+  ];
+
+  it("acknowledge every purchase event their table holds no purchase for unclaimed, with one indexed read each and no Stripe call", async () => {
+    const reads: string[] = [];
     const h = await createHarness({
       wrap: (inner) => ({
         ...inner,
         purchases: new Proxy(inner.purchases!, {
           get(target, key, receiver) {
-            purchaseCalls += 1;
+            reads.push(String(key));
             return Reflect.get(target, key, receiver);
           },
         }),
       }),
     });
     const session = { id: "cs_9", object: "checkout.session", mode: "payment", status: "complete" };
-    const events = [
-      { id: "evt_1", type: "charge.refunded", object: { id: "ch_1" } },
-      chargeRefunded("evt_2", "pi_1"),
-      refundFailed("evt_3", { id: "re_1", payment_intent: "pi_1", status: "failed" }),
-      completion("evt_4", session),
-      expiry("evt_5", session),
-      { id: "evt_6", type: "customer.created", object: { id: "cus_1" } },
-    ];
+    const events = unsoldEvents(session);
     for (const event of events) {
       const result = await deliver(h, event);
       expect([event.type, result.status, result.body.outcome]).toEqual([
@@ -124,7 +127,55 @@ describe("purchase events with no products", () => {
         "ignored",
       ]);
     }
-    expect([h.stripe.calls.length, purchaseCalls]).toEqual([0, 0]);
+    expect(h.stripe.calls).toEqual([]);
+    expect(reads).toEqual([
+      "findPurchaseByPaymentIntent",
+      "findPurchaseByPaymentIntent",
+      "findPurchaseBySession",
+      "findPurchaseBySession",
+    ]);
+    for (const event of events) expect(await neverClaimed(h, event.id)).toBe("claimed");
+  });
+
+  it("acknowledge every purchase event unclaimed over a storage with no purchase table", async () => {
+    const h = await createHarness({ wrap: (inner) => ({ ...inner, purchases: undefined }) });
+    const session = { id: "cs_9", object: "checkout.session", mode: "payment", status: "complete" };
+    const events = unsoldEvents(session);
+    for (const event of events) {
+      const result = await deliver(h, event);
+      expect([event.type, result.status, result.body.outcome]).toEqual([
+        event.type,
+        200,
+        "ignored",
+      ]);
+    }
+    expect(h.stripe.calls).toEqual([]);
+    for (const event of events) expect(await neverClaimed(h, event.id)).toBe("claimed");
+  });
+
+  it("refuse a purchase event for a purchase the table holds, unclaimed and with no Stripe call, so Stripe delivers it again once products are back", async () => {
+    const h = await sellingHarness();
+    const row = await paidPurchase(h);
+    const unsold = h.rebuild([]);
+    const session = await sessionOf(h);
+    const intent = String(session.payment_intent);
+    const stripeCalls = h.stripe.calls.length;
+    const events = [
+      chargeRefunded("evt_refunded", intent),
+      refundFailed("evt_failed", { id: "re_1", payment_intent: intent, status: "failed" }),
+      completion("evt_completed", session),
+      expiry("evt_expired", session),
+    ];
+    for (const event of events) {
+      const result = await run(unsold.handleWebhook(await signedEvent(event, h.now())));
+      expect([event.type, result.status, result.body.outcome]).toEqual([
+        event.type,
+        500,
+        "selling_off",
+      ]);
+    }
+    expect(h.stripe.calls).toHaveLength(stripeCalls);
+    expect(await find(h)).toEqual(row);
     for (const event of events) expect(await neverClaimed(h, event.id)).toBe("claimed");
   });
 });
