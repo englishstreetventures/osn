@@ -1,6 +1,6 @@
 {
   "name": "@cire/api",
-  "version": "0.74.0",
+  "version": "0.75.1",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -14,10 +14,10 @@
     "dev:app": "dev-env bun run src/local.ts",
     "build": "bun ../../shared/infra/scripts/bundle-worker.ts ../infra/tests/workerd/bundle-source.ts dev CireApi dist",
     "test:migration-flow": "CIRE_D1_TIER=1 MIGRATION_FLOW=1 bun test tests/db/migrate-wrapper.test.ts",
-    "test": "bun test --preload ./tests/test-helpers/metrics-harness.ts --path-ignore-patterns='tests/db/d1-integration.test.ts' --path-ignore-patterns='tests/workerd/**'",
+    "test": "bun test --preload ./tests/test-helpers/metrics-harness.ts --path-ignore-patterns='tests/db/d1-integration.test.ts' --path-ignore-patterns='tests/db/deletion-replay-entry.test.ts' --path-ignore-patterns='tests/workerd/**'",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "types": "wrangler types",
-    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/d1-integration.test.ts tests/db/migrate-wrapper.test.ts tests/workerd/entry.test.ts tests/workerd/guest-comms-send.test.ts",
+    "test:d1": "CIRE_D1_TIER=1 bun test tests/db/d1-integration.test.ts tests/db/migrate-wrapper.test.ts tests/db/deletion-replay-entry.test.ts tests/workerd/entry.test.ts tests/workerd/guest-comms-send.test.ts",
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
     "mint-unlock-code": "bun run scripts/mint-unlock-code.ts"
   },
@@ -52,8 +52,8 @@
     "typebox": "1.4.8"
   },
   "devDependencies": {
+    "@cire/billing": "workspace:*",
     "@cloudflare/workers-types": "5.20261128.1",
-    "@musubi/billing-api": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/sdk-metrics": "2.12.1",
     "@shared/dev-urls": "workspace:*",

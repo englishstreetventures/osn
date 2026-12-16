@@ -205,9 +205,13 @@ export function ConfirmRequestPage() {
           </Match>
 
           <Match when={request.state() === "errored"}>
-            <Notice tone="danger" size="inline" alert>
-              This request didn't load.{loadDetail(request.error())}{" "}
-              <NoticeAction onClick={() => void request.reread()}>Try again</NoticeAction>
+            <Notice
+              tone="danger"
+              size="inline"
+              alert
+              action={<NoticeAction onClick={() => void request.reread()}>Try again</NoticeAction>}
+            >
+              This request didn't load.{loadDetail(request.error())}
             </Notice>
           </Match>
 

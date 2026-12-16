@@ -41,7 +41,7 @@ describe("LoadFailed while a retry is out", () => {
     action.focus();
     action.click();
     flush();
-    const line = screen.getByRole("alert").parentElement;
+    const line = screen.getByRole("alert").closest("[tabindex='-1']");
     expect(document.activeElement).toBe(line);
     setRetrying(false);
     flush();

@@ -7,6 +7,7 @@ export const STEP_UP_SHOTS = "../../../../e2e-artifacts/musubi-step-up";
 
 /** Waits for every animation on the page that ends: the sheet's rise or the card's fade. */
 export async function settle(): Promise<void> {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document
     .getAnimations()
     .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));

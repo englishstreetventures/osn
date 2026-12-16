@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.49.0
+
+### Minor Changes
+
+- 6437210: A replay of the deletion records after a restore can now hold a soft-deleted wedding from the daily purge, in the new `wedding_replay_holds` table.
+
 ## 0.48.0
 
 ### Minor Changes

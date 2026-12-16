@@ -4,20 +4,13 @@ import { Register } from "@osn/auth-ui/Register";
 import { SignIn, type RecoveryHold } from "@osn/auth-ui/SignIn";
 import { useAuth } from "@osn/client/solid";
 import { Dialog } from "@shared/ui/ui/dialog";
-import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 
 import { PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { registrationClient, loginClient, recoveryClient } from "../lib/authClients";
 import { resolvedTheme } from "../lib/theme";
 import { runPasskeyRegistrationDeferred } from "../lib/webauthn-registration-deferred";
 import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
-
-function focusDialog(event: Event) {
-  const dialog = event.currentTarget;
-  if (!(dialog instanceof HTMLElement)) return;
-  event.preventDefault();
-  dialog.focus();
-}
 
 /**
  * The Create-account and Sign-in dialogs, mounted once through
@@ -32,8 +25,11 @@ export function AuthDialogs(props: {
   onShowRegisterChange: (open: boolean) => void;
   showSignIn: boolean;
   onShowSignInChange: (open: boolean) => void;
-  /** Where focus goes as either dialog closes; see `ResponsiveDialogContent`. */
-  onCloseAutoFocus?: (event: Event) => void;
+  /**
+   * Where focus goes as either dialog closes, read at the close; `null` leaves
+   * it to the dialog. See `ResponsiveDialogContent`.
+   */
+  finalFocus?: () => HTMLElement | null;
 }) {
   const { session } = useAuth();
 
@@ -41,37 +37,21 @@ export function AuthDialogs(props: {
   const askBeforeLeaving = () => recoveryHold()?.cancel?.();
 
   let swapTo: "register" | "signIn" | null = null;
-  let leaving: MutationObserver | undefined;
-  onCleanup(() => leaving?.disconnect());
-  const whenGone = (panel: Element, then: () => void) => {
-    leaving?.disconnect();
-    if (!panel.isConnected) {
-      then();
-      return;
-    }
-    leaving = new MutationObserver(() => {
-      if (panel.isConnected) return;
-      leaving?.disconnect();
-      leaving = undefined;
-      then();
-    });
-    leaving.observe(document.body, { childList: true, subtree: true });
-  };
-  const openAfterClose = (next: "register" | "signIn") => (event: Event) => {
-    if (swapTo !== next) {
-      props.onCloseAutoFocus?.(event);
-      return;
-    }
+  const registerOpen = () => props.showRegister && !session();
+  const signInOpen = () => props.showSignIn && !session();
+  createEffect(
+    () => registerOpen() || signInOpen(),
+    (open) => {
+      if (open) swapTo = null;
+    },
+  );
+  const openAfterClose = (next: "register" | "signIn") => (open: boolean) => {
+    if (open || swapTo !== next) return;
     swapTo = null;
-    event.preventDefault();
-    const open = () => {
-      if (next === "signIn") props.onShowSignInChange(true);
-      else props.onShowRegisterChange(true);
-    };
-    const panel = event.currentTarget;
-    if (panel instanceof Element) whenGone(panel, open);
-    else open();
+    if (next === "signIn") props.onShowSignInChange(true);
+    else props.onShowRegisterChange(true);
   };
+  const finalFocus = () => props.finalFocus?.() ?? null;
 
   createEffect(
     () => [Boolean(session()), props.showRegister, props.showSignIn] as const,
@@ -92,11 +72,12 @@ export function AuthDialogs(props: {
 
   return (
     <>
-      <Dialog open={props.showRegister && !session()} onOpenChange={props.onShowRegisterChange}>
-        <ResponsiveDialogContent
-          onOpenAutoFocus={focusDialog}
-          onCloseAutoFocus={openAfterClose("signIn")}
-        >
+      <Dialog
+        open={registerOpen()}
+        onOpenChange={props.onShowRegisterChange}
+        onOpenChangeComplete={openAfterClose("signIn")}
+      >
+        <ResponsiveDialogContent initialFocus="content" finalFocus={finalFocus}>
           <Register
             host="dialog"
             client={registrationClient}
@@ -113,16 +94,14 @@ export function AuthDialogs(props: {
           />
         </ResponsiveDialogContent>
       </Dialog>
-      <Dialog open={props.showSignIn && !session()} onOpenChange={props.onShowSignInChange}>
-        <ResponsiveDialogContent
-          onOpenAutoFocus={focusDialog}
-          onCloseAutoFocus={openAfterClose("register")}
-          dismissible={recoveryHold() === null}
-          onEscapeKeyDown={askBeforeLeaving}
-          onInteractOutside={(event) => {
-            if (!(event.detail.originalEvent instanceof FocusEvent)) askBeforeLeaving();
-          }}
-        >
+      <Dialog
+        open={signInOpen()}
+        onOpenChange={props.onShowSignInChange}
+        onOpenChangeComplete={openAfterClose("register")}
+        dismissible={recoveryHold() === null}
+        onDismissAttempt={askBeforeLeaving}
+      >
+        <ResponsiveDialogContent initialFocus="content" finalFocus={finalFocus}>
           <SignIn
             host="dialog"
             client={loginClient}

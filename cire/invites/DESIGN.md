@@ -273,7 +273,8 @@ its fix lands.
 ### Reduced motion
 
 `prefers-reduced-motion: reduce` is one global clamp in `global.css`, not a
-branch in each component. On `*`, `*::before` and `*::after` it sets every
+branch in each component. On every element but a `Modal` panel
+(`*:not(.ui-modal)`), and on `*::before` and `*::after`, it sets every
 animation to one run of 0.01ms that starts already finished (a -1ms delay), and
 every transition to 0.01ms with no delay, all with `!important`, which beats an
 inline style. So the tick is drawn, the scroll cue is there and still, and a
@@ -288,7 +289,9 @@ transition rather than stopping the change, so these carry their own gate:
   `prefers-reduced-motion: no-preference`;
 - `Button`'s press scale is declared only under `motion-safe:`, since the
   clamp would still land the scale at once;
-- `Modal` cuts its own transitions, `::backdrop` included, to 1ms;
+- `Modal` keeps its own fade, `::backdrop` included, on its usual times, with
+  no rise or sink: the owner's choice on #2804 (2026-12-15), so the clamp
+  leaves its panel alone;
 - the unlock reveal checks
   `matchMedia("(prefers-reduced-motion: reduce)")` and lands at once;
 - the envelope never plays: its boot script does not seal the page while the

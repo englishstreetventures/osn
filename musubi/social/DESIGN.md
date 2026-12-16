@@ -473,14 +473,14 @@ holds at 3:1. A focus mark appears at once, never animated.
   `focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden`.
   A profile choice's radio draws the house outline round its circle, as every
   drawn radio does (§Choices).
-- **Where focus goes when a dialog opens.** To its first control, Kobalte's
-  default, which a footer's Cancel never is unless the dialog has nothing
+- **Where focus goes when a dialog opens.** To its first control, the
+  dialog's default, which a footer's Cancel never is unless the dialog has nothing
   before it ("Generate a new set?", the remove-friend dialog, the roster's
   removal): a form dialog
   opens on its first field. The
-  step-up sheet puts it on "Use passkey" itself (`onOpenAutoFocus`), since its
+  step-up sheet puts it on "Use passkey" itself (`initialFocus`), since its
   other factors come first in the page. The sign-in and create-account dialogs open
-  with focus on the dialog itself (`AuthDialogs`, `onOpenAutoFocus`): their
+  with focus on the dialog itself (`AuthDialogs`, `initialFocus="content"`): their
   first control is a text field, which would raise a phone's keyboard over
   the sheet, or the "i" beside Email. A screen reader hears the dialog's
   name, and Tab reaches the first field. A view change inside the sign-in
@@ -489,9 +489,9 @@ holds at 3:1. A focus mark appears at once, never animated.
   ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999),
   2026-11-30).
 - **Where focus goes when a dialog closes.** Back to the element that had it
-  when the dialog opened, if it is still in the page: `ResponsiveDialogContent`
-  does this for every app dialog. No app dialog has a `Dialog.Trigger`, so
-  without it Kobalte leaves focus on `<body>`. A shell dialog whose opener has
+  when the dialog opened, if it is still in the page: `@shared/ui`'s `Dialog`
+  does this for every app dialog, none of which has a `DialogTrigger`. A
+  shell dialog whose opener has
   gone — the shell switched while the dialog was open — gives focus to the
   current shell's control for the same dialog, which carries
   `data-dialog-return="sign-in" | "register"` (the shells' Sign in and Create
@@ -1253,7 +1253,7 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   scrolls away with the body rather than cover it. A browser that cannot read a scroll
   timeline (below Chrome 115 or Safari 26) keeps a hairline under the header
   instead, as every dialog drew before. `@shared/ui` draws all of it
-  (`wiki/shared/component-library.md` §Kobalte components), so a dialog adds
+  (`wiki/shared/component-library.md` §Overlay components), so a dialog adds
   no class for it. `tests/components/AuthDialogs.browser.test.tsx` holds the
   create-account sheet scrolled on a 390×480 phone, in light and dark.
   `tools/e2e` holds the shape (`musubi-surfaces.ts`): `dialogTitle` and
@@ -1407,8 +1407,12 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   page's whole content, `size="section"` (`py-12`) for one list. Its words sit
   centred in an `<output>`, so a state that replaces a skeleton is read out.
   An optional `action` sits 16px under the words, outside the `<output>`, so
-  what is read out is the message and not a button's name too. Never draw the
-  block by hand.
+  what is read out is the message and not a button's name too. A sentence
+  that holds a link (Connections' "Discover", Discover's "Search for
+  someone") puts its first words in the `<output>` and the rest, link
+  included, in `after`, on the same line and outside it: a live region holds
+  words only, since an open dialog leaves it operable. Never draw the block
+  by hand.
 - **A signed-out page** = `SignedOutNote` (`src/components/SignedOutNote.tsx`):
   the page's `EmptyNote`, whose words say what signing in gives, with one
   Sign in under them that opens the shell's sign-in dialog. It is `secondary`
@@ -1614,7 +1618,8 @@ apart by its underline or by standing alone at 500.
   `max-md:h-11`, §Empty states and failed loads).
 - **The action that ends an error line is neither.** It keeps the line's ink
   and is underlined at rest: `@shared/ui`'s `NoticeAction`
-  (`@shared/ui/ui/notice`). It draws "Try again" in `ShellNotices` (through
+  (`@shared/ui/ui/notice`), passed as the `Notice`'s `action`, so it sits
+  after the words and outside the line's alert. It draws "Try again" in `ShellNotices` (through
   `@osn/auth-ui/LoadFailed`), `PageErrorBoundary`, the deletion flow, its
   window screen and `/confirm/:requestId`, and the flow's "Sign in again".
   `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already

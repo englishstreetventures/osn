@@ -691,8 +691,9 @@ export function OrgDetailPage() {
         onOpenChange={(open) => {
           if (!open && !deleting()) setConfirmDelete(false);
         }}
+        dismissible={!deleting()}
       >
-        <ResponsiveDialogContent dismissible={!deleting()}>
+        <ResponsiveDialogContent>
           <AuthHeader host="dialog" title="Delete this organisation?" />
           <div class="flex flex-col gap-3 p-4">
             <DialogDescription>This cannot be undone.</DialogDescription>
@@ -754,8 +755,9 @@ export function OrgDetailPage() {
         onOpenChange={(open) => {
           if (!open && !leaving()) setLeaveOpen(false);
         }}
+        dismissible={!leaving()}
       >
-        <ResponsiveDialogContent dismissible={!leaving()}>
+        <ResponsiveDialogContent>
           <AuthHeader host="dialog" title={`Leave ${leaveTarget()?.name ?? ""}?`} />
           <div class="flex flex-col gap-3 p-4">
             <DialogDescription>An admin will need to invite you again.</DialogDescription>
@@ -787,8 +789,9 @@ export function OrgDetailPage() {
         onOpenChange={(open) => {
           if (!open && !offering()) setHandOverOpen(false);
         }}
+        dismissible={!offering()}
       >
-        <ResponsiveDialogContent dismissible={!offering()}>
+        <ResponsiveDialogContent>
           <AuthHeader
             host="dialog"
             title={`Offer @${handOverTarget()?.org ?? ""} to @${handOverTarget()?.handle ?? ""}?`}

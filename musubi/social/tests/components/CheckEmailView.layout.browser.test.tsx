@@ -1,7 +1,7 @@
 import { CheckEmailView } from "@osn/auth-ui/CheckEmailView";
 import { Dialog } from "@shared/ui/ui/dialog";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import "../../src/App.css";
@@ -44,6 +44,7 @@ function waitFill(): HTMLElement | null {
 async function settled() {
   await nextFrame();
   await nextFrame();
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const fill = waitFill();
   await Promise.all(
     document

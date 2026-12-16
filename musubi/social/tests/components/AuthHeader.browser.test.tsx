@@ -2,7 +2,7 @@ import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog } from "@shared/ui/ui/dialog";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { ResponsiveDialogContent } from "../../src/components/ResponsiveDialogContent";
@@ -19,6 +19,7 @@ const SHOTS = "../../../../e2e-artifacts/musubi-auth-header";
 const LONG_TITLE = "Create your MusubiForOrganisationsAndCommunities account";
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document
     .getAnimations()
     .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));

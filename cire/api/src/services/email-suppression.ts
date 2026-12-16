@@ -103,16 +103,19 @@ function suppressHeldStatement(
  * attestation. An address the guest gave themselves binds this seat alone
  * (`guest_removed_own`). Who added it is read from the row's source when
  * the batch runs, which stays `organiser_attested` when the attesting
- * organiser's id has gone.
+ * organiser's id has gone. `only`, when given, narrows it to a row that also
+ * matches it, as the clearing statement's own guard does.
  */
 export function suppressCurrentStatement(
   db: Db,
   row: { weddingId: string; guestId: string; now: Date },
+  only?: SQL,
 ): BatchItem<"sqlite"> {
   return suppressHeldStatement(
     db,
     row,
     sql`case when ${guests.emailSource} = ${"organiser_attested"} then ${"guest_removed"} else ${"guest_removed_own"} end`,
+    only,
   );
 }
 
@@ -239,12 +242,15 @@ export function forgetConfirmationsStatement(
  * afresh ({@link confirmAfreshStatement}). The address is the one on the seat,
  * never compared with the account's, and only that seat is bound, so a link
  * tells nothing about the account and stops nobody else. A seat with no address
- * gets no row, and one already suppressed keeps the row it has.
+ * gets no row, and one already suppressed keeps the row it has. `suppressed`,
+ * when given, narrows which of those links' seats get a row; every one of them
+ * still confirms afresh.
  */
 export function carryAccountStopStatements(
   db: Db,
   links: SQL,
   now: Date,
+  suppressed?: SQL,
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
   const stopped = and(links, isNotNull(guestAccountLinks.mailStoppedAt));
   const carried = db
@@ -261,7 +267,7 @@ export function carryAccountStopStatements(
         })
         .from(guestAccountLinks)
         .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
-        .where(and(stopped, isNotNull(guests.emailHash))),
+        .where(and(stopped, isNotNull(guests.emailHash), suppressed)),
     )
     .onConflictDoNothing({ target: SEAT_ROW });
   const seats = inArray(

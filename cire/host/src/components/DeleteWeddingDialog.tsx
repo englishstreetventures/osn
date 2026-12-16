@@ -46,6 +46,9 @@ export default function DeleteWeddingDialog(props: {
   function close() {
     if (busy()) return;
     setOpen(false);
+  }
+
+  function reset() {
     setTyped("");
     setError(null);
   }
@@ -87,7 +90,13 @@ export default function DeleteWeddingDialog(props: {
         Delete wedding…
       </Button>
 
-      <Modal open={open()} onClose={close} label="Delete this wedding" class="w-full max-w-md">
+      <Modal
+        open={open()}
+        onClose={close}
+        afterClose={reset}
+        label="Delete this wedding"
+        class="w-full max-w-md"
+      >
         <form
           class="flex flex-col gap-4"
           onSubmit={(e) => {

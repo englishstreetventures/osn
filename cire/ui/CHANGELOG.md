@@ -1,5 +1,15 @@
 # @cire/ui
 
+## 0.7.7
+
+### Patch Changes
+
+- Updated dependencies [be37fc2]
+- Updated dependencies [be37fc2]
+- Updated dependencies [d9cd22e]
+  - @shared/ui@0.28.0
+  - @shared/design-tokens@0.12.6
+
 ## 0.7.6
 
 ### Patch Changes

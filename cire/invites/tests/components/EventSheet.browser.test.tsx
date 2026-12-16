@@ -267,8 +267,9 @@ describe("EventSheet — moving between the panels", () => {
 
     await userEvent.keyboard("{Escape}");
     await afterTheCloseEvent();
+    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
 
-    expect(document.querySelector("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
   });
 
@@ -284,8 +285,9 @@ describe("EventSheet — moving between the panels", () => {
 
     await userEvent.keyboard("{Escape}");
     await afterTheCloseEvent();
+    expect(document.querySelector("dialog")?.hasAttribute("data-closing")).toBe(true);
 
-    expect(document.querySelector("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     expect(document.activeElement).toBe(opener);
   });
 
@@ -532,8 +534,7 @@ describe("EventSheet — the badge", () => {
     await userEvent.click(badge("Give RSVP"));
     await settle();
     await mouseClick({ x: 10, y: 10 });
-    await afterTheCloseEvent();
-    expect(document.querySelector("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
   });
 });
 

@@ -1,16 +1,12 @@
 import { render } from "@solidjs/web";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { Registry } from "../src/lab/registry.ts";
 import { loadRegistry, storyFileCount } from "../src/lab/registry.ts";
 
+const registry = await loadRegistry();
+const headless = registry.entries.filter((entry) => entry.headless);
+
 describe("the story registry", () => {
-  let registry: Registry;
-
-  beforeAll(async () => {
-    registry = await loadRegistry();
-  }, 120_000);
-
   it("imports every story file without throwing", () => {
     expect(registry.failures.map((f) => `${f.file}: ${f.error}`)).toEqual([]);
   });
@@ -59,11 +55,12 @@ describe("the story registry", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("renders every story that claims to work headless", { timeout: 30_000 }, () => {
-    const headless = registry.entries.filter((e) => e.headless);
+  it("finds stories that claim to work headless", () => {
     expect(headless.length).toBeGreaterThan(0);
+  });
 
-    for (const entry of headless) {
+  describe("renders every story that claims to work headless", () => {
+    it.for(headless)("$id", (entry) => {
       const host = document.createElement("div");
       document.body.append(host);
       let dispose: (() => void) | undefined;
@@ -79,6 +76,7 @@ describe("the story registry", () => {
         dispose?.();
         host.remove();
       }
-    }
+      expect(dispose).toBeTypeOf("function");
+    });
   });
 });

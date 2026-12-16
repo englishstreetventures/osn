@@ -35,7 +35,7 @@ last-reviewed: 2026-12-15
 
 ## Component Library
 
-UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by Kobalte headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
+UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by Kobalte and UI SDK headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
 
 ## Shared UI Tokens
 
@@ -145,10 +145,10 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 
 ### Kobalte 2.1
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
+- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `DropdownMenu` keeps its parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 - **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
 - **It moves focus into a popover, and back to its trigger, only when the popover is modal.** `@shared/ui`'s `Popover` is UI SDK's, which moves focus in with `initialFocus` and back with `finalFocus` ([[component-library#`Popover` — a house wrapper over UI SDK's]]).
-- **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
+- **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. `@shared/ui`'s `Dialog` is UI SDK's, whose root calls `onOpenChangeComplete(false)` once the panel has left the page: `musubi/social`'s `AuthDialogs` opens the second dialog from there.
 
 ### The toolchain
 
@@ -401,12 +401,12 @@ beside the one on screen — measures where the content starts (`offsetTop`,
 which the scroll does not move), not the scrollport's padding. Cire's
 `AnimatedModal` draws its `toolbar` bar this way, and `EventSheet` draws its
 swiped-in panel from it ([[cire-invite-designs#The event sheet]]).
-`@shared/ui`'s `DialogHeader` is the same bar in every `Dialog`: it writes its
-height on the panel as `--ui-dialog-header-height`, and the panel's
+`@shared/ui`'s `DialogHeader` is the same bar in every `Dialog`, and
+`ModalHeader` in a `Modal`: each writes its height on the panel as `--ui-dialog-header-height`, and the panel's
 `scroll-padding-top` adds the 16px fade under the header and 1.5rem for a
 field's label and focus mark, so the label arrives clear too; a header taller
 than a third of the panel stops sticking ([[component-library]] §Kobalte
-components).
+components, §`ModalHeader`, `ModalTitle`, `ModalClose`, `ModalFooter`).
 
 **The scrollport is the nearest box that scrolls on either axis.** A box with
 `overflow-x: auto` computes its `overflow-y` to `auto` as well (CSS Overflow 3
@@ -586,21 +586,20 @@ while the panel still holds focus, up to three frames more for Kobalte's
 hand-back ([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
 tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
 tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
-goes through the hold: `@shared/ui`'s `Popover`, default `DropdownMenu` and
-`Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
+goes through the hold or UI SDK's: `@shared/ui`'s `Popover`, default
+`DropdownMenu` and `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
 on the trigger after Escape closes each one opened from the keyboard, so the
 rule is to run a panel's keyboard test in the browser tier before giving it
 an exit, not to forbid one.
 
-### A Kobalte popover focuses its first field as it opens, and Chromium rings it
+### A dialog focuses its first field as it opens, and Chromium rings it
 
-Kobalte's focus trap, on for a dialog and a modal popover, focuses the first
+A dialog's focus trap, and Kobalte's on a modal popover, focuses the first
 tabbable element in the panel shortly after it opens. Chromium matches `:focus-visible` on that focus even
 when a mouse click opened the panel, so a select or a list wears the focus ring
 the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
-opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
-`Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
+opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
 (`musubi/social`'s `AuthDialogs`). Kobalte moves no focus into a non-modal
 popover and fires no `onOpenAutoFocus` for one. UI SDK's popover, and
 `@shared/ui`'s `Popover` over it, focuses the panel with
@@ -630,23 +629,21 @@ around:
 - **A tooltip's content stays in the page while closed.** A query by text
   finds a closed tooltip's words beside the card's; `RailTip` renders its
   words only while it shows.
-- **A popup given a Kobalte dialog as its `container` lands at the dialog's
-  end.** Kobalte's trap (`createFocusTrap` from `@solid-primitives/focus`)
-  rescans the dialog two frames after any change and puts its Tab-wraps-to-first
-  handler on the last control it finds. Once the popup mounts, that is the
-  popup's own last button, so Tab from it goes to the dialog's first control
-  instead of the row after the trigger. The sheet's locked tile passes its own
-  `<li>` as `container`, which keeps the card's controls right after their row.
+- **A popup inside a dialog renders where the dialog does unless told
+  otherwise.** With no `container` of its own it takes the dialog's,
+  `<body>`, so the card would sit after the whole sheet in reading order. The
+  sheet's locked tile passes its own `<li>` as `container`, which keeps the
+  card's controls right after their row, as the rail's do, and Tab from the
+  card's last control goes on to the next tile.
 
-`ModuleSidebar.keyboard.browser.test.tsx` holds the first and the fourth (it
-waits three frames before the sheet card's Tab, so the trap has rescanned),
+`ModuleSidebar.keyboard.browser.test.tsx` holds the first and the fourth,
 `ModuleSidebar.collapse.browser.test.tsx` the second, and
 `ModuleSidebar.dom.test.tsx` the third: it finds each card's "Included with"
 line by text.
 
-### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
+### A controlled `Dialog` calls no `onOpenChange` when its `open` prop flips
 
-When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` as the close starts, before the exit motion, so a dialog that links to a second one opens it from there only once the first has left the page: `AuthDialogs`' `openAfterClose` watches for that with a `MutationObserver`, or both sheets would show at once. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
+When the host flips a controlled `Dialog`'s `open` prop itself, UI SDK calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. A dialog that links to a second one opens it only once the first has left the page, from the root's `onOpenChangeComplete(false)` (`AuthDialogs`' `openAfterClose`), or both sheets would show at once. The same dialogs put focus on the dialog, not its first control (`initialFocus="content"`): the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
 
 ### A listbox option that cannot take focus loses its click to the field's blur
 

@@ -116,6 +116,11 @@ describe("<DiscoverPage />", () => {
     renderDiscover();
     const link = await screen.findByText("Search for someone");
     expect(link.getAttribute("href")).toBe("/search");
+    expect(link.parentElement?.textContent).toBe(
+      "No suggestions yet. Search for someone, or join an organisation to find people you already share one with.",
+    );
+    expect(link.closest("output")).toBeNull();
+    expect(link.parentElement?.querySelector("output")?.textContent).toBe("No suggestions yet.");
   });
 });
 

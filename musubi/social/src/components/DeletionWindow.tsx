@@ -242,10 +242,16 @@ export default function DeletionWindow(props: DeletionWindowProps) {
                   }}
                 </Match>
                 <Match when={status().state === "failed"}>
-                  <Notice tone="danger" size="inline" alert>
+                  <Notice
+                    tone="danger"
+                    size="inline"
+                    alert
+                    action={
+                      <NoticeAction onClick={() => void readStatus()}>Try again</NoticeAction>
+                    }
+                  >
                     Your deletion date didn't load.
-                    {loadDetail(status())}{" "}
-                    <NoticeAction onClick={() => void readStatus()}>Try again</NoticeAction>
+                    {loadDetail(status())}
                   </Notice>
                 </Match>
               </Switch>

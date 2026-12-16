@@ -204,6 +204,9 @@ export function CheckEmailView(props: CheckEmailViewProps) {
 
   startWait();
   onCleanup(stopWait);
+  const [cueReady, setCueReady] = createSignal(false);
+  const cueHold = setTimeout(() => setCueReady(true));
+  onCleanup(() => clearTimeout(cueHold));
   onSettled(() => {
     heading?.focus();
   });
@@ -247,7 +250,8 @@ export function CheckEmailView(props: CheckEmailViewProps) {
     if (counting()) {
       return (
         <span>
-          Resend in <span class="tabular-nums">{remaining()}</span>s{waitCue()}
+          Resend in <span class="tabular-nums">{remaining()}</span>s
+          <Show when={cueReady()}>{waitCue()}</Show>
         </span>
       );
     }

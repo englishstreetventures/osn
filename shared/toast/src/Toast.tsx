@@ -132,6 +132,7 @@ export function ToastItem(props: { toast: ToastModel; class?: string }) {
       <div class="ui-toast__message">{props.toast.message}</div>
       <Show when={props.toast.action}>
         {(action) => (
+          // oxlint-disable-next-line house/no-control-in-live-region -- the toaster is in every Dialog's persistentElements (dialog.tsx), so it stays operable behind an open dialog wherever its role sits
           <button
             type="button"
             class="ui-toast__action"
@@ -146,6 +147,7 @@ export function ToastItem(props: { toast: ToastModel; class?: string }) {
         )}
       </Show>
       <Show when={props.toast.dismissible}>
+        {/* oxlint-disable-next-line house/no-control-in-live-region -- the toaster is in every Dialog's persistentElements (dialog.tsx), so it stays operable behind an open dialog wherever its role sits */}
         <button
           type="button"
           class="ui-toast__close"

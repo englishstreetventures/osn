@@ -132,7 +132,6 @@ describe("signing out every other device", () => {
 
   it("does nothing when the sheet is cancelled, and gives focus back to its opener", async () => {
     await landed();
-    everywhereElse().focus();
     fireEvent.click(everywhereElse());
     const sheet = await screen.findByRole("dialog", { name: SHEET });
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));

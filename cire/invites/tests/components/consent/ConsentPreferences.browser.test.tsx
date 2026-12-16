@@ -1,5 +1,6 @@
 import { cleanup, render } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { Show } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -19,7 +20,11 @@ describe("the consent dialog's dismissal gestures", () => {
   function open() {
     resetConsentForTest();
     openConsentPreferences();
-    render(() => <ConsentPreferences />);
+    render(() => (
+      <Show when={consentPreferencesOpen()}>
+        <ConsentPreferences />
+      </Show>
+    ));
     const dialog = document.querySelector("dialog")!;
     expect(dialog.matches(":modal")).toBe(true);
     return dialog;
@@ -30,7 +35,9 @@ describe("the consent dialog's dismissal gestures", () => {
 
     await userEvent.keyboard("{Escape}");
     await afterTheCloseEvent();
+    expect(dialog.hasAttribute("data-closing")).toBe(true);
 
+    await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(dialog.open).toBe(false);
     expect(consentPreferencesOpen()).toBe(false);
     expect(readConsentFromDocument()).toBeNull();
@@ -49,8 +56,9 @@ describe("the consent dialog's dismissal gestures", () => {
       }),
     );
     await afterTheCloseEvent();
+    expect(dialog.hasAttribute("data-closing")).toBe(true);
 
-    expect(consentPreferencesOpen()).toBe(false);
+    await vi.waitFor(() => expect(consentPreferencesOpen()).toBe(false));
     expect(readConsentFromDocument()).toBeNull();
   });
 });

@@ -112,6 +112,7 @@ function mount() {
 const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document.getAnimations().filter((a) => {
     const end = a.effect?.getComputedTiming().endTime;
     return typeof end === "number" && Number.isFinite(end) && end <= 5_000;
@@ -200,7 +201,9 @@ describe("an error line", () => {
 
     await userEvent.click(button(dialog, "Continue"));
     const line = await within(dialog).findByRole("alert");
-    await userEvent.click(within(line).getByRole("button", { name: "Lost your passkey?" }));
+    await userEvent.click(
+      within(line.parentElement!).getByRole("button", { name: "Lost your passkey?" }),
+    );
     const recovering = await sheet(RECOVER);
     expect(within(recovering).queryByRole("alert")).toBeNull();
 

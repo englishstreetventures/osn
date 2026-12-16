@@ -303,6 +303,9 @@ test-artifacts/
 # What the D1 tier's ledger conversion test leaves for a reviewer (`bun run --cwd shared/infra test:d1`)
 shared/infra/d1-artifacts/
 
+# The local billing Worker's D1, queues and bundle (`bun run --cwd tools/local-billing start`)
+.local-billing/
+
 # Alchemy's local state and Worker bundles (`.alchemy/` under the directory a CLI run starts in)
 .alchemy/
 

@@ -12,7 +12,7 @@ related:
   - "[[identity-model]]"
   - "[[oidc-provider]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-10
 ---
 
 # OSN and Musubi
@@ -53,7 +53,7 @@ audiences, well-known paths, claim names — are exactly the ones that stay OSN.
 
 | | OSN — the system | Musubi — our implementation |
 |---|---|---|
-| Packages | `@osn/api`, `@osn/db`, `@osn/client`, `@shared/osn-auth-client` | `@musubi/social`, `@musubi/landing`, `@musubi/infra`, `@musubi/billing-api` |
+| Packages | `@osn/api`, `@osn/db`, `@osn/client`, `@shared/osn-auth-client` | `@musubi/social`, `@musubi/landing`, `@musubi/infra` |
 | Directory | `osn/` | `musubi/` |
 | Identifiers | `aud: "osn-access"`, `aud: "osn-step-up"`, `/.well-known/jwks.json`, claim names, pairwise `sub` derivation, ARC token format | WebAuthn RP ID `musubi.social`, the hosted instance's configuration |
 | Surfaces | none — the core is headless | `musubi.social`, `id.musubi.social` |

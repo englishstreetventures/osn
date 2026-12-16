@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch, toastError, toastInfo, toastSuccess, redirectToLogin, navigateTo } = vi.hoisted(
@@ -29,6 +30,7 @@ vi.mock("../../src/lib/api", async () => {
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic: vi.fn() }));
 
 import UpgradeDialog from "../../src/components/UpgradeDialog";
+import { haptic } from "../../src/lib/touch-feedback";
 import { __resetUpgradeStore } from "../../src/lib/upgrade-store";
 
 const PROPS = {
@@ -264,6 +266,26 @@ describe("closing", () => {
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(onClose).toHaveBeenCalled();
     expect(authFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("buzzes once for a Cancel, not again when the dialog finishes closing", async () => {
+    const [open, setOpen] = createSignal(true);
+    const onClose = vi.fn(() => setOpen(false));
+    authFetch.mockResolvedValueOnce(catalogue([GOLD]));
+    render(() => <UpgradeDialog {...PROPS} open={open()} onClose={onClose} />);
+    await screen.findByText(/\$29\.00/);
+    const dialog = document.querySelector("dialog")!;
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener("close", resolve, { once: true }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await closed;
+
+    expect(dialog.open).toBe(false);
+    expect(haptic).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledWith("dismiss");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("reads the catalogue once per wedding, not again on the next opening", async () => {

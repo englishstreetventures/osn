@@ -157,6 +157,7 @@ function mount(path = "/settings#security", account = signIn(), options = { prom
 }
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document.getAnimations().filter((a) => {
     const end = a.effect?.getComputedTiming().endTime;
     return typeof end === "number" && Number.isFinite(end) && end <= 5_000;
@@ -283,33 +284,30 @@ describe("new codes left unsaved", () => {
     expect(screen.queryByRole("dialog", { name: LEAVE })).toBeNull();
   });
 
-  it("leave within 2.1s of Leave however long the question's exit runs", async () => {
+  it("leave once the question's exit has run, when its slide never finishes", async () => {
     const { history } = mount();
     await generate();
-    const slow = document.createElement("style");
-    slow.textContent = '[role="dialog"][data-closed] { transition-duration: 60s !important; }';
-    document.head.append(slow);
+    await userEvent.click(settingsTab("Account"));
+    const sheet = await leaveSheet();
+    await settle();
+    let closed = 0;
+    const hold = (event: TransitionEvent) => {
+      if (event.target !== sheet || !sheet.hasAttribute("data-ending-style")) return;
+      if (!closed) closed = performance.now();
+      for (const run of sheet.getAnimations()) run.pause();
+    };
+    document.addEventListener("transitionrun", hold, true);
     try {
-      await userEvent.click(settingsTab("Account"));
-      const sheet = await leaveSheet();
-      await settle();
-      let closed = 0;
-      const seen = new MutationObserver(() => {
-        if (!closed && sheet.hasAttribute("data-closed")) closed = performance.now();
-      });
-      seen.observe(sheet, { attributes: true, attributeFilter: ["data-closed"] });
       await userEvent.click(within(sheet).getByRole("button", { name: "Leave" }));
       await waitFor(() => expect(history.get()).toBe("/settings#account"), {
         timeout: 3000,
         interval: 10,
       });
-      const moved = performance.now();
-      seen.disconnect();
-      expect(moved - closed).toBeGreaterThanOrEqual(2000);
-      expect(moved - closed).toBeLessThan(2300);
     } finally {
-      slow.remove();
+      document.removeEventListener("transitionrun", hold, true);
     }
+    expect(closed, "the question started no slide out").toBeGreaterThan(0);
+    expect(performance.now() - closed).toBeLessThan(600);
   });
 
   it("refuse a second move asked while the question is open; Leave runs only the first", async () => {
@@ -397,6 +395,24 @@ describe("new codes left unsaved", () => {
     await waitFor(() => screen.getByRole("heading", { name: "Connections" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(history.get()).toBe("/connections");
+  });
+});
+
+describe("a new set asked for and then not confirmed", () => {
+  it("puts the focus back on Generate once the step-up is cancelled", async () => {
+    fixture.status = { active: 10, total: 10, generatedAt: 1_780_000_000 };
+    mount();
+    const opener = await generateButton();
+    await userEvent.click(opener);
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Generate a new set?" }),
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Generate new set" }));
+    const stepUp = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+    await settle();
+    await userEvent.click(within(stepUp).getByRole("button", { name: "Cancel" }));
+    await sheetGone();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
 

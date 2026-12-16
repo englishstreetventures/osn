@@ -26,8 +26,12 @@ vi.mock("../../src/lib/enquiries-store", () => ({
   upsertCachedEnquiry: vi.fn(),
 }));
 
+const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
+
 beforeEach(() => {
   authFetch.mockReset();
+  haptic.mockReset();
 });
 
 afterEach(() => {
@@ -95,6 +99,25 @@ describe("EnquireDialog", () => {
       expect(screen.queryByText(/can't take enquiries/i)).not.toBeInTheDocument();
     },
   );
+
+  it("buzzes once for a Cancel, not again when the dialog finishes closing", async () => {
+    const EnquireDialog = await importComponent();
+    authFetch.mockImplementation(() => new Promise(() => {}));
+    const [open, setOpen] = createSignal(true);
+    const onClose = vi.fn(() => setOpen(false));
+    render(() => <EnquireDialog {...baseProps} open={open()} onClose={onClose} />);
+    const dialog = document.querySelector("dialog")!;
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener("close", resolve, { once: true }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await closed;
+
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
   it("turns off the message box and Send for a vendor that cannot take an enquiry, and says why", async () => {
     const EnquireDialog = await importComponent();

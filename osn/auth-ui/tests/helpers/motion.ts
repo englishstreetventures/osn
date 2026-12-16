@@ -1,12 +1,12 @@
 /**
- * Names an exit animation on every dialog that never ends, as in a tab the
- * browser has hidden, where Chromium runs no animation and so fires no
- * `animationend`.
+ * Names an exit on every dialog that never ends, as in a tab the browser has
+ * hidden, where Chromium runs no animation and so fires no `animationend`.
  *
- * happy-dom runs no animation, so `@shared/ui`'s exit hold (`exit-hold.ts`)
- * lets a closed dialog go at once. Here every dialog also reports one running
- * animation whose `finished` never settles, as that hold reads it, and the
- * hold keeps the dialog drawn. Returns the cleanup.
+ * happy-dom runs no animation, so UI SDK lets a closed dialog go at once. Here
+ * every dialog also reports one animation, starting as it closes, whose
+ * `finished` never settles. UI SDK keeps the dialog on the page for that
+ * animation's 250ms, the length of a real exit, plus its 50ms margin, and
+ * then lets it go: 300ms in all. Returns the cleanup.
  */
 export function exitThatNeverEnds(): () => void {
   const style = document.createElement("style");
@@ -20,8 +20,9 @@ export function exitThatNeverEnds(): () => void {
   const ownGetAnimations = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
   const never = {
     playState: "running",
+    pending: true,
     timeline: document.timeline,
-    effect: { getComputedTiming: () => ({ endTime: 1_000 }) },
+    effect: { getComputedTiming: () => ({ endTime: 250, localTime: 0 }) },
     finished: new Promise<never>(() => {}),
   } as unknown as Animation;
   Object.defineProperty(Element.prototype, "getAnimations", {

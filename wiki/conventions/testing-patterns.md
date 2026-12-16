@@ -12,6 +12,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
   - "[[tracing]]"
+  - "[[billing-worker]]"
 last-reviewed: 2026-12-16
 ---
 
@@ -100,6 +101,8 @@ Two E2E tests live outside it, both on real Wrangler under Node, both needing no
 - [`shared/observability/tests/wrangler/workers-observability.e2e.ts`](../../shared/observability/tests/wrangler/workers-observability.e2e.ts), run by `bun run --cwd shared/observability test:wrangler`. It starts `wrangler dev` on a fixture Worker that composes the shared logger and the Workers trace mirror as osn-api and cire-api do, sends two overlapping requests, and reads their spans and logs back through wrangler's local explorer (`POST /cdn-cgi/local/explorer/api/local/observability/query`) ([[tracing#Effect spans in Workers traces]]). Its `.e2e.ts` name keeps it out of vitest's `tests/**/*.test.ts`; it is not in `test:d1`, which gates the dev deploy and every production release. Its artifact, each request's spans and log lines with ids, times and ports removed, goes to `test-artifacts/observability-workers.json`.
 
 Both write to `test-artifacts/`, not `e2e-artifacts/`, which the suite clears.
+
+A third runs in CI's D1 job, through `bun run test:d1`: [`tools/local-billing/tests/d1/purchase.test.ts`](../../tools/local-billing/tests/d1/purchase.test.ts) runs Cire's billing Worker, the bundle the cire stack deploys, in workerd against local Stripe ([[billing-worker#Running it locally]]), takes one wedding purchase through payment, refund, expiry by its webhook and expiry found by the cron, and takes one vendor subscription through a trial, a cancel, a paid checkout and a second cancel. It writes each purchase step's answer to `e2e-artifacts/billing-local/purchase.json`, with session ids and times replaced by names, and the fields each subscription step checks to `subscription.json`, whether the test passes or fails; the D1 job uploads both as `billing-local`. A local run of the E2E suite after it clears those files. A test that needs Stripe's answers to the billing Worker's calls takes [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts): a Stripe that lives in the test's process, answers those calls as Stripe does, moves sessions, trials and periods by a clock the test can set, and signs and delivers its events, retrying a refused one in the background. It makes no network call.
 
 A test or launcher that starts `wrangler dev` passes `--inspector-port 0`, and `--port 0` too unless the origin must be fixed before the start; with `--port 0` it reads the port from Wrangler's `Ready on` line. A port the caller picks and passes in can be taken before workerd binds it, and Wrangler then exits with `Address already in use`; for the inspector port, the message names `socket "direct:1:default"`. Left unset, the inspector port is the first free one from 9229, which cire invites' `astro dev` also picks from. The observability test passes both; the E2E stack's Musubi keeps its fixed 1422 and passes `--inspector-port 0`. The guest route comparison picks a free port before it starts its child, because the Worker must know its own origin first, and the child starts Wrangler with no inspector (`inspector: false`).
 
@@ -902,7 +905,7 @@ What the configs depend on, and what breaks without it:
 
 ## Kobalte overlays and the tests after them
 
-The Kobalte menus, dialogs and popovers behind `@shared/ui` (see
+The Kobalte menus behind `@shared/ui`'s `DropdownMenu` (see
 [[component-library]]) mark everything outside themselves `aria-hidden` while
 open and clear it when they close. Both writes run from a zero-delay
 `setTimeout` that then requests an animation frame. Under happy-dom, and in a
@@ -942,17 +945,16 @@ suite failed in file order and under two of three seeds.
 
 *Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 
-A closed overlay leaves the page in the same flush under happy-dom.
-`@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`) keeps a closing
-panel drawn only while it has a running CSS animation or transition, and
-happy-dom defines no `CSSAnimation`, so the hold lets go at once, as on the
-reduced-motion path.
+A closed overlay leaves the page at once under happy-dom, which runs no
+animation. UI SDK finds none on a closing `Dialog`, `Popover` or `Tooltip` and
+lets it go, and `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`)
+lets a closing `DropdownMenu` go, as on the reduced-motion path.
 A test of what happens while an exit runs makes one that never ends:
-`exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` defines
-`CSSAnimation` and gives every dialog a running animation whose `finished`
-never settles, so the hold keeps it drawn. `@osn/auth-ui`'s `StepUpDialog`
-tests use it to check that the host still gets its outcome within 300 ms, and
-no second one, while the sheet never leaves.
+`exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` gives every
+dialog an animation that starts as it closes and whose `finished` never
+settles. UI SDK keeps the dialog for that animation's 250 ms and its own
+50 ms margin, then lets it go. `@osn/auth-ui`'s `StepUpDialog` tests use it
+to check that the host gets its outcome within 300 ms, and no second one.
 
 ## A `lazy()` component's first render in a test
 

@@ -446,7 +446,24 @@ describe("BillingPanel: before a read answers, or when it fails", () => {
       },
     });
     show(value);
-    expect(screen.getByRole("alert")).toHaveTextContent("Billing didn't answer in time.");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Error: Billing didn't answer in time. Try again.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(value.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("names a refused read as a warning, with Try again beside it", () => {
+    const value = billing(undefined, {
+      problem: {
+        kind: "rate_limited",
+        message: "Too many billing requests. Try again in a minute.",
+      },
+    });
+    show(value);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Warning: Too many billing requests. Try again in a minute.",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(value.refresh).toHaveBeenCalledOnce();
   });

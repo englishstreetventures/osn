@@ -7,7 +7,7 @@ related:
   - "[[stacked-prs]]"
   - "[[state-transitions]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-16
 ---
 
 # Review Finding IDs
@@ -199,7 +199,7 @@ Rules:
 
 - **Close a finding, never delete it** -- the history matters, and a closed issue keeps the body, the fix commit, and the discussion. Deleting an issue is out of bounds for every script and command in this repo.
 - A finding fixed on a branch is closed by that branch's merge: its pull request carries a bare `Closes` line that names the tracker issue. A finding found and fixed on the same branch is filed first, in `/prep-pr` Step 7, so the merge has an issue to close and the tracker keeps the record. A finding dismissed as no defect is filed and closed as not planned, its reasoning in the body.
-- A public pull request -- its title, body, comments and commits -- carries a tracker issue only as that bare reference: never the finding ID, the title, the file and line, or a word about the defect. The `write-pr` skill (`.claude/skills/write-pr/SKILL.md`) holds the rule and what to do when the reference itself is refused.
+- A public pull request -- its title, body, comments and commits -- carries a tracker issue only as that bare reference: never the finding ID, the title, the file and line, or a word about the defect. The `write-pr` skill (`.claude/skills/write-pr/SKILL.md`) holds the rule and what to do when the reference itself is refused. Its Artifacts tab carries nothing at all from a branch that fixes or leaves open a tracker finding (`write-pr` §Artifacts).
 - Sorting is a filter now, not a file convention: `gh issue list --repo <private-tracker> --label severity:high --state open`.
 - File new findings from PR reviews immediately, in `/prep-pr` Step 7.
 - Findings one branch cannot fix in its own files go on **one** follow-up pull request, one commit per fix -- see [[#One follow-up pull request, not one per fix]] and [[stacked-prs]].
@@ -254,7 +254,7 @@ Every session posts as the owner's account, and anyone can comment on the public
 
 ## Where a finding ID may appear
 
-The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only where the tracker's readers are (the IDs on this page are made-up examples): the tracker issue's title, the local `/prep-pr` report, and discussion with the owner. It never appears in the public repository -- not in a pull request's title, body, comments or commits, not in a code comment, not on a wiki page.
+The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only where the tracker's readers are (the IDs on this page are made-up examples): the tracker issue's title, the local `/prep-pr` report, and discussion with the owner. It never appears in the public repository -- not in a pull request's title, body, comments, commits or artifacts, not in a code comment, not on a wiki page.
 
 | Where | `S-`, `P-`, `C-` | `G-`, `U-` | `T-` |
 |---|---|---|---|
@@ -262,6 +262,7 @@ The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only w
 | Public issue title and body | No | Yes | Not filed |
 | Local `/prep-pr` report, talk with the owner | Yes | Yes | Yes |
 | Public pull request, its comments and commits | No -- the bare reference to the tracker issue only | Yes | Yes |
+| Public pull request's artifacts | No -- and a branch that touches a tracker finding publishes none | No | No |
 | Code comments, wiki pages | No | No | No |
 
 `T-` IDs name coverage gaps, not defects, and nothing files them, so a public pull request may use them: "T-U3 -- this export has no test coverage". `G-` and `U-` IDs name correctness and design defects with nothing to disclose, so they may appear in public too. A code comment carries neither, since it states what the code guarantees ([[code-comments]]).

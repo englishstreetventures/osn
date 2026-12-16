@@ -65,7 +65,7 @@ async function opened(): Promise<HTMLElement> {
 
 function measure(panel: HTMLElement) {
   const look = getComputedStyle(panel);
-  const text = getComputedStyle(panel.firstElementChild!.firstElementChild!);
+  const text = getComputedStyle(panel.firstElementChild!);
   const cast = look.boxShadow.replaceAll("rgba(0, 0, 0, 0) 0px 0px 0px 0px,", "").trim();
   return {
     fontSize: text.fontSize,

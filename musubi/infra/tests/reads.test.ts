@@ -12,6 +12,8 @@ const osnApiSource = fileURLToPath(new URL("../../../osn/api/src", import.meta.u
 const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
 
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  BILLING:
+    "the billing Worker's BillingErasure entrypoint, which the cire stack declares; the musubi stack binds it across stacks once englishstreetventures/osn#2773 closes, and until then each cron pass leaves the billing forget queue waiting (services/organisation-billing.ts)",
   BILLING_HTTP_URL:
     "the billing stand-in's origin, read only by src/local.ts, the Bun dev server (lib/local-billing.ts); the Worker binds BILLING instead, and the inventory forbids it on dev",
   CLOUDFLARE_ACCOUNT_ID:

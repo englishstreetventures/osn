@@ -605,7 +605,9 @@ describe("a failed read", () => {
     expect(screen.queryByRole("button", { name: /^Rename / })).toBeNull();
 
     server.failRead.clear();
-    const passkeysLine = screen.getByText(/Your passkeys didn't load/);
+    const passkeysLine = screen
+      .getByText(/Your passkeys didn't load/)
+      .closest<HTMLElement>("[tabindex='-1']")!;
     fireEvent.click(within(passkeysLine).getByRole("button", { name: "Try again" }));
     await screen.findByText("Work laptop");
     expect(screen.queryByText(/Your passkeys didn't load/)).toBeNull();

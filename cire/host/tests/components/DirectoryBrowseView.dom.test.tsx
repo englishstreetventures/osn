@@ -9,6 +9,9 @@ vi.mock("../../src/lib/vendors-store", () => ({
   upsertCachedVendor: vi.fn(),
 }));
 
+const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
+
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
 import { invalidateVendors, upsertCachedVendor } from "../../src/lib/vendors-store";
@@ -207,6 +210,24 @@ describe("DirectoryBrowseView", () => {
 
     fireEvent.click(within(card).getByRole("button", { name: "View" }));
     expect(tags(await screen.findByRole("dialog"))).toEqual(asTags);
+  });
+
+  it("buzzes once when the detail's ✕ closes it, not again when it finishes closing", async () => {
+    authFetch.mockResolvedValueOnce(json({ listings: [listing()], total: 1 }));
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    const card = (await screen.findByText("Acme Venue")).closest("li")!;
+    fireEvent.click(within(card).getByRole("button", { name: "View" }));
+    const dialog = (await screen.findByRole("dialog")) as HTMLDialogElement;
+    haptic.mockClear();
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener("close", resolve, { once: true }),
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await closed;
+
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
   });
 
   it("prompts for a category in the listing's detail too, as one named group", async () => {
