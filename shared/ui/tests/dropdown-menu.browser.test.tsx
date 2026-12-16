@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
-import { createSignal, flush } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -1053,11 +1053,13 @@ describe("typing a row's first letters", () => {
     focused("Duplicate");
   });
 
-  it("leaves a letter no row starts with to the page", async () => {
+  it("leaves letters no row starts with to the page, the first and the ones after it", async () => {
     await opened();
     const row = screen.getByRole("menuitem", { name: "Copy" });
-    const key = new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true });
-    expect(row.dispatchEvent(key)).toBe(true);
+    const press = (key: string) =>
+      row.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    expect(press("z")).toBe(true);
+    expect(press("q")).toBe(true);
     await settle();
     focused("Copy");
   });
@@ -1212,6 +1214,144 @@ for (const variant of ["default", "accent"] as const) {
       await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       await settle();
       expect(document.activeElement).toBe(field);
+    });
+
+    it("keeps focus where its own close callback put it, after an Escape", async () => {
+      render(() => (
+        <>
+          <DropdownMenu
+            onOpenChangeComplete={(opened) => {
+              if (!opened) screen.getByRole("button", { name: "Next step" }).focus();
+            }}
+          >
+            <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+            <DropdownMenuContent variant={variant}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <button type="button">Next step</button>
+        </>
+      ));
+      await openByKeyboard();
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Next step" }));
+    });
+
+    describe("for a menu a handle opened, with no finalFocus", () => {
+      function Opened() {
+        return (
+          <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+            <button type="button" onClick={() => menu!.open(true)}>
+              Row actions
+            </button>
+            <DropdownMenu>
+              <DropdownMenuHandle ref={(m) => (menu = m)} />
+              <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+              <DropdownMenuContent variant={variant}>
+                <DropdownMenuItem>Rename</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <p>Outside the menu</p>
+          </div>
+        );
+      }
+
+      async function openFromRow() {
+        render(() => <Opened />);
+        const trigger = screen.getByRole("button", { name: "Open menu" });
+        const visits = vi.fn();
+        trigger.addEventListener("focus", visits);
+        await userEvent.click(screen.getByRole("button", { name: "Row actions" }));
+        await vi.waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+        await settle();
+        return visits;
+      }
+
+      const backOnRow = async (visits: ReturnType<typeof vi.fn>) => {
+        await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        await settle();
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Row actions" }));
+        return visits;
+      };
+
+      it("gives focus back to what had it before, after an Escape", async () => {
+        const visits = await openFromRow();
+        await userEvent.keyboard("{Escape}");
+        expect(await backOnRow(visits)).not.toHaveBeenCalled();
+      });
+
+      it("gives focus back to what had it before, after a chosen row", async () => {
+        const visits = await openFromRow();
+        await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+        expect(await backOnRow(visits)).not.toHaveBeenCalled();
+      });
+
+      it("gives focus back to what had it before, after a press outside", async () => {
+        const visits = await openFromRow();
+        await userEvent.click(screen.getByText("Outside the menu"));
+        expect(await backOnRow(visits)).not.toHaveBeenCalled();
+      });
+    });
+
+    it("moves on from finalFocus on Tab, as Tab would from there, for a menu with no trigger", async () => {
+      const [back, setBack] = createSignal<HTMLButtonElement>();
+      render(() => (
+        <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+          <button type="button" ref={setBack} onClick={() => menu!.open(true)}>
+            Row actions
+          </button>
+          <button type="button">After</button>
+          <DropdownMenu anchor={{ x: 60, y: 120 }}>
+            <DropdownMenuHandle ref={(m) => (menu = m)} />
+            <DropdownMenuContent variant={variant} finalFocus={back()}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ));
+      await userEvent.click(screen.getByRole("button", { name: "Row actions" }));
+      await vi.waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+      await settle();
+      await userEvent.tab();
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+    });
+
+    it("falls back to what had focus before, when finalFocus has left the page and there is no trigger", async () => {
+      const [back, setBack] = createSignal<HTMLButtonElement>();
+      const [kept, setKept] = createSignal(true);
+      render(() => (
+        <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+          <button type="button" onClick={() => menu!.open(true)}>
+            Row actions
+          </button>
+          <DropdownMenu anchor={{ x: 60, y: 120 }}>
+            <DropdownMenuHandle ref={(m) => (menu = m)} />
+            <DropdownMenuContent variant={variant} finalFocus={back()}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Show when={kept()}>
+            <button type="button" ref={setBack}>
+              Household
+            </button>
+          </Show>
+          <p>Outside the menu</p>
+        </div>
+      ));
+      await userEvent.click(screen.getByRole("button", { name: "Row actions" }));
+      await vi.waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+      await settle();
+      setKept(false);
+      flush();
+      expect(back()?.isConnected).toBe(false);
+      await userEvent.click(screen.getByText("Outside the menu"));
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Row actions" }));
     });
   });
 }

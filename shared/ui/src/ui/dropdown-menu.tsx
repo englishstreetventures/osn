@@ -89,10 +89,10 @@ type DropdownMenuProps = {
   onOpenChange?: (open: boolean, details: DropdownMenuOpenChangeDetails) => void;
   /**
    * Runs once the menu has finished opening or closing, after its animation:
-   * on every close, a press outside it included. Before it runs for a close,
-   * focus left in the panel or fallen to the page is already back on the
-   * panel's `finalFocus`, else the trigger; focus something here to send it
-   * elsewhere.
+   * on every close, a press outside it included. A close runs it one task
+   * later, once focus has gone back where `DropdownMenuContent` says (unless
+   * `finalFocus` is `"none"`), so focus moved here stays where it is put,
+   * whatever closed the menu.
    */
   onOpenChangeComplete?: (open: boolean) => void;
   /**
@@ -129,9 +129,13 @@ function DropdownMenu(props: DropdownMenuProps) {
   const controller = createMenuController();
   const isOpen = () => props.open ?? held();
   const placement = () => (props.placement ?? "bottom-start").split("-");
+  let opened: Opened | undefined;
   const change = (open: boolean, details: DropdownMenuOpenChangeDetails) => {
     props.onOpenChange?.(open, details);
-    if (!details.canceled) setHeld(open);
+    if (details.canceled) return;
+    if (open) opened = { before: focusedNow(), byTrigger: details.reason !== "imperative" };
+    else if (details.reason === "focus-out") giveFocusBack(state, opened);
+    setHeld(open);
   };
   const state: MenuState = {
     isOpen,
@@ -152,8 +156,15 @@ function DropdownMenu(props: DropdownMenuProps) {
     content: {},
   };
   const complete = (open: boolean) => {
-    if (!open) giveFocusBack(state, () => controller.focus());
-    props.onOpenChangeComplete?.(open);
+    if (open) {
+      props.onOpenChangeComplete?.(true);
+      return;
+    }
+    const from = opened;
+    setTimeout(() => {
+      if (!isOpen()) giveFocusBack(state, from);
+      props.onOpenChangeComplete?.(false);
+    });
   };
   return (
     <MenuStateContext value={state}>
@@ -171,18 +182,20 @@ function DropdownMenu(props: DropdownMenuProps) {
   );
 }
 
-function focusTargetOf(setting: MenuFinalFocus | undefined): HTMLElement | undefined {
-  if (setting === undefined || setting === "trigger" || setting === "none") return undefined;
-  const found =
-    typeof setting === "function"
-      ? setting()
-      : typeof setting === "string"
-        ? document.querySelector<HTMLElement>(setting)
-        : setting;
-  return found?.isConnected && !found.closest("[inert]") ? found : undefined;
+type Opened = { before?: HTMLElement; byTrigger: boolean };
+
+function focusedNow(): HTMLElement | undefined {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : undefined;
 }
 
-function giveFocusBack(state: MenuState, toTrigger: () => void) {
+function focusTargetOf(setting: MenuFinalFocus | undefined): HTMLElement | null | undefined {
+  if (setting === undefined || setting === "trigger" || setting === "none") return undefined;
+  if (typeof setting === "function") return setting();
+  return typeof setting === "string" ? document.querySelector<HTMLElement>(setting) : setting;
+}
+
+function giveFocusBack(state: MenuState, opened: Opened | undefined) {
   const active = document.activeElement;
   const panel = state.content.el;
   const lost =
@@ -193,9 +206,17 @@ function giveFocusBack(state: MenuState, toTrigger: () => void) {
   if (!lost) return;
   const setting = state.content.finalFocus?.();
   if (setting === "none") return;
-  const target = focusTargetOf(setting);
-  target?.focus({ preventScroll: true });
-  if (!target || document.activeElement !== target) toTrigger();
+  const trigger = state.trigger.el;
+  const before = opened?.before;
+  const chain = [
+    focusTargetOf(setting),
+    ...(opened?.byTrigger === false ? [before, trigger] : [trigger, before]),
+  ];
+  for (const el of chain) {
+    if (!el?.isConnected || el.closest("[inert]") || panel?.contains(el)) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return;
+  }
 }
 
 function PanelPresence(props: { state: MenuState }) {
@@ -295,11 +316,13 @@ function createRowSearch() {
   let query = "";
   let last = "";
   let stepping = false;
+  let claimed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const reset = () => {
     query = "";
     last = "";
     stepping = false;
+    claimed = false;
     clearTimeout(timer);
   };
   const scan = (rows: HTMLElement[], prefix: string, start: number): Found => {
@@ -313,6 +336,12 @@ function createRowSearch() {
     return blocked ? "blocked" : undefined;
   };
   const startOf = (at: number, typed: string) => (typed.length === 1 ? at + 1 : Math.max(at, 0));
+  const search = (rows: HTMLElement[], at: number, char: string): Found => {
+    if (!stepping) return scan(rows, query, startOf(at, query));
+    const whole = scan(rows, query, Math.max(at, 0));
+    if (whole instanceof HTMLElement) return whole;
+    return scan(rows, char, startOf(at, char)) ?? whole;
+  };
   const find = (key: string, rows: HTMLElement[], at: number) => {
     clearTimeout(timer);
     timer = setTimeout(reset, TYPEAHEAD_WAIT);
@@ -320,12 +349,11 @@ function createRowSearch() {
     stepping = char === last && (stepping || query.length === 1);
     last = char;
     query += char;
-    if (!stepping) return scan(rows, query, startOf(at, query));
-    const whole = scan(rows, query, Math.max(at, 0));
-    if (whole instanceof HTMLElement) return whole;
-    return scan(rows, char, startOf(at, char)) ?? whole;
+    const found = search(rows, at, char);
+    if (found) claimed = true;
+    return found;
   };
-  return { find, reset, active: () => query.length > 0 };
+  return { find, reset, active: () => query.length > 0, claimed: () => claimed };
 }
 
 function rectOf(anchor: Anchor): PanelRect {
@@ -382,10 +410,10 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
   /** Where the panel renders; `null` leaves it where UI SDK puts it. */
   container?: Element | null;
   /**
-   * Where focus goes when the menu closes with focus inside it or with focus
-   * fallen to the page, as after a press outside: an element, a function
-   * returning one, a selector, `"trigger"` (the default) or `"none"`, which
-   * leaves focus where it falls.
+   * Where focus goes first when the menu closes: an element, a function
+   * returning one, or a selector. `"trigger"`, the default, goes on to the
+   * trigger or what had focus before the open (see `DropdownMenuContent`);
+   * `"none"` leaves focus wherever it falls, the page included.
    */
   finalFocus?: MenuFinalFocus;
 };
@@ -401,10 +429,17 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
  * wrapping from the last to the first and back, and a menu that opens onto
  * its first or last row lands on the first or last that is not disabled.
  * Typing a row's first letters moves to the next row that is not disabled
- * and starts with them, and stays put when none does. However the menu
- * closes, a press outside included, focus still in the panel or fallen to
- * the page goes to `finalFocus`, else the trigger; focus something else took,
- * such as a field a touch outside focused, stays there.
+ * and starts with them, and stays put when none does.
+ *
+ * However the menu closes, focus goes to the first of these still on the
+ * page: `finalFocus`; then, for a menu its trigger opened, the trigger and
+ * then what had focus before it opened, or, for one a handle opened, the
+ * other way round. UI SDK does this itself after Escape or a chosen row. After
+ * a press outside, where UI SDK moves no focus, the menu does it once the
+ * close has finished; on Tab it does it at once, so Tab moves on from there.
+ * Focus that something else took, such as a field a touch outside focused,
+ * stays there. `finalFocus="none"` leaves focus where it falls, and with none
+ * of them left on the page, focus stays on the page.
  *
  * It renders into the last open modal `<dialog>` (`portalMount`), else
  * `<body>`, read as it opens; `container` overrides that, and
@@ -452,14 +487,14 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
       return;
     }
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
-    const fresh = !search.active();
-    if (event.key === " " && fresh) return;
+    if (event.key === " " && !search.active()) return;
+    const claimed = search.claimed();
     const rows = rowsOf(menu);
     const found = search.find(event.key, rows, currentOf(rows));
     if (found instanceof HTMLElement) {
       event.preventDefault();
       reach(found);
-    } else if (found === "blocked" || (!fresh && event.key !== " ")) {
+    } else if (found === "blocked" || (claimed && event.key !== " ")) {
       event.preventDefault();
     } else if (event.key === " ") {
       search.reset();
