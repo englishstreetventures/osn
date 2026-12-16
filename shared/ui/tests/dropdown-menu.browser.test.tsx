@@ -1481,4 +1481,30 @@ describe("the menu's close callback", () => {
     expect(heard).toEqual([true, false, "reopened", true]);
     expect(screen.getByRole("menu")).toBeTruthy();
   });
+
+  it("reports no close that an open cut short before the panel had left", async () => {
+    const heard: (boolean | "reopened")[] = [];
+    let menu: DropdownMenuHandleValue | undefined;
+    render(() => (
+      <DropdownMenu
+        anchor={{ x: 60, y: 120 }}
+        onOpenChangeComplete={(opened) => heard.push(opened)}
+      >
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    menu!.open(true);
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    await userEvent.keyboard("{Escape}");
+    expect(menu!.contentPresent()).toBe(true);
+    heard.push("reopened");
+    menu!.open(true);
+    await vi.waitFor(() => expect(heard.at(-1)).toBe(true));
+    await settle();
+    expect(heard).toEqual([true, "reopened", true]);
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
 });
