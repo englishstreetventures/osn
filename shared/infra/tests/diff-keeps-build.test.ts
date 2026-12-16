@@ -36,13 +36,13 @@ const cleanBuild = () =>
     [],
   );
 
-const bundle = (build: ReturnType<typeof cleanBuild>) =>
+const bundle = (build: ReturnType<typeof cleanBuild>, worker = "clean-worker.ts") =>
   Effect.runPromise(
     Effect.gen(function* () {
       const bundler = yield* WorkerBundle;
       return yield* bundler.build({
         id: "clean",
-        main: join(FIXTURES, "clean-worker.ts"),
+        main: join(FIXTURES, worker),
         compatibility: getCompatibility({
           compatibility: { date: "2025-03-01", flags: ["nodejs_compat", "enable_weak_ref"] },
           isExternal: true,
@@ -69,6 +69,12 @@ describe("DB1: the Worker diff builds the bundle the deploy uploads from the Wor
     expect(hooksOf(stripEffects(props).build)).toEqual([]);
     await expect(bundle(stripEffects({ build: cleanBuild() }).build)).rejects.toThrow(
       /Could not resolve '\.\/clean-capture'/,
+    );
+  });
+
+  test("a main module that imports its capture module by any other specifier is refused, since the guard could not hold for it", async () => {
+    await expect(bundle(cleanBuild(), "unguarded-worker.ts")).rejects.toThrow(
+      /AotCaptureError: .*never imports \.\/clean-capture/,
     );
   });
 

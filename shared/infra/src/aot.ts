@@ -93,14 +93,18 @@ export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
   const buildEnd = hookOf(single.buildEnd);
   collectCaptureWarnings();
   let seen: string[] = [];
+  let guarded = false;
   const wrapped = {
     ...single,
     async resolveId(source: string, importer: string | undefined, ...rest: unknown[]) {
-      if (source === specifier && importer !== undefined && dirname(importer) === dirname(entry))
+      if (source === specifier && importer !== undefined && dirname(importer) === dirname(entry)) {
+        guarded = true;
         return entry;
+      }
       return resolveId?.apply(this, [source, importer, ...rest] as never);
     },
     async buildStart(...args: never[]) {
+      guarded = false;
       seen = [];
       active.add(seen);
       const own = seen;
@@ -124,6 +128,10 @@ export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
         active.delete(own);
       }
       if (own.length > 0) throw new AotCaptureError(own.join("\n"));
+      if (args[0] === undefined && !guarded)
+        throw new AotCaptureError(
+          `no module beside ${entry} imports it as "${specifier}", so a build without this plugin would not fail: the bundle's main module never imports ${specifier}`,
+        );
     },
   };
   ENTRIES.set(wrapped, { entry, define, alias: `${specifier}$` });

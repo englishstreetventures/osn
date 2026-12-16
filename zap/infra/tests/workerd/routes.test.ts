@@ -448,6 +448,10 @@ describe.each(["dev", "production"] as const)("zap-api's AOT bundle on workerd (
     expect(Object.keys(built.bindings).filter((name) => !served(stage).includes(name))).toEqual([]);
   });
 
+  test("K11: the bundle is the one the provider's own diff built, the one a deploy uploads", () => {
+    expect(built.built).toBe("diff");
+  });
+
   test("K11: the AOT bundle is one module, so rolldown's own execution order splits no chunk", () => {
     expect(built.modules.filter((module) => !module.endsWith(".map"))).toEqual([built.main]);
   });

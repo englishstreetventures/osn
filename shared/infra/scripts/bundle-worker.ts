@@ -209,6 +209,7 @@ for (const file of bundle.files) {
   writeFileSync(path, file.content);
 }
 const worker = {
+  built: props.worker === undefined ? "bundle" : "diff",
   main: bundle.files[0]?.path,
   modules: bundle.files.map((file) => file.path),
   compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },

@@ -8,6 +8,7 @@ const SOURCE = join(INFRA, "tests/workerd/bundle-source.ts");
 
 /** What `bundle-worker.ts` writes beside the bundle, and how long the build took. */
 export interface BuiltWorker {
+  readonly built: "diff" | "bundle";
   readonly main: string;
   readonly modules: readonly string[];
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
