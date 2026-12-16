@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -180,7 +180,7 @@ declares as `--font-weight-ui-title: var(--ui-weight-title, 600)` in its
 the key: `--font-weight-*` builds a weight utility, `--font-*` a family. The
 fallback is 600, Tailwind's `font-semibold`, so an app that maps nothing sets
 those parts semibold. `@shared/ui`'s `Badge`, `DialogTitle` and `CardTitle`
-read it ([[component-library]], §Variant components, §Kobalte components and
+read it ([[component-library]], §Variant components, §Overlay components and
 §Simple styled components). Musubi maps it to 500 in the contract block of
 `musubi/social/src/App.css`, and the lab and the metrics dashboard, which
 import that stylesheet, draw its 500. Pulse and cire map nothing: pulse draws
@@ -258,10 +258,10 @@ never `--ui-ease-out`: for the contract's curve write `ease-(--ui-ease-out)`
 | `--ui-dur-fast` | 120ms | A hover, a press, a small panel arriving |
 | `--ui-dur-base` | 200ms | A panel swap, a pill sliding, a `Dialog` sheet leaving |
 | `--ui-dur-slow` | 320ms | Something crossing the screen: a `Dialog` sheet rising |
-| `--ui-dur-exit` | 80ms | A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on its own `--ui-modal-exit` ([[component-library]], §Overlays: `Modal`); a `Dialog` sheet below `md` on `--ui-dur-base` |
+| `--ui-dur-exit` | 80ms | An overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on its own `--ui-modal-exit` ([[component-library]], §Overlays: `Modal`); a `Dialog` sheet below `md` on `--ui-dur-base` |
 | `--ui-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Something arriving |
 | `--ui-ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` | Something moving between two places |
-| `--ui-ease-exit` | `cubic-bezier(0.22, 1, 0.36, 1)` | A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet` |
+| `--ui-ease-exit` | `cubic-bezier(0.22, 1, 0.36, 1)` | An overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet` |
 | `--ui-ease-sheet` | `cubic-bezier(0.32, 0.72, 0, 1)` | A `Dialog` sheet rising and leaving below `md`: quick off the mark, long to settle, as iOS sheets move |
 | `--ui-scale-enter` | 0.96 | How small a floating panel starts as it arrives: a menu, a popover, a tooltip, `Dialog` as a card (a sheet below `md` slides instead) |
 | `--ui-scale-exit` | 0.98 | How small an overlay ends as it leaves, `Modal` included |
@@ -277,7 +277,7 @@ durations or distances, so every app runs those, and pulse and cire run the
 scales too.
 
 **An exit has its own curve.** `--ui-ease-exit` carries the same curve as
-`--ui-ease-out`, so a Kobalte overlay leaves on the curve it arrives on. They
+`--ui-ease-out`, so an overlay leaves on the curve it arrives on. They
 are two tokens so that an app can map `--ui-ease-out` onto its own arriving
 curve without moving its overlays' exits, which `animate-out` times. Cire
 maps `--ui-ease-out` (below); no app sets `--ui-ease-exit`.
@@ -315,10 +315,9 @@ scrim, from `@starting-style` in and to the closed state out, through
 `animate-sheet-in` and `animate-sheet-out` in `tokens.css`. The slide is on
 `transform`, never `translate`, because the card's centring and the sheet's
 reset of it are both on `translate`: listed, it would fly a sheet in from the
-middle of the screen when a phone turns with it open. Kobalte unmounts a
-closed panel at once; `@shared/ui`'s exit hold keeps it drawn while the
-panel's own CSS animations and transitions run
-([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]),
+middle of the screen when a phone turns with it open. UI SDK keeps a
+closing panel drawn while the CSS animations and transitions its close starts
+run ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]),
 so the slide out is what keeps a closing sheet on the page, and the two
 utilities run no keyframes. At `md` and up the sheet is
 the centred card and runs the card's keyframes. Carried across `md` while
@@ -349,7 +348,7 @@ engine has none, and the drag writes that easing and its length inline as the
 panel's and the scrim's `transition-duration` and `transition-timing-function`.
 A close ends once 3px of travel is left (`endWithinPx`, the owner's answer
 on #2288), since nobody watches a sheet's last pixels leave the screen; a
-return runs on to rest. The exit hold waits on those transitions, so it keeps
+return runs on to rest. UI SDK waits on those transitions, so it keeps
 both drawn until the panel has left. Only the release takes the spring: a
 sheet closed by Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
 `--ui-ease-sheet`. Under reduced motion (the sheet's transitions are
@@ -363,7 +362,7 @@ Chromium shifts a panel scrolled to its top by a pixel as the drag begins.
 `ModalHeader` stuck to the top of a scrolling panel, a 16px band of the
 header's own fill fading to clear comes in over the first 16px of scroll and holds to the end, in place
 of the hairline (the owner's choice on #2034, 2026-11-14;
-[[component-library]] §Kobalte components). It is the one animation here
+[[component-library]] §Overlay components). It is the one animation here
 that runs on a scroll timeline, not on time, so no duration or easing token
 applies: `scroll-edge-timeline` on the panel names its block scroll
 `--ui-scroll-edge` and declares the band's length, `--ui-scroll-edge-size`
@@ -423,7 +422,7 @@ from `--ui-scale-enter` and `--ui-scale-exit`. Two pairs of names sit close:
 `--ui-scale-enter` is the token an app sets, `--ui-enter-scale` is what
 `zoom-in` writes on one element for the keyframes to read.
 
-**Reduced motion has one home for the Kobalte overlays.** Under
+**Reduced motion has one home for the overlays.** Under
 `prefers-reduced-motion: reduce`, a flat block in `tokens.css` sets
 `--ui-enter-animation` and `--ui-exit-animation` to `none` on the root, and
 `animate-in` and `animate-out` read their `animation-name` from them. Every

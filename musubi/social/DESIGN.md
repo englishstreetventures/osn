@@ -497,14 +497,15 @@ holds at 3:1. A focus mark appears at once, never animated.
   `data-dialog-return="sign-in" | "register"` (the shells' Sign in and Create
   account buttons). After a sign-in succeeds, or a removal takes the row that
   opened it, neither exists, and focus stays on the page.
-- **Where focus goes when a menu closes.** Back to its trigger, Kobalte's own
-  (`DropdownMenuTrigger`), choosing a profile in the account menu included:
-  the trigger stays while the switch runs. A menu open as the window crosses
-  768px goes with its shell, and focus falls to the page. "Add a profile"
-  opens its sheet only after the menu has handed focus back to the trigger,
-  so the sheet, as it closes, gives focus back to the trigger; if the shell
-  switched while the sheet was open, to the account trigger of the shell now
-  drawn.
+- **Where focus goes when a menu closes.** Back to its trigger
+  (`DropdownMenuTrigger`), after Escape, a chosen row or a press outside,
+  choosing a profile in the account menu included: the trigger stays while
+  the switch runs. A menu open as the window crosses 768px goes with its
+  shell, and focus falls to the page. "Add a profile" opens its sheet only
+  after the menu has closed and handed focus back to the trigger, so the
+  sheet, as it closes, gives focus back to the trigger; if the shell switched
+  while the sheet was open, to the account trigger of the shell now drawn.
+  Opening the menu again before it has left drops the sheet.
 - **Contrast themes.** Windows forced colours drop the ring and the fill, and
   `outline-hidden` there is a 2px system-colour outline, so a `Button` or a menu
   row still shows focus, and a drawn radio's outline is an outline already. `outline-none` removes that outline

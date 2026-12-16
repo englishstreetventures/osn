@@ -499,6 +499,8 @@ The rotation test runs the bun:sqlite path. Production's D1 path sends the same 
 
 - **Wait on the event, never on a fixed sleep.** A test that sleeps 10 ms for a forked fiber fails whenever a loaded CI runner takes longer. Have the forked effect resolve a `Promise.withResolvers()` promise and await that; if the work never runs, the test fails on Vitest's timeout ("is a no-op reference outside a request" in `osn/api/tests/lib/background.test.ts`). Polling a spy, `vi.waitFor(() => expect(spy).toHaveBeenCalled())`, races its deadline the same way: have the spy's implementation resolve the promise, await it, then assert the call count once (`nextCall` in `osn/auth-ui/tests/RecoveryLoginForm.dom.test.tsx`). Under fake timers `vi.waitFor` also moved the clock 50 ms before each look, so a test that relied on that time advances it itself. `landmines-testing/no-fixed-sleep` and `no-unsignaled-poll` report the inline forms of both. A sleep behind a helper, testing-library's `waitFor` on a spy, and any file that uses fake timers get past them, and the rule holds there all the same ([[house-lint-rules#Landmines]]).
 
+- **A wait whose length is the input under test is not a sleep.** When the code's answer turns on how much time passed, wait that long, past the threshold by a stated margin, and name the helper for the threshold: `sleepPastTheSecond` in `cire/db/tests/migration-flow.test.ts` waits 1.1 s because migration files are stamped to the second, and `holdPastUiSdkPressHold` in `cire/host/tests/components/SeatingView.browser.test.tsx` holds a press 250 ms because UI SDK reads a press shorter than 200 ms as a click (`menu-api.js`). Everything else in the test still waits on its event.
+
 - **Freeze the clock before the first read when asserting whole seconds.** Code that stamps a deadline in unix seconds, followed by a test that reads the real clock again to move time forward, gives a different answer whenever a second boundary falls between the two reads. Call `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(base)` before the code under test first reads the clock, then move by whole seconds ("a rotation late in the window" in `osn/api/tests/services/recovery-session.test.ts`). Fake only `Date`: faking every timer stalls Effect's scheduler.
 
 - **Fake only the timers the code waits on.** Effect's sleeps wait on `setTimeout`, so to skip a retry pause fake `setTimeout` and `clearTimeout` and leave `setImmediate` real: Effect's scheduler yields on it, and faking it stops every fiber (`fakeSleeps` in `osn/client/tests/helpers/fake-sleeps.ts`). `TestClock` cannot reach such a sleep when the code starts its own `Effect.runPromise`, which runs on its own default clock. A list that fakes `setInterval` fakes `clearInterval` with it: testing-library's `waitFor` polls on `setInterval`, a real `clearInterval` cannot clear a fake interval, and the poll outlives the wait.
@@ -932,25 +934,24 @@ What the configs depend on, and what breaks without it:
   fails on whatever the `ref` set up, though the plain suite passes.
   `SeatingView`'s print-sheet portal takes `ref={markPrintSheet}` for this.
 
-## Kobalte overlays and the tests after them
+## Writes queued past a test's end
 
-The Kobalte menus behind `@shared/ui`'s `DropdownMenu` (see
-[[component-library]]) mark everything outside themselves `aria-hidden` while
-open and clear it when they close. Both writes run from a zero-delay
-`setTimeout` that then requests an animation frame. Under happy-dom, and in a
-real browser when a frame falls between the two writes, they can still be
-queued when the test that opened the overlay ends, and land in a later,
-unrelated test. `<body>` then carries `aria-hidden="true"`, and every
-`getByRole` in that test fails with "There are no accessible roles". Whether a
-test fails depends on where it sits in the file, so it shows up when someone
-adds or moves a test, far from the overlay that caused it.
+A component can queue a write on a timer or a frame — an overlay's
+`aria-hidden` or `inert` on the page around it, a history entry — and the test
+that drew it can end before the write runs. It then lands in a later,
+unrelated test: `<body>` carries `aria-hidden="true"` and every `getByRole`
+fails with "There are no accessible roles", or a spy counts a call that test
+never made. Whether a test fails depends on where it sits in the file, so it
+shows up when someone adds or moves a test, far from the code that caused it.
+`@shared/ui`'s `DropdownMenu` writes nothing outside its panel: under its
+default `modal="pointer"` UI SDK neither hides nor locks the page around it.
 
-A suite that opens an overlay lets both writes run before the next test starts. Name the drain for the path it follows, a timer turn and then a frame, and call it from the hook:
+A suite whose components queue such writes lets them run before the next test starts. Name the drain for the path it follows, a timer turn and then a frame, and call it from the hook:
 
 ```ts
-/** Lets Kobalte's zero-delay `aria-hidden` writes, and the frame each one
+/** Lets writes queued on a zero-delay timer, and the frame each one
  *  requests, run before the next test starts. */
-function drainOverlayWrites() {
+function drainQueuedWrites() {
   return new Promise<void>((resolve) => {
     setTimeout(() => requestAnimationFrame(() => resolve()), 0);
   });
@@ -958,26 +959,24 @@ function drainOverlayWrites() {
 
 afterEach(async () => {
   cleanup();
-  await drainOverlayWrites();
+  await drainQueuedWrites();
 });
 ```
 
-`cire/host/tests/components/OrganiserApp.dom.test.tsx` drains its profile-menu
-tests this way, written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
+`cire/host/tests/components/OrganiserApp.dom.test.tsx` drains this way,
+written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
 over, in the setup file its config names
 ([[browser-tests#Putting the page back]]). Prove a fix like this with
 `--sequence.shuffle` under several seeds, not with one green run in file
-order. Without the drain, that
-suite failed in file order and under two of three seeds.
+order. Without the drain, that suite fails under two of three seeds.
 
-`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
+`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path a queued write takes, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
-*Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
+*Measured 2026-12-16 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit-dom tests/components/OrganiserApp.dom.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed "writes a chosen RSVP event into the address without a new history entry" (`pushState` called twice), 42 and file order passed*
 
 A closed overlay leaves the page at once under happy-dom, which runs no
-animation. UI SDK finds none on a closing `Dialog`, `Popover` or `Tooltip` and
-lets it go, and `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`)
-lets a closing `DropdownMenu` go, as on the reduced-motion path.
+animation: UI SDK finds none on a closing `Dialog`, `DropdownMenu`, `Popover`
+or `Tooltip` and lets it go, as on the reduced-motion path.
 A test of what happens while an exit runs makes one that never ends:
 `exitThatNeverEnds` in `osn/auth-ui/tests/helpers/motion.ts` gives every
 dialog an animation that starts as it closes and whose `finished` never

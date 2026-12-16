@@ -192,8 +192,8 @@
   --radius-ui-sheet: var(--ui-radius-sheet, var(--ui-radius-lg, 10px));
 
   /* `menu-row` is the fourth role radius: the corner of a row inside a menu
-   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of a menu
-   * drawn without Kobalte (`menu-classes.ts`, `menu-touch-classes.ts`). It is
+   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of the
+   * guest site's own link menu (`menu-classes.ts`, `menu-touch-classes.ts`). It is
    * apart from `sm` because `sm` is also the corner of small marks, and the
    * drawn `Checkbox`'s 16px box reads it: an app that wants its menu rows at
    * its list rows' corner, larger than `sm`, would turn its checkboxes round
@@ -349,8 +349,8 @@
  * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
- * the way shadcn/ui does — `data-[open]:animate-in` (`data-[expanded]` on
- * Kobalte's `DropdownMenu`), `fade-out-0` — with
+ * the way shadcn/ui does — `data-[open]:animate-in`,
+ * `data-[ending-style]:animate-out`, `fade-out-0` — with
  * class names from the `tailwindcss-animate` plugin, which this repository
  * does not install. They are defined here instead: one mechanism, built on the
  * motion tokens above, with no dependency and nothing for an app to install.
@@ -373,17 +373,14 @@
  * `--ui-ease-out` and an exit's is `--ui-ease-exit`, so an app that maps its
  * arrivals onto its own curve leaves its exits where they were.
  *
- * Kobalte unmounts a closed panel at once. `@shared/ui`'s exit hold
- * (`exit-hold.ts`) keeps a Kobalte panel (`DropdownMenu`) drawn while its own
- * animations and transitions run, and lets it go when they end. `Dialog`,
- * `Popover` and `Tooltip` are UI SDK's, which holds the panel in
- * `data-ending-style` while the exit it starts runs.
+ * All four run on UI SDK, which holds a closing panel in `data-ending-style`
+ * while the exit it starts runs, and lets it go when that ends.
  *
  * Reduced motion has one home: the block after the utilities switches
  * `--ui-enter-animation` and `--ui-exit-animation` to `none`, which the two
  * `animation-name`s read. Every overlay drawn with these utilities stops
  * moving with nothing written on its own class string, and with nothing
- * running on a closing panel the exit hold, or UI SDK, lets it go at once. A `Dialog`
+ * running on a closing panel UI SDK lets it go at once. A `Dialog`
  * sheet below `md` is the one exception: the same block turns its slide into
  * a fade (below).
  *

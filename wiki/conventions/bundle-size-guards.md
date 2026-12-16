@@ -302,9 +302,9 @@ save the values they computed rather than read a signal back.
 bytes across 107 files`.*
 
 cire/vendor then rose 62 B, to 154862 B, for two fixes in shared code it
-ships: `@shared/ui`'s exit hold now waits for Kobalte 2.1's focus hand-back
-before it lets a closed panel go, and `@cire/ui`'s sign-in press shows that it
-is connecting at once.
+ships: `@shared/ui`'s menu, then on Kobalte 2.1, waited for its focus
+hand-back before it let a closed panel go, and `@cire/ui`'s sign-in press
+shows that it is connecting at once.
 
 *Measured 2026-12-11 — `bun run --cwd cire/vendor build` twice, which ends with
 `guard-bundle-size.sh .` printing `cire/vendor dist/_astro gzip total: 154862
