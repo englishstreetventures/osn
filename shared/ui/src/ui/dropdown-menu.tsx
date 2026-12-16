@@ -19,6 +19,7 @@ import {
 import { clsx } from "clsx";
 import {
   createContext,
+  createMemo,
   createSignal,
   createUniqueId,
   omit,
@@ -133,7 +134,7 @@ function DropdownMenu(props: DropdownMenuProps) {
   const [present, setPresent] = createSignal(false, { ownedWrite: true });
   const controller = createMenuController();
   const isOpen = () => props.open ?? held();
-  const placement = () => (props.placement ?? "bottom-start").split("-");
+  const placement = createMemo(() => (props.placement ?? "bottom-start").split("-"));
   let opened: Opened | undefined;
   const change = (open: boolean, details: DropdownMenuOpenChangeDetails) => {
     props.onOpenChange?.(open, details);
@@ -227,10 +228,17 @@ function giveFocusBack(state: MenuState, opened: Opened | undefined) {
   }
 }
 
-function PanelPresence(props: { state: MenuState }) {
+function PanelPresence(props: {
+  state: MenuState;
+  onPanel: (panel: HTMLElement | undefined) => void;
+}) {
   onSettled(() => {
     props.state.setPresent(true);
-    return () => props.state.setPresent(false);
+    props.onPanel(props.state.content.el);
+    return () => {
+      props.onPanel(undefined);
+      props.state.setPresent(false);
+    };
   });
   return null;
 }
@@ -476,13 +484,13 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
     "onFocusIn",
   );
   const variant = () => props.variant ?? "default";
-  const align = (): PanelAlign => {
+  const align = createMemo((): PanelAlign => {
     const wanted = state.align();
     const anchor = state.anchor() ?? state.trigger.el;
     const el = panel();
     if (wanted === "center" || !anchor || !el?.isConnected) return wanted;
     return flippedAlign(wanted, state.side(), rectOf(anchor), el);
-  };
+  });
   const container = () =>
     props.container === null
       ? null
@@ -535,7 +543,6 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
       ref={[
         (el: HTMLElement) => {
           state.content.el = el;
-          setPanel(el);
         },
         props.ref,
       ]}
@@ -551,7 +558,7 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
       onFocusIn={onFocusIn}
       {...others}
     >
-      <PanelPresence state={state} />
+      <PanelPresence state={state} onPanel={setPanel} />
       <MenuVariantContext value={variant()}>{props.children}</MenuVariantContext>
     </SdkMenuContent>
   );

@@ -987,6 +987,39 @@ describe("the menu's placement", () => {
   });
 });
 
+describe("the menu's placement, once open", () => {
+  it("measures its anchor as it opens, and not again for a pointer moving or a key pressed on it", async () => {
+    let menu: DropdownMenuHandleValue | undefined;
+    let reads = 0;
+    const anchor = {
+      getBoundingClientRect: () => {
+        reads += 1;
+        return { x: 100, y: 80, width: 40, height: 20 };
+      },
+    };
+    render(() => (
+      <DropdownMenu placement="bottom-start" anchor={anchor}>
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+          <DropdownMenuItem>Share</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    menu!.open(true);
+    const panel = await screen.findByRole("menu");
+    await settled(panel);
+    const measured = reads;
+    expect(measured).toBeGreaterThan(0);
+    for (let step = 0; step < 4; step++) {
+      panel.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+      panel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    }
+    await Promise.resolve();
+    expect(reads).toBe(measured);
+  });
+});
+
 describe("a menu with disabled rows", () => {
   let menu: DropdownMenuHandleValue | undefined;
 
