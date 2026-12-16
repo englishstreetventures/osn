@@ -28,11 +28,12 @@ interface Reply {
   readonly family?: string;
 }
 interface Snapshot {
-  readonly families: Readonly<Record<string, { readonly live: number }>>;
+  readonly families: Readonly<Record<string, { readonly live: number; readonly records: number }>>;
 }
 interface TokenState {
   readonly family: string;
   rotatedAtMs: number | null;
+  rotatedStep: number | null;
 }
 interface StepEntry {
   readonly step: number;
@@ -58,6 +59,7 @@ interface App {
     handle: string;
     displayName: string | null;
   };
+  readonly problems: string[];
   readonly secrets: Map<string, string>;
   readonly familyOf: Map<string, string>;
   readonly familyIds: Map<string, string>;
@@ -90,7 +92,7 @@ async function openApp(bug: string | undefined): Promise<App> {
   current = gates;
   const sqlite = new Database(":memory:");
   applySchema(sqlite);
-  const db = gateDb(drizzle({ client: sqlite }), gates, planted, (sql, params) => {
+  const { db, problems } = gateDb(drizzle({ client: sqlite }), gates, planted, (sql, params) => {
     sqlite.query(sql).run(...(params as never[]));
   });
   const layer = Layer.mergeAll(
@@ -123,6 +125,7 @@ async function openApp(bug: string | undefined): Promise<App> {
     gates,
     sqlite,
     profile,
+    problems,
     secrets: new Map(),
     familyOf: new Map(),
     familyIds: new Map(),
@@ -193,14 +196,19 @@ const auth = host<App, Action, Reply, Snapshot>({
     Promise.all(actions.map((action, index) => inSlot(`s${index}`, () => perform(app, action)))),
   scheduler: (app) => app.gates,
   observe: (app) => {
-    const families: Record<string, { live: number }> = {};
+    const families: Record<string, { live: number; records: number }> = {};
     for (const [label, id] of app.familyIds) {
       const row = app.sqlite
         .query<{ n: number }, [string]>(
           'select count(*) as "n" from "sessions" where "family_id" = ?',
         )
         .get(id);
-      families[label] = { live: row?.n ?? 0 };
+      const records = app.sqlite
+        .query<{ n: number }, [string]>(
+          'select count(*) as "n" from "rotated_sessions" where "family_id" = ?',
+        )
+        .get(id);
+      families[label] = { live: row?.n ?? 0, records: records?.n ?? 0 };
     }
     return { families };
   },
@@ -240,12 +248,15 @@ export default test<Action | ReturnType<typeof env.advance>, State, { auth: type
     w.state.stepLog = w.state.stepLog.filter((entry) => entry.step === sent.step);
     if (action.op === "signIn") {
       assert(reply.outcome === "ok" && reply.token && reply.family, "sign-in-works");
-      w.state.tokens[reply.token] = { family: reply.family, rotatedAtMs: null };
+      w.state.tokens[reply.token] = { family: reply.family, rotatedAtMs: null, rotatedStep: null };
       w.state.families[reply.family] = { live: reply.token, ended: false };
       return;
     }
     const presented = w.state.tokens[action.token]!;
     const fam = w.state.families[presented.family]!;
+    if (presented.rotatedStep !== null && presented.rotatedStep < sent.step) {
+      expect(reply.outcome, "replay-refused").toEqual("invalid");
+    }
     w.state.stepLog.push({
       step: sent.step,
       family: presented.family,
@@ -254,7 +265,12 @@ export default test<Action | ReturnType<typeof env.advance>, State, { auth: type
     });
     if (reply.outcome === "ok" && reply.token) {
       presented.rotatedAtMs = now;
-      w.state.tokens[reply.token] = { family: presented.family, rotatedAtMs: null };
+      presented.rotatedStep = sent.step;
+      w.state.tokens[reply.token] = {
+        family: presented.family,
+        rotatedAtMs: null,
+        rotatedStep: null,
+      };
       if (!fam.ended) fam.live = reply.token;
       return;
     }
@@ -268,11 +284,14 @@ export default test<Action | ReturnType<typeof env.advance>, State, { auth: type
     }
   },
   check(w) {
+    expect([...w.apps.auth.problems], "known-sql").toEqual([]);
     for (const [label, fam] of Object.entries(w.state.families)) {
-      const live = w.snapshots.auth.families[label]?.live ?? 0;
+      const { live = 0, records = 0 } = w.snapshots.auth.families[label] ?? {};
       assert(live <= 1, "one-live-per-family", `${label} holds ${live} live sessions`);
-      if (fam.ended) expect(live, "reuse-ends-family").toEqual(0);
-      else expect(live, "family-keeps-session").toEqual(1);
+      if (fam.ended) {
+        expect(live, "reuse-ends-family").toEqual(0);
+        expect(records, "reuse-clears-records").toEqual(0);
+      } else expect(live, "family-keeps-session").toEqual(1);
     }
     const byFamily = new Map<string, StepEntry[]>();
     for (const entry of w.state.stepLog) {

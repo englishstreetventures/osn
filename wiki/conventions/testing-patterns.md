@@ -460,8 +460,8 @@ The one model test is `osn/api/tests/tear/refresh-rotation.tear.ts`, over refres
 
 ```bash
 bun run --cwd osn/api test:tear                       # 200 trials, statement order chosen by tear
-bunx --bun tear test tests/tear/refresh-rotation.tear.ts --bug-name keep-lost-row   # from osn/api
-bunx --bun tear test tests/tear/refresh-rotation.tear.ts --replay <token> --twice   # reproduce
+bunx --bun --no-install tear test tests/tear/refresh-rotation.tear.ts --bug-name keep-lost-row   # from osn/api
+bunx --bun --no-install tear test tests/tear/refresh-rotation.tear.ts --replay <token> --twice   # reproduce
 ```
 
 The rules a model test follows here:
@@ -469,8 +469,9 @@ The rules a model test follows here:
 - **Files** live under `tests/tear/` and end `.tear.ts`, so Vitest, which reads only `*.test.ts`, never runs them. `tsconfig.json` still type-checks them.
 - **Name every assertion.** The name is the failure's identity; tear shrinks and groups by it.
 - **Every invariant has a planted bug that turns it red**, applied by the test's own host (for rotation, the database wrapper in `tests/tear/gated-db.ts`), never by a switch in `src/`. A `--bug-name` run must fail on that invariant before the invariant counts. An invariant with no bug that breaks it is removed.
-- **Statement order is tear's choice.** On bun:sqlite each request's statements otherwise finish in one go and never interleave. The wrapper makes each statement wait at a `DbGates` gate named `<slot>:<kind>`, the host's `round` gives each action of a round its slot (`s0`, `s1`), and signatures go through the same gates. The wrapper throws on SQL it does not recognise, so a changed query fails the run instead of passing it quietly.
+- **Statement order is tear's choice.** On bun:sqlite each request's statements otherwise finish in one go and never interleave. The wrapper makes each statement wait at a `DbGates` gate named `<slot>:<kind>`, the host's `round` gives each action of a round its slot (`s0`, `s1`), and signatures go through the same gates. SQL the wrapper does not recognise is recorded and fails the `known-sql` check, so a changed query fails the run even where the code under test swallows the error.
 - **Sign with Ed25519 in a model test.** Under its virtual clock on Bun, tear refuses ECDSA signing and EC key generation, which it cannot seed. `signJwt` and `verifyJwt` take their algorithm from the key, so the test's Ed25519 key signs `EdDSA` while production keys, P-256 only, sign `ES256`.
+- **Run tear with `bunx --bun --no-install`.** Without `--no-install`, a checkout whose install is missing makes `bunx` fetch the unrelated npm package named `tear`.
 - **Replies are labels**, never tokens or other secrets: tear prints replies and the last 64 KiB of host output in every failure.
 - **A race a model test finds in auth code is a security finding**: it goes to the private tracker, and its output stays out of public CI logs.
 

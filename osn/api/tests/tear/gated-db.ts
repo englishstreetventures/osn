@@ -26,7 +26,9 @@ export type PlantedBug =
   | "revoke-in-grace"
   | "grace-edge"
   | "lose-winner"
-  | "skip-swap";
+  | "skip-swap"
+  | "keep-records"
+  | "replay-db-error";
 
 /** The planted bugs, for checking a `--bug-name` against them. */
 export const PLANTED_BUGS: readonly PlantedBug[] = [
@@ -35,6 +37,8 @@ export const PLANTED_BUGS: readonly PlantedBug[] = [
   "grace-edge",
   "lose-winner",
   "skip-swap",
+  "keep-records",
+  "replay-db-error",
 ];
 
 /** Which slot of the round the current act runs in: `s0`, `s1`, or `setup` outside an act. */
@@ -64,7 +68,7 @@ const KINDS: readonly (readonly [StatementKind, RegExp])[] = [
   ],
 ];
 
-/** Thrown for SQL the wrapper does not recognise, so a changed query fails the run loudly. */
+/** Thrown for SQL the wrapper does not recognise; the test also records it as a problem. */
 export class UnknownSqlError extends Error {
   constructor(readonly sql: string) {
     super(`unknown-sql: ${sql}`);
@@ -103,20 +107,31 @@ export function gateDb<T extends object>(
   gates: DbGates,
   bug: PlantedBug | undefined,
   raw: RawRun,
-): T {
+): { db: T; problems: string[] } {
+  const problems: string[] = [];
   const run = async (target: object, then: Fn): Promise<unknown> => {
     const slot = slotContext.getStore();
     if (slot === undefined) {
       return new Promise((resolve, reject) => then.call(target, resolve, reject));
     }
     const { sql, params } = queryOf(target);
-    const kind = kindOf(sql);
+    let kind: StatementKind;
+    try {
+      kind = kindOf(sql);
+    } catch (error) {
+      problems.push(`unknown-sql: ${sql}`);
+      throw error;
+    }
     await gates.reached(`${slot}:${kind}`);
     if (
       (bug === "keep-lost-row" && kind === "cleanup") ||
-      (bug === "skip-swap" && kind === "swap")
+      (bug === "skip-swap" && kind === "swap") ||
+      (bug === "keep-records" && kind === "revoke-records")
     ) {
       return { changes: 0 };
+    }
+    if (bug === "replay-db-error" && kind === "read-record") {
+      throw new Error("planted: read-record failed");
     }
     if (bug === "lose-winner" && kind === "cleanup") {
       raw(
@@ -129,9 +144,8 @@ export function gateDb<T extends object>(
       const shift = bug === "revoke-in-grace" ? -10_000 : 1;
       const rows = result as { rotatedAt?: number }[];
       for (const row of rows) {
-        if (typeof row.rotatedAt === "number") {
-          row.rotatedAt += shift;
-        }
+        if (typeof row.rotatedAt === "number") row.rotatedAt += shift;
+        else problems.push(`bug-target-unmatched: ${bug} found no numeric rotatedAt`);
       }
     }
     return result;
@@ -164,5 +178,5 @@ export function gateDb<T extends object>(
     },
   });
 
-  return handle;
+  return { db: handle, problems };
 }
