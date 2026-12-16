@@ -134,7 +134,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
 - [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, the confirmation step, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
-- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, one consent tick, who reads an answer, the caterer's files
+- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, the portal's page and reply form, one consent tick, who reads an answer, the caterer's files
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate that sends an enquiry by email or into a thread, what the couple is told first, and the launch order

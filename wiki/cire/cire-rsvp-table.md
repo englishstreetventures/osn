@@ -8,7 +8,7 @@ related:
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # The RSVP table
 
@@ -20,8 +20,9 @@ page covers what the host sees and what each control does; how the page sizes
 and scrolls is in [[cire-host-portal-layout]], and the "New" badges and the
 change log behind them in [[cire-rsvp-changes]].
 
-The page shows no meal and no answer to the couple's own questions yet; the
-API serves both ([[cire-rsvp-questions]]).
+The table shows no meal and no answer to the couple's own questions yet; the
+API serves both. The form under a row shows the one guest's, and records them
+([[cire-rsvp-questions#The form a host records in]]).
 
 An owner downloads the RSVP sheet here, and only here: the Households tab
 offers the guest list alone. The button is the portal's download button
@@ -50,14 +51,14 @@ guests". Its ids carry a per-view prefix (`rsvp-<id>-tab-<n>`,
 
 **The address names the event**: `#/w/<weddingId>/guests/rsvps/<eventId>`
 (`cire/host/src/lib/dashboard-route.ts`), so a reload or a shared link opens
-the same event. This is the one page whose address goes past its sub; any
-other page ignores a fifth segment, and `parseRoute` drops a dot segment as it
-does for a wedding id. A tab click writes the address with `replaceState`, as a
+the same event. This page and Guests → Questions are the two whose address goes
+past its sub (`isEventPage`); any other page ignores a fifth segment, and
+`parseRoute` drops a dot segment as it does for a wedding id. A tab click writes the address with `replaceState`, as a
 sub-tab switch does. With no event named, or one the API no longer returns, the
 page opens on the first event and leaves the address alone until the host picks
 a tab. The event id only ever picks among the events the API returned; a save
-goes to the shown event's own id. Leaving RSVPs through the rail or the
-sub-tabs and coming back opens the first event; Back returns to the one that
+goes to the shown event's own id. Moving between RSVPs and Questions keeps the event. Leaving both through the
+rail or the sub-tabs and coming back opens the first event; Back returns to the one that
 was open, because the switch replaced the history entry rather than adding one.
 
 ## The event's controls and panel
@@ -141,6 +142,10 @@ The panel, top to bottom:
    block under it. An open form stays with its own event across a switch,
    typed text and all, and shows again on return; a filter that hides its row
    still closes it.
+
+A declined guest's Dietary cell is empty whatever the API returns, and the
+search does not match their dietary needs (`rsvp-filter.ts`): a no recorded
+before a no deleted them may still hold some.
 
 The list is not grouped under status headings: the host sorts it by guest or
 household, a heading per reply would split a household and fight the sort, and

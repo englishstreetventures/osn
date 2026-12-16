@@ -332,7 +332,8 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
 - a compact row (`px-3 py-2`) of text and glyphs — a budget line (written as
   `py-1 pr-2 pl-3` with 4px inside each part, because its panels open through
   `Reveal`; see "A panel that opens inside a row" below), a checklist
-  task, a registry item, a seat, a vendor, an FAQ entry — and the run sheet's
+  task, a registry item, a seat, a vendor, an FAQ entry, a couple's question
+  (`py-3`, §The couple's questions) — and the run sheet's
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette, every portal
   menu's rows (the shared menu's accent look, `@shared/ui` `menu-classes.ts`,
@@ -1209,7 +1210,8 @@ on touch. The owner chose `--dur-base` over `--dur-slow` after watching both
 rendered. Every other
 portal toast keeps the package's 160ms arrival, as the vendor portal's do. An
 undo toast leaves at once (`.undo-toast.ui-toast--leaving`), because it holds
-Undo. The row Undo puts back fades in where it stood (`row-return`: opacity
+Undo. A couple's question and one of its choices go the same way, from a
+borderless "Delete" in the danger ink rather than a ✕. The row Undo puts back fades in where it stood (`row-return`: opacity
 alone, so the box a drag measures does not move, on `--dur-slow` and
 `--ease-out`). A task the organiser adds on the checklist fades in the same
 way where it lands, the owner's choice of 2026-11-17 (#2373); a row read from
@@ -2291,6 +2293,68 @@ stay mounted under it, hidden, because each holds its sortable list. A bucket
 empty beside others that are not says "Nothing due in this window." in the
 muted ink, upright.
 
+### The couple's questions
+
+Guests → Questions (`QuestionsView.tsx`) takes the FAQ editor's pattern: rows
+with a grip, and a form that opens in a row's place.
+
+- **A row** is a compact row at `p-3`. The prompt is ink at the base step. Under
+  it, muted at the small step, one line says the kind, who answers and how many
+  have ("Meal choice · each guest · 12 answers"). The choices on offer follow in
+  ink, as one wrapping list. Prompts and choices wrap anywhere and take their
+  own direction (`dir="auto"`).
+- **Its actions are words**: Edit, Retire (or Restore) and Delete, borderless
+  `sm` buttons, `subtle` and `bareDanger`, at the row's top right and under its
+  words below a 36rem panel. An action the API would refuse is not drawn: no
+  Delete on an answered question, and no Edit on one with no choices. One
+  sentence under the list says why and what to do instead.
+- **An open question or a new one** is the nested form box, `border-gold/30` on
+  the surface at 60%, 6px, `p-4`, as the reply editor's. The kind and who
+  answers come first, as vertical native radios, under the sentence that neither
+  can change later. A radio that cannot be chosen is disabled, with its reason
+  as its description.
+- **"Save question" and "Cancel" show once a word has changed**; until then one
+  "Done" closes the form. Retiring, restoring and deleting are sent at once.
+- **At a limit a muted sentence stands where the control was**, never a disabled
+  control with no reason.
+- **Retired questions** sit under their own `h3`, "No longer asked", in the
+  display face at `md`, with a sentence on what guests still see. Their rows are
+  the same, with no grip and no Edit.
+- **Below Gold** an `info` `Notice` stands over the list, which is read only. An
+  owner's holds "Upgrade to Gold", a `primary` `sm`, which opens
+  `UpgradeDialog`. A viewer gets no notice.
+
+Nothing new moves here. A row settles after a drag and fades back after Undo,
+both as §4 has them; a question that is added, retired or restored changes
+place at once, and a toast says so.
+
+### The form a reply is recorded in
+
+`RecordReplyForm.tsx`, under the guest's row in the RSVP table or inside their
+block on a phone. Its parts come in the order a host asks them on the phone:
+status, dietary requirements, the guest's questions, the household's under a
+muted eyebrow, and then the one box for consent beside the button that saves.
+
+- **A question** is its prompt in ink at the base step with "(optional)" muted
+  after it, then native radios, or one field for text. "Clear" is a borderless
+  word beside the prompt while there is an answer to clear. Yes and No sit in one
+  line; choices stack.
+- **An answer that can only be cleared** is shown in words, muted, with "Clear"
+  beside it. Cleared, it says "Cleared when you save", with "Undo".
+- **A note about what is on file** is plain muted text. A `warn` `Notice` is for
+  what needs the host: a choice no longer on offer, or questions that could not
+  be loaded.
+- **A refusal sits above the buttons**, inline in the danger tone, and the field
+  it is about takes `aria-invalid` and points at it.
+- **The confirmation before a deletion** is the centred `Modal` at `max-w-md`:
+  "Record a no for Ada?", one sentence that names what goes, "Cancel" with the
+  focus, and "Record the no" in `danger`.
+
+**A text button's touch size.** A borderless word in a row (Edit, Retire, Clear)
+is 24px tall and, below `md`, takes a 44px target from a pseudo-element over the
+row's own padding (`TOUCH_TARGET`, `src/lib/touch-target.ts`). The row needs
+10px of padding or gap above and below it, so two targets never meet.
+
 ### Two rules that apply to all of them
 
 **Anything spread onto an element takes `SafeProps`.** Solid's `HTMLAttributes`
@@ -2473,8 +2537,9 @@ muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
 
 ### A tab strip inside a view
 
-A view that shows one of several things at a time — the RSVP page's events,
-the invite builder's sections under Content — picks it from a glass strip
+A view that shows one of several things at a time — the events of the RSVP and
+Questions pages (`EventStrip`), the invite builder's sections under Content —
+picks it from a glass strip
 (`SegmentedTabs`, `tabs`) with the keys of the module's views: the arrows,
 Home and End move focus and Enter or Space chooses, because a panel that draws
 hundreds of rows is not instant, and choosing what you only passed over would
@@ -2616,6 +2681,8 @@ search alone. Edit: Add household, a divider and the mode switch, icons alone
 below 36rem. Add household comes first in the document as on screen, so Tab
 meets it where the eye does; choosing Spreadsheet import takes it away, and the
 right-aligned switch stays where it was rather than sliding over by its width.
+Questions: a divider and the event strip, in the first row, its tabs the events'
+names alone, with no count.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 

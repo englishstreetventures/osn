@@ -12,7 +12,8 @@ related:
   - "[[toast]]"
   - "[[component-lab]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-09
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-16
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -421,8 +422,11 @@ Current adopters, all in `@cire/host`:
   request with the whole order follows a short pause after the last move, since
   a keyboard walk would otherwise send one write per key press into the invite
   builder's per-IP rate limit. See [[cire-invite-builder]].
+- **Guests → Questions** (`QuestionsView`) — one list per event of the couple's
+  questions, at most six, via `PUT rsvp-questions/order`. Moves made while one
+  is being saved go out together in the next request. See [[cire-rsvp-questions]].
 
-Seating's "Arrange tables" and the last four draw their grip and screen-reader move buttons through
+Seating's "Arrange tables" and the last five draw their grip and screen-reader move buttons through
 `cire/host/src/components/ReorderControls.tsx`; `ReorderControls.browser.test.tsx`
 mounts it in a narrow flex row beside a greedy sibling and measures the 24 px
 floor.

@@ -397,6 +397,9 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   could not be read. `LOCKED_EXPORTS` in `cire/host/src/lib/locked-exports.ts`
   maps each module to its file. Settings lists the same downloads for an owner
   in one place (`LockedModuleDownloads.tsx`). See [[cire-host-portal-layout]].
+- **Guests → Questions** is not a locked module: below Gold it opens, shows the
+  questions read only and offers an owner the upgrade
+  ([[cire-rsvp-questions#The page that writes them]]).
 - **Overview** shows no card for a locked module and makes no read for it:
   `/tasks`, `/budget` and `/vendors` answer 402 below their tier, and a refused
   tasks read would reject the whole snapshot and blank the guest and event
