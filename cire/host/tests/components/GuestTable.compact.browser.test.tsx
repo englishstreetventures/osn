@@ -242,6 +242,98 @@ describe("the one household menu", () => {
     await closeMenu();
   });
 
+  async function landsOn(menu: HTMLElement, name: string) {
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name })),
+    );
+  }
+
+  async function press(key: string, menu: HTMLElement, name: string) {
+    await userEvent.keyboard(key);
+    await landsOn(menu, name);
+  }
+
+  it("moves by the arrows, Home and End, and opens on its first row, past a disabled first row", async () => {
+    await mount(true, { guests: [{ ...ACTIVE, plusOneAllowed: true }, DEACTIVATED] });
+    const sharma = actions("Sharma");
+    sharma.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const menu = await screen.findByRole("menu", { name: "Actions for Sharma" });
+    expect(
+      within(menu)
+        .getByRole("menuitem", { name: "Everyone may bring a +1" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    await landsOn(menu, "No one may bring a +1");
+    await vi.waitFor(() =>
+      expect(
+        within(menu).getByRole("menuitem", { name: "Copy message" }).getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    await press("{ArrowDown}", menu, "Copy message");
+    await press("{ArrowDown}", menu, "Deactivate");
+    await press("{ArrowDown}", menu, "No one may bring a +1");
+    await press("{ArrowUp}", menu, "Deactivate");
+    await press("{ArrowUp}", menu, "Copy message");
+    await press("{Home}", menu, "No one may bring a +1");
+    await press("{End}", menu, "Deactivate");
+    await closeMenu();
+    expect(document.activeElement).toBe(sharma);
+    await userEvent.keyboard("{Enter}");
+    await landsOn(
+      await screen.findByRole("menu", { name: "Actions for Sharma" }),
+      "No one may bring a +1",
+    );
+    await closeMenu();
+  });
+
+  it("moves by the arrows past a disabled row between two usable ones", async () => {
+    await mount(true);
+    const jones = actions("Jones");
+    jones.focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu", { name: "Actions for Jones" });
+    expect(
+      within(menu)
+        .getByRole("menuitem", { name: "No one may bring a +1" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    await landsOn(menu, "Everyone may bring a +1");
+    await vi.waitFor(() =>
+      expect(
+        within(menu).getByRole("menuitem", { name: "Copy message" }).getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    await press("{ArrowDown}", menu, "Copy message");
+    await press("{ArrowUp}", menu, "Everyone may bring a +1");
+    await press("{End}", menu, "Reactivate");
+    await press("{Home}", menu, "Everyone may bring a +1");
+    await closeMenu();
+    expect(document.activeElement).toBe(jones);
+  });
+
+  it("moves to the row whose first letter is typed", async () => {
+    await mount(true);
+    const sharma = actions("Sharma");
+    sharma.focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu", { name: "Actions for Sharma" });
+    await landsOn(menu, "Everyone may bring a +1");
+    await vi.waitFor(() =>
+      expect(
+        within(menu).getByRole("menuitem", { name: "Copy message" }).getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    await press("c", menu, "Copy message");
+    await closeMenu();
+    await userEvent.keyboard("{Enter}");
+    const again = await screen.findByRole("menu", { name: "Actions for Sharma" });
+    await landsOn(again, "Everyone may bring a +1");
+    await press("d", again, "Deactivate");
+    await closeMenu();
+    expect(document.activeElement).toBe(sharma);
+  });
+
   it("closes when its household is no longer drawn", async () => {
     await mount(true);
     const search = screen.getByRole("searchbox", { name: "Search guests" }) as HTMLInputElement;

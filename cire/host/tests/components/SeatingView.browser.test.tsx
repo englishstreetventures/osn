@@ -322,6 +322,62 @@ describe("SeatingView in Chromium", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Table 2/));
   });
 
+  it("moves by the arrows, Home and End past a full table, and opens on its last open table", async () => {
+    await page.viewport(1280, 900);
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if ((init.method ?? "GET") !== "GET") return served(url, init);
+      const full = chart();
+      full.tables = [
+        { id: "t1", name: "Table 1", capacity: 2, sortOrder: 0 },
+        { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
+        { id: "t3", name: "Table 3", capacity: 1, sortOrder: 2 },
+      ];
+      full.guests = full.guests.map((g) => (g.id === "g_cy" ? { ...g, tableId: "t3" } : g));
+      return new Response(JSON.stringify(full), { status: 200 });
+    });
+    await renderChart();
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    trigger.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    const menu = await screen.findByRole("menu");
+    const row = (name: RegExp) => within(menu).getByRole("menuitemradio", { name });
+    expect(row(/^Table 1/).getAttribute("aria-disabled")).toBe("true");
+    expect(row(/^Table 3/).getAttribute("aria-disabled")).toBe("true");
+    const lands = async (name: RegExp) =>
+      waitFor(() => expect(document.activeElement).toBe(row(name)));
+    const press = async (key: string, name: RegExp) => {
+      await userEvent.keyboard(key);
+      await lands(name);
+    };
+    await lands(/^Table 2/);
+    await press("{ArrowDown}", /^Not seated$/);
+    await press("{ArrowDown}", /^Table 2/);
+    await press("{ArrowUp}", /^Not seated$/);
+    await press("{ArrowUp}", /^Table 2/);
+    await press("{Home}", /^Not seated$/);
+    await press("{End}", /^Table 2/);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
+    expect(writes).toEqual([]);
+  });
+
+  it("moves to the row whose first letter is typed", async () => {
+    await page.viewport(1280, 900);
+    await renderChart();
+    screen.getByRole("button", { name: "Seat Ada Alpha" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    const row = (name: RegExp) => within(menu).getByRole("menuitemradio", { name });
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Not seated$/)));
+    await userEvent.keyboard("t");
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Table 1/)));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
+  });
+
   it("opens a guest's menu on a real press and on a tap, and not on a touch that scrolls", async () => {
     await page.viewport(1280, 900);
     await renderChart();

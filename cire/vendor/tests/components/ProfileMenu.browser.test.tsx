@@ -1,6 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -55,4 +56,42 @@ describe("the vendor's account menu", () => {
       expect(ratio).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
     });
   }
+});
+
+describe("the vendor's account menu on a 390px phone", () => {
+  it("opens below its trigger as a popover inside the screen, and Escape hands focus back", async () => {
+    await page.viewport(390, 844);
+    render(() => (
+      <div class="flex justify-end p-2">
+        <ProfileMenu session={SESSION} onSignOut={() => {}} />
+      </div>
+    ));
+    const trigger = await screen.findByRole("button", { name: /account menu/i });
+    expect(trigger.hasAttribute("aria-haspopup")).toBe(true);
+    await userEvent.click(trigger);
+    const panel = await waitFor(() => screen.getByRole("menu"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await Promise.all(panel.getAnimations().map((a) => a.finished.catch(() => {})));
+    const from = trigger.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(390);
+    expect(box.top).toBeGreaterThanOrEqual(from.bottom);
+    expect(box.top - from.bottom).toBeLessThanOrEqual(16);
+    expect(box.bottom).toBeLessThan(844 - 16);
+    expect(box.width).toBeLessThan(390 - 16);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).not.toBe(trigger));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });
