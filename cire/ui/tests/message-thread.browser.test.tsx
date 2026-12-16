@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal, Loading } from "solid-js";
+import { createSignal, flush, Loading } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -241,6 +241,36 @@ describe("MessageThread under a pointer and a finger", () => {
       expect(box.top - at.y).toBeCloseTo(2, 0);
       expect(panel!.contains(document.activeElement)).toBe(true);
     });
+  });
+
+  it("opens the info again on a second right-click at the same point on the same message", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const words = screen.getByText("Is the barn free on 14 March?");
+    await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    const first = await menuOpens();
+    await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+    await userEvent.click(words, { button: "right", position: { x: 4, y: 4 } });
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    const panel = await menuOpens();
+    expect(panel.hasAttribute("data-open")).toBe(true);
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+  });
+
+  it("leaves the info shut when messages come back to a thread that emptied with it open", async () => {
+    const [messages, setMessages] = createSignal(THREAD);
+    render(() => <MessageThread messages={messages()} emptyHint="Hint" />);
+    await userEvent.click(row("Is the barn free on 14 March?"), { button: "right" });
+    await menuOpens();
+    setMessages([]);
+    flush();
+    await waitFor(() => expect(menu()).toBeNull());
+    setMessages(THREAD);
+    flush();
+    await waitFor(() => expect(row("Is the barn free on 14 March?")).toBeTruthy());
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+    expect(menu()).toBeNull();
   });
 
   it("opens the info again when one script task closes it and right-clicks the same message", async () => {

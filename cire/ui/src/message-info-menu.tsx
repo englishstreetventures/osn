@@ -23,10 +23,11 @@ import type { MessageThreadItem } from "./message-bubble";
  *
  * The thread decides when it opens and where; this module only draws it. It
  * is the house `DropdownMenu` with no trigger, anchored at the point the
- * thread hands it. It opens each time the thread hands it a message at a new
- * point, even the message it has just closed for, through the menu's handle
- * as a trigger would, so focus lands on the panel and the arrow keys move
- * between its rows; `onClose` tells the thread it has closed.
+ * thread hands it. It opens for each point the thread hands it with a
+ * message, even the same coordinates on the message it has just closed for,
+ * through the menu's handle as a trigger would, so focus lands on the panel
+ * and the arrow keys move between its rows; `onClose` tells the thread it
+ * has closed.
  * Keeping a trigger out is what lets the thread leave a phone's long press
  * and a right-click on selected words to the browser.
  *
@@ -43,7 +44,10 @@ import type { MessageThreadItem } from "./message-bubble";
 export interface MessageInfoMenuProps {
   /** The message the menu is about; null once the menu has closed. */
   message: MessageThreadItem | null;
-  /** Where it opens, in viewport pixels; a new point with a message opens it. */
+  /**
+   * Where it opens, in viewport pixels. Each point the thread hands it with a
+   * message opens it, even the same coordinates.
+   */
   at: { x: number; y: number };
   onClose: () => void;
   /** The message's row, where focus goes back as the menu closes. */

@@ -139,7 +139,7 @@ async function touch(type: "touchStart" | "touchMove" | "touchEnd", at?: { x: nu
 const aFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 const UI_SDK_PRESS_HOLD_MS = 200;
-// WARNING: UI SDK reads a press shorter than its 200 ms hold as a click, so a shorter wait here tests nothing.
+// WARNING: UI SDK reads a press shorter than its 200 ms hold as a click, so a shorter wait leaves the menu open on the release away.
 const holdPastUiSdkPressHold = () =>
   new Promise((resolve) => setTimeout(resolve, UI_SDK_PRESS_HOLD_MS + 50));
 

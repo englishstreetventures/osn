@@ -355,9 +355,21 @@ describe("the account menu's Add a profile", () => {
       "Add a profile",
       "Sign out",
     ]);
-    await userEvent.click(add);
-    const dialog = await openedSheet();
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    let menusAtSheet: number | undefined;
+    const watch = new MutationObserver(() => {
+      if (menusAtSheet === undefined && document.querySelector('[role="dialog"]')) {
+        menusAtSheet = document.querySelectorAll('[role="menu"]').length;
+      }
+    });
+    watch.observe(document.documentElement, { childList: true, subtree: true });
+    try {
+      await userEvent.click(add);
+      const dialog = await openedSheet();
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    } finally {
+      watch.disconnect();
+    }
+    expect(menusAtSheet).toBe(0);
   }, 30_000);
 
   it("gives focus back to the trigger when the sheet closes", async () => {

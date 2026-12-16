@@ -521,6 +521,7 @@ describe("SeatingView — guest menus", () => {
     fireEvent.click(elsewhere, { detail: 1 });
     elsewhere.removeEventListener("click", listen);
     expect(heard).toBe(1);
+    await nextTask();
   });
 
   it("opens nothing unasked when an editor's role comes back", async () => {

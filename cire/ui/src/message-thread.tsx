@@ -1,6 +1,6 @@
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
@@ -108,6 +108,12 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
 
   const [menuFor, setMenuFor] = createSignal<MessageThreadItem | null>(null);
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
+  createEffect(
+    () => ordered().length > 0,
+    (any) => {
+      if (!any) setMenuFor(null);
+    },
+  );
 
   const idPrefix = createUniqueId();
   let root: HTMLDivElement | undefined;
