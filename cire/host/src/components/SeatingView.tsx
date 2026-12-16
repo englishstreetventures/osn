@@ -1078,6 +1078,32 @@ const MENU_OPEN_KEYS = new Set(["Enter", " ", "ArrowDown", "ArrowUp"]);
 
 type MenuOpener = (trigger: HTMLElement) => void;
 
+function pressOn(trigger: HTMLElement, at: { clientX: number; clientY: number }) {
+  trigger.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      button: 0,
+      pointerType: "mouse",
+      clientX: at.clientX,
+      clientY: at.clientY,
+    }),
+  );
+  const doc = trigger.ownerDocument;
+  const end = (event: PointerEvent) => {
+    doc.removeEventListener("pointerup", end);
+    doc.removeEventListener("pointercancel", end);
+    if (
+      event.type === "pointerup" &&
+      event.target instanceof Node &&
+      trigger.contains(event.target)
+    ) {
+      trigger.click();
+    }
+  };
+  doc.addEventListener("pointerup", end);
+  doc.addEventListener("pointercancel", end);
+}
+
 function GuestRow(props: {
   guest: SeatingGuest;
   tables: SeatingTable[];
@@ -1153,11 +1179,8 @@ function GuestMenu(props: {
           class={menuTriggerClass}
           onPointerDown={(e) => {
             if (e.pointerType === "touch" || e.button !== 0) return;
-            replay((trigger) =>
-              trigger.dispatchEvent(
-                new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
-              ),
-            );
+            const at = { clientX: e.clientX, clientY: e.clientY };
+            replay((trigger) => queueMicrotask(() => pressOn(trigger, at)));
           }}
           onClick={() => replay(click)}
           onKeyDown={(e) => {
@@ -1166,7 +1189,8 @@ function GuestMenu(props: {
             const key = e.key;
             replay((trigger) => {
               trigger.focus({ preventScroll: true });
-              trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+              if (key === "Enter" || key === " ") trigger.click();
+              else trigger.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
             });
           }}
         >
@@ -1182,12 +1206,9 @@ function GuestMenu(props: {
         return (
           <DropdownMenu placement="bottom-end" gutter={4}>
             <DropdownMenuTrigger
-              as={SeatButton}
+              render={(attrs) => <SeatButton {...attrs} />}
               ref={trigger}
               aria-label={label()}
-              onClick={(e: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-                if (e.detail === 0) e.currentTarget.dataset.pointerType = "touch";
-              }}
             >
               {action()}
             </DropdownMenuTrigger>

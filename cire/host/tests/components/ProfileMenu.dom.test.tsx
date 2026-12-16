@@ -272,7 +272,7 @@ describe("ProfileMenu", () => {
       />
     ));
     openMenu();
-    fireEvent.pointerUp(await screen.findByText(/Security & passkeys/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/Security & passkeys/i));
     expect(onSecurity).toHaveBeenCalledOnce();
   });
 
@@ -287,7 +287,7 @@ describe("ProfileMenu", () => {
       />
     ));
     openMenu();
-    fireEvent.pointerUp(await screen.findByText(/Sign out/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/Sign out/i));
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
@@ -307,7 +307,7 @@ describe("ProfileMenu", () => {
     expect(screen.getByRole("menuitemradio", { name: "System" }).getAttribute("aria-checked")).toBe(
       "true",
     );
-    fireEvent.pointerUp(dark, { button: 0 });
+    fireEvent.click(dark);
     expect(themePreference()).toBe("dark");
     expect(dark.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("menu")).toBeTruthy();

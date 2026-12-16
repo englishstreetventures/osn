@@ -334,6 +334,60 @@ describe("the one household menu", () => {
     expect(document.activeElement).toBe(sharma);
   });
 
+  it("opens on the up arrow at its last usable row, past a disabled last row", async () => {
+    await mount(true);
+    const served = authFetch.getMockImplementation()!;
+    let finish = () => {};
+    authFetch.mockImplementation((input: unknown, init?: RequestInit) =>
+      init?.method === "POST"
+        ? new Promise<Response>((resolve) => {
+            finish = () => resolve(json({ familyId: "fam_b", deactivatedAt: null }));
+          })
+        : served(input, init),
+    );
+    await menuOf("Jones");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reactivate" }));
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const jones = actions("Jones");
+    jones.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    const menu = await screen.findByRole("menu", { name: "Actions for Jones" });
+    expect(
+      within(menu).getByRole("menuitem", { name: "Reactivate" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+    await landsOn(menu, "Copy message");
+    await closeMenu();
+    expect(document.activeElement).toBe(jones);
+    finish();
+  });
+
+  it("hands focus from Deactivate to its dialog, and back to the household's button when the dialog closes", async () => {
+    await mount(true);
+    const sharma = actions("Sharma");
+    sharma.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    const menu = await screen.findByRole("menu", { name: "Actions for Sharma" });
+    await landsOn(menu, "Deactivate");
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Disable Sharma’s code?" });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" })),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(sharma));
+
+    await userEvent.click(sharma);
+    await screen.findByRole("menu", { name: "Actions for Sharma" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Deactivate" }));
+    const again = await screen.findByRole("dialog", { name: "Disable Sharma’s code?" });
+    await userEvent.click(within(again).getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(sharma));
+    expect(writes).toEqual([]);
+  });
+
   it("closes when its household is no longer drawn", async () => {
     await mount(true);
     const search = screen.getByRole("searchbox", { name: "Search guests" }) as HTMLInputElement;
@@ -358,13 +412,15 @@ describe("the one household menu", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(jones));
   });
 
-  it("mounts no menu or tooltip of Kobalte's per household", async () => {
+  it("mounts no menu or tooltip of its own per household", async () => {
     await mount(true);
     const bars = [...document.querySelectorAll("[data-household-bar]")];
     expect(bars).toHaveLength(2);
     for (const bar of bars) {
       expect(
-        bar.querySelector("[data-closed], [data-expanded], [aria-haspopup='true']"),
+        bar.querySelector(
+          "[data-closed], [data-open], [aria-haspopup='menu']:not([data-actions-for])",
+        ),
       ).toBeNull();
     }
   });

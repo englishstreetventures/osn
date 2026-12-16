@@ -292,7 +292,7 @@ async function renderView(props: { canEdit?: boolean; canManage?: boolean } = {}
 async function choose(trigger: string | RegExp, option: string | RegExp) {
   fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0 });
   const item = await screen.findByRole("menuitemradio", { name: option });
-  fireEvent.pointerUp(item, { button: 0 });
+  fireEvent.click(item);
 }
 
 beforeEach(() => {
@@ -408,7 +408,7 @@ describe("SeatingView — seating by keyboard", () => {
 
 describe("SeatingView — guest menus", () => {
   const menuRoots = () =>
-    document.querySelectorAll("button[data-closed], button[data-expanded]").length;
+    document.querySelectorAll("button[data-closed], button[data-open]").length;
 
   it("mounts no menu until a guest's is opened, then that one alone", async () => {
     fakeApi();
@@ -422,7 +422,7 @@ describe("SeatingView — guest menus", () => {
     fireEvent.pointerDown(cy, { button: 0 });
     await screen.findByRole("menuitemradio", { name: /^Table 2/ });
     expect(menuRoots()).toBe(1);
-    expect(document.querySelector("button[data-expanded]")!.getAttribute("aria-label")).toBe(
+    expect(document.querySelector("button[data-open]")!.getAttribute("aria-label")).toBe(
       "Seat Cy Charlie",
     );
   });
@@ -460,7 +460,7 @@ describe("SeatingView — guest menus", () => {
     await renderView();
     fireEvent.keyDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { key: "Enter" });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
-    expect(document.activeElement?.hasAttribute("data-expanded")).toBe(true);
+    expect(document.activeElement?.hasAttribute("data-open")).toBe(true);
   });
 
   it("opens on a click no press came before, as a screen reader sends, before and after first use", async () => {

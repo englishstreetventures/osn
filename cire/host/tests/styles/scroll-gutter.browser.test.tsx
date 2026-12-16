@@ -68,7 +68,7 @@ describe("the portal's scrollbar gutter", () => {
 });
 
 describe("an overlay's scroll lock under the gutter", () => {
-  it("leaves the page's width and a menu's trigger where they were", async () => {
+  it("opening a menu leaves the root's overflow alone", async () => {
     const [open, setOpen] = createSignal(false);
     render(() => (
       <Row>
@@ -80,14 +80,21 @@ describe("an overlay's scroll lock under the gutter", () => {
         </DropdownMenu>
       </Row>
     ));
-    const {
-      closed,
-      open: opened,
-      after,
-    } = await measure(setOpen, () => screen.getByRole("button", { name: "Options", hidden: true }));
-    expect(opened.body).toBeCloseTo(closed.body, 0);
-    expect(opened.x).toBeCloseTo(closed.x, 0);
-    expect(after).toEqual(closed);
+    const trigger = screen.getByRole("button", { name: "Options" });
+    const before = {
+      overflow: getComputedStyle(root()).overflow,
+      body: bodyWidth(),
+      x: trigger.getBoundingClientRect().x,
+    };
+    expect(before.overflow).not.toBe("hidden");
+    setOpen(true);
+    await screen.findByRole("menuitem", { name: "Rename" });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect({
+      overflow: getComputedStyle(root()).overflow,
+      body: bodyWidth(),
+      x: trigger.getBoundingClientRect().x,
+    }).toEqual(before);
   });
 
   it("leaves the page's width and a dialog's trigger where they were", async () => {
