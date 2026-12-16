@@ -178,7 +178,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -1053,7 +1053,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",
@@ -1071,7 +1071,7 @@
     },
     "tools/local-stripe": {
       "name": "@tools/local-stripe",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "typescript": "7.1.0-beta",
