@@ -1,7 +1,4 @@
-import {
-  ORGANISER_DIETARY_ATTESTATION,
-  ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
-} from "@cire/dietary";
+import { ORGANISER_PLUS_ONE_RSVP_ATTESTATION, ORGANISER_RSVP_ATTESTATION } from "@cire/dietary";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +43,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 import RsvpView from "../../src/components/RsvpView";
 import { peekCachedRsvps } from "../../src/lib/rsvps-store";
 import { authFetchMock, redirectSpy, resetOrganiserMocks, toastError } from "../test-support/mocks";
+import { BASIS, replyReadOf, type RsvpList } from "../test-support/reply-read";
 import { mockViewport } from "../test-support/viewport";
 
 let restoreViewport = () => {};
@@ -160,6 +158,26 @@ function tally(section: HTMLElement, label: string) {
   const dt = within(section).getByText(label, { selector: "dt" });
   return dt.parentElement?.querySelector("dd")?.textContent;
 }
+
+let sent: { url: string; body: unknown }[] = [];
+let listReads = 0;
+
+function serve(list: RsvpList, ...saves: Response[]) {
+  authFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/rsvps")) {
+      listReads += 1;
+      return json(list);
+    }
+    if (init?.method !== "PUT") return json(replyReadOf(list, url));
+    sent.push({ url, body: JSON.parse(String(init.body)) });
+    return saves.shift() ?? json({ error: "unexpected" }, 500);
+  });
+}
+
+afterEach(() => {
+  sent = [];
+  listReads = 0;
+});
 
 const chips = () => screen.getByRole("radiogroup", { name: /^Filter .+ by reply$/ });
 const chip = (name: RegExp) => within(chips()).getByRole("radio", { name });
@@ -279,9 +297,7 @@ describe("RsvpView", () => {
   });
 
   it("saves to the event on screen, never to an id the address named", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit event="evt_x/../../x" />);
     await waitFor(() => expect(tab("Ceremony").getAttribute("aria-selected")).toBe("true"));
 
@@ -367,7 +383,7 @@ describe("RsvpView", () => {
   });
 
   it("does not show record/edit controls for a viewer (canEdit falsy)", async () => {
-    authFetchMock.mockResolvedValueOnce(json(VIEW));
+    serve(VIEW);
     render(() => <RsvpView weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
     expect(screen.queryByRole("button", { name: /^Edit reply for/i })).toBeNull();
@@ -484,7 +500,7 @@ describe("RsvpView", () => {
   });
 
   it("names each row's control after the guest it acts on", async () => {
-    authFetchMock.mockResolvedValueOnce(json(VIEW));
+    serve(VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -576,18 +592,18 @@ describe("RsvpView", () => {
 
   it("shows and finds a stored preset key this build does not know", async () => {
     const withUnknown = structuredClone(VIEW);
-    const bo = withUnknown.events[0]!.guests.find((g) => g.guestId === "g2")!;
-    bo.dietaryPresets = ["lupin"];
+    const dev = withUnknown.events[0]!.guests.find((g) => g.guestId === DEV.guestId)!;
+    dev.dietaryPresets = ["lupin"];
     authFetchMock.mockResolvedValueOnce(json(withUnknown));
     render(() => <RsvpView weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
-    const row = screen.getByText("Bo Jones").closest("tr")!;
-    expect(within(row).getByText("Lupin")).toBeTruthy();
+    const row = screen.getByText("Dev Rao").closest("tr")!;
+    expect(within(row).getByText(/Lupin/)).toBeTruthy();
     expect(within(row).queryByText("--")).toBeNull();
 
     fireEvent.input(searchBox(), { target: { value: "lupin" } });
-    expect(screen.getByText("Bo Jones")).toBeTruthy();
+    expect(screen.getByText("Dev Rao")).toBeTruthy();
     expect(screen.queryAllByText("Ada Sharma")).toHaveLength(0);
   });
 
@@ -614,9 +630,7 @@ describe("RsvpView", () => {
   });
 
   it("editor records a phone RSVP: PUTs a consent-attested body", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -630,36 +644,26 @@ describe("RsvpView", () => {
     await waitFor(() =>
       expect(screen.getByText(/before storing dietary requirements/i)).toBeTruthy(),
     );
-    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
 
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const putCall = authFetchMock.mock.calls[1]!;
-    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
-    expect(putCall[1]?.method).toBe("PUT");
-    const body = JSON.parse(putCall[1]?.body as string) as {
-      status: string;
-      dietary: string;
-      dietaryPresets: readonly string[];
-      dietaryConsent: boolean;
-    };
-    expect(body).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.url).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
+    expect(sent[0]?.body).toEqual({
       status: "attending",
+      basis: BASIS,
       dietary: "Nut allergy",
       dietaryPresets: [],
       dietaryConsent: true,
-      dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
-      dietaryAttestedName: "",
+      dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
     });
   });
 
   it("editor records a preset-only reply: the attestation appears with no free text", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -675,53 +679,42 @@ describe("RsvpView", () => {
     await waitFor(() =>
       expect(screen.getByText(/before storing dietary requirements/i)).toBeTruthy(),
     );
-    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
 
     fireEvent.click(consent);
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const putCall = authFetchMock.mock.calls[1]!;
-    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
-    const body = JSON.parse(putCall[1]?.body as string) as {
-      status: string;
-      dietary: string;
-      dietaryPresets: readonly string[];
-      dietaryConsent: boolean;
-    };
-    expect(body).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.url).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
+    expect(sent[0]?.body).toEqual({
       status: "attending",
+      basis: BASIS,
       dietary: "",
       dietaryPresets: ["halal"],
       dietaryConsent: true,
-      dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
-      dietaryAttestedName: "",
+      dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
     });
   });
 
   it("asks for a reload when the API refuses the attestation as out of date", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json({ error: "dietary_attestation_outdated" }, 422));
+    serve(VIEW, json({ error: "dietary_attestation_outdated" }, 422));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Halal" }));
     fireEvent.click(
-      await screen.findByLabelText(new RegExp(ORGANISER_DIETARY_ATTESTATION.text.slice(0, 30))),
+      await screen.findByLabelText(new RegExp(ORGANISER_RSVP_ATTESTATION.text.slice(0, 30))),
     );
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
     expect(await screen.findByText(/This page is out of date/i)).toBeTruthy();
-    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
   });
 
   it("names the consent box by its refusal, and only by its own", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json({ error: "forbidden" }, 403));
+    serve(VIEW, json({ error: "forbidden" }, 403));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -730,7 +723,7 @@ describe("RsvpView", () => {
       target: { value: "Nut allergy" },
     });
     const consent = screen.getByLabelText(
-      new RegExp(ORGANISER_DIETARY_ATTESTATION.text.slice(0, 30)),
+      new RegExp(ORGANISER_RSVP_ATTESTATION.text.slice(0, 30)),
     ) as HTMLInputElement;
     expect(consent.hasAttribute("aria-describedby")).toBe(false);
     expect(consent.hasAttribute("aria-invalid")).toBe(false);
@@ -751,9 +744,7 @@ describe("RsvpView", () => {
 
   it("editor changes only the status of an existing reply: no attestation, a status-only body", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g1", "declined", "guest")));
+    serve(VIEW, json(saved("g1", "declined", "guest")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -771,18 +762,20 @@ describe("RsvpView", () => {
 
     fireEvent.change(status, { target: { value: "declined" } });
     fireEvent.click(save);
+    fireEvent.click(await screen.findByRole("button", { name: "Record the no" }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const putCall = authFetchMock.mock.calls[1]!;
-    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/g1/rsvps/evt_1");
-    expect(JSON.parse(putCall[1]?.body as string)).toEqual({ status: "declined" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.url).toContain("/api/organiser/weddings/wed_a/guests/g1/rsvps/evt_1");
+    expect(sent[0]?.body).toEqual({
+      status: "declined",
+      basis: BASIS,
+      confirmedRemoval: ["dietary"],
+    });
   });
 
   it("editor treats an answer edited and put back as unedited", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g1", "maybe", "guest")));
+    serve(VIEW, json(saved("g1", "maybe", "guest")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -799,17 +792,13 @@ describe("RsvpView", () => {
 
     fireEvent.change(screen.getByLabelText(/Status/i), { target: { value: "maybe" } });
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string)).toEqual({
-      status: "maybe",
-    });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ status: "maybe", basis: BASIS });
   });
 
   it("editor asks for a fresh, unticked attestation once an existing answer is edited", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g1", "attending", "organiser_attested")));
+    serve(VIEW, json(saved("g1", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -825,18 +814,18 @@ describe("RsvpView", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /Confirm the guest consented before storing/i,
     );
-    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
 
     fireEvent.click(consent);
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string)).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
       status: "attending",
+      basis: BASIS,
       dietary: "",
       dietaryPresets: ["gluten", "dairy"],
       dietaryConsent: true,
-      dietaryAttestation: ORGANISER_DIETARY_ATTESTATION.version,
-      dietaryAttestedName: "",
+      dietaryAttestation: ORGANISER_RSVP_ATTESTATION.version,
     });
   });
 
@@ -845,9 +834,7 @@ describe("RsvpView", () => {
     const withUnknown = structuredClone(VIEW);
     const ada = withUnknown.events[0]!.guests.find((g) => g.guestId === ADA.guestId)!;
     ada.dietaryPresets = ["gluten", "a_future_key"];
-    authFetchMock
-      .mockResolvedValueOnce(json(withUnknown))
-      .mockResolvedValueOnce(json(saved("g1", "attending", "organiser_attested")));
+    serve(withUnknown, json(saved("g1", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -858,11 +845,8 @@ describe("RsvpView", () => {
     fireEvent.click(screen.getByLabelText(/I confirm the guest consented/i));
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const body = JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string) as {
-      dietaryPresets: readonly string[];
-    };
-    expect(body.dietaryPresets).toEqual(["gluten", "dairy", "a_future_key"]);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ dietaryPresets: ["gluten", "dairy", "a_future_key"] });
   });
 
   it("editor shows a stored preset key this build does not know, and unticking it clears with no attestation", async () => {
@@ -870,9 +854,7 @@ describe("RsvpView", () => {
     const withUnknown = structuredClone(VIEW);
     const ada = withUnknown.events[0]!.guests.find((g) => g.guestId === ADA.guestId)!;
     ada.dietaryPresets = ["a_future_key"];
-    authFetchMock
-      .mockResolvedValueOnce(json(withUnknown))
-      .mockResolvedValueOnce(json(saved("g1", "attending", "organiser_attested")));
+    serve(withUnknown, json(saved("g1", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
@@ -888,23 +870,24 @@ describe("RsvpView", () => {
     expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const body = JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string) as {
-      dietaryPresets: readonly string[];
-      dietaryConsent: boolean;
-    };
-    expect(body.dietaryPresets).toEqual([]);
-    expect(body.dietaryConsent).toBe(false);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      status: "attending",
+      basis: BASIS,
+      dietary: "",
+      dietaryPresets: [],
+    });
   });
 
   it("editor shows no attestation when the existing reply carries no dietary data", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock.mockResolvedValueOnce(json(VIEW));
+    serve(VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
 
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Edit reply for Bo Jones" }));
 
+    fireEvent.change(await screen.findByLabelText(/Status/i), { target: { value: "attending" } });
     await screen.findByLabelText(/Anything else/i);
     expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
     expect(
@@ -913,11 +896,7 @@ describe("RsvpView", () => {
   });
 
   it("patches the saved row and its tallies from the PUT, with no reload", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(
-        json(saved("g3", "attending", "organiser_attested", "Nut allergy", ["other"])),
-      );
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested", "Nut allergy", ["other"])));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
     const receptionTab = tab("Reception");
@@ -937,7 +916,7 @@ describe("RsvpView", () => {
       expect(tally(ceremony, "Attending")).toBe("2");
       expect(tally(ceremony, "No reply")).toBe("0");
     });
-    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(listReads).toBe(1);
 
     expect(tab("Reception")).toBe(receptionTab);
     expect(tab("Reception").getAttribute("aria-label")).toBe("Reception, 2 guests");
@@ -947,9 +926,7 @@ describe("RsvpView", () => {
   });
 
   it("hands the Overview's cache the saved reply and its tallies, not the row before it", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    serve(VIEW, json(saved("g3", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -962,20 +939,19 @@ describe("RsvpView", () => {
     expect(ceremony?.attending).toBe(2);
     expect(ceremony?.noResponse).toBe(0);
     expect(ceremony?.guests.find((guest) => guest.guestId === "g3")?.status).toBe("attending");
-    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(listReads).toBe(1);
   });
 
   it("moves a changed status between the header counts and badges a host's update", async () => {
     restoreViewport = mockViewport(false);
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json(saved("g1", "declined", "guest", "", ["gluten"])));
+    serve(VIEW, json(saved("g1", "declined", "guest", "", ["gluten"])));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Edit reply for Ada Sharma" }));
     fireEvent.change(await screen.findByLabelText(/Status/i), { target: { value: "declined" } });
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Record the no" }));
 
     await waitFor(() => {
       const ceremony = panel();
@@ -985,13 +961,24 @@ describe("RsvpView", () => {
       expect(within(adaRow).getByText("Host-updated")).toBeTruthy();
       expect(within(adaRow).queryByText("Host-entered")).toBeNull();
     });
-    expect(authFetchMock).toHaveBeenCalledTimes(2);
+    expect(listReads).toBe(1);
   });
 
   it("badges a host's update from the loaded view, and only there", async () => {
     const [ada, bo, dev] = VIEW.events[0]!.guests;
     const view = {
-      events: [{ ...VIEW.events[0]!, guests: [ada, bo, { ...dev!, statusRecordedByHost: true }] }],
+      events: [
+        {
+          ...VIEW.events[0]!,
+          guests: [
+            ada,
+            bo,
+            { ...dev!, statusRecordedByHost: true },
+            { ...dev!, ...CLEO, dietary: "", dietaryPresets: [], statusRecordedByHost: true },
+          ],
+          unresponded: [],
+        },
+      ],
     };
     authFetchMock.mockResolvedValueOnce(json(view));
     render(() => <RsvpView weddingId="wed_a" />);
@@ -999,6 +986,12 @@ describe("RsvpView", () => {
     const rowFor = (name: string) => screen.getByText(name).closest("tr")!;
     expect(within(rowFor("Dev Rao")).getByText("Host-updated")).toBeTruthy();
     expect(within(rowFor("Ada Sharma")).queryByText("Host-updated")).toBeNull();
+    expect(
+      within(rowFor("Cleo Jones")).getByRole("button", {
+        name: "Host-updated",
+        description: "A host last set this status",
+      }),
+    ).toBeTruthy();
   });
 
   it("reads each badge's explanation to a screen reader as the badge's description, not from a hover title", async () => {
@@ -1052,10 +1045,7 @@ describe("RsvpView", () => {
     ["an answer that is not JSON", () => new Response("ok", { status: 200 })],
     ["a reply for a guest the page does not hold", () => json(saved("gone", "attending", "guest"))],
   ])("reloads on %s", async (_what, answer) => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(answer())
-      .mockResolvedValueOnce(json(VIEW));
+    serve(VIEW, answer());
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -1063,15 +1053,11 @@ describe("RsvpView", () => {
     fireEvent.change(await screen.findByLabelText(/Status/i), { target: { value: "maybe" } });
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
-    expect(authFetchMock.mock.calls[2]![0]).toContain("/rsvps");
+    await waitFor(() => expect(listReads).toBe(2));
   });
 
   it("reloads when the PUT's answer cannot be folded in", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(VIEW))
-      .mockResolvedValueOnce(json({ rsvp: { status: "attending" } }))
-      .mockResolvedValueOnce(json(VIEW));
+    serve(VIEW, json({ rsvp: { status: "attending" } }));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -1079,12 +1065,11 @@ describe("RsvpView", () => {
     fireEvent.change(await screen.findByLabelText(/Status/i), { target: { value: "maybe" } });
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
-    expect(authFetchMock.mock.calls[2]![0]).toContain("/rsvps");
+    await waitFor(() => expect(listReads).toBe(2));
   });
 
   it("keeps an open editor, and what was typed in it, with its event across a switch", async () => {
-    authFetchMock.mockResolvedValueOnce(json(VIEW));
+    serve(VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -1103,7 +1088,7 @@ describe("RsvpView", () => {
   });
 
   it("closes the open editor when a filter hides the row it belongs to", async () => {
-    authFetchMock.mockResolvedValueOnce(json(VIEW));
+    serve(VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
 
@@ -1281,9 +1266,7 @@ describe("RsvpView — plus-ones", () => {
   });
 
   it("records a plus-one's reply as a status only when the dietary fields are left alone", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(PLUS_ONE_VIEW))
-      .mockResolvedValueOnce(json(saved("p2", "declined", "organiser_attested")));
+    serve(PLUS_ONE_VIEW, json(saved("p2", "declined", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(findRow("Kit Moss")).toBeTruthy());
 
@@ -1296,16 +1279,17 @@ describe("RsvpView — plus-ones", () => {
 
     fireEvent.change(status, { target: { value: "declined" } });
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    const putCall = authFetchMock.mock.calls[1]!;
-    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/p2/rsvps/evt_1");
-    expect(JSON.parse(putCall[1]?.body as string)).toEqual({ status: "declined" });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.url).toContain("/api/organiser/weddings/wed_a/guests/p2/rsvps/evt_1");
+    expect(sent[0]?.body).toEqual({
+      status: "declined",
+      basis: BASIS,
+      dietaryAttestedName: "Kit Moss",
+    });
   });
 
   it("records a plus-one's dietary requirements under the plus-one's own attestation", async () => {
-    authFetchMock
-      .mockResolvedValueOnce(json(PLUS_ONE_VIEW))
-      .mockResolvedValueOnce(json(saved("p2", "attending", "organiser_attested")));
+    serve(PLUS_ONE_VIEW, json(saved("p2", "attending", "organiser_attested")));
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(findRow("Kit Moss")).toBeTruthy());
 
@@ -1315,7 +1299,7 @@ describe("RsvpView — plus-ones", () => {
     });
     expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
     const consent = screen.getByLabelText(
-      ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text,
+      ORGANISER_PLUS_ONE_RSVP_ATTESTATION.text,
     ) as HTMLInputElement;
     expect(consent.checked).toBe(false);
 
@@ -1323,23 +1307,24 @@ describe("RsvpView — plus-ones", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /Confirm the plus-one consented before storing/i,
     );
-    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
 
     fireEvent.click(consent);
     fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-    expect(JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string)).toEqual({
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
       status: "attending",
+      basis: BASIS,
       dietary: "No shellfish",
       dietaryPresets: [],
       dietaryConsent: true,
-      dietaryAttestation: ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.version,
+      dietaryAttestation: ORGANISER_PLUS_ONE_RSVP_ATTESTATION.version,
       dietaryAttestedName: "Kit Moss",
     });
   });
 
   it("asks the organiser to share the privacy page under a plus-one's attestation", async () => {
-    authFetchMock.mockResolvedValueOnce(json(PLUS_ONE_VIEW));
+    serve(PLUS_ONE_VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(findRow("Kit Moss")).toBeTruthy());
 
@@ -1347,7 +1332,7 @@ describe("RsvpView — plus-ones", () => {
     fireEvent.input(await screen.findByLabelText(/Anything else/i), {
       target: { value: "No shellfish" },
     });
-    const box = screen.getByLabelText(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text);
+    const box = screen.getByLabelText(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.text);
     const link = screen.getByRole("link", {
       name: /cireweddings\.com\/privacy/,
     }) as HTMLAnchorElement;
@@ -1365,16 +1350,14 @@ describe("RsvpView — plus-ones", () => {
   });
 
   it.each([
-    ["plus_one_changed", 409],
-    ["plus_one_dietary_unavailable", 422],
-    ["dietary_attestation_mismatch", 422],
-    ["dietary_attestation_outdated", 422],
+    ["plus_one_changed", 409, /This plus-one's name has changed\. Reload the page/],
+    ["plus_one_dietary_unavailable", 422, /This page is out of date/],
+    ["dietary_attestation_mismatch", 422, /This page is out of date/],
+    ["dietary_attestation_outdated", 422, /This page is out of date/],
   ] as const)(
     "asks for a reload when the API refuses the plus-one's attestation with %s",
-    async (error, status) => {
-      authFetchMock
-        .mockResolvedValueOnce(json(PLUS_ONE_VIEW))
-        .mockResolvedValueOnce(json({ error }, status));
+    async (error, status, words) => {
+      serve(PLUS_ONE_VIEW, json({ error }, status));
       render(() => <RsvpView weddingId="wed_a" canEdit />);
       await waitFor(() => expect(findRow("Kit Moss")).toBeTruthy());
 
@@ -1382,10 +1365,10 @@ describe("RsvpView — plus-ones", () => {
       fireEvent.input(await screen.findByLabelText(/Anything else/i), {
         target: { value: "No shellfish" },
       });
-      fireEvent.click(screen.getByLabelText(ORGANISER_PLUS_ONE_DIETARY_ATTESTATION.text));
+      fireEvent.click(screen.getByLabelText(ORGANISER_PLUS_ONE_RSVP_ATTESTATION.text));
       fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
 
-      expect(await screen.findByText(/This page is out of date/i)).toBeTruthy();
+      expect(await screen.findByText(words)).toBeTruthy();
     },
   );
 
@@ -1401,9 +1384,7 @@ describe("RsvpView — plus-ones", () => {
   ] as const) {
     it(`says, naming them, that a save keeps requirements the household ${what}`, async () => {
       const view = withSamDietary([...presets], text);
-      authFetchMock
-        .mockResolvedValueOnce(json(view))
-        .mockResolvedValueOnce(json(saved("p1", "maybe", "inviter_attested")));
+      serve(view, json(saved("p1", "maybe", "inviter_attested")));
       render(() => <RsvpView weddingId="wed_a" canEdit />);
       await waitFor(() => expect(findRow("Sam Lee")).toBeTruthy());
 
@@ -1417,9 +1398,11 @@ describe("RsvpView — plus-ones", () => {
 
       fireEvent.change(screen.getByLabelText(/Status/i), { target: { value: "maybe" } });
       fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
-      await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
-      expect(JSON.parse(authFetchMock.mock.calls[1]![1]?.body as string)).toEqual({
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.body).toEqual({
         status: "maybe",
+        basis: BASIS,
+        dietaryAttestedName: "Sam Lee",
       });
     });
   }
@@ -1432,7 +1415,7 @@ describe("RsvpView — plus-ones", () => {
   });
 
   it("offers the guest's wording, and none of the plus-one's, on an ordinary guest's row", async () => {
-    authFetchMock.mockResolvedValueOnce(json(PLUS_ONE_VIEW));
+    serve(PLUS_ONE_VIEW);
     render(() => <RsvpView weddingId="wed_a" canEdit />);
     await waitFor(() => expect(findRow("Bo Jones")).toBeTruthy());
 

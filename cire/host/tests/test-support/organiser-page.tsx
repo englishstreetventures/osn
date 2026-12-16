@@ -6,6 +6,7 @@ import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import { isReplyPath, replyReadOf, type RsvpList } from "./reply-read";
 
 /**
  * The organiser page as the browser tier draws it: the `frame` container, the
@@ -29,6 +30,9 @@ type Body = unknown | (() => unknown | Promise<unknown>);
 
 export interface PageRoutes {
   rsvps?: Body;
+  /** `GET …/guests/:guestId/rsvps/:eventId`. Left out, it is read off `rsvps`
+   *  when that is a plain list, for an event that asks nothing. */
+  reply?: Body;
   guests?: Body;
   events?: Body;
   households?: Body;
@@ -58,6 +62,11 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     const path = url.split("?")[0]!;
     if (url.includes("/invite?include=faqs")) return answer(routes.customisation ?? {});
     if (path.endsWith("/rsvps")) return answer(routes.rsvps ?? { events: [] });
+    if (isReplyPath(path)) {
+      return answer(
+        routes.reply ?? replyReadOf((routes.rsvps ?? { events: [] }) as RsvpList, path),
+      );
+    }
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.endsWith("/events")) return answer(routes.events ?? []);
     if (path.endsWith("/households")) return answer(routes.households ?? []);

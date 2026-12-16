@@ -432,6 +432,7 @@ describe("the replies draw near the screen", () => {
     const y = scrollY;
     const scrolls = everyFrame(() => scrollY - y);
     screen.getByRole("button", { name: "Save reply" }).click();
+    (await screen.findByRole("button", { name: "Record the no" })).click();
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
     await repliesStill();
     const paged = scrolls();
