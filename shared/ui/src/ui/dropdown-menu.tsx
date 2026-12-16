@@ -24,6 +24,7 @@ import {
   omit,
   onSettled,
   Show,
+  untrack,
   useContext,
   type Accessor,
   type ParentComponent,
@@ -78,7 +79,7 @@ const MenuStateContext = createContext<MenuState>();
 type DropdownMenuProps = {
   /** Whether the menu is open. Pass it with `onOpenChange` to control the menu. */
   open?: boolean;
-  /** Whether the menu starts open, when nothing passes `open`. */
+  /** Whether the menu starts open, when nothing passes `open`. Read once, as the menu mounts. */
   defaultOpen?: boolean;
   /**
    * Runs when the menu asks to open or close, with why in `details.reason`.
@@ -128,7 +129,7 @@ type DropdownMenuProps = {
  * drawn.
  */
 function DropdownMenu(props: DropdownMenuProps) {
-  const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);
+  const [held, setHeld] = createSignal(untrack(() => props.defaultOpen ?? false));
   const [present, setPresent] = createSignal(false, { ownedWrite: true });
   const controller = createMenuController();
   const isOpen = () => props.open ?? held();
