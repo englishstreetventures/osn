@@ -2092,7 +2092,16 @@ export const metricDeletionReplayBearerRefused = (result: DeletionReplayBearerRe
   deletionReplayBearerRefusals.inc({ result });
 
 /** The binding methods cire-api calls (`services/billing.ts`). */
-export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";
+export type BillingCallMethod =
+  | "check"
+  | "status"
+  | "checkout"
+  | "portal"
+  | "catalogue"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase";
 /** `refused`: the Worker answered with a reason; `unavailable`: it failed, timed out or is not bound. */
 type BillingCallOutcome = "ok" | "refused" | "unavailable";
 

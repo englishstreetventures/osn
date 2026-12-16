@@ -30,5 +30,9 @@ export function localBillingBinding(env: {
     checkout: (input) => call("checkout", [input]),
     portal: (input) => call("portal", [input]),
     catalogue: () => call("catalogue", []),
+    purchaseStatus: (input) => call("purchaseStatus", [input]),
+    completePurchase: (input) => call("completePurchase", [input]),
+    refundPurchase: (input) => call("refundPurchase", [input]),
+    acknowledgePurchase: (input) => call("acknowledgePurchase", [input]),
   };
 }

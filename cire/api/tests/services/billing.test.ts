@@ -9,6 +9,8 @@ import {
   type BillingBinding,
   BillingRefused,
   createBillingClient,
+  createPurchaseClient,
+  PurchaseRefused,
   vendorBillingFlags,
 } from "../../src/services/billing";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
@@ -262,6 +264,119 @@ describe("createBillingClient: what it counts", () => {
 
     const after = await Promise.all(cases.map(([method, outcome]) => count(method, outcome)));
     expect(after).toEqual(before.map((n) => n + 1));
+  });
+});
+
+describe("createPurchaseClient", () => {
+  const REFERENCE = "upg_bloom";
+  const PAID = {
+    ok: true,
+    reference: REFERENCE,
+    productId: "wedding_gold",
+    status: "paid",
+    acknowledgedStatus: null,
+    currency: "AUD",
+    amountTotal: 7900,
+    amountTax: 718,
+    amountRefundedByPerson: 0,
+    expiresAt: 1_780_000_000_000,
+  } as const;
+
+  it("calls each method with the reference and answers what the Worker says", async () => {
+    const { binding: b, calls } = fakeBillingBinding({
+      purchaseStatus: async () => PAID,
+      completePurchase: async () => ({ ok: true, status: "completed" }),
+      refundPurchase: async () => ({ ok: true, status: "refunding" }),
+      acknowledgePurchase: async () => ({ ok: true, status: "refunded", acknowledged: false }),
+    });
+    const client = createPurchaseClient(b);
+
+    expect(await Effect.runPromise(client.purchaseStatus(REFERENCE))).toEqual(PAID);
+    expect(await Effect.runPromise(client.completePurchase(REFERENCE))).toEqual({
+      ok: true,
+      status: "completed",
+    });
+    expect(await Effect.runPromise(client.refundPurchase(REFERENCE))).toEqual({
+      ok: true,
+      status: "refunding",
+    });
+    expect(await Effect.runPromise(client.acknowledgePurchase(REFERENCE, "refund_failed"))).toEqual(
+      { ok: true, status: "refunded", acknowledged: false },
+    );
+    expect(calls).toEqual([
+      { method: "purchaseStatus", input: { reference: REFERENCE } },
+      { method: "completePurchase", input: { reference: REFERENCE } },
+      { method: "refundPurchase", input: { reference: REFERENCE } },
+      { method: "acknowledgePurchase", input: { reference: REFERENCE, status: "refund_failed" } },
+    ]);
+  });
+
+  it("fails with the Worker's reason, and with unavailable when the call throws or nothing is bound", async () => {
+    const { binding: b } = fakeBillingBinding({
+      completePurchase: async () => ({ ok: false, error: "purchase_state_refused" }),
+      refundPurchase: () => Promise.reject(new Error("binding gone")),
+    });
+    const refused = await Effect.runPromise(
+      Effect.flip(createPurchaseClient(b).completePurchase(REFERENCE)),
+    );
+    expect(refused).toBeInstanceOf(PurchaseRefused);
+    expect(refused).toMatchObject({
+      method: "completePurchase",
+      reason: "purchase_state_refused",
+    });
+    expect(
+      await Effect.runPromise(Effect.flip(createPurchaseClient(b).refundPurchase(REFERENCE))),
+    ).toMatchObject({ method: "refundPurchase", reason: "unavailable" });
+    expect(
+      await Effect.runPromise(
+        Effect.flip(createPurchaseClient(undefined).purchaseStatus(REFERENCE)),
+      ),
+    ).toMatchObject({ method: "purchaseStatus", reason: "unavailable" });
+  });
+
+  it.each([
+    ["purchaseStatus", 10_000],
+    ["completePurchase", 10_000],
+    ["acknowledgePurchase", 10_000],
+    ["refundPurchase", 25_000],
+  ] as const)("gives up on a %s that never settles after %i ms", async (method, limit) => {
+    const { binding: b } = fakeBillingBinding({ [method]: () => new Promise(() => {}) });
+    const client = createPurchaseClient(b);
+    const run: Effect.Effect<unknown, PurchaseRefused> =
+      method === "acknowledgePurchase"
+        ? client.acknowledgePurchase(REFERENCE, "refunded")
+        : client[method](REFERENCE);
+    const refused = await Effect.runPromise(
+      Effect.gen(function* () {
+        const asking = yield* Effect.forkChild(Effect.flip(run));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust(`${limit - 1} millis`);
+        expect(asking.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 millis");
+        return yield* Fiber.join(asking);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(refused).toMatchObject({ method, reason: "unavailable" });
+  });
+
+  it("counts each call once, by method and outcome", async () => {
+    const { binding: b } = fakeBillingBinding({
+      purchaseStatus: async () => PAID,
+      completePurchase: async () => ({ ok: false, error: "purchase_state_refused" }),
+    });
+    const cases = [
+      { method: "purchaseStatus", outcome: "ok" },
+      { method: "completePurchase", outcome: "refused" },
+      { method: "refundPurchase", outcome: "unavailable" },
+    ] as const;
+    const count = () =>
+      Promise.all(cases.map((attrs) => counterValue(CIRE_METRICS.billingCalls, attrs)));
+    const before = await count();
+    const client = createPurchaseClient(b);
+    await Effect.runPromise(client.purchaseStatus(REFERENCE));
+    await Effect.runPromise(Effect.exit(client.completePurchase(REFERENCE)));
+    await Effect.runPromise(Effect.exit(client.refundPurchase(REFERENCE)));
+    expect(await count()).toEqual(before.map((n) => n + 1));
   });
 });
 
