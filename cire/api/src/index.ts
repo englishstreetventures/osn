@@ -20,7 +20,7 @@ import { setRunSecrets } from "./lib/run-secret";
 import { webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { assetReconcileService } from "./services/asset-reconcile";
-import { createBillingClient, vendorBillingFlags } from "./services/billing";
+import { createBillingClient, createPurchaseClient, vendorBillingFlags } from "./services/billing";
 import {
   claimReviewService,
   type ClaimReviewSweepOptions,
@@ -28,7 +28,10 @@ import {
 } from "./services/claim-review";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
-import { createOrganiserEmailLookupFromEnv } from "./services/osn-bridge";
+import {
+  createOrganiserEmailLookupFromEnv,
+  type OsnOrganiserEmailLookup,
+} from "./services/osn-bridge";
 import { purgeUnlessStopped } from "./services/purge-stop";
 import { reconcileDisabled } from "./services/r2-reconcile";
 import { sweepRealtimeSubscribeBudget } from "./services/realtime";
@@ -40,7 +43,9 @@ import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
 import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
-import { createUpgradeService, reportRefundsWaiting } from "./services/upgrades";
+import { settlePurchaseChanges } from "./services/upgrade-queue";
+import { createPurchaseSettler } from "./services/upgrade-settle";
+import { createUpgradeService, type RefundNotice, reportRefundsWaiting } from "./services/upgrades";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 import {
   buildWorker,
@@ -102,6 +107,33 @@ const misconfigured = (detail: string) =>
     status: 503,
     headers: { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" },
   });
+
+const emailLookupFrom = (env: Env): Promise<OsnOrganiserEmailLookup | null> =>
+  createOrganiserEmailLookupFromEnv({
+    osnApiUrl: env.OSN_API_URL,
+    arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
+    arcKeyId: env.CIRE_API_ARC_KEY_ID,
+  });
+
+const refundNotifier = (
+  env: Env,
+  lookupOnce: () => Promise<OsnOrganiserEmailLookup | null>,
+): ((refund: RefundNotice) => Effect.Effect<boolean, never, DbService>) | undefined => {
+  const { config } = resendEmailConfig(env, isDeployedTier(env));
+  if (config === null) return undefined;
+  return (refund) =>
+    Effect.promise(lookupOnce).pipe(
+      Effect.flatMap((lookup) =>
+        lookup === null
+          ? Effect.succeed(false)
+          : createOwnerNotices({
+              lookup,
+              emailLayer: makeResendEmailLive(config),
+              portalUrl: organiserOriginFrom(env.WEB_ORIGIN).replace(/\/+$/, ""),
+            }).refundIssued(refund),
+      ),
+    );
+};
 
 const handler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
@@ -201,11 +233,7 @@ const handler: ExportedHandler<Env> = {
 
     const resend = resendEmailConfig(env, isDeployedTier(env));
     const resendConfig = resend.config;
-    const organiserEmailLookup = await createOrganiserEmailLookupFromEnv({
-      osnApiUrl: env.OSN_API_URL,
-      arcPrivateKeyJwk: env.CIRE_API_ARC_PRIVATE_KEY,
-      arcKeyId: env.CIRE_API_ARC_KEY_ID,
-    });
+    const organiserEmailLookup = await emailLookupFrom(env);
     const giftSummaryNotifier =
       organiserEmailLookup && resendConfig
         ? (notices: readonly GiftSummaryNotice[]) =>
@@ -328,18 +356,10 @@ const handler: ExportedHandler<Env> = {
 
     const upgradeStripe = createStripeClientFromEnv(env);
     if (upgradeStripe) {
-      const refundNotices =
-        organiserEmailLookup && resendConfig
-          ? createOwnerNotices({
-              lookup: organiserEmailLookup,
-              emailLayer: makeResendEmailLive(resendConfig),
-              portalUrl: organiserOriginFrom(env.WEB_ORIGIN).replace(/\/+$/, ""),
-            })
-          : undefined;
       const upgrades = createUpgradeService({
         stripe: upgradeStripe,
         catalogue: createUpgradeCatalogue({ stripe: upgradeStripe, prices: {} }),
-        notifyRefund: refundNotices?.refundIssued,
+        notifyRefund: refundNotifier(env, () => Promise.resolve(organiserEmailLookup)),
       });
       runSweep(() =>
         runCire(
@@ -472,6 +492,28 @@ const handler: ExportedHandler<Env> = {
       );
     }
     if (isUnnamedTier(env)) await logUnnamedTier();
+  },
+
+  async queue(batch, env, ctx) {
+    installWorkersTracing(ctx.tracing);
+    if (!env.DB || !env.BILLING) {
+      await runCire(
+        Effect.logError("purchase changes handed back to the queue: a binding is missing", {
+          missing: env.DB ? "BILLING" : "DB",
+        }),
+      );
+      batch.retryAll();
+      return;
+    }
+    const db = createD1Db(createSessionRoutedClient(env.DB, "queue"));
+    let lookup: Promise<OsnOrganiserEmailLookup | null> | undefined;
+    const settler = createPurchaseSettler({
+      purchases: createPurchaseClient(env.BILLING),
+      notifyRefund: refundNotifier(env, () => (lookup ??= emailLookupFrom(env))),
+    });
+    await runInD1Session(env.DB, () =>
+      runCire(settlePurchaseChanges(settler, batch).pipe(Effect.provideService(DbService, db))),
+    );
   },
 };
 

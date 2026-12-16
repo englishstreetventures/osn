@@ -117,6 +117,7 @@ export const CIRE_METRICS = {
   rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
+  upgradeQueueMessages: "cire.upgrade.queue.messages",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
   tierUnlockCodeRedemptions: "cire.tier.unlock_code.redemptions",
   registryLinkPreview: "cire.registry.link_preview",
@@ -740,6 +741,8 @@ type UpgradePurchaseSettledAttrs = {
   tier: UpgradeTier;
   outcome: UpgradeSettleOutcome;
 };
+/** What became of one purchase change off the queue: `retried` went back to it, `malformed` was acked unread. */
+type UpgradeQueueOutcome = "settled" | "retried" | "malformed";
 type TierGatePaymentRequiredAttrs = { required_tier: PaidTier };
 /** How an unlock-code redemption ended. `refused` is every code that cannot be
  *  used — unknown, expired, used up, or already used by this wedding — which
@@ -793,7 +796,7 @@ export type RegistryLinkThumbResult =
   | "transform_paused";
 type RegistryLinkThumbAttrs = { result: RegistryLinkThumbResult };
 /** The Worker entry point a session-routed D1 client was built for. */
-export type D1SessionEntry = "fetch" | "scheduled";
+export type D1SessionEntry = "fetch" | "scheduled" | "queue";
 type D1SessionMissingAttrs = { entry: D1SessionEntry };
 type ImportSimpleAttrs = { result: "ok" | "error" };
 type ImportRowsAttrs = { entity: ImportEntity };
@@ -1060,8 +1063,15 @@ const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
 
 const upgradePurchaseSettled = createCounter<UpgradePurchaseSettledAttrs>({
   name: CIRE_METRICS.upgradePurchaseSettled,
-  description: "Upgrade purchases settled by the platform webhook, by tier and outcome",
+  description:
+    "Upgrade purchases settled, by the platform webhook or from the billing Worker, by tier and outcome",
   unit: "{purchase}",
+});
+
+const upgradeQueueMessages = createCounter<{ outcome: UpgradeQueueOutcome }>({
+  name: CIRE_METRICS.upgradeQueueMessages,
+  description: "Purchase changes taken off the billing Worker's queue, by outcome",
+  unit: "{message}",
 });
 
 const tierGatePaymentRequired = createCounter<TierGatePaymentRequiredAttrs>({
@@ -1727,6 +1737,9 @@ export const metricUpgradePurchaseSettled = (
   tier: UpgradeTier,
   outcome: UpgradeSettleOutcome,
 ): void => upgradePurchaseSettled.inc({ tier, outcome });
+
+export const metricUpgradeQueueMessage = (outcome: UpgradeQueueOutcome): void =>
+  upgradeQueueMessages.inc({ outcome });
 
 export const metricTierGatePaymentRequired = (requiredTier: PaidTier): void =>
   tierGatePaymentRequired.inc({ required_tier: requiredTier });
