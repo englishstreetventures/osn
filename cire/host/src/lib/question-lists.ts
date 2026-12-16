@@ -1,0 +1,88 @@
+import type { QuestionsApi, RsvpQuestion } from "./rsvp-questions-api";
+import { createSharedSignal } from "./shared-signal";
+
+type Lists = ReadonlyMap<string, readonly RsvpQuestion[]>;
+
+/**
+ * Each event's questions as the Questions page holds them, in their order.
+ *
+ * A write's answer goes into its own place in the list, and writes to one
+ * question go out one after another, so an older answer never lands on a newer
+ * one. A read whose answer was worked out before a write landed is thrown away
+ * and made again, so a list never goes back to what it was before the write;
+ * `settle` makes the reads that writes held up. `read` rejects only where the
+ * newest read of an event fails.
+ */
+export function createQuestionLists(api: QuestionsApi) {
+  const [lists, setLists] = createSharedSignal<Lists>(new Map());
+  const lastRead = new Map<string, number>();
+  const owed = new Set<string>();
+  const turns = new Map<string, Promise<void>>();
+  let writing = 0;
+  let written = 0;
+
+  const of = (eventId: string) => lists().get(eventId);
+
+  const set = (eventId: string, rows: readonly RsvpQuestion[]) =>
+    setLists((was) => new Map(was).set(eventId, rows));
+
+  async function read(eventId: string): Promise<void> {
+    const turn = (lastRead.get(eventId) ?? 0) + 1;
+    lastRead.set(eventId, turn);
+    const before = written;
+    const overtaken = () => lastRead.get(eventId) !== turn;
+    try {
+      const rows = await api.list(eventId);
+      if (overtaken()) return;
+      if (writing > 0) owed.add(eventId);
+      else if (written === before) set(eventId, rows);
+      else await read(eventId);
+    } catch (err) {
+      if (!overtaken()) throw err;
+    }
+  }
+
+  async function write<T>(key: string, task: () => Promise<T>): Promise<T> {
+    writing += 1;
+    const answer = (turns.get(key) ?? Promise.resolve()).then(task);
+    turns.set(
+      key,
+      answer.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    try {
+      return await answer;
+    } finally {
+      writing -= 1;
+      written += 1;
+    }
+  }
+
+  async function settle(): Promise<void> {
+    if (writing > 0) return;
+    const events = [...owed];
+    owed.clear();
+    await Promise.all(events.map((eventId) => read(eventId)));
+  }
+
+  const put = (question: RsvpQuestion) => {
+    const rows = of(question.eventId) ?? [];
+    const held = rows.some(({ id }) => id === question.id);
+    set(
+      question.eventId,
+      held ? rows.map((row) => (row.id === question.id ? question : row)) : [...rows, question],
+    );
+  };
+
+  const drop = (question: RsvpQuestion) =>
+    set(
+      question.eventId,
+      (of(question.eventId) ?? []).filter(({ id }) => id !== question.id),
+    );
+
+  return { of, set, read, write, settle, put, drop };
+}
+
+export type QuestionLists = ReturnType<typeof createQuestionLists>;

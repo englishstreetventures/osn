@@ -932,6 +932,7 @@ describe("ModuleShell", () => {
         ["Households", "-1"],
         ["Edit", "0"],
         ["RSVPs", "-1"],
+        ["Questions", "-1"],
       ]);
     });
 
@@ -957,21 +958,21 @@ describe("ModuleShell", () => {
     it("wraps at both ends", () => {
       renderShell({ module: "guests", sub: "list" });
       const list = tabs();
-      const [households, , rsvps] = list;
+      const [households, , , questions] = list;
       households!.focus();
       fireEvent.keyDown(households!, { key: "ArrowLeft" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "ArrowRight" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "ArrowRight" });
       expect(document.activeElement).toBe(households);
     });
 
     it("jumps to the ends with Home and End", () => {
       renderShell({ module: "guests", sub: "edit" });
-      const [households, edit, rsvps] = tabs();
+      const [households, edit, , questions] = tabs();
       edit!.focus();
       fireEvent.keyDown(edit!, { key: "End" });
-      expect(document.activeElement).toBe(rsvps);
-      fireEvent.keyDown(rsvps!, { key: "Home" });
+      expect(document.activeElement).toBe(questions);
+      fireEvent.keyDown(questions!, { key: "Home" });
       expect(document.activeElement).toBe(households);
     });
 

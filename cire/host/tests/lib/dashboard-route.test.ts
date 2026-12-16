@@ -419,4 +419,14 @@ describe("the RSVP page's event", () => {
     expect(serializeRoute(rsvps())).toBe("#/w/wed_1/guests/rsvps");
     expect(parseRoute("#/w/wed_1/guests/rsvps")).toEqual(rsvps());
   });
+
+  it("names the Questions page's event the same way, dot segments and all", () => {
+    const route: DashboardRoute = { ...rsvps("evt_2"), sub: "questions" } as DashboardRoute;
+    expect(parseRoute("#/w/wed_1/guests/questions/evt_2")).toEqual(route);
+    expect(serializeRoute(route)).toBe("#/w/wed_1/guests/questions/evt_2");
+    expect(parseRoute("#/w/wed_1/guests/questions/%2E%2E")).toEqual({
+      ...rsvps(),
+      sub: "questions",
+    });
+  });
 });

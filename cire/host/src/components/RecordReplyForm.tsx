@@ -39,6 +39,7 @@ import {
 } from "../lib/record-reply";
 import { CONSENT_BOX, type ReplyEditor } from "../lib/reply-editor";
 import type { RsvpStatus } from "../lib/rsvp-filter";
+import { TOUCH_TARGET } from "../lib/touch-target";
 
 interface RecordReplyFormProps {
   editor: ReplyEditor;
@@ -53,8 +54,7 @@ interface RecordReplyFormProps {
 
 const WORDS = "font-body text-text text-ui-base leading-ui-snug wrap-anywhere";
 const HINT = "font-body text-text-muted text-ui-sm leading-ui-normal";
-const TOUCH_TEXT_BUTTON =
-  "relative min-h-6 shrink-0 max-md:after:absolute max-md:after:-inset-x-2 max-md:after:-inset-y-2.5";
+const TEXT_BUTTON = `min-h-6 shrink-0 ${TOUCH_TARGET}`;
 
 const YES_NO = [
   { id: "yes", label: "Yes" },
@@ -515,7 +515,7 @@ function TextButton(props: {
     <Button
       variant="subtle"
       type="button"
-      class={TOUCH_TEXT_BUTTON}
+      class={TEXT_BUTTON}
       aria-label={props.name}
       disabled={props.locked}
       onClick={() => props.onClick()}

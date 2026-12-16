@@ -34,6 +34,7 @@ import {
   MailCheck as MailCheckNode,
   MailOpen as MailOpenNode,
   MapPin as MapPinNode,
+  MessageCircleQuestionMark as MessageCircleQuestionMarkNode,
   Moon as MoonNode,
   PackageCheck as PackageCheckNode,
   Palette as PaletteNode,
@@ -106,6 +107,11 @@ export const LogOut = /* @__PURE__ */ lucideIcon("log-out", LogOutNode);
 export const MailCheck = /* @__PURE__ */ lucideIcon("mail-check", MailCheckNode);
 export const MailOpen = /* @__PURE__ */ lucideIcon("mail-open", MailOpenNode);
 export const MapPin = /* @__PURE__ */ lucideIcon("map-pin", MapPinNode);
+export const MessageCircleQuestionMark = /* @__PURE__ */ lucideIcon(
+  "message-circle-question-mark",
+  MessageCircleQuestionMarkNode,
+  ["message-circle-question"],
+);
 export const Moon = /* @__PURE__ */ lucideIcon("moon", MoonNode);
 export const PackageCheck = /* @__PURE__ */ lucideIcon("package-check", PackageCheckNode);
 export const Palette = /* @__PURE__ */ lucideIcon("palette", PaletteNode);

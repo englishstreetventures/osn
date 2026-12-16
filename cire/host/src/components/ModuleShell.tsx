@@ -45,6 +45,7 @@ import {
   KeyRound,
   List,
   MailCheck,
+  MessageCircleQuestionMark,
   PackageCheck,
   Palette,
   PencilLine,
@@ -67,6 +68,7 @@ const loadEventsEditor = () => import("./EventsEditor");
 const loadGuestsEditor = () => import("./GuestsEditor");
 const loadInviteBuilder = () => import("./InviteBuilder");
 
+const loadQuestions = () => import("./QuestionsView");
 const loadRegistry = () => import("./RegistryView");
 const loadRegistrySettings = () => import("./RegistrySettingsView");
 const loadVendors = () => import("./VendorsView");
@@ -78,6 +80,7 @@ const loadRunSheet = () => import("./RunSheetView");
 const EventsEditor = lazy(loadEventsEditor);
 const GuestsEditor = lazy(loadGuestsEditor);
 const InviteBuilder = lazy(loadInviteBuilder);
+const QuestionsView = lazy(loadQuestions);
 const RegistryView = lazy(loadRegistry);
 const RegistrySettingsView = lazy(loadRegistrySettings);
 const VendorsView = lazy(loadVendors);
@@ -95,6 +98,7 @@ interface PanelLoaders {
 const PANEL_LOADERS: PanelLoaders = {
   "events:edit": loadEventsEditor,
   "guests:edit": loadGuestsEditor,
+  "guests:questions": loadQuestions,
   "invite:template": loadInviteBuilder,
   "invite:style": loadInviteBuilder,
   "invite:content": loadInviteBuilder,
@@ -138,9 +142,10 @@ interface ModuleShellProps {
   onModule: (module: Module, sub?: string) => void;
   /** Report a sub-view switch up so the parent updates the hash. */
   onSub: (sub: string) => void;
-  /** The event the RSVP page shows, from the hash. Absent: its first event. */
+  /** The event the RSVPs or Questions page shows, from the hash. Absent: the
+   *  first event. */
   rsvpEvent?: string;
-  /** Report the RSVP page's event switch up so the parent updates the hash. */
+  /** Report either page's event switch up so the parent updates the hash. */
   onRsvpEvent?: (eventId: string) => void;
   onWeddingUpdated?: (patch: { displayName: string; slug: string }) => void;
   /** An owner deleted the wedding from Settings (restorable until the ISO date). */
@@ -193,6 +198,7 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "list", label: "Households", icon: House },
     { id: "edit", label: "Edit", icon: PencilLine, edit: true },
     { id: "rsvps", label: "RSVPs", icon: MailCheck },
+    { id: "questions", label: "Questions", icon: MessageCircleQuestionMark },
   ],
   invite: [
     { id: "template", label: "Template", icon: Palette, edit: true },
@@ -696,6 +702,18 @@ export default function ModuleShell(props: ModuleShellProps) {
                       event={props.rsvpEvent}
                       onEvent={props.onRsvpEvent}
                     />
+                  </Show>
+                  <Show when={active() === "questions"}>
+                    <Loading fallback={<PanelLoading />}>
+                      <QuestionsView
+                        weddingId={props.weddingId}
+                        tier={props.tier}
+                        canEdit={props.canEdit}
+                        canManage={props.canManage}
+                        event={props.rsvpEvent}
+                        onEvent={props.onRsvpEvent}
+                      />
+                    </Loading>
                   </Show>
                 </Show>
 

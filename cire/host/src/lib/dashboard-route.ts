@@ -51,7 +51,7 @@ export const MODULE_SUBS = {
   budget: ["index"],
   vendors: ["index", "browse", "enquiries"],
   registry: ["list", "gifts", "settings"],
-  guests: ["list", "edit", "rsvps"],
+  guests: ["list", "edit", "rsvps", "questions"],
   seating: ["index"],
   invite: INVITE_VIEWS,
   settings: ["wedding", "hosts", "export"],
@@ -80,8 +80,8 @@ export type DashboardRoute =
       weddingId: string;
       module: Module;
       sub: string;
-      /** The event the RSVP page shows. Read and written only on guests/rsvps;
-       *  absent, the page shows its first event. */
+      /** The event the RSVPs or the Questions page shows. Read and written only
+       *  on those two; absent, the page shows its first event. */
       rsvpEvent?: string;
     }
   | { view: "security"; weddingId: null; module: Module; sub: string }
@@ -98,10 +98,10 @@ export type DashboardRoute =
       code?: string;
     };
 
-/** Whether a module and sub are the RSVP page, the one page whose address
- *  names an event. */
-export function isRsvpPage(module: Module, sub: string): boolean {
-  return module === "guests" && sub === "rsvps";
+/** Whether a module and sub are the RSVPs or the Questions page, the two whose
+ *  address names an event. */
+export function isEventPage(module: Module, sub: string): boolean {
+  return module === "guests" && (sub === "rsvps" || sub === "questions");
 }
 
 export const LIST_ROUTE: DashboardRoute = {
@@ -203,7 +203,7 @@ export function parseRoute(hash: string): DashboardRoute {
     const rsvpEvent = parts[4];
     if (
       route.weddingId !== null &&
-      isRsvpPage(route.module, route.sub) &&
+      isEventPage(route.module, route.sub) &&
       rsvpEvent &&
       !isDotSegment(rsvpEvent)
     ) {
@@ -238,7 +238,7 @@ export function serializeRoute(route: DashboardRoute): string {
   if (route.module === DEFAULT_MODULE && onDefaultSub) return `#/w/${id}`;
   if (onDefaultSub) return `#/w/${id}/${route.module}`;
   const page = `#/w/${id}/${route.module}/${route.sub}`;
-  if (route.rsvpEvent !== undefined && isRsvpPage(route.module, route.sub)) {
+  if (route.rsvpEvent !== undefined && isEventPage(route.module, route.sub)) {
     return `${page}/${encodeURIComponent(route.rsvpEvent)}`;
   }
   return page;

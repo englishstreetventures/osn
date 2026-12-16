@@ -76,6 +76,7 @@ import { haptic } from "../lib/touch-feedback";
 import { createWindowList, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
+import EventStrip from "./EventStrip";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import {
   ArrowDown,
@@ -834,23 +835,6 @@ export default function RsvpView(props: RsvpViewProps) {
     })),
   );
 
-  const eventStrip = () => (
-    <>
-      <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
-      <SegmentedTabs
-        items={eventItems()}
-        value={selected()?.event.id ?? ""}
-        onChange={selectEvent}
-        label="Events"
-        semantics="tabs"
-        tabId={tabId}
-        panelId={() => panelId}
-        scroll
-        class="mr-auto max-w-full min-w-0"
-      />
-    </>
-  );
-
   const replyItems = RSVP_FILTERS.map((reply) => {
     const tone = reply.key === "all" ? undefined : STATUS_META[reply.key].tone;
     return {
@@ -1070,7 +1054,13 @@ export default function RsvpView(props: RsvpViewProps) {
           {(section) => (
             <>
               <ViewBar slot="end">
-                {eventStrip()}
+                <EventStrip
+                  items={eventItems()}
+                  value={selected()?.event.id ?? ""}
+                  onChange={selectEvent}
+                  tabId={tabId}
+                  panelId={panelId}
+                />
                 <Show when={!compact()}>{download()}</Show>
               </ViewBar>
               <ViewBar slot="row2">{controls(section)}</ViewBar>

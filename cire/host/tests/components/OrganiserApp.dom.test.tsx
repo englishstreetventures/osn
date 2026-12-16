@@ -130,6 +130,8 @@ vi.mock("../../src/components/ModuleShell", async () => {
           {props.weddingId}
           <button onClick={() => props.onModule("guests")}>go-guests</button>
           <button onClick={() => props.onSub("rsvps")}>go-rsvps</button>
+          <button onClick={() => props.onSub("questions")}>go-questions</button>
+          <button onClick={() => props.onSub("list")}>go-households</button>
           <button onClick={() => props.onRsvpEvent?.("evt_2")}>pick-event</button>
           <button onClick={() => props.onModule("invite", "codes")}>go-invite-codes</button>
           <button onClick={() => props.onModule("guests", "codes")}>go-guests-codes</button>
@@ -890,6 +892,23 @@ describe("OrganiserApp Dashboard", () => {
     fireEvent.click(screen.getByText("go-guests"));
     expect(window.location.hash).toBe("#/w/wed_a/guests");
     expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("");
+  });
+
+  it("keeps the event between RSVPs and Questions, and drops it on another tab", async () => {
+    history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_2");
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("go-questions"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/questions/evt_2");
+    fireEvent.click(screen.getByText("pick-event"));
+    fireEvent.click(screen.getByText("go-rsvps"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests/rsvps/evt_2");
+    fireEvent.click(screen.getByText("go-households"));
+    expect(window.location.hash).toBe("#/w/wed_a/guests");
   });
 
   it("aliases a pre-IA bookmark (#/weddings/:id/:tab) forward to the new module route", async () => {

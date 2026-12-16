@@ -28,7 +28,7 @@ import {
   type DashboardRoute,
   DEFAULT_MODULE,
   defaultSub,
-  isRsvpPage,
+  isEventPage,
   isSubOf,
   LIST_ROUTE,
   type Module,
@@ -489,12 +489,19 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   function selectSub(sub: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    setRoute({ view: "weddings", weddingId: r.weddingId, module: r.module, sub }, "replace");
+    const next: DashboardRoute = {
+      view: "weddings",
+      weddingId: r.weddingId,
+      module: r.module,
+      sub,
+      rsvpEvent: isEventPage(r.module, sub) ? r.rsvpEvent : undefined,
+    };
+    setRoute(next, "replace");
   }
 
   function selectRsvpEvent(rsvpEvent: string) {
     const r = route();
-    if (r.view !== "weddings" || r.weddingId === null || !isRsvpPage(r.module, r.sub)) return;
+    if (r.view !== "weddings" || r.weddingId === null || !isEventPage(r.module, r.sub)) return;
     setRoute({ ...r, rsvpEvent }, "replace");
   }
 
