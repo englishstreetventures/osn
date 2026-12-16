@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 
-import { startBillingServer, type BillingServer } from "./billing";
+import { subscribe } from "./billing";
 import {
   ARTIFACT_DIR,
   BILLING_ACTIVE_AT_BOOT,
@@ -254,6 +254,8 @@ async function bootStack(
       .map(async (spec) => {
         await built(spec);
         await ready(spec, start(spec));
+        if (spec.name !== "billing") return;
+        await Promise.all(BILLING_ACTIVE_AT_BOOT.map((ref) => subscribe(ref)));
       }),
   ]);
 }
@@ -268,7 +270,7 @@ async function apisOnLoopbackAlone(): Promise<void> {
   }
   const apis = Object.fromEntries(
     appSpecs()
-      .filter((spec) => spec.command === API_COMMAND)
+      .filter((spec) => spec.command === API_COMMAND || spec.name === "billing")
       .map((spec) => [spec.name, PORTS[spec.name]]),
   );
   const open = await answeringAt(address, apis);
@@ -298,13 +300,11 @@ export async function launch(options: LaunchOptions): Promise<number> {
   let mail: MailServer | null = null;
   let stripe: StripeServer | null = null;
   let issuer: IssuerServer | null = null;
-  let billing: BillingServer | null = null;
   let zap: ZapServer | null = null;
   const stopMail = async (): Promise<void> => {
     await mail?.stop();
     await stripe?.stop();
     await issuer?.stop();
-    await billing?.stop();
     await zap?.stop();
   };
   stopOnSignal(procs, stopMail);
@@ -317,7 +317,6 @@ export async function launch(options: LaunchOptions): Promise<number> {
       now: () => CLOCK_T0 + (Date.now() - realStart),
     });
     issuer = await startIssuerServer(PORTS.issuer, () => CLOCK_T0 + (Date.now() - realStart));
-    billing = startBillingServer(PORTS.billing, BILLING_ACTIVE_AT_BOOT);
     zap = startZapServer(
       PORTS.zap,
       () => CLOCK_T0 + (Date.now() - realStart),

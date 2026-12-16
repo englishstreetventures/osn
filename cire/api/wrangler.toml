@@ -151,8 +151,9 @@ ZAP_API_URL = "http://localhost:3002"
 # tier here sets it. See wiki/shared/email.md.
 #
 # BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a tier. Both are
-# read only by src/local.ts, the Bun dev server, for the E2E suite's stand-ins:
-# the first answers the BILLING binding over HTTP from a loopback origin
+# read only by src/local.ts, the Bun dev server, for the E2E suite and the
+# devloop: the first answers the BILLING binding over HTTP from a local billing
+# Worker on a loopback or *.localhost origin
 # (src/lib/local-billing.ts); the second, `true`, builds vendor chat against
 # ZAP_API_URL. A deployed tier binds BILLING as a service binding (cire/infra)
 # and builds vendor chat in src/index.ts. The secret inventory forbids both.

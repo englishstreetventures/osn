@@ -437,6 +437,7 @@ answer on portless hostnames rather than ports ([[devloop-urls]]).
 
 ```bash
 # Dev — cire API + guest + organiser, plus @osn/api (organiser sign-in needs the issuer)
+# and the billing Worker on local Stripe (https://billing.cire.localhost)
 bun run dev:cire
 bun run --cwd cire/invites dev       # guest site only    → https://invite.cire.localhost
 bun run --cwd cire/host dev          # organiser portal   → https://host.cire.localhost

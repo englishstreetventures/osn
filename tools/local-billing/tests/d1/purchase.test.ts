@@ -290,6 +290,22 @@ describe("a vendor subscription through the local billing Worker", () => {
 });
 
 describe("bun run start", () => {
+  test("on saved state it cannot read, says which directory to remove and exits 1", async () => {
+    const env = await testEnv();
+    const state = env.BILLING_LOCAL_STATE ?? "";
+    writeFileSync(join(state, "stripe.json"), JSON.stringify({ version: 0 }));
+    const child = Bun.spawn(["bun", "run", "start"], {
+      cwd: join(REPO_ROOT, "tools/local-billing"),
+      env: { ...process.env, ...env },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("local-billing: failed to start: local Stripe's saved state");
+    expect(stderr).toContain(`remove ${state}`);
+  });
+
   test("boots the Worker from the command line and serves a call", async () => {
     const env = await testEnv();
     const child = Bun.spawn(["bun", "run", "start"], {

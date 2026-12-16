@@ -1,80 +1,91 @@
-/** One call the stand-in served. `ref` and `feature` are `""` where the call had none. */
+import { ORIGINS, VENDOR_PORTAL_ORIGIN } from "./config";
+
+/** One call the billing Worker's bridge passed on. `ref` and `feature` are `""` where the call had none. */
 export interface BillingCall {
   readonly method: string;
   readonly ref: string;
   readonly feature: string;
 }
 
-export interface BillingServer {
-  readonly port: number;
-  readonly calls: readonly BillingCall[];
-  stop(): Promise<void>;
+interface Subscription {
+  readonly subscriptionId: string;
+  readonly status: string;
 }
 
-const UNAVAILABLE = { ok: false, error: "unavailable" } as const;
-
-function wellFormedRef(ref: string): boolean {
-  const at = ref.lastIndexOf(":");
-  if (at < 0) return false;
-  const issuer = ref.slice(0, at);
-  const orgId = ref.slice(at + 1);
-  if (!URL.canParse(issuer)) return false;
-  const url = new URL(issuer);
-  return (
-    (url.protocol === "https:" || url.protocol === "http:") &&
-    url.origin === issuer &&
-    orgId !== "" &&
-    orgId.trim() === orgId
-  );
+interface Answer {
+  readonly ok: boolean;
+  readonly url?: string;
+  readonly allowed?: boolean;
+  readonly subscriptions?: readonly Subscription[];
+  readonly deliveries?: ReadonlyArray<{ readonly delivered: boolean }>;
 }
 
-function checkAnswer(active: ReadonlySet<string>, ref: string, feature: string) {
-  if (!wellFormedRef(ref)) return { ok: false, error: "invalid_ref" } as const;
-  if (feature !== "vendor_pro") return { ok: false, error: "unknown_feature" } as const;
-  return active.has(ref)
-    ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
-    : { ok: true, allowed: false, reason: "none", status: null, until: null };
-}
-
-/** `activeAtBoot`: the references that hold `vendor_pro` when the run starts. */
-export function startBillingServer(port: number, activeAtBoot: Iterable<string>): BillingServer {
-  const active = new Set(activeAtBoot);
-  const calls: BillingCall[] = [];
-
-  const server = Bun.serve({
-    port,
-    hostname: "127.0.0.1",
-    async fetch(request) {
-      const url = new URL(request.url);
-      if (request.method === "POST" && url.pathname === "/__e2e/billing/state") {
-        const { ref, active: on } = (await request.json()) as { ref?: unknown; active?: unknown };
-        if (typeof ref !== "string" || typeof on !== "boolean") {
-          return new Response("ref and active are required", { status: 400 });
-        }
-        if (on) active.add(ref);
-        else active.delete(ref);
-        return new Response(null, { status: 204 });
-      }
-      if (request.method === "GET" && url.pathname === "/__e2e/billing/calls") {
-        return Response.json(calls);
-      }
-      const method = url.pathname.slice(1);
-      if (request.method !== "POST" || !/^[a-z]+$/.test(method)) {
-        return new Response("not found", { status: 404 });
-      }
-      const args: unknown = await request.json().catch(() => null);
-      const list = Array.isArray(args) ? args : [];
-      const ref = typeof list[0] === "string" ? list[0] : "";
-      const feature = method === "check" && typeof list[1] === "string" ? list[1] : "";
-      calls.push({ method, ref, feature });
-      if (method === "check") return Response.json(checkAnswer(active, ref, feature));
-      if (method === "forget") {
-        if (!wellFormedRef(ref)) return Response.json({ ok: false, error: "invalid_ref" });
-        return Response.json({ ok: true, forgotten: active.delete(ref) });
-      }
-      return Response.json(UNAVAILABLE);
-    },
+async function post(path: string, body?: readonly unknown[]): Promise<Answer> {
+  const response = await fetch(`${ORIGINS.billing}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`billing ${path} answered ${response.status}: ${text}`);
+  const answer = JSON.parse(text) as Answer;
+  if (!answer.ok) throw new Error(`billing ${path} refused: ${text}`);
+  return answer;
+}
 
-  return { port: server.port ?? port, calls, stop: () => server.stop(true) };
+async function stripe(path: string): Promise<void> {
+  const { deliveries = [] } = await post(`/__local/stripe/${path}`);
+  if (deliveries.length === 0 || deliveries.some((delivery) => !delivery.delivered)) {
+    throw new Error(`billing ${path}: an event was not delivered: ${JSON.stringify(deliveries)}`);
+  }
+}
+
+async function subscriptions(ref: string): Promise<readonly Subscription[]> {
+  return (await post("/status", [ref])).subscriptions ?? [];
+}
+
+const ENDED = "canceled";
+
+/** Every call cire-api, osn-api and this module have made to the Worker, oldest first. */
+export async function billingCalls(): Promise<readonly BillingCall[]> {
+  return (await (await fetch(`${ORIGINS.billing}/__local/calls`)).json()) as readonly BillingCall[];
+}
+
+/** Whether the Worker lets `ref` use `vendor_pro`, through the `check` cire-api makes; it counts in {@link billingCalls}. */
+export async function holdsVendorPro(ref: string): Promise<boolean> {
+  return (await post("/check", [ref, "vendor_pro"])).allowed === true;
+}
+
+/**
+ * Subscribes `ref` as a vendor does: a Checkout session, paid at local Stripe,
+ * whose signed events the Worker has taken by the time this resolves. Answers
+ * the new subscription's status: `trialing` the first time, `active` once the
+ * customer has had its trial. Makes no `check` call.
+ */
+export async function subscribe(ref: string): Promise<string> {
+  const { url = "" } = await post("/checkout", [
+    {
+      ref,
+      plan: "vendor_pro_monthly",
+      currency: "AUD",
+      successUrl: `${VENDOR_PORTAL_ORIGIN}/billing/done`,
+      cancelUrl: `${VENDOR_PORTAL_ORIGIN}/billing`,
+    },
+  ]);
+  const session = new URL(url).pathname.split("/").at(-1) ?? "";
+  await stripe(`sessions/${encodeURIComponent(session)}/complete`);
+  const live = (await subscriptions(ref)).filter(({ status }) => status !== ENDED);
+  return live.map(({ status }) => status).join(" ");
+}
+
+/** Cancels the one live subscription `ref` holds and answers its status after. Makes no `check` call. */
+export async function endSubscription(ref: string): Promise<string> {
+  const live = (await subscriptions(ref)).filter(({ status }) => status !== ENDED);
+  const [only] = live;
+  if (only === undefined || live.length > 1) {
+    throw new Error(`billing: ${live.length} live subscriptions to end, not one`);
+  }
+  await stripe(`subscriptions/${encodeURIComponent(only.subscriptionId)}/cancel`);
+  const after = await subscriptions(ref);
+  return after.find((sub) => sub.subscriptionId === only.subscriptionId)?.status ?? "gone";
 }

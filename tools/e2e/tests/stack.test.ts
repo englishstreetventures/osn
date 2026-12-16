@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { API_COMMAND, appSpecs, baseEnv, INHERITED_ENV } from "../src/stack";
+import { API_COMMAND, appSpecs, baseEnv, CLOCK_MODULE, INHERITED_ENV } from "../src/stack";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -81,6 +81,13 @@ describe("appSpecs in Stripe test mode", () => {
 });
 
 describe("appSpecs", () => {
+  test("the billing Worker listens on loopback alone, off the suite clock its Stripe and workerd cannot share", () => {
+    const billing = appSpecs().find((s) => s.name === "billing");
+    expect(billing?.env["BILLING_LOCAL_HOST"]).toBe("127.0.0.1");
+    expect(billing?.command).not.toContain(CLOCK_MODULE);
+    expect(billing?.command).toContain("--no-env-file");
+  });
+
   test("every frontend is told its API origin, so no .env file can redirect it", () => {
     const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
     expect(byName["musubi"]?.["VITE_OSN_ISSUER_URL"]).toBe("http://localhost:4000");

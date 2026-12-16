@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-16
 ---
 
 # The billing Worker
@@ -299,8 +299,17 @@ Cloudflare's, and [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts)
 answers every Stripe call the Worker makes.
 
 ```bash
-bun run --cwd tools/local-billing start
+bun run --cwd tools/local-billing start   # alone
+bun run dev:cire                          # with cire, on https://billing.cire.localhost
 ```
+
+`dev:cire` starts it on its portless host ([[devloop-urls]]) and points cire-api and
+osn-api at it through `BILLING_HTTP_URL`. Nothing in cire calls it until
+`VENDOR_BILLING_CHECKOUT_ENABLED` or `VENDOR_BILLING_ENFORCED` is `true` in
+`cire/api/.env` ([[cire-vendor-billing]]). A checkout's page is a `checkout.stripe.com`
+address that does not exist: pay it with the `complete` route below and the
+address's last segment. The E2E suite runs it too, on port 8790, and refuses to
+start while another process holds that port.
 
 | Part | What runs locally |
 |---|---|
@@ -322,14 +331,18 @@ bun run --cwd tools/local-billing start
 | `POST /__local/stripe/sessions/<id>/expire-quietly` | The session runs out and its event is lost, so only the cron finds it |
 | `POST /__local/stripe/subscriptions/<id>/cancel` | The subscription ends: `customer.subscription.deleted` |
 
-The Stripe routes answer 404 for an id local Stripe does not hold, and 409 for
+Every `/__local/*` route answers 503 until the database is migrated, which the
+E2E launcher waits out. The Stripe routes answer 404 for an id local Stripe does not hold, and 409 for
 a session that is not open, a subscription session whose customer is
 deleted, or a subscription already cancelled.
 
 The runner refuses to start, naming the variable and never its value, when
 `BILLING_LOCAL_HOST` is not `127.0.0.1`, `localhost` or `::1`, when
 `BILLING_STRIPE_SECRET_KEY` is not an `sk_test_` or `rk_test_` key, or when
-`BILLING_EVENTS_URL` is not a bare loopback origin. The bridge answers 403 to a
+`BILLING_EVENTS_URL` is not a bare loopback origin. When it fails later, on saved
+state from another version for one, it says why, names the state directory to
+remove and exits 1; under `turbo dev` that stops the other dev servers with it.
+The bridge answers 403 to a
 request whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `[::1]`,
 `*.localhost`) or that carries an `Origin` header, which every browser `POST`
 and every cross-origin request carries, and to `/__local/*` when a browser
@@ -348,7 +361,7 @@ its own Workers hold, and local Stripe needs the Worker's Stripe key.
 
 | Variable | Default |
 |---|---|
-| `BILLING_LOCAL_HOST`, `BILLING_LOCAL_PORT` | `127.0.0.1`, `8790`; port `0` takes any free port |
+| `BILLING_LOCAL_HOST`, `BILLING_LOCAL_PORT` | `127.0.0.1`; the `PORT` portless sets, else `8790`; port `0` takes any free port |
 | `BILLING_LOCAL_STATE` | `.local-billing/` at the repository root, which git ignores. It holds the D1, `stripe.json` and the bundle; to start again, remove the directory whole |
 | `BILLING_LOCAL_CRON` | on; `off` stops it |
 | `BILLING_STRIPE_SECRET_KEY` | unset: a new `sk_test_local_` key drawn at each boot, which never leaves the machine |

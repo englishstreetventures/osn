@@ -7,7 +7,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[contributing]]"
   - "[[passkey-primary]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 
 # Devloop URLs
@@ -45,6 +45,7 @@ bunx portless clean              # undo it all: state, CA trust entry, hosts blo
 | `@cire/vendor` | `https://vendor.cire.localhost` |
 | `@cire/api` | `https://api.cire.localhost` |
 | `@zap/api` | `https://zap.cire.localhost` |
+| `@tools/local-billing` | `https://billing.cire.localhost` |
 | `@tools/lab` | `https://lab.localhost` |
 
 The names mirror production hostnames — `id.musubi` for `id.musubi.social`, `host.cire` for `host.cireweddings.com`. `@tools/lab` is the exception: the component lab has no production host, so it is simply `lab`.
@@ -67,7 +68,7 @@ Nothing collides, and no worktree has to wait for another to give up a port. The
 
 Because that branch prefix exists, no app can be told where its siblings live from a committed `.env`: the answer differs per worktree.
 
-`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest.
+`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. One, `BILLING_HTTP_URL`, is for the local servers alone: it names the local billing Worker to cire-api and osn-api. They take only a loopback or `*.localhost` origin and stop on any other, so `dev-env` leaves it out under another TLD.
 
 ```mermaid
 flowchart LR
@@ -116,7 +117,7 @@ PORTLESS=0 bun run dev                # whole devloop on the old fixed ports
 bun run --cwd cire/host dev:app       # one app, no proxy at all
 ```
 
-Without `PORTLESS_URL`, `dev-env` exports nothing, so each app falls back to its own default for every sibling origin, and those defaults do not all line up with the `DEV_APPS` ports: osn-api's `OSN_ORIGIN` defaults to `http://localhost:5173`, not Musubi's `1422`. Set the sibling variables yourself, as `tools/e2e/src/stack.ts` does for the E2E suite ([[testing-patterns#The end-to-end suite]]).
+Without `PORTLESS_URL`, `dev-env` exports nothing, so each app falls back to its own default for every sibling origin, and those defaults do not all line up with the `DEV_APPS` ports: osn-api's `OSN_ORIGIN` defaults to `http://localhost:5173`, not Musubi's `1422`. Set the sibling variables yourself, as `tools/e2e/src/stack.ts` does for the E2E suite ([[testing-patterns#The end-to-end suite]]). `BILLING_HTTP_URL` has no default at all: to reach the local billing Worker, set it to `http://localhost:8790` for cire-api and osn-api, and set `BILLING_RETURN_ORIGINS=http://localhost:4326` and `BILLING_PURCHASE_RETURN_ORIGINS=http://localhost:4322` for the Worker.
 
 `PORTLESS` is in `globalPassThroughEnv` in `turbo.json`. Turbo 2 runs strict env
 mode, which hands each task only the variables it is told to, so without that

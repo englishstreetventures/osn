@@ -17,7 +17,11 @@ const config = (() => {
 })();
 
 const { startLocalBilling } = await import("./runner");
-const billing = await startLocalBilling(config);
+const billing = await startLocalBilling(config).catch((error: unknown) => {
+  say(`failed to start: ${error instanceof Error ? error.message : String(error)}`);
+  say(`to start again from an empty database, remove ${config.stateDir}`);
+  process.exit(1);
+});
 say(`the local billing Worker on ${billing.url}`);
 say(
   `migrations applied this boot: ${billing.applied.length === 0 ? "none" : billing.applied.join(", ")}`,

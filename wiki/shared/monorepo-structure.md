@@ -174,7 +174,7 @@ shared/
 tools/                 # local-only developer tooling, never shipped
   e2e/                 # @tools/e2e — the end-to-end suite (`bun run test:e2e`)
   lab/                 # @tools/lab — component / three.js scratchpad (`bun run dev:lab`)
-  local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run --cwd tools/local-billing start`)
+  local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics
   pr-metrics/          # @tools/pr-metrics — the session-performance cards themselves
