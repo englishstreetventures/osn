@@ -20,7 +20,7 @@ import {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-const APPS = ["osnApi", "cireApi", "cireHost", "cireInvites"] as const;
+const APPS = ["osnApi", "cireApi", "billing", "cireHost", "cireInvites"] as const;
 
 const LISTEN_READY_MS = 30_000;
 

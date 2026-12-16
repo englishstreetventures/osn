@@ -1562,7 +1562,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
       );
     });
     expect(suiteSteps).toEqual([
-      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 720 bun run test:e2e",
+      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e",
     ]);
   });
 

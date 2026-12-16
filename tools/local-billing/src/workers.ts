@@ -24,6 +24,8 @@ export const BRIDGED_METHODS: readonly string[] = Object.keys(SERVICE_METHODS);
  * front of Miniflare can strip; so the billing Worker's webhook holds by its
  * signing secret, drawn at each boot, and not by this bridge. The bridge
  * refuses any request whose `Host` is not a loopback name or `*.localhost`,
+ * any a proxy passed on for another machine (an `X-Forwarded-For` address
+ * that is not loopback, or an `X-Forwarded-Host` that is not such a name),
  * and any that carries `Origin`, which every browser `POST` and every
  * cross-origin request carries; `/__local/*` it also refuses when a browser
  * marks it `Sec-Fetch-Site` other than `none`. Then `POST /webhook` goes to
@@ -35,8 +37,21 @@ export const BRIDGED_METHODS: readonly string[] = Object.keys(SERVICE_METHODS);
 export const BRIDGE_SCRIPT = `
 const SECRET_HEADER = ${JSON.stringify(SECRET_HEADER)};
 const LOOPBACK_HOST = /^(?:localhost|127\\.0\\.0\\.1|\\[::1\\]|(?:[a-z0-9-]+\\.)+localhost)(?::\\d{1,5})?$/i;
+const LOOPBACK_ADDRESS = /^(?:::1|(?:::ffff:)?127(?:\\.\\d{1,3}){3})$/i;
 
 const refuse = (status, reason) => new Response(reason, { status });
+
+const each = (value) => (value === null ? [] : value.split(",").map((one) => one.trim()));
+
+const fromThisMachine = (headers) => {
+  const host = headers.get("host");
+  return (
+    host !== null &&
+    LOOPBACK_HOST.test(host) &&
+    each(headers.get("x-forwarded-for")).every((one) => LOOPBACK_ADDRESS.test(one)) &&
+    each(headers.get("x-forwarded-host")).every((one) => LOOPBACK_HOST.test(one))
+  );
+};
 
 const refOf = (args) => {
   const [first] = args;
@@ -50,8 +65,7 @@ const refOf = (args) => {
 
 export default {
   async fetch(request, env) {
-    const host = request.headers.get("host");
-    if (host === null || !LOOPBACK_HOST.test(host) || request.headers.has("origin")) {
+    if (!fromThisMachine(request.headers) || request.headers.has("origin")) {
       return refuse(403, "forbidden");
     }
     const headers = new Headers(request.headers);

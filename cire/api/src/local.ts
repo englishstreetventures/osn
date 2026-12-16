@@ -165,7 +165,7 @@ appOptions.vendorBillingInrEnabled = billingFlags.inrEnabled;
 const billingBinding = localBillingBinding({ BILLING_HTTP_URL: process.env.BILLING_HTTP_URL });
 if (billingBinding) {
   appOptions.billingBinding = billingBinding;
-  runCireSync(Effect.logInfo("dev: billing binding answered by a local stand-in"));
+  runCireSync(Effect.logInfo("dev: billing binding answered by a local billing Worker"));
 }
 
 if (process.env.CIRE_LOCAL_VENDOR_CHAT === "true") {

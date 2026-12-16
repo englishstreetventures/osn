@@ -4,9 +4,10 @@ import { createLocalRoutes, SECRET_HEADER } from "../src/local";
 
 const SECRET = "a".repeat(64);
 
-const routes = () =>
+const routes = (ready = true) =>
   createLocalRoutes({
     secret: SECRET,
+    ready: () => ready,
     eventsUrl: null,
     scheduled: async () => "ok",
     stripe: {
@@ -41,6 +42,20 @@ describe("the Node side refuses any request without the boot's secret", () => {
     }
     expect(local.calls).toEqual([]);
     expect(local.events).toEqual([]);
+  });
+
+  test("with it, every admin route answers 503 until the Worker's database is migrated", async () => {
+    const local = routes(false);
+    const headers = { [SECRET_HEADER]: SECRET };
+    for (const [method, path] of [
+      ["GET", "/__local/calls"],
+      ["GET", "/__local/events"],
+      ["POST", "/__local/scheduled"],
+      ["POST", "/__local/stripe/sessions/cs_1/complete"],
+    ] as const) {
+      const answer = await local.handle(new Request(`http://local${path}`, { method, headers }));
+      expect(answer.status, path).toBe(503);
+    }
   });
 
   test("with it, a call is recorded and read back", async () => {

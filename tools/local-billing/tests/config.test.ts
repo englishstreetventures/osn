@@ -65,6 +65,12 @@ describe("boot refuses a listen port that is not a port number", () => {
     expect(readConfig({ BILLING_LOCAL_PORT: "65535" }).port).toBe(65_535);
     expect(readConfig({}).port).toBe(8790);
   });
+
+  test("PORT, which portless sets, is taken when BILLING_LOCAL_PORT is unset, and refused by its own name", () => {
+    expect(readConfig({ PORT: "4123" }).port).toBe(4123);
+    expect(readConfig({ PORT: "4123", BILLING_LOCAL_PORT: "8791" }).port).toBe(8791);
+    expect(refusal({ PORT: "abc" }).variable).toBe("PORT");
+  });
 });
 
 describe("boot refuses a BILLING_EVENTS_URL that is not a bare loopback origin", () => {

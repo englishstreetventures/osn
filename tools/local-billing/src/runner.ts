@@ -129,13 +129,21 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
     return result.outcome;
   };
 
-  const local = createLocalRoutes({ secret, stripe, scheduled, eventsUrl: config.eventsUrl });
+  let migrated = false;
+  const local = createLocalRoutes({
+    secret,
+    ready: () => migrated,
+    stripe,
+    scheduled,
+    eventsUrl: config.eventsUrl,
+  });
   const outbound = stripeOutbound(stripe, config.secretKey);
 
   const miniflare = new Miniflare({
     host: config.host,
     port: config.port,
     d1Persist: d1PersistDir(config.stateDir),
+    cf: false,
     workers: [
       {
         name: "bridge",
@@ -196,6 +204,7 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
       await miniflare.getD1Database("DB", "billing"),
       config.migrationsDir,
     );
+    migrated = true;
   } catch (error) {
     stripe.close();
     await miniflare.dispose();

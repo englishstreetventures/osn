@@ -299,7 +299,7 @@ export interface BuildParts {
   deletionRecordBucket?: DeletionRecordBucket | null;
   /**
    * The billing Worker's `forget`: the `BILLING` service binding on Workers,
-   * the loopback stand-in `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
+   * the local billing Worker `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;

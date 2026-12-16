@@ -93,6 +93,42 @@ describe("the bridge refuses", () => {
       "an Origin header on the webhook",
       { path: "/webhook", headers: { ...json, Origin: "https://evil.test" }, body: "{}" },
     ],
+    [
+      "a call a proxy passed on for another machine",
+      { path: "/forget", headers: { ...json, "X-Forwarded-For": "192.168.1.20" }, body: CHECK },
+    ],
+    [
+      "a call from another machine that claims a loopback address first",
+      {
+        path: "/check",
+        headers: { ...json, "X-Forwarded-For": "127.0.0.1, 192.168.1.20" },
+        body: CHECK,
+      },
+    ],
+    [
+      "a forwarded address that only starts like loopback",
+      {
+        path: "/check",
+        headers: { ...json, "X-Forwarded-For": "127.0.0.1.evil.test" },
+        body: CHECK,
+      },
+    ],
+    [
+      "another machine on the admin routes",
+      { path: "/__local/calls", method: "GET", headers: { "X-Forwarded-For": "203.0.113.7" } },
+    ],
+    [
+      "a call a proxy took on a name that is not local",
+      {
+        path: "/check",
+        headers: {
+          ...json,
+          "X-Forwarded-For": "127.0.0.1",
+          "X-Forwarded-Host": "billing.cire.local",
+        },
+        body: CHECK,
+      },
+    ],
   ] as const)("%s with 403", async (_name, sent) => {
     expect(await sendRaw(sent)).toBe(403);
   });
@@ -168,6 +204,17 @@ describe("the bridge serves", () => {
         body: CHECK,
       }),
     ).toBe(200);
+    for (const from of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "127.0.0.1, ::1"]) {
+      expect(
+        await sendRaw({
+          path: "/__local/calls",
+          method: "GET",
+          host: `billing.cire.localhost:${port}`,
+          headers: { "X-Forwarded-For": from, "X-Forwarded-Host": "billing.cire.localhost:1355" },
+        }),
+        from,
+      ).toBe(200);
+    }
     const answer = await fetch(`${billing.url}/check`, {
       method: "POST",
       headers: json,

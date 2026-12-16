@@ -1,0 +1,3 @@
+CREATE TABLE fixture_slow AS
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000000)
+SELECT count(*) AS rows_counted FROM n;

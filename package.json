@@ -34,7 +34,7 @@
     "dev:osn": "turbo dev --filter=@osn/api",
     "dev:social": "turbo dev --filter=@musubi/social --filter=@osn/api",
     "dev:apis": "turbo dev --filter=@osn/api --filter=@pulse/api --filter=@zap/api",
-    "dev:cire": "turbo dev --filter=@cire/api --filter=@cire/invites --filter=@cire/host --filter=@osn/api",
+    "dev:cire": "turbo dev --filter=@cire/api --filter=@cire/invites --filter=@cire/host --filter=@osn/api --filter=@tools/local-billing",
     "dev:cire-landing": "turbo dev --filter=@cire/landing",
     "dev:landing": "turbo dev --filter=@musubi/landing",
     "dev:lab": "turbo dev --filter=@tools/lab",

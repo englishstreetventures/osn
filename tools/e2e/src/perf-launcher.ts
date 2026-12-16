@@ -1,7 +1,7 @@
 import type { LaunchOptions } from "./launcher";
 import type { AppSpec } from "./stack";
 
-const APPS = ["osnApi", "cireApi", "cireHost"] as const;
+const APPS = ["osnApi", "cireApi", "billing", "cireHost"] as const;
 
 const CLOCK_SLACK_MS = 5_000;
 
