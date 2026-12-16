@@ -40,7 +40,7 @@ import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
 import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
-import { createUpgradeService } from "./services/upgrades";
+import { createUpgradeService, reportRefundsWaiting } from "./services/upgrades";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 import {
   buildWorker,
@@ -352,6 +352,17 @@ const handler: ExportedHandler<Env> = {
         ),
       );
     }
+
+    runSweep(() =>
+      runCire(
+        reportRefundsWaiting.pipe(
+          Effect.catchDefect((cause) =>
+            Effect.logError("scheduled count of waiting refunds failed", { cause: String(cause) }),
+          ),
+          Effect.provide(dbLayer),
+        ),
+      ),
+    );
 
     runSweep(() =>
       runCire(

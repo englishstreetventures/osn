@@ -32,7 +32,7 @@ import type { PurgeStripe } from "../../src/services/maintenance-sweeps";
 import type { DeletableBucket } from "../../src/services/r2-cleanup";
 import { StripeError, type StripeClient } from "../../src/services/stripe";
 import { createUpgradeCatalogue } from "../../src/services/upgrade-catalogue";
-import { createUpgradeService } from "../../src/services/upgrades";
+import { createUpgradeService, reportRefundsWaiting } from "../../src/services/upgrades";
 import { captureLogs } from "../test-helpers/capture-logs";
 import {
   fullWeddingKeys,
@@ -224,7 +224,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       expect(failed).toBe("recorded");
       expect(records()).toEqual([{ status: "refund_failed", refund_id: "re_owed" }]);
       const logs = await captureLogs(() =>
-        Effect.runPromise(upgrades.reconcile().pipe(Effect.provideService(DbService, db))),
+        Effect.runPromise(reportRefundsWaiting.pipe(Effect.provideService(DbService, db))),
       );
       expect(logs).toContain("upgrade refunds waiting for a person");
     });

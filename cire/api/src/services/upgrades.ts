@@ -55,18 +55,23 @@ class UpgradeProviderError extends Data.TaggedError("UpgradeProviderError")<{
   readonly reason: string;
 }> {}
 
-const OPEN_STATUSES = ["pending", "expired", "failed", "mismatch"] as const;
+/** The purchase statuses a payment can still settle. */
+export const OPEN_STATUSES = ["pending", "expired", "failed", "mismatch"] as const;
 
-const isOpen = (status: string): boolean => (OPEN_STATUSES as readonly string[]).includes(status);
+/** Whether a payment can still settle a purchase in this status. */
+export const isOpen = (status: string): boolean =>
+  (OPEN_STATUSES as readonly string[]).includes(status);
 
-type RefundReason =
+/** Why a payment cannot raise its wedding's tier, as the refund record stores it. */
+export type RefundReason =
   | "no_tier"
   | "wedding_not_live"
   | "unknown_tier"
   | "not_from_tier"
   | "already_held";
 
-function refundReason(
+/** Why this purchase cannot grant `tier` as its wedding stands, or `null` when it can. */
+export function refundReason(
   row: {
     id: string;
     fromTier: "ivory" | "gold" | null;
@@ -86,12 +91,55 @@ function refundReason(
   return null;
 }
 
-function fromTierHeld(fromTier: "ivory" | "gold" | null): SQL | undefined {
+/** The wedding still holds at least the tier a purchase was priced from; no condition when it names none. */
+export function fromTierHeld(fromTier: "ivory" | "gold" | null): SQL | undefined {
   if (fromTier === null) return undefined;
   const held = TIERS.filter((t) => tierAtLeast(t, fromTier));
   // oxlint-disable-next-line house/no-unbounded-in-array -- at most three values: drawn from TIERS
   return inArray(weddings.tier, held);
 }
+
+/** A condition: the purchase row reads `status` now. */
+export const purchaseReads = (purchaseId: string, status: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${purchaseId} AND ${weddingUpgradePurchases.status} = ${status})`;
+
+/**
+ * A condition: the purchase's wedding is live and either below `tier` while
+ * still at or above the tier the purchase was priced from, or already raised
+ * by this purchase. {@link refundReason} decides the same from rows read.
+ */
+export const grantable = (
+  purchase: { id: string; weddingId: string; fromTier: "ivory" | "gold" | null },
+  tier: PaidTier,
+): SQL => {
+  // oxlint-disable-next-line house/no-unbounded-in-array -- at most two values: drawn from TIERS, below `tier`
+  const below = and(inArray(weddings.tier, tiersBelow(tier)), fromTierHeld(purchase.fromTier));
+  return sql`EXISTS (SELECT 1 FROM ${weddings} WHERE ${weddings.id} = ${purchase.weddingId} AND ${weddings.deletedAt} IS NULL AND (${below} OR ${weddings.tierGrantedBy} = ${`stripe:${purchase.id}`}))`;
+};
+
+const PLATFORM_PURCHASE = eq(weddingUpgradePurchases.paymentHolder, "stripe_platform");
+
+const PLATFORM_REFUND = eq(platformRefunds.paymentHolder, "stripe_platform");
+
+/**
+ * Logs how many refunds were handed to a person and still wait for one,
+ * whoever holds the payment: nothing else says so once the refund's own error
+ * has scrolled away. The daily cron runs it on every tier.
+ */
+export const reportRefundsWaiting: Effect.Effect<void, never, DbService> = Effect.gen(function* () {
+  const db = yield* DbService;
+  const waiting = yield* dbQuery(() =>
+    db
+      .select({ n: count() })
+      .from(platformRefunds)
+      .where(eq(platformRefunds.status, "refund_failed"))
+      .all(),
+  );
+  const owed = waiting[0]?.n ?? 0;
+  if (owed > 0) {
+    yield* Effect.logError("upgrade refunds waiting for a person", { count: owed });
+  }
+}).pipe(Effect.withSpan("cire.upgrade.reportRefundsWaiting"));
 
 function readBack(result: unknown): string | undefined {
   return Array.isArray(result) ? (result[0] as { status?: string } | undefined)?.status : undefined;
@@ -383,6 +431,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
         .where(
           and(
             eq(weddingUpgradePurchases.id, purchaseId),
+            PLATFORM_PURCHASE,
             eq(weddingUpgradePurchases.status, "pending"),
             expect.sessionId === null
               ? isNull(weddingUpgradePurchases.checkoutSessionId)
@@ -391,15 +440,6 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
         )
         .run(),
     );
-
-  const purchaseReads = (purchaseId: string, status: string): SQL =>
-    sql`EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${purchaseId} AND ${weddingUpgradePurchases.status} = ${status})`;
-
-  const grantable = (purchase: PurchaseRef, tier: PaidTier): SQL => {
-    // oxlint-disable-next-line house/no-unbounded-in-array -- at most two values: drawn from TIERS, below `tier`
-    const below = and(inArray(weddings.tier, tiersBelow(tier)), fromTierHeld(purchase.fromTier));
-    return sql`EXISTS (SELECT 1 FROM ${weddings} WHERE ${weddings.id} = ${purchase.weddingId} AND ${weddings.deletedAt} IS NULL AND (${below} OR ${weddings.tierGrantedBy} = ${`stripe:${purchase.id}`}))`;
-  };
 
   const paymentIntentOr = (paymentIntentId: string | null): SQL =>
     sql`coalesce(${paymentIntentId}, ${weddingUpgradePurchases.paymentIntentId})`;
@@ -432,6 +472,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(platformRefunds.purchaseId, purchaseId),
+                PLATFORM_REFUND,
                 accepted
                   ? or(
                       eq(platformRefunds.status, "refunding"),
@@ -450,6 +491,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, purchaseId),
+                PLATFORM_PURCHASE,
                 accepted
                   ? or(
                       eq(weddingUpgradePurchases.status, "refunding"),
@@ -633,7 +675,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           })
           .from(weddingUpgradePurchases)
           .leftJoin(weddings, eq(weddings.id, weddingUpgradePurchases.weddingId))
-          .where(eq(weddingUpgradePurchases.id, input.purchaseId))
+          .where(and(eq(weddingUpgradePurchases.id, input.purchaseId), PLATFORM_PURCHASE))
           .all(),
       );
       const row = rows[0];
@@ -685,6 +727,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, row.id),
+                PLATFORM_PURCHASE,
                 // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
                 inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
                 eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
@@ -708,6 +751,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   ownersNotifiedAt: bound(null, platformRefunds.ownersNotifiedAt),
                   createdAt: bound(new Date(now()), platformRefunds.createdAt),
                   updatedAt: bound(new Date(now()), platformRefunds.updatedAt),
+                  paymentHolder: weddingUpgradePurchases.paymentHolder,
                 })
                 .from(weddingUpgradePurchases)
                 .where(
@@ -741,6 +785,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, purchase.id),
+                PLATFORM_PURCHASE,
                 // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
                 inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
                 eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
@@ -846,6 +891,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           .where(
             and(
               eq(weddingUpgradePurchases.id, input.purchaseId),
+              PLATFORM_PURCHASE,
               eq(weddingUpgradePurchases.status, "pending"),
               eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
             ),
@@ -922,6 +968,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, row.id),
+                PLATFORM_PURCHASE,
                 eq(weddingUpgradePurchases.status, "pending"),
                 eq(weddingUpgradePurchases.checkoutSessionId, sessionId),
               ),
@@ -1109,6 +1156,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               .where(
                 and(
                   eq(platformRefunds.purchaseId, input.purchaseId),
+                  PLATFORM_REFUND,
                   or(
                     and(
                       eq(platformRefunds.status, "auto_refunded"),
@@ -1125,6 +1173,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               .where(
                 and(
                   eq(weddingUpgradePurchases.id, input.purchaseId),
+                  PLATFORM_PURCHASE,
                   or(
                     and(
                       eq(weddingUpgradePurchases.status, "auto_refunded"),
@@ -1181,7 +1230,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               updatedAt: platformRefunds.updatedAt,
             })
             .from(platformRefunds)
-            .where(eq(platformRefunds.status, "refunding"))
+            .where(and(eq(platformRefunds.status, "refunding"), PLATFORM_REFUND))
             .orderBy(asc(platformRefunds.updatedAt), asc(platformRefunds.purchaseId))
             .limit(RECONCILE_PER_RUN)
             .all(),
@@ -1197,6 +1246,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.status, "pending"),
+                PLATFORM_PURCHASE,
                 isNotNull(weddingUpgradePurchases.checkoutSessionId),
                 lte(
                   weddingUpgradePurchases.createdAt,
@@ -1248,6 +1298,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   .where(
                     and(
                       eq(platformRefunds.purchaseId, item.id),
+                      PLATFORM_REFUND,
                       eq(platformRefunds.status, "refunding"),
                     ),
                   )
@@ -1258,22 +1309,12 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   .where(
                     and(
                       eq(weddingUpgradePurchases.id, item.id),
+                      PLATFORM_PURCHASE,
                       eq(weddingUpgradePurchases.status, "pending"),
                     ),
                   )
                   .run(),
           );
-        }
-        const waiting = yield* dbQuery(() =>
-          db
-            .select({ n: count() })
-            .from(platformRefunds)
-            .where(eq(platformRefunds.status, "refund_failed"))
-            .all(),
-        );
-        const owed = waiting[0]?.n ?? 0;
-        if (owed > 0) {
-          yield* Effect.logError("upgrade refunds waiting for a person", { count: owed });
         }
         return { read: queue.length, failed };
       }).pipe(Effect.withSpan("cire.upgrade.reconcile"));
