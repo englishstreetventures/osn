@@ -71,6 +71,7 @@ interface MenuState {
   shift: () => number | undefined;
   anchor: () => Anchor | undefined;
   trigger: { el?: HTMLElement };
+  content: { el?: HTMLElement; finalFocus?: () => MenuFinalFocus | undefined };
 }
 const MenuStateContext = createContext<MenuState>();
 
@@ -88,7 +89,10 @@ type DropdownMenuProps = {
   onOpenChange?: (open: boolean, details: DropdownMenuOpenChangeDetails) => void;
   /**
    * Runs once the menu has finished opening or closing, after its animation:
-   * on every close, a press outside it included.
+   * on every close, a press outside it included. Before it runs for a close,
+   * focus left in the panel or fallen to the page is already back on the
+   * panel's `finalFocus`, else the trigger; focus something here to send it
+   * elsewhere.
    */
   onOpenChangeComplete?: (open: boolean) => void;
   /**
@@ -145,13 +149,18 @@ function DropdownMenu(props: DropdownMenuProps) {
     shift: () => props.shift,
     anchor: () => props.anchor,
     trigger: {},
+    content: {},
+  };
+  const complete = (open: boolean) => {
+    if (!open) giveFocusBack(state, () => controller.focus());
+    props.onOpenChangeComplete?.(open);
   };
   return (
     <MenuStateContext value={state}>
       <SdkMenu
         open={isOpen()}
         onOpenChange={change}
-        onOpenChangeComplete={props.onOpenChangeComplete}
+        onOpenChangeComplete={complete}
         modal={props.modal ?? "pointer"}
         presentation="popover"
         controller={controller}
@@ -160,6 +169,33 @@ function DropdownMenu(props: DropdownMenuProps) {
       </SdkMenu>
     </MenuStateContext>
   );
+}
+
+function focusTargetOf(setting: MenuFinalFocus | undefined): HTMLElement | undefined {
+  if (setting === undefined || setting === "trigger" || setting === "none") return undefined;
+  const found =
+    typeof setting === "function"
+      ? setting()
+      : typeof setting === "string"
+        ? document.querySelector<HTMLElement>(setting)
+        : setting;
+  return found?.isConnected && !found.closest("[inert]") ? found : undefined;
+}
+
+function giveFocusBack(state: MenuState, toTrigger: () => void) {
+  const active = document.activeElement;
+  const panel = state.content.el;
+  const lost =
+    !active ||
+    active === document.body ||
+    !active.isConnected ||
+    (panel !== undefined && panel.contains(active));
+  if (!lost) return;
+  const setting = state.content.finalFocus?.();
+  if (setting === "none") return;
+  const target = focusTargetOf(setting);
+  target?.focus({ preventScroll: true });
+  if (!target || document.activeElement !== target) toTrigger();
 }
 
 function PanelPresence(props: { state: MenuState }) {
@@ -253,6 +289,8 @@ function labelOf(row: Element): string {
 
 const TYPEAHEAD_WAIT = 500;
 
+type Found = HTMLElement | "blocked" | undefined;
+
 function createRowSearch() {
   let query = "";
   let last = "";
@@ -264,12 +302,15 @@ function createRowSearch() {
     stepping = false;
     clearTimeout(timer);
   };
-  const scan = (rows: HTMLElement[], prefix: string, start: number) => {
+  const scan = (rows: HTMLElement[], prefix: string, start: number): Found => {
+    let blocked = false;
     for (let step = 0; step < rows.length; step++) {
       const row = rows[(((start + step) % rows.length) + rows.length) % rows.length];
-      if (row && usable(row) && fold(labelOf(row)).startsWith(prefix)) return row;
+      if (!row || !fold(labelOf(row)).startsWith(prefix)) continue;
+      if (usable(row)) return row;
+      blocked = true;
     }
-    return undefined;
+    return blocked ? "blocked" : undefined;
   };
   const startOf = (at: number, typed: string) => (typed.length === 1 ? at + 1 : Math.max(at, 0));
   const find = (key: string, rows: HTMLElement[], at: number) => {
@@ -279,8 +320,10 @@ function createRowSearch() {
     stepping = char === last && (stepping || query.length === 1);
     last = char;
     query += char;
-    if (stepping) return scan(rows, query, Math.max(at, 0)) ?? scan(rows, char, startOf(at, char));
-    return scan(rows, query, startOf(at, query));
+    if (!stepping) return scan(rows, query, startOf(at, query));
+    const whole = scan(rows, query, Math.max(at, 0));
+    if (whole instanceof HTMLElement) return whole;
+    return scan(rows, char, startOf(at, char)) ?? whole;
   };
   return { find, reset, active: () => query.length > 0 };
 }
@@ -338,7 +381,12 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
   variant?: MenuVariant;
   /** Where the panel renders; `null` leaves it where UI SDK puts it. */
   container?: Element | null;
-  /** Where focus goes when the menu closes while focus is inside it. Defaults to the trigger. */
+  /**
+   * Where focus goes when the menu closes with focus inside it or with focus
+   * fallen to the page, as after a press outside: an element, a function
+   * returning one, a selector, `"trigger"` (the default) or `"none"`, which
+   * leaves focus where it falls.
+   */
   finalFocus?: MenuFinalFocus;
 };
 
@@ -353,9 +401,10 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
  * wrapping from the last to the first and back, and a menu that opens onto
  * its first or last row lands on the first or last that is not disabled.
  * Typing a row's first letters moves to the next row that is not disabled
- * and starts with them, and stays put when none does; Escape closes the menu and gives
- * focus back to the trigger, or to `finalFocus`, for a menu opened by
- * something other than its own trigger.
+ * and starts with them, and stays put when none does. However the menu
+ * closes, a press outside included, focus still in the panel or fallen to
+ * the page goes to `finalFocus`, else the trigger; focus something else took,
+ * such as a field a touch outside focused, stays there.
  *
  * It renders into the last open modal `<dialog>` (`portalMount`), else
  * `<body>`, read as it opens; `container` overrides that, and
@@ -364,6 +413,7 @@ type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | 
 const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) => {
   const state = useContext(MenuStateContext);
   const [panel, setPanel] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
+  state.content.finalFocus = () => props.finalFocus;
   const others = omit(
     props,
     "class",
@@ -402,16 +452,17 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
       return;
     }
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === " " && !search.active()) return;
+    const fresh = !search.active();
+    if (event.key === " " && fresh) return;
     const rows = rowsOf(menu);
-    const row = search.find(event.key, rows, currentOf(rows));
-    if (row) {
+    const found = search.find(event.key, rows, currentOf(rows));
+    if (found instanceof HTMLElement) {
       event.preventDefault();
-      reach(row);
+      reach(found);
+    } else if (found === "blocked" || (!fresh && event.key !== " ")) {
+      event.preventDefault();
     } else if (event.key === " ") {
       search.reset();
-    } else {
-      event.preventDefault();
     }
   };
   const onFocusIn: JSX.FocusEventHandler<HTMLDivElement, FocusEvent> = (event) => {
@@ -433,6 +484,7 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
     <SdkMenuContent
       ref={[
         (el: HTMLElement) => {
+          state.content.el = el;
           setPanel(el);
         },
         props.ref,

@@ -1053,6 +1053,34 @@ describe("typing a row's first letters", () => {
     focused("Duplicate");
   });
 
+  it("leaves a letter no row starts with to the page", async () => {
+    await opened();
+    const row = screen.getByRole("menuitem", { name: "Copy" });
+    const key = new KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true });
+    expect(row.dispatchEvent(key)).toBe(true);
+    await settle();
+    focused("Copy");
+  });
+
+  it("keeps a longer query to itself when it matches nothing, and moves nowhere", async () => {
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Copy</DropdownMenuItem>
+          <DropdownMenuItem>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem>Export</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    screen.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => focused("Copy"));
+    await userEvent.keyboard("de");
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+  });
+
   it("reads a space inside a name as part of it, and chooses nothing", async () => {
     const chosen = vi.fn();
     render(() => (
@@ -1103,15 +1131,102 @@ describe("a menu that holds its own open state", () => {
   });
 });
 
+for (const variant of ["default", "accent"] as const) {
+  describe(`where focus goes once the ${variant} menu has closed`, () => {
+    let menu: DropdownMenuHandleValue | undefined;
+
+    it("goes back to the trigger after a mouse press outside, not to the page", async () => {
+      const done = vi.fn(() => document.activeElement);
+      render(() => (
+        <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+          <DropdownMenu onOpenChangeComplete={(opened) => !opened && done()}>
+            <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+            <DropdownMenuContent variant={variant}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <p>Outside the menu</p>
+        </div>
+      ));
+      const trigger = screen.getByRole("button", { name: "Open menu" });
+      await open();
+      await userEvent.click(screen.getByText("Outside the menu"));
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(trigger);
+      expect(done).toHaveReturnedWith(trigger);
+    });
+
+    it("goes to the element given as finalFocus, for a menu a handle opened", async () => {
+      const [back, setBack] = createSignal<HTMLButtonElement>();
+      render(() => (
+        <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+          <DropdownMenu>
+            <DropdownMenuHandle ref={(m) => (menu = m)} />
+            <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+            <DropdownMenuContent variant={variant} finalFocus={back()}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <button type="button" ref={setBack}>
+            Row actions
+          </button>
+          <p>Outside the menu</p>
+        </div>
+      ));
+      menu!.open(true);
+      await vi.waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());
+      await settle();
+      await userEvent.click(screen.getByText("Outside the menu"));
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Row actions" }));
+    });
+
+    it("stays on a text field that a touch outside the menu focused", async () => {
+      render(() => (
+        <div style={{ padding: "40px", display: "flex", gap: "200px" }}>
+          <DropdownMenu>
+            <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+            <DropdownMenuContent variant={variant}>
+              <DropdownMenuItem>Rename</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <input aria-label="Search guests" />
+        </div>
+      ));
+      await open();
+      const field = screen.getByRole("textbox", { name: "Search guests" });
+      const { x, y } = field.getBoundingClientRect();
+      const at = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: x + 4,
+        clientY: y + 4,
+      };
+      field.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "touch" }));
+      field.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "touch" }));
+      field.focus();
+      field.dispatchEvent(new MouseEvent("click", { ...at, detail: 1 }));
+      await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await settle();
+      expect(document.activeElement).toBe(field);
+    });
+  });
+}
+
 describe("a menu its caller holds open", () => {
   it("stays open through an Escape its caller ignores, and closes when the caller closes it", async () => {
     const [shown, setShown] = createSignal(false);
     const done = vi.fn();
+    const reasons: string[] = [];
     render(() => (
       <DropdownMenu
         open={shown()}
-        onOpenChange={(opened) => {
+        onOpenChange={(opened, details) => {
           if (opened) setShown(true);
+          else reasons.push(details.reason);
         }}
         onOpenChangeComplete={done}
       >
@@ -1126,6 +1241,7 @@ describe("a menu its caller holds open", () => {
     await userEvent.keyboard("{Escape}");
     await settle();
     expect(screen.getByRole("menu")).toBeTruthy();
+    expect(reasons).toEqual(["escape-key"]);
     setShown(false);
     flush();
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
