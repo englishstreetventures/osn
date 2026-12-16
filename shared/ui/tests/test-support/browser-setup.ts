@@ -37,7 +37,6 @@ afterEach(async () => {
   for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
   for (const popover of document.querySelectorAll<HTMLElement>(":popover-open"))
     popover.hidePopover();
-  for (const layer of document.querySelectorAll("[data-kb-top-layer]")) layer.remove();
   await Promise.all([
     drainOverlayWrites(),
     emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" }),

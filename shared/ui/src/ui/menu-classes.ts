@@ -1,17 +1,20 @@
+import { PANEL_CORNER } from "./panel-placement";
+
 /**
- * The menu's look, as class strings, with nothing from Kobalte.
+ * The menu's look, as class strings.
  *
  * `dropdown-menu.tsx` builds every class it renders from here, so a menu's
  * panel, rows, labels and separator have one home. The guest site's own link
- * menu, which cannot afford Kobalte's, takes its rows from
- * `menu-touch-classes.ts` instead, so a stylesheet that draws no Kobalte menu
+ * menu, which loads no menu library, takes its rows from
+ * `menu-touch-classes.ts` instead, so a stylesheet that draws no house menu
  * can leave this file unscanned.
  *
  * Two variants, chosen once on the panel:
  *
  * - `default` — the shared look musubi's account menu and pulse's two menus
- *   draw. It grows from its trigger and shrinks a little as it closes, on the
- *   shared motion tokens (`tokens.css`). Its strings are frozen:
+ *   draw. It grows from the corner facing its trigger and shrinks a little as
+ *   it leaves, on the shared motion tokens (`tokens.css`); UI SDK keeps it
+ *   drawn while that exit runs. Its strings are frozen:
  *   `tests/dropdown-menu-default.browser.test.tsx` reads them back literally,
  *   because that is the only thing that keeps those apps unmoved by a change
  *   made for cire, and it measures a row's corner as well. A focused row is
@@ -21,7 +24,9 @@
  * - `accent` — cire's portal look: the raised panel at the 10px corner with
  *   the floating shadow, rows in full ink at cire's 6px, the highlighted row a
  *   10% accent wash with readable accent ink. It opens with a short pop from the
- *   trigger's side, from the shared `--ui-scale-enter`, and closes at once.
+ *   corner facing its trigger, from the shared `--ui-scale-enter`, and closes
+ *   at once: no transition on it or inside it runs as it leaves, so a row's
+ *   colour change cannot hold it on the page.
  *
  * In both looks the separator is a fill, so it draws a top border in a
  * contrast theme alone, and a row's corner is the contract's menu-row role
@@ -44,12 +49,13 @@ export type MenuLabelTone = "heading" | "identity" | "eyebrow";
 const PANEL = {
   default:
     "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:min-w-32 base:rounded-ui-md base:border base:p-1 base:shadow-md base:outline-none " +
-    "base:origin-(--kb-popper-content-transform-origin) base:data-[expanded]:animate-in base:data-[closed]:animate-out base:data-[closed]:fade-out-0 base:data-[expanded]:fade-in-0 base:data-[closed]:zoom-out base:data-[expanded]:zoom-in",
+    `${PANEL_CORNER} base:data-[open]:animate-in base:data-[ending-style]:animate-out base:data-[ending-style]:fade-out-0 base:data-[open]:fade-in-0 base:data-[ending-style]:zoom-out base:data-[open]:zoom-in`,
   accent:
     "base:bg-ui-surface-raised base:text-ui-ink base:border-ui-hairline base:z-50 base:min-w-32 base:rounded-ui-md base:border base:p-1.5 " +
     "base:shadow-[var(--elev-2,var(--ui-elev-2))] base:outline-none " +
-    "base:origin-(--kb-popper-content-transform-origin) base:data-[expanded]:fade-in-0 base:data-[expanded]:zoom-in " +
-    "base:motion-safe:data-[expanded]:[animation:ui-enter_var(--dur-fast,var(--ui-dur-fast))_var(--ease-out,var(--ui-ease-out))_both]",
+    `${PANEL_CORNER} base:data-[open]:fade-in-0 base:data-[open]:zoom-in ` +
+    "base:motion-safe:data-[open]:[animation:ui-enter_var(--dur-fast,var(--ui-dur-fast))_var(--ease-out,var(--ui-ease-out))_both] " +
+    "base:[&[data-ending-style]]:transition-none base:[&[data-ending-style]_*]:transition-none",
 } satisfies Readonly<Record<MenuVariant, string>>;
 
 const ROW = {

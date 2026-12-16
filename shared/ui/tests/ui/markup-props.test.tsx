@@ -42,7 +42,7 @@ describe("the menu's, the popover's, the chip's and the badge's parts", () => {
         {/* @ts-expect-error — markup is not a menu trigger's prop. */}
         <DropdownMenuTrigger innerHTML="<img src=x onerror=alert(1)>" />
         {/* @ts-expect-error — nor a trigger drawn as another element's. */}
-        <DropdownMenuTrigger as="span" textContent="Open" />
+        <DropdownMenuTrigger render={(attrs) => <span {...attrs} />} textContent="Open" />
         {/* @ts-expect-error — markup is not a group's prop. */}
         <DropdownMenuGroup innerHTML="<img src=x onerror=alert(1)>" />
         {/* @ts-expect-error — markup is not a popover panel's prop. */}

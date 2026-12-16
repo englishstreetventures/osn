@@ -444,7 +444,6 @@ describe("inside a Modal", () => {
     const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     expect(item === hit || item.contains(hit)).toBe(true);
     expect(item.closest("dialog")).not.toBeNull();
-    expect(screen.getByRole("menu").hasAttribute("data-kb-top-layer")).toBe(true);
     await userEvent.click(item);
     expect(picked()).toBe("copy");
   });
@@ -908,11 +907,11 @@ describe("the menu's placement", () => {
     expect(panel.getBoundingClientRect().top).toBeCloseTo(100, 0);
     menu!.close();
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    rect = { x: 300, y: 200, width: 40, height: 20 };
+    rect = { x: 180, y: 200, width: 40, height: 20 };
     menu!.open(true);
     panel = await screen.findByRole("menu");
     await settled(panel);
-    expect(panel.getBoundingClientRect().left).toBeCloseTo(300, 0);
+    expect(panel.getBoundingClientRect().left).toBeCloseTo(180, 0);
     expect(panel.getBoundingClientRect().top).toBeCloseTo(220, 0);
   });
 });
@@ -937,7 +936,11 @@ describe("a menu with disabled rows", () => {
   }
 
   const landsOn = (name: string) =>
-    vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("menuitem", { name })));
+    vi.waitFor(() => {
+      const row = screen.getByRole("menuitem", { name });
+      expect(document.activeElement).toBe(row);
+      expect([...document.querySelectorAll("[data-highlighted]")]).toEqual([row]);
+    });
 
   async function press(key: string, name: string) {
     await userEvent.keyboard(key);
@@ -977,6 +980,34 @@ describe("a menu with disabled rows", () => {
   });
 });
 
+describe("a menu that holds its own open state", () => {
+  it("stays open when its caller cancels a close, and closes once the caller lets it", async () => {
+    let refuse = true;
+    const reasons: string[] = [];
+    render(() => (
+      <DropdownMenu
+        onOpenChange={(opened, details) => {
+          reasons.push(details.reason);
+          if (!opened && refuse) details.cancel();
+        }}
+      >
+        <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    await userEvent.keyboard("{Escape}");
+    await settle();
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(reasons).toContain("escape-key");
+    refuse = false;
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+});
+
 describe("the menu's close callback", () => {
   it("runs once the menu has closed: by Escape, by a chosen row and by a press outside", async () => {
     const done = vi.fn();
@@ -991,7 +1022,7 @@ describe("the menu's close callback", () => {
         <p>Outside the menu</p>
       </div>
     ));
-    const closes = () => done.mock.calls.filter(([open]) => open === false).length;
+    const closes = () => done.mock.calls.filter(([opened]) => opened === false).length;
     await openByKeyboard();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(closes()).toBe(1));
