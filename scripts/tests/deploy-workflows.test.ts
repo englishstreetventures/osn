@@ -2492,6 +2492,13 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
   });
 });
 
+const ALCHEMY_OUTSIDE_INFRA: ReadonlyMap<string, string> = new Map([
+  [
+    "@tools/local-billing",
+    "bundles the billing Worker with the bundler the cire stack deploys with; it depends on @shared/infra, as @cire/billing does, so a filtered install already holds every Alchemy package it reads",
+  ],
+]);
+
 const PRODUCTION_ONLY_INSTALLS = [
   "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @zap/infra --filter @zap/api",
   "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker",
@@ -2610,7 +2617,12 @@ describe("installs", () => {
       .map((manifest) => manifest.name);
     expect(onAlchemy.length).toBeGreaterThan(0);
     const infra = new Bun.Glob("@*/infra");
-    expect(onAlchemy.filter((name) => !infra.match(name))).toEqual([]);
+    expect(
+      onAlchemy.filter((name) => !infra.match(name) && !ALCHEMY_OUTSIDE_INFRA.has(name)),
+    ).toEqual([]);
+    expect([...ALCHEMY_OUTSIDE_INFRA.keys()].filter((name) => !onAlchemy.includes(name))).toEqual(
+      [],
+    );
   });
 });
 
