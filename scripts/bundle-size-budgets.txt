@@ -145,11 +145,11 @@ cire/invites   worker  244700   # measured 244641
 # the wrapper and mark they kept for Kobalte's dialog, -1649 B; Notice gains the action it draws outside its live
 # region, +198 B, the two measured on main at ab4d3fc48. The branch below measured 605087 B. The threshold is the
 # measured total.
-# cire/host is then raised by 20088 B for the couple's Questions page and the form a host records a reply in, with its
+# cire/host is then raised by 20084 B for the couple's Questions page and the form a host records a reply in, with its
 # meal, answers and refusals (englishstreetventures/osn#1404, englishstreetventures/osn#1405, 2026-12-16): the page's
-# own lazy chunk 11396 B, and 8516 B in the first visit, since the RSVPs view that opens the form loads with the
-# portal. main's source measured 604227 on this machine. The threshold is the measured total.
-cire/host      static  624290   # measured 624290
+# own lazy chunk 11394 B, and 8514 B in the first visit, since the RSVPs view that opens the form loads with the
+# portal. main's source at f9e4eaae1 measured 603640 on this machine. The threshold is the measured total.
+cire/host      static  623724   # measured 623724
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

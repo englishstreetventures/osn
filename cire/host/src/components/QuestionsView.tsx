@@ -780,9 +780,16 @@ export default function QuestionsView(props: QuestionsViewProps) {
           >
             <Show when={failure()}>
               {(words) => (
-                <Notice tone="danger" alert>
-                  {words()}{" "}
-                  <NoticeAction onClick={() => void read(eventId() ?? "")}>Try again</NoticeAction>
+                <Notice
+                  tone="danger"
+                  alert
+                  action={
+                    <NoticeAction onClick={() => void read(eventId() ?? "")}>
+                      Try again
+                    </NoticeAction>
+                  }
+                >
+                  {words()}
                 </Notice>
               )}
             </Show>

@@ -247,11 +247,16 @@ export default function RecordReplyForm(props: RecordReplyFormProps) {
         </Show>
         <Show when={view().unread}>
           {(unread) => (
-            <Notice id={unreadId} tone="warn" size="sm" alert>
-              {unreadWords(form(), unread().text)}{" "}
-              <Show when={unread().retry}>
-                <NoticeAction onClick={retry}>Try again</NoticeAction>
-              </Show>
+            <Notice
+              id={unreadId}
+              tone="warn"
+              size="sm"
+              alert
+              action={
+                unread().retry ? <NoticeAction onClick={retry}>Try again</NoticeAction> : undefined
+              }
+            >
+              {unreadWords(form(), unread().text)}
             </Notice>
           )}
         </Show>
