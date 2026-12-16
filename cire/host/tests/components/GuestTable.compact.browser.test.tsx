@@ -389,6 +389,41 @@ describe("the one household menu", () => {
     expect(writes).toEqual([]);
   });
 
+  it("keeps drawn the household it opens for, pressed while the last menu still leaves", async () => {
+    const houses = Array.from({ length: 39 }, (_, i) => {
+      const n = String(i + 1).padStart(2, "0");
+      return {
+        ...ACTIVE,
+        guestId: `g_${n}`,
+        familyId: `fam_${n}`,
+        publicId: `HOUSE-${n}-AB3K9`,
+        familyName: `House ${n}`,
+        lastName: `House ${n}`,
+      };
+    });
+    const leaving = document.createElement("style");
+    leaving.textContent =
+      '[role="menu"][data-ending-style]{animation:leave-slowly 120ms linear both}' +
+      "@keyframes leave-slowly{to{opacity:0}}";
+    document.head.append(leaving);
+    try {
+      await mount(true, { guests: [ACTIVE, ...houses] });
+      await menuOf("Sharma");
+      await userEvent.keyboard("{Escape}");
+      expect(document.querySelector('[role="menu"][data-ending-style]')).not.toBeNull();
+      actions("House 03").click();
+      await screen.findByRole("menu", { name: "Actions for House 03" });
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Actions for House 04" })).toBeNull(),
+      );
+      expect(actions("House 03").getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByRole("menu", { name: "Actions for House 03" })).toBeTruthy();
+    } finally {
+      leaving.remove();
+    }
+  });
+
   it("closes when its household is no longer drawn", async () => {
     await mount(true);
     const search = screen.getByRole("searchbox", { name: "Search guests" }) as HTMLInputElement;

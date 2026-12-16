@@ -1253,6 +1253,7 @@ for (const variant of ["default", "accent"] as const) {
                 <DropdownMenuItem>Rename</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <button type="button">After</button>
             <p>Outside the menu</p>
           </div>
         );
@@ -1292,6 +1293,15 @@ for (const variant of ["default", "accent"] as const) {
         const visits = await openFromRow();
         await userEvent.click(screen.getByText("Outside the menu"));
         expect(await backOnRow(visits)).not.toHaveBeenCalled();
+      });
+
+      it("moves on from the trigger on Tab, as UI SDK sends focus there first", async () => {
+        const visits = await openFromRow();
+        await userEvent.tab();
+        await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        await settle();
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+        expect(visits).toHaveBeenCalled();
       });
     });
 
@@ -1437,5 +1447,38 @@ describe("the menu's close callback", () => {
     await userEvent.click(screen.getByText("Outside the menu"));
     await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await vi.waitFor(() => expect(closes()).toBe(3));
+  });
+
+  it("runs before a handle that waited a frame for the panel to leave opens the menu again", async () => {
+    const heard: (boolean | "reopened")[] = [];
+    let menu: DropdownMenuHandleValue | undefined;
+    render(() => (
+      <DropdownMenu
+        anchor={{ x: 60, y: 120 }}
+        onOpenChangeComplete={(opened) => heard.push(opened)}
+      >
+        <DropdownMenuHandle ref={(m) => (menu = m)} />
+        <DropdownMenuContent>
+          <DropdownMenuItem>Rename</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    const reopen = (frames = 60) => {
+      if (!menu!.isOpen() && menu!.contentPresent() && frames > 0) {
+        requestAnimationFrame(() => reopen(frames - 1));
+        return;
+      }
+      heard.push("reopened");
+      menu!.open(true);
+    };
+    menu!.open(true);
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    await userEvent.keyboard("{Escape}");
+    expect(menu!.contentPresent()).toBe(true);
+    reopen();
+    await vi.waitFor(() => expect(heard.at(-1)).toBe(true));
+    await settle();
+    expect(heard).toEqual([true, false, "reopened", true]);
+    expect(screen.getByRole("menu")).toBeTruthy();
   });
 });
