@@ -1,6 +1,6 @@
 ---
 name: prep-pr
-description: Use when preparing the current branch for a pull request — resolving the base branch, checking changesets, running builds and reviews, fixing what they find on this branch or in a follow-up pull request rather than filing it, committing the session-metrics card through retro before the push, and opening the PR with the mandatory six-section body, impact first, that the write-pr skill writes.
+description: Use when preparing the current branch for a pull request — resolving the base branch, checking changesets, running builds and reviews, fixing what they find on this branch or in a follow-up pull request rather than filing it, committing the session-metrics card through retro before the push, and opening the PR with the mandatory six-section body, impact first, that the write-pr skill writes, then publishing its evidence to the pull request's Artifacts tab.
 ---
 
 Prepare the current branch for a pull request.
@@ -764,7 +764,13 @@ with the lease pinned to it,
 `--force-with-lease=<branch>:<recorded head> --force-if-includes`. Then run
 `bun install --frozen-lockfile`, re-run the build and tests the resolution
 touched, and add a `## Test plan` row naming the new commit and saying its tree
-postdates the reviews. Check again before reporting.
+postdates the reviews, and publish its artifacts again (§Publish the evidence). Check again before reporting.
+
+### Publish the evidence
+
+Once the pull request is open, publish what this run produced that the body cannot hold whole, as `write-pr` §Artifacts says: `e2e-results` when Step 4 ran the E2E suite, `measurements` when a number in `## Impact` came from a command, `screens` when the run took more screenshots than the body shows. Each is built from this run's own output on the pushed head, passes that section's grep, and goes up with its `gh api -X PUT`. A pull request that closes a tracker issue publishes none, and no review report is ever one. A run that produced none of the three publishes nothing, and says so in the report. A failed publish is reported with GitHub's error and changes nothing else: the body already holds what the owner needs.
+
+After any later push this run makes — a review fix, a red check fixed, the one rebase — run again the command behind each artifact the push changes and publish the new output; GitHub drops a version tied to an older commit from the tab's default list.
 
 Once the pull request is open, move each issue this branch's task claimed to In Review, as `next-batch` §Claim step 4 says: the `Claimed:` lines of this checkout's `NEW-FEAT.md`, and no one else's. When `orchestrate` dispatched the task (the brief carries `CLAIMED:`), it moves the card and this step leaves it. The report lists the issues as **Issues taken**, each with its Status now and whether the merge closes it: a `Closes` line does, a `Part of` line does not, and after the merge `next-batch` §Claim step 5 reads that one's Done when against `main` and closes it or puts it back.
 
@@ -794,7 +800,7 @@ dispatched it.
 
 Report the PR number, its base branch, whether it can merge (each view's
 answer), whether it opened as a draft and what it waits on, whether the stack
-is registered, the issues it closes, and any close it could not make — a
+is registered, the artifacts it published and the commit each describes, the issues it closes, and any close it could not make — a
 tracker line the classifier refused, or a stacked PR's closes — so the owner
 can make it by hand.
 
