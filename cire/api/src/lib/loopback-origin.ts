@@ -2,7 +2,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** How {@link loopbackOrigin} may be widened. */
 export interface LoopbackOptions {
-  /** Also take `*.localhost`, where portless serves the dev apps. */
+  /** Also take `*.localhost` over `https`, where portless serves the dev apps. A resolver may send that name off this machine, so only its certificate proves who answers. */
   readonly portlessHosts?: boolean;
 }
 
@@ -27,7 +27,10 @@ export function loopbackOrigin(
   const bare = url.pathname === "/" && url.search === "" && url.hash === "";
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
-    !(LOOPBACK_HOSTS.has(url.hostname) || (portlessHosts && url.hostname.endsWith(".localhost"))) ||
+    !(
+      LOOPBACK_HOSTS.has(url.hostname) ||
+      (portlessHosts && url.protocol === "https:" && url.hostname.endsWith(".localhost"))
+    ) ||
     url.username !== "" ||
     url.password !== "" ||
     !bare

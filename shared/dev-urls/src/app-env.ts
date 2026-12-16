@@ -2,10 +2,11 @@ import { DEV_APPS, devOriginList, devRpId, devUrls, type DevAppId, type DevEnv }
 
 type Urls = Record<DevAppId, string>;
 
-// WARNING: cire-api and osn-api refuse any other host in BILLING_HTTP_URL and do not start.
+// WARNING: cire-api and osn-api refuse any other origin in BILLING_HTTP_URL and do not start.
 const localBillingUrl = (urls: Urls): Record<string, string> => {
   const url = urls["@tools/local-billing"];
-  return new URL(url).hostname.endsWith(".localhost") ? { BILLING_HTTP_URL: url } : {};
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && hostname.endsWith(".localhost") ? { BILLING_HTTP_URL: url } : {};
 };
 
 /**

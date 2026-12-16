@@ -255,7 +255,12 @@ async function bootStack(
         await built(spec);
         await ready(spec, start(spec));
         if (spec.name !== "billing") return;
-        await Promise.all(BILLING_ACTIVE_AT_BOOT.map((ref) => subscribe(ref)));
+        await Promise.all(
+          BILLING_ACTIVE_AT_BOOT.map(async (ref) => {
+            const status = await subscribe(ref);
+            if (status !== "trialing") throw new Error(`billing: ${ref} is "${status}" at boot`);
+          }),
+        );
       }),
   ]);
 }

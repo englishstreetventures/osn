@@ -1247,20 +1247,20 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     # Room for the setup and two whole runs of the flows at their limit.
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/e2e-setup
 
-      # One run takes about five and a half minutes (11 min for two on main,
-      # 2026-11-11); each is cut at twelve. scripts/e2e-with-retry.sh says why
+      # One run takes 10 to 12 minutes (58 pull-request runs to 2026-12-16);
+      # each is cut at fifteen. scripts/e2e-with-retry.sh says why
       # the retry is the whole run and never one flow, and moves the failed
       # run's artifacts to e2e-artifacts-attempt-1/ before the next run clears
       # e2e-artifacts/.
       - name: E2E flows, and the whole run once more if it fails
-        timeout-minutes: 26
-        run: bash scripts/e2e-with-retry.sh 2 720 bun run test:e2e
+        timeout-minutes: 32
+        run: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e
 
       # The failed first run's traces, screenshots, results.json and server
       # logs, when the suite ran a second time. Nothing to upload otherwise.

@@ -143,6 +143,7 @@ export async function startLocalBilling(config: LocalBillingConfig): Promise<Loc
     host: config.host,
     port: config.port,
     d1Persist: d1PersistDir(config.stateDir),
+    cf: false,
     workers: [
       {
         name: "bridge",

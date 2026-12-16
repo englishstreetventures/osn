@@ -31,7 +31,7 @@ Two more variables exist for the local server alone ([`local.ts`](../../cire/api
 
 | Variable | What `local.ts` does with it |
 |---|---|
-| `BILLING_HTTP_URL` | answers the `BILLING` binding over HTTP from a local billing Worker ([[billing-worker#Running it locally]]): each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a bare origin on a loopback host or a `*.localhost` one; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
+| `BILLING_HTTP_URL` | answers the `BILLING` binding over HTTP from a local billing Worker ([[billing-worker#Running it locally]]): each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a bare origin on a loopback host, or an `https` one on `*.localhost`; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
 | `CIRE_LOCAL_VENDOR_CHAT` | when exactly `"true"`, builds the vendor chat client from `ZAP_API_URL` and cire-api's ARC key, as the Worker does. Unset, the local server runs no vendor chat, so `bun run dev`, which exports `ZAP_API_URL`, is unchanged |
 
 The E2E suite sets both (§[[#End to end]]); under `bun run dev:cire`, `dev-env` sets `BILLING_HTTP_URL` ([[devloop-urls]]), and nothing calls it until a flag in the table above is on in `cire/api/.env`. The local server also reads the three flags from its environment.

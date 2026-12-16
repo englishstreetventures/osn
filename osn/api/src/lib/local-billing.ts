@@ -15,7 +15,10 @@ export function localBillingBinding(env: {
   const bare = url.pathname === "/" && url.search === "" && url.hash === "";
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
-    !(LOOPBACK_HOSTS.has(url.hostname) || url.hostname.endsWith(".localhost")) ||
+    !(
+      LOOPBACK_HOSTS.has(url.hostname) ||
+      (url.protocol === "https:" && url.hostname.endsWith(".localhost"))
+    ) ||
     url.username !== "" ||
     url.password !== "" ||
     !bare

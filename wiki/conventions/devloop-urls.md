@@ -68,7 +68,7 @@ Nothing collides, and no worktree has to wait for another to give up a port. The
 
 Because that branch prefix exists, no app can be told where its siblings live from a committed `.env`: the answer differs per worktree.
 
-`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. One, `BILLING_HTTP_URL`, is for the local servers alone: it names the local billing Worker to cire-api and osn-api. They take only a loopback or `*.localhost` origin and stop on any other, so `dev-env` leaves it out under another TLD.
+`@shared/dev-urls` derives it instead. Its `dev-env` launcher fronts each `dev:app`, reads the app's own `PORTLESS_URL`, splits off the shared prefix and TLD, and rebuilds every sibling's origin from them. It then exports the same environment variables the deployed tiers set — `OSN_ISSUER_URL`, `OSN_RP_ID`, `OSN_ORIGIN`, `OSN_CORS_ORIGIN`, `DEV_LOGIN_RETURN_ORIGINS`, `WEB_ORIGIN`, `CIRE_API_ORIGIN`, `PULSE_CORS_ORIGIN`, `PUBLIC_API_URL`, `VITE_API_URL` and the rest. One, `BILLING_HTTP_URL`, is for the local servers alone: it names the local billing Worker to cire-api and osn-api. They take only a loopback origin or an `https` one on `*.localhost`, whose certificate proves who answers, and stop on any other, so `dev-env` leaves it out under another TLD or when portless runs without TLS.
 
 ```mermaid
 flowchart LR

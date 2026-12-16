@@ -344,7 +344,10 @@ state from another version for one, it says why, names the state directory to
 remove and exits 1; under `turbo dev` that stops the other dev servers with it.
 The bridge answers 403 to a
 request whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `[::1]`,
-`*.localhost`) or that carries an `Origin` header, which every browser `POST`
+`*.localhost`), that a proxy passed on for another machine (an
+`X-Forwarded-For` address that is not loopback, or an `X-Forwarded-Host` that is
+not such a name, as in portless's LAN and tunnel modes), or that carries an
+`Origin` header, which every browser `POST`
 and every cross-origin request carries, and to `/__local/*` when a browser
 marks it `Sec-Fetch-Site` other than `none`; 415 to a call without
 `content-type: application/json`; 400 to a body that is not a JSON array; and

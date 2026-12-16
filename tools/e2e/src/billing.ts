@@ -20,11 +20,16 @@ interface Answer {
   readonly deliveries?: ReadonlyArray<{ readonly delivered: boolean }>;
 }
 
+const CALL_LIMIT_MS = 30_000;
+
 async function post(path: string, body?: readonly unknown[]): Promise<Answer> {
   const response = await fetch(`${ORIGINS.billing}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(CALL_LIMIT_MS),
+  }).catch((cause: unknown) => {
+    throw new Error(`billing ${path} gave no answer`, { cause });
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`billing ${path} answered ${response.status}: ${text}`);
@@ -48,7 +53,10 @@ const ENDED = "canceled";
 
 /** Every call cire-api, osn-api and this module have made to the Worker, oldest first. */
 export async function billingCalls(): Promise<readonly BillingCall[]> {
-  return (await (await fetch(`${ORIGINS.billing}/__local/calls`)).json()) as readonly BillingCall[];
+  const answer = await fetch(`${ORIGINS.billing}/__local/calls`, {
+    signal: AbortSignal.timeout(CALL_LIMIT_MS),
+  });
+  return (await answer.json()) as readonly BillingCall[];
 }
 
 /** Whether the Worker lets `ref` use `vendor_pro`, through the `check` cire-api makes; it counts in {@link billingCalls}. */

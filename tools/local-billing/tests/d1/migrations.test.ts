@@ -7,7 +7,7 @@ import { Miniflare } from "miniflare";
 import { listMigrations } from "../../../../scripts/migration-files";
 import { readConfig, REPO_ROOT } from "../../src/config";
 import { BILLING_D1_ID, d1PersistDir, MigrationFailed, startLocalBilling } from "../../src/runner";
-import { removeStateDirs, testEnv } from "./support/boot";
+import { pollUntil, removeStateDirs, testEnv } from "./support/boot";
 
 setDefaultTimeout(60_000);
 
@@ -50,6 +50,31 @@ describe("the billing D1's migrations", () => {
     expect(
       await inspect(state, (db) => names(db, "SELECT name FROM d1_migrations ORDER BY id")),
     ).toEqual([...first.applied]);
+  });
+
+  test("the admin routes answer 503 while a file is being applied, and 200 after the boot", async () => {
+    const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+    const port = probe.port;
+    await probe.stop(true);
+    const env = await testEnv({
+      BILLING_LOCAL_PORT: String(port),
+      BILLING_LOCAL_MIGRATIONS: join(FIXTURES, "migrations-slow"),
+    });
+    const boot = startLocalBilling(readConfig(env));
+    const first = await pollUntil(
+      () =>
+        fetch(`http://127.0.0.1:${port}/__local/calls`).then(
+          (answer) => answer.status,
+          () => null,
+        ),
+      (status) => status !== null,
+      { stepMs: 10 },
+    );
+    const billing = await boot;
+    const after = await fetch(`${billing.url}/__local/calls`);
+    await billing.stop();
+    expect(first).toBe(503);
+    expect(after.status).toBe(200);
   });
 
   test("a file that fails stops the boot, leaves no ledger row for it and none of its tables", async () => {

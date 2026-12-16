@@ -28,6 +28,7 @@ describe("localBillingBinding", () => {
     "https://billing.cire.localhost.",
     "https://user@billing.cire.localhost",
     "https://billing.cire.localhost/forget",
+    "http://billing.cire.localhost:1355",
     "not a url",
   ])("refuses %s, naming the variable and never the value", (value) => {
     let message = "";

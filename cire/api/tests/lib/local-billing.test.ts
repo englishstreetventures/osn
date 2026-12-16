@@ -53,6 +53,7 @@ describe("localBillingBinding", () => {
       "https://billing.cire.localhost.",
       "https://user@billing.cire.localhost",
       "https://billing.cire.localhost/check",
+      "http://billing.cire.localhost:1355",
       "not a url",
     ]) {
       let message = "";
@@ -75,8 +76,7 @@ describe("localBillingBinding", () => {
       "http://[::1]:4595",
       "https://localhost:4595",
       "https://billing.cire.localhost",
-      "https://rsvp-sheet.billing.cire.localhost",
-      "http://billing.cire.localhost:1355",
+      "https://rsvp-sheet.billing.cire.localhost:1355",
     ]) {
       expect(localBillingBinding({ BILLING_HTTP_URL: value }), value).toBeDefined();
     }

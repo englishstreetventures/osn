@@ -52,6 +52,14 @@ describe("buildDevEnv", () => {
     }
   });
 
+  it("names no billing Worker over plain http, which both APIs would refuse too", () => {
+    for (const id of ["@osn/api", "@cire/api"] as const) {
+      const env = buildDevEnv(id, { PORTLESS_URL: `http://${DEV_APPS[id].name}.localhost` });
+      expect(env.OSN_ISSUER_URL).toBe("http://id.musubi.localhost");
+      expect(env).not.toHaveProperty("BILLING_HTTP_URL");
+    }
+  });
+
   it("gives @pulse/api the S2S URL as well as the issuer", () => {
     expect(buildDevEnv("@pulse/api", urlFor("@pulse/api"))).toEqual({
       OSN_ISSUER_URL: "https://id.musubi.localhost",
