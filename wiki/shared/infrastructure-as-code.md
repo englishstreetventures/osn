@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Infrastructure as code (Alchemy)
@@ -335,6 +335,8 @@ The cire stack uploads the guest Worker on both tiers from the `@astrojs/cloudfl
 - for each, the status, `Cache-Control`, `Content-Type`, `Location`, both CSP headers and the other security headers; for a page, its landmarks (title, language, robots, canonical and `og:url`, `h1`s, scripts, stylesheets, islands); for any other body, its SHA-256.
 
 The step sets two origins: `PARITY_ORIGIN`, the dev guest host, and `PARITY_API_ORIGIN`, the cire-api origin the guest build was given as `PUBLIC_API_URL`. Every request the script sends to either carries smoke-check's `CI_USER_AGENT`, since Cloudflare's Bot Fight Mode challenges Bun's own user agent from a GitHub runner.
+
+Each side's answers are compared without its own origin, and the Wrangler side's without `PARITY_ORIGIN` as well (`sides` in the script). The guest build writes absolute URLs such as canonical and `og:url` from `PUBLIC_SITE_URL`, and the Alchemy side, served at `PARITY_ORIGIN`, drops that origin as its own. `PUBLIC_SITE_URL` and `PARITY_ORIGIN` match only because [`deploy.yml`](../../.github/workflows/deploy.yml) sets both from the one `cire_invites_origin` host output; a build made with any other `PUBLIC_SITE_URL` shows those URLs as differences.
 
 Wrangler runs on the runner only, on Node, since Bun replaces the `undici` and `ws` that Miniflare is built on. It is started by [`scripts/guest-route-parity-reference.js`](../../scripts/guest-route-parity-reference.js) through `unstable_startWorker` from the wrangler `cire/invites` resolves. The Worker sees its own origin; its state, its home and an empty env file are in a temporary directory of the run's own, so it reads no `wrangler login` token and no `.env`, `.env.local` or `.dev.vars`; it has no inspector, no remote bindings and no dev registry; its environment holds no Cloudflare credential and no Access token; and telemetry is off. Every call the Worker makes to `PARITY_API_ORIGIN` goes from the child to a relay in the script's own process, on loopback, which answers only requests carrying the run's random token. The relay sends each call on to cire-api with `CI_USER_AGENT` in place of any user agent the Worker set, without `CF-Worker` or the Worker's `Host`, follows no redirect, and hands the answer back decoded. It gives cire-api 10 s (`RELAY_MS`) to answer, less than the 15 s a page gets, so the Worker has cire-api's answer or the relay's 502 before the page is given up on, and it records each call against the probe and try being asked when the call arrived. A call to any other origin goes out from the child as the Worker sent it. Production code in `cire/invites` is the same on both sides.
 

@@ -481,8 +481,9 @@ jobs:
   # `@cire/api`'s unit suite: 217 files under `bun test`, the longest suite in
   # the repository. On a runner of its own it gets every core, and `--parallel`
   # spreads its files over one worker process per core. The flag is passed here
-  # rather than in the package's `test` script, so the deploy and release
-  # workflows' `bun run test` keep the one-process run. Each worker loads
+  # rather than in the package's `test` script, so a local `bun run test` keeps
+  # the one-process run; deploy.yml and production-release.yml pass it too, in
+  # a Build & Test step of `@cire/api`'s own. Each worker loads
   # `--preload`, so the metrics harness is installed in every worker before its
   # files run.
   cire-api-tests:

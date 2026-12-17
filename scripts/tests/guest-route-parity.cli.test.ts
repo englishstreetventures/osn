@@ -603,6 +603,31 @@ describe("guest-route-parity.ts", () => {
     expect(api.seen.every((one) => one.headers["cf-access-client-id"] === undefined)).toBe(true);
   });
 
+  test("PF49: a seeded page whose og:url and canonical the build wrote absolute from the guest site's origin matches when the dev host serves it", async () => {
+    const head = (origin: string) =>
+      `<link rel="canonical" href="${origin}/cire-wedding"><meta property="og:url" content="${origin}/cire-wedding">`;
+    const seeded = (origin: string): Answer => ({
+      ...SEEDED_PAGE,
+      body: (SEEDED_PAGE.body ?? "").replace("</head>", `${head(origin)}</head>`),
+    });
+    const { t, api, host, env } = await working(ANSWERS, {
+      devAnswers: { ...ANSWERS, "/cire-wedding": seeded("") },
+    });
+    writeFileSync(
+      join(t.state, "reference.json"),
+      JSON.stringify({ ...ANSWERS, "/cire-wedding": seeded(host.origin) }),
+    );
+    try {
+      const { exitCode, stdout } = await runParity(t, env);
+      expect(stdout).toContain("guest route parity: match");
+      expect(exitCode, stdout).toBe(0);
+    } finally {
+      host.stop();
+      api.stop();
+    }
+    expect(report(t).result).toBe("match");
+  });
+
   test("every probe of the dev host sends the CI user agent beside the Access headers", async () => {
     const { t, api, host, env } = await working();
     try {

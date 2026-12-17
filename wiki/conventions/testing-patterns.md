@@ -1194,8 +1194,9 @@ which is the one failure a metric test exists to catch.
 > closure. A provider installed after that point is never consulted again for
 > that counter. `bun test` runs every file in one process, so "first use" is
 > process-wide: one earlier file's `.inc()` freezes the NoOp instrument in for
-> every file after it. CI's `Unit tests (@cire/api)` job adds `--parallel`,
-> which spreads the files over one worker process per core; each worker loads
+> every file after it. CI's `Unit tests (@cire/api)` job, and the deploy and
+> release workflows' `Test @cire/api` steps, add `--parallel`, which spreads
+> the files over one worker process per core; each worker loads
 > the preload before its files, so the same holds per worker.
 
 `@cire/api` solves that with a **preload**, not an import — its `test` script is
