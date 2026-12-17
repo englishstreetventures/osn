@@ -97,3 +97,42 @@ export async function endSubscription(ref: string): Promise<string> {
   const after = await subscriptions(ref);
   return after.find((sub) => sub.subscriptionId === only.subscriptionId)?.status ?? "gone";
 }
+
+/** One purchase change the local Worker posted to cire-api, as `/__local/events` lists it. */
+export interface PurchaseEvent {
+  readonly id: string;
+  readonly attempt: number;
+  readonly reference: string;
+  readonly status: string;
+  /** cire-api's answer, or `null` when it gave none. */
+  readonly answer: number | null;
+}
+
+/** Every purchase change the local Worker has posted, oldest first. */
+export async function purchaseEvents(): Promise<readonly PurchaseEvent[]> {
+  const answer = await fetch(`${ORIGINS.billing}/__local/events`, {
+    signal: AbortSignal.timeout(CALL_LIMIT_MS),
+  });
+  return (await answer.json()) as readonly PurchaseEvent[];
+}
+
+/** Pays an open purchase page at local Stripe; the Worker has taken the signed event by the time this resolves. */
+export async function payCheckout(sessionId: string): Promise<void> {
+  await stripe(`sessions/${encodeURIComponent(sessionId)}/complete`);
+}
+
+/** Closes an open page at local Stripe without telling the Worker, so only a read finds it expired. */
+export async function expireCheckoutQuietly(sessionId: string): Promise<void> {
+  await post(`/__local/stripe/sessions/${encodeURIComponent(sessionId)}/expire-quietly`);
+}
+
+/** Where the Worker holds a purchase, and what cire-api last acknowledged of it. */
+export async function workerPurchase(
+  reference: string,
+): Promise<{ readonly status: string; readonly acknowledgedStatus: string | null }> {
+  const answer = (await post("/purchaseStatus", [{ reference }])) as Answer & {
+    readonly status?: string;
+    readonly acknowledgedStatus?: string | null;
+  };
+  return { status: answer.status ?? "none", acknowledgedStatus: answer.acknowledgedStatus ?? null };
+}

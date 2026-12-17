@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Page, Request } from "@playwright/test";
@@ -7,7 +7,6 @@ import {
   ARTIFACT_DIR,
   CIRE_ORGANISER,
   DB_FILES,
-  LOG_DIR,
   ORIGINS,
   REALTIME_KEEPALIVE,
   SCREENSHOT_DIR,
@@ -436,37 +435,48 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("rail: a second click on the locked icon closes its card", true, card.closedByClick);
   flow.check("rail: Escape hands focus back to the locked row", true, card.returned);
 
-  const upgrade = await flow.step("press Upgrade where no tier is priced", async () => {
-    const catalogue = page.waitForResponse(
-      (res) =>
-        res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
-    );
-    await vendors.click();
-    await page
-      .getByRole("dialog", { name: "Vendors & directory" })
-      .getByRole("button", { name: "Upgrade to Crimson" })
-      .click();
-    const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
-    await expect(dialog.getByText("Upgrades are not available on this site yet.")).toBeVisible();
-    const response = await catalogue;
-    const entries = ((await response.json()) as { upgrades?: unknown[] }).upgrades?.length ?? -1;
-    const payDisabled = await dialog
-      .getByRole("button", { name: "Continue to payment" })
-      .isDisabled();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(dialog).toBeHidden();
-    return { status: response.status(), entries, payDisabled };
-  });
-  flow.check("upgrade: cire-api answers the catalogue", 200, upgrade.status);
-  flow.check("upgrade: the catalogue prices nothing above Gold", 0, upgrade.entries);
-  flow.check("upgrade: the dialog offers no payment", true, upgrade.payDisabled);
-  flow.check(
-    "upgrade: cire-api built its upgrade routes, with no warning of a missing platform secret",
-    0,
-    readFileSync(resolve(LOG_DIR, "cireApi.log"), "utf8").split(
-      "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET",
-    ).length - 1,
+  const upgrade = await flow.step(
+    "press Upgrade on a Gold wedding, and see Crimson's step price",
+    async () => {
+      const catalogue = page.waitForResponse(
+        (res) =>
+          res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
+      );
+      await vendors.click();
+      await page
+        .getByRole("dialog", { name: "Vendors & directory" })
+        .getByRole("button", { name: "Upgrade to Crimson" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "Upgrade: Crimson" });
+      const price = dialog.locator("p", { hasText: "one-off" }).first();
+      await expect(price).toBeVisible();
+      const response = await catalogue;
+      const offers =
+        ((await response.json()) as { upgrades?: Array<{ tier?: unknown; amountMinor?: unknown }> })
+          .upgrades ?? [];
+      const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
+      const payEnabled = await dialog
+        .getByRole("button", { name: "Continue to payment" })
+        .isEnabled();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      return {
+        status: response.status(),
+        offers: offers.map((o) => `${String(o.tier)} ${String(o.amountMinor)}`).join(", "),
+        priceText,
+        payEnabled,
+      };
+    },
   );
+  flow.check("upgrade: cire-api answers the catalogue", 200, upgrade.status);
+  flow.check(
+    "upgrade: a Gold wedding is offered Crimson at the step price",
+    "crimson 7000",
+    upgrade.offers,
+  );
+  flow.check("upgrade: the dialog shows 70.00", true, upgrade.priceText.includes("70.00"));
+  flow.check("upgrade: never Crimson's full 149.00", false, upgrade.priceText.includes("149.00"));
+  flow.check("upgrade: the dialog offers payment", true, upgrade.payEnabled);
 
   const expanded = await flow.step("expand the module rail", async () => {
     await page.getByRole("button", { name: "Expand sidebar" }).click();

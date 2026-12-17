@@ -1,40 +1,56 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
-  STRIPE_CHECKOUT_HOST,
-  STRIPE_STANDIN_GOLD_PRICE,
-  type PaidCheckout,
-  type StandInRefund,
-} from "../../src/stripe";
+  expireCheckoutQuietly,
+  payCheckout,
+  purchaseEvents,
+  workerPurchase,
+  type PurchaseEvent,
+} from "../../src/billing";
+import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { STRIPE_CHECKOUT_HOST } from "../../src/stripe";
 import { expect, mailFor, queryOne, suiteNow, writeRow, type Flow } from "./fixtures";
 
-const PLATFORM_WEBHOOK = `${ORIGINS.cireApi}/api/stripe/platform-webhook`;
-
 const REFUND_SUBJECT = "Your Cire upgrade payment has been refunded";
+
+const GOLD_MINOR = 7900;
+
+const SETTLE_WAIT_MS = 30_000;
 
 interface Purchase {
   readonly id: string;
   readonly status: string;
-  readonly checkout_session_id: string | null;
-  readonly payment_intent_id: string | null;
-  readonly refund_id: string | null;
+  readonly billing_shape: string;
 }
 
-const purchaseOf = (weddingId: string): Purchase | undefined =>
+const purchaseOn = (weddingId: string, sessionId: string): Purchase | undefined =>
   queryOne<Purchase>(
     DB_FILES.cire,
-    `SELECT id, status, checkout_session_id, payment_intent_id, refund_id
-       FROM wedding_upgrade_purchases WHERE wedding_id = ? ORDER BY created_at DESC LIMIT 1`,
+    `SELECT id, status, billing_shape
+       FROM wedding_upgrade_purchases WHERE wedding_id = ? AND checkout_session_id = ?`,
     weddingId,
+    sessionId,
   );
 
+const purchaseIds = (weddingId: string): string[] => {
+  const ids: string[] = [];
+  for (let offset = 0; ; offset++) {
+    const row = queryOne<{ id: string }>(
+      DB_FILES.cire,
+      "SELECT id FROM wedding_upgrade_purchases WHERE wedding_id = ? ORDER BY id LIMIT 1 OFFSET ?",
+      weddingId,
+      offset,
+    );
+    if (!row) return ids;
+    ids.push(row.id);
+  }
+};
+
 const isGoldPrice = (text: string): boolean =>
-  text.includes((STRIPE_STANDIN_GOLD_PRICE.amountMinor / 100).toFixed(2)) &&
-  text.toLowerCase().includes("one-off");
+  text.includes((GOLD_MINOR / 100).toFixed(2)) && text.toLowerCase().includes("one-off");
 
 const tierOf = (weddingId: string): string =>
   queryOne<{ tier: string }>(DB_FILES.cire, "SELECT tier FROM weddings WHERE id = ?", weddingId)
@@ -57,17 +73,30 @@ async function routeCheckout(page: Page): Promise<void> {
 const nextCheckout = (page: Page): Promise<string> =>
   new Promise<string>((resolveSession) => checkoutWaiters.set(page, resolveSession));
 
+interface Opened {
+  readonly sessionId: string;
+  readonly price: string;
+  readonly catalogue: number;
+  readonly module: string;
+}
+
 async function openCheckout(
   flow: Flow,
   page: Page,
   { weddingId, name }: { weddingId: string; name: string },
-): Promise<{ sessionId: string; price: string; catalogue: number }> {
-  return flow.step(`open a Gold checkout for ${weddingId}`, async () => {
+  label: string,
+): Promise<Opened> {
+  return flow.step(`open a Gold checkout for ${weddingId}${label}`, async () => {
     await routeCheckout(page);
     const reached = nextCheckout(page);
     const catalogue = page.waitForResponse(
       (res) =>
         res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
+    );
+    const started = page.waitForRequest(
+      (req) =>
+        req.method() === "POST" &&
+        req.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/session`,
     );
     await page.goto("about:blank");
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/overview`);
@@ -84,36 +113,20 @@ async function openCheckout(
     const status = (await catalogue).status();
     const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
     await dialog.getByRole("button", { name: "Continue to payment" }).click();
+    const body = ((await started).postDataJSON() ?? {}) as { module?: unknown };
     const sessionId = await reached;
     await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
-    return { sessionId, price: priceText, catalogue: status };
+    return {
+      sessionId,
+      price: priceText,
+      catalogue: status,
+      module: typeof body.module === "string" ? body.module : "overview",
+    };
   });
 }
 
-async function pay(sessionId: string): Promise<PaidCheckout> {
-  const response = await fetch(`${ORIGINS.stripe}/__e2e/stripe/checkout/${sessionId}/pay`, {
-    method: "POST",
-  });
-  expect(response.status, `the stand-in has no open session ${sessionId}`).toBe(200);
-  return (await response.json()) as PaidCheckout;
-}
-
-async function deliver(
-  flow: Flow,
-  paid: PaidCheckout,
-): Promise<{ status: number; outcome: string }> {
-  const response = await fetch(PLATFORM_WEBHOOK, {
-    method: "POST",
-    headers: { "content-type": "application/json", "stripe-signature": paid.signature },
-    body: paid.payload,
-  });
-  flow.recordRequest("POST", PLATFORM_WEBHOOK, response.status);
-  const body = (await response.json().catch(() => ({}))) as { outcome?: unknown };
-  return {
-    status: response.status,
-    outcome: typeof body.outcome === "string" ? body.outcome : "none",
-  };
-}
+const successUrl = (weddingId: string, module: string, purchaseId: string): string =>
+  `${ORIGINS.cireHost}/?${new URLSearchParams({ w: weddingId, m: module, upgrade: purchaseId }).toString()}`;
 
 const screenshot = async (page: Page, name: string): Promise<void> => {
   mkdirSync(resolve(SCREENSHOT_DIR, "cire-checklist-starter"), { recursive: true });
@@ -123,82 +136,38 @@ const screenshot = async (page: Page, name: string): Promise<void> => {
   });
 };
 
-/**
- * The owner buys Gold for `CIRE_ORGANISER.upgrade.bought`: back on the portal
- * before the webhook has landed, the return poll waits, and ends on the grant
- * once the signed event arrives.
- */
-export async function buyGold(flow: Flow, page: Page): Promise<void> {
-  const { weddingId } = CIRE_ORGANISER.upgrade.bought;
-  const opened = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought);
-  flow.check("upgrade: cire-api prices Gold for an Ivory wedding", 200, opened.catalogue);
-  flow.check("upgrade: the dialog shows the Gold Price, one-off", true, isGoldPrice(opened.price));
-  const opening = purchaseOf(weddingId);
-  flow.check("upgrade: the purchase is pending on the session", "pending", opening?.status ?? "");
-  flow.check(
-    "upgrade: the purchase holds the session the browser was sent to",
-    true,
-    opening?.checkout_session_id === opened.sessionId,
-  );
-
-  const returned = await flow.step("pay, and come back before Stripe's event lands", async () => {
-    const paid = await pay(opened.sessionId);
-    const firstPoll = page.waitForResponse(
-      (res) =>
-        res.request().method() === "GET" &&
-        res
-          .url()
-          .startsWith(`${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/purchases/`),
-    );
-    await page.goto(paid.successUrl);
-    const polled = (await (await firstPoll).json()) as { purchase?: { status?: unknown } };
-    const status = polled.purchase?.status;
-    return { paid, firstStatus: typeof status === "string" ? status : "none" };
-  });
-  flow.check("upgrade: the first poll finds the purchase pending", "pending", returned.firstStatus);
-
-  const delivered = await flow.step("deliver the signed checkout.session.completed", () =>
-    deliver(flow, returned.paid),
-  );
-  flow.check("upgrade: the platform webhook answers 200", 200, delivered.status);
-  flow.check("upgrade: the webhook grants the tier", "granted", delivered.outcome);
-
-  await flow.step("the return poll ends on the grant", async () => {
-    await expect(page.getByText("Upgrade complete — this wedding is on Gold.")).toBeVisible();
-    await screenshot(page, "upgrade-granted.png");
-  });
-  const settled = purchaseOf(weddingId);
-  flow.check("upgrade: the purchase succeeded", "succeeded", settled?.status ?? "");
-  flow.check(
-    "upgrade: the purchase records the payment",
-    true,
-    settled?.payment_intent_id === returned.paid.paymentIntent,
-  );
-  flow.check("upgrade: the wedding is on Gold", "gold", tierOf(weddingId));
-  const sale = queryOne<{ n: number; amount: number }>(
-    DB_FILES.cire,
-    "SELECT count(*) AS n, sum(amount_minor) AS amount FROM platform_sales WHERE purchase_id = ?",
-    settled?.id ?? "",
-  );
-  flow.check("upgrade: one sale is recorded", 1, sale?.n ?? 0);
-  flow.check(
-    "upgrade: the sale is the Price",
-    STRIPE_STANDIN_GOLD_PRICE.amountMinor,
-    sale?.amount ?? 0,
-  );
+interface RefundRecord {
+  readonly status: string;
+  readonly reason: string;
+  readonly billing_shape: string;
+  readonly amount_minor: number | null;
+  readonly owners_notified_at: number | null;
 }
 
+const refundRecord = (purchaseId: string): RefundRecord | undefined =>
+  queryOne<RefundRecord>(
+    DB_FILES.cire,
+    `SELECT status, reason, billing_shape, amount_minor, owners_notified_at
+       FROM platform_refunds WHERE purchase_id = ?`,
+    purchaseId,
+  );
+
 /**
- * The owner opens a Gold checkout for `CIRE_ORGANISER.upgrade.refunded`, the
- * wedding is deleted while the page is open, and the buyer pays: cire-api
- * refunds the payment in full and mails the owner, once.
+ * The owner opens a Gold page for `CIRE_ORGANISER.upgrade.refunded`, the
+ * wedding is deleted while it is open, and the buyer pays: the billing Worker
+ * tells cire-api, which has the Worker refund in full and mails the owner,
+ * once, and a second delivery of the same change does nothing more.
  */
 export async function refundGold(flow: Flow, page: Page): Promise<void> {
   const { weddingId, name } = CIRE_ORGANISER.upgrade.refunded;
-  const opened = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.refunded);
-  flow.check("refund: the dialog shows the Gold Price, one-off", true, isGoldPrice(opened.price));
+  const opened = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.refunded, "");
+  flow.check("refund: the dialog shows Gold at 79.00, one-off", true, isGoldPrice(opened.price));
+  const opening = purchaseOn(weddingId, opened.sessionId);
+  flow.check("refund: the purchase is pending on its page", "pending", opening?.status ?? "");
+  flow.check("refund: the billing Worker sold it", "billing_worker", opening?.billing_shape ?? "");
+  const purchaseId = opening?.id ?? "";
 
-  await flow.step("delete the wedding while its checkout is open", async () => {
+  await flow.step("delete the wedding while its page is open", async () => {
     writeRow(
       DB_FILES.cire,
       "UPDATE weddings SET deleted_at = ?, deleted_by_osn_profile_id = ? WHERE id = ?",
@@ -208,93 +177,174 @@ export async function refundGold(flow: Flow, page: Page): Promise<void> {
     );
   });
 
-  const paid = await flow.step("pay for the deleted wedding", () => pay(opened.sessionId));
-  const delivered = await flow.step("deliver the signed checkout.session.completed", () =>
-    deliver(flow, paid),
+  await flow.step("pay for the deleted wedding at local Stripe", () =>
+    payCheckout(opened.sessionId),
   );
-  flow.check("refund: the platform webhook answers 200", 200, delivered.status);
-  flow.check("refund: the webhook refunds rather than grants", "auto_refunded", delivered.outcome);
 
-  const purchase = purchaseOf(weddingId);
-  flow.check("refund: the purchase is auto_refunded", "auto_refunded", purchase?.status ?? "");
+  const mail = await flow.step("cire-api has the Worker refund, and mails the owner", async () => {
+    await expect
+      .poll(() => refundRecord(purchaseId)?.owners_notified_at ?? null, {
+        message: "the owners were never marked as mailed",
+        timeout: SETTLE_WAIT_MS,
+      })
+      .not.toBeNull();
+    const messages = await mailFor(CIRE_ORGANISER.email, (m) => m.subject === REFUND_SUBJECT);
+    await expect
+      .poll(async () => (await workerPurchase(purchaseId)).acknowledgedStatus, {
+        message: "cire-api never acknowledged the refund",
+        timeout: SETTLE_WAIT_MS,
+      })
+      .toBe("refunded");
+    return messages.filter((m) => m.subject === REFUND_SUBJECT);
+  });
+  const record = refundRecord(purchaseId);
+  flow.check("refund: its record is auto_refunded", "auto_refunded", record?.status ?? "");
+  flow.check("refund: the record names why", "wedding_not_live", record?.reason ?? "");
+  flow.check("refund: the Worker made the refund", "billing_worker", record?.billing_shape ?? "");
+  flow.check(
+    "refund: the purchase is auto_refunded",
+    "auto_refunded",
+    purchaseOn(weddingId, opened.sessionId)?.status ?? "",
+  );
   flow.check("refund: the wedding stays on Ivory", "ivory", tierOf(weddingId));
-
-  const refunds = (await (
-    await fetch(`${ORIGINS.stripe}/__e2e/stripe/refunds`)
-  ).json()) as StandInRefund[];
-  const made = refunds.filter((r) => r.paymentIntent === paid.paymentIntent);
-  flow.check("refund: Stripe made one refund of the payment", 1, made.length);
-  flow.check("refund: in full", STRIPE_STANDIN_GOLD_PRICE.amountMinor, made[0]?.amountMinor ?? 0);
   flow.check(
-    "refund: under the purchase's own key",
-    true,
-    made[0]?.idempotencyKey === `cire-upgrade-refund-${purchase?.id ?? ""}`,
+    "refund: the Worker holds the purchase refunded",
+    "refunded",
+    (await workerPurchase(purchaseId)).status,
   );
-  flow.check(
-    "refund: the purchase holds Stripe's refund id",
-    true,
-    purchase?.refund_id === made[0]?.id,
-  );
-
-  const mail = await flow.step("the owner's refund mail reaches Resend", () =>
-    mailFor(CIRE_ORGANISER.email, (m) => m.subject === REFUND_SUBJECT),
-  );
-  const notices = mail.filter((m) => m.subject === REFUND_SUBJECT);
-  flow.check("refund: the owner is mailed once", 1, notices.length);
+  flow.check("refund: the owner is mailed once", 1, mail.length);
   flow.check(
     "refund: the mail names the wedding, the tier and the amount",
     true,
-    notices[0]?.text.includes(`We could not upgrade ${name} to Gold`) === true &&
-      notices[0]?.text.includes((STRIPE_STANDIN_GOLD_PRICE.amountMinor / 100).toFixed(2)) === true,
-  );
-  const record = queryOne<{
-    status: string;
-    reason: string;
-    refund_id: string | null;
-    payment_intent_id: string | null;
-    amount_minor: number | null;
-    owners_notified_at: number | null;
-  }>(
-    DB_FILES.cire,
-    `SELECT status, reason, refund_id, payment_intent_id, amount_minor, owners_notified_at
-       FROM platform_refunds WHERE purchase_id = ?`,
-    purchase?.id ?? "",
-  );
-  flow.check("refund: its record is auto_refunded", "auto_refunded", record?.status ?? "");
-  flow.check("refund: the record names why", "wedding_not_live", record?.reason ?? "");
-  flow.check("refund: the record holds the refund", true, record?.refund_id === made[0]?.id);
-  flow.check(
-    "refund: the record holds the payment",
-    true,
-    record?.payment_intent_id === paid.paymentIntent,
-  );
-  flow.check(
-    "refund: the record holds the amount",
-    STRIPE_STANDIN_GOLD_PRICE.amountMinor,
-    record?.amount_minor ?? 0,
+    mail[0]?.text.includes(`We could not upgrade ${name} to Gold`) === true &&
+      mail[0]?.text.includes((GOLD_MINOR / 100).toFixed(2)) === true,
   );
 
-  flow.check(
-    "refund: the record says the owners were mailed",
-    true,
-    typeof record?.owners_notified_at === "number",
+  const paid = (await purchaseEvents()).find(
+    (e) => e.reference === purchaseId && e.status === "paid",
   );
-
-  const again = await flow.step("deliver the same event again", () => deliver(flow, paid));
-  flow.check("refund: a redelivery answers 200", 200, again.status);
-  flow.check("refund: a redelivery is a replay", "replayed", again.outcome);
-  const after = (await (
-    await fetch(`${ORIGINS.stripe}/__e2e/stripe/refunds`)
-  ).json()) as StandInRefund[];
+  flow.check("refund: the local Worker posted the paid change", true, paid !== undefined);
+  const again = await flow.step("post the same paid change to cire-api again", async () => {
+    const response = await fetch(`${ORIGINS.cireApi}/`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: paid?.id ?? "",
+        attempts: paid?.attempt ?? 1,
+        body: { reference: purchaseId, status: "paid" },
+      }),
+    });
+    flow.recordRequest("POST", `${ORIGINS.cireApi}/`, response.status);
+    return response.status;
+  });
+  flow.check("refund: a second delivery answers 204", 204, again);
   flow.check(
-    "refund: a redelivery refunds nothing more",
-    1,
-    after.filter((r) => r.paymentIntent === paid.paymentIntent).length,
+    "refund: a second delivery leaves the record as it was",
+    JSON.stringify(record),
+    JSON.stringify(refundRecord(purchaseId)),
   );
   const mailAfter = await mailFor(CIRE_ORGANISER.email);
   flow.check(
-    "refund: a redelivery mails nobody",
+    "refund: a second delivery mails nobody",
     1,
     mailAfter.filter((m) => m.subject === REFUND_SUBJECT).length,
+  );
+}
+
+/**
+ * The owner opens a Gold page for `CIRE_ORGANISER.upgrade.bought`, the page
+ * closes at Stripe with no word to the Worker, and the owner opens another:
+ * cire-api settles the first and opens a fresh one. The buyer pays with the
+ * tab closed, and the Worker's change alone grants Gold.
+ */
+export async function buyGold(flow: Flow, page: Page): Promise<void> {
+  const { weddingId } = CIRE_ORGANISER.upgrade.bought;
+  const first = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, "");
+  flow.check("upgrade: cire-api prices Gold for an Ivory wedding", 200, first.catalogue);
+  flow.check("upgrade: the dialog shows Gold at 79.00, one-off", true, isGoldPrice(first.price));
+  flow.check(
+    "upgrade: the first page is pending",
+    "pending",
+    purchaseOn(weddingId, first.sessionId)?.status ?? "",
+  );
+
+  await flow.step("close the first page at Stripe without telling the Worker", () =>
+    expireCheckoutQuietly(first.sessionId),
+  );
+  const second = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, ", again");
+  flow.check("upgrade: the second page is a new one", true, second.sessionId !== first.sessionId);
+  flow.check(
+    "upgrade: the first purchase is expired",
+    "expired",
+    purchaseOn(weddingId, first.sessionId)?.status ?? "",
+  );
+  const opening = purchaseOn(weddingId, second.sessionId);
+  flow.check("upgrade: the second purchase is pending", "pending", opening?.status ?? "");
+  const purchaseId = opening?.id ?? "";
+
+  const delivered = await flow.step("pay with the tab closed", async () => {
+    await page.goto("about:blank");
+    await payCheckout(second.sessionId);
+    let found: PurchaseEvent | undefined;
+    await expect
+      .poll(
+        async () => {
+          found = (await purchaseEvents()).find(
+            (e) => e.reference === purchaseId && e.status === "paid" && e.answer === 204,
+          );
+          return found !== undefined;
+        },
+        { message: "cire-api never took the paid change", timeout: SETTLE_WAIT_MS },
+      )
+      .toBe(true);
+    return found;
+  });
+  flow.check("upgrade: cire-api took the paid change", 204, delivered?.answer ?? 0);
+  flow.check(
+    "upgrade: the purchase succeeded",
+    "succeeded",
+    purchaseOn(weddingId, second.sessionId)?.status ?? "",
+  );
+  flow.check("upgrade: the wedding is on Gold, with no poll", "gold", tierOf(weddingId));
+
+  await flow.step("come back to the portal", async () => {
+    await page.goto(successUrl(weddingId, second.module, purchaseId));
+    await expect(page.getByText("Upgrade complete — this wedding is on Gold.")).toBeVisible();
+    await screenshot(page, "upgrade-granted.png");
+  });
+  const sale = queryOne<{ n: number; amount: number }>(
+    DB_FILES.cire,
+    "SELECT count(*) AS n, sum(amount_minor) AS amount FROM platform_sales WHERE purchase_id = ?",
+    purchaseId,
+  );
+  flow.check("upgrade: one sale is recorded", 1, sale?.n ?? 0);
+  flow.check("upgrade: the sale is Gold's price", GOLD_MINOR, sale?.amount ?? 0);
+
+  writeEvents(await purchaseEvents());
+}
+
+type Scrubbed = { wedding: "bought" | "refunded"; status: string; answer: number | null };
+
+function writeEvents(events: readonly PurchaseEvent[]): void {
+  const wedding = new Map<string, Scrubbed["wedding"]>([
+    ...purchaseIds(CIRE_ORGANISER.upgrade.bought.weddingId).map((id) => [id, "bought"] as const),
+    ...purchaseIds(CIRE_ORGANISER.upgrade.refunded.weddingId).map(
+      (id) => [id, "refunded"] as const,
+    ),
+  ]);
+  const scrubbed = new Map<string, Scrubbed>();
+  for (const event of events) {
+    const which = wedding.get(event.reference);
+    if (which === undefined) continue;
+    const key = `${which} ${event.status}`;
+    const kept = scrubbed.get(key);
+    if (kept) kept.answer = event.answer;
+    else scrubbed.set(key, { wedding: which, status: event.status, answer: event.answer });
+  }
+  const dir = resolve(ARTIFACT_DIR, "cire-upgrade");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    resolve(dir, "events.json"),
+    `${JSON.stringify([...scrubbed.values()], null, 2)}\n`,
   );
 }

@@ -24,7 +24,6 @@ import {
   VENDOR_PORTAL_ORIGIN,
 } from "./config";
 import type { CireArcKey } from "./seed";
-import { STRIPE_STANDIN_GOLD_PRICE } from "./stripe";
 
 export const CLOCK_MODULE = resolve(import.meta.dirname, "clock.mjs");
 
@@ -134,7 +133,6 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
     STRIPE_CONNECT_URL: ORIGINS.stripe,
     STRIPE_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
     STRIPE_CONNECT_CLIENT_ID: "ca_e2eStandIn",
-    STRIPE_UPGRADE_PRICE_GOLD: STRIPE_STANDIN_GOLD_PRICE.id,
     STRIPE_PLATFORM_WEBHOOK_SECRET,
   };
 }
@@ -261,6 +259,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         OSN_ARC_KID_SECRET,
         VENDOR_BILLING_ENFORCED: "true",
         BILLING_HTTP_URL: ORIGINS.billing,
+        WEDDING_UPGRADES_ENABLED: "true",
         CIRE_LOCAL_VENDOR_CHAT: "true",
         ZAP_API_URL: ORIGINS.zap,
       },
@@ -293,6 +292,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         BILLING_LOCAL_CRON: "off",
         BILLING_RETURN_ORIGINS: VENDOR_PORTAL_ORIGIN,
         BILLING_PURCHASE_RETURN_ORIGINS: ORIGINS.cireHost,
+        BILLING_EVENTS_URL: `http://${API_HOSTNAME}:${PORTS.cireApi}`,
       },
     },
     {
