@@ -225,7 +225,7 @@ async function shoot(name: string) {
 }
 
 beforeAll(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
   const stop = document.createElement("style");
   stop.textContent = "*, *::before, *::after { transition: none !important; }";

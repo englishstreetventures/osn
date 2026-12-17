@@ -374,7 +374,7 @@ describe("restricted recovery session — rotation and expiry", () => {
       );
       const before = yield* sessionRow(db, ordinary.refreshToken);
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(Date.now() + 16 * 24 * 60 * 60 * 1000));
 
       yield* auth.verifyRefreshToken(ordinary.refreshToken);
@@ -404,7 +404,7 @@ describe("restricted recovery session — rotation and expiry", () => {
         user.displayName,
       );
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
 
       const err = yield* Effect.flip(auth.refreshTokens(restricted.refreshToken));
@@ -419,7 +419,7 @@ describe("restricted recovery session — rotation and expiry", () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
       const base = Date.UTC(2026, 0, 1, 12, 0, 0);
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(base);
 
       const user = yield* auth.registerProfile("rs-cap@example.com", "rscap");
@@ -749,7 +749,7 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
       );
       const before = yield* sessionRow(db, ordinary.refreshToken);
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(Date.now() + 60_000));
 
       yield* auth.beginPasskeyRegistration(
@@ -975,7 +975,7 @@ describe("restricted recovery session — the factor the bypass rests on", () =>
       const allowed = yield* auth.beginPasskeyRegistration(user.accountId, undefined, caller);
       expect(allowed.options.challenge).toBeTruthy();
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
 
       const refused = yield* Effect.flip(
@@ -1011,7 +1011,7 @@ describe("restricted recovery session — what the lift refuses to do", () => {
       const before = yield* sessionRow(db, restricted.refreshToken);
       const callerHash = auth.hashSessionToken(restricted.refreshToken);
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
 
       yield* auth.beginPasskeyRegistration(

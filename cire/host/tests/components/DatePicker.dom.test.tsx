@@ -175,7 +175,7 @@ describe("DatePicker", () => {
   });
 
   it("emits today's date when 'Today' is clicked", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2027, 2, 9, 12));
     onTestFinished(() => {
       vi.useRealTimers();

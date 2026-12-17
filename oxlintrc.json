@@ -523,9 +523,10 @@
   },
   "overrides": [
     {
-      // Every path that calls `Date`, or fakes `Date` without `Temporal`,
-      // and has not moved to Temporal yet. A path leaves this list when its
-      // code moves; none joins it.
+      // Every path that calls `Date` and has not moved to Temporal yet. A
+      // path leaves this list when its code moves; none joins it.
+      // `house/fake-temporal-with-date` is not turned off here: it holds
+      // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
         "cire/api/**",
@@ -557,8 +558,7 @@
         "zap/infra/**"
       ],
       "rules": {
-        "house/no-date": "off",
-        "house/fake-temporal-with-date": "off"
+        "house/no-date": "off"
       }
     },
     {

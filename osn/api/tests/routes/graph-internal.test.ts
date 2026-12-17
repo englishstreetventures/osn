@@ -204,7 +204,7 @@ describe("internal graph routes (ARC-protected)", () => {
         1,
       );
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {
         vi.setSystemTime(Date.now() + 2_000);
         const res = await app.handle(
@@ -2288,7 +2288,7 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("counts a key as live until the second its expiry names", async () => {
       const at = 1_800_000_000;
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {
         vi.setSystemTime(at * 1000);
         await seedService("scopes-ends-now-svc", "graph:read", [

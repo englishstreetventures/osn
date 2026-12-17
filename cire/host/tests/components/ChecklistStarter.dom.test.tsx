@@ -317,7 +317,7 @@ describe("the starter with a wedding date", () => {
   ];
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2026, 9, 20, 12));
   });
 

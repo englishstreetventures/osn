@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function advanceClock(ms: number) {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(Date.now() + ms);
 }
 
