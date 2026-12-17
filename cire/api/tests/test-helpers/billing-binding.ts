@@ -6,7 +6,8 @@ export type BillingBindingCall =
   | { readonly method: "status"; readonly input: { readonly ref: string } }
   | { readonly method: "checkout"; readonly input: Parameters<BillingBinding["checkout"]>[0] }
   | { readonly method: "portal"; readonly input: Parameters<BillingBinding["portal"]>[0] }
-  | { readonly method: "catalogue"; readonly input: null }
+  | { readonly method: "catalogue" | "products"; readonly input: null }
+  | { readonly method: "purchase"; readonly input: Parameters<BillingBinding["purchase"]>[0] }
   | {
       readonly method: "purchaseStatus" | "completePurchase" | "refundPurchase";
       readonly input: { readonly reference: string };
@@ -22,7 +23,9 @@ export const BILLING_UNAVAILABLE = { ok: false, error: "unavailable" } as const;
 /**
  * A stand-in for the `BILLING` service binding: each method answers as `over`
  * says, and `unavailable` where it says nothing. `calls` records every call in
- * order, so a test can prove a refusal reached no method at all.
+ * order, so a test can prove a refusal reached no method at all. `over.purchase`
+ * runs inside the call, before its answer reaches cire-api, so a test can read
+ * what cire-api had written by then.
  */
 export function fakeBillingBinding(over: Partial<BillingBinding> = {}): {
   readonly binding: BillingBinding;
@@ -49,6 +52,14 @@ export function fakeBillingBinding(over: Partial<BillingBinding> = {}): {
     catalogue: () => {
       calls.push({ method: "catalogue", input: null });
       return over.catalogue ? over.catalogue() : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    products: () => {
+      calls.push({ method: "products", input: null });
+      return over.products ? over.products() : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    purchase: (input) => {
+      calls.push({ method: "purchase", input });
+      return over.purchase ? over.purchase(input) : Promise.resolve(BILLING_UNAVAILABLE);
     },
     purchaseStatus: (input) => {
       calls.push({ method: "purchaseStatus", input });

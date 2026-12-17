@@ -64,6 +64,8 @@ export interface BillingBinding {
   ): Promise<BillingWorker.CheckoutAnswer>;
   portal(input: BillingWorker.PortalRequest): Promise<BillingWorker.PortalAnswer>;
   catalogue(): Promise<BillingWorker.CatalogueAnswer>;
+  products(): Promise<BillingWorker.ProductsAnswer>;
+  purchase(input: BillingWorker.PurchaseRequest): Promise<BillingWorker.PurchaseStartedAnswer>;
   purchaseStatus(
     input: BillingWorker.PurchaseRefRequest,
   ): Promise<BillingWorker.PurchaseStatusAnswer>;
@@ -122,8 +124,20 @@ export type PurchaseView = Success<BillingWorker.PurchaseStatusAnswer>;
 /** Every status the Worker gives a purchase. */
 export type PurchaseStatus = BillingWorker.PurchaseStatus;
 
-/** The purchase calls settling an upgrade makes, each by its `upg_` reference. */
+/** One wedding upgrade the Worker sells, with the amount Stripe holds for it. */
+export type ProductOffer = Success<BillingWorker.ProductsAnswer>["products"][number];
+
+/** A wedding upgrade's product id, as the Worker names it. */
+export type WeddingProductId = BillingWorker.WeddingProductId;
+
+/** The Checkout page the Worker opened, or answered again, for one purchase. */
+export type PurchaseStarted = Success<BillingWorker.PurchaseStartedAnswer>;
+
+/** The purchase calls buying and settling an upgrade make, each by its `upg_` reference. */
 export interface PurchaseClient {
+  /** Every product the Worker sells, within `timeout` (the client's own budget when absent). */
+  products(timeout?: Duration.Input): Effect.Effect<readonly ProductOffer[], PurchaseRefused>;
+  purchase(input: BillingWorker.PurchaseRequest): Effect.Effect<PurchaseStarted, PurchaseRefused>;
   purchaseStatus(reference: string): Effect.Effect<PurchaseView, PurchaseRefused>;
   completePurchase(
     reference: string,
@@ -233,8 +247,21 @@ export function createBillingClient(
   };
 }
 
+/** How {@link createPurchaseClient} times its calls. */
+export interface PurchaseClientOptions {
+  /**
+   * One budget for every call, `refundPurchase` included, in place of each
+   * call's own. A settle a person waits on passes {@link BILLING_CALL_TIMEOUT}
+   * and leaves what it could not finish to the queue.
+   */
+  readonly timeout?: Duration.Input;
+}
+
 /** The purchase calls over `binding`; with none bound, every call is `unavailable`. */
-export function createPurchaseClient(binding: BillingBinding | undefined): PurchaseClient {
+export function createPurchaseClient(
+  binding: BillingBinding | undefined,
+  options: PurchaseClientOptions = {},
+): PurchaseClient {
   const call = <A extends object>(
     method: BillingCallMethod,
     run: (bound: BillingBinding) => Promise<BillingWorker.PurchaseAnswer<A>>,
@@ -243,12 +270,22 @@ export function createPurchaseClient(binding: BillingBinding | undefined): Purch
     callBinding(
       binding,
       method,
-      timeout,
+      options.timeout ?? timeout,
       run,
       (reason: BillingWorker.PurchaseCallRefusal) => new PurchaseRefused({ method, reason }),
     );
 
   return {
+    products: (timeout) =>
+      callBinding(
+        binding,
+        "products",
+        timeout ?? options.timeout ?? PURCHASE_CALL_TIMEOUT,
+        (bound) => bound.products(),
+        (reason: BillingWorker.PurchaseCallRefusal) =>
+          new PurchaseRefused({ method: "products", reason }),
+      ).pipe(Effect.map(({ products }) => products)),
+    purchase: (input) => call("purchase", (bound) => bound.purchase(input)),
     purchaseStatus: (reference) =>
       call("purchaseStatus", (bound) => bound.purchaseStatus({ reference })),
     completePurchase: (reference) =>
