@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # Seating chart
 
@@ -368,17 +368,22 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   is nothing to look at. Guests who said maybe or have not replied keep their
   badges and are not listed.
 - **Two ways to seat, move or unseat a guest**, each complete: drag the row onto
-  a table (or back onto "Not seated"), or choose from the row's menu (a Kobalte
+  a table (or back onto "Not seated"), or choose from the row's menu (the house
   `DropdownMenu` of tables, full tables disabled). The menu is the keyboard,
   screen-reader and phone path — a touch drag cannot scroll the page
   mid-gesture. The drag handle is pointer only and outside the tab order. Drop
   zones are `@shared/sortable`'s ([[drag-and-drop#Drop zones]]). A drop on a full
   table is refused in the view, as the menu refuses it, without a request.
   Each row holds a plain button that looks like the menu's trigger until the
-  menu is first used; the event that opened it is then replayed on Kobalte's
+  menu is first used; the event that opened it is then handed to the real
   trigger, so a chart of 1,000 guests builds no menu state nobody opens. A
-  click no press came before (a screen reader's, voice control's) opens the
-  menu as a tap's click does, before and after its first use.
+  mouse press goes over as a pointer-down, and its release on the trigger as
+  the trigger's click, with the browser's own click after it swallowed; Enter
+  and Space go over as the trigger's click, and the arrows as their key-down.
+  A click no press came before (a tap's, a screen reader's, voice control's)
+  opens the menu as the trigger's click, before and after its first use.
+  *Unverified — whether Safari and Firefox send the click the hand-over
+  swallows; only Chromium is tested.*
 - **A status line** says and shows every seat, move, refusal, table change and
   plan change. It is the live region.
 - **Badges** in words: Declined, Maybe, No reply, Invite withdrawn.

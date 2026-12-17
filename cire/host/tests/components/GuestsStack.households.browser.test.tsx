@@ -219,6 +219,7 @@ describe("a long list draws near the screen", () => {
     await whenStill();
     expectPass("menu: the page moved", scrollY - from > 3 * innerHeight);
     expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
+    const scrolled = scrollY;
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
     await vi
@@ -232,6 +233,11 @@ describe("a long list draws near the screen", () => {
       `${trigger.isConnected ? "drawn" : "gone"}; focus on ${document.activeElement?.tagName} ${
         document.activeElement?.getAttribute("aria-label") ?? ""
       }`,
+    );
+    expectPass(
+      "menu: closing leaves the page where it was scrolled",
+      scrollY === scrolled,
+      `${scrolled} then ${scrollY}`,
     );
     const ten = await bringHousehold(10, 0);
     ten.querySelector<HTMLElement>("[role=switch]")!.focus();

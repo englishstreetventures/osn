@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Guards with a threshold
@@ -237,8 +237,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
-| cire/host | static | 604202 B | 604202 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks — see below)* |
-| cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
+| cire/host | static | 579892 B | 579892 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK — see below)* |
+| cire/vendor | static | 191314 B | 191314 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
@@ -302,9 +302,9 @@ save the values they computed rather than read a signal back.
 bytes across 107 files`.*
 
 cire/vendor then rose 62 B, to 154862 B, for two fixes in shared code it
-ships: `@shared/ui`'s exit hold now waits for Kobalte 2.1's focus hand-back
-before it lets a closed panel go, and `@cire/ui`'s sign-in press shows that it
-is connecting at once.
+ships: `@shared/ui`'s menu, then on Kobalte 2.1, waited for its focus
+hand-back before it let a closed panel go, and `@cire/ui`'s sign-in press
+shows that it is connecting at once.
 
 *Measured 2026-12-11 — `bun run --cwd cire/vendor build` twice, which ends with
 `guard-bundle-size.sh .` printing `cire/vendor dist/_astro gzip total: 154862
@@ -645,6 +645,43 @@ cire/invites build`, which ends with `guard-bundle-size.sh .`, on `main` at
 `8048f869b` and on `feat/cire-guest-comms-pipeline` with that commit merged in;
 chunk sizes are `gzip -nc <file> | wc -c` of each file in `dist/server`, matched
 between builds by name without the hash.*
+
+### `cire/host` and `cire/vendor` set for the menus on UI SDK
+
+Every menu leaves Kobalte's dropdown for UI SDK's menu
+(englishstreetventures/osn#2805): `@shared/ui`'s `DropdownMenu`, and through
+it `@cire/ui`'s message info in the enquiry thread. Until phase 5 ends each
+threshold is its measured total, with no headroom, by the owner's rule for the
+move.
+
+`cire/host` falls by 23726 B: its menus move onto the UI SDK runtime it
+already ships for its popovers, tooltips and dialog, and Kobalte's menu code
+leaves.
+
+`cire/vendor` grows by 35659 B, the first UI SDK code it takes. By file, with
+the guard's `gzip -n`: the account menu and the message info load UI SDK's
+menu in a `dropdown-menu` chunk of 54457 B, in place of Kobalte's
+`menu-classes` chunk of 31445 B (+23012 B); UI SDK's sheet presentation adds a
+chunk of 15245 B, which the menu imports only for `presentation="sheet"` or
+`"auto"`, so the house menu, at `"popover"`, never loads it, though the guard
+counts it; the other files lose 2598 B between them, the preload helper's
+chunk 4464 B less and the enquiry thread's 1319 B more for the message info
+that now loads with it. The base measured 155655 B here, 106 B over the
+155549 B the line held.
+
+| App | Base, `1af6360fe` | The branch |
+|---|---:|---:|
+| cire/host | 603618 B, 109 files | **579892 B**, 107 files (−23726) |
+| cire/vendor | 155655 B, 24 files | **191314 B**, 23 files (+35659) |
+
+*Measured 2026-12-17 — `bun run --cwd cire/host build` and `bun run --cwd
+cire/vendor build`, which end with `guard-bundle-size.sh .`, on
+`refactor/shared-ui-sdk-dropdown-menu` at `7b1e3342b`. The bases were built at
+`1af6360fe` in a separate worktree, where the guard printed
+`cire/host dist/_astro gzip total: 603618 bytes across 109 files` and
+`cire/vendor dist/_astro gzip total: 155655 bytes`. By file: `gzip -nc <file> |
+wc -c` of each `.js` file in `dist/_astro`, matched across builds by name
+without the hash.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

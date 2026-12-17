@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-host-portal-layout]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # UI SDK pilot: cire/host's colour picker and command palette
@@ -22,9 +22,9 @@ last-reviewed: 2026-12-15
 (`@ui-sdk/solid` and `@ui-sdk/core`, pinned to `0.1.0-beta.25`), not Kobalte.
 So are the rest of `cire/host`'s own popovers and tooltips
 (englishstreetventures/osn#2802), and `cire/host/package.json` lists no
-`@kobalte/core`. Every other overlay in the repository, `@shared/ui`'s that
-`cire/host` still renders among them, is still on Kobalte or on the platform
-`<dialog>` ([[native-dialog-over-kobalte]]). The pilot
+`@kobalte/core`. `@shared/ui`'s `Dialog`, `DropdownMenu`, `Popover` and
+`Tooltip` are on UI SDK too; its `Tabs` is still on Kobalte, and `Modal` is
+the platform `<dialog>` ([[native-dialog-over-kobalte]]). The pilot
 (englishstreetventures/osn#2714) asked whether `@shared/ui` should move its
 primitives to UI SDK. **The owner decided on 2026-12-11 to move off Kobalte**:
 "we're moving off of kobalte anyway". Every overlay, menu, tab set and tooltip

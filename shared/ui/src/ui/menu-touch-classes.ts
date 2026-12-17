@@ -1,6 +1,6 @@
 /**
  * The guest site's menu of links (`cire/invites` `LinkMenu`), which draws its
- * own menu in the top layer rather than load Kobalte's.
+ * own menu in the top layer rather than load the house `DropdownMenu`.
  *
  * - `panel`: the raised surface at the 10px corner, at least 224px wide
  *   (`MENU_WIDTH`), `p-2` with a 4px gap

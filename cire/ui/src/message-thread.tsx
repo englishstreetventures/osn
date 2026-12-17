@@ -1,25 +1,27 @@
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  lazy,
-  Loading as Boundary,
+  onCleanup,
   Show,
 } from "solid-js";
 
 import { dividerLabel, orderMessages, segmentMessages, usableTime } from "./lib/message-time";
 import { createSelected } from "./lib/selected";
 import Loading from "./loading";
-import MessageBubble, { type MessageSpacing, type MessageThreadItem } from "./message-bubble";
+import MessageBubble, {
+  MESSAGE_RING,
+  type MessageSpacing,
+  type MessageThreadItem,
+} from "./message-bubble";
 import MessageComposer, { type MessageComposerProps } from "./message-composer";
+import MessageInfoMenu from "./message-info-menu";
 
 export type { MessageThreadItem } from "./message-bubble";
-
-const loadMenu = () => import("./message-info-menu");
-const MessageInfoMenu = lazy(loadMenu);
 
 /** The reply box's props: what sending does, the placeholder, and an error to show under it. */
 export type MessageThreadReply = MessageComposerProps;
@@ -57,6 +59,18 @@ function clickPointer(event: MouseEvent, fallback: string): string {
     : fallback;
 }
 
+function StateLine(props: { onLeaveWithFocus: () => void; class: string; children: JSX.Element }) {
+  let line: HTMLDivElement | undefined;
+  onCleanup(() => {
+    if (line?.contains(document.activeElement)) props.onLeaveWithFocus();
+  });
+  return (
+    <div ref={line} data-thread-line="" tabindex="-1" class={`${MESSAGE_RING} ${props.class}`}>
+      {props.children}
+    </div>
+  );
+}
+
 /**
  * An enquiry thread: the messages between a couple and a vendor, read from
  * either side, and the box to reply in. Both portals render it (host
@@ -89,17 +103,24 @@ function clickPointer(event: MouseEvent, fallback: string): string {
  *
  * ## The menu's code
  *
- * The menu is Kobalte's, which a portal's first load should not carry for a
- * thread nobody right-clicks. Its module starts loading the first time a
- * pointer enters the thread or focus lands in it, and until it has arrived a
- * right-click is left to the browser rather than swallowed; a download that
- * fails leaves it with the browser for good. Its own `Loading` boundary holds
- * the wait, so the boundary a portal wraps its view in never shows its fallback.
+ * The info is the house menu, which both portals load already: the host's top
+ * bar draws its menus on the first frame, and the vendor's account menu
+ * fetches it once the page is idle. So the thread imports it outright rather
+ * than lazily, and its first right-click opens the info.
  *
  * ## Holding its place
  *
  * Messages are matched by id, so a send, a refetch or a new message from the
  * other side keeps every row that is still there — and the focus in it.
+ * The open info reads its message by id, so it shows the message as it is
+ * now. When that message goes, the info closes and focus goes to the
+ * thread's tab stop, the newest message left; with none left, to the reply
+ * box, or else to the line the thread shows in their place: "No messages
+ * yet", the failed read, or "Loading messages…". When a line holding focus
+ * gives way, focus moves on in the same order, so a message that arrives
+ * takes it; focus that something else has taken stays put. A message that
+ * leaves in the same moment as its right-click opens no info, then or when
+ * it comes back.
  */
 export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const ordered = createMemo(() => orderMessages(props.messages));
@@ -118,28 +139,31 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const isRevealed = createSelected(revealedId);
   const isCurrent = createSelected(currentId);
 
-  const [menuFor, setMenuFor] = createSignal<MessageThreadItem | null>(null);
+  const [menuId, setMenuId] = createSignal<string | null>(null);
+  const menuFor = createMemo(() => {
+    const id = menuId();
+    return id === null ? null : (byId().get(id) ?? null);
+  });
   const [menuAt, setMenuAt] = createSignal({ x: 0, y: 0 });
-  const [menuReady, setMenuReady] = createSignal(false);
+  createEffect(
+    () => {
+      const id = menuId();
+      return id !== null && !byId().has(id);
+    },
+    (gone) => {
+      if (gone) setMenuId(null);
+    },
+  );
 
   const idPrefix = createUniqueId();
+  let thread: HTMLDivElement | undefined;
   let root: HTMLDivElement | undefined;
   let lastPointer = "mouse";
   let selectedAtRightPress = false;
   let keyMenuAt = Number.NEGATIVE_INFINITY;
-  let menuRequested = false;
 
   const rows = () => [...(root?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])];
   const rowById = (id: string | null) => rows().find((row) => row.dataset.messageId === id);
-
-  function fetchMenu() {
-    if (menuRequested) return;
-    menuRequested = true;
-    loadMenu().then(
-      () => setMenuReady(true),
-      () => {},
-    );
-  }
 
   function toggle(id: string) {
     setRevealedId((open) => (open === id ? null : id));
@@ -150,7 +174,22 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     if (!message) return;
     setChosenId(message.id);
     setMenuAt(at);
-    setMenuFor(message);
+    setMenuId(message.id);
+  }
+
+  const focusTarget = () =>
+    [
+      rowById(currentId()),
+      thread?.querySelector<HTMLElement>("textarea[name='reply']"),
+      thread?.querySelector<HTMLElement>("[data-thread-line]"),
+    ].find((el): el is HTMLElement => el?.isConnected === true);
+
+  function regainFocus() {
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      focusTarget()?.focus({ preventScroll: true });
+    });
   }
 
   function moveTo(row: HTMLElement | undefined) {
@@ -188,7 +227,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
       return;
     }
     const row = rowOf(event.target);
-    if (!row || !menuReady() || selectedAtRightPress) return;
+    if (!row || selectedAtRightPress) return;
     if (lastPointer === "touch" || lastPointer === "pen") return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
@@ -205,7 +244,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     const id = row.dataset.messageId ?? "";
     if (isMenuKey(event)) {
       event.preventDefault();
-      if (!menuReady()) return;
       keyMenuAt = performance.now();
       const box = row.getBoundingClientRect();
       openMenu(row, { x: box.left, y: box.bottom });
@@ -251,92 +289,89 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const empty = () => !props.loading && !props.error && ordered().length === 0;
 
   return (
-    <div class="base:flex base:flex-col base:gap-4">
+    <div ref={thread} class="base:flex base:flex-col base:gap-4">
       <Show when={props.error}>
         {(error) => (
-          <Notice tone="danger" alert>
-            {error()}
-          </Notice>
+          <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-sm">
+            <Notice tone="danger" alert>
+              {error()}
+            </Notice>
+          </StateLine>
         )}
       </Show>
       <Show when={props.loading && ordered().length === 0}>
-        <Loading label="Loading messages…" />
+        <StateLine onLeaveWithFocus={regainFocus} class="base:rounded-ui-lg">
+          <Loading label="Loading messages…" />
+        </StateLine>
       </Show>
       <Show when={empty()}>
-        <div class="base:text-center base:text-ui-ink-secondary">
+        <StateLine
+          onLeaveWithFocus={regainFocus}
+          class="base:rounded-ui-lg base:text-center base:text-ui-ink-secondary"
+        >
           <p class="base:text-ui-sm base:leading-5">No messages yet</p>
           <p class="base:text-ui-xs base:leading-4">{props.emptyHint}</p>
-        </div>
+        </StateLine>
       </Show>
-      <Show when={ordered().length > 0}>
-        <div
-          ref={(el) => {
-            root = el;
-            el.addEventListener("click", onClick);
+      <div
+        ref={(el) => {
+          root = el;
+          el.addEventListener("click", onClick);
+        }}
+        class={ordered().length > 0 ? "base:flex base:flex-col" : "base:hidden"}
+        onFocusIn={(event) => {
+          const row = rowOf(event.target);
+          if (row?.dataset.messageId) setChosenId(row.dataset.messageId);
+        }}
+        onPointerDown={onPointerDown}
+        onContextMenu={onContextMenu}
+        onKeyDown={onKeyDown}
+      >
+        <For each={segments()} keyed={false}>
+          {(segment, segmentIndex) => {
+            const labelId = `${idPrefix}-segment-${segmentIndex}`;
+            const opensAt = () => byId().get(segment()[0] ?? "")?.sentAt ?? Number.NaN;
+            return (
+              <div class="base:mt-5 base:first:mt-0">
+                <p class="base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary">
+                  <time
+                    id={labelId}
+                    datetime={usableTime(opensAt()) ? new Date(opensAt()).toISOString() : undefined}
+                  >
+                    {dividerLabel(opensAt())}
+                  </time>
+                </p>
+                <ol aria-labelledby={labelId} class="base:flex base:flex-col">
+                  <For each={segment()}>
+                    {(id, index) => (
+                      <Show when={byId().get(id)}>
+                        {(message) => (
+                          <MessageBubble
+                            message={message()}
+                            spacing={spacingFor(segment(), index())}
+                            revealed={isRevealed(id)}
+                            current={isCurrent(id)}
+                          />
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                </ol>
+              </div>
+            );
           }}
-          class="base:flex base:flex-col"
-          onPointerEnter={fetchMenu}
-          onFocusIn={(event) => {
-            fetchMenu();
-            const row = rowOf(event.target);
-            if (row?.dataset.messageId) setChosenId(row.dataset.messageId);
+        </For>
+        <MessageInfoMenu
+          message={menuFor()}
+          at={menuAt()}
+          onClose={() => setMenuId(null)}
+          returnFocusTo={focusTarget}
+          onCopyRefused={() => {
+            const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
+            if (fill) window.getSelection()?.selectAllChildren(fill);
           }}
-          onPointerDown={onPointerDown}
-          onContextMenu={onContextMenu}
-          onKeyDown={onKeyDown}
-        >
-          <For each={segments()} keyed={false}>
-            {(segment, segmentIndex) => {
-              const labelId = `${idPrefix}-segment-${segmentIndex}`;
-              const opensAt = () => byId().get(segment()[0] ?? "")?.sentAt ?? Number.NaN;
-              return (
-                <div class="base:mt-5 base:first:mt-0">
-                  <p class="base:text-center base:text-ui-xs base:leading-4 base:text-ui-ink-secondary">
-                    <time
-                      id={labelId}
-                      datetime={
-                        usableTime(opensAt()) ? new Date(opensAt()).toISOString() : undefined
-                      }
-                    >
-                      {dividerLabel(opensAt())}
-                    </time>
-                  </p>
-                  <ol aria-labelledby={labelId} class="base:flex base:flex-col">
-                    <For each={segment()}>
-                      {(id, index) => (
-                        <Show when={byId().get(id)}>
-                          {(message) => (
-                            <MessageBubble
-                              message={message()}
-                              spacing={spacingFor(segment(), index())}
-                              revealed={isRevealed(id)}
-                              current={isCurrent(id)}
-                            />
-                          )}
-                        </Show>
-                      )}
-                    </For>
-                  </ol>
-                </div>
-              );
-            }}
-          </For>
-          <Show when={menuReady()}>
-            <Boundary>
-              <MessageInfoMenu
-                message={menuFor()}
-                at={menuAt()}
-                onClose={() => setMenuFor(null)}
-                onReturnFocus={() => rowById(chosenId())?.focus()}
-                onCopyRefused={() => {
-                  const fill = rowById(chosenId())?.querySelector("[data-message-fill]");
-                  if (fill) window.getSelection()?.selectAllChildren(fill);
-                }}
-              />
-            </Boundary>
-          </Show>
-        </div>
-      </Show>
+        />
+      </div>
       <Show when={props.reply}>
         {(reply) => (
           <MessageComposer

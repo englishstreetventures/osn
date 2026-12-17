@@ -13,15 +13,17 @@ import type { RenderProp } from "@ui-sdk/solid/primitive";
 import { clsx } from "clsx";
 import { createContext, createSignal, omit, useContext, type ParentComponent } from "solid-js";
 
+import {
+  flippedAlign,
+  PANEL_CORNER,
+  type PanelAlign as Align,
+  type PanelRect as Rect,
+  type PanelSide as Side,
+} from "./panel-placement";
 import { portalMount } from "./portal-mount";
 import type { PartProps, SafeProps } from "./props";
 
-type Side = "top" | "right" | "bottom" | "left";
-type Align = "start" | "center" | "end";
-type Rect = { x: number; y: number; width: number; height: number };
 type Anchor = HTMLElement | { getBoundingClientRect: () => Rect };
-
-const EDGE = 8;
 
 interface TriggerSlot {
   el?: HTMLElement;
@@ -94,21 +96,6 @@ const RING = "base:focus-visible:ring-2 base:focus-visible:ring-ui-focus";
 
 const MOTION =
   "base:data-[open]:animate-in base:data-[open]:fade-in-0 base:data-[open]:zoom-in base:data-[ending-style]:animate-out base:data-[ending-style]:fade-out-0 base:data-[ending-style]:zoom-out [&[data-ending-style]_*]:transition-none";
-
-const CORNER =
-  "base:data-[side=bottom]:data-[align=center]:origin-top base:data-[side=bottom]:data-[align=start]:origin-top-left base:data-[side=bottom]:data-[align=end]:origin-top-right base:data-[side=top]:data-[align=center]:origin-bottom base:data-[side=top]:data-[align=start]:origin-bottom-left base:data-[side=top]:data-[align=end]:origin-bottom-right base:data-[side=left]:data-[align=center]:origin-right base:data-[side=left]:data-[align=start]:origin-top-right base:data-[side=left]:data-[align=end]:origin-bottom-right base:data-[side=right]:data-[align=center]:origin-left base:data-[side=right]:data-[align=start]:origin-top-left base:data-[side=right]:data-[align=end]:origin-bottom-left";
-
-function flipped(wanted: "start" | "end", side: Side, anchor: Rect, panel: HTMLElement) {
-  const across = side === "top" || side === "bottom";
-  const size = across ? panel.offsetWidth : panel.offsetHeight;
-  const from = across ? anchor.x : anchor.y;
-  const to = from + (across ? anchor.width : anchor.height);
-  const room = (across ? window.innerWidth : window.innerHeight) - EDGE;
-  const pastEnd = from + size - room;
-  const pastStart = EDGE - (to - size);
-  if (wanted === "start") return pastEnd > 0 && pastStart < pastEnd ? "end" : "start";
-  return pastStart > 0 && pastEnd < pastStart ? "start" : "end";
-}
 
 type PopoverContentProps = PartProps<SafeProps<"div">> &
   Pick<SdkPopoverContentProps, "initialFocus" | "finalFocus"> & {
@@ -194,7 +181,7 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
     if (wanted === "center" || props.flipAlign === false || !anchor || !el?.isConnected) {
       return wanted;
     }
-    return flipped(wanted, props.side ?? "bottom", anchor.getBoundingClientRect(), el);
+    return flippedAlign(wanted, props.side ?? "bottom", anchor.getBoundingClientRect(), el);
   };
   const container = () =>
     props.container === null
@@ -221,7 +208,7 @@ const PopoverContent: ParentComponent<PopoverContentProps> = (props) => {
         PANEL[props.variant ?? "default"],
         props.focusRing !== false && [OUTLINE, (props.initialFocus ?? "none") === "none" && RING],
         POPOVER_PADDING[props.padding ?? "default"],
-        props.motion ?? [MOTION, CORNER],
+        props.motion ?? [MOTION, PANEL_CORNER],
         props.class,
       )}
       {...others}

@@ -28,7 +28,7 @@
    and no trigger. A page that draws `avatarTriggerClass` needs this line
    gone. */
 @source not "../../../ui/src/avatar-trigger-class.ts";
-/* Nor a Kobalte menu: its link menu takes its rows from
+/* Nor the house menu: its link menu takes its rows from
    `menu-touch-classes.ts`, which stays scanned. A page that draws
    `DropdownMenu` needs these two lines gone. */
 @source not "../../../../shared/ui/src/ui/dropdown-menu.tsx";
@@ -664,8 +664,8 @@
  * the corner at their trigger and fade in, as the portals' menus do
  * (`cire/host` `menu-pop`), one rung slower: `--dur-base`, so a guest reading
  * on a phone sees where the menu came from. `LinkMenu` sets the origin as it
- * places the menu, under or over the trigger; it is not a Kobalte popover, so
- * there is no origin variable to read.
+ * places the menu, under or over the trigger; it is not the house menu, so
+ * there is no `data-side` or `data-align` to read.
  *
  * The pop is the shared `ui-enter` keyframe (`@shared/design-tokens`), the
  * one the portals' menus run. `LinkMenu` sets where it starts with

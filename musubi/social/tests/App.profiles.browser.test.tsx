@@ -355,9 +355,21 @@ describe("the account menu's Add a profile", () => {
       "Add a profile",
       "Sign out",
     ]);
-    await userEvent.click(add);
-    const dialog = await openedSheet();
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    let menusAtSheet: number | undefined;
+    const watch = new MutationObserver(() => {
+      if (menusAtSheet === undefined && document.querySelector('[role="dialog"]')) {
+        menusAtSheet = document.querySelectorAll('[role="menu"]').length;
+      }
+    });
+    watch.observe(document.documentElement, { childList: true, subtree: true });
+    try {
+      await userEvent.click(add);
+      const dialog = await openedSheet();
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    } finally {
+      watch.disconnect();
+    }
+    expect(menusAtSheet).toBe(0);
   }, 30_000);
 
   it("gives focus back to the trigger when the sheet closes", async () => {
@@ -371,6 +383,33 @@ describe("the account menu's Add a profile", () => {
     await waitFor(() => expect(sheet()).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger("aside")));
   }, 30_000);
+
+  it("is dropped when the trigger opens the menu again before it has left, so the next close opens no sheet", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    const leaving = document.createElement("style");
+    leaving.textContent =
+      '[role="menu"][data-ending-style]{animation:leave-slowly 400ms linear both}' +
+      "@keyframes leave-slowly{to{opacity:0}}";
+    document.head.append(leaving);
+    try {
+      await userEvent.click(await openMenu("aside"));
+      expect(document.querySelector('[role="menu"][data-ending-style]')).not.toBeNull();
+      await userEvent.click(trigger("aside")!);
+      await waitFor(() =>
+        expect(document.querySelectorAll('[role="menu"]:not([data-ending-style])')).toHaveLength(1),
+      );
+      await settle();
+      expect(sheet()).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryAllByRole("menu")).toHaveLength(0));
+      await settle();
+      expect(sheet()).toBeNull();
+    } finally {
+      leaving.remove();
+    }
+  });
 
   it("adds a third profile: the form's create reaches the provider and the menu lists three", async () => {
     await page.viewport(1440, 900);

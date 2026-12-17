@@ -64,7 +64,7 @@ export function rootEasing(token: string): string {
   return value;
 }
 
-/** The keyframes a Kobalte overlay opens or closes on; a sheet below `md` runs neither. */
+/** The keyframes an overlay opens or closes on; a sheet below `md` runs neither. */
 export const OVERLAY_RUNS = ["ui-enter", "ui-exit"] as const;
 export type OverlayRun = (typeof OVERLAY_RUNS)[number];
 const isOverlayRun = (name: string): name is OverlayRun =>

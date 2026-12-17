@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Frontend Patterns
@@ -106,7 +106,7 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 
 ## Solid 2
 
-Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2 and `@kobalte/core` 2.1. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
+Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2, UI SDK (`@ui-sdk/solid`) for `@shared/ui`'s overlays and menus, and `@kobalte/core` 2.1 for its `Tabs`. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
 
 ### A write shows after the flush
 
@@ -143,12 +143,16 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 - **A write inside a computation, a component body or a cleanup throws** in the dev build (`REACTIVE_WRITE_IN_OWNED_SCOPE`); a signal written there on purpose takes `ownedWrite: true`, and module state written from anywhere uses `createSharedSignal`. `onCleanup` inside `onSettled` throws (`CLEANUP_IN_FORBIDDEN_SCOPE`): `onSettled` returns its cleanup instead.
 - **An effect is two functions**, `createEffect(compute, apply)`: the compute tracks, the apply acts and returns a cleanup or nothing. An arrow apply that returns the value of a call it makes (`(h) => props.onHoldChange?.(h)`) fails in the dev build with "effect callback returned an invalid cleanup value"; give it a block body.
 
-### Kobalte 2.1
+### UI SDK's menu
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `DropdownMenu` keeps its parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
-- **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
-- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** `@shared/ui`'s `Popover` is UI SDK's, which moves focus in with `initialFocus` and back with `finalFocus` ([[component-library#`Popover` — a house wrapper over UI SDK's]]).
-- **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. `@shared/ui`'s `Dialog` is UI SDK's, whose root calls `onOpenChangeComplete(false)` once the panel has left the page: `musubi/social`'s `AuthDialogs` opens the second dialog from there.
+`@shared/ui`'s `DropdownMenu` wraps it ([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
+
+- **An open from the `open` prop moves no focus.** The panel opens with focus left where it was, so the arrow keys never reach a row. A menu that opens with no press on its trigger and should take focus opens through `DropdownMenuHandle`'s `open(true)`: `@cire/ui`'s message info, and `cire/vendor`'s account menu when a press on its stand-in opens it.
+- **Enter and Space open the trigger only through its button's click.** A dispatched `keydown` Enter opens nothing; the arrows open from their `keydown`. Code that hands a key to the real trigger sends Enter and Space as `trigger.click()`, as `cire/host`'s `SeatingView` does.
+- **A mouse press opens on pointer-down and claims the click that ends it.** If that click never comes — Chromium sends none after a press that began on an element since removed — the next click on the trigger, Enter's included, is swallowed. `SeatingView`'s hand-over ends the press with `trigger.click()` and swallows the browser's own click in the same task; whether Safari or Firefox send that click is unverified.
+- **After a press outside it moves no focus.** Under `modal="pointer"` it dismisses a mouse press at pointer-down and swallows it, and a touch only at its click, after the touch has focused what it hit. The house menu gives focus back once the close has finished, unless the press focused something itself.
+- **A close an open cuts short reports nothing.** `onOpenChangeComplete(false)` never runs for it, so work keyed to the close is reset when the menu opens.
+- **It adds its window `pointerdown` listener when its first popup opens.** A capture listener that must hear a press before any popup does is added before then, as `@cire/ui`'s theme cross-fade adds its hold ([[#A view transition takes every press until it ends]]).
 
 ### The toolchain
 
@@ -405,7 +409,7 @@ swiped-in panel from it ([[cire-invite-designs#The event sheet]]).
 `ModalHeader` in a `Modal`: each writes its height on the panel as `--ui-dialog-header-height`, and the panel's
 `scroll-padding-top` adds the 16px fade under the header and 1.5rem for a
 field's label and focus mark, so the label arrives clear too; a header taller
-than a third of the panel stops sticking ([[component-library]] §Kobalte
+than a third of the panel stops sticking ([[component-library]] §Overlay
 components, §`ModalHeader`, `ModalTitle`, `ModalClose`, `ModalFooter`).
 
 **The scrollport is the nearest box that scrolls on either axis.** A box with
@@ -573,20 +577,20 @@ computes to `hidden` (CSS Overflow 3 §3.1), so `overflow-x-clip` next to
 to `hidden` / `auto`. If a box must scroll on one axis, it is a scroll container,
 and the fix belongs at the cause rather than here.
 
-### An exit animation on a keyboard-driven menu loses the focus hand-back
+### A panel that holds its own exit loses the focus hand-back
 
-A popover or menu held on the page for its exit keeps focus inside the closing
-panel for that time, and when it unmounts the hand-back to the trigger can
-fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
-dialog opened from the panel may not close. Kobalte 2.1 unmounts a closed
-panel at once and gives focus back two frames after the close, so an exit is
-held only by `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`),
-which waits on the panel's own running animations and transitions and then,
-while the panel still holds focus, up to three frames more for Kobalte's
-hand-back ([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
-tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
-tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
-goes through the hold or UI SDK's: `@shared/ui`'s `Popover`, default
+A popover or menu that keeps itself on the page for its exit, outside UI SDK,
+keeps focus inside the closing panel for that time, and when it unmounts the
+hand-back to the trigger can fall to `<body>`: Escape from a menu leaves the
+organiser nowhere, and a dialog opened from the panel may not close. No panel
+here does it: the guest site's `LinkMenu`, the one menu drawn by hand, has no
+exit. UI SDK holds a closing panel while the exit it starts runs, and gives
+focus back by its own rule; the house menu gives back focus the panel left
+behind once the close has finished
+([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
+jsdom and happy-dom run no animation, so only the browser
+tier sees a failure. Animate a hand-built panel's opening only, unless its exit
+goes through UI SDK's: `@shared/ui`'s `Popover`, default
 `DropdownMenu` and `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
 on the trigger after Escape closes each one opened from the keyboard, so the
 rule is to run a panel's keyboard test in the browser tier before giving it
@@ -1081,11 +1085,14 @@ So keep the transition short, end every animation in it on the same token —
 time `::view-transition-group(root)` with the snapshots, or it runs the
 browser's 0.25s and holds the pointer that long — and drop a press on `<html>`
 while it runs: a capturing `pointerdown` listener on `window` that calls
-`preventDefault()` and `stopImmediatePropagation()`, removed when `finished`
+`preventDefault()` and `stopImmediatePropagation()` until `finished`
 settles. The press is not replayed; the person makes it again after the fade.
-No `pointerdown` listener after that one sees it, so a dismiss handler that
-listens for `pointerdown`, as Kobalte's does, does not fire, and focus stays
-where it was. The `click` that follows still reaches `<html>`, so a popover
+No `pointerdown` listener added after that one sees it, so a dismiss handler
+that listens for `pointerdown`, as UI SDK's does for a mouse press, does not
+fire, and focus stays where it was. UI SDK adds its listener when its first
+popup opens, so the hold has to be in place first: `@cire/ui`'s
+`createPreferences` adds it once, for the page's life, before a portal can
+open a popup, and it acts only while a fade runs (`cire/ui/src/lib/theme.ts`). The `click` that follows still reaches `<html>`, so a popover
 that closes on a `click` outside it still closes.
 
 A second `startViewTransition`, or a change of viewport size, skips a running

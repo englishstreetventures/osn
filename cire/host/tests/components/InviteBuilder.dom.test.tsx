@@ -1832,7 +1832,7 @@ describe("InviteBuilder on a phone", () => {
     expect(checked("Template")).toBe("true");
     expect(checked(/^Hero/)).toBe("false");
 
-    fireEvent.pointerUp(screen.getByRole("menuitemradio", { name: "Welcome" }), { button: 0 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Welcome" }));
     await waitFor(() => expect(view()).toBe("content"));
     expect(document.getElementById("invite-welcome")!.hidden).toBe(false);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -1841,15 +1841,12 @@ describe("InviteBuilder on a phone", () => {
     await waitFor(() => expect(checked("Content")).toBe("true"));
     expect(checked("Welcome")).toBe("true");
     expect(checked("Template")).toBe("false");
-    fireEvent.pointerUp(screen.getByRole("menuitemradio", { name: "Style" }), { button: 0 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Style" }));
     await waitFor(() => expect(view()).toBe("style"));
     expect(document.getElementById("invite-look")!.hidden).toBe(false);
 
     await openMenu();
-    fireEvent.pointerUp(
-      await waitFor(() => screen.getByRole("menuitemradio", { name: "Content" })),
-      { button: 0 },
-    );
+    fireEvent.click(await waitFor(() => screen.getByRole("menuitemradio", { name: "Content" })));
     await waitFor(() => expect(view()).toBe("content"));
     expect(document.getElementById("invite-welcome")!.hidden).toBe(false);
   });

@@ -2,6 +2,7 @@
  * genre: editorial · theme: cire house, two ramps · scope: app shell
  * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: one-row bar
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";

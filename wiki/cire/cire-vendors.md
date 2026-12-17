@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -262,9 +262,9 @@ account management as a link out rather than an in-portal panel — are recorded
 in **`cire/vendor/DESIGN.md`**, which is deliberately a delta document: the
 system itself lives in `cire/host/DESIGN.md`.
 
-**The profile menu loads late.** `TopBar.tsx` imports `ProfileMenu` with `lazy()`: Kobalte's dropdown menu is about 28.6 KB gzip, and the island is `client:only`, so anything on its path holds back the first real frame. The organiser portal loads it eagerly, since it ships Kobalte already. A menu opened by code waits one frame (`ProfileMenu.tsx`): Kobalte installs its dismiss listeners on mount, and an open menu reads its own opening click as a click outside and closes.
+**The profile menu loads late.** `TopBar.tsx` imports `ProfileMenu` with `lazy()`: the house menu's chunk, UI SDK's menu inside it, is about 54 KB gzip, and the island is `client:only`, so anything on its path holds back the first real frame. Until it loads, the top bar draws a stand-in avatar button; hovering or focusing it starts the load, and so does the first idle moment (`requestIdleCallback`, at most 3 seconds). A press on the stand-in loads the menu and opens it, through its handle so focus moves into it. The organiser portal loads its menu eagerly, since its top bar draws the wedding switcher, also a house menu, in its first frame. The menu that opens on load waits one frame (`ProfileMenu.tsx`): the open runs outside `onSettled`, where Solid 2 refuses to create reactive primitives.
 
-*Unverified — no command or date recorded for the 28.6 KB figure.*
+*Measured 2026-12-16 — `bun run --cwd cire/vendor build`, then `gzip -nc dist/_astro/dropdown-menu.*.js | wc -c` in `cire/vendor`: 54315 bytes.*
 
 The ramps are **copied, not imported** (a cross-package CSS import would make
 Tailwind scan the other package's source). `cire/vendor/tests/styles/tokens.test.ts`

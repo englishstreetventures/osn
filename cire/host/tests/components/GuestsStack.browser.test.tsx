@@ -273,7 +273,7 @@ describe("one popup for the page, not one per control", () => {
       await loaded("list");
       const noTrigger = () =>
         document.querySelector(
-          "[data-household-bar] [data-closed], [data-household-bar] [data-expanded], [data-household-bar] [aria-haspopup='true']",
+          "[data-household-bar] :is([data-closed], [data-open], [aria-haspopup='menu']:not([data-actions-for]))",
         ) === null;
       for (const place of ["top", "end"] as const) {
         if (place === "end") {
@@ -292,7 +292,7 @@ describe("one popup for the page, not one per control", () => {
           controls.length >= bars.length,
         );
         expectPass(
-          `roots ${width} at the ${place}: no household control is a Kobalte trigger`,
+          `roots ${width} at the ${place}: no household control is a menu or tooltip trigger of its own`,
           noTrigger(),
         );
       }

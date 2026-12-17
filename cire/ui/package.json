@@ -54,7 +54,6 @@
   },
   "dependencies": {
     "@cire/dietary": "workspace:*",
-    "@kobalte/core": "^2.1.0",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
     "@shared/rp-auth": "workspace:*",
