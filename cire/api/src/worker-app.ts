@@ -24,7 +24,7 @@ import { runSecretOf } from "./lib/run-secret";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
-import { type BillingBinding, vendorBillingFlags } from "./services/billing";
+import { type BillingBinding, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
 import {
   createAccountResolverFromEnv,
   createBlockCheckFromEnv,
@@ -292,7 +292,7 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
     stripePlatformWebhookSecret: env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
     requireDistinctStripeSecrets: isDeployedTier(env),
-    weddingUpgradesEnabled: env.WEDDING_UPGRADES_ENABLED === "true",
+    weddingUpgradesEnabled: sellsWeddingUpgrades(env),
     settleFromPrimary: (read) => runInD1Session(d1, read),
     stripeAccountCountry: env.STRIPE_ACCOUNT_COUNTRY,
     flags,

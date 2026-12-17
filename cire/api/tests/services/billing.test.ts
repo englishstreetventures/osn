@@ -11,6 +11,7 @@ import {
   createBillingClient,
   createPurchaseClient,
   PurchaseRefused,
+  sellsWeddingUpgrades,
   vendorBillingFlags,
 } from "../../src/services/billing";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
@@ -334,7 +335,73 @@ describe("createPurchaseClient", () => {
     ).toMatchObject({ method: "purchaseStatus", reason: "unavailable" });
   });
 
+  const OFFER = {
+    productId: "wedding_gold",
+    name: "Gold",
+    currency: "AUD",
+    unitAmount: 7900,
+    available: true,
+  } as const;
+  const REQUEST = {
+    reference: REFERENCE,
+    product: "wedding_gold",
+    successUrl: "https://host.test/?upgrade=upg_bloom",
+    cancelUrl: "https://host.test/",
+  } as const;
+
+  it("lists the products and opens a purchase, answering what the Worker says", async () => {
+    const page = {
+      ok: true,
+      sessionId: "cs_bloom",
+      url: "https://checkout.stripe.com/c/pay/cs_bloom",
+      reused: false,
+      expiresAt: 1_780_000_000_000,
+    } as const;
+    const { binding: b, calls } = fakeBillingBinding({
+      products: async () => ({ ok: true, products: [OFFER] }),
+      purchase: async () => page,
+    });
+    const client = createPurchaseClient(b);
+
+    expect(await Effect.runPromise(client.products())).toEqual([OFFER]);
+    expect(await Effect.runPromise(client.purchase(REQUEST))).toEqual(page);
+    expect(calls).toEqual([
+      { method: "products", input: null },
+      { method: "purchase", input: REQUEST },
+    ]);
+  });
+
+  it("names products and purchase in the refusals they fail with", async () => {
+    const { binding: b } = fakeBillingBinding({
+      products: async () => ({ ok: false, error: "purchases_off" }),
+      purchase: async () => ({ ok: false, error: "return_url_refused" }),
+    });
+    const client = createPurchaseClient(b);
+    expect(await Effect.runPromise(Effect.flip(client.products()))).toMatchObject({
+      method: "products",
+      reason: "purchases_off",
+    });
+    expect(await Effect.runPromise(Effect.flip(client.purchase(REQUEST)))).toMatchObject({
+      method: "purchase",
+      reason: "return_url_refused",
+    });
+  });
+
+  const givesUpAfter = (run: Effect.Effect<unknown, PurchaseRefused>, limit: number) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const asking = yield* Effect.forkChild(Effect.flip(run));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust(`${limit - 1} millis`);
+        expect(asking.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 millis");
+        return yield* Fiber.join(asking);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+
   it.each([
+    ["products", 10_000],
+    ["purchase", 10_000],
     ["purchaseStatus", 10_000],
     ["completePurchase", 10_000],
     ["acknowledgePurchase", 10_000],
@@ -345,26 +412,55 @@ describe("createPurchaseClient", () => {
     const run: Effect.Effect<unknown, PurchaseRefused> =
       method === "acknowledgePurchase"
         ? client.acknowledgePurchase(REFERENCE, "refunded")
-        : client[method](REFERENCE);
-    const refused = await Effect.runPromise(
-      Effect.gen(function* () {
-        const asking = yield* Effect.forkChild(Effect.flip(run));
-        yield* TestClock.withLive(Effect.sleep("20 millis"));
-        yield* TestClock.adjust(`${limit - 1} millis`);
-        expect(asking.pollUnsafe()).toBeUndefined();
-        yield* TestClock.adjust("1 millis");
-        return yield* Fiber.join(asking);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-    expect(refused).toMatchObject({ method, reason: "unavailable" });
+        : method === "products"
+          ? client.products()
+          : method === "purchase"
+            ? client.purchase(REQUEST)
+            : client[method](REFERENCE);
+    expect(await givesUpAfter(run, limit)).toMatchObject({ method, reason: "unavailable" });
+  });
+
+  it("gives up on products at the budget the call names, ahead of the client's", async () => {
+    const { binding: b } = fakeBillingBinding({ products: () => new Promise(() => {}) });
+    expect(await givesUpAfter(createPurchaseClient(b).products("3 seconds"), 3000)).toMatchObject({
+      method: "products",
+      reason: "unavailable",
+    });
+    expect(
+      await givesUpAfter(createPurchaseClient(b, { timeout: "3 seconds" }).products(), 3000),
+    ).toMatchObject({ method: "products", reason: "unavailable" });
+    expect(
+      await givesUpAfter(
+        createPurchaseClient(b, { timeout: "3 seconds" }).products("5 seconds"),
+        5000,
+      ),
+    ).toMatchObject({ method: "products", reason: "unavailable" });
+  });
+
+  it("gives every call the client's budget, refundPurchase included, when it names one", async () => {
+    const { binding: b } = fakeBillingBinding({
+      purchase: () => new Promise(() => {}),
+      refundPurchase: () => new Promise(() => {}),
+    });
+    const client = createPurchaseClient(b, { timeout: "3 seconds" });
+    expect(await givesUpAfter(client.purchase(REQUEST), 3000)).toMatchObject({
+      method: "purchase",
+    });
+    expect(await givesUpAfter(client.refundPurchase(REFERENCE), 3000)).toMatchObject({
+      method: "refundPurchase",
+    });
   });
 
   it("counts each call once, by method and outcome", async () => {
     const { binding: b } = fakeBillingBinding({
+      products: async () => ({ ok: true, products: [OFFER] }),
+      purchase: async () => ({ ok: false, error: "return_url_refused" }),
       purchaseStatus: async () => PAID,
       completePurchase: async () => ({ ok: false, error: "purchase_state_refused" }),
     });
     const cases = [
+      { method: "products", outcome: "ok" },
+      { method: "purchase", outcome: "refused" },
       { method: "purchaseStatus", outcome: "ok" },
       { method: "completePurchase", outcome: "refused" },
       { method: "refundPurchase", outcome: "unavailable" },
@@ -373,10 +469,22 @@ describe("createPurchaseClient", () => {
       Promise.all(cases.map((attrs) => counterValue(CIRE_METRICS.billingCalls, attrs)));
     const before = await count();
     const client = createPurchaseClient(b);
+    await Effect.runPromise(client.products());
+    await Effect.runPromise(Effect.exit(client.purchase(REQUEST)));
     await Effect.runPromise(client.purchaseStatus(REFERENCE));
     await Effect.runPromise(Effect.exit(client.completePurchase(REFERENCE)));
     await Effect.runPromise(Effect.exit(client.refundPurchase(REFERENCE)));
     expect(await count()).toEqual(before.map((n) => n + 1));
+  });
+});
+
+describe("sellsWeddingUpgrades", () => {
+  it("sells only for the exact text true", () => {
+    expect(sellsWeddingUpgrades({ WEDDING_UPGRADES_ENABLED: "true" })).toBe(true);
+    for (const off of [undefined, "", "false", "TRUE", "1", " true"]) {
+      expect(sellsWeddingUpgrades({ WEDDING_UPGRADES_ENABLED: off }), String(off)).toBe(false);
+    }
+    expect(sellsWeddingUpgrades({})).toBe(false);
   });
 });
 

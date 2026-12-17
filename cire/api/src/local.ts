@@ -32,7 +32,7 @@ import {
 import { localResendConfig } from "./lib/resend-email";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCire, runCireSync } from "./observability";
-import { createPurchaseClient, vendorBillingFlags } from "./services/billing";
+import { createPurchaseClient, sellsWeddingUpgrades, vendorBillingFlags } from "./services/billing";
 import { createAssetsStub } from "./services/invite-assets";
 import {
   createOrganiserEmailLookupFromEnv,
@@ -130,7 +130,9 @@ const appOptions: Parameters<typeof createApp>[1] = {
   stripeConnectOAuth: stripeOAuth.oauth,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? null,
   stripePlatformWebhookSecret: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
-  weddingUpgradesEnabled: process.env.WEDDING_UPGRADES_ENABLED === "true",
+  weddingUpgradesEnabled: sellsWeddingUpgrades({
+    WEDDING_UPGRADES_ENABLED: process.env.WEDDING_UPGRADES_ENABLED,
+  }),
   stripeAccountCountry: process.env.STRIPE_ACCOUNT_COUNTRY,
 };
 const localResend = localResendConfig({

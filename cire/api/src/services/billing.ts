@@ -35,6 +35,11 @@ export const vendorBillingFlags = (vars: VendorBillingVars): VendorBillingFlags 
   inrEnabled: vars.VENDOR_BILLING_INR_ENABLED === "true",
 });
 
+/** Whether this deployment sells wedding upgrades: `WEDDING_UPGRADES_ENABLED` is the exact text `true`. */
+export const sellsWeddingUpgrades = (vars: {
+  readonly WEDDING_UPGRADES_ENABLED?: string | undefined;
+}): boolean => vars.WEDDING_UPGRADES_ENABLED === "true";
+
 const VENDOR_PRO = "vendor_pro";
 
 /** Why the Worker answered a call `ok: false`, or `unavailable` for a failure it could not explain. */
