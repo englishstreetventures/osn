@@ -1,0 +1,873 @@
+import { describe, expect, it } from "bun:test";
+
+import { Effect } from "effect";
+
+import { DbService } from "../../src/db";
+import { createDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
+import {
+  type BillingBinding,
+  createPurchaseClient,
+  type PurchaseStatus,
+} from "../../src/services/billing";
+import type { PaidTier, Tier } from "../../src/services/tiers";
+import { createPurchaseSettler } from "../../src/services/upgrade-settle";
+import { createUpgradeShop } from "../../src/services/upgrade-shop";
+import { beforeStatement, failLikeD1 } from "../test-helpers";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
+
+type Db = ReturnType<typeof createDb>;
+
+const WEDDING = "wed_bloom";
+const OTHER_WEDDING = "wed_other";
+const OWNER = "usr_owner";
+const NOW_MS = 1_800_000_000_000;
+const NOW_S = NOW_MS / 1000;
+const OPEN_ID = "upg_open";
+
+const PRICES = {
+  wedding_gold: 7900,
+  wedding_crimson: 14_900,
+  wedding_crimson_from_gold: 7000,
+} as const;
+type Product = keyof typeof PRICES;
+
+interface Held {
+  product: string;
+  status: PurchaseStatus;
+  sessionId: string;
+  amountTotal: number | null;
+}
+
+type Answer = { readonly ok: false; readonly error: string } | "default";
+
+function worker(
+  over: {
+    readonly products?: () => unknown;
+    readonly purchaseStatus?: (held: Held | undefined) => PurchaseStatus | undefined;
+    readonly onPurchase?: (input: Parameters<BillingBinding["purchase"]>[0]) => void;
+  } = {},
+) {
+  const held = new Map<string, Held>();
+  const refuse: Answer[] = [];
+  let sessions = 0;
+  let sessionFor: ((reference: string) => string) | null = null;
+  const fake = fakeBillingBinding({
+    products: async () =>
+      (over.products?.() ?? {
+        ok: true,
+        products: (Object.keys(PRICES) as Product[]).map((productId) => ({
+          productId,
+          name: productId,
+          currency: "AUD",
+          unitAmount: PRICES[productId],
+          available: true,
+        })),
+      }) as Awaited<ReturnType<BillingBinding["products"]>>,
+    purchase: async (input) => {
+      over.onPurchase?.(input);
+      const scripted = refuse.shift();
+      if (scripted !== undefined && scripted !== "default") return scripted as never;
+      const existing = held.get(input.reference);
+      if (existing !== undefined) {
+        if (existing.product !== input.product) return { ok: false, error: "reference_used" };
+        if (existing.status === "expired") return { ok: false, error: "reference_used" };
+        if (existing.status !== "open") return { ok: false, error: "purchase_unsettled" };
+        const sessionId = sessionFor?.(input.reference) ?? existing.sessionId;
+        existing.sessionId = sessionId;
+        return {
+          ok: true,
+          sessionId,
+          url: `https://checkout.stripe.com/c/pay/${sessionId}`,
+          reused: true,
+          expiresAt: NOW_MS + 1000,
+        };
+      }
+      if (input.replaces !== undefined) {
+        const old = held.get(input.replaces);
+        if (old !== undefined && old.status !== "open" && old.status !== "expired") {
+          return { ok: false, error: "purchase_unsettled" };
+        }
+        if (old !== undefined) old.status = "expired";
+      }
+      sessions += 1;
+      const sessionId = `cs_new_${sessions}`;
+      held.set(input.reference, {
+        product: input.product,
+        status: "open",
+        sessionId,
+        amountTotal: null,
+      });
+      return {
+        ok: true,
+        sessionId,
+        url: `https://checkout.stripe.com/c/pay/${sessionId}`,
+        reused: false,
+        expiresAt: NOW_MS + 1000,
+      };
+    },
+    purchaseStatus: async ({ reference }) => {
+      const found = held.get(reference);
+      const status = over.purchaseStatus?.(found) ?? found?.status;
+      if (found === undefined || status === undefined) return { ok: false, error: "unavailable" };
+      return {
+        ok: true,
+        reference,
+        productId: found.product,
+        status,
+        acknowledgedStatus: null,
+        currency: "AUD",
+        amountTotal: found.amountTotal,
+        amountTax: null,
+        amountRefundedByPerson: 0,
+        expiresAt: NOW_MS,
+      } as never;
+    },
+    completePurchase: async ({ reference }) => {
+      const found = held.get(reference);
+      if (found?.status !== "paid" && found?.status !== "completed") {
+        return { ok: false, error: "purchase_state_refused" };
+      }
+      found.status = "completed";
+      return { ok: true, status: "completed" };
+    },
+    acknowledgePurchase: async ({ reference, status }) => {
+      const found = held.get(reference);
+      return { ok: true, status: found?.status ?? status, acknowledged: found?.status === status };
+    },
+  });
+  return {
+    held,
+    refuse,
+    calls: fake.calls,
+    binding: fake.binding,
+    answerSession: (fn: (reference: string) => string) => {
+      sessionFor = fn;
+    },
+    count: (method: string) => fake.calls.filter((c) => c.method === method).length,
+    purchases: (): Parameters<BillingBinding["purchase"]>[0][] =>
+      fake.calls.flatMap((c) => (c.method === "purchase" ? [c.input] : [])),
+  };
+}
+
+type Worker = ReturnType<typeof worker>;
+
+function seedWedding(db: Db, { id = WEDDING, tier = "ivory" as Tier, deleted = false } = {}): void {
+  db.$client
+    .query(
+      `INSERT INTO weddings (id, slug, display_name, code_style, currency, tier, deleted_at,
+         created_at, updated_at)
+       VALUES (?, ?, 'Bloom', 'secure', 'AUD', ?, ?, ?, ?)`,
+    )
+    .run(id, id, tier, deleted ? NOW_S : null, NOW_S - 86_400, NOW_S - 86_400);
+}
+
+function seedRow(
+  db: Db,
+  row: {
+    readonly id?: string;
+    readonly wedding?: string;
+    readonly status?: string;
+    readonly product?: PaidTier;
+    readonly fromTier?: "ivory" | "gold";
+    readonly session?: string | null;
+    readonly shape?: "billing_worker" | "stripe_platform";
+    readonly createdS?: number;
+  } = {},
+): void {
+  db.$client
+    .query(
+      `INSERT INTO wedding_upgrade_purchases
+         (id, wedding_id, entitlement, from_tier, status, checkout_session_id,
+          price_amount_minor, price_currency, created_by_osn_profile_id, created_at, updated_at,
+          billing_shape)
+       VALUES (?, ?, ?, ?, ?, ?, 7900, 'AUD', ?, ?, ?, ?)`,
+    )
+    .run(
+      row.id ?? OPEN_ID,
+      row.wedding ?? WEDDING,
+      row.product ?? "gold",
+      row.fromTier ?? "ivory",
+      row.status ?? "pending",
+      row.session === undefined ? "cs_open" : row.session,
+      OWNER,
+      row.createdS ?? NOW_S - 600,
+      row.createdS ?? NOW_S - 600,
+      row.shape ?? "billing_worker",
+    );
+}
+
+interface Row {
+  id: string;
+  status: string;
+  entitlement: string;
+  from_tier: string | null;
+  checkout_session_id: string | null;
+  price_id: string | null;
+  price_amount_minor: number | null;
+  price_currency: string | null;
+  billing_shape: string;
+  created_by_osn_profile_id: string;
+}
+
+const rows = (db: Db): Row[] =>
+  db.$client
+    .query(
+      `SELECT id, status, entitlement, from_tier, checkout_session_id, price_id,
+         price_amount_minor, price_currency, billing_shape, created_by_osn_profile_id
+       FROM wedding_upgrade_purchases ORDER BY created_at, id`,
+    )
+    .all() as Row[];
+
+const tierOf = (db: Db, id = WEDDING): string =>
+  (db.$client.query("SELECT tier FROM weddings WHERE id = ?").get(id) as { tier: string }).tier;
+
+function shopFor(
+  db: Db,
+  w: Worker,
+  over: { readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A> } = {},
+) {
+  let minted = 0;
+  let settled = 0;
+  const newId = (prefix: string) => `${prefix}_new${(minted += 1)}`;
+  const settler = createPurchaseSettler({
+    purchases: createPurchaseClient(w.binding, { timeout: "3 seconds" }),
+    now: () => NOW_MS,
+    newId: (prefix) => `${prefix}_settle${(settled += 1)}`,
+    ...(over.fromPrimary ? { fromPrimary: over.fromPrimary } : {}),
+  });
+  const shop = createUpgradeShop({
+    purchases: createPurchaseClient(w.binding),
+    settler,
+    now: () => NOW_MS,
+    newId,
+    ...(over.fromPrimary ? { fromPrimary: over.fromPrimary } : {}),
+  });
+  const provide = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
+    Effect.runPromise(Effect.result(effect).pipe(Effect.provideService(DbService, db as never)));
+  return {
+    start: (tier: PaidTier, { selling = true }: { readonly selling?: boolean } = {}) =>
+      provide(
+        shop.startPurchase({
+          weddingId: WEDDING,
+          tier,
+          actorProfileId: OWNER,
+          successUrlFor: (purchaseId) => `https://host.test/?upgrade=${purchaseId}`,
+          cancelUrl: "https://host.test/",
+          selling,
+        }),
+      ),
+    poll: (purchaseId: string, weddingId = WEDDING) =>
+      Effect.runPromise(
+        shop
+          .purchaseStatus(weddingId, purchaseId)
+          .pipe(Effect.provideService(DbService, db as never)),
+      ),
+    catalogue: async (tier: Tier, selling = true) => {
+      const answer = await Effect.runPromise(Effect.result(shop.catalogue(tier, selling)));
+      return answer._tag === "Success"
+        ? { entries: answer.success }
+        : { failed: (answer.failure as { _tag: string })._tag };
+    },
+  };
+}
+
+type Outcome = Awaited<ReturnType<ReturnType<typeof shopFor>["start"]>>;
+
+const failure = (outcome: Outcome): unknown =>
+  outcome._tag === "Failure" ? outcome.failure : "succeeded";
+
+const success = (outcome: Outcome) => {
+  if (outcome._tag !== "Success") throw new Error(`start failed: ${JSON.stringify(outcome)}`);
+  return outcome.success;
+};
+
+function setup(
+  { tier = "ivory" as Tier, open }: { tier?: Tier; open?: Parameters<typeof seedRow>[1] } = {},
+  over: Parameters<typeof worker>[0] = {},
+) {
+  const db = createDb(":memory:");
+  seedWedding(db, { tier });
+  if (open !== undefined) seedRow(db, open);
+  const w = worker(over);
+  return { db, w, shop: shopFor(db, w) };
+}
+
+const started = (tier: string, fromTier: string, result: string) =>
+  counterValue(CIRE_METRICS.upgradeCheckoutStarted, { tier, from_tier: fromTier, result });
+
+describe("what the start refuses before it asks the Worker to sell", () => {
+  it("1. answers already_held for a tier the wedding holds, and asks the Worker nothing", async () => {
+    for (const [held, buying] of [
+      ["gold", "gold"],
+      ["crimson", "gold"],
+      ["crimson", "crimson"],
+    ] as const) {
+      const { w, shop } = setup({ tier: held });
+      expect(failure(await shop.start(buying))).toMatchObject({
+        _tag: "UpgradeConflict",
+        reason: "already_held",
+      });
+      expect(w.calls).toEqual([]);
+    }
+  });
+
+  it("2. answers unconfigured while the Worker sells nothing, and opens no page", async () => {
+    for (const error of ["purchase_disabled", "purchases_off"]) {
+      const { w, shop } = setup({}, { products: () => ({ ok: false, error }) });
+      const before = await started("gold", "ivory", "unconfigured");
+      expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeUnavailable" });
+      expect(await started("gold", "ivory", "unconfigured")).toBe(before + 1);
+      expect(w.count("purchase")).toBe(0);
+    }
+  });
+
+  it("3. answers unconfigured for a product listed but not for sale", async () => {
+    for (const offer of [
+      { available: false, unitAmount: null },
+      { available: true, unitAmount: null },
+    ]) {
+      const { w, shop } = setup(
+        {},
+        {
+          products: () => ({
+            ok: true,
+            products: [{ productId: "wedding_gold", name: "Gold", currency: "AUD", ...offer }],
+          }),
+        },
+      );
+      expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeUnavailable" });
+      expect(failure(await shop.start("crimson"))).toMatchObject({ _tag: "UpgradeUnavailable" });
+      expect(w.count("purchase")).toBe(0);
+    }
+  });
+
+  it("4. answers a provider error when the Worker cannot list its products", async () => {
+    const { w, db, shop } = setup({}, { products: () => ({ ok: false, error: "unavailable" }) });
+    expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeProviderError" });
+    expect(w.count("purchase")).toBe(0);
+    expect(rows(db)).toEqual([]);
+  });
+
+  it("6. sells nothing with the flag off, asking the Worker nothing, while the poll still settles", async () => {
+    const { w, db, shop } = setup({ open: {} });
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "paid",
+      sessionId: "cs_open",
+      amountTotal: 7900,
+    });
+    expect(failure(await shop.start("gold", { selling: false }))).toMatchObject({
+      _tag: "UpgradeUnavailable",
+    });
+    expect(w.calls).toEqual([]);
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "succeeded", tier: "gold" });
+    expect(tierOf(db)).toBe("gold");
+  });
+
+  it("18. answers processing for an old-shape purchase that holds a page", async () => {
+    const { w, db, shop } = setup({ open: { shape: "stripe_platform" } });
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(w.count("purchase")).toBe(0);
+    expect(rows(db).map((r) => r.status)).toEqual(["pending"]);
+  });
+});
+
+describe("which product the start sells", () => {
+  it("5. sells each move its own product, never Crimson at the full price to a Gold wedding", async () => {
+    for (const [tier, buying, product, amount, fromTier] of [
+      ["ivory", "gold", "wedding_gold", 7900, "ivory"],
+      ["ivory", "crimson", "wedding_crimson", 14_900, "ivory"],
+      ["gold", "crimson", "wedding_crimson_from_gold", 7000, "gold"],
+    ] as const) {
+      const { w, db, shop } = setup({ tier });
+      success(await shop.start(buying));
+      expect(w.purchases().map((p) => p.product)).toEqual([product]);
+      expect(rows(db)).toMatchObject([
+        { entitlement: buying, from_tier: fromTier, price_amount_minor: amount },
+      ]);
+    }
+  });
+});
+
+describe("a purchase with no open row", () => {
+  it("7. asks the Worker before it writes, then holds the Worker's session and the offer", async () => {
+    const seen: number[] = [];
+    const db = createDb(":memory:");
+    seedWedding(db);
+    const w = worker({ onPurchase: () => seen.push(rows(db).length) });
+    const shop = shopFor(db, w);
+    const before = await started("gold", "ivory", "ok");
+
+    const answer = success(await shop.start("gold"));
+
+    expect(seen).toEqual([0]);
+    expect(answer).toEqual({
+      purchaseId: "upg_new1",
+      url: "https://checkout.stripe.com/c/pay/cs_new_1",
+      reused: false,
+    });
+    expect(w.purchases()).toEqual([
+      {
+        reference: "upg_new1",
+        product: "wedding_gold",
+        successUrl: "https://host.test/?upgrade=upg_new1",
+        cancelUrl: "https://host.test/",
+      },
+    ]);
+    expect(rows(db)).toEqual([
+      {
+        id: "upg_new1",
+        status: "pending",
+        entitlement: "gold",
+        from_tier: "ivory",
+        checkout_session_id: "cs_new_1",
+        price_id: null,
+        price_amount_minor: 7900,
+        price_currency: "AUD",
+        billing_shape: "billing_worker",
+        created_by_osn_profile_id: OWNER,
+      },
+    ]);
+    expect(await started("gold", "ivory", "ok")).toBe(before + 1);
+  });
+
+  it("8. writes nothing and answers a provider error when the Worker cannot open a page", async () => {
+    const { w, db, shop } = setup();
+    w.refuse.push({ ok: false, error: "unavailable" });
+    expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeProviderError" });
+    expect(rows(db)).toEqual([]);
+  });
+
+  it("9. answers unconfigured, logged at error, for a refusal no retry mends", async () => {
+    for (const [error, line] of [
+      ["return_url_refused", "BILLING_PURCHASE_RETURN_ORIGINS does not hold the portal origin"],
+      ["unknown_product", "upgrade checkout could not be created"],
+      ["product_unavailable", "upgrade checkout could not be created"],
+      ["invalid_reference", "upgrade checkout could not be created"],
+    ] as const) {
+      const { w, db, shop } = setup();
+      w.refuse.push({ ok: false, error });
+      let outcome!: Outcome;
+      const logs = await captureLogs(async () => {
+        outcome = await shop.start("gold");
+      });
+      expect(failure(outcome), error).toMatchObject({ _tag: "UpgradeUnavailable" });
+      expect(logs, error).toContain(line);
+      expect(logs, error).toContain(error);
+      expect(rows(db), error).toEqual([]);
+    }
+  });
+
+  it("10. answers processing when another press's purchase lands first, as D1 reports it, and hands out no page", async () => {
+    const { w, db, shop } = setup();
+    failLikeD1(db);
+    beforeStatement(db, /^insert into "wedding_upgrade_purchases"/, () =>
+      seedRow(db, { id: "upg_rival", session: "cs_rival" }),
+    );
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(rows(db).map((r) => r.id)).toEqual(["upg_rival"]);
+    expect(w.count("purchase")).toBe(1);
+  });
+
+  it("10. answers a write error, not processing, when the insert fails for another reason", async () => {
+    const { db, shop } = setup();
+    failLikeD1(db);
+    db.$client.exec(
+      "CREATE TRIGGER upg_fail BEFORE INSERT ON wedding_upgrade_purchases BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
+    );
+    expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeWriteError" });
+  });
+
+  it("19. hands out no page when a grant lands between the Worker's answer and the write", async () => {
+    const { w, db, shop } = setup();
+    beforeStatement(db, /^insert into "wedding_upgrade_purchases"/, () =>
+      db.$client.query("UPDATE weddings SET tier = 'gold' WHERE id = ?").run(WEDDING),
+    );
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(rows(db)).toEqual([]);
+    expect(w.count("purchase")).toBe(1);
+  });
+
+  it("18b. closes an old-shape row that never got a page, as failed, and sells", async () => {
+    const { w, db, shop } = setup({
+      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
+    });
+    success(await shop.start("gold"));
+    expect(w.purchases().map((p) => p.replaces)).toEqual([undefined]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "failed"],
+      ["upg_new1", "pending"],
+    ]);
+  });
+
+  it("18b. still answers processing for an old-shape row younger than a minute with no page", async () => {
+    const { w, shop } = setup({
+      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 30 },
+    });
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(w.count("purchase")).toBe(0);
+  });
+});
+
+describe("a purchase whose open row is for the same product", () => {
+  const openGold = (status: PurchaseStatus, amountTotal: number | null = null) => {
+    const ctx = setup({ open: {} });
+    ctx.w.held.set(OPEN_ID, { product: "wedding_gold", status, sessionId: "cs_open", amountTotal });
+    return ctx;
+  };
+
+  it("14. hands back the same page and writes nothing while the Worker holds it open", async () => {
+    const { w, db, shop } = openGold("open");
+    const before = rows(db);
+    const reused = await started("gold", "ivory", "reused");
+    expect(success(await shop.start("gold"))).toEqual({
+      purchaseId: OPEN_ID,
+      url: "https://checkout.stripe.com/c/pay/cs_open",
+      reused: true,
+    });
+    expect(w.purchases()).toMatchObject([{ reference: OPEN_ID, product: "wedding_gold" }]);
+    expect(w.purchases()[0]).not.toHaveProperty("replaces");
+    expect(rows(db)).toEqual(before);
+    expect(await started("gold", "ivory", "reused")).toBe(reused + 1);
+  });
+
+  it("20. records the session the Worker answers when it is another", async () => {
+    const { w, db, shop } = openGold("open");
+    w.answerSession(() => "cs_second");
+    expect(success(await shop.start("gold"))).toMatchObject({ purchaseId: OPEN_ID, reused: true });
+    expect(rows(db)).toMatchObject([{ id: OPEN_ID, checkout_session_id: "cs_second" }]);
+  });
+
+  it("11. settles a lost expiry and opens a new purchase, never answering processing", async () => {
+    const { w, db, shop } = openGold("expired");
+    const answer = success(await shop.start("gold"));
+    expect(answer).toMatchObject({ purchaseId: "upg_new1", reused: false });
+    expect(w.purchases().map((p) => [p.reference, p.replaces])).toEqual([
+      [OPEN_ID, undefined],
+      ["upg_new1", undefined],
+    ]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_new1", "pending"],
+    ]);
+  });
+
+  it("11b and 15. replaces a page the Worker refuses to hand back while its row still reads open", async () => {
+    const { w, db, shop } = openGold("open");
+    w.refuse.push({ ok: false, error: "reference_used" });
+    const answer = success(await shop.start("gold"));
+    expect(answer).toMatchObject({ purchaseId: "upg_new1", reused: false });
+    expect(w.purchases().map((p) => [p.reference, p.replaces])).toEqual([
+      [OPEN_ID, undefined],
+      ["upg_new1", OPEN_ID],
+    ]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_new1", "pending"],
+    ]);
+  });
+
+  it("11c. answers processing, with no second page, when Stripe holds a payment the Worker has not heard of", async () => {
+    const { w, db, shop } = openGold("open");
+    w.refuse.push({ ok: false, error: "purchase_unsettled" });
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(w.count("purchase")).toBe(1);
+    expect(w.count("purchaseStatus")).toBeGreaterThan(0);
+    expect(rows(db).map((r) => r.status)).toEqual(["pending"]);
+  });
+
+  it("11d. replaces a row the Worker holds for another product, closing it", async () => {
+    const { w, db, shop } = setup({ open: {} });
+    w.held.set(OPEN_ID, {
+      product: "wedding_crimson",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    const answer = success(await shop.start("gold"));
+    expect(answer).toMatchObject({ purchaseId: "upg_new1" });
+    expect(w.purchases().map((p) => [p.reference, p.replaces])).toEqual([
+      [OPEN_ID, undefined],
+      ["upg_new1", OPEN_ID],
+    ]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_new1", "pending"],
+    ]);
+  });
+
+  it("12 and 13b. settles a paid page that grants, then answers already_held with no second call", async () => {
+    const { w, db, shop } = openGold("paid", 7900);
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "already_held" });
+    expect(w.count("purchase")).toBe(1);
+    expect(tierOf(db)).toBe("gold");
+    expect(rows(db).map((r) => r.status)).toEqual(["succeeded"]);
+  });
+
+  it("13. answers processing, with no second call, when the settle cannot finish", async () => {
+    const { w, db, shop } = openGold("paid", 7900);
+    db.$client.exec(
+      "CREATE TRIGGER upg_hold BEFORE UPDATE ON wedding_upgrade_purchases BEGIN SELECT RAISE(IGNORE); END",
+    );
+    const retries = await counterValue(CIRE_METRICS.upgradeInlineSettles, {
+      caller: "start",
+      answer: "retry",
+    });
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(w.count("purchase")).toBe(1);
+    expect(rows(db).map((r) => r.status)).toEqual(["pending"]);
+    expect(
+      await counterValue(CIRE_METRICS.upgradeInlineSettles, { caller: "start", answer: "retry" }),
+    ).toBe(retries + 1);
+  });
+
+  it("13c. answers a provider error, and writes nothing, when the Worker cannot answer the reuse", async () => {
+    const { w, db, shop } = openGold("open");
+    w.refuse.push({ ok: false, error: "unavailable" });
+    const before = rows(db);
+    expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeProviderError" });
+    expect(w.count("purchase")).toBe(1);
+    expect(rows(db)).toEqual(before);
+  });
+
+  it("opens a new page with the old one named when the Worker says the return URLs changed", async () => {
+    const { w, db, shop } = openGold("open");
+    w.refuse.push({ ok: false, error: "retry_changed" });
+    success(await shop.start("gold"));
+    expect(w.purchases().map((p) => [p.reference, p.replaces])).toEqual([
+      [OPEN_ID, undefined],
+      ["upg_new1", OPEN_ID],
+    ]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_new1", "pending"],
+    ]);
+  });
+});
+
+describe("a purchase whose open row is for another product", () => {
+  it("16. replaces the open page, leaving one pending row", async () => {
+    const { w, db, shop } = setup({ open: { product: "gold" } });
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    success(await shop.start("crimson"));
+    expect(w.purchases().map((p) => [p.reference, p.product, p.replaces])).toEqual([
+      ["upg_new1", "wedding_crimson", OPEN_ID],
+    ]);
+    expect(rows(db).map((r) => [r.id, r.status, r.entitlement])).toEqual([
+      [OPEN_ID, "expired", "gold"],
+      ["upg_new1", "pending", "crimson"],
+    ]);
+  });
+
+  it("17. answers processing and writes nothing when the old page is paid at Stripe alone", async () => {
+    const { w, db, shop } = setup({ open: { product: "gold" } });
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    w.refuse.push({ ok: false, error: "purchase_unsettled" });
+    const before = rows(db);
+    expect(failure(await shop.start("crimson"))).toMatchObject({ reason: "processing" });
+    expect(w.count("purchase")).toBe(1);
+    expect(rows(db)).toEqual(before);
+  });
+
+  it("16b. sells Crimson from Gold once the paid Gold page settles, never Crimson at the full price", async () => {
+    const { w, db, shop } = setup({ open: { product: "gold" } });
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "paid",
+      sessionId: "cs_open",
+      amountTotal: 7900,
+    });
+    success(await shop.start("crimson"));
+    expect(tierOf(db)).toBe("gold");
+    expect(w.purchases().map((p) => [p.product, p.replaces])).toEqual([
+      ["wedding_crimson", OPEN_ID],
+      ["wedding_crimson_from_gold", undefined],
+    ]);
+    expect(rows(db).filter((r) => r.status === "pending")).toMatchObject([
+      { entitlement: "crimson", from_tier: "gold", price_amount_minor: 7000 },
+    ]);
+  });
+});
+
+describe("the catalogue", () => {
+  it("21. offers each wedding its moves, priced by the Worker", async () => {
+    const { shop } = setup();
+    expect(await shop.catalogue("ivory")).toMatchObject({
+      entries: [
+        { tier: "gold", fromTier: "ivory", title: "Gold", amountMinor: 7900, currency: "AUD" },
+        { tier: "crimson", fromTier: "ivory", title: "Crimson", amountMinor: 14_900 },
+      ],
+    });
+    expect(await shop.catalogue("gold")).toMatchObject({
+      entries: [{ tier: "crimson", fromTier: "gold", amountMinor: 7000 }],
+    });
+    expect(await shop.catalogue("crimson")).toEqual({ entries: [] });
+  });
+
+  it("21. leaves out a product the Worker does not offer", async () => {
+    const { shop } = setup(
+      {},
+      {
+        products: () => ({
+          ok: true,
+          products: [
+            {
+              productId: "wedding_gold",
+              name: "Gold",
+              currency: "AUD",
+              unitAmount: 7900,
+              available: true,
+            },
+            {
+              productId: "wedding_crimson",
+              name: "Crimson",
+              currency: "AUD",
+              unitAmount: null,
+              available: false,
+            },
+          ],
+        }),
+      },
+    );
+    const answer = await shop.catalogue("ivory");
+    expect(answer.entries?.map((e) => e.tier)).toEqual(["gold"]);
+  });
+
+  it("23. lists nothing, and says so once, while the Worker sells nothing", async () => {
+    const { w, shop } = setup({}, { products: () => ({ ok: false, error: "purchase_disabled" }) });
+    let answer!: Awaited<ReturnType<typeof shop.catalogue>>;
+    const logs = await captureLogs(async () => {
+      answer = await shop.catalogue("ivory");
+    });
+    expect(answer).toEqual({ entries: [] });
+    expect(logs.split("upgrade catalogue refused by the billing Worker").length - 1).toBe(1);
+    expect(w.count("products")).toBe(1);
+  });
+
+  it("23. answers a provider error when the Worker cannot be reached", async () => {
+    const { shop } = setup({}, { products: () => ({ ok: false, error: "unavailable" }) });
+    expect(await shop.catalogue("ivory")).toEqual({ failed: "UpgradeProviderError" });
+  });
+
+  it("lists nothing, asking the Worker nothing, with the flag off", async () => {
+    const { w, shop } = setup();
+    expect(await shop.catalogue("ivory", false)).toEqual({ entries: [] });
+    expect(w.calls).toEqual([]);
+  });
+});
+
+describe("the return poll", () => {
+  it("24. reads an old-shape purchase without asking the Worker", async () => {
+    const { w, shop } = setup({ open: { shape: "stripe_platform" } });
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "pending", tier: "gold" });
+    expect(w.calls).toEqual([]);
+  });
+
+  it("25. settles a pending purchase and answers what the settle made of it", async () => {
+    const { w, db, shop } = setup({ open: {} });
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "paid",
+      sessionId: "cs_open",
+      amountTotal: 7900,
+    });
+    const done = await counterValue(CIRE_METRICS.upgradeInlineSettles, {
+      caller: "poll",
+      answer: "done",
+    });
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "succeeded", tier: "gold" });
+    expect(tierOf(db)).toBe("gold");
+    expect(
+      await counterValue(CIRE_METRICS.upgradeInlineSettles, { caller: "poll", answer: "done" }),
+    ).toBe(done + 1);
+  });
+
+  it("25b. answers what the primary holds when the request's own read is behind it", async () => {
+    const primary = createDb(":memory:");
+    const replica = createDb(":memory:");
+    for (const db of [primary, replica]) {
+      seedWedding(db);
+      seedRow(db);
+    }
+    primary.$client
+      .query("UPDATE wedding_upgrade_purchases SET status = 'succeeded' WHERE id = ?")
+      .run(OPEN_ID);
+    primary.$client.query("UPDATE weddings SET tier = 'gold' WHERE id = ?").run(WEDDING);
+    primary.$client
+      .query(
+        `INSERT INTO platform_sales (id, purchase_id, entitlement, amount_minor, currency, settled_at)
+         VALUES ('sal_q', ?, 'gold', 7900, 'AUD', ?)`,
+      )
+      .run(OPEN_ID, NOW_S);
+    let onPrimary = false;
+    const routed = new Proxy(replica, {
+      get: (_, key) => Reflect.get(onPrimary ? primary : replica, key),
+    });
+    const fromPrimary = async <A>(read: () => Promise<A>): Promise<A> => {
+      onPrimary = true;
+      try {
+        return await read();
+      } finally {
+        onPrimary = false;
+      }
+    };
+    const w = worker();
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "completed",
+      sessionId: "cs_open",
+      amountTotal: 7900,
+    });
+    const unknown = await counterValue(CIRE_METRICS.upgradePurchaseSettled, {
+      tier: "gold",
+      outcome: "unknown",
+    });
+    const shop = shopFor(routed, w, { fromPrimary });
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "succeeded", tier: "gold" });
+    expect(
+      await counterValue(CIRE_METRICS.upgradePurchaseSettled, { tier: "gold", outcome: "unknown" }),
+    ).toBe(unknown);
+  });
+
+  it("26. reads a purchase that has left pending without asking the Worker", async () => {
+    for (const status of ["succeeded", "expired", "auto_refunded", "mismatch"]) {
+      const { w, shop } = setup({ open: { status } });
+      expect(await shop.poll(OPEN_ID), status).toEqual({ status, tier: "gold" });
+      expect(w.calls, status).toEqual([]);
+    }
+  });
+
+  it("27. finds nothing for another wedding's purchase, and asks the Worker nothing", async () => {
+    const { db, w, shop } = setup();
+    seedWedding(db, { id: OTHER_WEDDING });
+    seedRow(db, { wedding: OTHER_WEDDING });
+    expect(await shop.poll(OPEN_ID)).toBeNull();
+    expect(w.calls).toEqual([]);
+  });
+
+  it("28. answers the row as read when the Worker cannot be reached", async () => {
+    const { w, shop } = setup({ open: {} });
+    const retries = await counterValue(CIRE_METRICS.upgradeInlineSettles, {
+      caller: "poll",
+      answer: "retry",
+    });
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "pending", tier: "gold" });
+    expect(w.count("purchaseStatus")).toBe(1);
+    expect(
+      await counterValue(CIRE_METRICS.upgradeInlineSettles, { caller: "poll", answer: "retry" }),
+    ).toBe(retries + 1);
+  });
+});

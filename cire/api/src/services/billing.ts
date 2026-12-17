@@ -130,6 +130,9 @@ export type ProductOffer = Success<BillingWorker.ProductsAnswer>["products"][num
 /** A wedding upgrade's product id, as the Worker names it. */
 export type WeddingProductId = BillingWorker.WeddingProductId;
 
+/** What `purchase` asks the Worker for: one wedding upgrade, under cire's `upg_` reference. */
+export type PurchaseRequest = BillingWorker.PurchaseRequest;
+
 /** The Checkout page the Worker opened, or answered again, for one purchase. */
 export type PurchaseStarted = Success<BillingWorker.PurchaseStartedAnswer>;
 
@@ -137,7 +140,7 @@ export type PurchaseStarted = Success<BillingWorker.PurchaseStartedAnswer>;
 export interface PurchaseClient {
   /** Every product the Worker sells, within `timeout` (the client's own budget when absent). */
   products(timeout?: Duration.Input): Effect.Effect<readonly ProductOffer[], PurchaseRefused>;
-  purchase(input: BillingWorker.PurchaseRequest): Effect.Effect<PurchaseStarted, PurchaseRefused>;
+  purchase(input: PurchaseRequest): Effect.Effect<PurchaseStarted, PurchaseRefused>;
   purchaseStatus(reference: string): Effect.Effect<PurchaseView, PurchaseRefused>;
   completePurchase(
     reference: string,
