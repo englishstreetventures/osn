@@ -15,10 +15,6 @@ type TabsProps = {
   defaultValue?: string;
   /** A press or an arrow key chose `value`. A held `value` moves only when the caller sets it. */
   onValueChange?: (value: string) => void;
-  /** `"vertical"` moves with Up and Down instead of Left and Right. */
-  orientation?: "horizontal" | "vertical";
-  /** `"manual"` moves the focus with the arrow keys and chooses on Enter or Space. */
-  activation?: "automatic" | "manual";
   class?: string;
   children?: JSX.Element;
 };
@@ -41,8 +37,6 @@ const Tabs: Component<TabsProps> = (props) => (
     onValueChange={(value) => {
       if (value !== null) props.onValueChange?.(value);
     }}
-    orientation={props.orientation}
-    activation={props.activation}
     class={props.class}
   >
     {props.children}
@@ -82,9 +76,11 @@ const TabsTrigger: Component<{
     value={props.value}
     disabled={props.disabled}
     class={clsx(
-      "base:rounded-ui-md base:font-medium base:transition-colors",
+      "base:rounded-ui-md base:font-medium base:motion-reduce:transition-none",
+      "base:transition-[color,background-color] base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))]",
       TABS_TRIGGER_SIZE[props.size ?? "md"],
-      "base:text-ui-ink-secondary base:hover:bg-ui-surface-sunk",
+      "base:text-ui-ink-secondary base:hover:not-data-[disabled]:bg-ui-surface-sunk",
+      "base:data-[disabled]:cursor-not-allowed base:data-[disabled]:opacity-50",
       "base:data-[selected]:bg-ui-accent base:data-[selected]:text-ui-on-accent",
       "base:forced-colors:data-[selected]:underline base:forced-colors:data-[selected]:underline-offset-4",
       props.class,
@@ -98,14 +94,7 @@ const TabsTrigger: Component<{
 const TabsContent: Component<{ value: string; class?: string; children?: JSX.Element }> = (
   props,
 ) => (
-  <SdkTabsPanel
-    value={props.value}
-    class={clsx(
-      "base:mt-2 base:rounded-ui-md",
-      "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus",
-      props.class,
-    )}
-  >
+  <SdkTabsPanel value={props.value} class={clsx("base:mt-2", props.class)}>
     {props.children}
   </SdkTabsPanel>
 );

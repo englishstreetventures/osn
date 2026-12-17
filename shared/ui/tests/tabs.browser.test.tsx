@@ -1,6 +1,6 @@
 import { render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Modal } from "../src/ui/modal";
@@ -138,8 +138,43 @@ describe("Tabs inside a Modal", () => {
 
     tabNamed("Going").focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(chosen).not.toHaveBeenCalledWith("maybe");
-    expect(selected()).toEqual(["Going"]);
+    expect(document.activeElement).toBe(tabNamed("Maybe"));
+    expect(chosen).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(selected()).toEqual(["Going"]));
+  });
+
+  it("dims a disabled tab, and a pointer over it fills nothing", async () => {
+    await emulateMedia({ reducedMotion: "reduce" });
+    onTestFinished(() => emulateMedia({ reducedMotion: "no-preference" }));
+    mount({ disabled: "maybe" });
+
+    const tab = tabNamed("Maybe");
+    await userEvent.hover(tab);
+    const style = getComputedStyle(tab);
+    expect(style.opacity).toBe("0.5");
+    expect(style.cursor).toBe("not-allowed");
+    expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  });
+
+  it("fades only its colours, so a focus ring arrives at once", () => {
+    mount();
+
+    expect(getComputedStyle(tabNamed("Going")).transitionProperty).toBe("color, background-color");
+  });
+
+  it("opens on the tab its caller starts it on, and follows a press itself", async () => {
+    render(() => (
+      <Tabs defaultValue="maybe">
+        <TabsList aria-label="Replies">
+          <TabsTrigger value="going">Going</TabsTrigger>
+          <TabsTrigger value="maybe">Maybe</TabsTrigger>
+        </TabsList>
+      </Tabs>
+    ));
+
+    expect(selected()).toEqual(["Maybe"]);
+    await userEvent.click(tabNamed("Going"));
+    await vi.waitFor(() => expect(selected()).toEqual(["Going"]));
   });
 
   it("draws the chosen tab on the accent and the others without it", async () => {
@@ -175,7 +210,7 @@ describe("Tabs inside a Modal", () => {
     });
   });
 
-  it("rings a panel that takes focus from the keyboard", async () => {
+  it("rings a panel that takes focus from the keyboard, as it does the tabs", async () => {
     mount({ panels: true });
 
     const panel = await vi.waitFor(() => screen.getByRole("tabpanel"));
@@ -183,8 +218,6 @@ describe("Tabs inside a Modal", () => {
     await userEvent.keyboard("{Tab}");
 
     expect(document.activeElement).toBe(panel);
-    const style = getComputedStyle(panel);
-    expect(style.outlineStyle).toBe("solid");
-    expect(style.outlineWidth).toBe("2px");
+    expect(getComputedStyle(panel).outlineStyle).toBe("auto");
   });
 });
