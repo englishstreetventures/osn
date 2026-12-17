@@ -54,12 +54,6 @@ const configuredStripe: StripeClient = {
   retrieveAccount: () => Effect.fail(new StripeError({ reason: "not used here" })),
   createCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
   retrieveCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  retrievePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  expirePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  createPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  findPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-  retrievePrice: () => Effect.fail(new StripeError({ reason: "not used here" })),
 };
 
 const TAKING_MONEY = { cashGiftsEnabled: true, stripeChargesEnabled: true } as const;

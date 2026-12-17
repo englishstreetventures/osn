@@ -71,12 +71,6 @@ const unreachedStripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 
 const unreachedOAuth: StripeConnectOAuth = {

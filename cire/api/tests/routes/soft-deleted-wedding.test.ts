@@ -104,12 +104,6 @@ const stripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 const stripeConnectOAuth: StripeConnectOAuth = {
   clientId: "ca_net",

@@ -50,12 +50,6 @@ function stripeStub() {
     createAccount: unused,
     createAccountLink: unused,
     retrieveAccount: unused,
-    createPlatformCheckoutSession: unused,
-    retrievePlatformCheckoutSession: unused,
-    expirePlatformCheckoutSession: unused,
-    createPlatformRefund: unused,
-    findPlatformRefund: unused,
-    retrievePrice: unused,
     createCheckoutSession() {
       minted += 1;
       const id = `cs_${minted}`;

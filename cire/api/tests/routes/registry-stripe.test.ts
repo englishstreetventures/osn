@@ -77,13 +77,6 @@ function stripeStub(
         ? Effect.fail(new StripeError({ reason: "unreachable" }))
         : Effect.succeed({ url: "https://connect.stripe.test/setup/x", expiresAt: 1_800_000_000 });
     },
-    createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePlatformCheckoutSession: () =>
-      Effect.fail(new StripeError({ reason: "not used here" })),
-    expirePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    createPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    findPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePrice: () => Effect.fail(new StripeError({ reason: "not used here" })),
     retrieveAccount(accountId) {
       calls.push(`retrieveAccount:${accountId}`);
       return overrides.failRetrieve

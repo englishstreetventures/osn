@@ -156,15 +156,13 @@ import {
   sheetReconcileService,
   type SheetsBucket,
 } from "../../src/services/sheet-reconcile";
-import type { StripeClient } from "../../src/services/stripe";
 import { tableExportService } from "../../src/services/table-export";
 import { taskTemplatesService } from "../../src/services/task-templates";
 import { tasksService } from "../../src/services/tasks";
 import { BASE_GUEST_CAP, TIER_PEOPLE_LIMIT, tierService } from "../../src/services/tiers";
 import { unlockCodeService } from "../../src/services/unlock-codes";
-import { createUpgradeCatalogue } from "../../src/services/upgrade-catalogue";
 import { createPurchaseSettler } from "../../src/services/upgrade-settle";
-import { createUpgradeService } from "../../src/services/upgrades";
+import { createUpgradeShop } from "../../src/services/upgrade-shop";
 import { vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import {
@@ -3951,53 +3949,71 @@ describe("cire/api over real D1 (Miniflare)", () => {
     );
 
     it(
-      "a purchase that loses the insert to another press's is UpgradeConflict processing",
+      "a start that loses the insert to another press's answers processing and leaves one row",
       async () => {
-        const minted: string[] = [];
-        const stripe = {
-          retrievePrice: () =>
-            Effect.promise(async () => {
-              const now = new Date();
-              await db.insert(weddingUpgradePurchases).values({
-                id: "upg_rival",
-                weddingId: BOOTSTRAP_WEDDING_ID,
-                entitlement: "gold",
-                fromTier: "ivory",
-                createdByOsnProfileId: "usr_test",
-                createdAt: now,
-                updatedAt: now,
-              });
-              return { unitAmountMinor: 4900, currency: "AUD" };
-            }),
-          createPlatformCheckoutSession: (input: { clientReferenceId: string }) => {
-            minted.push(input.clientReferenceId);
-            return Effect.succeed({ id: "cs_d1", url: "https://pay.test/cs_d1" });
+        const { binding, calls } = fakeBillingBinding({
+          products: async () => ({
+            ok: true,
+            products: [
+              {
+                productId: "wedding_gold",
+                name: "Gold",
+                currency: "AUD",
+                unitAmount: 7900,
+                available: true,
+              },
+            ],
+          }),
+          purchase: async ({ reference }) => {
+            const now = new Date();
+            await db.insert(weddingUpgradePurchases).values({
+              id: "upg_rival",
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              entitlement: "gold",
+              fromTier: "ivory",
+              checkoutSessionId: "cs_rival",
+              createdByOsnProfileId: "usr_test",
+              createdAt: now,
+              updatedAt: now,
+            });
+            return {
+              ok: true,
+              sessionId: `cs_${reference}`,
+              url: `https://checkout.stripe.com/c/pay/cs_${reference}`,
+              reused: false,
+              expiresAt: now.getTime() + 60_000,
+            };
           },
-        } as unknown as StripeClient;
-        const upgrades = createUpgradeService({
-          stripe,
-          catalogue: createUpgradeCatalogue({ stripe, prices: { gold: "price_g" } }),
+        });
+        const shop = createUpgradeShop({
+          purchases: createPurchaseClient(binding),
+          settler: createPurchaseSettler({ purchases: createPurchaseClient(binding) }),
         });
 
         const error = await run(
-          upgrades
+          shop
             .startPurchase({
               weddingId: BOOTSTRAP_WEDDING_ID,
               tier: "gold",
               actorProfileId: "usr_test",
               successUrlFor: () => "https://host.test/",
               cancelUrl: "https://host.test/",
+              selling: true,
             })
             .pipe(Effect.flip),
         );
 
         expect(error).toMatchObject({ _tag: "UpgradeConflict", reason: "processing" });
-        expect(minted).toEqual([]);
-        const pending = await db
-          .select({ id: weddingUpgradePurchases.id })
+        expect(calls.map(({ method }) => method)).toEqual(["products", "purchase"]);
+        const held = await db
+          .select({
+            id: weddingUpgradePurchases.id,
+            status: weddingUpgradePurchases.status,
+            holder: weddingUpgradePurchases.paymentHolder,
+          })
           .from(weddingUpgradePurchases)
-          .where(eq(weddingUpgradePurchases.status, "pending"));
-        expect(pending).toEqual([{ id: "upg_rival" }]);
+          .where(eq(weddingUpgradePurchases.weddingId, BOOTSTRAP_WEDDING_ID));
+        expect(held).toEqual([{ id: "upg_rival", status: "pending", holder: "billing_worker" }]);
       },
       MF_TIMEOUT_MS,
     );
@@ -5853,61 +5869,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  it(
-    "settles an upgrade on D1: the tier grant, the sale and the flip in one batch",
-    async () => {
-      const stripe = {} as StripeClient;
-      const upgrades = createUpgradeService({
-        stripe,
-        catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-      });
-      const now = new Date();
-      await db.insert(weddingUpgradePurchases).values({
-        id: "upg_d1",
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        entitlement: "crimson",
-        fromTier: "ivory",
-        status: "pending",
-        checkoutSessionId: "cs_d1",
-        createdByOsnProfileId: "usr_test",
-        createdAt: now,
-        updatedAt: now,
-      });
-      const settle = () =>
-        run(
-          upgrades.settlePurchase({
-            purchaseId: "upg_d1",
-            checkoutSessionId: "cs_d1",
-            paid: true,
-            paidAmountMinor: 9900,
-            paidCurrency: "aud",
-            paymentIntentId: "pi_d1",
-          }),
-        );
-
-      expect(await settle()).toBe("granted");
-      expect(await settle()).toBe("replayed");
-      expect(await run(tierService.tierOf(BOOTSTRAP_WEDDING_ID))).toBe("crimson");
-      const [wedding] = await db
-        .select({ source: weddings.tierSource, by: weddings.tierGrantedBy })
-        .from(weddings)
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-      expect(wedding).toEqual({ source: "purchase", by: "stripe:upg_d1" });
-      expect(await db.select({ id: platformSales.purchaseId }).from(platformSales)).toEqual([
-        { id: "upg_d1" },
-      ]);
-
-      await run(
-        tierService.grant(BOOTSTRAP_WEDDING_ID, "gold", {
-          source: "comp",
-          grantedBy: "script:ops",
-        }),
-      );
-      expect(await run(tierService.tierOf(BOOTSTRAP_WEDDING_ID))).toBe("crimson");
-    },
-    MF_TIMEOUT_MS,
-  );
-
   it.each([
     {
       ends: "a grant",
@@ -6004,87 +5965,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await held()).toEqual({ row, ...after });
       expect(calls.at(-1)).toEqual({ method: call, input: { reference: id } });
     },
-  );
-
-  it(
-    "refunds an upgrade on D1: the claim and its read-back in one batch, no grant, no sale",
-    async () => {
-      const refunds: string[] = [];
-      const stripe = {
-        createPlatformRefund: (input: { idempotencyKey: string }) => {
-          refunds.push(input.idempotencyKey);
-          return Effect.succeed({ id: "re_d1" });
-        },
-      } as unknown as StripeClient;
-      const upgrades = createUpgradeService({
-        stripe,
-        catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-      });
-      const now = new Date();
-      await db.insert(weddingUpgradePurchases).values({
-        id: "upg_d1_refund",
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        entitlement: "gold",
-        fromTier: "ivory",
-        status: "pending",
-        checkoutSessionId: "cs_d1_refund",
-        createdByOsnProfileId: "usr_test",
-        createdAt: now,
-        updatedAt: now,
-      });
-      await db
-        .update(weddings)
-        .set({ deletedAt: now })
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-
-      const outcome = await run(
-        upgrades.settlePurchase({
-          purchaseId: "upg_d1_refund",
-          checkoutSessionId: "cs_d1_refund",
-          paid: true,
-          paidAmountMinor: 4900,
-          paidCurrency: "aud",
-          paymentIntentId: "pi_d1_refund",
-        }),
-      );
-      await db
-        .update(weddings)
-        .set({ deletedAt: null })
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-
-      expect(outcome).toBe("auto_refunded");
-      expect(refunds).toEqual(["cire-upgrade-refund-upg_d1_refund"]);
-      const [row] = await db
-        .select({
-          status: weddingUpgradePurchases.status,
-          refundId: weddingUpgradePurchases.refundId,
-        })
-        .from(weddingUpgradePurchases)
-        .where(eq(weddingUpgradePurchases.id, "upg_d1_refund"));
-      expect(row).toEqual({ status: "auto_refunded", refundId: "re_d1" });
-      const [record] = await db
-        .select({
-          status: platformRefunds.status,
-          refundId: platformRefunds.refundId,
-          paymentIntentId: platformRefunds.paymentIntentId,
-          reason: platformRefunds.reason,
-        })
-        .from(platformRefunds)
-        .where(eq(platformRefunds.purchaseId, "upg_d1_refund"));
-      expect(record).toEqual({
-        status: "auto_refunded",
-        refundId: "re_d1",
-        paymentIntentId: "pi_d1_refund",
-        reason: "wedding_not_live",
-      });
-      expect(
-        await db
-          .select({ id: platformSales.purchaseId })
-          .from(platformSales)
-          .where(eq(platformSales.purchaseId, "upg_d1_refund")),
-      ).toEqual([]);
-    },
-    MF_TIMEOUT_MS,
   );
 
   const seatSecondOwner = () =>
