@@ -447,7 +447,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.6",
+      "version": "3.66.7",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
