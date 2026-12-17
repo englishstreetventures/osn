@@ -459,7 +459,9 @@ describe("what the start refuses before it asks the Worker to sell", () => {
         },
       ]);
       expect(await started("gold", "ivory", "processing")).toBe(before + 1);
-      expect(logs).toContain("upgrade start held by a purchase on Cire's own Stripe account");
+      expect(logs).toMatch(
+        / ERROR \(#\d+\): upgrade start held by a purchase on Cire's own Stripe account /,
+      );
       expect(logs).toContain(OPEN_ID);
       expect(logs).toContain(WEDDING);
     },

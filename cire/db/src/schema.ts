@@ -1217,8 +1217,9 @@ export const imports = sqliteTable(
  * Who holds an upgrade's payment: `billing_worker`, the billing Worker, which
  * tells Cire what happened to it, or `stripe_platform`, Cire's own Stripe
  * account, which sold upgrades before the Worker and which Cire no longer
- * reads, closes or refunds. A row written without one is the Worker's; the
- * column's SQL default names the old holder only for rows that predate it.
+ * reads, closes or refunds. An ORM `.values()` insert that leaves it out is the
+ * Worker's; the SQL default still names the old holder, so an
+ * `insert().select()` or a raw insert must name the holder itself.
  */
 export const PAYMENT_HOLDERS = ["stripe_platform", "billing_worker"] as const;
 

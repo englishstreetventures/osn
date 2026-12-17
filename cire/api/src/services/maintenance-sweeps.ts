@@ -102,7 +102,8 @@ export const REPLAY_HOLD_OVERDUE_S = 7 * 24 * 60 * 60;
  * balance, and its close must find the row. An upgrade refund cire still owes
  * does not hold: its record (`platform_refunds`) is outside the cascade, and
  * the settle of the billing Worker's next purchase change completes it from
- * there.
+ * there. An old-shape record still `refunding` has nothing to complete it; the
+ * daily count reports it to a person.
  *
  * The one definition of the money and change hold: an account's erasure reads
  * it too, to report the deleted weddings it leaves held (`account-erasure.ts`).
