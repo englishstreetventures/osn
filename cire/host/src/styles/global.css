@@ -655,18 +655,6 @@
     background: var(--bg);
   }
 
-  /* An overlay's scroll lock (Kobalte, through solid-prevent-scroll) pads the
-     root by the window's scrollbar width to stand in for the scrollbar it
-     hides. Where the gutter above holds that width, the padding would narrow
-     the page a second time. A browser without `scrollbar-gutter` keeps the
-     padding: there it is the only stand-in. Nothing else pads the root, and
-     `!important` is the one way a stylesheet beats the lock's inline style. */
-  @supports (scrollbar-gutter: stable) {
-    html {
-      padding-right: 0 !important;
-    }
-  }
-
   body {
     background: var(--bg);
     color: var(--text);
