@@ -21,7 +21,6 @@
 "@shared/billing-worker": patch
 "@shared/coordination": patch
 "@shared/db-utils": patch
-"@shared/infra": patch
 "@shared/observability": patch
 "@shared/osn-auth-client": patch
 "@shared/realtime": patch
@@ -38,4 +37,4 @@
 "@zap/db": patch
 ---
 
-Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, mime 4.1.2, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
