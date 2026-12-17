@@ -163,17 +163,15 @@ function GuestEmailLine(props: { member: FamilyMember }) {
       {(email) => (
         <span
           class="text-text-muted text-ui-xs mt-0.5 block truncate"
-          title={[email(), source(), held()].filter(Boolean).join(" · ")}
+          title={[held(), email(), source()].filter(Boolean).join(" · ")}
         >
+          <Show when={held()}>
+            <span class="text-warn">{held()}</span>
+            {" · "}
+          </Show>
           {email()}
           {" · "}
           {source()}
-          <Show when={held()}>
-            <span class="text-warn">
-              {" · "}
-              {held()}
-            </span>
-          </Show>
         </span>
       )}
     </Show>

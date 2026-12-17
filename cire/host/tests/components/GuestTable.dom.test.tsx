@@ -158,9 +158,9 @@ describe("GuestTable", () => {
       .filter((text) => /@example\.test|unsubscribed/.test(text ?? ""));
     expect(lines).toEqual([
       "plain@example.test · added by a host",
-      "opted@example.test · added by a host · opted out: no wedding email goes here",
-      "asked@example.test · added by a host · unsubscribed: the guest must confirm first",
-      "both@example.test · added by a host · opted out: no wedding email goes here",
+      "opted out: no wedding email goes here · opted@example.test · added by a host",
+      "unsubscribed: the guest must confirm first · asked@example.test · added by a host",
+      "opted out: no wedding email goes here · both@example.test · added by a host",
       "unsubscribed from wedding emails",
       "own@example.test · added by the guest",
     ]);
@@ -170,9 +170,9 @@ describe("GuestTable", () => {
       ),
     ).toEqual([
       "plain@example.test · added by a host",
-      "opted@example.test · added by a host · opted out: no wedding email goes here",
-      "asked@example.test · added by a host · unsubscribed: the guest must confirm first",
-      "both@example.test · added by a host · opted out: no wedding email goes here",
+      "opted out: no wedding email goes here · opted@example.test · added by a host",
+      "unsubscribed: the guest must confirm first · asked@example.test · added by a host",
+      "opted out: no wedding email goes here · both@example.test · added by a host",
       "unsubscribed from wedding emails",
       "own@example.test · added by the guest",
     ]);
