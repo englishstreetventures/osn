@@ -50,7 +50,7 @@ Obsidian and nowhere else, and an editor cannot follow one.
 
 | Page | The decision |
 |---|---|
-| [[native-dialog-over-kobalte]] | `@shared/ui`'s `Modal` is the platform `<dialog>` + `showModal()`, not the Kobalte `Dialog` the same package ships — Kobalte does not fit the cire bundle budgets, and the top layer removes a bug class |
+| [[native-dialog-over-kobalte]] | `@shared/ui`'s `Modal` is the platform `<dialog>` + `showModal()`, not the `Dialog` the same package ships, Kobalte's when decided and UI SDK's now — neither fits the cire guest and marketing sites' bundle budgets, and the top layer removes a bug class |
 | [[org-comember-fanout-batched-union]] | The org co-member fan-out uses batched `UNION ALL` arms with a per-organisation `ORDER BY … LIMIT`, not a global `LIMIT`, a window function or `json_each()` |
 | [[post-rank-connection-recheck-over-d1-batch]] | A bounded re-check after ranking fixes the step-1/step-2 race, rather than a `db.batch()` that would depend on undocumented D1 isolation |
 | [[d1-migration-cost-budget-calibration]] | `scripts/guard-d1-migration-cost.ts` prices a chain offline at 27 D1 rows per schema write — the top of a measured 22-27 band |
