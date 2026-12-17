@@ -1,5 +1,12 @@
 # @osn/osn
 
+## 3.66.10
+
+### Patch Changes
+
+- Updated dependencies [cf13059]
+  - @shared/email@0.27.2
+
 ## 3.66.9
 
 ### Patch Changes
