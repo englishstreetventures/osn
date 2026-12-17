@@ -63,13 +63,23 @@ describe("Temporal, as Vitest resolves @shared/temporal", () => {
 });
 
 describe("the default entry, which browsers and Node take", () => {
-  test("keeps the implementation it chose at first access when a global appears later", async () => {
+  const load = async (): Promise<typeof import("../src/implementation/default")> => {
     vi.resetModules();
-    const once = await import("../src/implementation/default");
-    withoutGlobal(() => expect(once.Temporal.Instant).toBe(Polyfill.Instant));
+    return import("../src/implementation/default");
+  };
+  const longDate = (entry: Awaited<ReturnType<typeof load>>): string =>
+    new entry.DateTimeFormat("en-GB", { dateStyle: "long" }).format(
+      entry.Temporal.PlainDate.from("2026-12-17"),
+    );
+
+  test("keeps the polyfill it chose without a global, and formats its values, when a global appears later", async () => {
+    Reflect.deleteProperty(globalThis, "Temporal");
+    const once = await load();
+    expect(once.Temporal.Instant).toBe(Polyfill.Instant);
+    restoreGlobal();
     expect(host.Temporal).toBe(NATIVE);
     expect(once.Temporal.Instant).toBe(Polyfill.Instant);
-    expect(once.DateTimeFormat).not.toBe(Intl.DateTimeFormat);
+    expect(longDate(once)).toBe("17 December 2026");
   });
 });
 
