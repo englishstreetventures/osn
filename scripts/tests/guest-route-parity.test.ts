@@ -214,7 +214,7 @@ describe("compare", () => {
     ]);
   });
 
-  test("PF46: an absolute URL the build bakes from the guest site's origin matches on both sides; one naming another origin does not", async () => {
+  test("PF48: an absolute URL the build bakes from the guest site's origin matches on both sides; one naming another origin does not", async () => {
     const { alchemy, wrangler } = sides({ origin: OWN, access: {} }, LOCAL);
     const baked = `<link rel="canonical" href="${OWN}/cire-wedding"><meta property="og:url" content="${OWN}/cire-wedding">`;
     const edge = await page(baked, alchemy.strip);
