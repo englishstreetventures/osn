@@ -23,15 +23,15 @@ import { catalogueAccessor, setCatalogue } from "../lib/upgrade-store";
  * Buying the tier that opens a locked module.
  *
  * NOTHING HERE UNLOCKS ANYTHING. Pressing the button asks the API for a Stripe
- * page and sends the organiser to it; only a signature-verified webhook raises
- * the wedding's tier. The portal finds out when it comes back and polls.
+ * page and sends the organiser to it; only the API's settle of what the
+ * billing Worker reports raises the wedding's tier. The portal finds out when
+ * it comes back and polls.
  *
  * An empty catalogue is not an error. A deployment that sells no tier — no
- * Stripe key, or no platform webhook to grant one — has no upgrade routes at
- * all, and the honest thing to show there is "not available" rather than a
- * button that 404s. The same goes for a tier the catalogue does not offer this
- * wedding — Crimson to a wedding on Gold, where the deployment has no
- * upgrade-from-Gold price.
+ * billing Worker, or upgrades switched off — lists nothing or has no upgrade
+ * routes at all, and the honest thing to show there is "not available" rather
+ * than a button that 404s. The same goes for a tier the catalogue does not
+ * offer this wedding, whose product the billing Worker does not sell now.
  *
  * A `Modal` — the platform `<dialog>` — so focus moves in when it opens, Tab
  * stays inside, Escape and a backdrop click close it, and the page behind is
