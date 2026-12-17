@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.77.1",
+      "version": "0.77.2",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -91,7 +91,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.50.1",
+      "version": "0.50.2",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
@@ -125,14 +125,14 @@
     },
     "cire/guest-email": {
       "name": "@cire/guest-email",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
       },
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.66.21",
+      "version": "0.66.22",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -206,7 +206,7 @@
     },
     "cire/invites": {
       "name": "@cire/invites",
-      "version": "0.39.1",
+      "version": "0.39.2",
       "dependencies": {
         "@astrojs/cloudflare": "14.4.9",
         "@astrojs/solid-js": "8.0.0",
@@ -247,7 +247,7 @@
     },
     "cire/landing": {
       "name": "@cire/landing",
-      "version": "0.3.11",
+      "version": "0.3.12",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -284,7 +284,7 @@
     },
     "cire/ui": {
       "name": "@cire/ui",
-      "version": "0.7.10",
+      "version": "0.7.11",
       "dependencies": {
         "@cire/dietary": "workspace:*",
         "@shared/design-tokens": "workspace:*",
@@ -318,7 +318,7 @@
     },
     "cire/vendor": {
       "name": "@cire/vendor",
-      "version": "0.4.10",
+      "version": "0.4.11",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/theme": "workspace:*",
@@ -448,7 +448,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.9",
+      "version": "3.66.10",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -780,7 +780,7 @@
     },
     "shared/email": {
       "name": "@shared/email",
-      "version": "0.27.1",
+      "version": "0.27.2",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -1024,7 +1024,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1041,7 +1041,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.4.13",
+      "version": "0.4.14",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",

@@ -1,5 +1,12 @@
 # @tools/local-billing
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [f4ff675]
+  - @tools/local-stripe@0.1.1
+
 ## 0.4.1
 
 ### Patch Changes
