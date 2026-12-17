@@ -1,10 +1,12 @@
-import { onSettled, type Accessor } from "solid-js";
+import { flush, onSettled, type Accessor } from "solid-js";
 
-import type { ClaimResult } from "./types";
+import { isPlusOne } from "./plus-one";
+import type { ClaimResult, EventSummary, FamilyMember, RsvpSummary, StoredReplies } from "./types";
 import { isValidClaimResponse } from "./utils";
 
 const CLAIMED_HINT = "cire_claimed";
 const CLAIMED_HINT_MAX_AGE = 30 * 24 * 60 * 60;
+const REREAD_LIMIT_MS = 8_000;
 
 /**
  * Whether this browser has ever claimed. Exported because the gift list's two
@@ -177,20 +179,173 @@ export function createSessionRestore(options: SessionRestoreOptions): void {
     if (!slug) return;
 
     void (async () => {
-      try {
-        const url = `${options.apiUrl}/api/claim/session?slug=${encodeURIComponent(slug)}`;
-        const res = await fetch(url, {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-
-        const data: unknown = await res.json();
-        if (!isValidClaimResponse(data)) return;
-        if (options.result()) return;
-
-        options.onRestored(data);
-      } catch {}
+      const data = await readSession(options.apiUrl, slug);
+      if (data === null || options.result()) return;
+      options.onRestored(data);
     })();
   });
+}
+
+async function readSession(
+  apiUrl: string,
+  slug: string,
+  signal?: AbortSignal,
+): Promise<ClaimResult | null> {
+  try {
+    const url = `${apiUrl}/api/claim/session?slug=${encodeURIComponent(slug)}`;
+    const res = await fetch(url, {
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return isValidClaimResponse(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The questions an event asks, unproven: as the page last read them again
+ *  ({@link createInviteSync}), or as the claim brought them. The form proves
+ *  them, so a visit that opens no form does not download what reads them. */
+export function questionsOf(
+  result: ClaimResult,
+  event: EventSummary,
+): Pick<EventSummary, "questions"> {
+  return result.questionsRead ? { questions: result.questionsRead.get(event.id) } : event;
+}
+
+const sameName = (a: FamilyMember, b: FamilyMember): boolean =>
+  a.firstName === b.firstName && a.lastName === b.lastName;
+
+function answererOf(answer: unknown): string | null | undefined {
+  if (typeof answer !== "object" || answer === null || !("guestId" in answer)) return undefined;
+  const { guestId } = answer;
+  return typeof guestId === "string" || guestId === null ? guestId : undefined;
+}
+
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+function repliesFor(
+  current: ClaimResult,
+  from: StoredReplies & { members: readonly FamilyMember[] },
+): StoredReplies {
+  const takes = new Map<string, boolean>();
+  for (const member of current.members) {
+    const there = from.members.find((m) => m.guestId === member.guestId);
+    const other = isPlusOne(member) && (there === undefined || !sameName(there, member));
+    takes.set(member.guestId, !other);
+  }
+  const taken = (guestId: string) => takes.get(guestId) === true;
+  const kept = (guestId: string) => takes.get(guestId) === false;
+  const takenAnswer = (answer: unknown) => {
+    const guestId = answererOf(answer);
+    return guestId === null || (guestId !== undefined && taken(guestId));
+  };
+  const keptAnswer = (answer: unknown) => kept(answererOf(answer) ?? "");
+  return {
+    rsvps: [
+      ...from.rsvps.filter((r) => taken(r.guestId)),
+      ...current.rsvps.filter((r) => kept(r.guestId)),
+    ],
+    answers: [
+      ...listOf(from.answers).filter(takenAnswer),
+      ...listOf(current.answers).filter(keptAnswer),
+    ],
+  };
+}
+
+interface InviteSyncOptions {
+  apiUrl: string;
+  /** The wedding this page is rendering, as for the restore. */
+  slug?: string;
+  result: Accessor<ClaimResult | null>;
+  onRead: (result: ClaimResult) => void;
+}
+
+/** How a page's forms keep its copy of the household's replies in step with
+ *  what is stored. The same three functions `RsvpPanel` takes. */
+export interface InviteSync {
+  reread: (behind?: readonly string[]) => Promise<StoredReplies | null>;
+  takeSaved: (rsvps: RsvpSummary[], answers: unknown, members: readonly FamilyMember[]) => void;
+  takeTurn: <T>(work: () => Promise<T>) => Promise<T>;
+}
+
+/**
+ * Keeps the page's copy of the household's replies and answers in step with what
+ * is stored, across every form the page opens.
+ *
+ * `reread` reads the invite again through the session the household already
+ * holds, so it spends no claim. It takes the couple's questions, the answers and
+ * the replies. Nothing else moves: not who is answering, who is invited, nor an
+ * event, so an open form keeps what it is being filled in with, and no card and
+ * no sheet is drawn again for it. Resolves with the replies and answers the page
+ * now holds, or null when nothing was taken: the read failed or took over 8
+ * seconds, the session is another household's, or the page changed after it was
+ * asked for, since a save, a plus-one or a sign-out is newer than what it read.
+ * A newer call stops an older one. `behind` names answers the page cannot place;
+ * ones a read has already been made for are not read for again, as one of a kind
+ * this build does not know stays unplaced.
+ *
+ * Both take a plus-one's data only under the name this page shows. One with
+ * another name there, or who is not there, keeps the page's own: what is stored
+ * was given for somebody else.
+ *
+ * `takeSaved` takes what a save answered with, unless the page has signed out or
+ * changed household since. `members` is whom the page showed when Save was
+ * pressed: a plus-one named or renamed since is not whom the save was for, and
+ * the invite is read again.
+ *
+ * `takeTurn` runs saves one at a time, in the order they were pressed.
+ */
+export function createInviteSync(options: InviteSyncOptions): InviteSync {
+  let reading: AbortController | null = null;
+  const readFor = new Set<string>();
+
+  async function reread(behind?: readonly string[]): Promise<StoredReplies | null> {
+    if (behind?.every((answer) => readFor.has(answer))) return null;
+    flush();
+    const asked = options.result();
+    if (!asked || !options.slug) return null;
+    reading?.abort();
+    const mine = new AbortController();
+    reading = mine;
+    const limit = setTimeout(() => mine.abort(), REREAD_LIMIT_MS);
+    const fresh = await readSession(options.apiUrl, options.slug, mine.signal);
+    clearTimeout(limit);
+    if (fresh === null || mine.signal.aborted) return null;
+    if (fresh.publicId !== asked.publicId || options.result() !== asked) return null;
+    for (const answer of behind ?? []) readFor.add(answer);
+    const replies = repliesFor(asked, fresh);
+    const questionsRead = new Map(fresh.events.map((event) => [event.id, event.questions]));
+    options.onRead({ ...asked, ...replies, questionsRead });
+    return replies;
+  }
+
+  function takeSaved(
+    rsvps: RsvpSummary[],
+    answers: unknown,
+    members: readonly FamilyMember[],
+  ): void {
+    const current = options.result();
+    if (!current) return;
+    if (!members.some((m) => current.members.some((c) => c.guestId === m.guestId))) return;
+    options.onRead({ ...current, ...repliesFor(current, { members, rsvps, answers }) });
+    if (current.members !== members) void reread();
+  }
+
+  let last: Promise<unknown> | null = null;
+  async function takeTurn<T>(work: () => Promise<T>): Promise<T> {
+    const earlier = last;
+    const turn = earlier === null ? work() : earlier.then(work, work);
+    last = turn;
+    try {
+      return await turn;
+    } finally {
+      if (last === turn) last = null;
+    }
+  }
+
+  return { reread, takeSaved, takeTurn };
 }

@@ -585,6 +585,55 @@ describe("what the readers show", () => {
     ]);
   });
 
+  it("keeps a maybe's answers, hides them from the couple, and shows them to the household that can clear them", async () => {
+    const db = buildDb();
+    const publicId = "TESTPAP-OAK-PP55";
+    db.update(families).set({ publicId }).where(eq(families.id, "fam_p")).run();
+    const app = appOn(db);
+    const held = () => ({
+      person: db.select().from(rsvpAnswers).where(eq(rsvpAnswers.guestId, "g_pat")).all(),
+      household: db
+        .select()
+        .from(rsvpHouseholdAnswers)
+        .where(eq(rsvpHouseholdAnswers.familyId, "fam_p"))
+        .all(),
+    });
+    const before = held();
+    expect([before.person.length, before.household.length]).toEqual([1, 1]);
+    const undecided = async (guestId: string, body: object = {}) => {
+      const res = await appRequest(app, `${base}/guests/${guestId}/rsvps/${REC}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${await auth.sign(EDITOR)}`,
+        },
+        body: JSON.stringify({ status: "maybe", ...body }),
+      });
+      expect(res.status).toBe(200);
+    };
+    await undecided("g_gus");
+    for (const body of [{}, { dietary: "" }]) {
+      await undecided("g_pat", body);
+      expect(held()).toEqual(before);
+      const shown = await view(app);
+      expect(shown.answers.filter((a) => a.familyId === "fam_p")).toEqual([]);
+
+      const claim = await appRequest(app, "/api/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicId }),
+      });
+      expect(claim.status).toBe(200);
+      const { answers } = (await claim.json()) as {
+        answers: { questionId: string; guestId: string | null; asked: boolean }[];
+      };
+      expect(answers.map((a) => [a.questionId, a.guestId, a.asked])).toEqual([
+        [MEAL, "g_pat", true],
+        [BUS, null, true],
+      ]);
+    }
+  });
+
   it("puts every attending guest in one meal bucket, and a dish taken off the menu in none of the confirmed ones", async () => {
     const { answers, meal, complete } = await view(appOn(buildDb()));
     expect(complete).toBe(true);

@@ -18,6 +18,7 @@ import {
 import { isRsvpClosed } from "../lib/rsvp-deadline";
 import { metricPlusOneBlocked, metricPlusOneChanged, metricPlusOnePermissionSet } from "../metrics";
 import type { ConfirmedPlusOne } from "../schemas/plus-one";
+import { settleHousehold } from "./rsvp-answers";
 import { buildRecordStatement, type PlusOneChangeKind } from "./rsvp-changes";
 import type { CapacityExceeded } from "./tiers";
 import { capForTier, normaliseTier, roomForOneMoreGuest, tierService } from "./tiers";
@@ -437,6 +438,12 @@ function writePermission(
                 .delete(guests)
                 .where(and(plusOnesIn(guests, scope), guard))
                 .returning({ id: guests.id }),
+              ...settleHousehold(
+                db,
+                scope.kind === "household"
+                  ? scope.familyId
+                  : sql`(SELECT ${guests.familyId} FROM ${guests} WHERE ${guests.id} = ${scope.guestId})`,
+              ),
             ]
           : []),
         db.select({ id: guests.id }).from(guests).where(plusOnesIn(guests, scope)),
@@ -572,7 +579,9 @@ export const plusOneService = {
    * (the FK cascade). `removed: false` when there was none — the call is
    * idempotent. Needs no permission: a guest may always take a plus-one back.
    * The change row and the delete are one batch, the row written only while
-   * there is a plus-one for the delete to take. `actorFor` as for `save`.
+   * there is a plus-one for the delete to take. The household's answers to the
+   * couple's questions go in it too at any event nobody else may come to
+   * ({@link settleHousehold}). `actorFor` as for `save`.
    */
   remove(
     familyId: string,
@@ -609,6 +618,7 @@ export const plusOneService = {
             guestExists(db, theirs),
           ),
           db.delete(guests).where(theirs).returning({ id: guests.id }),
+          ...settleHousehold(db, familyId),
         ]),
       );
       const removed = (results[1] as readonly { id: string }[]).length > 0;

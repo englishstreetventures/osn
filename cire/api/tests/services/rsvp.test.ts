@@ -17,8 +17,8 @@ import {
   ORGANISER_DIETARY_ATTESTATION,
   ORGANISER_PLUS_ONE_RSVP_ATTESTATION,
   ORGANISER_RSVP_ATTESTATION,
-  PLUS_ONE_DIETARY_ATTESTATION,
   PLUS_ONE_RSVP_ATTESTATION,
+  rsvpConsentVersionFor,
 } from "@cire/dietary";
 import { and, eq } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
@@ -26,7 +26,12 @@ import { Cause, Effect, Exit } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
-import { isAttestedNameRefusal, rsvpService, type RsvpInput } from "../../src/services/rsvp";
+import {
+  isAttestedNameRefusal,
+  isReplyChangedRefusal,
+  rsvpService,
+  type RsvpInput,
+} from "../../src/services/rsvp";
 import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey } from "../../src/services/rsvp-changes";
 import { TestDbLayer } from "../db/test-layer";
@@ -216,7 +221,7 @@ describe("rsvpService.recordReply", () => {
   );
 
   it(
-    "reports dietaryConsentCurrent false once the stored consent version is superseded",
+    "reports consentCurrent false for a record of the wording that named dietary needs alone",
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
@@ -228,16 +233,17 @@ describe("rsvpService.recordReply", () => {
           dietary: "",
           dietaryPresets: ["halal"],
           dietaryConsent: true,
+          consentVersion: GUEST_RSVP_CONSENT.version,
         });
 
         const current = yield* rsvpService.getRsvpsForFamily(priya.familyId);
-        expect(current.find((r) => r.eventId === RECEPTION_ID)?.dietaryConsentCurrent).toBe(true);
+        expect(current.find((r) => r.eventId === RECEPTION_ID)?.consentCurrent).toBe(true);
 
         yield* Effect.promise(() =>
           Promise.resolve(
             db
               .update(rsvpsTable)
-              .set({ dietaryConsentVersion: "2000-01-01" })
+              .set({ dietaryConsentVersion: GUEST_DIETARY_CONSENT.version })
               .where(and(eq(rsvpsTable.guestId, priya.id), eq(rsvpsTable.eventId, RECEPTION_ID)))
               .run(),
           ),
@@ -245,7 +251,7 @@ describe("rsvpService.recordReply", () => {
 
         const stale = yield* rsvpService.getRsvpsForFamily(priya.familyId);
         const row = stale.find((r) => r.eventId === RECEPTION_ID);
-        expect(row?.dietaryConsentCurrent).toBe(false);
+        expect(row?.consentCurrent).toBe(false);
         expect(row?.dietaryPresets).toEqual(["halal"]);
       }),
     ),
@@ -438,6 +444,7 @@ describe("rsvpService.getRsvpsForFamily", () => {
           dietaryPresets: ["nuts"],
           dietaryConsent: true,
           consentSource,
+          consentVersion: rsvpConsentVersionFor(consentSource, guestId === samId),
         }),
       );
 
@@ -445,19 +452,19 @@ describe("rsvpService.getRsvpsForFamily", () => {
     await reply(bo.id, "organiser_attested");
     const rows = await run(rsvpService.getRsvpsForFamily(bo.familyId));
     const sam = rows.find((r) => r.guestId === samId);
-    expect(sam?.dietaryConsentCurrent).toBe(true);
-    expect(rows.find((r) => r.guestId === bo.id)?.dietaryConsentCurrent).toBe(false);
+    expect(sam?.consentCurrent).toBe(true);
+    expect(rows.find((r) => r.guestId === bo.id)?.consentCurrent).toBe(false);
     expect(
       db
         .select({ version: rsvpsTable.dietaryConsentVersion })
         .from(rsvpsTable)
         .where(eq(rsvpsTable.guestId, samId))
         .get()?.version,
-    ).toBe(PLUS_ONE_DIETARY_ATTESTATION.version);
+    ).toBe(PLUS_ONE_RSVP_ATTESTATION.version);
     expect(Object.keys(sam ?? {}).toSorted()).toEqual(
       [
+        "consentCurrent",
         "dietary",
-        "dietaryConsentCurrent",
         "dietaryPresets",
         "eventId",
         "guestId",
@@ -909,6 +916,18 @@ describe("rsvpService.submitRsvpsAndList with an attested name", () => {
       );
       expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
       expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause)).toBe(false);
+    }
+  });
+});
+
+describe("isReplyChangedRefusal", () => {
+  it("knows the refusal as bun:sqlite and D1 each report it, and no other column's", () => {
+    const refused = "NOT NULL constraint failed: rsvps.dietary";
+    for (const text of [refused, `D1_ERROR: ${refused}: SQLITE_CONSTRAINT`]) {
+      expect(isReplyChangedRefusal(new Error(text))).toBe(true);
+    }
+    for (const text of [`${refused}_presets`, "NOT NULL constraint failed: rsvps.status"]) {
+      expect(isReplyChangedRefusal(new Error(text))).toBe(false);
     }
   });
 });

@@ -1,13 +1,15 @@
 /**
- * What a guest agrees to when they give their own dietary requirements, and
- * the version that names those words: the invite renders `text` beside the box,
- * and the API stamps `version` onto a guest's own reply.
+ * What a guest agrees to about their own dietary requirements alone, and the
+ * version that names those words. The invite's box shows
+ * {@link GUEST_RSVP_CONSENT}, not this. The API still takes this copy from a
+ * page loaded before that one, which sends no `consentVersion`: it stamps this
+ * version, and stores the dietary requirements and no answer under it. The box
+ * of a reply holding it opens unticked.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
- * this file pins the two together), and with it the seed's copy in
- * `cire/db/seed/data/rsvps.ts`, the generated `cire/db/seed/dev-seed.sql` and
- * the consent-record row of `wiki/compliance/data-map.md`. A bare date, so it
- * can never equal an attestation's prefixed version.
+ * this file pins the two together), and with it the consent-record row of
+ * `wiki/compliance/data-map.md`. A bare date, so it can never equal an
+ * attestation's prefixed version.
  */
 export const GUEST_DIETARY_CONSENT = {
   version: "2026-09-17",
@@ -18,11 +20,10 @@ export const GUEST_DIETARY_CONSENT = {
 } as const;
 
 /**
- * The attestation wordings for dietary requirements given on someone else's
- * behalf, each with the version that names it.
- *
- * What a household confirms when it gives a plus-one's dietary requirements,
- * and the version that names those words.
+ * What a household confirms about a plus-one's dietary requirements alone, and
+ * the version that names those words. The invite's box shows
+ * {@link PLUS_ONE_RSVP_ATTESTATION}, not this; the API still takes this one
+ * from a page loaded before it, for dietary requirements and no answer.
  *
  * A plus-one never holds the household's code and never sees the invite, so
  * the household's tick for them is not the plus-one's own consent: it is the
@@ -30,10 +31,10 @@ export const GUEST_DIETARY_CONSENT = {
  * inviter-attested variant in `wiki/compliance/dpia/cire-guest-data.md`).
  *
  * The words and the version live in one constant, in the one package both
- * sides already share. The guest invite renders `text` beside the box and
- * sends `version` with the reply; the API refuses a plus-one's dietary data
- * unless the version sent is this one, and stamps this one onto the row. So a
- * guest site and an API built from different commits cannot store evidence
+ * sides already share. A page shows `text` beside its box and sends `version`
+ * with the reply; the API refuses a plus-one's dietary data unless the version
+ * sent is this one or the RSVP attestation's, and stamps the one it was sent.
+ * So a guest site and an API built from different commits cannot store evidence
  * naming words that were not on screen: a mismatch is refused.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
@@ -61,9 +62,10 @@ export const PLUS_ONE_DIETARY_ATTESTATION = {
  * guest consented (GDPR Art. 9(2)(a), the organiser-attested variant in
  * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal renders
  * `text` beside the box and sends `version` with the reply; the API refuses the
- * reply's dietary data unless the version sent is this one, and stamps this one
- * onto the row. A portal and an API built from different commits therefore
- * cannot store evidence naming words that were not on screen.
+ * reply's dietary data unless the version sent is this one or
+ * {@link ORGANISER_RSVP_ATTESTATION}'s, and stamps the one it was sent. A
+ * portal and an API built from different commits therefore cannot store
+ * evidence naming words that were not on screen.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
  * this file pins the two together). `wiki/compliance/data-map.md` names the
@@ -94,7 +96,8 @@ export const ORGANISER_DIETARY_ATTESTATION = {
  * `wiki/compliance/dpia/cire-guest-data.md`). The organiser portal renders
  * `text` beside the box on a plus-one's reply and sends `version`; the API
  * stores a plus-one's dietary data from the organiser only when the version
- * sent is this one, and stamps this one onto the row.
+ * sent is this one or {@link ORGANISER_PLUS_ONE_RSVP_ATTESTATION}'s, and
+ * stamps the one it was sent.
  *
  * Changing `text` means changing `version` in the same commit (the test beside
  * this file pins the two together). `wiki/compliance/data-map.md` names the
@@ -122,12 +125,15 @@ export type ConsentSource = "guest" | "inviter_attested" | "organiser_attested";
  * The RSVP consent copies: each widens its dietary copy above to cover meal
  * choices and the answers to the couple's questions, so one tick covers
  * everything a reply holds. A reply's answers are stored only under one of
- * these versions ({@link consentCoversAnswers}); the dietary-only versions above
- * stay accepted for dietary data alone until every writer sends these.
+ * these versions ({@link consentCoversAnswers}). The invite shows the guest's
+ * and the household's. The dietary-only versions above stay accepted for
+ * dietary data alone: the guest's and the household's from a page loaded before
+ * these words, the organiser's from the portal, which shows those.
  *
  * Changing a copy's `text` means changing its `version` in the same commit (the
  * test beside this file pins each pair), and `wiki/compliance/data-map.md` with
- * them.
+ * them. The seed's guest replies name the guest's version: move it in
+ * `cire/db/seed/data/rsvps.ts` and the generated `cire/db/seed/dev-seed.sql` too.
  */
 export const GUEST_RSVP_CONSENT = {
   version: "2026-12-15",

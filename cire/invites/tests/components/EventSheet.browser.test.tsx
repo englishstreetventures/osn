@@ -1512,22 +1512,6 @@ describe("EventSheet — swiping between the panels", () => {
     expect(dialog().querySelector('[data-panel="rsvp"]')).toBeNull();
   });
 
-  it("leaves a drag on the dietary chips to their own sideways scroll", async () => {
-    await openOn("rsvp");
-    await userEvent.click(within(dialog()).getByText("Attending"));
-    await settle();
-    const track = [...dialog().querySelectorAll<HTMLElement>("*")].find(
-      (el) => getComputedStyle(el).overflowX === "auto" && el.scrollWidth > el.clientWidth,
-    );
-    expect(track, "a sideways-scrolling dietary track at phone width").toBeTruthy();
-    const r = track!.getBoundingClientRect();
-    const start = { x: r.left + 30, y: r.top + r.height / 2 };
-    await touchDrag(start, { x: start.x + 200, y: start.y }, { ms: 300 });
-    await settleSwipe();
-    expect(wrapperOf("rsvp").hidden).toBe(false);
-    expect(dialog().querySelector('[data-panel="details"]')).toBeNull();
-  });
-
   it("does not leave the form while a reply is saving", async () => {
     let release!: () => void;
     const original = window.fetch;
@@ -2082,7 +2066,7 @@ describe("EventSheet — a full event inside the sheet", () => {
       expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
       scroller().scrollTop = scroller().scrollHeight;
       await new Promise(requestAnimationFrame);
-      const guests = wrapperOf("rsvp").querySelectorAll("form > fieldset");
+      const guests = wrapperOf("rsvp").querySelectorAll("form fieldset");
       const actionBar = button("Save").parentElement!.getBoundingClientRect();
       expect(guests[guests.length - 1]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         actionBar.top,

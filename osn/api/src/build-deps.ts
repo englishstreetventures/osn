@@ -189,6 +189,12 @@ export async function loadJwtKeyPair(env: EnvVars) {
       );
     }
     const publicKey = await importPublicKeyFromJwk(atob(rawPub));
+    const probe = new TextEncoder().encode("osn-jwt-key-pair");
+    const algorithm = { name: "ECDSA", hash: "SHA-256" };
+    const signature = await crypto.subtle.sign(algorithm, privateKey, probe);
+    if (!(await crypto.subtle.verify(algorithm, publicKey, signature, probe))) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
     const kid = await thumbprintKid(publicKey);
     const jwtPublicKeyJwk = await exportJWK(publicKey);
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };

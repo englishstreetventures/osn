@@ -245,7 +245,7 @@ describe("the dietary picker", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: ["vegetarian"],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
     ]);
     await frame();

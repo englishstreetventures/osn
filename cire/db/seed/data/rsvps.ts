@@ -1,4 +1,4 @@
-export const DIETARY_CONSENT_VERSION = "2026-09-17";
+export const DIETARY_CONSENT_VERSION = "2026-12-15";
 
 export const ORGANISER_DIETARY_CONSENT_VERSION = "organiser-2026-10-01";
 

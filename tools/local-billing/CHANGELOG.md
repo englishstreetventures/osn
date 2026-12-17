@@ -1,5 +1,20 @@
 # @tools/local-billing
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+  - @cire/infra@0.8.2
+  - @cire/billing@0.1.0
+
+## 0.2.0
+
+### Minor Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
 ## 0.1.0
 
 ### Minor Changes

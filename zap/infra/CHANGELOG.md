@@ -1,5 +1,13 @@
 # @zap/infra
 
+## 0.5.5
+
+### Patch Changes
+
+- f083986: An API Worker bundled without the Elysia AOT plugin now fails at plan time, before any upload: `apiBundleOptions` aliases the capture import so that only the plugin's `resolveId` resolves it. `bundle-worker.ts` builds each stack-declared Worker through the provider's own `diff`, so the workerd tiers boot the bundle a deploy uploads.
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+
 ## 0.5.4
 
 ### Patch Changes

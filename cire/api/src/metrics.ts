@@ -505,9 +505,9 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  the route. `deadline` = the wedding's RSVP-by date has passed; `preview` =
  *  the organiser's host-preview family, which never writes;
  *  `plus_one_dietary` = dietary data on a plus-one's reply without the
- *  household's attestation in the wording this API stamps, or attested for a
- *  name the plus-one no longer has — found by the route's read, or inside the
- *  write when a rename lands between the two. `member_required` = a household
+ *  household's attestation in the wording this API stamps, or a plus-one's reply
+ *  for a name they no longer have, or for none over what they hold — found by
+ *  the route's read, or inside the write when a rename lands between the two. `member_required` = a household
  *  of several that has said nobody is answering; `member_changed` = the page
  *  showed a member the session no longer holds. `answer_invalid` = an answer
  *  the household may not give: a question of an event the person is not
@@ -518,6 +518,9 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  without a tick on the RSVP consent wording that names them;
  *  `consent_outdated` = a member's dietary-only tick over an answered reply
  *  whose consent another kind of writer recorded;
+ *  `reply_changed` = a reply a part of which the page left alone, when that
+ *  part is no longer what is stored, found by the route's read or inside the
+ *  write;
  *  `too_many_answers` = a save whose answers and the replies they ride with
  *  cannot commit in one D1 batch. */
 type RsvpBlockedReason =
@@ -531,6 +534,7 @@ type RsvpBlockedReason =
   | "question_changed"
   | "consent_required"
   | "consent_outdated"
+  | "reply_changed"
   | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
 type RsvpChangeRecordedAttrs = { kind: RsvpChangeKind };

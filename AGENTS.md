@@ -92,6 +92,7 @@ bun run test:e2e:stripe      # one gift flow against a Stripe sandbox (a nightly
 bun run test:e2e:perf        # times the Guests views from a trace on a production build
                              # (a nightly CI job, record only; gates when run locally)
 bun run test:scripts         # bun tests under scripts/
+bun run --cwd osn/api test:tear # tear model test of refresh-token rotation (200 trials)
 bun run --cwd tools/bend check   # Bend: prove every law set, check each model.mjs
 bun run --cwd cire/<pkg> test:mutation --changed  # Stryker on changed lines, cire only
 bun run --cwd <pkg> test:run # one package, once

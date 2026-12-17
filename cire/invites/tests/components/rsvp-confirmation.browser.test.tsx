@@ -43,7 +43,7 @@ const row = (guestId: string): RsvpSummary => ({
   status: "attending",
   dietary: "",
   dietaryPresets: [],
-  dietaryConsentCurrent: false,
+  consentCurrent: false,
 });
 
 function Harness(props: { members?: FamilyMember[] }) {

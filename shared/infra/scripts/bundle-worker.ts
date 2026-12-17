@@ -3,12 +3,28 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import type { Worker } from "@alchemy.run/cloudflare";
+import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
 import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
 import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
+import {
+  LiveWorkerProvider,
+  resolveWorkerDomain,
+} from "@alchemy.run/cloudflare/Workers/WorkerProvider";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect } from "effect";
+import { AlchemyContextLive } from "alchemy/AlchemyContext";
+import { Artifacts, provideFreshArtifactStore, scopedArtifacts } from "alchemy/Artifacts";
+import { isResolved, stripEffects } from "alchemy/Diff";
+import * as Provider from "alchemy/Provider";
+import { Stack } from "alchemy/Stack";
+import { Effect, Layer } from "effect";
 
-import { aotEntryOf, type BundleSource, type BundleSourceProps } from "../src/aot";
+import {
+  aotEntryOf,
+  withoutAotPlugin,
+  type BundleSource,
+  type BundleSourceProps,
+} from "../src/aot";
 
 interface Arguments {
   readonly source: string;
@@ -40,13 +56,6 @@ function parseArguments(argv: readonly string[]): Arguments {
     aot: !argv.includes("--no-aot"),
     twice: argv.includes("--twice"),
   };
-}
-
-const isAotPlugin = (plugin: unknown): boolean => aotEntryOf(plugin) !== undefined;
-
-function withoutAot(build: BundleSourceProps["build"]): BundleSourceProps["build"] {
-  const plugins = [build.input?.plugins].flat(4).filter((plugin) => !isAotPlugin(plugin));
-  return { ...build, input: { ...build.input, plugins } };
 }
 
 interface CapturedSchema {
@@ -106,30 +115,84 @@ const source = loaded.bundleSource;
 if (source === undefined) throw new Error(`${input.source} exports no bundleSource`);
 process.chdir(source.dir);
 const props = await source.props(input.stage, input.id);
-const build = input.aot ? props.build : withoutAot(props.build);
+const build = input.aot ? props.build : withoutAotPlugin(props.build);
 
-const buildOnce = () =>
+interface Bundle {
+  readonly files: readonly { readonly path: string; readonly content: string | Uint8Array }[];
+}
+
+const ACCOUNT = "0".repeat(32);
+
+const diffBuild = (worker: NonNullable<BundleSourceProps["worker"]>) =>
+  Effect.gen(function* () {
+    const env = Object.fromEntries(
+      Object.entries(worker.env ?? {}).filter(([, value]) => isResolved(stripEffects({ value }))),
+    );
+    const news = { ...worker, env, build };
+    const { diff } = yield* Provider.Provider<Worker>("Cloudflare.Worker");
+    if (diff === undefined) return yield* Effect.die(new Error("the Worker provider has no diff"));
+    const prior = {
+      accountId: ACCOUNT,
+      workerId: "f".repeat(32),
+      workerName: worker.name,
+      hash: { bundle: "no build has this hash" },
+      domain: yield* resolveWorkerDomain(worker.domain),
+      crons: [...(worker.crons ?? [])],
+      routes: [],
+      urls: [],
+      durableObjectNamespaces: {},
+    };
+    const request = {
+      id: input.id,
+      fqn: input.id,
+      news,
+      olds: news,
+      newBindings: undefined,
+      output: prior,
+    };
+    yield* diff(request as never);
+    const cached = yield* (yield* Artifacts).get<Bundle>("build");
+    if (cached === undefined)
+      return yield* Effect.die(
+        new Error(
+          `the provider's diff of ${input.id} cached no build; its prior state no longer matches the props`,
+        ),
+      );
+    return cached;
+  }).pipe(
+    Effect.provide(scopedArtifacts(input.id)),
+    Effect.provide(LiveWorkerProvider()),
+    Effect.provideService(CloudflareEnvironment, Effect.succeed({ accountId: ACCOUNT } as never)),
+    Effect.provideService(Stack, { name: input.id, stage: input.stage } as never),
+    provideFreshArtifactStore,
+    Effect.provide(AlchemyContextLive.pipe(Layer.provideMerge(BunServices.layer))),
+  );
+
+const bundleBuild = () =>
+  Effect.gen(function* () {
+    const bundler = yield* WorkerBundle;
+    return yield* bundler.build({
+      id: input.id,
+      main: props.main,
+      compatibility: getCompatibility({
+        compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
+        isExternal: true,
+      }),
+      entry: { kind: "external" },
+      stack: { name: input.id, stage: input.stage },
+      extraOptions: build,
+    });
+  }).pipe(Effect.provide(BunServices.layer));
+
+const buildOnce = (): Promise<Bundle> =>
   Effect.runPromise(
-    Effect.gen(function* () {
-      const bundler = yield* WorkerBundle;
-      return yield* bundler.build({
-        id: input.id,
-        main: props.main,
-        compatibility: getCompatibility({
-          compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
-          isExternal: true,
-        }),
-        entry: { kind: "external" },
-        stack: { name: input.id, stage: input.stage },
-        extraOptions: build,
-      });
-    }).pipe(Effect.provide(BunServices.layer)),
+    (props.worker === undefined ? bundleBuild() : diffBuild(props.worker)) as Effect.Effect<Bundle>,
   );
 
 const bundle = await buildOnce();
 if (input.twice) {
   const again = await buildOnce();
-  const text = (files: typeof bundle.files) =>
+  const text = (files: Bundle["files"]) =>
     files.map(
       (file) =>
         `${file.path}\n${typeof file.content === "string" ? file.content : new TextDecoder().decode(file.content)}`,
@@ -146,6 +209,7 @@ for (const file of bundle.files) {
   writeFileSync(path, file.content);
 }
 const worker = {
+  built: props.worker === undefined ? "bundle" : "diff",
   main: bundle.files[0]?.path,
   modules: bundle.files.map((file) => file.path),
   compatibility: { date: props.compatibility.date, flags: [...props.compatibility.flags] },
