@@ -187,3 +187,56 @@ describe("mailboxKey", () => {
     expect(mailboxKey("prb_0123456789ab")).toBe("prb_0123456789ab");
   });
 });
+
+describe("signJwt and verifyJwt take the algorithm from the configured key", () => {
+  const ISSUER = "https://id.example";
+  const claims = { sub: "usr_signing", aud: "osn-access", scope: "openid" };
+
+  const ecdsa = () =>
+    crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const ed25519 = async (): Promise<CryptoKeyPair> => {
+    const keys = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    if (!("privateKey" in keys)) throw new Error("Ed25519 generateKey returned one key");
+    return keys;
+  };
+
+  it("signs and verifies with an Ed25519 key pair", async () => {
+    const { signJwt, verifyJwt } = await import("../../../src/services/auth/helpers");
+    const { privateKey, publicKey } = await ed25519();
+    const token = await signJwt(claims, privateKey, "kid-ed", 60, ISSUER);
+    expect(JSON.parse(atob(token.split(".")[0]!)).alg).toBe("EdDSA");
+    await expect(verifyJwt(token, publicKey, ISSUER)).resolves.toMatchObject(claims);
+  });
+
+  it("refuses an EdDSA token at a verifier holding an ES256 key", async () => {
+    const { signJwt, verifyJwt } = await import("../../../src/services/auth/helpers");
+    const signer = await ed25519();
+    const verifier = await ecdsa();
+    const token = await signJwt(claims, signer.privateKey, "kid-ed", 60, ISSUER);
+    await expect(verifyJwt(token, verifier.publicKey, ISSUER)).rejects.toThrow(
+      /"alg" \(Algorithm\) Header Parameter value not allowed/,
+    );
+  });
+
+  it("refuses an ES256 token at a verifier holding an Ed25519 key", async () => {
+    const { signJwt, verifyJwt } = await import("../../../src/services/auth/helpers");
+    const signer = await ecdsa();
+    const verifier = await ed25519();
+    const token = await signJwt(claims, signer.privateKey, "kid-ec", 60, ISSUER);
+    await expect(verifyJwt(token, verifier.publicKey, ISSUER)).rejects.toThrow(
+      /"alg" \(Algorithm\) Header Parameter value not allowed/,
+    );
+  });
+
+  it("refuses to sign with a key of another algorithm", async () => {
+    const { signJwt } = await import("../../../src/services/auth/helpers");
+    const { privateKey } = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-384" },
+      true,
+      ["sign", "verify"],
+    );
+    await expect(signJwt(claims, privateKey, "kid-rsa", 60, ISSUER)).rejects.toThrow(
+      /No JWT algorithm for a ECDSA key/,
+    );
+  });
+});

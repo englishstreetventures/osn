@@ -19,7 +19,8 @@
     "openapi:generate": "bun run scripts/generate-openapi.ts",
     "test": "bunx --bun vitest",
     "test:run": "bunx --bun vitest run",
-    "test:d1": "bun test tests/d1/"
+    "test:d1": "bun test tests/d1/",
+    "test:tear": "bunx --bun --no-install tear test tests/tear/refresh-rotation.tear.ts --runs 200 --schedule random"
   },
   "dependencies": {
     "@elysia/cors": "2.0.0-rc.1",
@@ -43,6 +44,7 @@
     "typebox": "1.4.8"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@cloudflare/workers-types": "5.20261128.1",
     "@effect/vitest": "4.1.7",
     "@shared/dev-urls": "workspace:*",
