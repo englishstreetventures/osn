@@ -10,7 +10,7 @@ related:
   - "[[eprivacy]]"
   - "[[frontend-patterns]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-11-16
+last-reviewed: 2026-12-17
 ---
 
 # Envelope opening
@@ -270,7 +270,7 @@ The seal is a placeholder until the owner's references for the real one arrive.
 | Ground | The invite's `--color-bg`: the cover, the overlay and the canvas's clear colour behind the scene |
 | Envelope | Warm ivory paper (`#f2ebdd` family), portrait on a portrait screen, landscape on a landscape one, a little over half the screen's height, below centre. Side and bottom flaps in slightly different shades with a soft edge shadow, fine paper grain: a 128-texel tile from a fixed seed, laid as a repeating pattern |
 | Liner | The open flap's inside: `--color-surface-raised` with a diagonal hatch in `--color-gold`, so it follows the couple's palette |
-| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light |
+| Seal (placeholder) | Crimson wax (`#7d1622`), an irregular poured rim, a pressed ring and a raised "C" in `--font-display`, lit by one key light. The guest site's link-preview card (`cire/invites/public/link-preview.png`, drawn by `cire/invites/scripts/link-preview.ts`) shows the same seal; a new seal redraws it |
 | Card | The hero, with a 5 px paper edge (`#fbf8f1`) that shrinks to nothing as it fills |
 | Prompt | "Open your invitation", `--font-body`, 0.8125 rem, 0.2 em tracking, upper case, `--color-text-muted`, near the bottom edge, fading in over 0.6 s |
 | Focus | A 2 px `--color-gold-ink` ring inset on the overlay's button whenever it has keyboard focus, in every phase (Enter and Space speed the opening up); the hero, focused once the cover goes, draws none |

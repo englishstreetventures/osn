@@ -1,0 +1,13 @@
+{
+  "extends": "@shared/typescript-config/base.json",
+  "compilerOptions": {
+    // Browsers at the root `.browserslistrc` floor run this source, so it
+    // checks at ES2022 like the guest site's packages. No ambient types and
+    // no `ESNext` lib: nothing may declare a global `Temporal`, so every use
+    // goes through this package (wiki/shared/dates-and-times.md).
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules"]
+}

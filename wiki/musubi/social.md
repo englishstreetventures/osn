@@ -17,7 +17,7 @@ related:
   - "[[passkey-primary]]"
   - "[[rate-limiting]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Social
@@ -409,7 +409,7 @@ Per-user limiters on the two recommendations endpoints, both fail-closed — 20 
 
 ## Testing
 
-`musubi/social/tests/` covers the sidebar mount path under `AuthContext` and an in-memory router (`renderAt`) using `@tools/solid-testing` + `happy-dom` ([[testing-patterns#Solid component tests]]). The tests do not assert the full open-and-click interaction for the Kobalte dropdown: Kobalte's trigger relies on pointer-capture behaviour that happy-dom does not reproduce.
+`musubi/social/tests/` covers the sidebar mount path under `AuthContext` and an in-memory router (`renderAt`) using `@tools/solid-testing` + `happy-dom` ([[testing-patterns#Solid component tests]]). The account menu's open-and-click paths run in the browser tier, in `tests/App.profiles.browser.test.tsx`, `tests/App.signed-in.browser.test.tsx` (choosing and switching a profile) and `tests/components/AccountMenu.browser.test.tsx`.
 
 `tests/lib/search.dom.test.ts` drives `createSearchController` directly, covering three properties no component test can reach: it searches only while enabled (signed in) and never handles a token, the previous page stays on screen while the next loads, and disposal aborts the in-flight request.
 

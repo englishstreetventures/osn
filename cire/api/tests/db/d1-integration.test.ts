@@ -6039,12 +6039,12 @@ describe("cire/api over real D1 (Miniflare)", () => {
           `CREATE TRIGGER no_${blocked} BEFORE INSERT ON ${blocked} BEGIN SELECT RAISE(ABORT, 'blocked'); END`,
         )
         .run();
-      expect(await run(settle(id))).toBe("retry");
+      expect((await run(settle(id))).answer).toBe("retry");
       await d1.prepare(`DROP TRIGGER no_${blocked}`).run();
       expect(await held()).toEqual({ row: "pending", tier, sales: 0, refunds: 0 });
       expect(calls.map(({ method }) => method)).toEqual(["purchaseStatus"]);
 
-      expect(await run(settle(id))).toBe("done");
+      expect((await run(settle(id))).answer).toBe("done");
       expect(await held()).toEqual({ row, ...after });
       expect(calls.at(-1)).toEqual({ method: call, input: { reference: id } });
     },

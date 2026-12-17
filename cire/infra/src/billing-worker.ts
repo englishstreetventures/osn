@@ -7,7 +7,12 @@ import { WORKER_BUNDLE_EXTERNAL } from "@shared/infra";
  */
 export const BILLING_WORKER_COMPATIBILITY = {
   date: "2025-03-01",
-  flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+  flags: [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env",
+    "temporal",
+    "legacy_module_registry",
+  ],
 } as const satisfies { readonly date: string; readonly flags: readonly string[] };
 
 /**

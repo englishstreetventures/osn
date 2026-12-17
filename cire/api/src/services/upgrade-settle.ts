@@ -22,6 +22,27 @@ import {
 /** What a settle asks of whoever ran it: nothing more, or the same reference again later. */
 export type SettleAnswer = "done" | "retry";
 
+type PurchaseRowStatus = (typeof weddingUpgradePurchases.$inferSelect)["status"];
+
+/** One purchase row as a settle read it. */
+export interface SettledRow {
+  readonly status: PurchaseRowStatus;
+  /** The tier the row sells, as `entitlement` holds it. */
+  readonly product: string;
+}
+
+/** What a settle answers, and what it last saw of the purchase row. */
+export interface SettleResult {
+  readonly answer: SettleAnswer;
+  /**
+   * The row as the settle's last read found it, `null` when it found none.
+   * Present only when that read's round wrote nothing, so the row still
+   * stands as read; absent after a write, or when the settle ended before it
+   * could vouch for a read.
+   */
+  readonly lastRead?: { readonly row: SettledRow | null };
+}
+
 /** What {@link createPurchaseSettler} settles with. */
 export interface PurchaseSettlerDeps {
   readonly purchases: PurchaseClient;
@@ -46,7 +67,7 @@ export interface PurchaseSettler {
    * at once from two places. Never fails: what another try may finish answers
    * `retry`.
    */
-  settle(reference: string): Effect.Effect<SettleAnswer, never, DbService>;
+  settle(reference: string): Effect.Effect<SettleResult, never, DbService>;
 }
 
 const MAX_ROUNDS = 3;
@@ -61,7 +82,6 @@ const SOLD: ReadonlyMap<string, { tier: PaidTier; from: "ivory" | "gold" | null 
   ["wedding_crimson_from_gold", { tier: "crimson", from: "gold" }],
 ]);
 
-type PurchaseRowStatus = (typeof weddingUpgradePurchases.$inferSelect)["status"];
 type RefundStatus = (typeof platformRefunds.$inferSelect)["status"];
 
 interface PurchaseRow {
@@ -487,16 +507,25 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
       );
     });
 
-  const rounds = (reference: string): Effect.Effect<SettleAnswer, PurchaseRefused, DbService> =>
+  const rounds = (reference: string): Effect.Effect<SettleResult, PurchaseRefused, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
       let moved = false;
       let suspected = "";
       let label: PaidTier | "unmapped" = "unmapped";
       let lastStatus: PurchaseView["status"] | null = null;
+      let lastRead: SettleResult["lastRead"];
+      const finish = (answer: SettleAnswer): SettleResult =>
+        lastRead === undefined ? { answer } : { answer, lastRead };
 
       for (let round = 1; round <= MAX_ROUNDS; round += 1) {
         const records = yield* read(db, reference);
+        lastRead = {
+          row:
+            records.row === null
+              ? null
+              : { status: records.row.status, product: records.row.product },
+        };
         const view = yield* deps.purchases.purchaseStatus(reference);
         const { row, refund } = records;
         const step = stepFor(view, records);
@@ -505,7 +534,10 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
         const count = (outcome: Parameters<typeof metricUpgradePurchaseSettled>[1]) =>
           metricUpgradePurchaseSettled(label, outcome);
         const write = (statements: Parameters<typeof commitBatchResults>[1]) =>
-          dbQuery(() => commitBatchResults(db, statements));
+          dbQuery(() => {
+            lastRead = undefined;
+            return commitBatchResults(db, statements);
+          });
         const acknowledge = deps.purchases
           .acknowledgePurchase(reference, view.status)
           .pipe(Effect.map(({ acknowledged }) => acknowledged));
@@ -519,6 +551,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
             });
             return "retry" as const;
           }
+          lastRead = undefined;
           yield* notifyOwners(db, reference, notify, {
             weddingId: row.weddingId,
             tier: tierForProduct(row.product),
@@ -530,15 +563,15 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
 
         switch (step.kind) {
           case "wait":
-            return "done";
+            return finish("done");
           case "settled":
             count("replayed");
-            return "done";
+            return finish("done");
           case "not_held":
             yield* Effect.logInfo("upgrade settle for an expired purchase cire does not hold", {
               purchaseId: reference,
             });
-            return "done";
+            return finish("done");
           case "unknown": {
             const found = {
               purchaseStatus: view.status,
@@ -554,13 +587,13 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
             }
             count("unknown");
             yield* Effect.logError(step.line, { purchaseId: reference, ...found });
-            if (!step.acknowledge || (yield* acknowledge)) return "done";
+            if (!step.acknowledge || (yield* acknowledge)) return finish("done");
             break;
           }
           case "complete":
             count("replayed");
             yield* deps.purchases.completePurchase(reference);
-            return "done";
+            return finish("done");
           case "refund": {
             const status = yield* deps.purchases.refundPurchase(reference).pipe(
               Effect.map((answer) => answer.status),
@@ -570,25 +603,25 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
                   : Effect.fail(error),
               ),
             );
-            if (status === "refunding" || status === "refunded") return "done";
+            if (status === "refunding" || status === "refunded") return finish("done");
             break;
           }
           case "acknowledge":
             if (!(yield* acknowledge)) break;
             if (!moved) count("replayed");
-            return yield* tellOwners;
+            return finish(yield* tellOwners);
           case "expire": {
             const results = yield* write(expire(db, step.row, refund));
             if (!hasRows(results[0])) break;
             count("expired");
-            return "done";
+            return finish("done");
           }
           case "grant": {
             const results = yield* write(grant(db, view, step.row, step.tier));
             if (!hasRows(results[0])) break;
             count("granted");
             yield* deps.purchases.completePurchase(reference);
-            return "done";
+            return finish("done");
           }
           case "claim": {
             const results = yield* write(claim(db, view, step.row, step.tier, step.reason));
@@ -610,7 +643,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
               });
             }
             if (!(yield* acknowledge)) break;
-            return yield* tellOwners;
+            return finish(yield* tellOwners);
           }
           case "refund_by_person": {
             const results = yield* write(refundByPerson(db, reference, records));
@@ -625,7 +658,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
               );
             }
             if (!(yield* acknowledge)) break;
-            return "done";
+            return finish("done");
           }
         }
       }
@@ -635,7 +668,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
         purchaseId: reference,
         purchaseStatus: lastStatus,
       });
-      return "retry";
+      return finish("retry");
     });
 
   const refused = (reference: string, { method, reason }: PurchaseRefused) => {
@@ -644,15 +677,15 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
       case "unavailable":
       case "purchases_off":
         return Effect.logWarning("upgrade settle could not reach the billing Worker", fields).pipe(
-          Effect.as<SettleAnswer>("retry"),
+          Effect.as<SettleResult>({ answer: "retry" }),
         );
       case "purchase_state_refused":
         return Effect.logInfo("upgrade settle overtaken at the billing Worker", fields).pipe(
-          Effect.as<SettleAnswer>("done"),
+          Effect.as<SettleResult>({ answer: "done" }),
         );
       default:
         return Effect.logError("upgrade settle refused by the billing Worker", fields).pipe(
-          Effect.as<SettleAnswer>("done"),
+          Effect.as<SettleResult>({ answer: "done" }),
         );
     }
   };
@@ -665,7 +698,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           Effect.logError("upgrade settle failed", {
             purchaseId: reference,
             cause: String(cause),
-          }).pipe(Effect.as<SettleAnswer>("retry")),
+          }).pipe(Effect.as<SettleResult>({ answer: "retry" })),
         ),
       ),
   };

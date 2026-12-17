@@ -85,9 +85,7 @@ export function ThemeToggle(props: { place?: keyof typeof TOGGLE_BOX }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        as={Button}
-        variant="ghost"
-        size="icon"
+        render={(attrs) => <Button {...attrs} variant="ghost" size="icon" />}
         class={TOGGLE_BOX[props.place ?? "rail"]}
         aria-label={`Theme: ${current().label}`}
         title={`Theme: ${current().label}`}

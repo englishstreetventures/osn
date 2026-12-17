@@ -744,7 +744,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     return (
       <DropdownMenu placement="bottom-start" gutter={6}>
         <DropdownMenuTrigger
-          as={PlaceButton}
+          render={(attrs) => <PlaceButton {...attrs} />}
           aria-label={`Invite: ${place().label}${place().note ? ` ${place().note}` : ""}. Choose a view or section`}
         >
           <span

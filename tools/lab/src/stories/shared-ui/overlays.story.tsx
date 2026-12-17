@@ -146,8 +146,8 @@ export const DialogTitleWeight: Story<{ weight: string } & StoryArgs> = {
 
 /**
  * The fade with no scale an app opts into: `--ui-scale-enter` and
- * `--ui-scale-exit` at 1, so `Dialog` as a card (and every Kobalte overlay
- * but a sheet) changes only its opacity as it opens and closes. `unmapped` is
+ * `--ui-scale-exit` at 1, so `Dialog` as a card, and every menu, popover
+ * and tooltip, changes only its opacity as it opens and closes. `unmapped` is
  * the contract's default, which pulse draws: in from 96%, out to 98%. The run
  * is 120ms in and 80ms out, so slow it in the browser's animation tools to
  * judge it. As a sheet it fades like this only at `md` and up; at a phone
@@ -286,7 +286,7 @@ export const Dropdown = () => {
   return (
     <div class="flex flex-col gap-3">
       <DropdownMenu>
-        <DropdownMenuTrigger as={Button} variant="outline">
+        <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
           Account
         </DropdownMenuTrigger>
         <DropdownMenuContent>
@@ -316,7 +316,7 @@ function EveryRow(props: { variant?: "default" | "accent"; theme?: CireTheme }) 
       style={style()}
     >
       <DropdownMenu defaultOpen modal={false} placement="bottom-start">
-        <DropdownMenuTrigger as={Button} variant="outline">
+        <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
           Account
         </DropdownMenuTrigger>
         <DropdownMenuContent variant={props.variant} style={style()} class="w-60">
@@ -419,7 +419,7 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
           Role {read().corner}, read back: row {read().row} · box {read().box}
         </p>
         <DropdownMenu defaultOpen modal={false} placement="bottom-start">
-          <DropdownMenuTrigger as={Button} variant="outline">
+          <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
             Account
           </DropdownMenuTrigger>
           <DropdownMenuContent class="w-52">
@@ -542,7 +542,7 @@ export const TooltipStory = () => (
 
 export const TabsStory = () => (
   <Tabs defaultValue="going" class="max-w-md">
-    <TabsList>
+    <TabsList aria-label="Replies">
       <TabsTrigger value="going">Going</TabsTrigger>
       <TabsTrigger value="maybe">Maybe</TabsTrigger>
       <TabsTrigger value="invited">Invited</TabsTrigger>
@@ -563,12 +563,12 @@ export const TabsStory = () => (
 );
 
 /**
- * `Modal` is the other dialog, and it is not Kobalte.
+ * `Modal` is the other dialog, and it is not UI SDK's.
  *
  * It is the platform's `<dialog>` + `showModal()`, which gives the focus trap,
- * Escape, background inertness and a `::backdrop` for nothing — Kobalte's
- * `Dialog` costs 15.3 KB gzip, against roughly 11.7 KB of headroom in each of
- * the two cire apps that carry no Kobalte at all.
+ * Escape, background inertness and a `::backdrop` for nothing — `Dialog` brings
+ * UI SDK's shared popup code, about 48 KB gzip, which the guest site and the
+ * marketing site, the two cire apps that ship no UI SDK, have no room for.
  *
  * The bench below is the part worth seeing. A `showModal()` dialog renders in
  * the **top layer**, so it is above every stacking context in the document by

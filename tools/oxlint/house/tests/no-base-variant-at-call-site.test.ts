@@ -58,8 +58,8 @@ import { Modal } from "@shared/ui/ui/modal";
 export const k = <Modal label="base:max-w-lg">x</Modal>;
 `,
   "third-party-target.tsx": `
-import { Dialog as KobalteDialog } from "@kobalte/core/dialog";
-export const l = <KobalteDialog.Overlay class="base:fixed base:inset-0">x</KobalteDialog.Overlay>;
+import { DialogBackdrop } from "@ui-sdk/solid/dialog";
+export const l = <DialogBackdrop class="base:fixed base:inset-0">x</DialogBackdrop>;
 `,
   "relative-import.tsx": `
 import { Input } from "./input";

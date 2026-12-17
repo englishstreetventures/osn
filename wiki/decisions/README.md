@@ -9,7 +9,7 @@ related:
   - "[[index]]"
   - "[[decisions/deferred-decisions]]"
   - "[[code-comments]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-17
 ---
 
 # Decision records
@@ -50,7 +50,7 @@ Obsidian and nowhere else, and an editor cannot follow one.
 
 | Page | The decision |
 |---|---|
-| [[native-dialog-over-kobalte]] | `@shared/ui`'s `Modal` is the platform `<dialog>` + `showModal()`, not the Kobalte `Dialog` the same package ships — Kobalte does not fit the cire bundle budgets, and the top layer removes a bug class |
+| [[native-dialog-over-kobalte]] | `@shared/ui`'s `Modal` is the platform `<dialog>` + `showModal()`, not the `Dialog` the same package ships, Kobalte's when decided and UI SDK's now — neither fits the cire guest and marketing sites' bundle budgets, and the top layer removes a bug class |
 | [[org-comember-fanout-batched-union]] | The org co-member fan-out uses batched `UNION ALL` arms with a per-organisation `ORDER BY … LIMIT`, not a global `LIMIT`, a window function or `json_each()` |
 | [[post-rank-connection-recheck-over-d1-batch]] | A bounded re-check after ranking fixes the step-1/step-2 race, rather than a `db.batch()` that would depend on undocumented D1 isolation |
 | [[d1-migration-cost-budget-calibration]] | `scripts/guard-d1-migration-cost.ts` prices a chain offline at 27 D1 rows per schema write — the top of a measured 22-27 band |
@@ -60,7 +60,7 @@ Obsidian and nowhere else, and an editor cannot follow one.
 | [[d1-session-first-primary]] | One D1 session per request, opened `first-primary` for the whole Worker, so read-your-writes never depends on which route was reached |
 | [[one-account-with-profiles-over-osn-multi-profile]] | One account per person; organisations become managed profiles that cross apps; personal alts live in the app that wants them; each app owns its follows and reports them to OSN (decided, not built) |
 | [[coordination-store-on-durable-objects]] | osn-api's short-lived shared state lives on a SQLite-backed Durable Object, one object per key, not Upstash Redis; rotated-session records go to D1 and the per-user one-minute limiters to native Rate Limiting bindings |
-| [[ui-sdk-pilot]] | cire/host's `ColorPicker` and `CommandPalette` run on UI SDK, not Kobalte; the owner decided on 2026-12-11 to move every Kobalte component to UI SDK, and the Kobalte baseline the move is measured against |
+| [[ui-sdk-pilot]] | cire/host's `ColorPicker` and `CommandPalette` run on UI SDK, not Kobalte; the owner decided on 2026-12-11 to move every Kobalte component to UI SDK, and the Kobalte baseline and the measurement with Kobalte gone |
 
 ## Writing one
 

@@ -275,6 +275,7 @@ function fakeApi(opts: FakeOptions = {}) {
 
 const table = (name: string) => screen.getByRole("region", { name });
 const pool = () => screen.getByRole("region", { name: "Not seated" });
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function renderView(props: { canEdit?: boolean; canManage?: boolean } = {}) {
   const view = render(() => (
@@ -292,7 +293,7 @@ async function renderView(props: { canEdit?: boolean; canManage?: boolean } = {}
 async function choose(trigger: string | RegExp, option: string | RegExp) {
   fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0 });
   const item = await screen.findByRole("menuitemradio", { name: option });
-  fireEvent.pointerUp(item, { button: 0 });
+  fireEvent.click(item);
 }
 
 beforeEach(() => {
@@ -408,7 +409,7 @@ describe("SeatingView — seating by keyboard", () => {
 
 describe("SeatingView — guest menus", () => {
   const menuRoots = () =>
-    document.querySelectorAll("button[data-closed], button[data-expanded]").length;
+    document.querySelectorAll("button[data-closed], button[data-open]").length;
 
   it("mounts no menu until a guest's is opened, then that one alone", async () => {
     fakeApi();
@@ -422,7 +423,7 @@ describe("SeatingView — guest menus", () => {
     fireEvent.pointerDown(cy, { button: 0 });
     await screen.findByRole("menuitemradio", { name: /^Table 2/ });
     expect(menuRoots()).toBe(1);
-    expect(document.querySelector("button[data-expanded]")!.getAttribute("aria-label")).toBe(
+    expect(document.querySelector("button[data-open]")!.getAttribute("aria-label")).toBe(
       "Seat Cy Charlie",
     );
   });
@@ -460,7 +461,7 @@ describe("SeatingView — guest menus", () => {
     await renderView();
     fireEvent.keyDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { key: "Enter" });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
-    expect(document.activeElement?.hasAttribute("data-expanded")).toBe(true);
+    expect(document.activeElement?.hasAttribute("data-open")).toBe(true);
   });
 
   it("opens on a click no press came before, as a screen reader sends, before and after first use", async () => {
@@ -488,6 +489,68 @@ describe("SeatingView — guest menus", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("menu")).not.toBeNull();
+  });
+
+  it("keeps the menu a press on a guest's first button opened through the browser's own click that ends it", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(trigger, { detail: 1 });
+    await nextTask();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("menu")).not.toBeNull();
+
+    fireEvent.click(trigger, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("sends no click for a press on a guest's first button that the browser cancels, and toggles once on the next press", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    let clicks = 0;
+    const heard = () => (clicks += 1);
+    trigger.addEventListener("click", heard);
+    fireEvent.pointerCancel(trigger);
+    await nextTask();
+    const expanded = trigger.getAttribute("aria-expanded");
+    const shown = screen.queryByRole("menu") !== null;
+    fireEvent.pointerUp(trigger, { button: 0 });
+    await nextTask();
+    trigger.removeEventListener("click", heard);
+    expect(clicks).toBe(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe(expanded);
+    expect(screen.queryByRole("menu") !== null).toBe(shown);
+
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(trigger, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu") !== null).toBe(!shown));
+    await nextTask();
+    expect(trigger.getAttribute("aria-expanded")).toBe(String(!shown));
+    expect(screen.queryByRole("menu") !== null).toBe(!shown);
+  });
+
+  it("lets through a click the browser sends elsewhere as that press ends", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Seat Ada Alpha" }), { button: 0 });
+    await screen.findByRole("menu");
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    let heard = 0;
+    const listen = () => (heard += 1);
+    const elsewhere = table("Table 1");
+    elsewhere.addEventListener("click", listen);
+    fireEvent.pointerUp(trigger, { button: 0 });
+    fireEvent.click(elsewhere, { detail: 1 });
+    elsewhere.removeEventListener("click", listen);
+    expect(heard).toBe(1);
+    await nextTask();
   });
 
   it("opens nothing unasked when an editor's role comes back", async () => {

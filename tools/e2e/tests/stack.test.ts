@@ -58,7 +58,6 @@ describe("appSpecs in Stripe test mode", () => {
       "STRIPE_API_URL",
       "STRIPE_CONNECT_URL",
       "STRIPE_CONNECT_CLIENT_ID",
-      "STRIPE_UPGRADE_PRICE_GOLD",
       "STRIPE_PLATFORM_WEBHOOK_SECRET",
     ]) {
       expect(cire, unset).not.toHaveProperty(unset);
@@ -86,6 +85,15 @@ describe("appSpecs", () => {
     expect(billing?.env["BILLING_LOCAL_HOST"]).toBe("127.0.0.1");
     expect(billing?.command).not.toContain(CLOCK_MODULE);
     expect(billing?.command).toContain("--no-env-file");
+  });
+
+  test("cire-api sells wedding upgrades, and the billing Worker posts each purchase change to it", () => {
+    const byName = Object.fromEntries(appSpecs().map((s) => [s.name, s.env]));
+    expect(byName["cireApi"]?.["WEDDING_UPGRADES_ENABLED"]).toBe("true");
+    expect(byName["cireApi"]?.["STRIPE_UPGRADE_PRICE_GOLD"]).toBeUndefined();
+    expect(byName["billing"]?.["BILLING_EVENTS_URL"]).toBe(
+      `http://127.0.0.1:${new URL(byName["cireApi"]?.["CIRE_API_ORIGIN"] ?? "").port}`,
+    );
   });
 
   test("every frontend is told its API origin, so no .env file can redirect it", () => {

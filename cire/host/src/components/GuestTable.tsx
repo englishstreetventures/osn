@@ -877,6 +877,19 @@ export default function GuestTable(props: GuestTableProps) {
   let householdMenu: DropdownMenuHandleValue | undefined;
   const actionsButton = (familyId: string) =>
     document.querySelector<HTMLElement>(`[data-actions-for="${CSS.escape(familyId)}"]`);
+  const menuActionsButton = () => {
+    const id = menuFamilyId();
+    return id === null ? null : actionsButton(id);
+  };
+  const householdAnchor = {
+    getBoundingClientRect: () => menuActionsButton()?.getBoundingClientRect() ?? new DOMRect(),
+  };
+  function menuClosed() {
+    setMenuHeld(null);
+    const confirm = confirmAfterMenu;
+    confirmAfterMenu = null;
+    if (confirm) setConfirmingDialog(confirm);
+  }
   createEffect(
     () => [visibleFamilies(), menuOpen()],
     () => {
@@ -984,26 +997,18 @@ export default function GuestTable(props: GuestTableProps) {
     <DropdownMenu
       placement="bottom-end"
       gutter={4}
-      getAnchorRect={() => {
-        const id = menuFamilyId();
-        return id === null ? undefined : actionsButton(id)?.getBoundingClientRect();
-      }}
+      anchor={householdAnchor}
       onOpenChange={setMenuOpen}
+      onOpenChangeComplete={(open) => {
+        if (!open) menuClosed();
+      }}
     >
       <DropdownMenuHandle ref={(menu) => (householdMenu = menu)} />
       <DropdownMenuContent
         variant="accent"
         class="min-w-48"
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          const id = menuFamilyId();
-          if (id !== null) actionsButton(id)?.focus({ preventScroll: true });
-          setMenuHeld(null);
-          const confirm = confirmAfterMenu;
-          confirmAfterMenu = null;
-          if (confirm) setConfirmingDialog(confirm);
-        }}
+        finalFocus={menuActionsButton}
       >
         <Show when={menuFamily()}>{(family) => menuItems(family())}</Show>
       </DropdownMenuContent>

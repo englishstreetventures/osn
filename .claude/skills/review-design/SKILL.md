@@ -524,7 +524,7 @@ as though someone had, is the one fault this lens must not commit.
   keyboard path to a control, no visible focus (none in a contrast theme
   counts), no programmatic label, a state shown by colour alone, an image
   without alt text, media without captions, a hand-built ARIA widget where a
-  Kobalte primitive exists. Such a defect belongs in the private tracker, and a
+  UI SDK primitive exists. Such a defect belongs in the private tracker, and a
   `U-` ID is public text, so it gets no `U-` ID. Write it under
   `## For the tracker`, in the four fields, headed by the lens and the tier
   `review-security`'s rubric would give it, and no ID of its own:

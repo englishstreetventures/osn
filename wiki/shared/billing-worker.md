@@ -344,7 +344,9 @@ deleted, or a subscription already cancelled.
 The runner refuses to start, naming the variable and never its value, when
 `BILLING_LOCAL_HOST` is not `127.0.0.1`, `localhost` or `::1`, when
 `BILLING_STRIPE_SECRET_KEY` is not an `sk_test_` or `rk_test_` key, or when
-`BILLING_EVENTS_URL` is not a bare loopback origin. When it fails later, on saved
+`BILLING_EVENTS_URL` is not a bare origin on loopback (`http` or `https` on
+`localhost`, `127.0.0.1` or `[::1]`) or an `https` one on a `*.localhost` name
+portless serves, whose certificate proves who answers. When it fails later, on saved
 state from another version for one, it says why, names the state directory to
 remove and exits 1; under `turbo dev` that stops the other dev servers with it.
 The bridge answers 403 to a
@@ -373,7 +375,7 @@ its own Workers hold, and local Stripe needs the Worker's Stripe key.
 | `BILLING_LOCAL_STATE` | `.local-billing/` at the repository root, which git ignores. It holds the D1, `stripe.json` and the bundle; to start again, remove the directory whole |
 | `BILLING_LOCAL_CRON` | on; `off` stops it |
 | `BILLING_STRIPE_SECRET_KEY` | unset: a new `sk_test_local_` key drawn at each boot, which never leaves the machine |
-| `BILLING_EVENTS_URL` | unset: purchase changes are kept at `/__local/events` alone |
+| `BILLING_EVENTS_URL` | unset: purchase changes are kept at `/__local/events` alone. `dev-env` sets it to cire-api's portless origin, and the E2E stack to cire-api's loopback port; cire-api settles each change it is sent ([[cire-upgrades#Local development]]) |
 | `BILLING_RETURN_ORIGINS`, `BILLING_PURCHASE_RETURN_ORIGINS` | `https://vendor.cire.localhost`, `https://host.cire.localhost` |
 | `BILLING_LOCAL_MIGRATIONS` | the Worker's own migrations |
 | `BILLING_LOCAL_BUNDLE_DIR` | unset: a bundle built at boot into the state directory. A directory given must already hold a bundle's `bundle.json` |

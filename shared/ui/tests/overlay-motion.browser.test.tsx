@@ -383,21 +383,14 @@ describe("an anchored panel's origin", () => {
     });
   }
 
-  for (const overlay of [OVERLAYS.menu]) {
-    it(`${overlay.name}: grows from its trigger, through Kobalte's origin variable`, async () => {
+  for (const overlay of [OVERLAYS.menu, OVERLAYS.accent]) {
+    it(`${overlay.name}: grows from the corner facing its trigger, by its side and alignment`, async () => {
       render(overlay.view);
       const panel = await openPanel(overlay);
-      const positioner = panel.closest<HTMLElement>("[data-popper-positioner]");
-      expect(positioner, "no Kobalte positioner").not.toBeNull();
-      const style = getComputedStyle(panel);
-      const probe = document.createElement("div");
-      probe.style.cssText = `position:absolute;width:${style.width};height:${style.height};transform-origin:var(--kb-popper-content-transform-origin)`;
-      positioner!.append(probe);
-      const fromTrigger = getComputedStyle(probe).transformOrigin;
-      probe.remove();
-      expect(style.transformOrigin).toBe(fromTrigger);
-      const centre = `${Number.parseFloat(style.width) / 2}px ${Number.parseFloat(style.height) / 2}px`;
-      expect(style.transformOrigin).not.toBe(centre);
+      expect([panel.dataset.side, panel.dataset.align]).toEqual(["bottom", "start"]);
+      const [x, y] = getComputedStyle(panel).transformOrigin.split(" ").map(Number.parseFloat);
+      expect(x).toBeCloseTo(0, 0);
+      expect(y).toBeCloseTo(0, 0);
       await overlay.close();
     });
   }

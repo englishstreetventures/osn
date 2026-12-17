@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 # Cire invite design selector
 
@@ -177,8 +177,9 @@ The copy is the owner's, word for word:
 
 The organiser's own hero title is never replaced, and neither is their welcome
 message, which still follows the heading. The tab `<title>`
-(`lib/invite-title.ts`) does not change: the server renders it and never knows
-the household.
+(`lib/invite-title.ts`, "Anita & Ben · You're Invited") does not change: the
+server renders it and never knows the household. The link-preview tags reuse it
+([[cire-invite-builder]]).
 
 **Returning means the household replied itself.** The claim payload, from
 both the code entry and the session restore, carries one flag for the

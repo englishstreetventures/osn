@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Infrastructure as code (Alchemy)
@@ -149,6 +149,8 @@ The stack name equals the directory name. It keys Alchemy's state rows and becom
 
 **What the tests hold.** Each label below begins a test's name, so a search finds it. Each stack's tests check that each Worker, database and bucket takes its `-dev` name and each Worker its host under `DEV_DOMAIN` (K1), its bindings, vars and secret names against Wrangler's `[env.production]` with every difference listed and given a reason (K2), compatibility date, flags and crons (K3), invocation logs off on cire-api and cire-invites (K4), every storage resource retained (K5), production's storage settings (K6), no literal host in stack source (K7), the full declaration refusing a production stage (K8), every `env.NAME` each API Worker's source reads declared or listed as deliberately unset on dev (K9), and an offline rolldown bundle of each API Worker that names no `bun:sqlite` and whose files, source maps included, gzip to 3 MiB or less, the Workers Free limit (K10; the measured sizes are in [[free-tier-limits]]). cire's and musubi's K10 also check that the API Worker's main module exports every Durable Object class the Worker binds — `TopicHub` for cire-api, `CoordinationStore` for osn-api ([[coordination-store]]): Cloudflare refuses the upload otherwise, and no stack runs a dry run that would say so first. musubi's also checks that the stack bundles osn-api from the module `osn/api/wrangler.toml` names.
 
+Each stack's `test:d1` also boots every Worker that runs code in Miniflare, with the compatibility Alchemy uploads it with, and checks it has `Temporal` (KT1), and that the same Workers without the `temporal` flag do not (KT2), so KT1 can fail. cire's also bundles a Worker that imports `@shared/temporal` and checks the bundle holds no polyfill and refuses to load without the flag (KT3). [[dates-and-times#Workers and the temporal flag]] says why every Worker carries the flag.
+
 Every stack is also evaluated offline through Alchemy with an in-memory state and a `fetch` that throws (`tests/stack.test.ts`). The evaluation holds:
 
 - no Worker serving a `workers.dev` host or version preview URLs, each a public host outside Access (K11). englishstreetventures/osn#1578 turns preview URLs on for per-pull-request previews;
@@ -160,7 +162,7 @@ Every stack is also evaluated offline through Alchemy with an in-memory state an
 
 Each stack's `tests/parity.test.ts` holds its production API Workers to the `[env.production]` block of the Worker's Wrangler config: the vars, with no secret uploaded (PA1); the bindings, storage by name (PA2); the custom domain, crons, compatibility and observability, plus `legacy_module_registry` on a bundled Worker (PA3); and for the guest Worker, its route and flags in `cire/invites/wrangler.jsonc` (PA4) and its observability (PO1). Those blocks stay because Wrangler reads them for `secret put` and `types`; a change to a var or binding goes in both. Their D1 blocks name no `migrations_dir`, so `wrangler d1 migrations apply|list --env production` stops at "No migrations present" before it reads a database ([[#Migrations]]).
 
-The helpers every stack's tests share live in `shared/infra/tests/support/`: `literal-hosts.ts` (the K7 scanner), `evaluate-stack.ts` (the offline evaluation) and `refused-targets.ts` (the K12 table).
+The helpers every stack's tests share live in `shared/infra/tests/support/`: `literal-hosts.ts` (the K7 scanner), `evaluate-stack.ts` (the offline evaluation), `refused-targets.ts` (the K12 table) and `worker-compatibility.ts` (each Worker's compatibility as Alchemy uploads it, and the KT1 probe).
 
 ### How a stack run starts
 
@@ -253,7 +255,7 @@ The dev asset bucket is filled once by hand ([[dev-environment]]).
 
 Alchemy bundles osn-api, cire-api and zap-api from their Worker modules with rolldown (`bundle: true`): osn-api's and cire-api's `src/entry.ts`, which export their Durable Object classes beside the handler, and zap-api's `src/index.ts`. Each declares its Wrangler config's flags plus `legacy_module_registry`, so it keeps the module registry a Wrangler upload gives it; without that flag a bundled Worker gets the new registry. Moving to the new registry is a later change, on both tiers at once.
 
-cire-invites keeps its `@astrojs/cloudflare` build, which the release's `sites` job makes for production (`PREBUILT_WORKER_BUILDS`) and the cire stack job makes for dev. On both tiers the cire stack stages its server output, `cire/invites/dist/server`, into `cire/infra/.generated/invites-server/` and uploads that as a prebuilt Worker (`bundle: false`) with `dist/client` as its assets, passing its flags verbatim (`["nodejs_compat"]`). Staging copies every module byte for byte and writes each module's source map as Wrangler's `upload_source_maps` sends it, so that an exception maps to a line in `cire/invites/src`. Whether Cloudflare does so for the staged maps is seen only once an exception is thrown on a Worker the stack uploaded.
+cire-invites keeps its `@astrojs/cloudflare` build, which the release's `sites` job makes for production (`PREBUILT_WORKER_BUILDS`) and the cire stack job makes for dev. On both tiers the cire stack stages its server output, `cire/invites/dist/server`, into `cire/infra/.generated/invites-server/` and uploads that as a prebuilt Worker (`bundle: false`) with `dist/client` as its assets, passing its flags verbatim (`["nodejs_compat", "temporal"]`). Staging copies every module byte for byte and writes each module's source map as Wrangler's `upload_source_maps` sends it, so that an exception maps to a line in `cire/invites/src`. Whether Cloudflare does so for the staged maps is seen only once an exception is thrown on a Worker the stack uploaded.
 
 *Unverified — no exception has yet been thrown on the dev guest Worker since its maps were staged.*
 

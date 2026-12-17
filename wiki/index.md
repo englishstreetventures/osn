@@ -27,10 +27,11 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[schema-layers]] — Elysia TypeBox (HTTP) vs Effect Schema (domain)
 - [[state-transitions]] — writes of a status, flag or lifecycle timestamp: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
 - [[effect-v4-api]] — the v3 forms that no longer compile, and the v4 form to write instead
+- [[dates-and-times]] — `Temporal` from `@shared/temporal` on every runtime: which type for which value, formatting, the `temporal` flag on every Worker, fake timers, and the lint rules that refuse `Date` and the global
 - [[s2s-patterns]] — graphBridge, cross-package calls, ARC token flow
 - [[frontend-patterns]] — SolidJS, shared UI tokens, lazy loading
 - [[design-tokens]] — the `ui-*` contract every shared component reads, the scales under it, and the conformance harness
-- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), Kobalte primitives, CVA variants
+- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), UI SDK primitives, CVA variants
 - [[drag-and-drop]] — `@shared/sortable` for drag-to-reorder, multi-container lists, and the keyboard + announcement path it owns
 - [[rate-limiting]] — per-IP fixed-window rate limiting on auth endpoints
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
@@ -186,7 +187,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
 - [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, managed profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
-- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, lazy chunks heavier while both libraries ship, and the decision to move every Kobalte component to UI SDK
+- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, the decision to move every Kobalte component to UI SDK, and what `cire/host` ships with Kobalte gone, against the Kobalte baseline
 
 ## Compliance
 

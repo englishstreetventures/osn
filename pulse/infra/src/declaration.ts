@@ -42,7 +42,7 @@ export function pulseDeclaration(input: {
       redirectsFile: true,
       entry: {
         main: "../landing/worker/index.ts",
-        compatibility: { date: "2026-08-31", flags: [] },
+        compatibility: { date: "2026-08-31", flags: ["temporal"] },
         runWorkerFirst: ["/api/*"],
       },
       domain: hosts.pulseLanding,

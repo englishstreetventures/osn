@@ -118,6 +118,7 @@ export const CIRE_METRICS = {
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
   upgradeQueueMessages: "cire.upgrade.queue.messages",
+  upgradeInlineSettles: "cire.upgrade.inline_settles",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
   tierUnlockCodeRedemptions: "cire.tier.unlock_code.redemptions",
   registryLinkPreview: "cire.registry.link_preview",
@@ -745,8 +746,10 @@ type UpgradePurchaseSettledAttrs = {
   tier: UpgradeTier;
   outcome: UpgradeSettleOutcome;
 };
-/** What became of one purchase change off the queue: `retried` went back to it, `malformed` was acked unread. */
+/** What became of one purchase change off the queue, or from the local billing Worker: `retried` went back to it, `malformed` was acked unread. */
 type UpgradeQueueOutcome = "settled" | "retried" | "malformed";
+/** Who settled a purchase while a person waited (`start`, before handing out a page; `poll`, on the return), and what the settle answered. */
+type UpgradeInlineSettleAttrs = { caller: "start" | "poll"; answer: "done" | "retry" };
 type TierGatePaymentRequiredAttrs = { required_tier: PaidTier };
 /** How an unlock-code redemption ended. `refused` is every code that cannot be
  *  used — unknown, expired, used up, or already used by this wedding — which
@@ -1074,6 +1077,12 @@ const upgradeQueueMessages = createCounter<{ outcome: UpgradeQueueOutcome }>({
   name: CIRE_METRICS.upgradeQueueMessages,
   description: "Purchase changes taken off the billing Worker's queue, by outcome",
   unit: "{message}",
+});
+
+const upgradeInlineSettles = createCounter<UpgradeInlineSettleAttrs>({
+  name: CIRE_METRICS.upgradeInlineSettles,
+  description: "Purchases settled while a person waited, by the route that settled and its answer",
+  unit: "{settle}",
 });
 
 const tierGatePaymentRequired = createCounter<TierGatePaymentRequiredAttrs>({
@@ -1743,6 +1752,11 @@ export const metricUpgradePurchaseSettled = (
 export const metricUpgradeQueueMessage = (outcome: UpgradeQueueOutcome): void =>
   upgradeQueueMessages.inc({ outcome });
 
+export const metricUpgradeInlineSettle = (
+  caller: UpgradeInlineSettleAttrs["caller"],
+  answer: UpgradeInlineSettleAttrs["answer"],
+): void => upgradeInlineSettles.inc({ caller, answer });
+
 export const metricTierGatePaymentRequired = (requiredTier: PaidTier): void =>
   tierGatePaymentRequired.inc({ required_tier: requiredTier });
 
@@ -2113,6 +2127,8 @@ export type BillingCallMethod =
   | "checkout"
   | "portal"
   | "catalogue"
+  | "products"
+  | "purchase"
   | "purchaseStatus"
   | "completePurchase"
   | "refundPurchase"

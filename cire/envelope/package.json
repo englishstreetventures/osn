@@ -1,6 +1,6 @@
 {
   "name": "@cire/envelope",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -13,7 +13,8 @@
     ".": "./src/index.ts",
     "./boot": "./src/boot.ts",
     "./hero": "./src/hero.ts",
-    "./scene": "./src/scene.ts"
+    "./scene": "./src/scene.ts",
+    "./seal-colours": "./src/seal/colours.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script",

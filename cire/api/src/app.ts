@@ -145,7 +145,8 @@ import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
-import { createUpgradeCatalogue, type UpgradePriceConfig } from "./services/upgrade-catalogue";
+import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
+import { createBillingUpgradeShop } from "./services/upgrade-shop";
 import { createUpgradeService } from "./services/upgrades";
 import type { ZapChatClient } from "./services/zap-bridge";
 
@@ -187,6 +188,7 @@ const defaultPlusOneLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_
 const defaultRegistryStripeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
@@ -578,23 +580,19 @@ export interface AppOptions {
   stripe?: StripeClient | null;
   stripeWebhookSecret?: string | null;
   /**
-   * Signing secret for the PLATFORM webhook — upgrade purchases, where cire is
-   * the merchant. A DIFFERENT secret from `stripeWebhookSecret`, because they
-   * are different Stripe endpoints: that one is Connect-scoped and hears about
-   * gifts on a couple's account. Absent or blank ⇒ the platform route is not
-   * mounted, for the same reason as the other: nothing could be verified.
-   *
-   * Upgrades need BOTH this and `stripe`: the client opens the checkout and
-   * only this webhook grants the tier. With the client alone an owner would
-   * pay and the purchase would stay `pending` for good, so the upgrade routes
-   * exist only with both, and building the app logs a warning when the client
-   * and a Price id come without the secret.
+   * Signing secret for the PLATFORM webhook, which settles the upgrades cire
+   * sold on its own Stripe account before the billing Worker sold them. A
+   * DIFFERENT secret from `stripeWebhookSecret`, because they are different
+   * Stripe endpoints: that one is Connect-scoped and hears about gifts on a
+   * couple's account. The platform route mounts only with this and `stripe`;
+   * absent or blank, it is not mounted, since nothing could be verified.
+   * Production never holds it.
    */
   stripePlatformWebhookSecret?: string | null;
   /**
    * True on a deployed tier, where the two webhooks are two Stripe dashboard
    * endpoints and each signs with its own secret: one value in both
-   * variables means one endpoint verifies nothing, so the upgrade routes are
+   * variables means one endpoint verifies nothing, so the platform webhook is
    * not mounted and building the app logs an error. False locally, where one
    * `stripe listen` signs for both and the same value is right.
    */
@@ -602,15 +600,23 @@ export interface AppOptions {
   /** Country for a newly created connected account (`AU` unless overridden). */
   stripeAccountCountry?: string;
   /**
-   * Stripe Price ids for the self-serve tier upgrades. A tier with no Price
-   * here is not for sale in this deployment: it never appears in the catalogue
-   * and the checkout route 404s for it. cire-api holds no money amount: the
-   * price is read back from Stripe. The marketing site's published offer
-   * (`cire/landing/src/lib/plans.ts`) is checked against these by hand.
+   * `WEDDING_UPGRADES_ENABLED`: the upgrade catalogue lists the billing
+   * Worker's products and the start opens a page. Off, the catalogue lists
+   * nothing and the start 404s, while the poll and the queue keep settling.
    */
-  upgradePrices?: UpgradePriceConfig;
-  /** Override the upgrade purchase limiter (useful for testing). */
+  weddingUpgradesEnabled?: boolean;
+  /** Override the upgrade catalogue and start limiter (useful for testing). */
   upgradeLimiter?: RateLimiterBackend;
+  /** Override the upgrade return poll's own limiter (useful for testing). */
+  upgradePollLimiter?: RateLimiterBackend;
+  /**
+   * Runs a read in a fresh D1 session, so it sees every commit made before
+   * it, as the first read of a `first-primary` session does. The settle a
+   * person waits on reads through it, and so does the read after that settle.
+   * Called only while a request runs, never while the app is built. Absent
+   * where the database has no replicas.
+   */
+  settleFromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   /** Override the unlock-code redemption limiter (useful for testing). */
   unlockCodeLimiter?: RateLimiterBackend;
   /** Override the Stripe onboarding limiter (useful for testing). */
@@ -646,8 +652,9 @@ export interface AppOptions {
   /**
    * The `BILLING` service binding to Cire's billing Worker
    * (`@cire/billing`). The app builds its billing client from it and
-   * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
-   * and the enquiry gate, when enforced, finds billing unavailable.
+   * the OSN issuer. KEY-OPTIONAL: omitted, the vendor billing and upgrade
+   * routes are not mounted, and the enquiry gate, when enforced, finds
+   * billing unavailable.
    */
   billingBinding?: BillingBinding;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
@@ -783,9 +790,11 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     registryStripeLimiter = defaultRegistryStripeLimiter,
     stripeConnectOAuth = null,
     stripeOAuthCallbackLimiter = defaultStripeOAuthCallbackLimiter,
+    weddingUpgradesEnabled = false,
     upgradeLimiter = defaultUpgradeLimiter,
+    upgradePollLimiter = defaultUpgradePollLimiter,
+    settleFromPrimary,
     unlockCodeLimiter = defaultUnlockCodeLimiter,
-    upgradePrices = {},
     registryLinkPreviewOptions,
     realtimeHub,
     realtimeFallbackLimiter = defaultRealtimeFallbackLimiter,
@@ -1257,48 +1266,41 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   if (stripe && sharesConnectSecret) {
     runCireSync(
       Effect.logError(
-        "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET",
+        "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET",
         {
           detail:
             "each Stripe endpoint signs with its own secret; set the platform endpoint's and redeploy the Worker",
         },
       ),
     );
-  } else if (
-    stripe &&
-    !platformWebhookSecret &&
-    Object.values(upgradePrices).some((priceId) => Boolean(priceId?.trim()))
-  ) {
-    runCireSync(
-      Effect.logWarning(
-        "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET",
-        {
-          detail:
-            "no plan tier is offered until the platform webhook secret is set and the Worker redeployed",
-        },
-      ),
-    );
   }
-  if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withStripeWebhook;
-  const upgradeCatalogue = createUpgradeCatalogue({ stripe, prices: upgradePrices });
+  const upgradeShop = billingBinding
+    ? createBillingUpgradeShop(billingBinding, {
+        notifyRefund: ownerNotices?.refundIssued,
+        fromPrimary: settleFromPrimary,
+      })
+    : null;
+  const withUpgrades: AnyElysia = withStripeWebhook.use(
+    upgradeShop
+      ? createUpgradeRoutes(db, osnAuthOptions, {
+          shop: upgradeShop,
+          limiter: upgradeLimiter,
+          pollLimiter: upgradePollLimiter,
+          organiserOrigin,
+          selling: weddingUpgradesEnabled,
+        })
+      : new Elysia(),
+  );
+  if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withUpgrades;
   const upgrades = createUpgradeService({
     stripe,
-    catalogue: upgradeCatalogue,
+    catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
     notifyRefund: ownerNotices?.refundIssued,
   });
-  return withStripeWebhook
-    .use(
-      createUpgradeRoutes(db, osnAuthOptions, {
-        catalogue: upgradeCatalogue,
-        upgrades,
-        limiter: upgradeLimiter,
-        organiserOrigin,
-      }),
-    )
-    .use(
-      createStripePlatformWebhookRoutes(db, {
-        webhookSecret: platformWebhookSecret,
-        upgrades,
-      }),
-    );
+  return withUpgrades.use(
+    createStripePlatformWebhookRoutes(db, {
+      webhookSecret: platformWebhookSecret,
+      upgrades,
+    }),
+  );
 }

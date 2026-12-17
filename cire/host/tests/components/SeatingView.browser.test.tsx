@@ -138,6 +138,11 @@ async function touch(type: "touchStart" | "touchMove" | "touchEnd", at?: { x: nu
 
 const aFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
+const UI_SDK_PRESS_HOLD_MS = 200;
+// WARNING: UI SDK reads a press shorter than its 200 ms hold as a click, so a shorter wait leaves the menu open on the release away.
+const holdPastUiSdkPressHold = () =>
+  new Promise((resolve) => setTimeout(resolve, UI_SDK_PRESS_HOLD_MS + 50));
+
 describe("SeatingView in Chromium", () => {
   it("seats a guest dragged onto a table, painting the row above the cards it crosses", async () => {
     await page.viewport(1280, 900);
@@ -207,9 +212,7 @@ describe("SeatingView in Chromium", () => {
       new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
     );
     const notSeated = await screen.findByRole("menuitemradio", { name: "Not seated" });
-    notSeated.dispatchEvent(
-      new PointerEvent("pointerup", { bubbles: true, button: 0, pointerType: "mouse" }),
-    );
+    notSeated.click();
     await waitFor(() =>
       expect(
         within(screen.getByRole("region", { name: "Not seated" })).getByText("Bo Alpha"),
@@ -322,6 +325,62 @@ describe("SeatingView in Chromium", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Table 2/));
   });
 
+  it("moves by the arrows, Home and End past a full table, and opens on its last open table", async () => {
+    await page.viewport(1280, 900);
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if ((init.method ?? "GET") !== "GET") return served(url, init);
+      const full = chart();
+      full.tables = [
+        { id: "t1", name: "Table 1", capacity: 2, sortOrder: 0 },
+        { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
+        { id: "t3", name: "Table 3", capacity: 1, sortOrder: 2 },
+      ];
+      full.guests = full.guests.map((g) => (g.id === "g_cy" ? { ...g, tableId: "t3" } : g));
+      return new Response(JSON.stringify(full), { status: 200 });
+    });
+    await renderChart();
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    trigger.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    const menu = await screen.findByRole("menu");
+    const row = (name: RegExp) => within(menu).getByRole("menuitemradio", { name });
+    expect(row(/^Table 1/).getAttribute("aria-disabled")).toBe("true");
+    expect(row(/^Table 3/).getAttribute("aria-disabled")).toBe("true");
+    const lands = async (name: RegExp) =>
+      waitFor(() => expect(document.activeElement).toBe(row(name)));
+    const press = async (key: string, name: RegExp) => {
+      await userEvent.keyboard(key);
+      await lands(name);
+    };
+    await lands(/^Table 2/);
+    await press("{ArrowDown}", /^Not seated$/);
+    await press("{ArrowDown}", /^Table 2/);
+    await press("{ArrowUp}", /^Not seated$/);
+    await press("{ArrowUp}", /^Table 2/);
+    await press("{Home}", /^Not seated$/);
+    await press("{End}", /^Table 2/);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
+    expect(writes).toEqual([]);
+  });
+
+  it("moves to the row whose first letter is typed", async () => {
+    await page.viewport(1280, 900);
+    await renderChart();
+    screen.getByRole("button", { name: "Seat Ada Alpha" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu");
+    const row = (name: RegExp) => within(menu).getByRole("menuitemradio", { name });
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Not seated$/)));
+    await userEvent.keyboard("t");
+    await waitFor(() => expect(document.activeElement).toBe(row(/^Table 1/)));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Seat Ada Alpha");
+  });
+
   it("opens a guest's menu on a real press and on a tap, and not on a touch that scrolls", async () => {
     await page.viewport(1280, 900);
     await renderChart();
@@ -361,6 +420,98 @@ describe("SeatingView in Chromium", () => {
     await aFrame();
     await aFrame();
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it.each([
+    { way: "a mouse press", lands: null },
+    { way: "a tap", lands: null },
+    { way: "{Enter}", lands: /^Not seated$/ },
+    { way: "[Space]", lands: /^Not seated$/ },
+    { way: "{ArrowDown}", lands: /^Not seated$/ },
+    { way: "{ArrowUp}", lands: /^Table 2/ },
+  ])(
+    "hands $way on a guest's first button to the menu it mounts, which opens and opens again from Enter",
+    async ({ way, lands }) => {
+      await page.viewport(1280, 900);
+      await renderChart();
+      const first = screen.getByRole("button", { name: "Seat Ada Alpha" });
+      expect(first.hasAttribute("data-closed")).toBe(false);
+      const at = centre(first);
+      if (way === "a mouse press") {
+        await mouse("mouseMoved", at);
+        await mouse("mousePressed", at);
+        await mouse("mouseReleased", at);
+      } else if (way === "a tap") {
+        await touch("touchStart", at);
+        await touch("touchEnd");
+      } else {
+        first.focus();
+        await userEvent.keyboard(way);
+      }
+      const menu = await screen.findByRole("menu");
+      const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+      expect(trigger).not.toBe(first);
+      expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+      const focusTarget = lands ? within(menu).getByRole("menuitemradio", { name: lands }) : menu;
+      await waitFor(() =>
+        expect(
+          lands ? document.activeElement === focusTarget : menu.contains(document.activeElement),
+          `focus on ${document.activeElement?.textContent ?? "nothing"}`,
+        ).toBe(true),
+      );
+      await aFrame();
+      await aFrame();
+      expect(menu.isConnected).toBe(true);
+      expect(trigger.hasAttribute("data-open")).toBe(true);
+
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(document.activeElement).toBe(trigger);
+      await userEvent.keyboard("{Enter}");
+      const again = await screen.findByRole("menu");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          within(again).getByRole("menuitemradio", { name: /^Not seated$/ }),
+        ),
+      );
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(writes).toEqual([]);
+    },
+  );
+
+  it("shuts a guest's menu on a press on their first button released away from it, then opens it from Enter but not from a press dragged onto that button", async () => {
+    await page.viewport(1280, 900);
+    await renderChart();
+    const at = centre(screen.getByRole("button", { name: "Seat Ada Alpha" }));
+    await mouse("mouseMoved", at);
+    await mouse("mousePressed", at);
+    await screen.findByRole("menu");
+    await holdPastUiSdkPressHold();
+    const away = { x: 4, y: 4 };
+    expect(document.elementFromPoint(away.x, away.y)?.closest("button, [role=menu]")).toBeNull();
+    await mouse("mouseMoved", away);
+    await mouse("mouseReleased", away);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await aFrame();
+    await aFrame();
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    const trigger = screen.getByRole("button", { name: "Seat Ada Alpha" });
+    expect(document.activeElement).toBe(trigger);
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("menu");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await mouse("mouseMoved", away);
+    await mouse("mousePressed", away);
+    await mouse("mouseMoved", centre(trigger));
+    await mouse("mouseReleased", centre(trigger));
+    await aFrame();
+    await aFrame();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(writes).toEqual([]);
   });
 
   it("says under the download what the file holds, at phone and desktop width", async () => {

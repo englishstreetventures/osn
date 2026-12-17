@@ -22,8 +22,9 @@ import { eyebrowClass } from '@cire/ui/eyebrow'
 import '../../styles/global.css'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { giftPageTitle } from '../../lib/gift-registry'
-import { giftRegistryEyebrow, giftRegistryHeading } from '../../lib/gift-registry-display'
+import { giftRegistryEyebrow, giftRegistryHeading, giftRegistryPath } from '../../lib/gift-registry-display'
 import { invitePath } from '../../lib/invite'
+import { linkPreviewTags } from '../../lib/link-preview'
 import { Z_CLASS } from '../../lib/z-index'
 import { heroCropLayers, heroImgRevealClass } from '../image-crop'
 import { HERO_BG_VARIANT, variantSrc } from '../invite-images'
@@ -53,6 +54,14 @@ const eyebrow = giftRegistryEyebrow(invite?.registry?.eyebrow)
 const heading = giftRegistryHeading(invite?.registry?.heading, null)
 const pageTitle = giftPageTitle(heading, invite?.hero.title)
 const inviteHref = invitePath(slug)
+// The same link-preview tags as the invitation, titled and addressed as this page.
+const previewTags = linkPreviewTags({
+  invite,
+  title: pageTitle,
+  path: giftRegistryPath(slug),
+  siteOrigin: import.meta.env.PUBLIC_SITE_URL || Astro.url.origin,
+  apiUrl,
+})
 
 // The couple's scheme, written into the SSR'd HTML so the FIRST paint is themed
 // — same as the invite's own document. Nothing on this page re-applies it: the
@@ -86,6 +95,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
     {/* Keep the ?code= preview credential out of cross-origin Referer headers. */}
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{pageTitle}</title>
+    {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {/* Credentialed pool only (no `crossorigin`): the gift pictures and the
         two reads the island makes on mount all go to this origin with
         credentials, and so share the one connection. Every API call here

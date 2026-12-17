@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[component-lab]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-16
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns
@@ -174,7 +174,7 @@ dragged, and false again on drop or cancel.
   overflow.
 - **The keyboard path is the consumer's.** Choosing a container is a choice
   from a list, which a menu or a native `<select>` already does completely; the
-  seating chart uses a Kobalte menu per guest. A touch drag cannot scroll the
+  seating chart uses a house `DropdownMenu` per guest. A touch drag cannot scroll the
   page mid-gesture either, so that menu is also the phone path.
 
 `shared/sortable/tests/droppable.dom.test.tsx` holds one test per way the zone path

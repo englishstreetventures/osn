@@ -20,10 +20,10 @@ export type SafeProps<E extends keyof JSX.IntrinsicElements> = Omit<
 >;
 
 /**
- * Element props for a wrapper that spreads them onto a part Kobalte draws.
+ * Element props for a wrapper that spreads them onto a part UI SDK draws.
  * Solid's JSX lets `id` and `style` be `false`, which drops the attribute;
- * Kobalte's parts type both without it, so the wrapper takes them as Kobalte
- * does.
+ * UI SDK's parts type `style` without it, so the wrapper takes both as plain
+ * values.
  */
 export type PartProps<P> = Omit<P, "id" | "style"> & {
   id?: string;

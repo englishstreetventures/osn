@@ -780,7 +780,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
     const item = await screen.findByText(/Security & passkeys/i);
-    fireEvent.pointerUp(item, { button: 0 });
+    fireEvent.click(item);
     expect(screen.getByTestId("security-panel")).toBeTruthy();
     expect(screen.queryByTestId("wedding-list")).toBeNull();
     expect(window.location.hash).toBe("#/security");
@@ -811,7 +811,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
     const item = await screen.findByText(/Sign out/i);
-    fireEvent.pointerUp(item, { button: 0 });
+    fireEvent.click(item);
 
     await waitFor(() => expect(logoutMock).toHaveBeenCalled());
     await waitFor(() => expect(leaveSpy).toHaveBeenCalled());

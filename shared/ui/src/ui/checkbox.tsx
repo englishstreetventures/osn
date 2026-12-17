@@ -72,7 +72,7 @@ type CheckboxProps = Omit<SafeProps<"div">, "onChange" | "children"> & {
  * click anywhere on the label does, and `aria-label`, `disabled` and the rest
  * land on the input itself. Where flipping it *is* the action, use `Switch`.
  *
- * Native rather than Kobalte's checkbox: the element already carries every
+ * Native rather than UI SDK's checkbox: the element already carries every
  * behaviour a checkbox needs, and the part renders on cire's portals and guest
  * site, whose bundle budgets have no room for a form-control layer.
  *

@@ -283,6 +283,22 @@ describe("the cire stack, evaluated offline", () => {
     expect(investigation.CireApi?.Props.env?.OSN_ENV).toBe("dev");
   });
 
+  test("K15: cire-api sells wedding upgrades on dev, where its billing Worker sells; an investigation stage's billing Worker sells nothing, so its cire-api offers no page", async () => {
+    const investigation = resourcesOf(await evaluateCire({ stage: "probe", env: stackEnv() }));
+    const flags = (resources: ReturnType<typeof resourcesOf>) => ({
+      WEDDING_UPGRADES_ENABLED: resources.CireApi?.Props.env?.WEDDING_UPGRADES_ENABLED,
+      BILLING_PURCHASE_ENABLED: resources.BillingApiCire?.Props.env?.BILLING_PURCHASE_ENABLED,
+    });
+    expect(flags(resourcesOf(dev))).toEqual({
+      WEDDING_UPGRADES_ENABLED: "true",
+      BILLING_PURCHASE_ENABLED: "true",
+    });
+    expect(flags(investigation)).toEqual({
+      WEDDING_UPGRADES_ENABLED: "false",
+      BILLING_PURCHASE_ENABLED: undefined,
+    });
+  });
+
   test("K11: no Worker serves a workers.dev host or version preview URLs, each a public host outside Access", async () => {
     const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
     for (const evaluation of [dev, investigation]) {
@@ -1146,7 +1162,7 @@ describe("the billing Worker", () => {
     );
   };
 
-  test("BW1: on dev, keeps checkout and purchase off, sends vendors back to the vendor portal and hosts to the host site, binds its two queues, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
+  test("BW1: on dev, keeps checkout off and sells wedding upgrades, sends vendors back to the vendor portal and hosts to the host site, binds its two queues, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
     const resources = resourcesOf(dev);
     const props = resources.BillingApiCire?.Props;
     const env = props?.env ?? {};
@@ -1160,7 +1176,7 @@ describe("the billing Worker", () => {
       OSN_ENV: "dev",
       BILLING_CHECKOUT_ENABLED: "false",
       BILLING_RETURN_ORIGINS: `https://vendor.cire.${DEV_DOMAIN}`,
-      BILLING_PURCHASE_ENABLED: "false",
+      BILLING_PURCHASE_ENABLED: "true",
       BILLING_PURCHASE_RETURN_ORIGINS: `https://host.cire.${DEV_DOMAIN}`,
     });
     expect(env.BILLING_EVENTS).toBe(resources.BillingEvents);
@@ -1236,7 +1252,12 @@ describe("the billing Worker", () => {
       build: devProps?.build,
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "temporal",
+          "legacy_module_registry",
+        ],
       },
     });
     expect(devProps?.compatibility).toEqual(props?.compatibility);

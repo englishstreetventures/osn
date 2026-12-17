@@ -5,6 +5,8 @@ import { inflateSync } from "node:zlib";
 import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
+import { LINK_PREVIEW_IMAGE_PATH, LINK_PREVIEW_IMAGE_SIZE } from "../../src/lib/link-preview";
+
 const appRoot = resolve(import.meta.dirname, "../..");
 const publicDir = join(appRoot, "public");
 
@@ -159,6 +161,21 @@ describe("public/favicon.ico", () => {
   it("holds the 16 and 32 px images tabs and bookmarks use", () => {
     const sizes = readIco(readFileSync(file)).map((image) => image.width);
     expect(sizes).toEqual(expect.arrayContaining([16, 32]));
+  });
+});
+
+describe("public/link-preview.png", () => {
+  const png = readFileSync(join(publicDir, LINK_PREVIEW_IMAGE_PATH));
+
+  it("is a PNG of the size the og:image:width and og:image:height tags state", () => {
+    expect(png.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(
+      LINK_PREVIEW_IMAGE_SIZE,
+    );
+  });
+
+  it("stays under the 300 KB messaging apps fetch for a preview", () => {
+    expect(png.length).toBeLessThan(300 * 1024);
   });
 });
 

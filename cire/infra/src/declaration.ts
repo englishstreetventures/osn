@@ -170,8 +170,7 @@ function devBillingVars(hosts: StageHosts, sells: boolean) {
   if (!sells) return vars;
   return {
     ...vars,
-    // DEFER: purchase stays off until englishstreetventures/osn#1177 lands.
-    BILLING_PURCHASE_ENABLED: "false",
+    BILLING_PURCHASE_ENABLED: "true",
     BILLING_PURCHASE_RETURN_ORIGINS: origin(hosts.cireHost),
   };
 }
@@ -463,6 +462,7 @@ export function cireProductionApis(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -562,7 +562,7 @@ export function cireProductionApis(input: {
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,
@@ -668,6 +668,7 @@ export function cireDeclaration(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -691,6 +692,7 @@ export function cireDeclaration(input: {
         VENDOR_BILLING_CHECKOUT_ENABLED: "true",
         VENDOR_BILLING_ENFORCED: "false",
         VENDOR_BILLING_INR_ENABLED: "false",
+        WEDDING_UPGRADES_ENABLED: sells ? "true" : "false",
       },
       bindings: {
         DB: { kind: "d1" },
@@ -784,7 +786,7 @@ export function cireDeclaration(input: {
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,

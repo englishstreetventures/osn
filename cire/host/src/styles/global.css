@@ -15,6 +15,9 @@
 /* `@shared/design-tokens` scans `@shared/ui` for every app, but no portal page
    draws the orb. A page that draws `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
+/* Nor `@shared/ui`'s `Tabs`: no page here draws it (cire's tabs are
+   `SegmentedTabs`). A page that draws `Tabs` needs this line gone. */
+@source not "../../../../shared/ui/src/ui/tabs.tsx";
 
 /* ── The two ramps ──────────────────────────────────────────────────────────
  * Every colour in the portal is one of the custom properties below, and every
@@ -653,18 +656,6 @@
     /* The ramps swap instantly on a theme flip; nothing about a colour change
        should feel like it is loading. */
     background: var(--bg);
-  }
-
-  /* An overlay's scroll lock (Kobalte, through solid-prevent-scroll) pads the
-     root by the window's scrollbar width to stand in for the scrollbar it
-     hides. Where the gutter above holds that width, the padding would narrow
-     the page a second time. A browser without `scrollbar-gutter` keeps the
-     padding: there it is the only stand-in. Nothing else pads the root, and
-     `!important` is the one way a stylesheet beats the lock's inline style. */
-  @supports (scrollbar-gutter: stable) {
-    html {
-      padding-right: 0 !important;
-    }
   }
 
   body {

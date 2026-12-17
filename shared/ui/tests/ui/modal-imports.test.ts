@@ -43,9 +43,8 @@ describe.each(["ui/modal.tsx", "ui/modal-parts.tsx"])("%s's import graph", (entr
     expect(files.size).toBeGreaterThan(0);
   });
 
-  it("loads no Kobalte and no UI SDK dialog", () => {
-    expect([...packages].filter((p) => p.startsWith("@kobalte"))).toEqual([]);
-    expect([...packages].filter((p) => p.startsWith("@ui-sdk/solid/dialog"))).toEqual([]);
+  it("loads nothing from UI SDK, whose popup engine a native `<dialog>` does not need", () => {
+    expect([...packages].filter((p) => p.startsWith("@ui-sdk/"))).toEqual([]);
   });
 });
 

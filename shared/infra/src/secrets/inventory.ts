@@ -196,6 +196,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "RESEND_API_URL",
           "STRIPE_API_URL",
           "STRIPE_CONNECT_URL",
+          "STRIPE_PLATFORM_WEBHOOK_SECRET",
         ],
       },
     },

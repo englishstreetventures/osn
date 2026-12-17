@@ -14,7 +14,6 @@ export default defineConfig({
           name: "unit",
           // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
           environment: "happy-dom",
-          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: [
             "**/node_modules/**",
@@ -31,7 +30,6 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "happy-dom",
-          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.dom.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
