@@ -748,6 +748,11 @@ A test passed a literal error string containing an index name to the classifier 
 A fake `ResizeObserver` whose `fire()` calls every live observer, whatever each was asked to observe, stays green when the code's `observe(el)` call is deleted: the callback runs either way.
 *Instead:* record the elements `observe()` receives, and fire only the observers watching the element the test resizes.
 
+### `toEqual` skips an `undefined` array item
+
+`expect(entries.map((e) => e.tier)).toEqual(["gold"])` passed with a junk string in `entries`: the junk mapped to `undefined`, and `toEqual`, in bun as in Jest, treats an `undefined` array item as absent. The catalogue test in `cire/api/tests/services/upgrade-shop.test.ts` let a mutant that returned `["Stryker was here"]` survive this way.
+*Instead:* compare a mapped array with `toStrictEqual`, which counts every item.
+
 Each of these was caught the same way: revert the fix and watch the test go red. Two cautions. A revert made by text substitution must be confirmed applied before the result is trusted: `bun fmt` reflows code, so a multi-line pattern captured before formatting can fail to match, and the "mutation" never happens while the test stays green. And restore the fix before committing.
 
 ## Mutation testing
@@ -845,12 +850,16 @@ cire/dietary/src/index.ts:224:7
    then edits both. A jsdom test is the answer only where no browser test
    reaches the behaviour: a path the browser tier's Chromium never takes, such
    as a browser without the popover API.
-4. **Or name the E2E step that kills it.** Stryker never runs the E2E suite,
-   so code only a flow reaches reports as a survivor or `NoCoverage`. Apply
-   the mutant by hand, run that flow alone
-   (`bun run test:e2e -- --grep <flow>`), restore the file and check its hash,
-   then name the failing `flow.check` in the pull request beside the survivor.
-   Do not add a jsdom test for a path the flow already proves.
+4. **Or name the E2E step, or the D1-tier test, that kills it.** Stryker runs
+   neither the E2E suite nor `test:d1`, so code only a flow or real D1 reaches
+   reports as a survivor or `NoCoverage`. Apply the mutant by hand, run that
+   flow alone (`bun run test:e2e -- --grep <flow>`) or that D1-tier file,
+   restore the file and check its hash, then name the failing `flow.check` or
+   test in the pull request beside the survivor. Do not add a jsdom test for a
+   path the flow already proves. In `@cire/api`, a statement batch is one such
+   path: on bun:sqlite, `commitBatchResults` awaits each item in turn, so a
+   junk entry in the batch passes the fast tier, and only D1's `batch()`
+   refuses it.
 5. **`NoCoverage` is worse than a survivor.** No test even ran the line.
    In a vitest package, a run that stops with `No tests were executed` is the
    same verdict for a whole file: Stryker runs only the tests that import the
