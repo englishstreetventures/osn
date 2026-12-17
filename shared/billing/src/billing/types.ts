@@ -379,7 +379,7 @@ export interface ProductOffer<ProductId extends string = string> {
   readonly currency: string;
   /** Minor units, tax included when the product's price includes it; `null` when not `available`. */
   readonly unitAmount: number | null;
-  /** False when `purchase` would refuse it with `ProductUnavailable`. */
+  /** False when `purchase` would refuse it with `ProductUnavailable`, or when its price names no amount. */
   readonly available: boolean;
 }
 

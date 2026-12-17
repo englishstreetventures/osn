@@ -406,7 +406,7 @@ const offerOf = (product: AnyProduct, answer: PriceAnswer | undefined): ProductO
     answer.currency === currency
       ? answer.unitAmount
       : (answer.currencyOptions[currency]?.unitAmount ?? null);
-  return { ...offer, unitAmount, available: true };
+  return { ...offer, unitAmount, available: unitAmount !== null };
 };
 
 const purchaseOutcome = (error: PurchaseError): PurchaseOutcome => {

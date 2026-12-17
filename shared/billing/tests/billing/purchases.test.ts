@@ -638,6 +638,27 @@ describe("products", () => {
     expect(listed).toMatchObject({ currency: "AUD", unitAmount: 7900, available: true });
   });
 
+  it.each([
+    ["its own currency", { unit_amount: null }],
+    [
+      "the currency it is offered in",
+      {
+        currency: "usd",
+        unit_amount: 5500,
+        currency_options: { aud: { unit_amount: null, tax_behavior: "inclusive" } },
+      },
+    ],
+  ])("lists a product as unavailable when its price names no amount in %s", async (_, price) => {
+    const h = await sellingHarness();
+    editPrice(h, "price_gold", price);
+    const [listed] = await run(h.cire.products());
+    expect(listed).toMatchObject({
+      productId: "wedding_gold",
+      unitAmount: null,
+      available: false,
+    });
+  });
+
   it("fails while Stripe is down, and lists every product once it is back", async () => {
     const h = await sellingHarness();
     h.stripe.setIntercept(() => new Response("upstream down", { status: 503 }));
