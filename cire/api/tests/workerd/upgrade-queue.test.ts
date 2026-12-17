@@ -405,7 +405,7 @@ describe("cire-api's bundle selling an upgrade through the local billing Worker"
       await d1
         .prepare(
           `SELECT id, entitlement, from_tier, status, checkout_session_id, billing_shape
-             FROM wedding_upgrade_purchases WHERE wedding_id = ? ORDER BY created_at, id`,
+             FROM wedding_upgrade_purchases WHERE wedding_id = ? ORDER BY entitlement DESC`,
         )
         .bind(weddingId)
         .all<Answer>()
