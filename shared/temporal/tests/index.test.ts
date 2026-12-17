@@ -96,7 +96,8 @@ describe("the default entry, which browsers and Node take", () => {
     expect(once.Temporal.Instant).toBe(Polyfill.Instant);
     restoreGlobal();
     expect(host.Temporal).toBe(NATIVE);
-    expect(once.Temporal.Instant).toBe(Polyfill.Instant);
+    expect(once.Temporal).toBe(Polyfill);
+    expect(once.DateTimeFormat).toBe(PolyfillIntl.DateTimeFormat);
     expect(longDate(once)).toBe("17 December 2026");
   });
 
@@ -105,7 +106,8 @@ describe("the default entry, which browsers and Node take", () => {
     expect(NATIVE).toBeDefined();
     expect(once.Temporal.Instant).toBe(NATIVE?.Instant);
     withoutGlobal(() => {
-      expect(once.Temporal.Instant).toBe(NATIVE?.Instant);
+      expect(once.Temporal).toBe(NATIVE);
+      expect(once.DateTimeFormat).toBe(Intl.DateTimeFormat);
       expect(longDate(once)).toBe("17 December 2026");
     });
   });

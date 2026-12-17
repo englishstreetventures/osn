@@ -1,14 +1,14 @@
-import { found, select, type Namespace } from "./select";
+import { formatFor, found } from "./select";
 
-let chosen: Namespace | undefined;
+const chosen = found();
 
 /**
- * Browsers, Node and Bun take this entry. It chooses at the first access,
- * the runtime's own `globalThis.Temporal` or the polyfill, and keeps that
- * choice, so a global a page script defines later cannot switch
- * implementations while values from the first are alive.
+ * Browsers, Node and Bun take this entry. It chooses once, when the module
+ * loads: the runtime's own `globalThis.Temporal` or the polyfill. A global
+ * a page script defines later cannot switch implementations while values
+ * from the first are alive.
  */
-export const { Temporal, DateTimeFormat } = select(() => {
-  chosen ??= found();
-  return chosen;
-});
+export const Temporal = chosen;
+
+/** The `DateTimeFormat` that formats {@link Temporal}'s values. */
+export const DateTimeFormat = formatFor(chosen);

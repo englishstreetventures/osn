@@ -61,7 +61,7 @@ Every type is a type member of the export too: `Temporal.Instant`, `Temporal.Zon
 
 ## Formatting
 
-Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
+Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
 
 ## Values that cross a `structuredClone` boundary
 
@@ -75,11 +75,11 @@ Pass a Temporal value as its ISO string across `postMessage`, `history.state` an
 | ------------- | ----------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `workerd`     | Alchemy's rolldown bundles, `@cloudflare/vite-plugin` | `src/implementation/workerd.ts`     | workerd's own `Temporal` and `Intl.DateTimeFormat`; imports no polyfill. Throws while the module loads when `globalThis.Temporal` is missing, so Cloudflare refuses the upload of a Worker without the flag instead of its first request failing |
 | `development` | Vitest, Vite's dev server                             | `src/implementation/development.ts` | reads `globalThis.Temporal` on every access, else the polyfill, so Vitest's fake timers are followed ([[#Fake timers]])                                                                                                                          |
-| `default`     | browser builds, Bun, Node, `tsc` and `bun check`      | `src/implementation/default.ts`     | the global at first access, else the polyfill; that choice is kept for the life of the module                                                                                                                                                    |
+| `default`     | browser builds, Bun, Node, `tsc` and `bun check`      | `src/implementation/default.ts`     | the global when the module loads, else the polyfill, exported as plain values with no lookup per access; that choice is kept for the life of the module                                                                                          |
 
 The conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias.
 
-The package takes `globalThis.Temporal` only when its `Now.instant` is a function; any other value gets the polyfill. A page script that defines a partial `globalThis.Temporal` with a callable `Now.instant` before the first access would be used. That is accepted.
+The package takes `globalThis.Temporal` only when its `Now.instant` is a function; any other value gets the polyfill. A page script that defines a partial `globalThis.Temporal` with a callable `Now.instant` before `@shared/temporal` loads would be used. That is accepted.
 
 Vitest caches transformed modules on disk (`node_modules/.vitest-cache`). After a change to the `imports` field alone, run `vitest run --no-fsModuleCache` to see it; CI starts with no cache.
 

@@ -29,16 +29,20 @@ export const found = (): Namespace => {
 };
 
 /**
+ * The `DateTimeFormat` that formats `namespace`'s values: the polyfill's
+ * `Intl.DateTimeFormat` for the polyfill, since native `Intl.DateTimeFormat`
+ * throws on its objects, and the runtime's own otherwise.
+ */
+export const formatFor = (namespace: Namespace): Format =>
+  namespace === Polyfill ? PolyfillIntl.DateTimeFormat : (Intl.DateTimeFormat as Format);
+
+/**
  * `Temporal` and a matching `DateTimeFormat` that ask `current` which
  * implementation to use on every access. Neither touches a global: the
  * polyfill comes from temporal-polyfill's side-effect-free module.
- * `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat` while `current`
- * answers the polyfill, since native `Intl.DateTimeFormat` throws on its
- * objects, and the runtime's own otherwise.
  */
 export function select(current: () => Namespace): Selection {
-  const format = (): Format =>
-    current() === Polyfill ? PolyfillIntl.DateTimeFormat : (Intl.DateTimeFormat as Format);
+  const format = (): Format => formatFor(current());
   return {
     Temporal: new Proxy(Polyfill, {
       get: (_target, key: keyof Namespace) => current()[key],
