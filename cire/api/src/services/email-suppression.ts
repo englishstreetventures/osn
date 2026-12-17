@@ -175,10 +175,18 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 /**
+ * The {@link mailboxKey} half of {@link hashGuestEmail}: the SHA-256 of
+ * `weddingId + ":mailbox;" + guestMailbox(address)`, in lower-case hex. No valid
+ * address holds a `;`, so no address's own key can equal it.
+ */
+export const mailboxHash = (weddingId: string, address: string): Promise<string> =>
+  sha256Hex(`${weddingId}:mailbox;${guestMailbox(address)}`);
+
+/**
  * What stands for `address`, in its stored (normalised) form, in a wedding: the
- * SHA-256 of `weddingId + ":" + address` ({@link addressKey}), then that of
- * `weddingId + ":mailbox:" + guestMailbox(address)` ({@link mailboxKey}), each in
- * lower-case hex. Keyed by the wedding so one
+ * SHA-256 of `weddingId + ":" + address` ({@link addressKey}), then its
+ * {@link mailboxHash} ({@link mailboxKey}), each in lower-case hex. Keyed by the
+ * wedding so one
  * person's rows in two weddings do not share a value without a candidate
  * address to test. Not a secret: anyone holding a candidate address can test
  * it, so it is pseudonymous personal data — and a DSAR finds a guest's rows by
@@ -188,7 +196,7 @@ export async function sha256Hex(text: string): Promise<string> {
 export async function hashGuestEmail(weddingId: string, address: string): Promise<string> {
   const keys = await Promise.all([
     sha256Hex(`${weddingId}:${address}`),
-    sha256Hex(`${weddingId}:mailbox:${guestMailbox(address)}`),
+    mailboxHash(weddingId, address),
   ]);
   return keys.join("");
 }
@@ -544,6 +552,7 @@ export function confirmAddressStatement(
       and(
         eq(emailSuppressions.weddingId, weddingId),
         inArray(emailSuppressions.emailHash, [mailboxKey(emailHash), seatStopKey(emailHash)]),
+        isUnsubscribe,
         lt(emailSuppressions.createdAt, askedAt),
       ),
     );

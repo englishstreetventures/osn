@@ -284,6 +284,21 @@ describe("guestCommsService.send — who is mailed", () => {
     ]);
   });
 
+  it("F1b a removal of an address spelled as another's mailbox key stops that address alone", async () => {
+    const db = freshDb();
+    const real = "v.ada@gmail.com";
+    const crafted = `mailbox:vada@gmail.com`;
+    expect(addressKey(await hashGuestEmail(W, crafted))).not.toBe(
+      mailboxKey(await hashGuestEmail(W, real)),
+    );
+    const a = await seat(db, household(db), real);
+    await suppress(db, crafted, "guest_removed", null);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    expect(sentTo(calls)).toEqual([real]);
+    expect(logFor(db, a)[0]).toMatchObject({ result: "sent" });
+  });
+
   it("F2 binds a seat's own opt-out to that seat alone", async () => {
     const db = freshDb();
     const home = household(db);

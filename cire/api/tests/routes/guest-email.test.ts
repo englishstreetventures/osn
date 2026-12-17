@@ -1457,10 +1457,10 @@ describe("guest email routes — a guest's correction of a hosts' address", () =
 });
 
 describe("the suppression hash", () => {
-  it("is the SHA-256 hex of the wedding id and the address, then that of the wedding id and its mailbox", async () => {
+  it("is the SHA-256 hex of the wedding id and the address, then that of the wedding id and its mailbox after a separator no address holds", async () => {
     const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
     expect(await hashGuestEmail("wed_1", "a.da+1@gmail.com")).toBe(
-      sha256("wed_1:a.da+1@gmail.com") + sha256("wed_1:mailbox:ada@gmail.com"),
+      sha256("wed_1:a.da+1@gmail.com") + sha256("wed_1:mailbox;ada@gmail.com"),
     );
   });
 });

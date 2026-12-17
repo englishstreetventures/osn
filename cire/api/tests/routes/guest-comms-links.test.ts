@@ -639,6 +639,22 @@ describe("guest comms links", () => {
     }
   });
 
+  it("R10d confirming lifts no row of the mailbox's key that is not an unsubscribe", async () => {
+    const { db, app, hash } = await build();
+    db.insert(emailSuppressions)
+      .values({
+        id: crypto.randomUUID(),
+        weddingId: W,
+        emailHash: mailboxKey(hash),
+        guestId: null,
+        reason: "guest_removed",
+        createdAt: new Date(NOW.getTime() - HOUR_MS),
+      })
+      .run();
+    expect((await call(app, "POST", "confirm", await token("confirm"))).status).toBe(200);
+    expect(suppressions(db)).toEqual([{ guestId: null, reason: "guest_removed" }]);
+  });
+
   it.each([
     ["unsubscribed again since the email went", "unsubscribed", "gst_y", 1000, true],
     ["unsubscribed again in the second it went", "unsubscribed", null, 0, true],
