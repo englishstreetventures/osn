@@ -56,8 +56,9 @@ import type {
   RunOfShowItem,
 } from "../schemas/import";
 import {
-  forgetConfirmationsStatement,
   hashGuestEmail,
+  leaveSeatsStatement,
+  NO_ADDRESS,
   sha256Hex,
   suppressedAmong,
 } from "./email-suppression";
@@ -392,6 +393,7 @@ function planEmailWrites(
     const attested: string[] = [];
     let withdrawn = 0;
     let readded = 0;
+    let unsubscribed = 0;
     planned.forEach(({ candidate, email }, i) => {
       const emailHash = hashes[i] ?? null;
       const write: Types.Mutable<GuestEmailWrite> = {
@@ -402,7 +404,7 @@ function planEmailWrites(
         emailSourceWas: candidate.storedSource,
       };
       if (mode === "restore" && email !== null) {
-        if (emailHash !== null && suppressed.has(emailHash, candidate.guestId)) {
+        if (emailHash !== null && suppressed.of(emailHash, candidate.guestId) !== null) {
           withdrawn += 1;
           return;
         }
@@ -414,9 +416,10 @@ function planEmailWrites(
               : record;
         }
       } else if (emailHash !== null) {
-        const isSuppressed = suppressed.has(emailHash, candidate.guestId);
-        if (isSuppressed) readded += 1;
-        attested.push(`${candidate.attestationKey}:${emailHash}:${isSuppressed ? 1 : 0}`);
+        const why = suppressed.of(emailHash, candidate.guestId);
+        if (why === "opted_out") readded += 1;
+        if (why === "unsubscribed") unsubscribed += 1;
+        attested.push(`${candidate.attestationKey}:${emailHash}:${why ?? ""}`);
       }
       writes.push(write);
     });
@@ -434,6 +437,11 @@ function planEmailWrites(
     if (readded > 0) {
       warnings.push(
         `${count(readded, "email address you are adding was", "email addresses you are adding were")} removed or replaced by the guest, who asked not to be emailed there: ${readded === 1 ? "it is" : "they are"} stored, and no wedding email will be sent to ${readded === 1 ? "it" : "them"}.`,
+      );
+    }
+    if (unsubscribed > 0) {
+      warnings.push(
+        `${count(unsubscribed, "email address you are adding was", "email addresses you are adding were")} unsubscribed from this wedding's emails. ${unsubscribed === 1 ? "It is" : "They are"} stored, but the guest has to confirm before any other wedding email goes to ${unsubscribed === 1 ? "it" : "them"}.`,
       );
     }
     if (withdrawn > 0 || unrecorded > 0) {
@@ -1242,42 +1250,6 @@ function removedEventsGroup(
   return group;
 }
 
-function removedSeatsGroup(
-  db: Db,
-  weddingId: string,
-  removed: {
-    readonly families: readonly string[];
-    readonly guests: readonly string[];
-    readonly readdressed: readonly string[];
-  },
-): BatchItem<"sqlite">[] {
-  if (removed.families.length + removed.guests.length + removed.readdressed.length === 0) return [];
-  const household = householdOf(db, weddingId, outerColumn(guests.familyId));
-  const seats = (ids: readonly string[]): SQL =>
-    sql`(${inArray(guests.id, jsonEachIn(ids))} and ${household})`;
-  const gone = sql`(${seats(removed.guests)} or (${inArray(guests.familyId, jsonEachIn(removed.families))} and ${household}))`;
-  const group: BatchItem<"sqlite">[] = [
-    forgetConfirmationsStatement(db, weddingId, {
-      leaving: sql`(${gone} or ${seats(removed.readdressed)})`,
-      deleted: gone,
-    }),
-  ];
-  if (removed.families.length > 0) {
-    group.push(
-      db
-        .delete(families)
-        .where(
-          and(
-            inArray(families.id, jsonEachIn(removed.families)),
-            eq(families.weddingId, weddingId),
-          ),
-        ),
-    );
-  }
-  if (removed.guests.length > 0) group.push(db.delete(guests).where(seats(removed.guests)));
-  return group;
-}
-
 function writeSet() {
   const groups: BatchItem<"sqlite">[][] = [];
   let fill = 0;
@@ -1342,7 +1314,6 @@ export function applyImport(
 ): Effect.Effect<ImportSummary, ImportError | CapacityExceeded, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
 
     const resolvedPinByEventId = new Map<string, string | null>();
     yield* Effect.forEach(
@@ -1359,6 +1330,7 @@ export function applyImport(
         }),
       { concurrency: 4 },
     );
+    const now = new Date();
     const pinFor = (eventId: string, fallback: string | null): string | null =>
       resolvedPinByEventId.has(eventId) ? (resolvedPinByEventId.get(eventId) ?? null) : fallback;
 
@@ -1511,11 +1483,32 @@ export function applyImport(
 
     const emailWrites = plan.emailWrites ?? [];
     const createdIds = new Set(plan.guestCreates.map((gc) => gc.id));
-    const removals = removedSeatsGroup(db, weddingId, {
-      families: plan.familyRemoves.map((fr) => fr.id),
-      guests: plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id),
-      readdressed: emailWrites.filter((w) => !createdIds.has(w.guestId)).map((w) => w.guestId),
-    });
+    const removals: BatchItem<"sqlite">[] = [];
+    if (plan.guestRemoves.length > 0) {
+      const guestIds = plan.guestRemoves.map((gr) => gr.id);
+      removals.push(leaveSeatsStatement(db, { weddingId, guestIds }, now));
+    }
+    const removedFamilies = plan.familyRemoves.map((fr) => fr.id);
+    if (removedFamilies.length > 0) {
+      removals.push(
+        db
+          .delete(families)
+          .where(
+            and(
+              inArray(families.id, jsonEachIn(removedFamilies)),
+              eq(families.weddingId, weddingId),
+            ),
+          ),
+      );
+    }
+    const removedGuests = plan.guestRemoves.filter((gr) => gr.cascaded !== true).map((gr) => gr.id);
+    if (removedGuests.length > 0) {
+      removals.push(
+        db
+          .delete(guests)
+          .where(and(inArray(guests.id, jsonEachIn(removedGuests)), guestsHousehold)),
+      );
+    }
     if (removals.length > 0) addGroup(removals);
 
     for (const fc of plan.familyCreates) {
@@ -1549,14 +1542,7 @@ export function applyImport(
     }
     const emailColumns = (w: GuestEmailWrite): GuestEmailColumns =>
       w.email === null
-        ? {
-            email: null,
-            emailHash: null,
-            emailSource: null,
-            emailConsentAt: null,
-            emailConsentVersion: null,
-            emailAttestedByOsnProfileId: null,
-          }
+        ? NO_ADDRESS
         : w.record !== undefined
           ? {
               email: w.email,

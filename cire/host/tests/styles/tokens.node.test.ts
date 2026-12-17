@@ -80,6 +80,10 @@ describe.each([
   ["dark", DARK],
   ["light", LIGHT],
 ] as const)("%s ramp — the warning mark", (_name, tokens) => {
+  it.each(["bg", "surface"] as const)("--warn on --%s clears 4.5:1", (bg) => {
+    expect(ratio(tokens, "warn", bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("--warn-mark on --surface-raised clears 3:1", () => {
     expect(ratio(tokens, "warn-mark", "surface-raised")).toBeGreaterThanOrEqual(3);
   });

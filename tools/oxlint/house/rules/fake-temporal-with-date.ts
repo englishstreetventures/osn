@@ -1,7 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
-function keyName(node: ESTree.ObjectProperty): string | null {
+function keyName(node: ESTree.ObjectProperty | ESTree.ObjectMethodProperty): string | null {
   const { key } = node;
   if (key.type === "Identifier" && !node.computed) return key.name;
   return key.type === "Literal" && typeof key.value === "string" ? key.value : null;
@@ -27,7 +27,7 @@ export const fakeTemporalWithDateRule = defineRule({
     },
   },
   createOnce(context) {
-    const check = (node: ESTree.ObjectProperty): void => {
+    const check = (node: ESTree.ObjectProperty | ESTree.ObjectMethodProperty): void => {
       if (keyName(node) !== "toFake" || node.value.type !== "ArrayExpression") return;
       const { elements } = node.value;
       if (!lists(elements, "Date") || lists(elements, "Temporal")) return;

@@ -88,6 +88,7 @@ interface FamilyMember {
   email: string | null;
   emailSource: "guest" | "organiser_attested" | null;
   emailOptedOut: boolean;
+  emailUnsubscribed: boolean;
 }
 
 interface FamilyGroup {
@@ -129,6 +130,7 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
       email: guest.email ?? null,
       emailSource: guest.emailSource ?? null,
       emailOptedOut: guest.emailOptedOut === true,
+      emailUnsubscribed: guest.emailUnsubscribed === true,
     });
   }
   for (const family of map.values()) family.members = placePlusOnesAfterInviters(family.members);
@@ -136,21 +138,40 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
 }
 
 function GuestEmailLine(props: { member: FamilyMember }) {
+  const source = () =>
+    props.member.emailSource === "guest" ? "added by the guest" : "added by a host";
+  const held = () =>
+    props.member.emailOptedOut
+      ? "opted out: no wedding email goes here"
+      : props.member.emailUnsubscribed
+        ? "unsubscribed: the guest must confirm first"
+        : null;
   return (
-    <Show when={props.member.email}>
-      {(email) => (
-        <span class="text-text-muted text-ui-xs mt-0.5 block break-all">
-          {email()}
-          <span class="whitespace-nowrap">
-            {" · "}
-            {props.member.emailSource === "guest" ? "added by the guest" : "added by a host"}
+    <Show
+      when={props.member.email}
+      fallback={
+        <Show when={props.member.emailUnsubscribed}>
+          <span
+            class="text-warn text-ui-xs mt-0.5 block truncate"
+            title="unsubscribed from wedding emails"
+          >
+            unsubscribed from wedding emails
           </span>
-          <Show when={props.member.emailOptedOut}>
-            <span class="text-warn whitespace-nowrap">
-              {" · "}
-              opted out: no wedding email goes here
-            </span>
+        </Show>
+      }
+    >
+      {(email) => (
+        <span
+          class="text-text-muted text-ui-xs mt-0.5 block truncate"
+          title={[held(), email(), source()].filter(Boolean).join(" · ")}
+        >
+          <Show when={held()}>
+            <span class="text-warn">{held()}</span>
+            {" · "}
           </Show>
+          {email()}
+          {" · "}
+          {source()}
         </span>
       )}
     </Show>
@@ -248,6 +269,7 @@ const sampleMember = (
   email: null,
   emailSource: null,
   emailOptedOut: false,
+  emailUnsubscribed: false,
   ...more,
 });
 

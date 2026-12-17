@@ -25,7 +25,7 @@ packages:
   - "@shared/email"
   - "@osn/api"
   - "@cire/api"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-17
 ---
 
 # Email Transport
@@ -128,7 +128,7 @@ cire-api sends from the same catalogue:
 | `wedding-delete-started` | `WeddingDeleteStartedData` — wedding name, who deleted it, the restore deadline, which copy this is (`actor`, `owner`) | an owner deleting a wedding, to every owner — see [[cire-auth]] |
 | `registry-payout-retired` | `RegistryPayoutRetiredData` — wedding name, who acted, whom the holder asked to connect the next account or whose account was replaced, the reason (`handed_over`, `disconnected`, `replaced`, `holder_absent`), which copy this is (`actor`, `named`, `holder`, `owner`), the link to the registry's Settings tab, which holds Money gifts; no account detail | an owner retiring the wedding's Stripe account, to every owner but one the actor seated in the last day (the replaced holder always) — see [[cire-registry#Retiring an account]] |
 | `registry-payout-holder-erased` | `RegistryPayoutHolderErasedData` — wedding name and the link to the registry's Settings tab, which holds Money gifts; no name and no account detail | an account deletion's erasure taking the seat of the owner who connected a live wedding's Stripe account, to every remaining owner once — see [[account-deletion#What each app does]] |
-| `guest-address-confirmation` | `{ weddingName, unsubscribeUrl, privacyNoticeUrl, hostAdded, confirmUrl }` — the guest frame plus the confirm link; the name is shown only when it is a plain name ([[cire-guest-comms#The wedding's name in the confirmation email]]) | `guestCommsService.send`, before the first email to an unconfirmed address — see [[cire-guest-comms]] |
+| `guest-address-confirmation` | `{ weddingName, unsubscribeUrl, privacyNoticeUrl, hostAdded, confirmUrl }` — the guest frame plus the confirm link; the name is shown only when it is a plain name ([[cire-guest-comms#The wedding's name in the confirmation email]]) | `guestCommsService.send`, in place of the email, to an address that was unsubscribed from the wedding — see [[cire-guest-comms#Confirmation]] |
 | `upgrade-refund` | `UpgradeRefundData` — wedding name, the tier, the amount refunded (formatted by cire), cire's contact address, the portal link; no reason and no name | an upgrade payment cire could not grant, refunded, to every owner once after Stripe accepts the refund — see [[cire-upgrades]] |
 | `vendor-claim-review-pending` | `{ pending, oldestWaitingDays, env }` — counts only, no listing or claimant | the daily cron, to the operator address in `CIRE_OPS_EMAIL` — see [[cire-vendors]] |
 | `r2-reconcile-alert` | `R2ReconcileAlertData` — one of `held` (bucket name, both row counts, runs held and left), `released`, `stopped` (bucket name, days stopped) or `disabled`, plus the tier; counts and commands only, no object key or guest data | the daily cron's R2 orphan reconcilers, to the operator address in `CIRE_OPS_EMAIL` — see [[backup-dr]] |

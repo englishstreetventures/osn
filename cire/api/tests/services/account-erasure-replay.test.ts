@@ -972,19 +972,16 @@ describe("a stop on a restored guest link", () => {
     seedNamed(db, id, B, account);
     db.run(sql`DELETE FROM email_suppressions WHERE wedding_id = ${id}`);
     db.run(
-      sql`UPDATE guests SET email = ${`${id}@example.com`}, email_hash = ${`hash_${id}`}, email_source = 'guest', email_consent_at = ${NOW_S}, email_consent_version = 'v1', email_attested_by_osn_profile_id = NULL WHERE id = ${`gst_${id}`}`,
+      sql`UPDATE guest_account_links SET osn_profile_id = 'usr_any', account_email = NULL, mail_stopped_at = ${STOPPED_S}, linked_at = ${linkedS} WHERE id = ${`gal_${id}`}`,
     );
-    db.run(
-      sql`UPDATE guest_account_links SET osn_profile_id = 'usr_any', mail_stopped_at = ${STOPPED_S}, linked_at = ${linkedS} WHERE id = ${`gal_${id}`}`,
-    );
+    for (const guest of [`gst_${id}`, null]) {
+      db.run(
+        sql`INSERT INTO email_suppressions (id, wedding_id, email_hash, guest_id, reason, created_at) VALUES (${`sup_${id}_${guest}`}, ${id}, ${`hash_${guest}`}, ${guest}, 'unsubscribed', ${STOPPED_S})`,
+      );
+    }
   }
 
-  const stopsOf = (db: TestDb) =>
-    db.all<{ guest: string; hash: string; reason: string; at: number }>(
-      sql`SELECT guest_id AS guest, email_hash AS hash, reason, created_at AS at FROM email_suppressions ORDER BY guest_id`,
-    );
-  const confirmAfter = (db: TestDb, id: string) =>
-    valueOf(db, "guests", "email_confirm_after", `id = 'gst_${id}'`);
+  const stopsOf = (db: TestDb) => db.all(sql`SELECT * FROM email_suppressions ORDER BY id`);
 
   const removals: Record<
     string,
@@ -1016,28 +1013,20 @@ describe("a stop on a restored guest link", () => {
   };
 
   for (const [name, removal] of Object.entries(removals)) {
-    it(`${name} carries it to the seat, and leaves another account's link and one made since the restore`, async () => {
+    it(`${name} deletes the link and keeps what it unsubscribed, and leaves another account's link and one made since the restore`, async () => {
       const db = makeDb();
       stoppedLink(db, "w_stopped", ACCOUNT);
       stoppedLink(db, "w_bystander", BYSTANDER_ACCOUNT);
       stoppedLink(db, "w_since", ACCOUNT, SINCE_S);
       const before = snapshot(db);
+      const stops = stopsOf(db);
+      expect(stops).toHaveLength(6);
 
       const dry = await run(db, removal(true));
       expect(snapshot(db)).toBe(before);
       expect(await run(db, removal(false))).toEqual(dry);
 
-      expect(stopsOf(db)).toEqual([
-        {
-          guest: "gst_w_stopped",
-          hash: "hash_w_stopped",
-          reason: "account_stopped",
-          at: STOPPED_S,
-        },
-      ]);
-      expect(Number(confirmAfter(db, "w_stopped"))).toBeGreaterThan(0);
-      expect(confirmAfter(db, "w_bystander")).toBeNull();
-      expect(confirmAfter(db, "w_since")).toBeNull();
+      expect(stopsOf(db)).toEqual(stops);
       expect(
         db
           .select({ id: guestAccountLinks.id })
@@ -1048,62 +1037,6 @@ describe("a stop on a restored guest link", () => {
       ).toEqual(["gal_w_bystander", "gal_w_since"]);
     });
   }
-
-  for (const [name, removal] of Object.entries(removals)) {
-    it(`${name} does not suppress an address a guest gave since the restore unless the stop is later, and has every stopped seat confirm afresh`, async () => {
-      const db = makeDb();
-      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
-        stoppedLink(db, id, ACCOUNT);
-      }
-      db.run(
-        sql`UPDATE guests SET email_consent_at = ${SINCE_S} WHERE id IN ('gst_w_given', 'gst_w_given_then_stopped')`,
-      );
-      db.run(
-        sql`UPDATE guest_account_links SET mail_stopped_at = ${SINCE_S} WHERE id = 'gal_w_given_then_stopped'`,
-      );
-      db.run(
-        sql`UPDATE guests SET email_source = 'organiser_attested', email_consent_at = NULL, email_consent_version = NULL, email_attested_by_osn_profile_id = ${B} WHERE id = 'gst_w_organiser'`,
-      );
-      db.run(
-        sql`UPDATE guests SET email_consent_at = ${SINCE_S - 1} WHERE id = 'gst_w_given_before'`,
-      );
-
-      await run(db, removal(false));
-
-      expect(stopsOf(db).map((row) => row.guest)).toEqual([
-        "gst_w_given_before",
-        "gst_w_given_then_stopped",
-        "gst_w_organiser",
-      ]);
-      for (const id of ["w_given", "w_given_then_stopped", "w_organiser", "w_given_before"]) {
-        expect({ id, after: Number(confirmAfter(db, id)) }).toEqual({
-          id,
-          after: expect.any(Number),
-        });
-        expect(Number(confirmAfter(db, id))).toBeGreaterThan(0);
-      }
-      expect(db.select({ id: guestAccountLinks.id }).from(guestAccountLinks).all()).toEqual([]);
-    });
-  }
-
-  it("the host clean-up keeps the link and carries nothing", async () => {
-    const db = makeDb();
-    stoppedLink(db, "w_stopped", ACCOUNT);
-
-    await run(
-      db,
-      replayCleanUp({
-        accountId: ACCOUNT,
-        profileIds: PROFILES,
-        scope: "host",
-        untilMs: UNTIL_MS,
-        dryRun: false,
-      }),
-    );
-
-    expect(stopsOf(db)).toEqual([]);
-    expect(confirmAfter(db, "w_stopped")).toBeNull();
-  });
 
   it("the clean-up deletes every budget row of the account's from before the restore's day, the confirmation asks included", async () => {
     const db = makeDb();

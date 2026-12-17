@@ -6,7 +6,6 @@ import { join } from "node:path";
 import {
   directoryVendorCategories,
   directoryVendors,
-  emailConfirmations,
   emailSuppressions,
   events,
   families,
@@ -108,7 +107,12 @@ import {
   createDirectoryService,
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import {
+  addressKey,
+  hashGuestEmail,
+  mailboxKey,
+  seatStopKey,
+} from "../../src/services/email-suppression";
 import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/enquiries";
 import { giftExportService } from "../../src/services/gift-export";
 import { guestCommsService } from "../../src/services/guest-comms";
@@ -980,10 +984,8 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
-  it("F39: unlinking a seat carries its stop, clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+  it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
-    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "unlink@example.test");
-    await db.update(guests).set({ emailHash }).where(eq(guests.id, GUEST_1));
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_unlink",
       guestId: GUEST_1,
@@ -991,7 +993,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnAccountId: "acc_d1_unlink",
       osnProfileId: "usr_d1_unlink",
-      mailStoppedAt: now,
       linkedAt: now,
       updatedAt: now,
     });
@@ -1012,17 +1013,6 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(rsvps.id, "rsvp_d1_unlink"))
       )[0]?.viaLink,
       links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
-      stops: await db
-        .select({ reason: emailSuppressions.reason, at: emailSuppressions.createdAt })
-        .from(emailSuppressions)
-        .where(eq(emailSuppressions.emailHash, emailHash)),
-      confirmAfresh:
-        (
-          await db
-            .select({ after: guests.emailConfirmAfter })
-            .from(guests)
-            .where(eq(guests.id, GUEST_1))
-        )[0]?.after instanceof Date,
     });
     const unlink = accountLinkService.unlink({
       familyId: FAMILY_ID,
@@ -1038,23 +1028,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
     try {
       const exit = await run(Effect.exit(unlink));
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(await state()).toEqual({
-        viaLink: true,
-        links: 1,
-        stops: [],
-        confirmAfresh: false,
-      });
+      expect(await state()).toEqual({ viaLink: true, links: 1 });
     } finally {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
     await run(unlink);
-    expect(await state()).toEqual({
-      viaLink: false,
-      links: 0,
-      stops: [{ reason: "account_stopped", at: now }],
-      confirmAfresh: true,
-    });
+    expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
   it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
@@ -1313,118 +1293,178 @@ describe("cire/api over real D1 (Miniflare)", () => {
     }
   });
 
-  it("F39b: a host's removal of a seat's account deletes the link and asks for a fresh confirmation together or not at all, on D1", async () => {
+  it("an account's unsubscribe stops its seat's other address there alone, and its guest's removal is a row beside that stop, on D1", async () => {
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const typed = "typed.d1@example.test";
+    const typedHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, typed);
+    const accountEmail = "account.stop.d1@example.test";
+    const accountHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, accountEmail);
+    const own = { email: typed, emailHash: typedHash, emailSource: "guest" as const };
+    const seats = ["gst_d1_acct_a", "gst_d1_acct_b"] as const;
+    for (const id of seats) {
+      await db.insert(guests).values({
+        ...own,
+        id,
+        familyId: FAMILY_ID,
+        firstName: id,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
     await db.insert(guestAccountLinks).values({
-      id: "gal_d1_host",
-      guestId: GUEST_1,
+      id: "gal_d1_acct",
+      guestId: seats[0],
       familyId: FAMILY_ID,
       weddingId: BOOTSTRAP_WEDDING_ID,
-      osnAccountId: "acc_d1_host",
-      osnProfileId: "usr_d1_host",
+      osnAccountId: "acc_d1_acct",
+      osnProfileId: "usr_d1_acct",
+      accountEmail,
+      emailNoticeVersion: "account-email-d1",
       linkedAt: now,
       updatedAt: now,
     });
-    const state = async () => ({
-      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
-      confirmAfresh: (
-        await db
-          .select({ id: guests.id, after: guests.emailConfirmAfter })
-          .from(guests)
-          .where(isNotNull(guests.emailConfirmAfter))
-      ).map((row) => row.id),
-    });
-    const removal = (guestId: string) =>
-      accountLinkService.removeByHost({ weddingId: BOOTSTRAP_WEDDING_ID, guestId });
-
-    await d1
-      .prepare(
-        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
-      )
-      .run();
-    try {
-      expect(Exit.isFailure(await run(Effect.exit(removal(GUEST_1))))).toBe(true);
-      expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
-    } finally {
-      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    const rows = () =>
+      db
+        .select({
+          hash: emailSuppressions.emailHash,
+          guestId: emailSuppressions.guestId,
+          reason: emailSuppressions.reason,
+        })
+        .from(emailSuppressions)
+        .where(
+          inArray(
+            emailSuppressions.emailHash,
+            jsonEachIn(
+              [typedHash, accountHash].flatMap((h) => [
+                addressKey(h),
+                mailboxKey(h),
+                seatStopKey(h),
+              ]),
+            ),
+          ),
+        )
+        .orderBy(emailSuppressions.guestId, emailSuppressions.reason);
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId: seats[0],
+      emailHash: accountHash,
+      osnAccountId: "acc_d1_acct",
+      sentAt: now,
+    };
+    const stopped = [
+      { hash: mailboxKey(accountHash), guestId: null, reason: "account_stopped" as const },
+      { hash: seatStopKey(typedHash), guestId: seats[0], reason: "account_stopped" as const },
+    ];
+    for (let i = 0; i < 2; i += 1) {
+      expect(await run(guestCommsService.unsubscribe(target, now))).toBe("stopped");
+      expect(await rows()).toEqual(stopped);
     }
+    const left = await db
+      .select({ id: guests.id, email: guests.email })
+      .from(guests)
+      .where(inArray(guests.id, [...seats]))
+      .orderBy(guests.id);
+    expect(left).toEqual([
+      { id: seats[0], email: typed },
+      { id: seats[1], email: typed },
+    ]);
 
-    expect(Exit.isFailure(await run(Effect.exit(removal("gst_nobody"))))).toBe(true);
-    await run(removal(GUEST_2));
-    expect(await state()).toEqual({ links: 1, confirmAfresh: [] });
-    await run(removal(GUEST_1));
-    expect(await state()).toEqual({ links: 0, confirmAfresh: [GUEST_1] });
+    const seat = { guestId: seats[0], weddingId: BOOTSTRAP_WEDDING_ID, email: typed };
+    for (const [emailSource, reason] of [
+      ["guest", "guest_removed_own"],
+      ["organiser_attested", "guest_removed"],
+    ] as const) {
+      await db
+        .update(guests)
+        .set({ ...own, emailSource })
+        .where(eq(guests.id, seats[0]));
+      await run(guestEmailService.removeOwn({ ...seat, rsvpClosed: false }));
+      expect(await rows()).toEqual([
+        ...stopped,
+        { hash: addressKey(typedHash), guestId: seats[0], reason },
+      ]);
+    }
+    await db.delete(guests).where(inArray(guests.id, [...seats]));
   });
 
-  it("a guest with an account link is deleted together with the confirmations of their address and of one no guest has, or none is, on D1", async () => {
+  it("an unsubscribe keeps the hash, takes the address off its seats and stops the links that keep it together or not at all, and a confirmation lifts it, on D1", async () => {
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
-    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone@example.test");
-    await db.insert(guests).values({
-      id: "gst_d1_gone",
-      familyId: FAMILY_ID,
-      firstName: "Gone",
-      email: "gone@example.test",
-      emailHash,
-      emailSource: "guest",
-      createdAt: now,
-      updatedAt: now,
-    });
+    const email = "stopped.d1@example.test";
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, email);
+    for (const id of ["gst_d1_stop_a", "gst_d1_stop_b"]) {
+      await db.insert(guests).values({
+        id,
+        familyId: FAMILY_ID,
+        firstName: id,
+        email: id === "gst_d1_stop_a" ? email : null,
+        emailHash: id === "gst_d1_stop_a" ? emailHash : null,
+        emailSource: id === "gst_d1_stop_a" ? "guest" : null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
     await db.insert(guestAccountLinks).values({
-      id: "gal_d1_gone",
-      guestId: "gst_d1_gone",
+      id: "gal_d1_stop",
+      guestId: "gst_d1_stop_b",
       familyId: FAMILY_ID,
       weddingId: BOOTSTRAP_WEDDING_ID,
-      osnAccountId: "acc_d1_gone",
-      osnProfileId: "usr_d1_gone",
-      mailStoppedAt: now,
+      osnAccountId: "acc_d1_stop",
+      osnProfileId: "usr_d1_stop",
+      accountEmail: email,
+      emailNoticeVersion: "account-email-d1",
       linkedAt: now,
       updatedAt: now,
     });
-    const earlier = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, "gone.before@example.test");
-    for (const hash of [emailHash, earlier]) {
-      await db
-        .insert(emailConfirmations)
-        .values({ weddingId: BOOTSTRAP_WEDDING_ID, emailHash: hash, confirmedAt: now });
-    }
     const state = async () => ({
-      guests: (await db.select().from(guests).where(eq(guests.id, "gst_d1_gone"))).length,
-      confirmed: (
+      address: (await db.select().from(guests).where(eq(guests.id, "gst_d1_stop_a")))[0]?.email,
+      link: (
         await db
-          .select()
-          .from(emailConfirmations)
-          .where(inArray(emailConfirmations.emailHash, [emailHash, earlier]))
-      ).length,
+          .select({ email: guestAccountLinks.accountEmail, at: guestAccountLinks.mailStoppedAt })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_stop"))
+      )[0],
+      stops: await db
+        .select({ guestId: emailSuppressions.guestId, reason: emailSuppressions.reason })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.emailHash, mailboxKey(emailHash))),
     });
-    const plan: ImportPlan = {
-      eventCreates: [],
-      eventUpdates: [],
-      eventRemoves: [],
-      familyCreates: [],
-      familyUpdates: [],
-      familyRemoves: [],
-      guestCreates: [],
-      guestUpdates: [],
-      guestRemoves: [{ id: "gst_d1_gone", firstName: "Gone" }],
-      eventLinkCreates: [],
-      eventLinkRemoves: [],
-      warnings: [],
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId: "gst_d1_stop_a",
+      emailHash,
+      osnAccountId: null,
+      sentAt: now,
     };
-    const removal = applyImport("imp_gone", plan, BOOTSTRAP_WEDDING_ID);
+    const unsubscribe = guestCommsService.unsubscribe(target, now);
+    const before = await state();
+    expect(before).toEqual({ address: email, link: { email, at: null }, stops: [] });
 
     await d1
       .prepare(
-        "CREATE TRIGGER fail_guest_delete BEFORE DELETE ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        "CREATE TRIGGER fail_address_clear BEFORE UPDATE OF email ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
       )
       .run();
     try {
-      expect(Exit.isFailure(await run(Effect.exit(removal)))).toBe(true);
-      expect(await state()).toEqual({ guests: 1, confirmed: 2 });
+      expect(Exit.isFailure(await run(Effect.exit(unsubscribe)))).toBe(true);
+      expect(await state()).toEqual(before);
     } finally {
-      await d1.prepare("DROP TRIGGER IF EXISTS fail_guest_delete").run();
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_address_clear").run();
     }
 
-    await run(removal);
-    expect(await state()).toEqual({ guests: 0, confirmed: 0 });
+    for (let i = 0; i < 2; i += 1) {
+      expect(await run(unsubscribe)).toBe("stopped");
+      expect(await state()).toEqual({
+        address: null,
+        link: { email: null, at: now },
+        stops: [{ guestId: "gst_d1_stop_a", reason: "unsubscribed" }],
+      });
+    }
+    expect(await run(guestCommsService.confirm(target))).toBe("stopped");
+    expect((await state()).stops).toHaveLength(1);
+    const asked = { ...target, sentAt: new Date(now.getTime() + 1000) };
+    expect(await run(guestCommsService.confirm(asked))).toBe("confirmed");
+    expect((await state()).stops).toEqual([]);
+    await db.delete(guests).where(inArray(guests.id, ["gst_d1_stop_a", "gst_d1_stop_b"]));
   });
 
   it(
@@ -1444,7 +1484,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(emailSuppressions).values({
         id: "sup_own",
         weddingId: BOOTSTRAP_WEDDING_ID,
-        emailHash: newHash,
+        emailHash: addressKey(newHash),
         guestId: GUEST_1,
         reason: "guest_removed",
         createdAt: new Date(),
@@ -1482,13 +1522,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it("guest email save answers, from inside its batch, where the seat's mail goes once it has run", async () => {
     const address = "again@example.test";
     const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address);
-    const stopped = (guestId: string) =>
+    const stopped = (guestId: string, reason: "unsubscribed" | "guest_removed") =>
       db.insert(emailSuppressions).values({
-        id: `sup_${guestId}`,
+        id: `sup_${guestId}_${reason}`,
         weddingId: BOOTSTRAP_WEDDING_ID,
-        emailHash,
+        emailHash: (reason === "unsubscribed" ? mailboxKey : addressKey)(emailHash),
         guestId,
-        reason: "unsubscribed",
+        reason,
         createdAt: new Date(),
       });
     const seat = {
@@ -1502,14 +1542,18 @@ describe("cire/api over real D1 (Miniflare)", () => {
     const { familyId } = await run(claimService.lookup(PUBLIC_ID));
     const read = () => run(guestEmailService.memberMail(familyId, GUEST_1));
 
-    await stopped(GUEST_1);
+    await stopped(GUEST_1, "guest_removed");
     expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email });
     expect(await read()).toEqual({ email });
 
-    await stopped(GUEST_2);
-    const still = { email, delivery: "stopped" as const };
-    expect(await run(guestEmailService.setOwn(seat, address))).toEqual(still);
-    expect(await read()).toEqual(still);
+    for (const [guestId, reason, delivery] of [
+      [GUEST_1, "unsubscribed", "unsubscribed"],
+      [GUEST_2, "guest_removed", "stopped"],
+    ] as const) {
+      await stopped(guestId, reason);
+      expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email, delivery });
+      expect(await read()).toEqual({ email, delivery });
+    }
   });
 
   it(
@@ -7398,7 +7442,9 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
 describe("guest comms over real D1 (Miniflare)", () => {
   const COMMS_NOW = new Date("2026-12-15T10:00:00Z");
 
-  async function commsWedding(weddingId: string, seats: number, confirmed: boolean) {
+  const STOPPED_AT = new Date("2026-12-14T10:00:00Z");
+
+  async function commsWedding(weddingId: string, seats: number, mailed: boolean) {
     const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
     await db
       .insert(weddings)
@@ -7425,6 +7471,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
           email,
           emailHash: await hashGuestEmail(weddingId, email),
           emailSource: "guest" as const,
+          emailConsentAt: COMMS_NOW,
           ...stamps,
         };
       }),
@@ -7432,11 +7479,17 @@ describe("guest comms over real D1 (Miniflare)", () => {
     for (let i = 0; i < guestRows.length; i += 250) {
       const rows = guestRows.slice(i, i + 250);
       await db.run(insertManyViaJsonEach(guests, rows));
-      if (!confirmed) continue;
+      if (mailed) continue;
       await db.run(
         insertManyViaJsonEach(
-          emailConfirmations,
-          rows.map((r) => ({ weddingId, emailHash: r.emailHash, confirmedAt: COMMS_NOW })),
+          emailSuppressions,
+          rows.map((r) => ({
+            id: `sup_${r.id}`,
+            weddingId,
+            emailHash: mailboxKey(r.emailHash),
+            reason: "unsubscribed" as const,
+            createdAt: STOPPED_AT,
+          })),
         ),
       );
     }
@@ -7484,7 +7537,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
       ).map((r) => [`${r.kind}/${r.result}`, r.n]),
     );
 
-  it("D1 sends 1,000 unconfirmed addresses in 12 D1 calls and 10 keyed batches, and logs every one", async () => {
+  it("D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches, and logs every one", async () => {
     const weddingId = "wed_comms_d1";
     await commsWedding(weddingId, 1000, false);
     let prepared = 0;
@@ -7533,21 +7586,21 @@ describe("guest comms over real D1 (Miniflare)", () => {
     await db.delete(weddings).where(eq(weddings.id, weddingId));
   });
 
-  it("two sends at once mail each confirmed guest once, and ask each other one once", async () => {
-    for (const confirmed of [true, false]) {
-      const weddingId = confirmed ? "wed_comms_race" : "wed_comms_race_asks";
-      await commsWedding(weddingId, 150, confirmed);
+  it("two sends at once mail each guest once, and ask each unsubscribed one once", async () => {
+    for (const mailed of [true, false]) {
+      const weddingId = mailed ? "wed_comms_race" : "wed_comms_race_asks";
+      await commsWedding(weddingId, 150, mailed);
       const senders = [fakeKeyedEmail(), fakeKeyedEmail()];
       await Promise.all(
         senders.map(({ layer }, i) => sendComms(db, weddingId, `usr_race_${i}`, layer)),
       );
-      const mailed = senders.flatMap(({ calls }) =>
+      const sentTo = senders.flatMap(({ calls }) =>
         calls.flatMap((c) => c.inputs.map((input) => input.to)),
       );
-      expect(mailed).toHaveLength(150);
-      expect(new Set(mailed).size).toBe(150);
+      expect(sentTo).toHaveLength(150);
+      expect(new Set(sentTo).size).toBe(150);
       expect(await loggedIn(weddingId)).toEqual(
-        confirmed
+        mailed
           ? { "save_the_date/sent": 150, "save_the_date/skipped": 150 }
           : { "address_confirmation/sent": 150, "save_the_date/skipped": 300 },
       );
@@ -7584,7 +7637,15 @@ describe("guest comms over real D1 (Miniflare)", () => {
           email,
           emailHash: await hashGuestEmail(weddingId, email),
           emailSource: "guest",
+          emailConsentAt: COMMS_NOW,
           ...stamps,
+        });
+        await db.insert(emailSuppressions).values({
+          id: `sup_${weddingId}`,
+          weddingId,
+          emailHash: mailboxKey(await hashGuestEmail(weddingId, email)),
+          reason: "unsubscribed",
+          createdAt: STOPPED_AT,
         });
       }
       const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));

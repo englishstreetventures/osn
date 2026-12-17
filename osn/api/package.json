@@ -1,6 +1,6 @@
 {
   "name": "@osn/api",
-  "version": "3.66.8",
+  "version": "3.66.10",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@anomaly/tear": "0.3.1",
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@effect/vitest": "4.1.7",
     "@shared/dev-urls": "workspace:*",
     "@shared/osn-auth-client": "workspace:*",

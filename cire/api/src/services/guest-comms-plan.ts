@@ -1,26 +1,34 @@
 import {
-  emailConfirmationAsks,
-  emailConfirmations,
   emailSuppressions,
   families,
   guestAccountLinks,
   guestCommsLog,
   guests,
   type GuestMailKind,
-  ownerNoticeBudget,
   weddings,
 } from "@cire/db";
-import { guestMailbox } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, gte, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
-import { type GuestLinkKeys, mailboxTag } from "../lib/guest-comms-links";
-import { asksByHost, noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
-import { bindsSeat, hashGuestEmail } from "./email-suppression";
+import {
+  ADDRESS_STOP,
+  hashGuestEmail,
+  isLinkStop,
+  isUnsubscribe,
+  isMailboxStop,
+  mailboxKey,
+  outdatedHashesQuery,
+  rehashed,
+  type Rehashed,
+  stoppedByItsAccount,
+  stoppedMailbox,
+  storedAddressStops,
+} from "./email-suppression";
 
 /** A kind of guest email a caller sends; the confirmation is the pipeline's own. */
 export type GuestCommsKind = Exclude<GuestMailKind, "address_confirmation">;
@@ -49,40 +57,29 @@ export type PlannedSkipReason = Exclude<GuestCommsSkipReason, "changed">;
  */
 export const REPEAT_WINDOW_S = 10 * 60;
 
-const MAX_ASKS_PER_MAILBOX = 3;
-const ASK_SPACING_S = 7 * 24 * 60 * 60;
+/**
+ * The `guest_comms_log` reason of a seat whose email was held, as an unsubscribed
+ * address's is, only by the stop of a linked account's own address. The hosts are
+ * told of it as of an address nobody stopped (`shownByAddress`); the log keeps why.
+ */
+export const HELD_UNSHOWN = "account_stopped";
 
-/** Confirmation emails one host profile may cause in a UTC day, over all its weddings. */
-export const ASKS_PER_HOST_PER_DAY = 1000;
+const ask = alias(guestCommsLog, "ask");
 
-/** Confirmation emails one mailbox gets in a UTC day, over every wedding. */
-export const ASKS_PER_MAILBOX_PER_DAY = 5;
+const OUTDATED_HASH_LENGTH = 64;
+
+const askDidNotGo = sql`exists (select 1 from ${guestCommsLog} as ${sql.identifier("ask")} where ${ask.guestId} = ${guestCommsLog.guestId} and ${ask.kind} = 'address_confirmation' and ${ask.createdAt} = ${guestCommsLog.createdAt} and ${ask.result} not in ('sent', 'unknown'))`;
 
 /**
- * Asks one host profile may make of one mailbox in a UTC day, over all its
- * weddings. Counted by OSN profile, not by account.
+ * True for a `guest_comms_log` row that keeps its guest from the same kind of
+ * email: one mailed, and one {@link HELD_UNSHOWN} unless the request to confirm
+ * that went in its stead did not go, as a mail that did not go keeps nobody.
  */
-export const ASKS_PER_HOST_AND_MAILBOX_PER_DAY = 2;
-
-/** True for an `email_confirmation_asks` row whose mailbox may not be asked again yet. */
-export const askBlocked = (nowS: number): SQL =>
-  or(
-    gte(emailConfirmationAsks.requests, MAX_ASKS_PER_MAILBOX),
-    sql`${emailConfirmationAsks.requestedAt} > ${nowS - ASK_SPACING_S}`,
-  )!;
-
-/** True for a `guest_comms_log` row that keeps its guest from the same kind of email. */
 export const mailedRecently = (nowS: number): SQL =>
   and(
-    inArray(guestCommsLog.result, ["unknown", "sent"]),
+    sql`(${inArray(guestCommsLog.result, ["unknown", "sent"])} or (${guestCommsLog.result} = 'skipped' and ${guestCommsLog.reason} = ${HELD_UNSHOWN} and not ${askDidNotGo}))`,
     sql`${guestCommsLog.createdAt} > ${nowS - REPEAT_WINDOW_S}`,
   )!;
-
-/**
- * True for an `email_confirmations` row that counts for the `guests` row beside
- * it: one made later than the time the seat has to be confirmed from, if any.
- */
-export const confirmsSeat: SQL = sql`${emailConfirmations.confirmedAt} > coalesce(${guests.emailConfirmAfter}, 0)`;
 
 /** One seat of the households a send was given, as the plan reads it. */
 export interface SeatRow {
@@ -94,16 +91,19 @@ export interface SeatRow {
   readonly email: string | null;
   readonly emailHash: string | null;
   readonly hostAdded: number;
-  readonly suppressed: number;
-  readonly confirmed: number;
+  /** The bits of {@link ADDRESS_STOP} its own address has. */
+  readonly stops: number;
   readonly recent: number;
   readonly osnAccountId: string | null;
+  readonly linkedAtS: number | null;
   readonly accountKept: number;
+  readonly silentlyStopped: number;
   readonly accountEmail: string | null;
-  readonly mailStopped: number;
 }
 
 const flag = (condition: SQL) => sql<number>`${condition}`.mapWith(Number);
+
+const has = (row: SeatRow, bit: number): boolean => (row.stops & bit) !== 0;
 
 const seatsQuery = (
   db: Db,
@@ -126,232 +126,236 @@ const seatsQuery = (
       email: guests.email,
       emailHash: guests.emailHash,
       hostAdded: flag(sql`${guests.emailSource} = 'organiser_attested'`),
-      suppressed: flag(
-        sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`,
-      ),
-      confirmed: flag(sql`coalesce(${confirmsSeat}, 0)`),
+      stops: flag(storedAddressStops),
       recent: flag(
         sql`exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${outerColumn(guests.id)} and ${guestCommsLog.kind} = ${request.kind} and ${mailedRecently(nowS)})`,
       ),
       osnAccountId: guestAccountLinks.osnAccountId,
+      linkedAtS: sql<number | null>`${guestAccountLinks.linkedAt}`.as("linked_at_s"),
       accountKept: flag(sql`${guestAccountLinks.accountEmail} is not null`),
+      silentlyStopped: flag(
+        sql`${guestAccountLinks.mailStoppedAt} is not null and not ${stoppedByItsAccount}`,
+      ),
       accountEmail: withAccountEmail ? guestAccountLinks.accountEmail : sql<null>`null`,
-      mailStopped: flag(sql`${guestAccountLinks.mailStoppedAt} is not null`),
     })
     .from(guests)
     .innerJoin(families, eq(guests.familyId, families.id))
     .innerJoin(weddings, eq(families.weddingId, weddings.id))
-    .leftJoin(
-      emailConfirmations,
-      and(
-        eq(emailConfirmations.weddingId, families.weddingId),
-        eq(emailConfirmations.emailHash, guests.emailHash),
-      ),
-    )
     .leftJoin(guestAccountLinks, eq(guestAccountLinks.guestId, guests.id))
     .where(and(...scope))
     .orderBy(asc(families.id), asc(guests.sortOrder), asc(guests.id));
 };
 
-/** What a send does with one seat. `via`: the seat is mailed at its linked account. */
-export type Plan =
+/** An address one seat can be mailed at: its own, or its linked account's. */
+export interface SeatAddress {
+  readonly email: string;
+  readonly hash: string;
+  /** The account it belongs to, or null for the seat's own. */
+  readonly osnAccountId: string | null;
+}
+
+/**
+ * What a send does with one seat. `via`: the seat is mailed at its linked
+ * account's address, or was until a stop of that address from an email to
+ * somebody else stopped its link (`skip`, `suppressed`), and a host is told of
+ * it only that.
+ *
+ * `mail`: the email goes to `to`, which is null for an account's address not read.
+ *
+ * `hold`: the address is unsubscribed, from this seat or from the wedding, and
+ * gets nothing, or a request to confirm in the name of the seat `asks`, to which
+ * somebody has given it since. Where `shown`, the hosts are told that the guest
+ * has to confirm (`unconfirmed`), and not whether a request went. Where not, only
+ * the stop of a linked account's own address holds it, or the seat is `via`, and
+ * the hosts are told of it as of an address nobody stopped.
+ */
+export type Plan = { readonly row: SeatRow; readonly via: boolean } & (
+  | { readonly kind: "skip"; readonly reason: PlannedSkipReason }
+  | { readonly kind: "mail"; readonly to: SeatAddress | null }
   | {
-      readonly kind: "skip";
-      readonly row: SeatRow;
-      readonly via: boolean;
-      readonly reason: PlannedSkipReason;
+      readonly kind: "hold";
+      readonly to: SeatAddress;
+      readonly asks: SeatRow | null;
+      readonly shown: boolean;
     }
-  | {
-      readonly kind: "mail";
-      readonly row: SeatRow;
-      readonly via: false;
-      readonly address: { readonly email: string; readonly hash: string };
-    }
-  | { readonly kind: "mail"; readonly row: SeatRow; readonly via: true }
-  | {
-      readonly kind: "confirm";
-      readonly row: SeatRow;
-      readonly via: false;
-      readonly address: { readonly email: string; readonly hash: string };
-      readonly mailbox: string;
-    };
+);
 
 /** Every seat's plan, in seat order, and the seats with nowhere to mail. */
 export interface Planned {
   readonly plans: readonly Plan[];
   readonly noAddress: number;
   readonly weddingName: string;
+  /** Seats whose stored hash is older than its form, with the hash the plan took for each. */
+  readonly rehash: readonly Rehashed[];
 }
 
-const mailedByAccount = (row: SeatRow): boolean => row.accountKept === 1 || row.mailStopped === 1;
+type Stop = "none" | "opted_out" | "stopped" | "until_confirmed" | "silent";
 
-const mailsOwnAddress = (row: SeatRow): boolean => !mailedByAccount(row) && row.suppressed !== 1;
+interface PlacedSeat {
+  readonly row: SeatRow;
+  readonly via: boolean;
+  readonly to: SeatAddress | null;
+  readonly stop: Stop;
+}
 
-const householdAddress = (row: SeatRow): string => `${row.familyId}\n${row.emailHash}`;
+interface Unsubscribed {
+  readonly hash: string;
+  readonly seat: string | null;
+  readonly mailbox: number;
+  readonly at: number;
+}
 
-function planSeats(
-  rows: readonly SeatRow[],
-  mailboxes: ReadonlyMap<string, string>,
-  blocked: ReadonlySet<string>,
-  usedUp: ReadonlySet<string>,
-  asksLeft: number,
-): Omit<Planned, "weddingName"> {
-  const plans: Plan[] = [];
-  const household = new Set<string>();
-  const reached = new Set(
-    rows.filter((row) => row.confirmed === 1 && mailsOwnAddress(row)).map(householdAddress),
+const accountStop = (
+  { guestId, linkedAtS }: SeatRow,
+  rows: readonly Unsubscribed[] | undefined,
+): Stop => {
+  const linkedAt = linkedAtS ?? 0;
+  const binding = (rows ?? []).filter(
+    (r) => r.mailbox === 1 || (r.seat === null ? r.at <= linkedAt : r.seat === guestId),
   );
+  if (binding.length === 0) return "none";
+  return binding.every((r) => r.at <= linkedAt) ? "until_confirmed" : "stopped";
+};
+
+async function placeSeat(
+  weddingId: string,
+  row: SeatRow,
+  emailHash: string | null,
+  unsubscribed: ReadonlyMap<string, readonly Unsubscribed[]>,
+): Promise<PlacedSeat> {
+  const via = row.accountKept === 1 || row.silentlyStopped === 1;
+  const placed = (to: SeatAddress | null, stop: Stop) => ({ row, via, to, stop });
+  if (row.silentlyStopped === 1) return placed(null, "silent");
+  if (via) {
+    if (row.accountEmail === null) return placed(null, "none");
+    const hash = await hashGuestEmail(weddingId, row.accountEmail);
+    return placed(
+      { email: row.accountEmail, hash, osnAccountId: row.osnAccountId },
+      accountStop(row, unsubscribed.get(mailboxKey(hash))),
+    );
+  }
+  if (row.email === null || emailHash === null) return placed(null, "none");
+  const to = { email: row.email, hash: emailHash, osnAccountId: null };
+  return placed(
+    to,
+    has(row, ADDRESS_STOP.optedOut)
+      ? "opted_out"
+      : has(row, ADDRESS_STOP.unsubscribedSinceGiven)
+        ? "stopped"
+        : has(row, ADDRESS_STOP.unsubscribed)
+          ? "until_confirmed"
+          : "none",
+  );
+}
+
+const addressAt = ({ row, to }: PlacedSeat): string => `${row.familyId}\n${to?.hash}`;
+
+function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAddress"> {
+  const mailed = new Set(seats.filter((s) => !s.via && s.stop === "none").map(addressAt));
+  const alone = (s: PlacedSeat) => s.via || (s.stop !== "none" && mailed.has(addressAt(s)));
+  const sharing = Map.groupBy(
+    seats.filter((s) => !alone(s)),
+    addressAt,
+  );
+  const household = new Set<string>();
   const asked = new Set<string>();
+  const plans: Plan[] = [];
   let noAddress = 0;
-  for (const row of rows) {
-    const via = mailedByAccount(row);
-    const address =
-      row.email === null || row.emailHash === null
-        ? null
-        : { email: row.email, hash: row.emailHash };
-    const skip = (reason: PlannedSkipReason) => plans.push({ kind: "skip", row, via, reason });
-    if (!via && address === null) noAddress += 1;
+  for (const seat of seats) {
+    const { row, via, to, stop } = seat;
+    const address = addressAt(seat);
+    const shared = !alone(seat);
+    const skip = (reason: PlannedSkipReason) => plans.push({ row, via, kind: "skip", reason });
+    if (!via && to === null) noAddress += 1;
     else if (row.host === 1) skip("host_preview");
     else if (row.withdrawn === 1) skip("withdrawn");
-    else if (via || address === null) {
-      if (row.mailStopped === 1) skip("suppressed");
-      else if (row.recent === 1) skip("repeat");
-      else plans.push({ kind: "mail", row, via: true });
-    } else if (row.suppressed === 1) skip("suppressed");
-    else if (
-      household.has(householdAddress(row)) ||
-      (row.confirmed !== 1 && reached.has(householdAddress(row)))
-    ) {
-      skip("same_address");
-    } else {
-      household.add(householdAddress(row));
-      const mailbox = mailboxes.get(row.guestId) ?? address.hash;
-      if (row.confirmed === 1) {
-        if (row.recent === 1) skip("repeat");
-        else plans.push({ kind: "mail", row, via, address });
-      } else if (
-        asked.size < asksLeft &&
-        !asked.has(mailbox) &&
-        !blocked.has(mailbox) &&
-        !usedUp.has(row.guestId)
-      ) {
-        asked.add(mailbox);
-        plans.push({ kind: "confirm", row, via, address, mailbox });
-      } else skip("unconfirmed");
+    else if (stop === "opted_out" || stop === "silent") skip("suppressed");
+    else if (shared && household.has(address)) skip("same_address");
+    else {
+      if (shared) household.add(address);
+      if (row.recent === 1) skip("repeat");
+      else if (to === null || stop === "none") plans.push({ row, via, kind: "mail", to });
+      else {
+        const ofAddress = shared ? sharing.get(address)! : [seat];
+        const given = ofAddress.find((s) => s.stop === "until_confirmed");
+        const mailbox = mailboxKey(to.hash);
+        const asks = given === undefined || asked.has(mailbox) ? null : given.row;
+        if (asks !== null) asked.add(mailbox);
+        const shown = !via && has(row, ADDRESS_STOP.unsubscribedShown);
+        plans.push({ row, via, kind: "hold", to, asks, shown });
+      }
     }
   }
   return { plans, noAddress };
 }
 
-async function mailboxHashes(
-  weddingId: string,
-  rows: readonly SeatRow[],
-): Promise<ReadonlyMap<string, string>> {
-  const respelt = rows.flatMap((row) => {
-    if (row.email === null || row.confirmed === 1) return [];
-    const mailbox = guestMailbox(row.email);
-    return mailbox === row.email ? [] : [{ guestId: row.guestId, mailbox }];
-  });
-  return new Map(
-    await Promise.all(
-      respelt.map(async (r) => [r.guestId, await hashGuestEmail(weddingId, r.mailbox)] as const),
-    ),
-  );
-}
-
-async function seatsUsedUp(
-  rows: readonly SeatRow[],
-  hostOsnProfileId: string,
-  budgetKeys: ReadonlySet<string>,
-  keys: (() => Promise<GuestLinkKeys>) | null,
-): Promise<ReadonlySet<string>> {
-  if (keys === null || budgetKeys.size === 0) return new Set();
-  const { mailbox } = await keys();
-  const seats = await Promise.all(
-    rows.map(async ({ guestId, email, confirmed }) =>
-      email !== null &&
-      confirmed !== 1 &&
-      budgetKeys.has(noticeBudgetKey.asksBy(hostOsnProfileId, await mailboxTag(mailbox, email)))
-        ? [guestId]
-        : [],
-    ),
-  );
-  return new Set(seats.flat());
-}
-
 /**
- * Read the seats of `request`'s households, the mailboxes the wedding may not
- * ask again yet, what is left of the host profile's asks for the day and the
- * mailboxes it has asked as often as it may, in one D1 call, and decide what a send
- * at `now` does with each seat. Writes nothing. A linked account's address is
- * read only for a send that can deliver.
- *
- * A mailbox's day over every wedding ({@link ASKS_PER_MAILBOX_PER_DAY}) is not
- * read: the plan is what a host's preview counts, and a preview must not say
- * what other weddings have asked.
+ * Read the seats of `request`'s households and the addresses unsubscribed from
+ * the wedding, in one D1 call, and decide what a send at `now` does with each
+ * seat. Writes nothing. A linked account's address is
+ * read only where the send could deliver. An address that is unsubscribed gets
+ * one thing, a request to confirm, and only when it was given to the seat, or the
+ * account linked, after that: giving it again is what asks for the emails. Whether
+ * its mailbox may be asked yet is for the send's own claim to say.
  */
 export function planGuestMail(
   request: {
     readonly weddingId: string;
     readonly kind: GuestCommsKind;
     readonly households: readonly string[] | "all";
-    readonly hostOsnProfileId: string;
   },
   now: Date,
-  keys: (() => Promise<GuestLinkKeys>) | null,
   withAccountEmail: boolean,
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const nowS = epochSeconds(now);
-    const day = noticeBudgetDay(now);
-    const { hostOsnProfileId } = request;
-    const [seats, blocked, spent, pairs] = yield* Effect.promise(() =>
+    const whole = request.households === "all";
+    const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
-        seatsQuery(db, request, nowS, withAccountEmail),
+        seatsQuery(db, request, epochSeconds(now), withAccountEmail),
         db
-          .select({ mailbox: emailConfirmationAsks.mailboxHash })
-          .from(emailConfirmationAsks)
-          .where(and(eq(emailConfirmationAsks.weddingId, request.weddingId), askBlocked(nowS))),
-        db
-          .select({ sent: ownerNoticeBudget.sent })
-          .from(ownerNoticeBudget)
+          .select({
+            hash: sql<string>`${stoppedMailbox}`.as("hash"),
+            seat: emailSuppressions.guestId,
+            mailbox: flag(isMailboxStop),
+            at: sql<number>`${emailSuppressions.createdAt}`.as("at"),
+          })
+          .from(emailSuppressions)
           .where(
             and(
-              eq(ownerNoticeBudget.key, noticeBudgetKey.asks(hostOsnProfileId)),
-              eq(ownerNoticeBudget.day, day),
+              eq(emailSuppressions.weddingId, request.weddingId),
+              isUnsubscribe,
+              not(isLinkStop),
+              withAccountEmail ? undefined : sql`false`,
             ),
           ),
-        db
-          .select({ key: ownerNoticeBudget.key })
-          .from(ownerNoticeBudget)
-          .where(
-            and(
-              asksByHost(sql`${hostOsnProfileId}`),
-              // WARNING: the `+` keeps SQLite off the index on `day`, which reads every mailbox asked today.
-              sql`+${ownerNoticeBudget.day} = ${day}`,
-              gte(ownerNoticeBudget.sent, ASKS_PER_HOST_AND_MAILBOX_PER_DAY),
-            ),
-          ),
+        ...(whole ? [] : [outdatedHashesQuery(db, request.weddingId)]),
       ]),
     );
-    const rows = seats as readonly SeatRow[];
-    const mailboxes = yield* Effect.promise(() => mailboxHashes(request.weddingId, rows));
-    const usedUp = yield* Effect.promise(() =>
-      seatsUsedUp(
-        rows,
-        hostOsnProfileId,
-        new Set((pairs as readonly { key: string }[]).map((r) => r.key)),
-        keys,
+    const rows = read as readonly SeatRow[];
+    // DEFER: renews hashes until englishstreetventures/osn#2897 lands.
+    const outdated = whole
+      ? rows.flatMap(({ guestId, email, emailHash }) =>
+          email !== null && emailHash?.length === OUTDATED_HASH_LENGTH
+            ? [{ guestId, email, stored: emailHash }]
+            : [],
+        )
+      : (older as Parameters<typeof rehashed>[1]);
+    const rehash = yield* Effect.promise(() => rehashed(request.weddingId, outdated));
+    const hashNow = new Map(rehash.map((r) => [r.guestId, r.hash]));
+    const unsubscribed = Map.groupBy(unsubscribes as readonly Unsubscribed[], (r) => r.hash);
+    const placed = yield* Effect.promise(() =>
+      Promise.all(
+        rows.map((row) =>
+          placeSeat(
+            request.weddingId,
+            row,
+            hashNow.get(row.guestId) ?? row.emailHash,
+            unsubscribed,
+          ),
+        ),
       ),
     );
-    const planned = planSeats(
-      rows,
-      mailboxes,
-      new Set((blocked as readonly { mailbox: string }[]).map((r) => r.mailbox)),
-      usedUp,
-      ASKS_PER_HOST_PER_DAY - ((spent as readonly { sent: number }[])[0]?.sent ?? 0),
-    );
-    return { ...planned, weddingName: rows[0]?.weddingName ?? "" };
+    return { ...planSeats(placed), rehash, weddingName: rows[0]?.weddingName ?? "" };
   });
 }

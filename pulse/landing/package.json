@@ -1,6 +1,6 @@
 {
   "name": "@pulse/landing",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -26,10 +26,10 @@
     "@astrojs/solid-js": "8.0.0",
     "@shared/legal": "workspace:*",
     "@solidjs/web": "^2.0.5",
-    "@tailwindcss/vite": "^4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "astro": "7.4.14",
     "solid-js": "^2.0.5",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@astrojs/ts-content-mapper": "0.2.0",

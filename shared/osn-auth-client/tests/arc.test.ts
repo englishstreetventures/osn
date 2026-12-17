@@ -454,7 +454,8 @@ describe("asking osn-api for one key", () => {
     let release!: () => void;
     hold = new Promise((resolve) => (release = resolve));
     const copies = await Promise.all(JUNK.map((junk) => copyOf(key.kid, junk)));
-    const verdicts = Promise.all([...copies.map((copy) => verify(copy)), verify(await token(key))]);
+    const real = await token(key);
+    const verdicts = Promise.all([...copies.map((copy) => verify(copy)), verify(real)]);
     await vi.waitFor(() => expect(fetches).toBe(1));
     release();
     const settled = await verdicts;

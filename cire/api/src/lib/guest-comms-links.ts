@@ -94,26 +94,17 @@ export function guestLinkKeysFor(
   return () => (keys ??= deriveGuestLinkKeys(secret));
 }
 
-/**
- * Where the email a link came in went: the seat's own address, named by
- * `hashGuestEmail(weddingId, address)` (64 lower-case hex), or the address of
- * the Musubi account linked to the seat, named by the account's id, which an
- * unlink and a new link do not change, and never by a hash, so stopping it
- * leaves no row a guessed address can be tested against.
- */
-export type GuestLinkChannel =
-  | { readonly address: string; readonly account?: never }
-  | { readonly account: string; readonly address?: never };
-
-/** Who a guest link speaks for: one seat, one wedding, the channel the email went to. */
+/** What a guest link speaks for: one email to one seat of one wedding. */
 export interface GuestLinkTarget {
   readonly weddingId: string;
   readonly guestId: string;
-  readonly to: GuestLinkChannel;
+  /** `hashGuestEmail` of the address the email went to: 128 lower-case hex. */
+  readonly emailHash: string;
+  /** The Musubi account whose address that was, or null for the seat's own. */
+  readonly osnAccountId: string | null;
+  /** When the email's send began, to the second. */
+  readonly sentAt: Date;
 }
-
-const ADDRESS_TAG = "h";
-const ACCOUNT_TAG = "a";
 
 /**
  * `<base64url IV ‖ AES-GCM ciphertext and tag>`. Sealed, not signed in the
@@ -121,12 +112,15 @@ const ACCOUNT_TAG = "a";
  */
 export async function sealGuestLink(key: CryptoKey, target: GuestLinkTarget): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const channel =
-    target.to.account === undefined
-      ? [ADDRESS_TAG, target.to.address]
-      : [ACCOUNT_TAG, target.to.account];
   const payload = encoder.encode(
-    [PAYLOAD_VERSION, target.weddingId, target.guestId, ...channel].join("\n"),
+    [
+      PAYLOAD_VERSION,
+      target.weddingId,
+      target.guestId,
+      target.emailHash,
+      Math.floor(target.sentAt.getTime() / 1000),
+      target.osnAccountId ?? "",
+    ].join("\n"),
   );
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, payload));
   const out = new Uint8Array(IV_BYTES + sealed.length);
@@ -159,14 +153,18 @@ export async function openGuestLink(
   } catch {
     return null;
   }
-  const [version, weddingId, guestId, tag, value, ...rest] = text.split("\n");
+  const [version, weddingId, guestId, emailHash, sentAt, osnAccountId, ...rest] = text.split("\n");
   if (version !== PAYLOAD_VERSION || rest.length > 0) return null;
-  if (!weddingId || !guestId || !value) return null;
-  if (tag === ADDRESS_TAG && /^[0-9a-f]{64}$/.test(value)) {
-    return { weddingId, guestId, to: { address: value } };
-  }
-  if (tag === ACCOUNT_TAG) return { weddingId, guestId, to: { account: value } };
-  return null;
+  if (!weddingId || !guestId || osnAccountId === undefined) return null;
+  if (!emailHash || !/^[0-9a-f]{128}$/.test(emailHash)) return null;
+  if (!sentAt || !/^\d{1,12}$/.test(sentAt)) return null;
+  return {
+    weddingId,
+    guestId,
+    emailHash,
+    osnAccountId: osnAccountId === "" ? null : osnAccountId,
+    sentAt: new Date(Number(sentAt) * 1000),
+  };
 }
 
 /** A guest link on the API's own origin. */

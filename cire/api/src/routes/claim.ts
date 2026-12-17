@@ -587,9 +587,9 @@ export const createClaimMemberRoutes = (
             });
             const address = parseGuestEmail(body.email);
             if (seat.rsvpClosed) {
-              const givesBack =
-                address !== null && (yield* guestEmailService.withdrewOwn(seat, address));
-              if (!givesBack) return yield* addressRefusal("rsvp_closed", set);
+              const own =
+                address !== null && (yield* guestEmailService.isOwnAddress(seat, address));
+              if (!own) return yield* addressRefusal("rsvp_closed", set);
             }
             if (address === null) return yield* addressRefusal("invalid", set);
             if (body.consentVersion !== GUEST_EMAIL_CONSENT.version) {

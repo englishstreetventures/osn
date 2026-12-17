@@ -23,6 +23,7 @@ import type { Db } from "./index";
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
 // DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
+// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,

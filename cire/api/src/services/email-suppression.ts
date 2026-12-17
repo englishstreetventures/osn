@@ -1,35 +1,60 @@
-import {
-  emailConfirmations,
-  emailSuppressions,
-  families,
-  guestAccountLinks,
-  guests,
-  SEAT_ONLY_SUPPRESSIONS,
-  weddings,
-} from "@cire/db";
+import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
+import { guestMailbox } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
 import {
   and,
   eq,
-  exists,
   inArray,
   isNotNull,
   isNull,
+  lt,
   ne,
+  not,
   notExists,
-  notInArray,
   or,
   type SQL,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { bound, type Db, DbService, dbQuery } from "../db";
+import { bound, type Db, DbService, dbQuery, outerColumn } from "../db";
 
-const SEAT_ONLY: ReadonlySet<string> = new Set(SEAT_ONLY_SUPPRESSIONS);
+type Reason = typeof emailSuppressions.$inferSelect.reason;
 
-const seatOnly = (reason: SQL): SQL => sql`${reason} in ${[...SEAT_ONLY_SUPPRESSIONS]}`;
+const REMOVED_OWN = "guest_removed_own" satisfies Reason;
+const UNSUBSCRIBED = "unsubscribed" satisfies Reason;
+const ACCOUNT_STOPPED = "account_stopped" satisfies Reason;
+
+const SEAT_STOP = sql.raw("'seat:'");
+
+const isSeatStop = sql`substr(${emailSuppressions.emailHash}, 1, 5) = ${SEAT_STOP}`;
+
+const isSeatOnly = sql`(${emailSuppressions.reason} = ${REMOVED_OWN} or ${isSeatStop})`;
+
+/** True for an `email_suppressions` row that only a confirmation from its mailbox lifts. */
+export const isUnsubscribe: SQL = inArray(emailSuppressions.reason, [
+  UNSUBSCRIBED,
+  ACCOUNT_STOPPED,
+]);
+
+const isWeddingUnsubscribe: SQL = eq(emailSuppressions.reason, UNSUBSCRIBED);
+
+/**
+ * True for an {@link isUnsubscribe} row made from an email to the mailbox it stops,
+ * as a seat's own address or a linked account's: it binds the wedding.
+ */
+export const isMailboxStop: SQL = sql`(${isUnsubscribe} and not ${isSeatOnly})`;
+
+/**
+ * True for an `email_suppressions` row that an answer to the hosts about an address
+ * may turn on: every one but the stop of a linked account's own address. The hosts
+ * never see that address and can type any on a seat, so such an answer would say
+ * whose account has it. They are told of the stop on the seat it came from.
+ */
+export const shownByAddress: SQL = sql`not (${emailSuppressions.reason} = ${ACCOUNT_STOPPED} and not ${isSeatStop})`;
 
 const SEAT_ROW = [
   emailSuppressions.weddingId,
@@ -38,14 +63,162 @@ const SEAT_ROW = [
 ];
 
 /**
- * True for an `email_suppressions` row that suppresses its address for
- * `seat` (a guest id): any wedding-wide row, or a seat-only row
- * (`SEAT_ONLY_SUPPRESSIONS`) of `seat`'s. A seat-only row whose guest is gone
- * (`guest_id` NULL) binds nobody.
+ * True for an `email_suppressions` row that suppresses its address for the
+ * `guests` row beside it, which `column` refers to:
+ *
+ * - a row about one seat's own address, removed by the guest who typed it
+ *   (`guest_removed_own`) or stopped with their linked account's emails
+ *   ({@link seatStopKey}), binds the seat it names: nobody who reads that mailbox
+ *   made it;
+ * - one of those that names nobody binds a seat given the address since: by the
+ *   hosts, or, for a stop, by anyone. Its guest was deleted, and may have been
+ *   added again ({@link leaveSeatsStatement}), or the hosts had given the address.
+ *   A seat that had the address before is not bound;
+ * - any other row binds the wedding, whenever the address was given.
  */
-export function bindsSeat(seat: SQL): SQL {
-  return sql`(not ${seatOnly(sql`${emailSuppressions.reason}`)} or ${emailSuppressions.guestId} = ${seat})`;
+export function bindsSeat(column: (c: AnySQLiteColumn) => SQL = (c) => sql`${c}`): SQL {
+  return sql`(not ${isSeatOnly} or ${emailSuppressions.guestId} = ${column(guests.id)} or (${emailSuppressions.guestId} is null and (${isUnsubscribe} or ${column(guests.emailSource)} = 'organiser_attested') and ${column(guests.emailConsentAt)} >= ${emailSuppressions.createdAt}))`;
 }
+
+/** True for an `email_suppressions` row that keeps mail from the `guests` row an outer query reads, whatever its mailbox confirms. */
+export const optsOutSeat: SQL = sql`(not ${isUnsubscribe} and ${bindsSeat(outerColumn)})`;
+
+/** True for an `email_suppressions` row that keeps mail from the `guests` row an outer query reads until its mailbox confirms. */
+export const unsubscribesSeat: SQL = sql`(${isUnsubscribe} and ${bindsSeat(outerColumn)})`;
+
+/**
+ * True for an `email_suppressions` row newer than the address of the `guests` row
+ * an outer query reads: nobody has given the address since, so nobody has asked for its
+ * emails and its mailbox is not asked to confirm.
+ */
+export const stoppedSinceGiven: SQL = sql`${emailSuppressions.createdAt} > coalesce(${outerColumn(guests.emailConsentAt)}, 0)`;
+
+/**
+ * True for an `email_suppressions` row that keeps mail from the address of the
+ * linked account of the `guests` row beside it, the two joined. As
+ * {@link bindsSeat}, with the link's time for the time the address was given. No
+ * removal does: that is about the seat's own address.
+ */
+export const bindsAccount: SQL = sql`(${isUnsubscribe} and (${isMailboxStop} or ${emailSuppressions.guestId} = ${guests.id} or (${emailSuppressions.guestId} is null and ${guestAccountLinks.linkedAt} >= ${emailSuppressions.createdAt})))`;
+
+const HASH_LENGTH = 64;
+
+/** What the suppression list keys a removal by: the address as it is spelled, from its {@link hashGuestEmail}. */
+export const addressKey = (hash: string): string => hash.slice(0, HASH_LENGTH);
+
+/**
+ * What the suppression list keys an unsubscribe by, and `email_confirmation_asks`
+ * an ask: the address's mailbox, from its {@link hashGuestEmail}. Someone who
+ * reads that mailbox made it. Never equal to an {@link addressKey}, so a seat's
+ * removal and an unsubscribe are two rows.
+ */
+export const mailboxKey = (hash: string): string => hash.slice(-HASH_LENGTH);
+
+/**
+ * What the suppression list keys a stop of a seat's own address by, made from an
+ * email to the account linked to that seat: its {@link mailboxKey}, marked,
+ * since nobody who reads that mailbox asked for it.
+ */
+export const seatStopKey = (hash: string): string => `seat:${mailboxKey(hash)}`;
+
+const LINK_MARK = sql.raw("'link:'");
+
+/**
+ * What the suppression list keys the row by that says an account's own email
+ * stopped one of its links: the link's id, marked. No address is in it, so no
+ * read of an address finds it, and no confirmation lifts it.
+ */
+export const linkStopKey = (linkId: string): string => `link:${linkId}`;
+
+/** True for a row keyed by {@link linkStopKey}: about a link, never an address. */
+export const isLinkStop: SQL = sql`substr(${emailSuppressions.emailHash}, 1, 5) = ${LINK_MARK}`;
+
+/**
+ * True where the `guest_account_links` row in scope was stopped from an email to
+ * its own account ({@link linkStopKey}). Every other stopped link was stopped by
+ * a stop of the address it kept, sent to somebody else, and the hosts are not
+ * told of it.
+ */
+export const stoppedByItsAccount: SQL = sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${guestAccountLinks.weddingId} and ${emailSuppressions.emailHash} = ${LINK_MARK} || ${guestAccountLinks.id})`;
+
+/** Whether the `guests` row an outer query reads has a link its own account stopped. */
+export const accountStoppedSeat: SQL = sql`exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${outerColumn(guests.id)} and ${guestAccountLinks.mailStoppedAt} is not null and ${stoppedByItsAccount})`;
+
+const addressKeyOf = (hash: SQLWrapper): SQL =>
+  sql`substr(${hash}, 1, ${sql.raw(`${HASH_LENGTH}`)})`;
+const mailboxKeyOf = (hash: SQLWrapper): SQL => sql`substr(${hash}, ${sql.raw(`-${HASH_LENGTH}`)})`;
+const seatStopKeyOf = (hash: SQLWrapper): SQL => sql`${SEAT_STOP} || ${mailboxKeyOf(hash)}`;
+
+/** The {@link mailboxKey} of the mailbox an {@link isUnsubscribe} row stops. */
+export const stoppedMailbox: SQL = mailboxKeyOf(emailSuppressions.emailHash);
+
+const rowAddressKey = addressKeyOf(emailSuppressions.emailHash);
+
+// WARNING: keep this a range on email_hash; a substr() comparison cannot use the index, and a lookup per seat then reads every row of the wedding.
+const keyedByAddress = (key: SQLWrapper): SQL =>
+  sql`(${emailSuppressions.emailHash} >= ${key} and ${emailSuppressions.emailHash} < ${key} || 'g')`;
+
+const listedKey = sql`case when ${isSeatStop} then substr(${emailSuppressions.emailHash}, 6) else ${rowAddressKey} end`;
+
+/**
+ * True for an `email_suppressions` row of wedding `weddingId` of the address
+ * `hash` stands for: a removal of that spelling, or an unsubscribe of any
+ * spelling of its mailbox. A removal is matched by its {@link addressKey}, so one
+ * whose hash is a whole `hashGuestEmail` matches too. Each half names the wedding,
+ * so SQLite reads both through the index on `(wedding_id, email_hash)`.
+ */
+export const isRowOf = (weddingId: SQLWrapper | string, hash: SQLWrapper): SQL => {
+  const ofWedding = sql`${emailSuppressions.weddingId} = ${weddingId}`;
+  return sql`((${ofWedding} and ${keyedByAddress(addressKeyOf(hash))}) or (${ofWedding} and ${emailSuppressions.emailHash} in (${mailboxKeyOf(hash)}, ${seatStopKeyOf(hash)})))`;
+};
+
+/**
+ * Whether the address of a `guests` row, in a query that joins it to
+ * `families`, is on its wedding's suppression list in a row `why` picks.
+ */
+export const storedAddressListed = (why: SQL): SQL =>
+  sql`exists (select 1 from ${emailSuppressions} where ${isRowOf(outerColumn(families.weddingId), outerColumn(guests.emailHash))} and ${why})`;
+
+/** The bits {@link storedAddressStops} answers. */
+export const ADDRESS_STOP = {
+  /** A row {@link optsOutSeat}. */
+  optedOut: 1,
+  /** A row {@link unsubscribesSeat}. */
+  unsubscribed: 2,
+  /** One of those that is {@link shownByAddress}. */
+  unsubscribedShown: 4,
+  /** One of those {@link stoppedSinceGiven}. */
+  unsubscribedSinceGiven: 8,
+} as const;
+
+/**
+ * How the address of a `guests` row, in a query that joins it to `families`, is
+ * on its wedding's suppression list, as the bits of {@link ADDRESS_STOP}: one
+ * read of its rows where {@link storedAddressListed} would make one for each.
+ */
+export const storedAddressStops: SQL = (() => {
+  const bit = (why: SQL, value: number) => sql`max(${why}) * ${sql.raw(String(value))}`;
+  const bits = sql.join(
+    [
+      bit(optsOutSeat, ADDRESS_STOP.optedOut),
+      bit(unsubscribesSeat, ADDRESS_STOP.unsubscribed),
+      bit(sql`${unsubscribesSeat} and ${shownByAddress}`, ADDRESS_STOP.unsubscribedShown),
+      bit(sql`${unsubscribesSeat} and ${stoppedSinceGiven}`, ADDRESS_STOP.unsubscribedSinceGiven),
+    ],
+    sql` + `,
+  );
+  return sql`coalesce((select ${bits} from ${emailSuppressions} where ${isRowOf(outerColumn(families.weddingId), outerColumn(guests.emailHash))}), 0)`;
+})();
+
+const addressUnsubscribedAway: SQL = sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${outerColumn(guests.id)} and ${isWeddingUnsubscribe})`;
+
+/**
+ * `ofAddress` for a `guests` row with an address, and otherwise whether an
+ * unsubscribe took it away: one names a seat only until its guest gives another
+ * address or removes one ({@link leaveUnsubscribesStatement}).
+ */
+export const unsubscribedSeat = (ofAddress: SQL): SQL =>
+  sql`case when ${outerColumn(guests.emailHash)} is null then ${addressUnsubscribedAway} else ${ofAddress} end`;
 
 const ENCODER = new TextEncoder();
 
@@ -56,16 +229,81 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 /**
- * The SHA-256, in lower-case hex, of `weddingId + ":" + address`, where
- * `address` is the stored (normalised) form. Keyed by the wedding so one
+ * The {@link mailboxKey} half of {@link hashGuestEmail}: the SHA-256 of
+ * `weddingId + ":mailbox;" + guestMailbox(address)`, in lower-case hex. No valid
+ * address holds a `;`, so no address's own key can equal it.
+ */
+export const mailboxHash = (weddingId: string, address: string): Promise<string> =>
+  sha256Hex(`${weddingId}:mailbox;${guestMailbox(address)}`);
+
+/**
+ * What stands for `address`, in its stored (normalised) form, in a wedding: the
+ * SHA-256 of `weddingId + ":" + address` ({@link addressKey}), then its
+ * {@link mailboxHash} ({@link mailboxKey}), each in lower-case hex. Keyed by the
+ * wedding so one
  * person's rows in two weddings do not share a value without a candidate
  * address to test. Not a secret: anyone holding a candidate address can test
  * it, so it is pseudonymous personal data — and a DSAR finds a guest's rows by
  * hashing their address the same way. Written to `guests.email_hash` with the
  * address, so reads never hash.
  */
-export function hashGuestEmail(weddingId: string, address: string): Promise<string> {
-  return sha256Hex(`${weddingId}:${address}`);
+export async function hashGuestEmail(weddingId: string, address: string): Promise<string> {
+  const keys = await Promise.all([
+    sha256Hex(`${weddingId}:${address}`),
+    mailboxHash(weddingId, address),
+  ]);
+  return keys.join("");
+}
+
+/** A seat whose `guests.email_hash` was written before hashes named the mailbox, and its hash now. */
+export interface Rehashed {
+  readonly guestId: string;
+  readonly stored: string;
+  readonly hash: string;
+}
+
+/** The wedding's seats whose stored hash lacks its {@link mailboxKey}, for {@link rehashed}. */
+export const outdatedHashesQuery = (db: Db, weddingId: string) =>
+  db
+    .select({
+      guestId: guests.id,
+      email: sql<string>`${guests.email}`.as("email"),
+      stored: sql<string>`${guests.emailHash}`.as("stored"),
+    })
+    .from(guests)
+    .innerJoin(families, eq(families.id, guests.familyId))
+    .where(
+      and(
+        eq(families.weddingId, weddingId),
+        isNotNull(guests.email),
+        sql`length(${guests.emailHash}) = ${HASH_LENGTH}`,
+      ),
+    );
+
+/** {@link outdatedHashesQuery}'s rows, hashed again. */
+export const rehashed = (
+  weddingId: string,
+  rows: Awaited<ReturnType<typeof outdatedHashesQuery>>,
+): Promise<readonly Rehashed[]> =>
+  Promise.all(
+    rows.map(async ({ guestId, email, stored }) => ({
+      guestId,
+      stored,
+      hash: await hashGuestEmail(weddingId, email),
+    })),
+  );
+
+/** Store what {@link rehashed} answers, on each seat that still holds the older hash. */
+export function rehashStatement(db: Db, seats: readonly Rehashed[]): BatchItem<"sqlite"> {
+  const rows = JSON.stringify(seats.map((s) => [s.guestId, s.stored, s.hash]));
+  return db
+    .update(guests)
+    .set({
+      emailHash: sql`(select json_extract(value, '$[2]') from json_each(${rows}) where json_extract(value, '$[0]') = ${guests.id})`,
+    })
+    .where(
+      sql`(${guests.id}, ${guests.emailHash}) in (select json_extract(value, '$[0]'), json_extract(value, '$[1]') from json_each(${rows}))`,
+    );
 }
 
 function suppressHeldStatement(
@@ -81,7 +319,7 @@ function suppressHeldStatement(
         .select({
           id: bound(crypto.randomUUID(), emailSuppressions.id),
           weddingId: bound(row.weddingId, emailSuppressions.weddingId),
-          emailHash: sql`${guests.emailHash}`.as("email_hash"),
+          emailHash: addressKeyOf(guests.emailHash).as("email_hash"),
           guestId: sql`${guests.id}`.as("guest_id"),
           reason: reason.as("reason"),
           createdAt: bound(row.now, emailSuppressions.createdAt),
@@ -92,8 +330,64 @@ function suppressHeldStatement(
     .onConflictDoUpdate({
       target: SEAT_ROW,
       set: { reason: sql`excluded.reason`, createdAt: sql`excluded.created_at` },
-      setWhere: sql`${seatOnly(sql`${emailSuppressions.reason}`)} and not ${seatOnly(sql`excluded.reason`)}`,
+      setWhere: eq(emailSuppressions.reason, REMOVED_OWN),
     });
+}
+
+/**
+ * Take `guestId` off every unsubscribe that took an address away from it, but
+ * that of the mailbox `keeping` is the hash of, when given, in the batch in which
+ * its guest removes or replaces their address. The unsubscribe stays, under no
+ * seat, as it does once its guest is deleted, so it is not taken for why that seat
+ * has no address. `only`, when given, narrows it to a seat that matches it.
+ */
+export function leaveUnsubscribesStatement(
+  db: Db,
+  row: { weddingId: string; guestId: string; keeping?: string },
+  only?: SQL,
+): BatchItem<"sqlite"> {
+  return db
+    .update(emailSuppressions)
+    .set({ guestId: null })
+    .where(
+      and(
+        eq(emailSuppressions.weddingId, row.weddingId),
+        eq(emailSuppressions.guestId, row.guestId),
+        isWeddingUnsubscribe,
+        row.keeping === undefined
+          ? undefined
+          : ne(emailSuppressions.emailHash, mailboxKey(row.keeping)),
+        only === undefined
+          ? undefined
+          : inArray(
+              emailSuppressions.guestId,
+              db.select({ id: guests.id }).from(guests).where(only),
+            ),
+      ),
+    );
+}
+
+/**
+ * Move the time of each row that binds one of these seats alone to `now`, in the
+ * batch that deletes their guests, ahead of the delete. From then on the row
+ * names nobody and binds a seat given the address since ({@link bindsSeat}): since
+ * the delete, so a guest who was given it in between keeps their emails.
+ */
+export function leaveSeatsStatement(
+  db: Db,
+  seats: { weddingId: string; guestIds: readonly string[] },
+  now: Date,
+): BatchItem<"sqlite"> {
+  return db
+    .update(emailSuppressions)
+    .set({ createdAt: now })
+    .where(
+      and(
+        eq(emailSuppressions.weddingId, seats.weddingId),
+        inArray(emailSuppressions.guestId, jsonEachIn([...seats.guestIds])),
+        isSeatOnly,
+      ),
+    );
 }
 
 /**
@@ -103,8 +397,10 @@ function suppressHeldStatement(
  * attestation. An address the guest gave themselves binds this seat alone
  * (`guest_removed_own`). Who added it is read from the row's source when
  * the batch runs, which stays `organiser_attested` when the attesting
- * organiser's id has gone. `only`, when given, narrows it to a row that also
- * matches it, as the clearing statement's own guard does.
+ * organiser's id has gone.
+ *
+ * `only`, when given, narrows it to a row that also matches it, as the clearing
+ * statement's own guard does.
  */
 export function suppressCurrentStatement(
   db: Db,
@@ -134,328 +430,251 @@ export function suppressReplacedStatement(
     db,
     row,
     sql`${"guest_corrected"}`,
-    and(eq(guests.emailSource, "organiser_attested"), ne(guests.emailHash, row.replacementHash)),
+    and(
+      eq(guests.emailSource, "organiser_attested"),
+      ne(addressKeyOf(guests.emailHash), addressKey(row.replacementHash)),
+    ),
   );
 }
 
-/**
- * From `now` on, take no earlier confirmation for the seats `seats` picks
- * (`guests.email_confirm_after`), whatever address each holds now or is given
- * later, so an address the seat had before does not get mail again by being put
- * back. Another seat with the same address keeps its confirmation. Says nothing
- * of why to anyone who reads the row.
- */
-export function confirmAfreshStatement(db: Db, seats: SQL, now: Date): BatchItem<"sqlite"> {
-  return db.update(guests).set({ emailConfirmAfter: now }).where(seats);
+/** The columns of `guests` that hold an address and its record, all empty. */
+export const NO_ADDRESS = {
+  email: null,
+  emailHash: null,
+  emailSource: null,
+  emailConsentAt: null,
+  emailConsentVersion: null,
+  emailAttestedByOsnProfileId: null,
+} as const;
+
+/** What one unsubscribe takes from a wedding. */
+interface Unsubscribe {
+  readonly weddingId: string;
+  /** The {@link mailboxKey} of each address it takes off the wedding. */
+  readonly mailboxes: readonly string[];
+  /** Each spelling of `mailboxes` that a link of the wedding kept when read. A link that keeps one of them when the batch runs stops. */
+  readonly spellings: readonly string[];
+  /** The account it stops, when it came from an email to one. */
+  readonly osnAccountId: string | null;
 }
 
-const withdrawnBy = (db: Db, weddingId: string, seats: SQL) =>
-  db
-    .select({ hash: emailSuppressions.emailHash })
-    .from(emailSuppressions)
+/**
+ * Unsubscribe mailboxes from a wedding's emails, in one batch, keeping each
+ * hash in a row that nothing but a confirmation from it lifts
+ * ({@link confirmAddressStatement}). A link that keeps one of `spellings` loses
+ * it and takes no other (`mail_stopped_at`).
+ *
+ * From an email to an address on the guest list: each mailbox is taken off every
+ * seat that has it, however spelled there, and the seat is named on an
+ * `unsubscribed` row of its own. A mailbox no seat had, and that has no row the
+ * hosts are told of, gets one under no seat. Nothing names the seats of the links
+ * it stops.
+ *
+ * From an email to an account: no seat loses an address, and no row the hosts are
+ * told of names one but the account's own. The mailbox gets an `account_stopped`
+ * row under no seat where it has no row, which holds every seat's mail to it and
+ * tells the hosts nothing. Every link of the account in the wedding stops, with a
+ * row of its own ({@link linkStopKey}). Its seats keep any address of their own,
+ * stopped for that seat alone ({@link seatStopKey}), and, for one the hosts gave,
+ * for each seat given it later: a row of its own under no seat, at each stop since
+ * it was given, so the time an earlier one binds from stands.
+ *
+ * A repeat moves the time on, so a confirmation link sent before it lifts
+ * nothing. The last statement answers one row, and none when the wedding is gone.
+ */
+export function unsubscribeStatements(
+  db: Db,
+  { weddingId, mailboxes, spellings, osnAccountId }: Unsubscribe,
+  now: Date,
+): [...BatchItem<"sqlite">[], BatchItem<"sqlite">] {
+  const ofWedding = inArray(
+    guests.familyId,
+    db.select({ id: families.id }).from(families).where(eq(families.weddingId, weddingId)),
+  );
+  const held = and(inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])), ofWedding);
+  const linksOfWedding = eq(guestAccountLinks.weddingId, weddingId);
+  const keptSpelling = and(
+    linksOfWedding,
+    inArray(guestAccountLinks.accountEmail, jsonEachIn([...spellings])),
+  );
+  const noRow = (hash: SQL, why?: SQL) =>
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(emailSuppressions)
+        .where(
+          and(
+            eq(emailSuppressions.weddingId, weddingId),
+            eq(emailSuppressions.emailHash, hash),
+            why,
+          ),
+        ),
+    );
+  const row = (emailHash: SQL, guestId: SQL, reason: Reason) => ({
+    id: sql`lower(hex(randomblob(16)))`.as("id"),
+    weddingId: bound(weddingId, emailSuppressions.weddingId),
+    emailHash: emailHash.as("email_hash"),
+    guestId: guestId.as("guest_id"),
+    reason: bound(reason, emailSuppressions.reason),
+    createdAt: bound(now, emailSuppressions.createdAt),
+  });
+  const ofGuests = (emailHash: SQL, guestId: SQL, reason: Reason, seats: SQL | undefined) =>
+    db.insert(emailSuppressions).select(
+      db
+        .select(row(emailHash, guestId, reason))
+        .from(guests)
+        .where(seats),
+    );
+  const thisWedding = db
+    .select({ id: weddings.id })
+    .from(weddings)
+    .where(eq(weddings.id, weddingId));
+  const moveTimes = db
+    .update(emailSuppressions)
+    .set({ createdAt: now })
     .where(
       and(
         eq(emailSuppressions.weddingId, weddingId),
-        seatOnly(sql`${emailSuppressions.reason}`),
-        inArray(emailSuppressions.guestId, db.select({ id: guests.id }).from(guests).where(seats)),
+        inArray(emailSuppressions.emailHash, jsonEachIn([...mailboxes])),
       ),
     );
-
-const toConfirmAfresh = (db: Db): SQL =>
-  sql`(${isNotNull(guests.emailConfirmAfter)} or exists ${db
-    .select({ one: sql`1` })
-    .from(guestAccountLinks)
-    .where(eq(guestAccountLinks.guestId, guests.id))})`;
-
-const hashesOf = (db: Db, seats: SQL) =>
-  db
-    .select({ hash: guests.emailHash })
-    .from(guests)
-    .where(and(seats, isNotNull(guests.emailHash)));
-
-/**
- * Forget that addresses were confirmed for the wedding, in the batch that takes
- * them off their seats and ahead of that write. Forgotten are the address of
- * each seat `leaving` picks that has an account link or a time it must be
- * confirmed from ({@link confirmAfreshStatement}), and each address a seat
- * `deleted` picks had withdrawn for itself alone. What held mail back from them
- * goes with the seat, so when one is given to a seat again, whoever reads the
- * mailbox confirms it first. Any other seat with the address confirms it once
- * more too.
- *
- * Such a seat may have had an address before the one it holds, which nothing
- * ties to it. So when `deleted` picks one, every confirmation of an address
- * that no seat but `leaving`'s holds is forgotten as well. `leaving` takes in
- * `deleted`'s seats, and those about to give up the address they hold.
- *
- * Asks whether there is a link, never whether it is stopped, so a host sees the
- * same either way. No opt-out is touched.
- */
-export function forgetConfirmationsStatement(
-  db: Db,
-  weddingId: string,
-  seats: { readonly leaving: SQL; readonly deleted?: SQL },
-): BatchItem<"sqlite"> {
-  const afresh = toConfirmAfresh(db);
-  const { leaving, deleted } = seats;
-  const ofLeaving = inArray(
-    emailConfirmations.emailHash,
-    hashesOf(db, sql`(${leaving} and ${afresh})`),
-  );
-  if (deleted === undefined) {
-    return db
-      .delete(emailConfirmations)
-      .where(and(eq(emailConfirmations.weddingId, weddingId), ofLeaving));
-  }
-  const ofWedding = sql`${guests.familyId} in ${db
-    .select({ id: families.id })
-    .from(families)
-    .where(eq(families.weddingId, weddingId))}`;
-  return db.delete(emailConfirmations).where(
-    and(
-      eq(emailConfirmations.weddingId, weddingId),
-      or(
-        ofLeaving,
-        inArray(emailConfirmations.emailHash, withdrawnBy(db, weddingId, deleted)),
-        and(
-          exists(
-            db
-              .select({ one: sql`1` })
-              .from(guests)
-              .where(sql`(${deleted} and ${afresh})`),
-          ),
-          notInArray(
-            emailConfirmations.emailHash,
-            hashesOf(db, sql`(${ofWedding} and not ${leaving})`),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/**
- * Carry each stopped account link that `links` picks over to its seat, in the
- * batch that deletes those links and ahead of the delete: the seat's own
- * address gets a seat-only `account_stopped` row, so the emails its holder
- * stopped do not start again there, and any other address has to be confirmed
- * afresh ({@link confirmAfreshStatement}). The address is the one on the seat,
- * never compared with the account's, and only that seat is bound, so a link
- * tells nothing about the account and stops nobody else. A seat with no address
- * gets no row, and one already suppressed keeps the row it has. `suppressed`,
- * when given, narrows which of those links' seats get a row; every one of them
- * still confirms afresh.
- */
-export function carryAccountStopStatements(
-  db: Db,
-  links: SQL,
-  now: Date,
-  suppressed?: SQL,
-): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
-  const stopped = and(links, isNotNull(guestAccountLinks.mailStoppedAt));
-  const carried = db
-    .insert(emailSuppressions)
-    .select(
+  const noSeatRow = (reason: Reason, why?: SQL) =>
+    db.insert(emailSuppressions).select(
       db
-        .select({
-          id: sql`lower(hex(randomblob(16)))`.as("id"),
-          weddingId: sql`${guestAccountLinks.weddingId}`.as("wedding_id"),
-          emailHash: sql`${guests.emailHash}`.as("email_hash"),
-          guestId: sql`${guests.id}`.as("guest_id"),
-          reason: bound("account_stopped", emailSuppressions.reason),
-          createdAt: sql`${guestAccountLinks.mailStoppedAt}`.as("created_at"),
-        })
-        .from(guestAccountLinks)
-        .innerJoin(guests, eq(guests.id, guestAccountLinks.guestId))
-        .where(and(stopped, isNotNull(guests.emailHash), suppressed)),
-    )
-    .onConflictDoNothing({ target: SEAT_ROW });
-  const seats = inArray(
-    guests.id,
-    db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(stopped),
-  );
-  return [carried, confirmAfreshStatement(db, seats, now)];
-}
-
-/**
- * The stop an email to a linked account's address asks for, for one batch:
- * every link of that account in the wedding is stopped, the first stop's time
- * kept. When the seat the email was for has no link of that account any more,
- * it keeps the stop itself, as {@link carryAccountStopStatements} would have
- * left it, whatever other seats the account is still linked to.
- * The last statement answers one row when the emails are stopped, and none
- * when nothing was there to stop.
- */
-export function stopAccountMailStatements(
-  db: Db,
-  target: { weddingId: string; guestId: string; osnAccountId: string },
-  now: Date,
-): [...BatchItem<"sqlite">[], BatchItem<"sqlite">] {
-  const linksOfAccount = and(
-    eq(guestAccountLinks.weddingId, target.weddingId),
-    eq(guestAccountLinks.osnAccountId, target.osnAccountId),
-  );
-  const anyLink = db
-    .select({ one: sql`1` })
-    .from(guestAccountLinks)
-    .where(linksOfAccount);
-  const seatUnlinked = notExists(
-    db
-      .select({ one: sql`1` })
-      .from(guestAccountLinks)
-      .where(and(linksOfAccount, eq(guestAccountLinks.guestId, target.guestId))),
+        .select(row(sql`value`, sql`null`, reason))
+        .from(sql`json_each(${JSON.stringify(mailboxes)})`)
+        .where(and(sql`exists ${thisWedding}`, noRow(sql`value`, why))),
+    );
+  const stop = (links: SQL | undefined) =>
+    db.update(guestAccountLinks).set({ accountEmail: null, mailStoppedAt: now }).where(links);
+  if (osnAccountId === null) {
+    // WARNING: the order counts: the rows that name seats are read off the addresses the clear takes.
+    return [
+      moveTimes,
+      ofGuests(
+        mailboxKeyOf(guests.emailHash),
+        sql`${guests.id}`,
+        UNSUBSCRIBED,
+        held,
+      ).onConflictDoNothing({ target: SEAT_ROW }),
+      noSeatRow(UNSUBSCRIBED, shownByAddress),
+      db
+        .update(guests)
+        .set({ ...NO_ADDRESS, updatedAt: now })
+        .where(held),
+      stop(keptSpelling),
+      thisWedding,
+    ];
+  }
+  const ofAccount = and(linksOfWedding, eq(guestAccountLinks.osnAccountId, osnAccountId));
+  const keepsAnother = and(
+    isNotNull(guests.emailHash),
+    inArray(
+      guests.id,
+      db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(ofAccount),
+    ),
   );
   return [
-    db
-      .update(guestAccountLinks)
-      .set({
-        mailStoppedAt: sql`coalesce(${guestAccountLinks.mailStoppedAt}, ${sql.param(now, guestAccountLinks.mailStoppedAt)})`,
-      })
-      .where(linksOfAccount),
-    suppressHeldStatement(
-      db,
-      { weddingId: target.weddingId, guestId: target.guestId, now },
-      sql`${"account_stopped"}`,
-      seatUnlinked,
-    ),
-    confirmAfreshStatement(db, sql`(${eq(guests.id, target.guestId)} and ${seatUnlinked})`, now),
-    db
-      .select({ stopped: sql<number>`1`.mapWith(Number) })
-      .from(weddings)
-      .where(
-        and(
-          eq(weddings.id, target.weddingId),
-          sql`(exists ${anyLink} or exists ${db
-            .select({ one: sql`1` })
-            .from(emailSuppressions)
-            .innerJoin(guests, eq(guests.emailHash, emailSuppressions.emailHash))
-            .where(
-              and(
-                eq(emailSuppressions.weddingId, target.weddingId),
-                eq(guests.id, target.guestId),
-                bindsSeat(sql`${guests.id}`),
-              ),
-            )})`,
+    moveTimes,
+    noSeatRow(ACCOUNT_STOPPED),
+    ofGuests(
+      seatStopKeyOf(guests.emailHash),
+      sql`null`,
+      ACCOUNT_STOPPED,
+      and(
+        keepsAnother,
+        eq(guests.emailSource, "organiser_attested"),
+        noRow(
+          seatStopKeyOf(outerColumn(guests.emailHash)),
+          sql`${emailSuppressions.guestId} = ${outerColumn(guests.id)} and ${emailSuppressions.createdAt} >= ${outerColumn(guests.emailConsentAt)}`,
         ),
       ),
-  ];
-}
-
-/**
- * The stop an email to a seat's own address asks for, for one batch: a
- * wedding-wide `unsubscribed` row for the address, under the seat while it
- * exists and under none once its guest is gone. A repeat moves the row's time
- * on, so the latest stop is the one a later account link is compared with. The
- * last statement answers one row when the address is stopped, and none when
- * the wedding is gone.
- */
-export function unsubscribeAddressStatements(
-  db: Db,
-  target: { weddingId: string; guestId: string; emailHash: string },
-  now: Date,
-): [...BatchItem<"sqlite">[], BatchItem<"sqlite">] {
-  const seat = db
-    .select({ one: sql`1` })
-    .from(guests)
-    .innerJoin(families, eq(families.id, guests.familyId))
-    .where(and(eq(guests.id, target.guestId), eq(families.weddingId, target.weddingId)));
-  const unsubscribed = and(
-    eq(emailSuppressions.weddingId, target.weddingId),
-    eq(emailSuppressions.emailHash, target.emailHash),
-    eq(emailSuppressions.reason, "unsubscribed"),
-  );
-  const ofNoSeat = and(unsubscribed, isNull(emailSuppressions.guestId));
-  const row = (guestId: SQL) => ({
-    id: bound(crypto.randomUUID(), emailSuppressions.id),
-    weddingId: sql`${weddings.id}`.as("wedding_id"),
-    emailHash: bound(target.emailHash, emailSuppressions.emailHash),
-    guestId: guestId.as("guest_id"),
-    reason: bound("unsubscribed", emailSuppressions.reason),
-    createdAt: bound(now, emailSuppressions.createdAt),
-  });
-  return [
+    ),
+    ofGuests(
+      seatStopKeyOf(guests.emailHash),
+      sql`${guests.id}`,
+      ACCOUNT_STOPPED,
+      keepsAnother,
+    ).onConflictDoUpdate({ target: SEAT_ROW, set: { createdAt: sql`excluded.created_at` } }),
     db
       .insert(emailSuppressions)
       .select(
         db
-          .select(row(sql`${target.guestId}`))
-          .from(weddings)
-          .where(and(eq(weddings.id, target.weddingId), sql`exists ${seat}`)),
-      )
-      .onConflictDoUpdate({
-        target: SEAT_ROW,
-        set: { reason: sql`excluded.reason`, createdAt: sql`excluded.created_at` },
-      }),
-    db.update(emailSuppressions).set({ createdAt: now }).where(ofNoSeat),
-    db.insert(emailSuppressions).select(
-      db
-        .select(row(sql`null`))
-        .from(weddings)
-        .where(
-          and(
-            eq(weddings.id, target.weddingId),
-            notExists(seat),
-            notExists(
-              db
-                .select({ one: sql`1` })
-                .from(emailSuppressions)
-                .where(ofNoSeat),
+          .select(
+            row(
+              sql`${LINK_MARK} || ${guestAccountLinks.id}`,
+              sql`${guestAccountLinks.guestId}`,
+              ACCOUNT_STOPPED,
             ),
-          ),
-        ),
-    ),
-    db
-      .select({ stopped: sql<number>`1`.mapWith(Number) })
-      .from(emailSuppressions)
-      .where(unsubscribed)
-      .limit(1),
+          )
+          .from(guestAccountLinks)
+          .where(ofAccount),
+      )
+      .onConflictDoUpdate({ target: SEAT_ROW, set: { createdAt: sql`excluded.created_at` } }),
+    stop(or(keptSpelling, ofAccount)),
+    thisWedding,
   ];
 }
 
 /**
- * Undo what stops mail to an address that `guestId` has just given again, in
- * the batch that stores it: the opt-out that seat holds for it, and one that
- * binds the wedding whose own guest has been deleted, since nobody else is left
- * to undo it. Another guest's opt-out stays theirs to undo.
- *
- * The first statement forgets that the address was confirmed, only where such
- * an ownerless opt-out is there, so every seat with the address waits for
- * whoever reads the mailbox to confirm it.
+ * Lift the stops of the mailbox a confirmation link was sent to, in the name of
+ * `guestId`, asked for at `askedAt`: every unsubscribe it has, whichever seat it
+ * names. A stop of one seat's own address ({@link seatStopKey}) only when it is
+ * `guestId`'s or names no seat: another seat's stop came from its account, and
+ * stays until that seat is asked. Not one made since, or in that same second,
+ * which the link knew nothing of.
  */
-export function undoStopStatements(
+export function confirmAddressStatement(
+  db: Db,
+  { weddingId, emailHash, guestId }: { weddingId: string; emailHash: string; guestId: string },
+  askedAt: Date,
+): BatchItem<"sqlite"> {
+  return db
+    .delete(emailSuppressions)
+    .where(
+      and(
+        eq(emailSuppressions.weddingId, weddingId),
+        inArray(emailSuppressions.emailHash, [mailboxKey(emailHash), seatStopKey(emailHash)]),
+        isUnsubscribe,
+        or(
+          not(isSeatStop),
+          isNull(emailSuppressions.guestId),
+          eq(emailSuppressions.guestId, guestId),
+        ),
+        lt(emailSuppressions.createdAt, askedAt),
+      ),
+    );
+}
+
+/**
+ * Undo the opt-outs of an address that `guestId` has just given again, in the
+ * batch that stores it: the one that seat made, and one that binds the wedding
+ * whose own guest has been deleted, since nobody else is left to undo it.
+ * Another guest's opt-out stays theirs to undo, and an unsubscribe stays until
+ * the mailbox confirms ({@link confirmAddressStatement}).
+ */
+export function undoOptOutStatement(
   db: Db,
   row: { weddingId: string; emailHash: string; guestId: string },
-): [BatchItem<"sqlite">, BatchItem<"sqlite">] {
-  const ofAddress = and(
-    eq(emailSuppressions.weddingId, row.weddingId),
-    eq(emailSuppressions.emailHash, row.emailHash),
-  );
-  const ownerless = and(
-    isNull(emailSuppressions.guestId),
-    sql`not ${seatOnly(sql`${emailSuppressions.reason}`)}`,
-  );
-  return [
-    db.delete(emailConfirmations).where(
+): BatchItem<"sqlite"> {
+  return db
+    .delete(emailSuppressions)
+    .where(
       and(
-        eq(emailConfirmations.weddingId, row.weddingId),
-        eq(emailConfirmations.emailHash, row.emailHash),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(emailSuppressions)
-            .where(and(ofAddress, ownerless)),
+        eq(emailSuppressions.weddingId, row.weddingId),
+        keyedByAddress(sql`${addressKey(row.emailHash)}`),
+        not(isUnsubscribe),
+        or(
+          eq(emailSuppressions.guestId, row.guestId),
+          and(isNull(emailSuppressions.guestId), not(isSeatOnly)),
         ),
       ),
-    ),
-    db
-      .delete(emailSuppressions)
-      .where(and(ofAddress, or(eq(emailSuppressions.guestId, row.guestId), ownerless))),
-  ];
+    );
 }
 
 /**
- * Whether `guestId` itself holds an opt-out for this address. One read of at
- * most one row.
+ * Whether `guestId` removed this address, or lost it to an unsubscribe. One read of at most one
+ * row.
  */
 export function holdsOwnOptOut(row: {
   weddingId: string;
@@ -470,8 +689,7 @@ export function holdsOwnOptOut(row: {
         .from(emailSuppressions)
         .where(
           and(
-            eq(emailSuppressions.weddingId, row.weddingId),
-            eq(emailSuppressions.emailHash, row.emailHash),
+            isRowOf(row.weddingId, sql`${row.emailHash}`),
             eq(emailSuppressions.guestId, row.guestId),
           ),
         )
@@ -482,21 +700,32 @@ export function holdsOwnOptOut(row: {
   }).pipe(Effect.withSpan("cire.suppression.read"));
 }
 
+/**
+ * Why mail to an address is held back, as the hosts are told it: the one that
+ * decides when there are two, since an `opted_out` address is not even asked to
+ * confirm. `unsubscribed`: the next send asks its mailbox to confirm.
+ */
+export type Suppression = "unsubscribed" | "opted_out";
+
 /** The suppression list's answer for some addresses, seat by seat. */
 interface Suppressions {
   /**
-   * Whether the address hashed `hash` is suppressed for `guestId`'s seat: a
-   * wedding-wide row for it, or that seat's own seat-only row.
+   * What holds back mail to the address hashed `hash` once the hosts give it
+   * to `guestId`'s seat, or null: {@link bindsSeat}'s rows for it that are
+   * {@link shownByAddress}.
    */
-  readonly has: (hash: string, guestId: string) => boolean;
+  readonly of: (hash: string, guestId: string) => Suppression | null;
 }
 
-const NOTHING_SUPPRESSED: Suppressions = { has: () => false };
+const NOTHING_SUPPRESSED: Suppressions = { of: () => null };
+
+const LISTED = sql.identifier("listed");
 
 /**
  * The suppression list for `hashes`. One read, bounded by the hashes asked
- * about (they ride as one bound parameter) and the seats that withdrew each,
- * none for an empty list.
+ * about (they ride as one bound parameter) and the seats that have a row for each,
+ * none for an empty list: a range on the index for each key, so a removal whose
+ * row holds a whole `hashGuestEmail` is found too.
  */
 export function suppressedAmong(
   weddingId: string,
@@ -508,30 +737,30 @@ export function suppressedAmong(
     const rows = yield* dbQuery(() =>
       db
         .select({
-          hash: emailSuppressions.emailHash,
-          guestId: emailSuppressions.guestId,
-          reason: emailSuppressions.reason,
+          hash: sql<string>`${listedKey}`.as("hash"),
+          seat: sql<string | null>`case when ${isSeatOnly} then ${emailSuppressions.guestId} end`,
+          why: sql<Suppression>`case when ${isUnsubscribe} then 'unsubscribed' else 'opted_out' end`,
         })
-        .from(emailSuppressions)
+        .from(
+          sql`json_each(${JSON.stringify([...new Set(hashes.flatMap((h) => [addressKey(h), mailboxKey(h), seatStopKey(h)]))])}) as ${LISTED} cross join ${emailSuppressions}`,
+        )
         .where(
           and(
             eq(emailSuppressions.weddingId, weddingId),
-            inArray(emailSuppressions.emailHash, jsonEachIn([...new Set(hashes)])),
+            keyedByAddress(sql`${LISTED}.value`),
+            shownByAddress,
           ),
         )
         .all(),
     );
-    const wedding = new Set<string>();
-    const seats = new Map<string, Set<string | null>>();
-    for (const r of rows) {
-      if (!SEAT_ONLY.has(r.reason)) {
-        wedding.add(r.hash);
-      } else {
-        seats.set(r.hash, (seats.get(r.hash) ?? new Set()).add(r.guestId));
-      }
-    }
+    const list = new Set(rows.map((r) => `${r.why}\n${r.hash}\n${r.seat ?? ""}`));
+    const listed = (why: Suppression, key: string, guestId: string) =>
+      list.has(`${why}\n${key}\n`) || list.has(`${why}\n${key}\n${guestId}`);
     const answer: Suppressions = {
-      has: (hash, guestId) => wedding.has(hash) || (seats.get(hash)?.has(guestId) ?? false),
+      of: (hash, guestId) => {
+        if (listed("opted_out", addressKey(hash), guestId)) return "opted_out";
+        return listed("unsubscribed", mailboxKey(hash), guestId) ? "unsubscribed" : null;
+      },
     };
     return answer;
   }).pipe(Effect.withSpan("cire.suppression.read"));

@@ -54,7 +54,11 @@ import {
   releaseWeddingHolds,
   type WeddingHoldError,
 } from "./deletion-replay-holds";
-import { suppressCurrentStatement } from "./email-suppression";
+import {
+  leaveUnsubscribesStatement,
+  NO_ADDRESS,
+  suppressCurrentStatement,
+} from "./email-suppression";
 
 /** The kinds cire-api records, the only ones its replay applies. */
 export const CIRE_REPLAY_KINDS = [
@@ -97,8 +101,11 @@ export const CIRE_REPLAY_RELEASE_MAX = 200;
 export const CIRE_REPLAY_COST = {
   /** A wedding's read, the write of its end state, and its hold. */
   wedding: 3,
-  /** A guest's opt-out, the address cleared, and the read of whether the seat stands. */
-  guest: 3,
+  /**
+   * The seat taken off its unsubscribes, its guest's opt-out, the address
+   * cleared, and the read of whether the seat stands.
+   */
+  guest: 4,
   /** The read of the seats an account still holds on weddings a later deletion settled. */
   seatsLeft: 1,
   /** The hold on the weddings an account's records list as deleted. */
@@ -797,20 +804,13 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         isNull(guests.emailConsentAt),
         lt(guests.emailConsentAt, finished),
       );
-      const [, cleared, standing] = yield* guestQuery(() =>
+      const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
+          leaveUnsubscribesStatement(db, { weddingId: newest.weddingId, guestId }, restored),
           suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }, restored),
           db
             .update(guests)
-            .set({
-              email: null,
-              emailHash: null,
-              emailSource: null,
-              emailConsentAt: null,
-              emailConsentVersion: null,
-              emailAttestedByOsnProfileId: null,
-              updatedAt: now,
-            })
+            .set({ ...NO_ADDRESS, updatedAt: now })
             .where(and(eq(guests.id, guestId), isNotNull(guests.email), restored))
             .returning({ id: guests.id }),
           db.select({ email: guests.email }).from(guests).where(eq(guests.id, guestId)),

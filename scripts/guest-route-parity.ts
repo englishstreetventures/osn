@@ -383,7 +383,8 @@ export function probePaths(clientDir: string, publicDir: string): readonly strin
   ];
 }
 
-const withoutOrigin = (value: string, ownOrigin: string): string => value.replaceAll(ownOrigin, "");
+const withoutOrigins = (value: string, origins: readonly string[]): string =>
+  origins.reduce((rest, origin) => rest.replaceAll(origin, ""), value);
 
 const collapse = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
@@ -404,8 +405,8 @@ const decode = (text: string): string =>
     return NAMED.get(name.toLowerCase()) ?? whole;
   });
 
-/** The landmarks of `html`, each value without `ownOrigin`. */
-export async function landmarks(html: string, ownOrigin: string): Promise<Landmarks> {
+/** The landmarks of `html`, each value without any of `origins`. */
+export async function landmarks(html: string, origins: readonly string[]): Promise<Landmarks> {
   let title = "";
   let inTitle = false;
   let lang = "";
@@ -479,7 +480,7 @@ export async function landmarks(html: string, ownOrigin: string): Promise<Landma
     })
     .transform(new Response(html))
     .text();
-  const clean = (value: string) => withoutOrigin(decode(value), ownOrigin);
+  const clean = (value: string) => withoutOrigins(decode(value), origins);
   const sorted = (values: Set<string>) => [...values].map(clean).toSorted();
   return {
     title: clean(collapse(title)),
@@ -494,12 +495,15 @@ export async function landmarks(html: string, ownOrigin: string): Promise<Landma
   };
 }
 
-/** What one answer shows, every value without the answering side's own origin. */
-export async function observe(response: Response, ownOrigin: string): Promise<Observation> {
+/** What one answer shows, every value without any of `origins`: the answering side's `strip` ({@link sides}). */
+export async function observe(
+  response: Response,
+  origins: readonly string[],
+): Promise<Observation> {
   const headers: Record<string, string> = {};
   for (const name of COMPARED_HEADERS) {
     const value = response.headers.get(name);
-    if (value !== null) headers[name] = withoutOrigin(value, ownOrigin);
+    if (value !== null) headers[name] = withoutOrigins(value, origins);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (response.status >= 300 && response.status < 400) {
@@ -510,7 +514,7 @@ export async function observe(response: Response, ownOrigin: string): Promise<Ob
     return {
       status: response.status,
       headers,
-      body: { kind: "html", landmarks: await landmarks(html, ownOrigin) },
+      body: { kind: "html", landmarks: await landmarks(html, origins) },
     };
   }
   return {
@@ -964,10 +968,42 @@ async function ask(
   }
 }
 
-interface Side {
+/** One side of the comparison: where it is asked, how, and the origins dropped from its answers. */
+export interface Side {
   readonly origin: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly edge: boolean;
+  readonly strip: readonly string[];
+}
+
+/** The two sides of one run. */
+export interface Sides {
+  readonly alchemy: Side;
+  readonly wrangler: Side;
+}
+
+/**
+ * The two sides. Each drops its own origin from what it answers. The Wrangler
+ * side also drops the guest site's origin, which the build bakes in as
+ * `PUBLIC_SITE_URL` and writes into absolute URLs such as `og:url`: the
+ * Alchemy side serves at that origin and drops it as its own, so without this
+ * the same baked value would read as a difference.
+ */
+export function sides(options: Pick<Options, "origin" | "access">, referenceOrigin: string): Sides {
+  return {
+    alchemy: {
+      origin: options.origin,
+      headers: { "user-agent": CI_USER_AGENT, ...options.access },
+      edge: true,
+      strip: [options.origin],
+    },
+    wrangler: {
+      origin: referenceOrigin,
+      headers: {},
+      edge: false,
+      strip: [referenceOrigin, options.origin],
+    },
+  };
 }
 
 type Seen = { readonly observation: Observation } | { readonly failure: string };
@@ -980,7 +1016,7 @@ async function look(side: Side, path: string, deadline: number): Promise<Seen> {
       const reason = blockedReason(url, response, "");
       if (reason !== undefined) return { failure: `${path}: ${reason}` };
     }
-    return { observation: await observe(response, side.origin) };
+    return { observation: await observe(response, side.strip) };
   } catch (error) {
     return {
       failure: `${path}: no answer from ${side.edge ? "the Alchemy upload" : "Wrangler"} (${error instanceof Error ? error.message : String(error)})`,
@@ -1186,12 +1222,7 @@ export async function run(options: Options, context: RunContext): Promise<Report
   process.once("SIGINT", stopOnSignal);
   try {
     control.push(...(await controlled));
-    const alchemy: Side = {
-      origin: options.origin,
-      headers: { "user-agent": CI_USER_AGENT, ...options.access },
-      edge: true,
-    };
-    const wrangler: Side = { origin: reference.origin, headers: {}, edge: false };
+    const { alchemy, wrangler } = sides(options, reference.origin);
     const results: ProbeResult[] = [];
     for (const path of probes) {
       if (remaining(deadline) === 0) {

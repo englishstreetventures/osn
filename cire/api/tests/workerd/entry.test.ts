@@ -11,7 +11,7 @@ import {
   type GuestLinkTarget,
   sealGuestLink,
 } from "../../src/lib/guest-comms-links";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wedding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
@@ -203,7 +203,9 @@ describe("the guest email links on workerd", () => {
     sealGuestLink((await deriveGuestLinkKeys(SECRET))[link], {
       weddingId: W,
       guestId: `gst_${W}`,
-      to: { address: await hashGuestEmail(W, "ada@example.test") },
+      emailHash: await hashGuestEmail(W, "ada@example.test"),
+      osnAccountId: null,
+      sentAt: new Date(),
       ...target,
     });
 
@@ -232,16 +234,15 @@ describe("the guest email links on workerd", () => {
   const titleOf = (page: string): string => /<title>(.*?)<\/title>/.exec(page)?.[1] ?? page;
 
   const stops = async () =>
-    (await d1.prepare("SELECT guest_id, reason FROM email_suppressions").all()).results;
+    (await d1.prepare("SELECT email_hash, reason FROM email_suppressions").all()).results;
 
-  it("compiles every route the links and a host's unlink use", () => {
+  it("compiles every route the links use", () => {
     expect(built.routes).toEqual(
       expect.arrayContaining([
         "GET /api/guest-comms/unsubscribe",
         "POST /api/guest-comms/unsubscribe",
         "GET /api/guest-comms/confirm",
         "POST /api/guest-comms/confirm",
-        "DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link",
       ]),
     );
   });
@@ -264,11 +265,16 @@ describe("the guest email links on workerd", () => {
       "content-security-policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
-    expect(await stops()).toEqual([{ guest_id: `gst_${W}`, reason: "unsubscribed" }]);
+    expect(await stops()).toEqual([
+      {
+        email_hash: mailboxKey(await hashGuestEmail(W, "ada@example.test")),
+        reason: "unsubscribed",
+      },
+    ]);
   });
 
   it("answers each link with its own pages, and opens neither with the other's token", async () => {
-    const other = { weddingId: W, guestId: `gst_${W}`, to: { address: "a".repeat(64) } };
+    const other = { emailHash: "a".repeat(128) };
     expect(await open("GET", "confirm", await tokenFor("confirm", other))).toMatchObject({
       status: 200,
       title: "Confirm your email",
