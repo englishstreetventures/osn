@@ -1,11 +1,13 @@
 import { weddings, weddingUpgradePurchases } from "@cire/db";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Clock, Data, Duration, Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery, driverErrorText } from "../db";
 import { metricUpgradeCheckoutStarted, metricUpgradeInlineSettle } from "../metrics";
 import {
   BILLING_CALL_TIMEOUT,
+  type BillingBinding,
+  createPurchaseClient,
   PURCHASE_CALL_TIMEOUT,
   type ProductOffer,
   type PurchaseClient,
@@ -15,7 +17,13 @@ import {
   type WeddingProductId,
 } from "./billing";
 import { normaliseTier, type PaidTier, type Tier, TIERS, tierAtLeast, tierRankSql } from "./tiers";
-import type { PurchaseSettler } from "./upgrade-settle";
+import {
+  createPurchaseSettler,
+  type PurchaseSettler,
+  type PurchaseSettlerDeps,
+  type SettledRow,
+  type SettleResult,
+} from "./upgrade-settle";
 import { STALE_PENDING_MS, tierForProduct, upgradeConflictReason } from "./upgrades";
 
 /** A start that cannot hand out a page: nothing to sell, or a purchase that has not settled yet. */
@@ -39,6 +47,14 @@ export class UpgradeWriteError extends Data.TaggedError("UpgradeWriteError")<{
   readonly op: string;
   readonly reason: string;
 }> {}
+
+/**
+ * How long one start may run, every call to the billing Worker and the settle
+ * included. With less left than the next call's own budget, the start answers
+ * `processing` and leaves the rest to the queue, which settles whatever a
+ * start leaves; the Worker's calls are safe to make again.
+ */
+export const START_BUDGET = "20 seconds";
 
 /** What a tier's card in the upgrade dialog says. */
 export const UPGRADE_COPY = {
@@ -111,6 +127,10 @@ interface OpenRow {
   readonly fromTier: "ivory" | "gold" | null;
   readonly sessionId: string | null;
   readonly createdAt: Date;
+}
+
+interface PolledRow extends SettledRow {
+  readonly holder: OpenRow["holder"];
 }
 
 interface Opening {
@@ -189,13 +209,24 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
       }),
     );
 
-  const settleNow = (reference: string, caller: "start" | "poll") =>
-    deps.settler.settle(reference).pipe(
-      Effect.tap((answer) => Effect.sync(() => metricUpgradeInlineSettle(caller, answer))),
+  const settleNow = (reference: string, caller: "start" | "poll", within?: Duration.Duration) => {
+    const settling = deps.settler.settle(reference);
+    const bounded =
+      within === undefined
+        ? settling
+        : settling.pipe(
+            Effect.timeoutOrElse({
+              duration: within,
+              orElse: () => Effect.succeed<SettleResult>({ answer: "retry" }),
+            }),
+          );
+    return bounded.pipe(
+      Effect.tap(({ answer }) => Effect.sync(() => metricUpgradeInlineSettle(caller, answer))),
       Effect.withSpan(
         caller === "start" ? "cire.upgrade.start.settle" : "cire.upgrade.poll.settle",
       ),
     );
+  };
 
   const cannotCreate = (reason: Refusal, purchaseId: string, weddingId: string) =>
     reason === "return_url_refused"
@@ -286,6 +317,10 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
     Effect.gen(function* () {
       if (!input.selling) return yield* Effect.fail(new UpgradeUnavailable({ tier: input.tier }));
       const db = yield* DbService;
+      const startedAt = yield* Clock.currentTimeMillis;
+      const budgetLeft = Clock.currentTimeMillis.pipe(
+        Effect.map((at) => Duration.toMillis(START_BUDGET) - (at - startedAt)),
+      );
       let offers: readonly ProductOffer[] | null = null;
       let settled: { readonly rowId: string; readonly refusal: Refusal } | null = null;
 
@@ -305,6 +340,15 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
 
         const product = productFor(input.tier, from);
         if (product === null) return yield* conflict("already_held");
+
+        const row = opening.pending;
+        let stale: OpenRow | null = null;
+        if (row !== null && row.holder === "stripe_platform") {
+          const old = row.sessionId === null && now() - row.createdAt.getTime() > STALE_PENDING_MS;
+          if (!old) return yield* conflict("processing");
+          stale = row;
+        }
+        const open = row !== null && row.holder === "billing_worker" ? row : null;
 
         if (offers === null) {
           const listed = yield* Effect.result(deps.purchases.products(PURCHASE_CALL_TIMEOUT));
@@ -337,15 +381,6 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           amountMinor: offer.unitAmount,
           currency: offer.currency,
         };
-
-        const row = opening.pending;
-        let stale: OpenRow | null = null;
-        if (row !== null && row.holder === "stripe_platform") {
-          const old = row.sessionId === null && now() - row.createdAt.getTime() > STALE_PENDING_MS;
-          if (!old) return yield* conflict("processing");
-          stale = row;
-        }
-        const open = row !== null && row.holder === "billing_worker" ? row : null;
 
         const failOn = (
           reason: Refusal,
@@ -385,6 +420,14 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           }
         };
 
+        const purchaseWithin = (request: PurchaseRequest) =>
+          Effect.gen(function* () {
+            if ((yield* budgetLeft) < Duration.toMillis(PURCHASE_CALL_TIMEOUT)) {
+              return yield* conflict("processing");
+            }
+            return yield* Effect.result(deps.purchases.purchase(request));
+          });
+
         const openNew = (replaces: OpenRow | null, site: CallSite) =>
           Effect.gen(function* () {
             const purchaseId = newId("upg");
@@ -394,10 +437,8 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
               successUrl: input.successUrlFor(purchaseId),
               cancelUrl: input.cancelUrl,
             };
-            const answered = yield* Effect.result(
-              deps.purchases.purchase(
-                replaces === null ? request : { ...request, replaces: replaces.id },
-              ),
+            const answered = yield* purchaseWithin(
+              replaces === null ? request : { ...request, replaces: replaces.id },
             );
             if (answered._tag === "Failure") {
               return yield* failOn(answered.failure.reason, purchaseId, site);
@@ -435,14 +476,12 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
 
         const reuse = (held: OpenRow) =>
           Effect.gen(function* () {
-            const answered = yield* Effect.result(
-              deps.purchases.purchase({
-                reference: held.id,
-                product: sale.product,
-                successUrl: input.successUrlFor(held.id),
-                cancelUrl: input.cancelUrl,
-              }),
-            );
+            const answered = yield* purchaseWithin({
+              reference: held.id,
+              product: sale.product,
+              successUrl: input.successUrlFor(held.id),
+              cancelUrl: input.cancelUrl,
+            });
             if (answered._tag === "Failure") {
               return yield* failOn(answered.failure.reason, held.id, "reuse");
             }
@@ -498,7 +537,9 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           if ("purchaseId" in replaced) return replaced;
           return yield* conflict("processing");
         }
-        yield* settleNow(open.id, "start");
+        const within = yield* budgetLeft;
+        if (within < Duration.toMillis(BILLING_CALL_TIMEOUT)) return yield* conflict("processing");
+        yield* settleNow(open.id, "start", Duration.millis(within));
         settled = { rowId: open.id, refusal: step.refusal };
       }
       return yield* Effect.fail(new UpgradeConflict({ reason: "processing" }));
@@ -562,17 +603,46 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
               )
               .all();
           return primary ? fromPrimary(read) : read();
-        }).pipe(Effect.map((rows) => rows[0] ?? null));
+        }).pipe(Effect.map((rows): PolledRow | null => rows[0] ?? null));
 
-      let row = yield* readRow(false);
+      const row = yield* readRow(false);
+      let seen: SettledRow | null = row;
       if (row?.holder === "billing_worker" && row.status === "pending") {
-        const answer = yield* settleNow(purchaseId, "poll");
-        if (answer === "done") row = yield* readRow(true);
+        const settled = yield* settleNow(purchaseId, "poll");
+        if (settled.lastRead !== undefined) seen = settled.lastRead.row;
+        else if (settled.answer === "done") seen = yield* readRow(true);
       }
-      return row === null ? null : { status: row.status, tier: tierForProduct(row.product) };
+      return seen === null ? null : { status: seen.status, tier: tierForProduct(seen.product) };
     }).pipe(Effect.withSpan("cire.upgrade.purchaseStatus"));
 
   return { catalogue, startPurchase, purchaseStatus };
 }
 
 export type UpgradeShop = ReturnType<typeof createUpgradeShop>;
+
+/** What {@link createBillingUpgradeShop} settles with, beside the binding. */
+export interface BillingUpgradeShopOptions {
+  readonly notifyRefund?: PurchaseSettlerDeps["notifyRefund"];
+  readonly fromPrimary?: UpgradeShopDeps["fromPrimary"];
+}
+
+/**
+ * The shop over the `BILLING` binding, as cire-api mounts it: the start's and
+ * the catalogue's own calls at the budgets they name, and every call of a
+ * settle a person waits on, the start's and the poll's, at
+ * {@link BILLING_CALL_TIMEOUT}.
+ */
+export function createBillingUpgradeShop(
+  binding: BillingBinding,
+  options: BillingUpgradeShopOptions = {},
+): UpgradeShop {
+  return createUpgradeShop({
+    purchases: createPurchaseClient(binding),
+    settler: createPurchaseSettler({
+      purchases: createPurchaseClient(binding, { timeout: BILLING_CALL_TIMEOUT }),
+      notifyRefund: options.notifyRefund,
+      fromPrimary: options.fromPrimary,
+    }),
+    fromPrimary: options.fromPrimary,
+  });
+}

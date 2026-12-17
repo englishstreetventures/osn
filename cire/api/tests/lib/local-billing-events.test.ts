@@ -16,7 +16,7 @@ function events(answer: SettleAnswer = "done") {
       settle: (reference) =>
         Effect.sync(() => {
           settled.push(reference);
-          return answer;
+          return { answer };
         }),
     },
     run: (effect) => Effect.runPromise(effect.pipe(Effect.provideService(DbService, {} as never))),

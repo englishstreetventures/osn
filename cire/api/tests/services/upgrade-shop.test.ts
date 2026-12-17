@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { Effect } from "effect";
+import { Effect, Fiber, Option, Tracer } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
@@ -8,11 +9,18 @@ import { CIRE_METRICS } from "../../src/metrics";
 import {
   type BillingBinding,
   createPurchaseClient,
+  type ProductOffer,
+  type PurchaseClient,
+  PurchaseRefused,
   type PurchaseStatus,
 } from "../../src/services/billing";
 import type { PaidTier, Tier } from "../../src/services/tiers";
-import { createPurchaseSettler } from "../../src/services/upgrade-settle";
-import { createUpgradeShop } from "../../src/services/upgrade-shop";
+import {
+  createPurchaseSettler,
+  type PurchaseSettler,
+  type SettleResult,
+} from "../../src/services/upgrade-settle";
+import { createBillingUpgradeShop, createUpgradeShop } from "../../src/services/upgrade-shop";
 import { beforeStatement, failLikeD1 } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -227,7 +235,10 @@ const tierOf = (db: Db, id = WEDDING): string =>
 function shopFor(
   db: Db,
   w: Worker,
-  over: { readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A> } = {},
+  over: {
+    readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
+    readonly tracer?: Tracer.Tracer;
+  } = {},
 ) {
   let minted = 0;
   let settled = 0;
@@ -245,8 +256,12 @@ function shopFor(
     newId,
     ...(over.fromPrimary ? { fromPrimary: over.fromPrimary } : {}),
   });
+  const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    over.tracer === undefined ? effect : effect.pipe(Effect.withTracer(over.tracer));
   const provide = <A, E>(effect: Effect.Effect<A, E, DbService>) =>
-    Effect.runPromise(Effect.result(effect).pipe(Effect.provideService(DbService, db as never)));
+    Effect.runPromise(
+      Effect.result(traced(effect)).pipe(Effect.provideService(DbService, db as never)),
+    );
   return {
     start: (tier: PaidTier, { selling = true }: { readonly selling?: boolean } = {}) =>
       provide(
@@ -261,12 +276,12 @@ function shopFor(
       ),
     poll: (purchaseId: string, weddingId = WEDDING) =>
       Effect.runPromise(
-        shop
-          .purchaseStatus(weddingId, purchaseId)
-          .pipe(Effect.provideService(DbService, db as never)),
+        traced(shop.purchaseStatus(weddingId, purchaseId)).pipe(
+          Effect.provideService(DbService, db as never),
+        ),
       ),
     catalogue: async (tier: Tier, selling = true) => {
-      const answer = await Effect.runPromise(Effect.result(shop.catalogue(tier, selling)));
+      const answer = await Effect.runPromise(Effect.result(traced(shop.catalogue(tier, selling))));
       return answer._tag === "Success"
         ? { entries: answer.success }
         : { failed: (answer.failure as { _tag: string })._tag };
@@ -420,10 +435,10 @@ describe("what the start refuses before it asks the Worker to sell", () => {
     expect(tierOf(db)).toBe("gold");
   });
 
-  it("18. answers processing for an old-shape purchase that holds a page", async () => {
+  it("18. answers processing for an old-shape purchase that holds a page, asking the Worker nothing", async () => {
     const { w, db, shop } = setup({ open: { shape: "stripe_platform" } });
     expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
-    expect(w.count("purchase")).toBe(0);
+    expect(w.calls).toEqual([]);
     expect(rows(db).map((r) => r.status)).toEqual(["pending"]);
   });
 });
@@ -604,7 +619,7 @@ describe("a purchase with no open row", () => {
       expect(failure(await shop.start("gold")), String(age)).toMatchObject({
         reason: "processing",
       });
-      expect(w.count("purchase"), String(age)).toBe(0);
+      expect(w.calls, String(age)).toEqual([]);
     }
   });
 
@@ -1087,6 +1102,31 @@ describe("the return poll", () => {
     ).toBe(unknown);
   });
 
+  const pollOnPrimary = (status: PurchaseStatus, amountTotal: number | null) => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    seedRow(db);
+    const { fromPrimary, onPrimary } = primaryReads(db);
+    const w = worker();
+    w.held.set(OPEN_ID, { product: "wedding_gold", status, sessionId: "cs_open", amountTotal });
+    return { db, w, onPrimary, shop: shopFor(db, w, { fromPrimary }) };
+  };
+
+  it("25c. answers what the settle's own read found when the settle wrote nothing, reading no more", async () => {
+    const { w, onPrimary, shop } = pollOnPrimary("open", null);
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "pending", tier: "gold" });
+    expect(onPrimary).toHaveLength(1);
+    expect(onPrimary[0]).toMatch(/from \(select 1\)/);
+    expect(w.count("purchaseStatus")).toBe(1);
+  });
+
+  it("25d. reads the row again, from the primary, after a settle that wrote", async () => {
+    const { onPrimary, shop } = pollOnPrimary("paid", 7900);
+    expect(await shop.poll(OPEN_ID)).toEqual({ status: "succeeded", tier: "gold" });
+    expect(onPrimary).toHaveLength(2);
+    expect(onPrimary[1]).toMatch(/from "wedding_upgrade_purchases" where/);
+  });
+
   it("26. reads a purchase that has left pending without asking the Worker or the primary", async () => {
     for (const status of ["succeeded", "expired", "auto_refunded", "mismatch"]) {
       const db = createDb(":memory:");
@@ -1120,5 +1160,264 @@ describe("the return poll", () => {
     expect(
       await counterValue(CIRE_METRICS.upgradeInlineSettles, { caller: "poll", answer: "retry" }),
     ).toBe(retries + 1);
+  });
+});
+
+const OFFERS: readonly ProductOffer[] = (Object.keys(PRICES) as Product[]).map((productId) => ({
+  productId,
+  name: productId,
+  currency: "AUD",
+  unitAmount: PRICES[productId],
+  available: true,
+}));
+
+const unreachedCall = () => Effect.die(new Error("the start never makes this call"));
+
+function timedShop(
+  db: Db,
+  {
+    productsAfter = 0,
+    reuseAfter = 0,
+    settle = Effect.succeed<SettleResult>({ answer: "done" }),
+  }: {
+    readonly productsAfter?: number;
+    readonly reuseAfter?: number;
+    readonly settle?: Effect.Effect<SettleResult, never, DbService>;
+  } = {},
+) {
+  const calls: string[] = [];
+  const settles: string[] = [];
+  const purchases: PurchaseClient = {
+    products: () =>
+      Effect.sleep(`${productsAfter} millis`).pipe(
+        Effect.tap(() => Effect.sync(() => calls.push("products"))),
+        Effect.as(OFFERS),
+      ),
+    purchase: (input) => {
+      calls.push(input.replaces === undefined ? `purchase ${input.reference}` : "replace");
+      return input.reference === OPEN_ID
+        ? Effect.sleep(`${reuseAfter} millis`).pipe(
+            Effect.andThen(
+              Effect.fail(new PurchaseRefused({ method: "purchase", reason: "reference_used" })),
+            ),
+          )
+        : Effect.succeed({
+            ok: true as const,
+            sessionId: "cs_new",
+            url: "https://checkout.stripe.com/c/pay/cs_new",
+            reused: false,
+            expiresAt: NOW_MS + 1000,
+          });
+    },
+    purchaseStatus: unreachedCall,
+    completePurchase: unreachedCall,
+    refundPurchase: unreachedCall,
+    acknowledgePurchase: unreachedCall,
+  };
+  const settler: PurchaseSettler = {
+    settle: (reference) =>
+      Effect.suspend(() => {
+        settles.push(reference);
+        return settle;
+      }),
+  };
+  const shop = createUpgradeShop({
+    purchases,
+    settler,
+    now: () => NOW_MS,
+    newId: (p) => `${p}_new1`,
+  });
+  const start = shop.startPurchase({
+    weddingId: WEDDING,
+    tier: "gold",
+    actorProfileId: OWNER,
+    successUrlFor: (purchaseId) => `https://host.test/?upgrade=${purchaseId}`,
+    cancelUrl: "https://host.test/",
+    selling: true,
+  });
+  return { start, calls, settles };
+}
+
+const settling = () => TestClock.withLive(Effect.sleep("20 millis"));
+
+const runStepByStep = <A, E>(
+  db: Db,
+  run: Effect.Effect<A, E, DbService>,
+  steps: readonly number[],
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(Effect.result(run));
+      yield* settling();
+      for (const [index, step] of steps.entries()) {
+        const last = index === steps.length - 1;
+        yield* TestClock.adjust(`${last ? step - 1 : step} millis`);
+        yield* settling();
+      }
+      const early = fiber.pollUnsafe() !== undefined;
+      yield* TestClock.adjust("1 millis");
+      yield* settling();
+      return { early, outcome: yield* Fiber.join(fiber) };
+    }).pipe(Effect.provideService(DbService, db as never), Effect.provide(TestClock.layer())),
+  );
+
+describe("the start's one budget of 20 s", () => {
+  const openRow = () => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    seedRow(db);
+    return db;
+  };
+
+  it("answers processing, settling nothing, with less left than one settle call", async () => {
+    const db = openRow();
+    const { start, calls, settles } = timedShop(db, { productsAfter: 8500, reuseAfter: 8501 });
+    const { early, outcome } = await runStepByStep(db, start, [8500, 8501]);
+    expect(early).toBe(false);
+    expect(outcome).toMatchObject({ failure: { _tag: "UpgradeConflict", reason: "processing" } });
+    expect(settles).toEqual([]);
+    expect(calls).toEqual(["products", `purchase ${OPEN_ID}`]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([[OPEN_ID, "pending"]]);
+  });
+
+  it("settles with exactly one settle call's budget left", async () => {
+    const db = openRow();
+    const { start, settles } = timedShop(db, { productsAfter: 8500, reuseAfter: 8500 });
+    const { outcome } = await runStepByStep(db, start, [8500, 8500]);
+    expect(outcome).toMatchObject({ failure: { reason: "processing" } });
+    expect(settles).toEqual([OPEN_ID]);
+  });
+
+  it("answers processing after the settle, opening no second page, with less left than one purchase call", async () => {
+    const db = openRow();
+    const { start, calls, settles } = timedShop(db, { productsAfter: 500, reuseAfter: 9900 });
+    const { outcome } = await runStepByStep(db, start, [500, 9900]);
+    expect(outcome).toMatchObject({ failure: { _tag: "UpgradeConflict", reason: "processing" } });
+    expect(settles).toEqual([OPEN_ID]);
+    expect(calls).toEqual(["products", `purchase ${OPEN_ID}`]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([[OPEN_ID, "pending"]]);
+  });
+
+  it("replaces the page with exactly one purchase call's budget left", async () => {
+    const db = openRow();
+    const { start, calls } = timedShop(db, { reuseAfter: 10_000 });
+    const { outcome } = await runStepByStep(db, start, [10_000]);
+    expect(outcome).toMatchObject({ success: { purchaseId: "upg_new1", reused: false } });
+    expect(calls).toEqual(["products", `purchase ${OPEN_ID}`, "replace"]);
+  });
+
+  it("cuts a settle short at the budget, and answers processing at 20 s", async () => {
+    const db = openRow();
+    const retries = await counterValue(CIRE_METRICS.upgradeInlineSettles, {
+      caller: "start",
+      answer: "retry",
+    });
+    const { start, calls, settles } = timedShop(db, { settle: Effect.never });
+    const { early, outcome } = await runStepByStep(db, start, [20_000]);
+    expect(early).toBe(false);
+    expect(outcome).toMatchObject({ failure: { _tag: "UpgradeConflict", reason: "processing" } });
+    expect(settles).toEqual([OPEN_ID]);
+    expect(calls).toEqual(["products", `purchase ${OPEN_ID}`]);
+    expect(
+      await counterValue(CIRE_METRICS.upgradeInlineSettles, { caller: "start", answer: "retry" }),
+    ).toBe(retries + 1);
+  });
+});
+
+describe("how long the shop as cire-api mounts it waits on the billing Worker", () => {
+  const hanging = (method: "products" | "purchaseStatus") =>
+    fakeBillingBinding({ [method]: () => new Promise(() => {}) }).binding;
+
+  it("gives the start's products call 10 s", async () => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    const shop = createBillingUpgradeShop(hanging("products"));
+    const { early, outcome } = await runStepByStep(
+      db,
+      shop.startPurchase({
+        weddingId: WEDDING,
+        tier: "gold",
+        actorProfileId: OWNER,
+        successUrlFor: () => "https://host.test/",
+        cancelUrl: "https://host.test/",
+        selling: true,
+      }),
+      [10_000],
+    );
+    expect(early).toBe(false);
+    expect(outcome).toMatchObject({ failure: { _tag: "UpgradeProviderError" } });
+  });
+
+  it("gives the catalogue's products call 3 s", async () => {
+    const db = createDb(":memory:");
+    const shop = createBillingUpgradeShop(hanging("products"));
+    const { early, outcome } = await runStepByStep(db, shop.catalogue("ivory", true), [3000]);
+    expect(early).toBe(false);
+    expect(outcome).toMatchObject({ failure: { _tag: "UpgradeProviderError" } });
+  });
+
+  it("answers the poll with the row as read once the settle's call has waited 3 s", async () => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    seedRow(db);
+    const shop = createBillingUpgradeShop(hanging("purchaseStatus"));
+    const { early, outcome } = await runStepByStep(
+      db,
+      shop.purchaseStatus(WEDDING, OPEN_ID),
+      [3000],
+    );
+    expect(early).toBe(false);
+    expect(outcome).toMatchObject({ success: { status: "pending", tier: "gold" } });
+  });
+});
+
+describe("the spans the shop opens", () => {
+  function recorder() {
+    const opened: { name: string; parent: string | null }[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const parent = Option.getOrUndefined(options.parent);
+        opened.push({
+          name: options.name,
+          parent: parent !== undefined && parent._tag === "Span" ? parent.name : null,
+        });
+        return new Tracer.NativeSpan(options);
+      },
+    });
+    const upgrade = () => opened.filter((span) => span.name.startsWith("cire.upgrade."));
+    return { tracer, upgrade, clear: () => opened.splice(0) };
+  }
+
+  it("names the start's settle apart from the poll's, each under its own request", async () => {
+    const spans = recorder();
+    const db = createDb(":memory:");
+    seedWedding(db);
+    seedRow(db);
+    const w = worker();
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    w.refuse.push({ ok: false, error: "reference_used" });
+    const shop = shopFor(db, w, { tracer: spans.tracer });
+
+    const { purchaseId } = success(await shop.start("gold"));
+    expect(spans.upgrade()).toEqual([
+      { name: "cire.upgrade.startPurchase", parent: null },
+      { name: "cire.upgrade.start.settle", parent: "cire.upgrade.startPurchase" },
+    ]);
+
+    spans.clear();
+    await shop.poll(purchaseId);
+    expect(spans.upgrade()).toEqual([
+      { name: "cire.upgrade.purchaseStatus", parent: null },
+      { name: "cire.upgrade.poll.settle", parent: "cire.upgrade.purchaseStatus" },
+    ]);
+
+    spans.clear();
+    await shop.catalogue("ivory");
+    expect(spans.upgrade()).toEqual([{ name: "cire.upgrade.catalogue", parent: null }]);
   });
 });

@@ -56,6 +56,8 @@ function billing(
     readonly products?: ProductsAnswer;
     readonly purchase?: PurchaseAnswer[];
     readonly purchaseStatus?: BillingBinding["purchaseStatus"];
+    readonly completePurchase?: BillingBinding["completePurchase"];
+    readonly acknowledgePurchase?: BillingBinding["acknowledgePurchase"];
   } = {},
 ) {
   let minted = 0;
@@ -76,6 +78,8 @@ function billing(
     },
   };
   if (over.purchaseStatus) methods.purchaseStatus = over.purchaseStatus;
+  if (over.completePurchase) methods.completePurchase = over.completePurchase;
+  if (over.acknowledgePurchase) methods.acknowledgePurchase = over.acknowledgePurchase;
   return fakeBillingBinding(methods);
 }
 
@@ -373,20 +377,6 @@ describe("polling a purchase", () => {
     expect((await get(app, `${base}/purchases/upg_nope`, OWNER)).status).toBe(404);
   });
 
-  it("answers the row as read within 3 s when the Worker never answers the settle", async () => {
-    const fake = billing({ purchaseStatus: () => new Promise(() => {}) });
-    const { app } = buildApp({ binding: fake.binding });
-    const started = (await jsonBody(await startSession(app, OWNER, { tier: "gold" }))) as {
-      purchaseId: string;
-    };
-    const asked = performance.now();
-    const res = await get(app, `${base}/purchases/${started.purchaseId}`, OWNER);
-    const waited = performance.now() - asked;
-    expect(await jsonBody(res)).toEqual({ purchase: { status: "pending", tier: "gold" } });
-    expect(waited).toBeGreaterThanOrEqual(2900);
-    expect(waited).toBeLessThan(4500);
-  });
-
   it("29. has its own limiter, 30 a minute by default, which leaves the start's alone", async () => {
     const { app } = buildApp({
       limiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
@@ -568,6 +558,106 @@ describe("32. what one request may cost on Workers Free", () => {
     expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
       statements: 14,
       workerCalls: 3,
+    });
+  });
+
+  const refundedAlready = (db: ReturnType<typeof buildApp>["db"]) =>
+    db.$client
+      .query(
+        `INSERT INTO platform_refunds
+           (id, purchase_id, entitlement, amount_minor, currency, reason, status,
+            created_at, updated_at, billing_shape)
+         VALUES ('rfd_open', 'upg_open', 'gold', 7900, 'AUD', 'already_held', 'auto_refunded',
+           ?, ?, 'billing_worker')`,
+      )
+      .run(NOW_S - 600, NOW_S - 600);
+
+  const refunded: BillingBinding["purchaseStatus"] = async (input) => ({
+    ...(await paid(input)),
+    status: "refunded",
+  });
+
+  const neverAcknowledged: BillingBinding["acknowledgePurchase"] = async () => ({
+    ok: true,
+    status: "refunded",
+    acknowledged: false,
+  });
+
+  it("starts within both limits where the settle makes every call it may, then the page is replaced", async () => {
+    const fake = billing({
+      purchase: [{ ok: false, error: "reference_used" }],
+      purchaseStatus: refunded,
+      acknowledgePurchase: neverAcknowledged,
+    });
+    const { app, db } = buildApp({ binding: fake.binding });
+    seedOpen(db);
+    refundedAlready(db);
+    const statements = recordStatements(db);
+
+    const res = await startSession(app, OWNER, { tier: "gold" });
+
+    expect(res.status).toBe(200);
+    expect(fake.calls.map((c) => c.method)).toEqual([
+      "products",
+      "purchase",
+      "purchaseStatus",
+      "acknowledgePurchase",
+      "purchaseStatus",
+      "acknowledgePurchase",
+      "purchaseStatus",
+      "acknowledgePurchase",
+      "purchase",
+    ]);
+    expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
+    expect(fake.calls.length).toBeLessThanOrEqual(WORKER_CALLS);
+    expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
+      statements: 8,
+      workerCalls: 9,
+    });
+  });
+
+  it("polls within both limits where the settle's third grant lands", async () => {
+    const fake = billing({
+      purchaseStatus: paid,
+      completePurchase: async () => ({ ok: true, status: "completed" }),
+    });
+    const { app, db } = buildApp({ binding: fake.binding });
+    seedOpen(db);
+    db.$client.exec(
+      `DROP TRIGGER upg_no_grant;
+       CREATE TABLE grant_tries (n INTEGER);
+       CREATE TRIGGER upg_third_grant BEFORE UPDATE ON wedding_upgrade_purchases
+         WHEN NEW.status = 'succeeded' AND (SELECT count(*) FROM grant_tries) < 2
+         BEGIN INSERT INTO grant_tries VALUES (1); SELECT RAISE(IGNORE); END;`,
+    );
+    const statements = recordStatements(db);
+
+    const res = await get(app, `${base}/purchases/upg_open`, OWNER);
+
+    expect(await jsonBody(res)).toEqual({ purchase: { status: "succeeded", tier: "gold" } });
+    expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
+    expect(fake.calls.length).toBeLessThanOrEqual(WORKER_CALLS);
+    expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
+      statements: 15,
+      workerCalls: 4,
+    });
+  });
+
+  it("polls within both limits where the settle makes every call it may", async () => {
+    const fake = billing({ purchaseStatus: refunded, acknowledgePurchase: neverAcknowledged });
+    const { app, db } = buildApp({ binding: fake.binding });
+    seedOpen(db);
+    refundedAlready(db);
+    const statements = recordStatements(db);
+
+    const res = await get(app, `${base}/purchases/upg_open`, OWNER);
+
+    expect(await jsonBody(res)).toEqual({ purchase: { status: "pending", tier: "gold" } });
+    expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
+    expect(fake.calls.length).toBeLessThanOrEqual(WORKER_CALLS);
+    expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
+      statements: 5,
+      workerCalls: 6,
     });
   });
 

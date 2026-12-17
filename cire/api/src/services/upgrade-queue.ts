@@ -33,7 +33,7 @@ export const settleChange = (
       metricUpgradeQueueMessage("malformed");
       return "ack" as const;
     }
-    const answer = yield* settler.settle(reference);
+    const { answer } = yield* settler.settle(reference);
     metricUpgradeQueueMessage(answer === "done" ? "settled" : "retried");
     return answer === "done" ? ("ack" as const) : ("retry" as const);
   }).pipe(Effect.withSpan("cire.upgrade.queue.settle"));

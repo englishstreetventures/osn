@@ -123,12 +123,7 @@ import { createVendorEnquiriesRoutes } from "./routes/vendor-enquiries";
 import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
-import {
-  BILLING_CALL_TIMEOUT,
-  type BillingBinding,
-  createBillingClient,
-  createPurchaseClient,
-} from "./services/billing";
+import { type BillingBinding, createBillingClient } from "./services/billing";
 import { createDirectoryService } from "./services/directory";
 import { createEnquiryService } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
@@ -152,8 +147,7 @@ import { createWeddingSignals } from "./services/realtime";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
 import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
-import { createPurchaseSettler } from "./services/upgrade-settle";
-import { createUpgradeShop } from "./services/upgrade-shop";
+import { createBillingUpgradeShop } from "./services/upgrade-shop";
 import { createUpgradeService } from "./services/upgrades";
 import type { ZapChatClient } from "./services/zap-bridge";
 
@@ -1287,13 +1281,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     );
   }
   const upgradeShop = billingBinding
-    ? createUpgradeShop({
-        purchases: createPurchaseClient(billingBinding),
-        settler: createPurchaseSettler({
-          purchases: createPurchaseClient(billingBinding, { timeout: BILLING_CALL_TIMEOUT }),
-          notifyRefund: ownerNotices?.refundIssued,
-          fromPrimary: settleFromPrimary,
-        }),
+    ? createBillingUpgradeShop(billingBinding, {
+        notifyRefund: ownerNotices?.refundIssued,
         fromPrimary: settleFromPrimary,
       })
     : null;
