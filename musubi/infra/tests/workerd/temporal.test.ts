@@ -5,7 +5,6 @@ import {
   codeWorkerCompatibilities,
   everyWorker,
   typeofTemporalIn,
-  withoutTemporal,
   type Compatibility,
 } from "../../../../shared/infra/tests/support/worker-compatibility";
 import {
@@ -33,13 +32,7 @@ describe.each(STAGES)("musubi's Workers on $stage", ({ stage, env }) => {
     workers = codeWorkerCompatibilities(
       resourcesOf(await evaluateMusubi({ stage, env: await env() })),
     );
-    flagged = await typeofTemporalIn(Miniflare, workers);
-    bare = await typeofTemporalIn(
-      Miniflare,
-      Object.fromEntries(
-        Object.entries(workers).map(([id, compatibility]) => [id, withoutTemporal(compatibility)]),
-      ),
-    );
+    ({ flagged, bare } = await typeofTemporalIn(Miniflare, workers));
   }, 120_000);
 
   test("KT1: every Worker that runs code has Temporal under the compatibility Alchemy uploads it with", () => {

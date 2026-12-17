@@ -32,39 +32,68 @@ export const withoutTemporal = (compatibility: Compatibility): Compatibility => 
   flags: compatibility.flags.filter((flag) => flag !== "temporal"),
 });
 
-/** The part of Miniflare the probe uses; each stack's tests pass their own `Miniflare`. */
-export type ProbeRuntime = new (options: {
+/** One Worker the probe boots: a name and the script's compatibility. */
+interface ProbeWorker {
+  name: string;
   modules: true;
   script: string;
   compatibilityDate: string;
   compatibilityFlags: string[];
-}) => {
-  dispatchFetch(url: string): Promise<{ text(): Promise<string> }>;
+}
+
+/** The part of Miniflare the probe uses; each stack's tests pass their own `Miniflare`. */
+export type ProbeRuntime = new (options: { workers: ProbeWorker[] }) => {
+  getWorker(name: string): Promise<{ fetch(url: string): Promise<{ text(): Promise<string> }> }>;
   dispose(): Promise<void>;
 };
 
+/** What `typeof Temporal` answers in each Worker, keyed as the Workers are. */
+export interface TemporalProbe {
+  /** Under the compatibility the Worker is uploaded with. */
+  readonly flagged: Record<string, string>;
+  /** Under the same compatibility with `temporal` taken out. */
+  readonly bare: Record<string, string>;
+}
+
+const PROBE_SCRIPT = "export default { fetch: () => new Response(typeof Temporal) };\n";
+
 /**
  * What `typeof Temporal` answers in a Worker booted under each compatibility
- * in `workers`, keyed as `workers` is. One workerd at a time.
+ * in `workers`, with its flags and without `temporal`. One workerd for the
+ * lot: each Worker and variant is a named Worker in one Miniflare, with its
+ * own compatibility date and flags.
  */
 export async function typeofTemporalIn(
   Runtime: ProbeRuntime,
   workers: Readonly<Record<string, Compatibility>>,
-): Promise<Record<string, string>> {
-  const seen: Record<string, string> = {};
-  for (const [id, compatibility] of Object.entries(workers)) {
-    const runtime = new Runtime({
+): Promise<TemporalProbe> {
+  const probes = Object.entries(workers).flatMap(([id, compatibility]) => [
+    { id, variant: "flagged" as const, compatibility },
+    { id, variant: "bare" as const, compatibility: withoutTemporal(compatibility) },
+  ]);
+  const seen: TemporalProbe = { flagged: {}, bare: {} };
+  if (probes.length === 0) return seen;
+  const nameOf = (probe: { id: string; variant: string }): string => `${probe.variant}-${probe.id}`;
+  const runtime = new Runtime({
+    workers: probes.map((probe) => ({
+      name: nameOf(probe),
       modules: true,
-      script: "export default { fetch: () => new Response(typeof Temporal) };\n",
-      compatibilityDate: compatibility.date,
-      compatibilityFlags: [...compatibility.flags],
-    });
-    try {
-      const response = await runtime.dispatchFetch("https://probe.invalid/");
-      seen[id] = await response.text();
-    } finally {
-      await runtime.dispose();
-    }
+      script: PROBE_SCRIPT,
+      compatibilityDate: probe.compatibility.date,
+      compatibilityFlags: [...probe.compatibility.flags],
+    })),
+  });
+  try {
+    const answers = await Promise.all(
+      probes.map(async (probe) => {
+        const worker = await runtime.getWorker(nameOf(probe));
+        const response = await worker.fetch("https://probe.invalid/");
+        return { probe, answer: await response.text() };
+      }),
+    );
+    for (const { probe, answer } of answers) seen[probe.variant][probe.id] = answer;
+  } finally {
+    await runtime.dispose();
   }
   return seen;
 }

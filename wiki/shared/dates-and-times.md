@@ -120,7 +120,7 @@ Workers that serve assets alone run no code and carry no flag. The D1 tiers that
 
 What holds it, in each infra package's `bun run test:d1` (`pulse/infra` included):
 
-- **KT1** (`tests/workerd/temporal.test.ts`) evaluates the stack's dev and production props whole (pulse: dev), takes each Worker's compatibility as Alchemy uploads it, boots each in Miniflare and expects `typeof Temporal` to be `"object"`.
+- **KT1** (`tests/workerd/temporal.test.ts`) evaluates the stack's dev and production props whole (pulse: dev), takes each Worker's compatibility as Alchemy uploads it, boots each as a named Worker with that date and those flags, all in one Miniflare per stage, and expects `typeof Temporal` to be `"object"`.
 - **KT2**, beside it, boots the same Workers without the flag and expects `"undefined"`, so KT1 can fail.
 - **KT3** (`cire/infra/tests/workerd/shared-temporal.test.ts`) bundles a Worker that imports `@shared/temporal` through Alchemy's `WorkerBundle`, under cire-api's compatibility and the stacks' `WORKER_BUNDLE_EXTERNAL`, checks the bundle took the `workerd` module and holds no polyfill, runs it under the flag and checks it refuses to load without it.
 
