@@ -1088,6 +1088,47 @@ describe("the menu's placement", () => {
     );
   });
 
+  it("works the flip out again when it reopens before its exit has finished, and holds it through the exit", async () => {
+    let menu: DropdownMenuHandleValue | undefined;
+    render(() => (
+      <div style={{ position: "absolute", left: "40px", top: "100px" }}>
+        <DropdownMenu placement="bottom-start">
+          <DropdownMenuHandle ref={(m) => (menu = m)} />
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent class="w-60">
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ));
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    const holder = trigger.parentElement!;
+    menu!.open(true);
+    let panel = await screen.findByRole("menu");
+    await settled(panel);
+    expect(panel.dataset.align).toBe("start");
+    menu!.close();
+    holder.style.left = "auto";
+    holder.style.right = "40px";
+    flush();
+    expect(menu!.isOpen()).toBe(false);
+    expect(menu!.contentPresent()).toBe(true);
+    menu!.open(true);
+    panel = screen.getByRole("menu");
+    await settled(panel);
+    expect(panel.dataset.align).toBe("end");
+    expect(panel.getBoundingClientRect().right).toBeCloseTo(
+      trigger.getBoundingClientRect().right,
+      0,
+    );
+    holder.style.right = "auto";
+    holder.style.left = "40px";
+    menu!.close();
+    await frame();
+    expect(menu!.contentPresent()).toBe(true);
+    expect(screen.getByRole("menu").dataset.align).toBe("end");
+  });
+
   it("opens at the point it is given as its anchor", async () => {
     let menu: DropdownMenuHandleValue | undefined;
     render(() => (

@@ -506,8 +506,9 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
     ),
   );
   const variant = () => props.variant ?? "default";
-  const align = createMemo((): PanelAlign => {
+  const align = createMemo((was?: PanelAlign): PanelAlign => {
     const wanted = state.align();
+    if (!state.isOpen()) return was ?? wanted;
     const anchor = state.anchor() ?? state.trigger.el;
     const el = panel();
     if (wanted === "center" || !anchor || !el?.isConnected) return wanted;
