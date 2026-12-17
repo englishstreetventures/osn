@@ -425,23 +425,20 @@ const deliver = (
       }
       if (going.length === 0) continue;
 
-      const inputs = going.flatMap((m) => m.input ?? []);
+      const inputs = going.map((m) => m.input!);
       const attempt = () =>
         Effect.exit(
           sendKeyedBatch(inputs, { idempotencyKey: `guest-comms/${claimId}` }).pipe(
             Effect.timeoutOption(timeout),
           ),
         ).pipe(Effect.map(readAnswer));
-      let answer: Answer =
-        inputs.length === 0 ? { kind: "accepted", refused: new Set() } : yield* attempt();
+      let answer = yield* attempt();
       if (answer.kind === "unknown") {
         const again = yield* attempt();
         if (again.kind === "accepted") answer = again;
       }
 
-      const outcomes = going.map((m) =>
-        outcomeAt(answer, m.input === undefined ? -1 : inputs.indexOf(m.input)),
-      );
+      const outcomes = going.map((_, i) => outcomeAt(answer, i));
       const settled = going.map((m, i) => Object.assign({}, m.row, outcomes[i]));
       ended.push(...settled);
       settling = [
