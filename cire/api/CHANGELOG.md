@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.76.2
+
+### Patch Changes
+
+- Updated dependencies [c19c5a2]
+  - @cire/envelope@0.1.10
+
 ## 0.76.1
 
 ### Patch Changes
