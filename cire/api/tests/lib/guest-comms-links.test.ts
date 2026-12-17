@@ -11,17 +11,16 @@ import {
 } from "../../src/lib/guest-comms-links";
 
 const SECRET = "guest-link-secret-for-tests-0123456789";
-const HASH = "a".repeat(64);
+const HASH = "a".repeat(128);
+const SENT_AT_S = 1_766_000_000;
 const target = {
   weddingId: "wed_abc",
   guestId: "gst_123",
-  to: { address: HASH },
+  emailHash: HASH,
+  osnAccountId: null,
+  sentAt: new Date(SENT_AT_S * 1000),
 };
-const accountTarget = {
-  weddingId: "wed_abc",
-  guestId: "gst_123",
-  to: { account: "acc_456" },
-};
+const accountTarget = { ...target, osnAccountId: "acc_456" };
 
 const b64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
@@ -57,15 +56,18 @@ async function sealAsDocumented(
   return b64url(out);
 }
 
-const documented = (guestId: string, tag: string, value: string): string =>
-  ["v1", "wed_abc", guestId, tag, value].join("\n");
+const documented = (
+  guestId: string,
+  { hash = HASH, sentAt = String(SENT_AT_S), account = "" } = {},
+): string => ["v1", "wed_abc", guestId, hash, sentAt, account].join("\n");
 
 describe("guest comms links", () => {
-  it("opens what it sealed, with the same kind of key, for either channel", async () => {
+  it("opens what it sealed, with the same kind of key, for a seat's own address and an account's, to the second", async () => {
     const keys = await deriveGuestLinkKeys(SECRET);
     for (const t of [target, accountTarget]) {
       for (const guestId of ["g", "gs", "gst"]) {
-        const token = await sealGuestLink(keys.unsubscribe, { ...t, guestId });
+        const sentAt = new Date(t.sentAt.getTime() + 999);
+        const token = await sealGuestLink(keys.unsubscribe, { ...t, guestId, sentAt });
         expect(await openGuestLink(keys.unsubscribe, token)).toEqual({ ...t, guestId });
       }
     }
@@ -75,30 +77,32 @@ describe("guest comms links", () => {
     const keys = await deriveGuestLinkKeys(SECRET);
     for (const kind of ["unsubscribe", "confirm"] as const) {
       expect(
-        await openGuestLink(
-          keys[kind],
-          await sealAsDocumented(kind, documented("gst_123", "h", HASH)),
-        ),
+        await openGuestLink(keys[kind], await sealAsDocumented(kind, documented("gst_123"))),
       ).toEqual(target);
       expect(
         await openGuestLink(
           keys[kind],
-          await sealAsDocumented(kind, documented("gst_123", "a", "acc_456")),
+          await sealAsDocumented(kind, documented("gst_123", { account: "acc_456" })),
         ),
       ).toEqual(accountTarget);
     }
   });
 
   it.each([
-    ["another version", `v2\nwed_abc\ngst_123\nh\n${HASH}`],
-    ["an extra field", `${documented("gst_123", "h", HASH)}\nextra`],
-    ["an unknown channel", documented("gst_123", "x", HASH)],
-    ["a hash with a character before it", documented("gst_123", "h", `0${HASH}`)],
-    ["a hash with a character after it", documented("gst_123", "h", `${HASH}0`)],
-    ["a byte-order mark before it", `\uFEFF${documented("gst_123", "h", HASH)}`],
+    ["another version", documented("gst_123").replace("v1", "v2")],
+    ["an extra field", `${documented("gst_123")}\nextra`],
+    ["no account field", documented("gst_123").slice(0, -1)],
+    ["a hash with a character before it", documented("gst_123", { hash: `0${HASH}` })],
+    ["a hash with a character after it", documented("gst_123", { hash: `${HASH}0` })],
+    ["no time", documented("gst_123", { sentAt: "" })],
+    ["a time that is not one", documented("gst_123", { sentAt: "1766000000x" })],
+    ["a byte-order mark before it", `\uFEFF${documented("gst_123")}`],
     [
       "bytes that are not UTF-8",
-      Uint8Array.from([...new TextEncoder().encode(documented("gst_123", "a", "")), 0xff]),
+      Uint8Array.from([
+        ...new TextEncoder().encode(documented("gst_123", { account: "acc" })),
+        0xff,
+      ]),
     ],
   ])("refuses a sealed payload with %s", async (_, payload) => {
     const keys = await deriveGuestLinkKeys(SECRET);
@@ -109,17 +113,11 @@ describe("guest comms links", () => {
 
   it("takes a token of 512 characters and refuses a longer one", async () => {
     const keys = await deriveGuestLinkKeys(SECRET);
-    const fixed = documented("", "h", HASH).length;
-    const at512 = await sealAsDocumented(
-      "unsubscribe",
-      documented("g".repeat(356 - fixed), "h", HASH),
-    );
+    const fixed = documented("").length;
+    const at512 = await sealAsDocumented("unsubscribe", documented("g".repeat(356 - fixed)));
     expect(at512).toHaveLength(512);
     expect(await openGuestLink(keys.unsubscribe, at512)).not.toBeNull();
-    const over = await sealAsDocumented(
-      "unsubscribe",
-      documented("g".repeat(357 - fixed), "h", HASH),
-    );
+    const over = await sealAsDocumented("unsubscribe", documented("g".repeat(357 - fixed)));
     expect(over.length).toBeGreaterThan(512);
     expect(await openGuestLink(keys.unsubscribe, over)).toBeNull();
   });
@@ -165,14 +163,18 @@ describe("guest comms links", () => {
     expect(await openGuestLink(keys.unsubscribe, token)).toBeNull();
   });
 
-  it("refuses a sealed payload that does not name a 64-hex hash", async () => {
+  it("refuses a sealed payload that does not name a hash of 128 lower-case hex", async () => {
     const keys = await deriveGuestLinkKeys(SECRET);
-    for (const address of ["A".repeat(64), "a".repeat(63), "g".repeat(64)]) {
-      const token = await sealGuestLink(keys.unsubscribe, { ...target, to: { address } });
+    for (const emailHash of [
+      "A".repeat(128),
+      "a".repeat(64),
+      "a".repeat(127),
+      "a".repeat(129),
+      "g".repeat(128),
+    ]) {
+      const token = await sealGuestLink(keys.unsubscribe, { ...target, emailHash });
       expect(await openGuestLink(keys.unsubscribe, token)).toBeNull();
     }
-    const empty = await sealGuestLink(keys.unsubscribe, { ...target, to: { account: "" } });
-    expect(await openGuestLink(keys.unsubscribe, empty)).toBeNull();
     for (const id of ["", "a\nb"]) {
       const token = await sealGuestLink(keys.unsubscribe, { ...target, guestId: id });
       expect(await openGuestLink(keys.unsubscribe, token)).toBeNull();

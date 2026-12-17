@@ -1,5 +1,4 @@
 import {
-  emailSuppressions,
   families,
   guestAccountLinks,
   guests,
@@ -37,7 +36,13 @@ import type {
 import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
-import { bindsSeat } from "./email-suppression";
+import {
+  optsOutSeat,
+  shownByAddress,
+  storedAddressListed,
+  unsubscribedSeat,
+  unsubscribesSeat,
+} from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
 import { type MemberMail, memberMailColumns, memberMailFrom } from "./guest-email";
 import { inviteFaqService } from "./invite-faq";
@@ -721,8 +726,9 @@ export const claimService = {
             deactivatedAt: families.deactivatedAt,
             email: guests.email,
             emailSource: guests.emailSource,
-            emailOptedOut:
-              sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`.mapWith(
+            emailOptedOut: sql<number>`${storedAddressListed(optsOutSeat)}`.mapWith(Number),
+            emailUnsubscribed:
+              sql<number>`(${unsubscribedSeat(storedAddressListed(sql`${unsubscribesSeat} and ${shownByAddress}`))} or (${guests.emailHash} is null and exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and ${guestAccountLinks.mailStoppedAt} is not null)))`.mapWith(
                 Number,
               ),
             eventId: guestEvents.eventId,
@@ -761,6 +767,7 @@ export const claimService = {
             email: row.email,
             emailSource: row.email === null ? null : row.emailSource,
             emailOptedOut: Boolean(row.emailOptedOut),
+            emailUnsubscribed: Boolean(row.emailUnsubscribed),
           };
           byGuest.set(row.guestId, entry);
         }

@@ -1,6 +1,5 @@
 import {
   emailConfirmationAsks,
-  emailConfirmations,
   emailSuppressions,
   families,
   type GUEST_MAIL_RESULTS,
@@ -12,50 +11,62 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
-import { bindsSeat } from "./email-suppression";
-import {
-  askBlocked,
-  ASKS_PER_HOST_AND_MAILBOX_PER_DAY,
-  ASKS_PER_HOST_PER_DAY,
-  ASKS_PER_MAILBOX_PER_DAY,
-  confirmsSeat,
-  type GuestCommsSkipReason,
-  mailedRecently,
-} from "./guest-comms-plan";
+import { bindsAccount, bindsSeat, isRowOf, isUnsubscribe, mailboxKey } from "./email-suppression";
+import { type GuestCommsSkipReason, mailedRecently } from "./guest-comms-plan";
+
+const MAX_ASKS_PER_MAILBOX = 3;
+const ASK_SPACING_S = 7 * 24 * 60 * 60;
+
+/** Confirmation emails one host profile may cause in a UTC day, over all its weddings. */
+export const ASKS_PER_HOST_PER_DAY = 1000;
+
+/** Confirmation emails one mailbox gets in a UTC day, over every wedding. */
+export const ASKS_PER_MAILBOX_PER_DAY = 5;
+
+/**
+ * Asks one host profile may make of one mailbox in a UTC day, over all its
+ * weddings. Counted by OSN profile, not by account.
+ */
+export const ASKS_PER_HOST_AND_MAILBOX_PER_DAY = 2;
+
+const askBlocked = (nowS: number): SQL =>
+  or(
+    gte(emailConfirmationAsks.requests, MAX_ASKS_PER_MAILBOX),
+    sql`${emailConfirmationAsks.requestedAt} > ${nowS - ASK_SPACING_S}`,
+  )!;
 
 /** What came of one email to one seat, as its log row says. */
 export type GuestCommsResult = (typeof GUEST_MAIL_RESULTS)[number];
 
 /** The mailbox an ask goes to, as the wedding's count and the day's counts name it. */
 export interface AskedMailbox {
-  /** `hashGuestEmail` of the mailbox, for `email_confirmation_asks`. */
+  /** The address's `mailboxKey`, for `email_confirmation_asks`. */
   readonly hash: string;
   /** `mailboxTag` of it, for the `owner_notice_budget` keys. */
   readonly tag: string;
 }
 
 /** Where one email is about to go, as the send read it: checked again as its row is written. */
-export type Destination =
-  | { readonly emailHash: string; readonly asks?: AskedMailbox }
-  | {
-      readonly osnAccountId: string;
-      readonly accountEmail: string;
-      readonly accountEmailHash: string;
-    };
+export interface Destination {
+  /** `hashGuestEmail` of the address. */
+  readonly emailHash: string;
+  /** The linked account whose address it is; none for the seat's own. */
+  readonly account?: { readonly osnAccountId: string; readonly email: string };
+  /** The mailbox, for an email that asks it to confirm. */
+  readonly asks?: AskedMailbox;
+}
 
 /** How one email ended, as its log row says. */
 export interface Outcome {
   readonly result: GuestCommsResult;
   readonly reason: string | null;
 }
-
-const MAILBOX_FULL = "mailbox_full";
 
 /** One row of the guest comms log, before or after it is written. */
 export interface LogRow extends Outcome {
@@ -90,51 +101,47 @@ const FIELD = {
   mailbox: sql`json_extract(value, '$[7]')`,
   osnAccountId: sql`json_extract(value, '$[8]')`,
   accountEmail: sql`json_extract(value, '$[9]')`,
-  accountEmailHash: sql`json_extract(value, '$[10]')`,
-  mailboxTag: sql`json_extract(value, '$[11]')`,
+  mailboxTag: sql`json_extract(value, '$[10]')`,
 } as const;
 
 const payloadOf = (rows: readonly LogRow[]): string =>
   JSON.stringify(
-    rows.map((r) => {
-      const own = r.to !== undefined && "emailHash" in r.to ? r.to : null;
-      const account = r.to !== undefined && "accountEmail" in r.to ? r.to : null;
-      return [
-        r.id,
-        r.guestId,
-        r.kind,
-        r.result,
-        r.reason,
-        r.via ? 1 : 0,
-        own?.emailHash ?? null,
-        own?.asks?.hash ?? null,
-        account?.osnAccountId ?? null,
-        account?.accountEmail ?? null,
-        account?.accountEmailHash ?? null,
-        own?.asks?.tag ?? null,
-      ];
-    }),
+    rows.map(({ to, ...r }) => [
+      r.id,
+      r.guestId,
+      r.kind,
+      r.result,
+      r.reason,
+      r.via ? 1 : 0,
+      to?.emailHash ?? null,
+      to?.asks?.hash ?? null,
+      to?.account?.osnAccountId ?? null,
+      to?.account?.email ?? null,
+      to?.asks?.tag ?? null,
+    ]),
   );
 
 const seatStands = (channel: SQL): SQL =>
   sql`exists (select 1 from ${guests} inner join ${families} on ${families.id} = ${guests.familyId} inner join ${weddings} on ${weddings.id} = ${families.weddingId} where ${guests.id} = ${FIELD.guestId} and ${families.deactivatedAt} is null and ${weddings.deletedAt} is null and ${channel})`;
 
-const ownAddressStands = seatStands(
-  sql`${guests.emailHash} = ${FIELD.emailHash} and not exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and (${guestAccountLinks.accountEmail} is not null or ${guestAccountLinks.mailStoppedAt} is not null))`,
-);
-
-const accountStands = seatStands(
+const destinationStands = sql`case when ${FIELD.osnAccountId} is null then ${seatStands(
+  sql`${guests.emailHash} = ${FIELD.emailHash} and not exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and ${guestAccountLinks.accountEmail} is not null)`,
+)} else ${seatStands(
   sql`exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and ${guestAccountLinks.osnAccountId} = ${FIELD.osnAccountId} and ${guestAccountLinks.accountEmail} = ${FIELD.accountEmail} and ${guestAccountLinks.mailStoppedAt} is null)`,
-);
+)} end`;
 
-const isConfirmed = (weddingId: string): SQL =>
-  sql`exists (select 1 from ${emailConfirmations} inner join ${guests} on ${guests.id} = ${FIELD.guestId} where ${emailConfirmations.weddingId} = ${weddingId} and ${emailConfirmations.emailHash} = ${FIELD.emailHash} and ${confirmsSeat})`;
+const listed = (weddingId: string, why: SQL): SQL =>
+  sql`exists (select 1 from ${emailSuppressions} left join ${guests} on ${guests.id} = ${FIELD.guestId} left join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${FIELD.guestId} where ${isRowOf(weddingId, FIELD.emailHash)} and ${why})`;
 
-const ownAddressSuppressed = (weddingId: string): SQL =>
-  sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${weddingId} and ${emailSuppressions.emailHash} = ${FIELD.emailHash} and ${bindsSeat(FIELD.guestId)})`;
+const stops = sql`case when ${FIELD.osnAccountId} is null then ${bindsSeat()} else ${bindsAccount} end`;
 
-const accountUnsubscribed = (weddingId: string): SQL =>
-  sql`exists (select 1 from ${emailSuppressions} inner join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${FIELD.guestId} where ${emailSuppressions.weddingId} = ${weddingId} and ${emailSuppressions.emailHash} = ${FIELD.accountEmailHash} and ${emailSuppressions.reason} = 'unsubscribed' and ${emailSuppressions.createdAt} >= ${guestAccountLinks.linkedAt})`;
+const addressStopped = (weddingId: string): SQL => listed(weddingId, stops);
+
+const mayAsk = (weddingId: string, nowS: number): SQL =>
+  sql`(${listed(weddingId, stops)} and not ${listed(
+    weddingId,
+    sql`(${stops} and (not ${isUnsubscribe} or ${emailSuppressions.createdAt} >= ${nowS}))`,
+  )})`;
 
 const DROPPED = {
   changed: "changed",
@@ -143,7 +150,7 @@ const DROPPED = {
 } as const satisfies Partial<Record<GuestCommsSkipReason, GuestCommsSkipReason>>;
 
 const refusal = (weddingId: string, nowS: number): SQL =>
-  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.kind} = 'address_confirmation' then null when ${FIELD.osnAccountId} is null and not (${ownAddressStands} and ${isConfirmed(weddingId)}) then ${DROPPED.changed} when ${FIELD.osnAccountId} is not null and not ${accountStands} then ${DROPPED.changed} when ${FIELD.osnAccountId} is null and ${ownAddressSuppressed(weddingId)} then ${DROPPED.suppressed} when ${FIELD.osnAccountId} is not null and ${accountUnsubscribed(weddingId)} then ${DROPPED.suppressed} when exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
+  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.mailbox} is not null then null when not ${destinationStands} then ${DROPPED.changed} when ${addressStopped(weddingId)} then ${DROPPED.suppressed} when exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
 
 const claimedAsk = (send: SendContext, claimId: string): SQL =>
   sql`${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${emailConfirmationAsks.claimId} = ${claimId}`;
@@ -151,26 +158,19 @@ const claimedAsk = (send: SendContext, claimId: string): SQL =>
 const spentToday = (send: SendContext, budgetKey: SQL): SQL =>
   sql`coalesce((select ${ownerNoticeBudget.sent} from ${ownerNoticeBudget} where ${ownerNoticeBudget.key} = ${budgetKey} and ${ownerNoticeBudget.day} = ${noticeBudgetDay(send.now)}), 0)`;
 
-const mailboxKey = sql`${noticeBudgetKey.asksTo("")} || ${FIELD.mailboxTag}`;
+const mailboxBudgetKey = sql`${noticeBudgetKey.asksTo("")} || ${FIELD.mailboxTag}`;
 const pairKey = (send: SendContext): SQL =>
   sql`${noticeBudgetKey.asksBy(send.hostOsnProfileId, "")} || ${FIELD.mailboxTag}`;
 
-const mailboxFull = (send: SendContext): SQL =>
-  sql`${spentToday(send, mailboxKey)} >= ${ASKS_PER_MAILBOX_PER_DAY}`;
-
-const asksOf = (rows: readonly LogRow[]): LogRow[] =>
-  rows.filter((r) => r.to !== undefined && "asks" in r.to);
+const asksOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?.asks !== undefined);
 
 /**
  * Write `rows`, and answer each row as it was written. An `unknown` row is the
  * claim on one email, decided and made by this one statement: it stays
  * `unknown` only while its seat is as the send read it, nothing has stopped
  * the address since, and no other send took the same guest and kind
- * ({@link mailedRecently}). Otherwise it is written `skipped`, with why. An
- * ask's row is written only where {@link claimAsksStatements} claimed the ask
- * for `claimId`, and as `skipped` / `mailbox_full` when the mailbox has had
- * {@link ASKS_PER_MAILBOX_PER_DAY} that day: run this before
- * {@link countAsksStatements} adds this batch's to that count. A row whose guest
+ * ({@link mailedRecently}). Otherwise it is written `skipped`, with why. An ask's row is written only where
+ * {@link claimAsksStatements} claimed the ask for `claimId`. A row whose guest
  * is gone is not written. Mail only the rows answered as `unknown`.
  */
 export function insertLogStatement(
@@ -183,7 +183,7 @@ export function insertLogStatement(
   return db
     .insert(guestCommsLog)
     .select(
-      sql`with judged as materialized (select value, case when ${FIELD.mailbox} is not null and ${mailboxFull(send)} then ${MAILBOX_FULL} else ${refusal(send.weddingId, epochSeconds(send.now))} end as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${epochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
+      sql`with judged as materialized (select value, ${refusal(send.weddingId, epochSeconds(send.now))} as refusal from json_each(${payloadOf(rows)})) select ${FIELD.id}, ${send.weddingId}, ${FIELD.guestId}, ${FIELD.kind}, case when refusal is null then ${FIELD.result} else 'skipped' end, coalesce(refusal, ${FIELD.reason}), ${FIELD.via}, ${epochSeconds(send.now)} from judged where exists (select 1 from ${guests} where ${guests.id} = ${FIELD.guestId}) and (${FIELD.mailbox} is null or exists (select 1 from ${emailConfirmationAsks} where ${claimedAsk(send, claimId)}))`,
     )
     .returning({
       id: guestCommsLog.id,
@@ -197,15 +197,15 @@ export type WrittenRow = Pick<LogRow, "id" | "result" | "reason">;
 
 /**
  * Claim an ask for each of `rows` that names a mailbox, for `claimId`: only
- * while its seat stands, the address is neither confirmed nor suppressed, the
- * mailbox is not {@link askBlocked}, and the host's profile has asks left that
- * day, for anyone and for this mailbox
- * ({@link ASKS_PER_HOST_AND_MAILBOX_PER_DAY}). None for no mailbox.
+ * while its seat stands, the address is unsubscribed and nothing else stops it,
+ * the wedding has asked the mailbox fewer than 3 times and not in the last 7 days,
+ * the mailbox has had fewer than {@link ASKS_PER_MAILBOX_PER_DAY} that day from
+ * every wedding together, and the host's profile has asks left that day, for
+ * anyone and for this mailbox ({@link ASKS_PER_HOST_AND_MAILBOX_PER_DAY}). None
+ * for no mailbox.
  *
- * A mailbox that has had {@link ASKS_PER_MAILBOX_PER_DAY} that day from every
- * wedding together is claimed all the same, so its ask counts for the wedding
- * and the host's profile like any other. {@link insertLogStatement} then holds
- * it back.
+ * An unsubscribe no older than the send, which its confirmation link could not
+ * lift, claims none.
  */
 export function claimAsksStatements(
   db: Db,
@@ -221,7 +221,7 @@ export function claimAsksStatements(
     db
       .insert(emailConfirmationAsks)
       .select(
-        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from json_each(${payloadOf(asks)}) where ${ownAddressStands} and not ${isConfirmed(send.weddingId)} and not ${ownAddressSuppressed(send.weddingId)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(nowS)}) and ${spentToday(send, pairKey(send))} < ${ASKS_PER_HOST_AND_MAILBOX_PER_DAY} limit max(${ASKS_PER_HOST_PER_DAY} - ${spentToday(send, sql`${hostKey}`)}, 0)`,
+        sql`select ${send.weddingId}, ${FIELD.mailbox}, ${claimId}, ${nowS}, 1 from json_each(${payloadOf(asks)}) where ${destinationStands} and ${mayAsk(send.weddingId, nowS)} and not exists (select 1 from ${emailConfirmationAsks} where ${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${askBlocked(nowS)}) and ${spentToday(send, mailboxBudgetKey)} < ${ASKS_PER_MAILBOX_PER_DAY} and ${spentToday(send, pairKey(send))} < ${ASKS_PER_HOST_AND_MAILBOX_PER_DAY} limit max(${ASKS_PER_HOST_PER_DAY} - ${spentToday(send, sql`${hostKey}`)}, 0)`,
       )
       .onConflictDoUpdate({
         target: [emailConfirmationAsks.weddingId, emailConfirmationAsks.mailboxHash],
@@ -236,10 +236,8 @@ export function claimAsksStatements(
 
 /**
  * Count the asks of `rows` that `claimId` holds for the day: each against the
- * host's profile, the profile and the mailbox, and, unless it is held back, the
- * mailbox. A past day's counts go first. Run it after
- * {@link insertLogStatement}, which reads the mailbox's count as it was. None
- * for no mailbox.
+ * host's profile, the profile and the mailbox, and the mailbox. A past day's
+ * counts go first. None for no mailbox.
  */
 export function countAsksStatements(
   db: Db,
@@ -257,7 +255,7 @@ export function countAsksStatements(
     db
       .insert(ownerNoticeBudget)
       .select(
-        sql`with asked as materialized (select ${pairKey(send)} as pair, ${mailboxKey} as mailbox, ${mailboxFull(send)} as held from json_each(${payloadOf(asks)}) cross join ${emailConfirmationAsks} on ${claimedAsk(send, claimId)}) select ${hostKey}, ${day}, count(*) from asked having count(*) > 0 union all select pair, ${day}, 1 from asked union all select mailbox, ${day}, 1 from asked where not held`,
+        sql`with asked as materialized (select ${pairKey(send)} as pair, ${mailboxBudgetKey} as mailbox from json_each(${payloadOf(asks)}) cross join ${emailConfirmationAsks} on ${claimedAsk(send, claimId)}) select ${hostKey}, ${day}, count(*) from asked having count(*) > 0 union all select pair, ${day}, 1 from asked union all select mailbox, ${day}, 1 from asked where true`,
       )
       .onConflictDoUpdate({
         target: [ownerNoticeBudget.key, ownerNoticeBudget.day],
@@ -267,29 +265,26 @@ export function countAsksStatements(
 }
 
 /**
- * Give back asks of `claimId` whose batch or email did not go: those `made`
- * and those `held` back to each mailbox's count for the wedding and to the
- * host profile's counts for the day, and those `made` to each mailbox's count
- * for the day, which a held one never joined. An ask another send has made
- * since stays. None for no mailbox.
+ * Give back the asks `claimId` made of `mailboxes`, whose batch or email did not
+ * go: to each mailbox's count for the wedding, and to the host profile's and the
+ * mailbox's counts for the day. An ask another send has made since stays. None
+ * for no mailbox.
  */
 export function releaseAsksStatements(
   db: Db,
   send: SendContext,
   claimId: string,
-  {
-    made,
-    held,
-  }: { readonly made: readonly AskedMailbox[]; readonly held: readonly AskedMailbox[] },
+  mailboxes: readonly AskedMailbox[],
 ): BatchItem<"sqlite">[] {
-  const claimed = [...made, ...held];
-  if (claimed.length === 0) return [];
+  if (mailboxes.length === 0) return [];
   const { hostOsnProfileId } = send;
   const hostKey = noticeBudgetKey.asks(hostOsnProfileId);
   const budgetKeys = [
     hostKey,
-    ...claimed.map((m) => noticeBudgetKey.asksBy(hostOsnProfileId, m.tag)),
-    ...made.map((m) => noticeBudgetKey.asksTo(m.tag)),
+    ...mailboxes.flatMap((m) => [
+      noticeBudgetKey.asksBy(hostOsnProfileId, m.tag),
+      noticeBudgetKey.asksTo(m.tag),
+    ]),
   ];
   return [
     db
@@ -303,13 +298,13 @@ export function releaseAsksStatements(
         and(
           eq(emailConfirmationAsks.weddingId, send.weddingId),
           eq(emailConfirmationAsks.claimId, claimId),
-          inArray(emailConfirmationAsks.mailboxHash, jsonEachIn(claimed.map((m) => m.hash))),
+          inArray(emailConfirmationAsks.mailboxHash, jsonEachIn(mailboxes.map((m) => m.hash))),
         ),
       ),
     db
       .update(ownerNoticeBudget)
       .set({
-        sent: sql`max(${ownerNoticeBudget.sent} - case when ${ownerNoticeBudget.key} = ${hostKey} then ${claimed.length} else 1 end, 0)`,
+        sent: sql`max(${ownerNoticeBudget.sent} - case when ${ownerNoticeBudget.key} = ${hostKey} then ${mailboxes.length} else 1 end, 0)`,
       })
       .where(
         and(
@@ -337,13 +332,14 @@ export function settleStatements(db: Db, rows: readonly LogRow[]): BatchItem<"sq
 }
 
 /**
- * Start the count of asks over for the mailbox of an address the guest has just
- * saved as their own; the last ask's time stays, so the next one still waits
- * out the 7 days. For `guestEmailService.setOwn`'s batch.
+ * Start the count of asks over for the mailbox of an address a guest has just
+ * asked for, by saving it or by linking the account it belongs to. The last
+ * ask's time stays, so the next one still waits out the 7 days. For the batch
+ * that stores either.
  */
 export function resetAsksStatement(
   db: Db,
-  row: { weddingId: string; mailboxHash: string },
+  row: { weddingId: string; emailHash: string },
 ): BatchItem<"sqlite"> {
   return db
     .update(emailConfirmationAsks)
@@ -351,7 +347,7 @@ export function resetAsksStatement(
     .where(
       and(
         eq(emailConfirmationAsks.weddingId, row.weddingId),
-        eq(emailConfirmationAsks.mailboxHash, row.mailboxHash),
+        eq(emailConfirmationAsks.mailboxHash, mailboxKey(row.emailHash)),
       ),
     );
 }

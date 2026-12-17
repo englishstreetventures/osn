@@ -83,23 +83,23 @@ const sendTo = async (weddingId: string, seats: number): Promise<SendCost> => {
 };
 
 const rows: object[] = [];
-for (const confirmed of [false, true]) {
+for (const mailed of [false, true]) {
   for (const seats of [100, 200, 1000]) {
     const weddingOf = (pass: string, i: number) =>
-      `wed_${confirmed ? "mail" : "ask"}_${seats}_${pass}_${i}`;
+      `wed_${mailed ? "mail" : "ask"}_${seats}_${pass}_${i}`;
     const cpu: number[] = [];
     let cost: SendCost | undefined;
     for (let i = 0; i < RUNS; i += 1) {
-      await seed(weddingOf("profiled", i), seats, confirmed);
+      await seed(weddingOf("profiled", i), seats, mailed);
       await cdp.call("Profiler.start");
       cost = await sendTo(weddingOf("profiled", i), seats);
       cpu.push(cpuMs((await cdp.call<{ profile: CpuProfile }>("Profiler.stop")).profile));
     }
-    for (let i = 0; i < RUNS; i += 1) await seed(weddingOf("whole", i), seats, confirmed);
+    for (let i = 0; i < RUNS; i += 1) await seed(weddingOf("whole", i), seats, mailed);
     const before = workerdCpuMs();
     for (let i = 0; i < RUNS; i += 1) await sendTo(weddingOf("whole", i), seats);
     rows.push({
-      what: confirmed ? "mails" : "asks",
+      what: mailed ? "mails" : "asks",
       seats,
       firstMs: ms(cpu[0]!),
       medianMs: ms(median(cpu)),

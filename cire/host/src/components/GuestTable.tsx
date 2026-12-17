@@ -88,6 +88,7 @@ interface FamilyMember {
   email: string | null;
   emailSource: "guest" | "organiser_attested" | null;
   emailOptedOut: boolean;
+  emailUnsubscribed: boolean;
 }
 
 interface FamilyGroup {
@@ -129,6 +130,7 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
       email: guest.email ?? null,
       emailSource: guest.emailSource ?? null,
       emailOptedOut: guest.emailOptedOut === true,
+      emailUnsubscribed: guest.emailUnsubscribed === true,
     });
   }
   for (const family of map.values()) family.members = placePlusOnesAfterInviters(family.members);
@@ -137,7 +139,14 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
 
 function GuestEmailLine(props: { member: FamilyMember }) {
   return (
-    <Show when={props.member.email}>
+    <Show
+      when={props.member.email}
+      fallback={
+        <Show when={props.member.emailUnsubscribed}>
+          <span class="text-warn text-ui-xs mt-0.5 block">unsubscribed from wedding emails</span>
+        </Show>
+      }
+    >
       {(email) => (
         <span class="text-text-muted text-ui-xs mt-0.5 block break-all">
           {email()}
@@ -145,10 +154,12 @@ function GuestEmailLine(props: { member: FamilyMember }) {
             {" · "}
             {props.member.emailSource === "guest" ? "added by the guest" : "added by a host"}
           </span>
-          <Show when={props.member.emailOptedOut}>
+          <Show when={props.member.emailOptedOut || props.member.emailUnsubscribed}>
             <span class="text-warn whitespace-nowrap">
               {" · "}
-              opted out: no wedding email goes here
+              {props.member.emailOptedOut
+                ? "opted out: no wedding email goes here"
+                : "unsubscribed: the guest must confirm first"}
             </span>
           </Show>
         </span>
@@ -248,6 +259,7 @@ const sampleMember = (
   email: null,
   emailSource: null,
   emailOptedOut: false,
+  emailUnsubscribed: false,
   ...more,
 });
 

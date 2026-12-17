@@ -1,6 +1,18 @@
 import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
-import { and, eq, exists, inArray, isNotNull, lte, not, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  not,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Db } from "../db";
@@ -89,7 +101,9 @@ export function moveLinksStatement(
  * sign-in's session, `sessionId`, and only where that session stands, so the
  * address is there only with a session that vouches for it: a revoke commits
  * before both or after both. A link that already holds the address is not
- * written.
+ * written, and neither is one whose account has stopped the wedding's emails
+ * (`mail_stopped_at`): a sign-in is for something else, and never starts them
+ * again.
  */
 export function keepLinkedAccountEmailsStatement(
   db: Db,
@@ -104,6 +118,7 @@ export function keepLinkedAccountEmailsStatement(
     .where(
       and(
         isNotNull(guestAccountLinks.emailNoticeVersion),
+        isNull(guestAccountLinks.mailStoppedAt),
         sql`${guestAccountLinks.accountEmail} is not ${accountEmail}`,
         linksOfAccountsOf(db, osnProfileId),
         exists(

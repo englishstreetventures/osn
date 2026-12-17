@@ -560,7 +560,7 @@ describe("readMemberMail", () => {
   it("reads where their emails go, and nothing from a value this build does not know", () => {
     const delivery = (value: unknown) =>
       readMemberMail({ ...base, member: { guestId: "g-1", email, delivery: value } });
-    for (const known of ["account", "stopped"] as const) {
+    for (const known of ["account", "stopped", "unsubscribed"] as const) {
       expect(delivery(known)).toEqual({ email, delivery: known });
     }
     for (const unknown of [undefined, null, 7, "post"]) {

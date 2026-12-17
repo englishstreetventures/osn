@@ -118,6 +118,52 @@ describe("GuestTable", () => {
     });
   }
 
+  it("says of each address that is held back why, and of a guest without one that an unsubscribe took it", async () => {
+    const guest = (firstName: string, more: object) => ({
+      ...GUESTS[0]!,
+      guestId: `gst_${firstName}`,
+      firstName,
+      email: `${firstName.toLowerCase()}@example.test`,
+      emailSource: "organiser_attested",
+      emailOptedOut: false,
+      emailUnsubscribed: false,
+      ...more,
+    });
+    authFetchMock
+      .mockResolvedValueOnce(
+        json([
+          guest("Plain", {}),
+          guest("Opted", { emailOptedOut: true }),
+          guest("Asked", { emailUnsubscribed: true }),
+          guest("Both", { emailOptedOut: true, emailUnsubscribed: true }),
+          guest("Gone", { email: null, emailSource: null, emailUnsubscribed: true }),
+          guest("None", { email: null, emailSource: null }),
+        ]),
+      )
+      .mockResolvedValueOnce(json(EVENTS))
+      .mockResolvedValueOnce(json({ inviteMessage: null }));
+    const { container } = render(() => (
+      <GuestTable
+        weddingId="wed_1"
+        canEdit
+        canManage
+        weddingName="Ada and Bo"
+        weddingSlug="ada-and-bo"
+      />
+    ));
+    await screen.findByText(/plain@example\.test/);
+    const lines = [...container.querySelectorAll("span.block")]
+      .map((line) => line.textContent?.replaceAll(/\s+/g, " ").trim())
+      .filter((text) => /@example\.test|unsubscribed/.test(text ?? ""));
+    expect(lines).toEqual([
+      "plain@example.test · added by a host",
+      "opted@example.test · added by a host · opted out: no wedding email goes here",
+      "asked@example.test · added by a host · unsubscribed: the guest must confirm first",
+      "both@example.test · added by a host · opted out: no wedding email goes here",
+      "unsubscribed from wedding emails",
+    ]);
+  });
+
   it("holds the panel until the guest list arrives", async () => {
     let answer: () => void = () => {};
     const gate = new Promise<void>((resolve) => (answer = resolve));

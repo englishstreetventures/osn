@@ -40,6 +40,7 @@ import {
 } from "../../src/services/account-erasure";
 import { accountLinkService } from "../../src/services/account-link";
 import {
+  CIRE_REPLAY_BUDGET_FLOOR,
   CIRE_REPLAY_COST,
   CIRE_REPLAY_DRY_COST,
   CIRE_REPLAY_RELEASE_MAX,
@@ -50,7 +51,7 @@ import {
   replayCireRecords,
   SweepsNotStopped,
 } from "../../src/services/deletion-replay";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import { addressKey, hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { guestEmailService } from "../../src/services/guest-email";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import { beforeStatement, recordStatements } from "../test-helpers";
@@ -502,11 +503,6 @@ const ERASED_ONCE_COST =
   REPLAY_ERASURE_COST.clearDeleters +
   REPLAY_ERASURE_COST.endSessions;
 
-const confirmFrom = (db: TestDb) =>
-  db.all<{ id: string; at: number }>(
-    sql`SELECT id, email_confirm_after AS at FROM guests WHERE email_confirm_after IS NOT NULL ORDER BY id`,
-  );
-
 describe("each kind replays its live call on the rows restored to before it", () => {
   for (const kind of ["account_erased", "organiser_data_removed", "cire_data_erased"] as const) {
     it(`${kind} leaves the rows its live call left`, async () => {
@@ -521,13 +517,9 @@ describe("each kind replays its live call on the rows restored to before it", ()
       seedAccount(db);
       const bystander = bystanderRows(db);
       const { bucket } = await bucketWith([record]);
-      const startedS = Math.floor(Date.now() / 1000);
       const [result] = await replayAll(db, bucket);
 
       expect(tally(result!.counts)).toEqual({ [kind]: { applied: 1 } });
-      expect(confirmFrom(db).map((row) => row.id)).toEqual(confirmFrom(live).map((row) => row.id));
-      for (const row of confirmFrom(db)) expect(row.at).toBeGreaterThanOrEqual(startedS);
-      for (const of of [db, live]) of.run(sql`UPDATE guests SET email_confirm_after = NULL`);
       expect(rowsOf(db)).toEqual(rowsOf(live));
       expect(bystanderRows(db)).toEqual(bystander);
       expect(await operatorEntries(bucket)).toEqual([]);
@@ -612,9 +604,23 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(await readList(bucket, HOLDS_LIST_KEY)).toEqual([]);
   });
 
+  const unsubscribed = async (db: TestDb, weddingId: string, guestId: string, address: string) =>
+    db
+      .insert(emailSuppressions)
+      .values({
+        id: `sup_${guestId}`,
+        weddingId,
+        emailHash: mailboxKey(await hashGuestEmail(weddingId, address)),
+        guestId,
+        reason: "unsubscribed",
+        createdAt: new Date(at(0)),
+      })
+      .run();
+
   it("guest_email_removed removes whichever address the restored row holds", async () => {
     const live = makeDb();
     await seedGuest(live, "w_guest", "gst_ada", "ada@example.test", "guest");
+    await unsubscribed(live, "w_guest", "gst_ada", "ada@example.test");
     seedBystander(live);
     await run(
       live,
@@ -630,12 +636,24 @@ describe("each kind replays its live call on the rows restored to before it", ()
 
     const db = makeDb();
     await seedGuest(db, "w_guest", "gst_ada", "ada@example.test", "guest");
+    await unsubscribed(db, "w_guest", "gst_ada", "ada@example.test");
     seedBystander(db);
     const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([record]);
     const [result] = await replayAll(db, bucket);
     expect(tally(result!.counts)).toEqual({ guest_email_removed: { applied: 1 } });
     expect(rowsOf(db, times)).toEqual(rowsOf(live, times));
+    expect(
+      db
+        .select({ guestId: emailSuppressions.guestId, reason: emailSuppressions.reason })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.weddingId, "w_guest"))
+        .orderBy(emailSuppressions.reason)
+        .all(),
+    ).toEqual([
+      { guestId: "gst_ada", reason: "guest_removed_own" },
+      { guestId: null, reason: "unsubscribed" },
+    ]);
     expect(bystanderRows(db)).toEqual(bystander);
 
     const other = makeDb();
@@ -654,7 +672,10 @@ describe("each kind replays its live call on the rows restored to before it", ()
         .from(emailSuppressions)
         .all(),
     ).toEqual([
-      { hash: await hashGuestEmail("w_guest", "bea@example.test"), reason: "guest_removed" },
+      {
+        hash: addressKey(await hashGuestEmail("w_guest", "bea@example.test")),
+        reason: "guest_removed",
+      },
     ]);
   });
 
@@ -683,6 +704,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
     await givenAt(db, "gst_old", "restored@example.test", "guest", UNTIL_MS - S);
     await givenAt(db, "gst_new", "given-later@example.test", "guest", UNTIL_MS);
     await givenAt(db, "gst_put", "put-back@example.test", "organiser_attested", UNTIL_MS + MIN);
+    await unsubscribed(db, "w_gst_new", "gst_new", "given-later@example.test");
     seedBystander(db);
     const bystander = bystanderRows(db);
     const later = db.select().from(guests).where(eq(guests.id, "gst_new")).get();
@@ -716,13 +738,18 @@ describe("each kind replays its live call on the rows restored to before it", ()
         .toSorted((a, b) => String(a.guest).localeCompare(String(b.guest))),
     ).toEqual([
       {
+        guest: "gst_new",
+        hash: mailboxKey(await hashGuestEmail("w_gst_new", "given-later@example.test")),
+        reason: "unsubscribed",
+      },
+      {
         guest: "gst_old",
-        hash: await hashGuestEmail("w_gst_old", "restored@example.test"),
+        hash: addressKey(await hashGuestEmail("w_gst_old", "restored@example.test")),
         reason: "guest_removed_own",
       },
       {
         guest: "gst_put",
-        hash: await hashGuestEmail("w_gst_put", "put-back@example.test"),
+        hash: addressKey(await hashGuestEmail("w_gst_put", "put-back@example.test")),
         reason: "guest_removed",
       },
     ]);
@@ -1377,11 +1404,17 @@ describe("the records of one account", () => {
           erasure(
             "account_erased",
             at(10),
-            outcome({ deletedWeddings: ["w"], cleanUp: "not_run", finished: true }),
+            outcome({
+              deletedWeddings: ["w"],
+              removedSeats: [{ weddingId: "w", profileId: P }],
+              cleanUp: "not_run",
+              finished: true,
+            }),
           ),
         ],
         cost:
           REPLAY_ERASURE_COST.deleteWeddings +
+          REPLAY_ERASURE_COST.removeSeats +
           CIRE_REPLAY_COST.holdDeleted +
           REPLAY_ERASURE_COST.clearDeleters +
           REPLAY_ERASURE_COST.endSessions,
@@ -1901,10 +1934,12 @@ describe("a run", () => {
     const db = makeDb();
     seedAccount(db);
     const rows = rowsOf(db);
-    wedding(db, "w_first");
-    seat(db, "w_first", Q, "owner");
-    const { bucket, keys } = await bucketWith([deleted("w_first", Q, at(10)), record]);
-    const budget = CIRE_REPLAY_COST.wedding;
+    await seedGuest(db, "w_first", "gst_first", "first@example.test", "guest");
+    const { bucket, keys } = await bucketWith([
+      emailRemoved("w_first", "gst_first", at(10)),
+      record,
+    ]);
+    const budget = CIRE_REPLAY_COST.guest;
 
     const first = await replay(db, bucket, { budget });
     expect(first).toMatchObject({ done: false, cursor: keys[1] });
@@ -1918,10 +1953,9 @@ describe("a run", () => {
 
     const exact = makeDb();
     seedAccount(exact);
-    wedding(exact, "w_first");
-    seat(exact, "w_first", Q, "owner");
+    await seedGuest(exact, "w_first", "gst_first", "first@example.test", "guest");
     const one = await replay(exact, bucket, {
-      budget: CIRE_REPLAY_COST.wedding + REPLAY_ERASURE_COST.endSessions,
+      budget: CIRE_REPLAY_COST.guest + REPLAY_ERASURE_COST.endSessions,
     });
     expect(one.done).toBe(true);
     expect(rowsOf(exact).organiser_sessions).toEqual(
@@ -2407,16 +2441,20 @@ describe("the stop and the holds", () => {
   it("a later call places holds again and writes the list on the run's last call", async () => {
     const db = makeDb();
     seedDeleted(db);
-    const ids = ["w_a", "w_b", "w_c", "w_d"];
+    const ids = ["w_a", "w_b", "w_c", "w_d", "w_e"];
     for (const w of ids) {
       wedding(db, w);
       seat(db, w, Q, "owner");
     }
     const { bucket, keys } = await bucketWith(ids.map((w, i) => deleted(w, Q, at(10 * (i + 1)))));
-    const budget = CIRE_REPLAY_COST.wedding;
+    const budget = CIRE_REPLAY_BUDGET_FLOOR;
 
     const dry = await replay(db, bucket, { dryRun: true, budget });
-    expect(dry).toMatchObject({ done: false, cursor: keys[3], holdsPlaced: 1 });
+    expect(dry).toMatchObject({
+      done: false,
+      cursor: keys[CIRE_REPLAY_BUDGET_FLOOR],
+      holdsPlaced: 1,
+    });
     const dryLast = await replay(db, bucket, { dryRun: true, budget, cursor: dry.cursor });
     expect(dryLast).toMatchObject({ done: true, holdsPlaced: null });
 
@@ -2430,10 +2468,10 @@ describe("the stop and the holds", () => {
     expect(second).toMatchObject({ done: false, holdsPlaced: 1, held: null, holdsList: null });
     let last = second;
     while (last.cursor !== null) last = await replay(db, bucket, { budget, cursor: last.cursor });
-    expect(last).toMatchObject({ done: true, holdsPlaced: 0, held: 6, holdsList: true });
+    expect(last).toMatchObject({ done: true, holdsPlaced: 0, held: 7, holdsList: true });
     expect(
       ((await readList(bucket, HOLDS_LIST_KEY)) ?? []).map((e) => e.subject).toSorted(),
-    ).toEqual(["w_a", "w_b", "w_c", "w_d", "w_held", "w_old"]);
+    ).toEqual(["w_a", "w_b", "w_c", "w_d", "w_e", "w_held", "w_old"]);
   });
 
   it("a holds list that cannot be written is answered and logged, with no id", async () => {

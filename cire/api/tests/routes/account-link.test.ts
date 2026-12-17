@@ -22,6 +22,7 @@ import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
 import { CIRE_METRICS } from "../../src/metrics";
 import { hashGuestEmail } from "../../src/services/email-suppression";
+import { guestCommsService } from "../../src/services/guest-comms";
 import { hostCodeService } from "../../src/services/host-code";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver } from "../../src/services/osn-bridge";
@@ -739,11 +740,11 @@ describe("DELETE /api/account/link/:guestId", () => {
   });
 
   it.each([
-    ["emails had been stopped from the account", new Date(1_000), { delivery: "stopped" }],
-    ["they had not", null, {}],
+    ["emails had been stopped from the account", true, { delivery: "unsubscribed" }],
+    ["they had not", false, {}],
   ] as const)(
     "says where the seat's emails go once it is unlinked, when %s",
-    async (_, mailStoppedAt, expected) => {
+    async (_, stopped, expected) => {
       const { db, app } = buildApp();
       const cookie = await claimCookie(app, SAMPLETON);
       const guestId = guestIdByName(db, "Bo");
@@ -766,8 +767,16 @@ describe("DELETE /api/account/link/:guestId", () => {
         osnAccountId: "acc_default",
         osnProfileId: "usr_alice",
         accountEmail: "account@example.test",
-        mailStoppedAt,
       });
+      if (stopped) {
+        const emailHash = await hashGuestEmail(weddingId, "account@example.test");
+        const target = { weddingId, guestId, emailHash, osnAccountId: "acc_default" };
+        await Effect.runPromise(
+          guestCommsService
+            .unsubscribe({ ...target, sentAt: new Date() })
+            .pipe(Effect.provideService(DbService, db)),
+        );
+      }
       expect((await chooseMember(app, cookie, guestId)).status).toBe(200);
       const both = `${cookie}; ${await orgCookie(db, "usr_alice")}`;
       for (let i = 0; i < 2; i += 1) {

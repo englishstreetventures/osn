@@ -10,7 +10,8 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
-import { carryAccountStopStatements } from "./email-suppression";
+import { hashGuestEmail } from "./email-suppression";
+import { resetAsksStatement } from "./guest-comms-log";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -291,25 +292,29 @@ export const accountLinkService = {
         input.emailNoticeVersion !== null && input.signIn?.email
           ? parseGuestEmail(input.signIn.email)
           : null;
+      const emailHash =
+        address === null
+          ? null
+          : yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
       yield* Effect.tryPromise({
         try: () =>
-          Promise.resolve(
-            db
-              .insert(guestAccountLinks)
-              .values({
-                id: `gal_${crypto.randomUUID()}`,
-                guestId: input.guestId,
-                familyId: input.familyId,
-                weddingId: seat.weddingId,
-                osnAccountId: input.osnAccountId,
-                osnProfileId: input.osnProfileId,
-                emailNoticeVersion: input.emailNoticeVersion,
-                accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
-                linkedAt: now,
-                updatedAt: now,
-              })
-              .run(),
-          ),
+          commitBatch(db, [
+            db.insert(guestAccountLinks).values({
+              id: `gal_${crypto.randomUUID()}`,
+              guestId: input.guestId,
+              familyId: input.familyId,
+              weddingId: seat.weddingId,
+              osnAccountId: input.osnAccountId,
+              osnProfileId: input.osnProfileId,
+              emailNoticeVersion: input.emailNoticeVersion,
+              accountEmail: sql`case when exists (select 1 from ${organiserSessions} where ${organiserSessions.id} = ${input.signIn?.id ?? null} and ${organiserSessions.expiresAt} > ${epochSeconds(now)}) then ${address} end`,
+              linkedAt: now,
+              updatedAt: now,
+            }),
+            ...(emailHash === null
+              ? []
+              : [resetAsksStatement(db, { weddingId: seat.weddingId, emailHash })]),
+          ]),
         catch: (e) => {
           const reason = conflictReason(driverErrorText(e));
           return reason
@@ -386,9 +391,9 @@ export const accountLinkService = {
 
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
-   * replies that seat sent, in one batch that first carries a stop on the link
-   * to the seat ({@link carryAccountStopStatements}). Scoped to `(familyId, guestId)`
-   * so a session can only unlink invitees in its own household, and to
+   * replies that seat sent, in one batch. An address the account unsubscribed
+   * stays so: that is kept by its hash, not by the link. Scoped to
+   * `(familyId, guestId)` so a session can only unlink invitees in its own household, and to
    * `osnAccountId`, the account the caller checked, so a link another account
    * writes after that check matches nothing. Idempotent: removing a link that
    * isn't there succeeds and clears nothing.
@@ -403,11 +408,7 @@ export const accountLinkService = {
       const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
       yield* Effect.tryPromise({
         try: () =>
-          commitBatch(db, [
-            ...carryAccountStopStatements(db, seat, new Date()),
-            clearViaLinkFor(db, seat),
-            db.delete(guestAccountLinks).where(seat),
-          ]),
+          commitBatch(db, [clearViaLinkFor(db, seat), db.delete(guestAccountLinks).where(seat)]),
         catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
@@ -420,8 +421,8 @@ export const accountLinkService = {
   /**
    * A guest's removal of their Cire data: every link of the account
    * ({@link accountLinksWhere}) and the "signed in" mark on every reply those
-   * seats sent, in one batch, the mark first, with each link's stop carried to
-   * its seat ({@link carryAccountStopStatements}). Answers how many links went
+   * seats sent, in one batch, the mark first. An address the account
+   * unsubscribed stays so. Answers how many links went
    * and how many replies lost the mark; an account with no links answers zeros
    * and writes nothing. No cap: an account holds a link per invitation.
    */
@@ -432,10 +433,9 @@ export const accountLinkService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const links = accountLinksWhere(input.accountId, input.profileIds);
-      const [, , cleared, deleted] = yield* Effect.tryPromise({
+      const [cleared, deleted] = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
-            ...carryAccountStopStatements(db, links, new Date()),
             clearViaLinkFor(db, links),
             db.delete(guestAccountLinks).where(links),
           ]),
