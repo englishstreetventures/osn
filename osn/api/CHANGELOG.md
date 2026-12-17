@@ -1,5 +1,11 @@
 # @osn/osn
 
+## 3.66.7
+
+### Patch Changes
+
+- 4b658f8: Access tokens are signed and verified with the algorithm of the configured key: ES256 for the P-256 keys production loads, EdDSA for an Ed25519 key. At startup osn-api refuses a JWT key pair whose public key does not verify a signature from its private key. Adds a tear model test of refresh-token rotation (`bun run --cwd osn/api test:tear`).
+
 ## 3.66.6
 
 ### Patch Changes
