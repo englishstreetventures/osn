@@ -158,7 +158,7 @@ export const Everything = () => {
 
       <Entry name="Tabs" from="@shared/ui/ui/tabs">
         <Tabs defaultValue="going" class="w-full">
-          <TabsList>
+          <TabsList aria-label="Replies">
             <TabsTrigger value="going">Going</TabsTrigger>
             <TabsTrigger value="maybe">Maybe</TabsTrigger>
           </TabsList>

@@ -542,7 +542,7 @@ export const TooltipStory = () => (
 
 export const TabsStory = () => (
   <Tabs defaultValue="going" class="max-w-md">
-    <TabsList>
+    <TabsList aria-label="Replies">
       <TabsTrigger value="going">Going</TabsTrigger>
       <TabsTrigger value="maybe">Maybe</TabsTrigger>
       <TabsTrigger value="invited">Invited</TabsTrigger>
