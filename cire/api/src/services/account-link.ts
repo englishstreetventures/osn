@@ -10,7 +10,7 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
-import { carryAccountStopStatements, confirmAfreshStatement } from "./email-suppression";
+import { carryAccountStopStatements } from "./email-suppression";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -20,8 +20,6 @@ const MEMBER_MATCH_RESOLVE_WAIT = "1 second";
 class GuestNotInFamily extends Data.TaggedError("GuestNotInFamily")<{
   reason: "unknown_guest";
 }> {}
-
-class GuestNotInWedding extends Data.TaggedError("GuestNotInWedding") {}
 
 class PlusOneSeatNotLinkable extends Data.TaggedError("PlusOneSeatNotLinkable") {}
 
@@ -417,54 +415,6 @@ export const accountLinkService = {
         ),
       );
     }).pipe(Effect.withSpan("cire.accountLink.unlink"));
-  },
-
-  /**
-   * A host's removal of the account on one seat of their wedding, in one batch
-   * with the "signed in" mark on the replies it sent. Whatever address the seat
-   * has, or is given later, has to be confirmed again before any other email
-   * ({@link confirmAfreshStatement}): an account's holder may have stopped the
-   * wedding's emails, and a host must neither undo that nor be told of it, so
-   * the person who reads that mailbox decides. No stop is carried, since a host
-   * sees the seat's opt-outs, and an unsubscribe already made at an address
-   * stays. Succeeds the same with a link, a stopped link and none; writes
-   * nothing for a seat with no link.
-   */
-  removeByHost(input: {
-    weddingId: string;
-    guestId: string;
-  }): Effect.Effect<void, GuestNotInWedding | AccountLinkWriteError, DbService> {
-    return Effect.gen(function* () {
-      const db = yield* DbService;
-      const seat = sql`(${eq(guestAccountLinks.weddingId, input.weddingId)} AND ${eq(guestAccountLinks.guestId, input.guestId)})`;
-      const [found] = yield* Effect.tryPromise({
-        try: () =>
-          commitBatchResults(db, [
-            db
-              .select({ id: guests.id })
-              .from(guests)
-              .innerJoin(families, eq(families.id, guests.familyId))
-              .where(and(eq(guests.id, input.guestId), eq(families.weddingId, input.weddingId))),
-            confirmAfreshStatement(
-              db,
-              inArray(
-                guests.id,
-                db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(seat),
-              ),
-              new Date(),
-            ),
-            clearViaLinkFor(db, seat),
-            db.delete(guestAccountLinks).where(seat),
-          ]),
-        catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
-      }).pipe(
-        Effect.tapError((err) =>
-          Effect.logError("account link delete failed", { reason: err.reason }),
-        ),
-      );
-      if ((found as unknown[]).length === 0) return yield* Effect.fail(new GuestNotInWedding());
-      yield* Effect.logInfo("account link removed by a host");
-    }).pipe(Effect.withSpan("cire.accountLink.removeByHost"));
   },
 
   /**

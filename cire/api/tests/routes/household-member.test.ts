@@ -926,10 +926,7 @@ describe("unlinking with the flag off", () => {
     const other = await signIn(db, "usr_bob");
 
     await call(app, "POST", "/api/claim/member", cookie, { guestId: bo });
-    const before = await counterValue(CIRE_METRICS.accountLinkUnlinks, {
-      result: "error",
-      by: "guest",
-    });
+    const before = await counterValue(CIRE_METRICS.accountLinkUnlinks, { result: "error" });
     for (const as of [cookie, `${cookie}; ${other}`]) {
       const res = await unlink(app, bo, as);
       expect(res.status).toBe(403);
@@ -942,9 +939,9 @@ describe("unlinking with the flag off", () => {
 
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
     expect(asked).toBe(0);
-    expect(
-      await counterValue(CIRE_METRICS.accountLinkUnlinks, { result: "error", by: "guest" }),
-    ).toBe(before + 3);
+    expect(await counterValue(CIRE_METRICS.accountLinkUnlinks, { result: "error" })).toBe(
+      before + 3,
+    );
   });
 
   it("still lets the linked account withdraw its own link", async () => {

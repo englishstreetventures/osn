@@ -64,7 +64,7 @@ export const createAccountLinkRoutes = (
       }
       const guestId = params.guestId;
       if (guestId !== memberGuestId) {
-        metricAccountLinkUnlink("error", "guest");
+        metricAccountLinkUnlink("error");
         set.status = 403;
         return { error: "not_your_seat" };
       }
@@ -77,26 +77,26 @@ export const createAccountLinkRoutes = (
             linkingOn ? linking.resolveAccountIdFresh : undefined,
           );
           if (!linkingOn && result !== "match") {
-            yield* Effect.sync(() => metricAccountLinkUnlink("error", "guest"));
+            yield* Effect.sync(() => metricAccountLinkUnlink("error"));
             set.status = 403;
             return { error: "not_your_seat" };
           }
           if (result !== "match" && result !== "unlinked") {
-            yield* Effect.sync(() => metricAccountLinkUnlink("error", "guest"));
+            yield* Effect.sync(() => metricAccountLinkUnlink("error"));
             set.status = 403;
             return { error: "not_linked_account" };
           }
           if (linkedAccountId !== null) {
             yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
           }
-          yield* Effect.sync(() => metricAccountLinkUnlink("ok", "guest"));
+          yield* Effect.sync(() => metricAccountLinkUnlink("ok"));
           const { delivery } = yield* guestEmailService.memberMail(familyId, guestId);
           return { linked: false, guestId, delivery };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.catchTag("AccountLinkWriteError", () =>
             Effect.sync(() => {
-              metricAccountLinkUnlink("error", "guest");
+              metricAccountLinkUnlink("error");
               set.status = 500;
               return { error: "Could not unlink account" };
             }),

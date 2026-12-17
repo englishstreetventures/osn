@@ -703,7 +703,7 @@ describe("DELETE /api/account/link/:guestId", () => {
     );
 
   const unlinks = (result: "ok" | "error") =>
-    counterValue(CIRE_METRICS.accountLinkUnlinks, { result, by: "guest" });
+    counterValue(CIRE_METRICS.accountLinkUnlinks, { result });
 
   it("answers 500, keeps the link and counts an error when the removal fails", async () => {
     const { db, app } = buildApp();

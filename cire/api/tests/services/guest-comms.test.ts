@@ -1399,22 +1399,6 @@ describe("guestCommsService.send — what changes while it runs", () => {
       },
     ],
     [
-      "a host takes an account off the seat",
-      "changed",
-      async (db: TestDb, guestId: string) => {
-        insertGuestAccountLink(db, {
-          guestId,
-          osnAccountId: "acc_last",
-          osnProfileId: "usr_last",
-        });
-        await Effect.runPromise(
-          accountLinkService
-            .removeByHost({ weddingId: W, guestId })
-            .pipe(Effect.provideService(DbService, db)),
-        );
-      },
-    ],
-    [
       "the seat is linked to an account",
       "changed",
       (db: TestDb, guestId: string) =>
