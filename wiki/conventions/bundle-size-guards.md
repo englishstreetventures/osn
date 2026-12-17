@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
-| cire/host | static | 579892 B | 579892 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK — see below)* |
+| cire/host | static | 579888 B | 579888 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone — see below)* |
 | cire/vendor | static | 191314 B | 191314 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -470,9 +470,9 @@ and `import … from "./x"` forms.*
 The collapsed rail's tooltips, its locked-module card and the RSVP table's
 reply key move from Kobalte's `Tooltip` and `Popover` to UI SDK's
 (englishstreetventures/osn#2802), and `cire/host/package.json` no longer lists
-`@kobalte/core`. Kobalte's `Popover`, `Tooltip` and menus stay in the build,
-because `@shared/ui`'s overlays still use them until a later phase, so its
-bytes do not leave. The total grows by 3106 B. By file, with the guard's
+`@kobalte/core`. This build still holds Kobalte's `Popover`, `Tooltip` and
+menus, through `@shared/ui`'s overlays, so their bytes do not leave; they leave
+with the menus and `Tabs` ([[#Every app with Kobalte gone]]). The total grows by 3106 B. By file, with the guard's
 `gzip -n`: the portal's first chunk, which holds `ModuleSidebar` and
 `RsvpView`, grows 2180 B: the two components' code on UI SDK's parts, with the
 card's foot alignment and the tip's return on Escape, and UI SDK's tooltip,
@@ -682,6 +682,53 @@ cire/vendor build`, which end with `guard-bundle-size.sh .`, on
 `cire/vendor dist/_astro gzip total: 155655 bytes`. By file: `gzip -nc <file> |
 wc -c` of each `.js` file in `dist/_astro`, matched across builds by name
 without the hash.*
+
+### Every app with Kobalte gone
+
+`@shared/ui`'s `Tabs` moves to UI SDK's tabs and `@kobalte/core` leaves the
+last `package.json` (englishstreetventures/osn#2805), which ends the move off
+Kobalte. Until phase 5 ends each threshold is its measured total, by the
+owner's rule for the move.
+
+`cire/host` falls by 15 B, all of it CSS: `global.css` loses the rule that
+cancelled a padding scroll lock, which only Kobalte's lock needed. It draws no
+tabs, so its JavaScript does not move. Its base, the menus' branch at
+`ffc396394`, measured 579903 B: 11 B over the 579892 B line, for a change to
+`@cire/ui`'s dietary presets that reached `main` after that line was set.
+`cire/vendor` does not move: 191314 B, which still counts UI SDK's sheet
+presentation chunk (15245 B) that its menus, at `presentation="popover"`,
+never load.
+
+| App | Base | This branch |
+|---|---:|---:|
+| cire/host | 579903 B, 107 files (`ffc396394`) | **579888 B**, 107 files (−15) |
+| cire/vendor | 191314 B, 23 files (`ffc396394`) | **191314 B**, 23 files |
+
+The whole phase, menus and tabs, by each app's JavaScript, from `main` before
+it (`e35e5d99b`) to this branch:
+
+| App | `e35e5d99b` | This branch | Change |
+|---|---:|---:|---:|
+| cire/host | 573430 B | 549789 B | −23641 B |
+| cire/vendor | 135527 B | 171017 B | +35490 B |
+| musubi/social | 340710 B | 327419 B | −13291 B |
+| pulse/web | 268053 B | 256744 B | −11309 B |
+| tools/lab | 993144 B | 947584 B | −45560 B |
+
+`Tabs` alone, from `ffc396394`: pulse/web −5413 B (262157 B before) and
+tools/lab −30039 B (977623 B before); the other three draw no tabs. cire/vendor
+grows because its menus are the first UI SDK code it ships, the unused sheet
+chunk among it. What `cire/host` ships for UI SDK against what it shipped for
+Kobalte, by package, is in [[ui-sdk-pilot#With Kobalte gone]].
+
+*Measured 2026-12-17 — `bun run --cwd <app> build` for each app on
+`refactor/shared-ui-sdk-tabs-kobalte-out` at `d5a153a46`, and at `e35e5d99b`
+and `ffc396394` in a separate worktree after `bun install --frozen-lockfile`.
+The guard totals are what `guard-bundle-size.sh .` printed; each JavaScript
+total is the sum of `gzip -nc <file> | wc -c` over every `.js` file under the
+app's `dist`. At `e35e5d99b` the guard printed `cire/host dist/_astro gzip
+total: 603630 bytes across 109 files` and `cire/vendor dist/_astro gzip
+total: 155655 bytes across 24 files`.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 

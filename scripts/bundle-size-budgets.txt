@@ -148,7 +148,11 @@ cire/invites   worker  244700   # measured 244641
 # cire/host is then lowered by 23726 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16): its
 # menus leave Kobalte's dropdown for UI SDK's menu, which shares the UI SDK runtime cire/host already ships. Its
 # base, 1af6360fe, measured 603618 B on this machine. Until phase 5 ends the threshold is the measured total.
-cire/host      static  579892   # measured 579892
+# cire/host is then lowered by 15 B with Kobalte gone (englishstreetventures/osn#2805, 2026-12-17): global.css loses
+# the rule that cancelled a padding scroll lock, which only Kobalte's lock needed. Its base, ffc396394, measured
+# 579903 B on this machine, 11 B over the line above for a change to @cire/ui's dietary presets that reached main
+# after it was set. The threshold is the measured total.
+cire/host      static  579888   # measured 579888
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
