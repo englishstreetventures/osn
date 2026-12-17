@@ -1,103 +1,145 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, weddingHosts, weddingUpgradePurchases } from "@cire/db";
-import { createRateLimiter } from "@shared/rate-limit";
-import { eq } from "drizzle-orm";
+import { BOOTSTRAP_WEDDING_ID, weddingHosts } from "@cire/db";
+import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
-import { StripeError, type StripeClient } from "../../src/services/stripe";
+import type { BillingBinding } from "../../src/services/billing";
+import type { StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
-import { appRequest, beforeStatement, failLikeD1, jsonBody, setTier } from "../test-helpers";
+import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
+const POLLER = "usr_poller";
 const STRANGER = "usr_stranger";
+
+const NOW_S = Math.floor(Date.now() / 1000);
 
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-const AMOUNTS: Record<string, number> = { price_g: 4900, price_c: 9900, price_cg: 5000 };
+type ProductsAnswer = Awaited<ReturnType<BillingBinding["products"]>>;
+type PurchaseAnswer = Awaited<ReturnType<BillingBinding["purchase"]>>;
 
-function stripeStub(opts: { failCreate?: boolean } = {}) {
-  const created: { purchaseId: string; priceId: string; successUrl: string; cancelUrl: string }[] =
-    [];
-  let minted = 0;
-  const client = {
-    retrievePrice: (priceId: string) =>
-      Effect.succeed({ unitAmountMinor: AMOUNTS[priceId] ?? 0, currency: "AUD" }),
-    createPlatformCheckoutSession(input: {
-      clientReferenceId: string;
-      priceId: string;
-      successUrl: string;
-      cancelUrl: string;
-    }) {
-      if (opts.failCreate) return Effect.fail(new StripeError({ reason: "unreachable" }));
-      minted += 1;
-      created.push({
-        purchaseId: input.clientReferenceId,
-        priceId: input.priceId,
-        successUrl: input.successUrl,
-        cancelUrl: input.cancelUrl,
-      });
-      return Effect.succeed({ id: `cs_${minted}`, url: `https://pay.test/cs_${minted}` });
+const OFFERS: ProductsAnswer = {
+  ok: true,
+  products: [
+    { productId: "wedding_gold", name: "Gold", currency: "AUD", unitAmount: 7900, available: true },
+    {
+      productId: "wedding_crimson",
+      name: "Crimson",
+      currency: "AUD",
+      unitAmount: 14_900,
+      available: true,
     },
-    retrievePlatformCheckoutSession: () => Effect.succeed({ status: "expired" as const }),
-    expirePlatformCheckoutSession: () => Effect.void,
-  } as unknown as StripeClient;
-  return { client, created };
-}
+    {
+      productId: "wedding_crimson_from_gold",
+      name: "Crimson, from Gold",
+      currency: "AUD",
+      unitAmount: 7000,
+      available: true,
+    },
+  ],
+};
 
-const PRICES = { gold: "price_g", crimson: "price_c", crimsonFromGold: "price_cg" };
+function billing(
+  over: {
+    readonly products?: ProductsAnswer;
+    readonly purchase?: PurchaseAnswer[];
+    readonly purchaseStatus?: BillingBinding["purchaseStatus"];
+  } = {},
+) {
+  let minted = 0;
+  const scripted = [...(over.purchase ?? [])];
+  const methods: Partial<BillingBinding> = {
+    products: async () => over.products ?? OFFERS,
+    purchase: async () => {
+      const next = scripted.shift();
+      if (next !== undefined) return next;
+      minted += 1;
+      return {
+        ok: true,
+        sessionId: `cs_${minted}`,
+        url: `https://checkout.stripe.com/c/pay/cs_${minted}`,
+        reused: false,
+        expiresAt: Date.now() + 60_000,
+      };
+    },
+  };
+  if (over.purchaseStatus) methods.purchaseStatus = over.purchaseStatus;
+  return fakeBillingBinding(methods);
+}
 
 const PLATFORM_SECRET = "whsec_upgrade_test_platform";
 
+const stripeStub = {
+  retrievePrice: () => Effect.succeed({ unitAmountMinor: 0, currency: "AUD" }),
+} as unknown as StripeClient;
+
 function buildApp({
-  stripe,
-  prices = PRICES,
+  binding = billing().binding as BillingBinding | null,
   tier = "ivory",
-  platformSecret = PLATFORM_SECRET,
+  selling = true,
+  stripe = null,
+  platformSecret = null,
   connectSecret = null,
   deployed,
+  limiter = createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
+  pollLimiter = createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }) as
+    | RateLimiterBackend
+    | "default",
 }: {
-  stripe?: StripeClient | null;
-  prices?: Record<string, string | undefined>;
+  binding?: BillingBinding | null;
   tier?: Tier;
+  selling?: boolean;
+  stripe?: StripeClient | null;
   platformSecret?: string | null;
   connectSecret?: string | null;
   deployed?: boolean;
+  limiter?: RateLimiterBackend;
+  pollLimiter?: RateLimiterBackend | "default";
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
-  db.insert(weddingHosts)
-    .values({
-      id: "whost_editor",
-      weddingId: BOOTSTRAP_WEDDING_ID,
-      osnProfileId: EDITOR,
-      addedByOsnProfileId: OWNER,
-      role: "editor",
-      createdAt: now,
-    })
-    .run();
+  for (const [id, profile] of [
+    ["whost_editor", EDITOR],
+    ["whost_poller", POLLER],
+  ] as const) {
+    db.insert(weddingHosts)
+      .values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: profile,
+        addedByOsnProfileId: OWNER,
+        role: "editor",
+        createdAt: now,
+      })
+      .run();
+  }
   setTier(db, BOOTSTRAP_WEDDING_ID, tier);
-  const app = createApp(db, {
+  const options: Parameters<typeof createApp>[1] = {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
-    stripe: stripe === undefined ? stripeStub().client : stripe,
+    weddingUpgradesEnabled: selling,
+    stripe,
     stripePlatformWebhookSecret: platformSecret,
     stripeWebhookSecret: connectSecret,
     requireDistinctStripeSecrets: deployed,
-    upgradePrices: prices,
-    upgradeLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
-  });
-  return { app, db };
+    upgradeLimiter: limiter,
+  };
+  if (binding !== null) options.billingBinding = binding;
+  if (pollLimiter !== "default") options.upgradePollLimiter = pollLimiter;
+  return { app: createApp(db, options), db };
 }
 type App = ReturnType<typeof buildApp>["app"];
 
@@ -123,17 +165,28 @@ async function startSession(
   });
 }
 
+const platformWebhook = (app: App) =>
+  appRequest(app, "/api/stripe/platform-webhook", { method: "POST", body: "{}" });
+
+const purchaseInputs = (calls: ReturnType<typeof fakeBillingBinding>["calls"]) =>
+  calls.flatMap((c) => (c.method === "purchase" ? [c.input] : []));
+
 describe("who may start a purchase", () => {
   it("lets the owner", async () => {
     const { app } = buildApp();
     const res = await startSession(app, OWNER, { tier: "gold" });
     expect(res.status).toBe(200);
-    expect(await jsonBody(res)).toMatchObject({ url: "https://pay.test/cs_1", reused: false });
+    expect(await jsonBody(res)).toMatchObject({
+      url: "https://checkout.stripe.com/c/pay/cs_1",
+      reused: false,
+    });
   });
 
   it("refuses an editor: naming a card is not ordinary help", async () => {
-    const { app } = buildApp();
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding });
     expect((await startSession(app, EDITOR, { tier: "gold" })).status).toBe(403);
+    expect(fake.calls).toEqual([]);
   });
 
   it("refuses a stranger and an unauthenticated caller", async () => {
@@ -164,18 +217,6 @@ describe("what may be bought", () => {
     expect((await startSession(app, OWNER, { entitlement: "vendors" })).status).toBe(404);
   });
 
-  it("404s a tier with no configured Price rather than selling it for nothing", async () => {
-    const { app } = buildApp({ prices: { gold: "price_g" } });
-    const res = await startSession(app, OWNER, { tier: "crimson" });
-    expect(res.status).toBe(404);
-    expect(await jsonBody(res)).toEqual({ error: "not_purchasable" });
-  });
-
-  it("404s Crimson for a Gold wedding when the upgrade-from-Gold Price is unset", async () => {
-    const { app } = buildApp({ tier: "gold", prices: { gold: "price_g", crimson: "price_c" } });
-    expect((await startSession(app, OWNER, { tier: "crimson" })).status).toBe(404);
-  });
-
   it("404s a non-string tier rather than trusting the body", async () => {
     const { app } = buildApp();
     expect((await startSession(app, OWNER, { tier: { toString: "gold" } })).status).toBe(404);
@@ -183,14 +224,14 @@ describe("what may be bought", () => {
   });
 
   it("404s a body whose module is not a short string, and opens no checkout", async () => {
-    const stripe = stripeStub();
-    const { app } = buildApp({ stripe: stripe.client });
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding });
     for (const module of [42, ["budget"], { name: "budget" }, "m".repeat(33)]) {
       const res = await startSession(app, OWNER, { tier: "gold", module });
       expect(res.status, JSON.stringify(module)).toBe(404);
       expect(await jsonBody(res)).toEqual({ error: "not_purchasable" });
     }
-    expect(stripe.created).toEqual([]);
+    expect(purchaseInputs(fake.calls)).toEqual([]);
   });
 
   it("404s a body that is not JSON", async () => {
@@ -220,100 +261,63 @@ describe("what may be bought", () => {
     }
   });
 
-  it("charges a Gold wedding the upgrade-from-Gold Price for Crimson", async () => {
-    const stripe = stripeStub();
-    const { app } = buildApp({ tier: "gold", stripe: stripe.client });
-    expect((await startSession(app, OWNER, { tier: "crimson" })).status).toBe(200);
-    expect(stripe.created.map((c) => c.priceId)).toEqual(["price_cg"]);
-  });
-
-  it("409s processing when another press's purchase lands first, as D1 reports it", async () => {
-    const stripe = stripeStub();
-    const { app, db } = buildApp({ stripe: stripe.client });
-    failLikeD1(db);
-    beforeStatement(db, /^insert into "wedding_upgrade_purchases"/, () => {
-      const now = new Date();
-      db.insert(weddingUpgradePurchases)
-        .values({
-          id: "upg_rival",
-          weddingId: BOOTSTRAP_WEDDING_ID,
-          entitlement: "gold",
-          fromTier: "ivory",
-          createdByOsnProfileId: OWNER,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+  it("404s with WEDDING_UPGRADES_ENABLED off, and lists nothing", async () => {
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding, selling: false });
+    const res = await startSession(app, OWNER, { tier: "gold" });
+    expect(res.status).toBe(404);
+    expect(await jsonBody(res)).toEqual({ error: "not_purchasable" });
+    expect(await jsonBody(await get(app, `${base}/catalogue`, OWNER))).toEqual({
+      tier: "ivory",
+      upgrades: [],
     });
-
-    const res = await startSession(app, OWNER, { tier: "gold" });
-
-    expect(res.status).toBe(409);
-    expect(await jsonBody(res)).toEqual({ error: "processing" });
-    expect(stripe.created).toEqual([]);
-    const pending = db
-      .select({ id: weddingUpgradePurchases.id })
-      .from(weddingUpgradePurchases)
-      .where(eq(weddingUpgradePurchases.status, "pending"))
-      .all();
-    expect(pending).toEqual([{ id: "upg_rival" }]);
+    expect(fake.calls).toEqual([]);
   });
 
-  it("500s, not 409, when the purchase insert fails for another reason, as D1 reports it", async () => {
-    const stripe = stripeStub();
-    const { app, db } = buildApp({ stripe: stripe.client });
-    failLikeD1(db);
-    db.$client.exec(
-      "CREATE TRIGGER upg_fail BEFORE INSERT ON wedding_upgrade_purchases BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
-    );
-
+  it("502s when the Worker cannot open a page", async () => {
+    const { app } = buildApp({
+      binding: billing({ purchase: [{ ok: false, error: "unavailable" }] }).binding,
+    });
     const res = await startSession(app, OWNER, { tier: "gold" });
-
-    expect(res.status).toBe(500);
-    expect(await jsonBody(res)).toEqual({ error: "internal" });
-    expect(stripe.created).toEqual([]);
+    expect(res.status).toBe(502);
+    expect(await jsonBody(res)).toEqual({ error: "payment_provider_unavailable" });
   });
 });
 
 describe("where Stripe sends the organiser back", () => {
   it("names the module they asked to return to, and the purchase to poll", async () => {
-    const stripe = stripeStub();
-    const { app } = buildApp({ stripe: stripe.client });
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding });
     const res = await startSession(app, OWNER, { tier: "gold", module: "budget" });
     const { purchaseId } = (await jsonBody(res)) as { purchaseId: string };
-    const [session] = stripe.created;
-    const success = new URL(session!.successUrl);
+    const [sent] = purchaseInputs(fake.calls);
+    const success = new URL(sent!.successUrl);
     expect(success.origin).toBe("https://host.test");
     expect(Object.fromEntries(success.searchParams)).toEqual({
       w: BOOTSTRAP_WEDDING_ID,
       m: "budget",
       upgrade: purchaseId,
     });
-    expect(Object.fromEntries(new URL(session!.cancelUrl).searchParams)).toEqual({
+    expect(Object.fromEntries(new URL(sent!.cancelUrl).searchParams)).toEqual({
       w: BOOTSTRAP_WEDDING_ID,
       m: "budget",
     });
   });
 
   it("lands on Overview when no module, or one it does not know, is named", async () => {
-    const stripe = stripeStub();
-    const { app } = buildApp({ stripe: stripe.client });
-    await startSession(app, OWNER, { tier: "gold" });
-    await startSession(app, OWNER, { tier: "crimson", module: "https://evil.example/" });
-    expect(stripe.created.map((c) => new URL(c.successUrl).searchParams.get("m"))).toEqual([
-      "overview",
-      "overview",
-    ]);
+    for (const body of [{ tier: "gold" }, { tier: "gold", module: "https://evil.example/" }]) {
+      const fake = billing();
+      const { app } = buildApp({ binding: fake.binding });
+      await startSession(app, OWNER, body);
+      expect(
+        purchaseInputs(fake.calls).map((c) => new URL(c.successUrl).searchParams.get("m")),
+      ).toEqual(["overview"]);
+    }
   });
 });
 
 describe("the catalogue", () => {
-  type Catalogue = {
-    tier: string;
-    upgrades: { tier: string; fromTier: string; amountMinor: number; currency: string }[];
-  };
-
-  it("offers an Ivory wedding both tiers, and names the tier it is on", async () => {
+  it("offers an Ivory wedding both tiers at the Worker's prices, and names the tier it is on", async () => {
     const { app } = buildApp();
     const res = await get(app, `${base}/catalogue`, OWNER);
     expect(res.status).toBe(200);
@@ -325,7 +329,7 @@ describe("the catalogue", () => {
           fromTier: "ivory",
           title: "Gold",
           blurb: "Your budget, checklist, gift registry and seating chart, for up to 500 guests.",
-          amountMinor: 4900,
+          amountMinor: 7900,
           currency: "AUD",
         },
         {
@@ -334,32 +338,20 @@ describe("the catalogue", () => {
           title: "Crimson",
           blurb:
             "Everything in Gold, plus vendors and premium invite designs, for up to 1,000 guests.",
-          amountMinor: 9900,
+          amountMinor: 14_900,
           currency: "AUD",
         },
       ],
     });
   });
 
-  it("offers a Gold wedding only Crimson, priced as an upgrade from Gold", async () => {
-    const { app } = buildApp({ tier: "gold" });
-    const body = (await jsonBody(await get(app, `${base}/catalogue`, OWNER))) as Catalogue;
-    expect(body.tier).toBe("gold");
-    expect(body.upgrades).toMatchObject([{ tier: "crimson", fromTier: "gold", amountMinor: 5000 }]);
-  });
-
-  it("offers a Crimson wedding nothing", async () => {
-    const { app } = buildApp({ tier: "crimson" });
-    expect(await jsonBody(await get(app, `${base}/catalogue`, OWNER))).toEqual({
-      tier: "crimson",
-      upgrades: [],
+  it("502s when the Worker cannot be reached", async () => {
+    const { app } = buildApp({
+      binding: billing({ products: { ok: false, error: "unavailable" } }).binding,
     });
-  });
-
-  it("omits a tier with no configured Price", async () => {
-    const { app } = buildApp({ prices: { gold: "price_g" } });
-    const body = (await jsonBody(await get(app, `${base}/catalogue`, OWNER))) as Catalogue;
-    expect(body.upgrades.map((u) => u.tier)).toEqual(["gold"]);
+    const res = await get(app, `${base}/catalogue`, OWNER);
+    expect(res.status).toBe(502);
+    expect(await jsonBody(res)).toEqual({ error: "payment_provider_unavailable" });
   });
 });
 
@@ -378,73 +370,40 @@ describe("polling a purchase", () => {
     const { app } = buildApp();
     expect((await get(app, `${base}/purchases/upg_nope`, OWNER)).status).toBe(404);
   });
-});
 
-describe("when Stripe is not configured", () => {
-  it("has no upgrade routes at all", async () => {
-    const { app } = buildApp({ stripe: null });
-    expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(404);
-    expect((await startSession(app, OWNER, { tier: "gold" })).status).toBe(404);
-  });
-});
-
-describe("when nothing could grant a purchase", () => {
-  it("has no upgrade routes without a platform webhook secret, or with a blank one", async () => {
-    for (const platformSecret of [null, "   "]) {
-      const stripe = stripeStub();
-      const { app } = buildApp({ stripe: stripe.client, platformSecret });
-      const catalogue = await get(app, `${base}/catalogue`, OWNER);
-      expect(catalogue.status, String(platformSecret)).toBe(404);
-      expect(await jsonBody(catalogue)).toEqual({ error: "Not found" });
-      const session = await startSession(app, OWNER, { tier: "gold" });
-      expect(session.status, String(platformSecret)).toBe(404);
-      expect(await jsonBody(session)).toEqual({ error: "Not found" });
-      const poll = await get(app, `${base}/purchases/upg_any`, OWNER);
-      expect(poll.status, String(platformSecret)).toBe(404);
-      expect(await jsonBody(poll)).toEqual({ error: "Not found" });
-      expect(stripe.created).toEqual([]);
-    }
-  });
-
-  const WARNING =
-    "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET";
-  const warningsBuilding = async (opts: Parameters<typeof buildApp>[0]) =>
-    (await captureLogs(() => buildApp(opts))).split(WARNING).length - 1;
-
-  it("says why once when it is built with a Price to sell and no secret", async () => {
-    expect(await warningsBuilding({ platformSecret: null, prices: { gold: "price_g" } })).toBe(1);
-    expect(await warningsBuilding({ platformSecret: "   " })).toBe(1);
-    const fromEnv = { gold: undefined, crimson: "price_c", crimsonFromGold: undefined };
-    expect(await warningsBuilding({ platformSecret: null, prices: fromEnv })).toBe(1);
-  });
-
-  it("says nothing where there is no tier to sell, or nothing missing", async () => {
-    expect(await warningsBuilding({ stripe: null, platformSecret: null })).toBe(0);
-    expect(await warningsBuilding({ platformSecret: null, prices: {} })).toBe(0);
-    expect(await warningsBuilding({ platformSecret: null, prices: { gold: "  " } })).toBe(0);
-    expect(await warningsBuilding({})).toBe(0);
-  });
-});
-
-describe("where one value signs for both webhooks", () => {
-  const SAME = "whsec_one_value_for_both";
-  const ERROR =
-    "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
-
-  it("has no upgrade routes on a deployed tier, and says why once, naming no value", async () => {
-    const stripe = stripeStub();
-    let app!: App;
-    const logs = await captureLogs(() => {
-      app = buildApp({
-        stripe: stripe.client,
-        platformSecret: SAME,
-        connectSecret: ` ${SAME} `,
-        deployed: true,
-      }).app;
+  it("29. has its own limiter, 30 a minute by default, which leaves the start's alone", async () => {
+    const { app } = buildApp({
+      limiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
+      pollLimiter: "default",
     });
-    expect(logs.split(ERROR).length - 1).toBe(1);
-    expect(logs).toContain("each Stripe endpoint signs with its own secret");
-    expect(logs).not.toContain(SAME);
+    const statuses: number[] = [];
+    for (let poll = 0; poll < 31; poll += 1) {
+      statuses.push((await get(app, `${base}/purchases/upg_nope`, POLLER)).status);
+    }
+    expect(statuses.slice(0, 30).every((status) => status === 404)).toBe(true);
+    expect(statuses[30]).toBe(429);
+    expect((await get(app, `${base}/catalogue`, POLLER)).status).toBe(200);
+  });
+
+  it("29. eight polls of a return leave the start's limiter untouched", async () => {
+    const { app } = buildApp({
+      limiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
+    });
+    for (let poll = 0; poll < 8; poll += 1) {
+      expect((await get(app, `${base}/purchases/upg_nope`, OWNER)).status).toBe(404);
+    }
+    expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(200);
+    expect((await startSession(app, OWNER, { tier: "gold" })).status).toBe(200);
+  });
+});
+
+describe("where the routes mount", () => {
+  it("30. has no upgrade routes without BILLING, even with Stripe and a platform secret", async () => {
+    const { app } = buildApp({
+      binding: null,
+      stripe: stripeStub,
+      platformSecret: PLATFORM_SECRET,
+    });
     for (const res of [
       await get(app, `${base}/catalogue`, OWNER),
       await startSession(app, OWNER, { tier: "gold" }),
@@ -453,39 +412,167 @@ describe("where one value signs for both webhooks", () => {
       expect(res.status).toBe(404);
       expect(await jsonBody(res)).toEqual({ error: "Not found" });
     }
-    expect(stripe.created).toEqual([]);
+    expect((await platformWebhook(app)).status).toBe(400);
   });
 
-  it("sells as usual with two values on a deployed tier, and with one value locally", async () => {
+  it("31. mounts the upgrade routes on BILLING alone, with no platform webhook", async () => {
+    const { app } = buildApp();
+    expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(200);
+    expect((await platformWebhook(app)).status).toBe(404);
+  });
+
+  it("mounts no platform webhook with Stripe but no platform secret, or a blank one", async () => {
+    for (const platformSecret of [null, "   "]) {
+      const { app } = buildApp({ stripe: stripeStub, platformSecret });
+      expect((await platformWebhook(app)).status, String(platformSecret)).toBe(404);
+    }
+  });
+});
+
+describe("where one value signs for both webhooks", () => {
+  const SAME = "whsec_one_value_for_both";
+  const ERROR =
+    "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
+
+  it("mounts no platform webhook on a deployed tier, and says why once, naming no value", async () => {
+    let app!: App;
+    const logs = await captureLogs(() => {
+      app = buildApp({
+        stripe: stripeStub,
+        platformSecret: SAME,
+        connectSecret: ` ${SAME} `,
+        deployed: true,
+      }).app;
+    });
+    expect(logs.split(ERROR).length - 1).toBe(1);
+    expect(logs).toContain("each Stripe endpoint signs with its own secret");
+    expect(logs).not.toContain(SAME);
+    expect((await platformWebhook(app)).status).toBe(404);
+    expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(200);
+  });
+
+  it("mounts the platform webhook with two values on a deployed tier, and with one value locally", async () => {
     for (const opts of [
       { connectSecret: "whsec_connect_endpoint", deployed: true },
       { connectSecret: PLATFORM_SECRET },
     ]) {
       let app!: App;
       const logs = await captureLogs(() => {
-        app = buildApp(opts).app;
+        app = buildApp({ stripe: stripeStub, platformSecret: PLATFORM_SECRET, ...opts }).app;
       });
       expect(logs, JSON.stringify(opts)).not.toContain(ERROR);
-      expect((await get(app, `${base}/catalogue`, OWNER)).status, JSON.stringify(opts)).toBe(200);
+      expect((await platformWebhook(app)).status, JSON.stringify(opts)).toBe(400);
     }
   });
 
   it("reads two missing secrets as missing, not as one value", async () => {
-    const logs = await captureLogs(() =>
-      buildApp({ platformSecret: null, connectSecret: "  ", deployed: true }),
-    );
+    let app!: App;
+    const logs = await captureLogs(() => {
+      app = buildApp({
+        stripe: stripeStub,
+        platformSecret: null,
+        connectSecret: "  ",
+        deployed: true,
+      }).app;
+    });
     expect(logs).not.toContain(ERROR);
-    expect(logs).toContain(
-      "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET",
-    );
+    expect((await platformWebhook(app)).status).toBe(404);
   });
 });
 
-describe("when Stripe refuses", () => {
-  it("502s rather than reporting a broken account", async () => {
-    const { app } = buildApp({ stripe: stripeStub({ failCreate: true }).client });
+describe("32. what one request may cost on Workers Free", () => {
+  const STATEMENTS = 50;
+  const WORKER_CALLS = 32;
+
+  const seedOpen = (db: ReturnType<typeof buildApp>["db"]) => {
+    db.$client
+      .query(
+        `INSERT INTO wedding_upgrade_purchases
+           (id, wedding_id, entitlement, from_tier, status, checkout_session_id,
+            price_amount_minor, price_currency, created_by_osn_profile_id, created_at, updated_at,
+            billing_shape)
+         VALUES ('upg_open', ?, 'gold', 'ivory', 'pending', 'cs_open', 7900, 'AUD', ?, ?, ?,
+           'billing_worker')`,
+      )
+      .run(BOOTSTRAP_WEDDING_ID, OWNER, NOW_S - 600, NOW_S - 600);
+    db.$client.exec(
+      "CREATE TRIGGER upg_no_grant BEFORE UPDATE ON wedding_upgrade_purchases WHEN NEW.status = 'succeeded' BEGIN SELECT RAISE(IGNORE); END",
+    );
+  };
+
+  const paid: BillingBinding["purchaseStatus"] = async ({ reference }) => ({
+    ok: true,
+    reference,
+    productId: "wedding_gold",
+    status: "paid",
+    acknowledgedStatus: null,
+    currency: "AUD",
+    amountTotal: 7900,
+    amountTax: null,
+    amountRefundedByPerson: 0,
+    expiresAt: Date.now(),
+  });
+
+  it("starts within both limits where a settle lands nothing and the page is replaced", async () => {
+    const fake = billing({
+      purchase: [{ ok: false, error: "reference_used" }],
+      purchaseStatus: paid,
+    });
+    const { app, db } = buildApp({ binding: fake.binding });
+    seedOpen(db);
+    const statements = recordStatements(db);
+
     const res = await startSession(app, OWNER, { tier: "gold" });
-    expect(res.status).toBe(502);
-    expect(await jsonBody(res)).toEqual({ error: "payment_provider_unavailable" });
+    const { purchaseId } = (await jsonBody(res)) as { purchaseId: string };
+
+    expect(res.status).toBe(200);
+    expect(purchaseInputs(fake.calls).map((c) => [c.reference, c.replaces])).toEqual([
+      ["upg_open", undefined],
+      [purchaseId, "upg_open"],
+    ]);
+    expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
+    expect(fake.calls.length).toBeLessThanOrEqual(WORKER_CALLS);
+    expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
+      statements: 17,
+      workerCalls: 6,
+    });
+  });
+
+  it("polls within both limits where the settle lands nothing", async () => {
+    const fake = billing({ purchaseStatus: paid });
+    const { app, db } = buildApp({ binding: fake.binding });
+    seedOpen(db);
+    const statements = recordStatements(db);
+
+    const res = await get(app, `${base}/purchases/upg_open`, OWNER);
+
+    expect(await jsonBody(res)).toEqual({ purchase: { status: "pending", tier: "gold" } });
+    expect(statements.length).toBeLessThanOrEqual(STATEMENTS);
+    expect(fake.calls.length).toBeLessThanOrEqual(WORKER_CALLS);
+    expect({ statements: statements.length, workerCalls: fake.calls.length }).toEqual({
+      statements: 14,
+      workerCalls: 3,
+    });
+  });
+
+  it("32b. never calls purchase more than twice in one start", async () => {
+    for (const refusals of [
+      [{ ok: false, error: "reference_used" }],
+      [{ ok: false, error: "purchase_unsettled" }],
+      [
+        { ok: false, error: "retry_changed" },
+        { ok: false, error: "purchase_unsettled" },
+      ],
+      [
+        { ok: false, error: "reference_used" },
+        { ok: false, error: "purchase_unsettled" },
+      ],
+    ] as PurchaseAnswer[][]) {
+      const fake = billing({ purchase: refusals, purchaseStatus: paid });
+      const { app, db } = buildApp({ binding: fake.binding });
+      seedOpen(db);
+      await startSession(app, OWNER, { tier: "gold" });
+      expect(purchaseInputs(fake.calls).length, JSON.stringify(refusals)).toBeLessThanOrEqual(2);
+    }
   });
 });

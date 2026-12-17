@@ -11,22 +11,25 @@ import { weddingMember } from "../middleware/wedding-member";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
 import { StartUpgradeSessionBody } from "../schemas/upgrade";
-import type { UpgradeCatalogue } from "../services/upgrade-catalogue";
-import type { UpgradeService } from "../services/upgrades";
+import type { UpgradeShop } from "../services/upgrade-shop";
 
 export interface UpgradeDeps {
-  readonly catalogue: UpgradeCatalogue;
-  readonly upgrades: UpgradeService;
+  readonly shop: UpgradeShop;
   /**
-   * Per-organiser limiter. Starting a purchase spends an outbound Stripe call
-   * (two, when it probes an existing session) against the PLATFORM's quota, so
-   * without one a single tenant's credentials reach a cross-tenant denial of
-   * service. The catalogue read mostly does not — its prices are cached — but
-   * it shares the limiter rather than carrying a second one.
+   * Per-organiser limiter for the catalogue and the start. Each spends calls
+   * to the billing Worker, and a start may open a Stripe page, so without one
+   * a single tenant's credentials reach a cross-tenant denial of service.
    */
   readonly limiter: RateLimiterBackend;
+  /**
+   * Per-organiser limiter for the return poll, apart from the start's: one
+   * return polls up to eight times, which would spend the start's budget.
+   */
+  readonly pollLimiter: RateLimiterBackend;
   /** Portal origin, for the two URLs Stripe sends the organiser back to. */
   readonly organiserOrigin: string;
+  /** `WEDDING_UPGRADES_ENABLED`: with it off, the catalogue lists nothing and nothing starts. */
+  readonly selling: boolean;
 }
 
 function returnUrl(origin: string, weddingId: string, module: string, purchaseId?: string): string {
@@ -62,7 +65,7 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
           }
           return runCire(
             Effect.gen(function* () {
-              const entries = yield* deps.catalogue.list(weddingTier);
+              const entries = yield* deps.shop.catalogue(weddingTier, deps.selling);
               return {
                 tier: weddingTier,
                 upgrades: entries.map((e) => ({
@@ -75,6 +78,10 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
                 })),
               };
             }).pipe(
+              Effect.catchTag("UpgradeProviderError", () => {
+                set.status = 502;
+                return Effect.succeed({ error: "payment_provider_unavailable" });
+              }),
               Effect.tapDefect((cause) =>
                 Effect.logError("upgrade catalogue failed", { weddingId, cause: String(cause) }),
               ),
@@ -84,7 +91,12 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
               }),
             ),
           );
-        })
+        }),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingMember(db))
+        .use(rateLimitMiddlewareByUser(deps.pollLimiter))
         .get("/upgrade/purchases/:purchaseId", ({ params, weddingId, set }) => {
           const purchaseId = (params as { purchaseId?: string }).purchaseId;
           if (!weddingId || !purchaseId) {
@@ -93,7 +105,7 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
           }
           return runCire(
             Effect.gen(function* () {
-              const row = yield* deps.upgrades.purchaseStatus(weddingId, purchaseId);
+              const row = yield* deps.shop.purchaseStatus(weddingId, purchaseId);
               if (row === null) {
                 set.status = 404;
                 return { error: "not_found" };
@@ -129,13 +141,14 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
                   body.module !== undefined && RETURN_MODULES.has(body.module)
                     ? body.module
                     : "overview";
-                return yield* deps.upgrades.startPurchase({
+                return yield* deps.shop.startPurchase({
                   weddingId,
                   tier: body.tier,
                   actorProfileId: osnProfileId,
                   successUrlFor: (purchaseId) =>
                     returnUrl(deps.organiserOrigin, weddingId, module, purchaseId),
                   cancelUrl: returnUrl(deps.organiserOrigin, weddingId, module),
+                  selling: deps.selling,
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -154,6 +167,7 @@ export const createUpgradeRoutes = (db: Db, osnAuthOptions: OsnAuthOptions, deps
                 Effect.catchTag("UpgradeProviderError", (e) =>
                   Effect.logError("upgrade checkout could not be created", {
                     weddingId,
+                    purchaseId: e.purchaseId ?? null,
                     reason: e.reason,
                   }).pipe(
                     Effect.andThen(() => {

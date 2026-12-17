@@ -4,6 +4,7 @@ import { makeResendEmailLive } from "@shared/email";
 import { Effect } from "effect";
 
 import { createApp } from "./app";
+import { DbService } from "./db";
 import { runInD1Session } from "./db/d1-session";
 import { effectDbFor } from "./db/effect-handle";
 import { localD1Binding } from "./db/local-d1";
@@ -18,17 +19,20 @@ import {
 } from "./db/setup";
 import { LOCAL_GUEST_LINK_SECRET } from "./lib/guest-comms-links";
 import { localBillingBinding } from "./lib/local-billing";
+import { createLocalBillingEvents } from "./lib/local-billing-events";
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
 import { oidcConfigFromEnv } from "./lib/oidc";
+import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
+import { createOwnerNotices } from "./lib/owner-notice-email";
 import {
   LOCAL_OWNER_NOTICE_MARK_SECRET,
   memoryOwnerNoticeMarkers,
 } from "./lib/owner-notice-markers";
 import { localResendConfig } from "./lib/resend-email";
 import { siteOriginOptions } from "./lib/web-origin";
-import { runCireSync } from "./observability";
-import { vendorBillingFlags } from "./services/billing";
+import { runCire, runCireSync } from "./observability";
+import { createPurchaseClient, vendorBillingFlags } from "./services/billing";
 import { createAssetsStub } from "./services/invite-assets";
 import {
   createOrganiserEmailLookupFromEnv,
@@ -37,6 +41,7 @@ import {
 import { createR2Stub } from "./services/r2-imports";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
+import { createPurchaseSettler } from "./services/upgrade-settle";
 import { createZapChatClientFromEnv } from "./services/zap-bridge";
 
 const db = createDb(process.env.CIRE_LOCAL_DB_PATH || ":memory:");
@@ -125,11 +130,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
   stripeConnectOAuth: stripeOAuth.oauth,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? null,
   stripePlatformWebhookSecret: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
-  upgradePrices: {
-    gold: process.env.STRIPE_UPGRADE_PRICE_GOLD,
-    crimson: process.env.STRIPE_UPGRADE_PRICE_CRIMSON,
-    crimsonFromGold: process.env.STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD,
-  },
+  weddingUpgradesEnabled: process.env.WEDDING_UPGRADES_ENABLED === "true",
   stripeAccountCountry: process.env.STRIPE_ACCOUNT_COUNTRY,
 };
 const localResend = localResendConfig({
@@ -191,6 +192,27 @@ appOptions.effectDb = effectDbFor(localBinding, "fetch");
 
 const app = createApp(db, appOptions);
 
+const ownerNotices =
+  appOptions.organiserEmailLookup && appOptions.emailLayer
+    ? createOwnerNotices({
+        lookup: appOptions.organiserEmailLookup,
+        emailLayer: appOptions.emailLayer,
+        portalUrl: (appOptions.organiserOrigin ?? DEFAULT_ORGANISER_ORIGIN).replace(/\/+$/, ""),
+      })
+    : undefined;
+const billingEvents = billingBinding
+  ? createLocalBillingEvents({
+      settler: createPurchaseSettler({
+        purchases: createPurchaseClient(billingBinding),
+        notifyRefund: ownerNotices?.refundIssued,
+      }),
+      run: (effect) =>
+        runInD1Session(localBinding, () =>
+          runCire(effect.pipe(Effect.provideService(DbService, db))),
+        ),
+    })
+  : null;
+
 const keepSentClientAddress = process.env.CIRE_E2E_CLIENT_ADDRESS === "1";
 
 const hostname = process.env.CIRE_LOCAL_HOSTNAME || undefined;
@@ -198,9 +220,11 @@ const hostname = process.env.CIRE_LOCAL_HOSTNAME || undefined;
 const server = Bun.serve({
   port,
   hostname,
-  fetch(request, srv) {
-    const ip = srv.requestIP(request)?.address ?? "127.0.0.1";
-    const headers = localClientAddress(request.headers, ip, keepSentClientAddress);
+  async fetch(request, srv) {
+    const peer = srv.requestIP(request)?.address ?? null;
+    const change = billingEvents ? await billingEvents(request, peer) : null;
+    if (change !== null) return change;
+    const headers = localClientAddress(request.headers, peer ?? "127.0.0.1", keepSentClientAddress);
     return runInD1Session(localBinding, () => app.fetch(new Request(request, { headers })));
   },
 });
