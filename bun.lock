@@ -190,6 +190,7 @@
       },
       "devDependencies": {
         "@shared/crypto": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/typescript-config": "workspace:*",
         "miniflare": "^4.20260730.0",
         "vitest": "5.1.2",
@@ -947,6 +948,18 @@
       "peerDependencies": {
         "@solidjs/web": "^2.0.0",
         "solid-js": "^2.0.0",
+      },
+    },
+    "shared/temporal": {
+      "name": "@shared/temporal",
+      "version": "0.0.0",
+      "dependencies": {
+        "temporal-polyfill": "1.0.9",
+        "temporal-spec": "1.0.1",
+      },
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "vitest": "5.1.2",
       },
     },
     "shared/toast": {
@@ -2100,6 +2113,8 @@
 
     "@shared/sortable": ["@shared/sortable@workspace:shared/sortable"],
 
+    "@shared/temporal": ["@shared/temporal@workspace:shared/temporal"],
+
     "@shared/toast": ["@shared/toast@workspace:shared/toast"],
 
     "@shared/turnstile": ["@shared/turnstile@workspace:shared/turnstile"],
@@ -3095,6 +3110,12 @@
     "tailwindcss": ["tailwindcss@4.3.3", "", {}, "sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ=="],
 
     "tapable": ["tapable@2.3.3", "", {}, "sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A=="],
+
+    "temporal-polyfill": ["temporal-polyfill@1.0.9", "", { "dependencies": { "temporal-spec": "1.0.1", "temporal-utils": "1.0.5" } }, "sha512-DPZZyb4Q8fwVUtWCN0Ugj4ZEHC0BfNHJxqRkNKpCSC9A0m7KowVRBz6mq8SjVvafMG+f7y8uioOICCNmj+j84Q=="],
+
+    "temporal-spec": ["temporal-spec@1.0.1", "", {}, "sha512-wxVoanmDeavXie1vu2JaQ3WIc3JZnWAOYFBsJyATaVsXsycKYUflGsyBmrRSnoCpZJpwPyr38VpgSUlQ8CbFxg=="],
+
+    "temporal-utils": ["temporal-utils@1.0.5", "", {}, "sha512-8gRTzLbYDO3e4riWZ+wbKQ70Q8A5j8EI7fpSPgni151f/dDg26mPwfin1d/xk0TssDGuPE3hNfUwWsZf9DZi3A=="],
 
     "three": ["three@0.187.0", "", {}, "sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA=="],
 

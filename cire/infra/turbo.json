@@ -42,6 +42,7 @@
         "$TURBO_ROOT$/shared/*/src/**",
         "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
         "$TURBO_ROOT$/shared/infra/tests/support/**",
+        "$TURBO_ROOT$/shared/temporal/package.json",
         "$TURBO_ROOT$/scripts/migration-files.ts",
         "$TURBO_ROOT$/cire/api/src/**",
         "$TURBO_ROOT$/cire/billing/src/**",
