@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # The billing Worker
@@ -321,7 +321,7 @@ start while another process holds that port.
 | HTTP | `http://127.0.0.1:8790`, a bridge Worker in front of the billing Worker. `POST /<call>` with the call's arguments as a JSON array reaches `BillingService`; `POST /forget` reaches `BillingErasure`, as deployed; `POST /webhook` reaches the Worker's fetch handler; `/__local/*` are the admin routes below |
 | D1 | `.local-billing/d1` at the repository root, migrated at boot from [`migrations/`](../../shared/billing-worker/migrations). Each file goes in one D1 batch with its `d1_migrations` row, so a file lands whole or not at all, and a second boot applies none |
 | Queues | `billing-tick-local`, which the Worker consumes as deployed ([[#The tick]]), and `billing-events-cire-local`, which a sink Worker consumes. The sink posts each purchase change to `BILLING_EVENTS_URL` as `{ id, attempts, body }`, retries it when the answer is not 2xx, and records each delivery at `/__local/events`. It follows no redirect: a 3xx is recorded as the answer and the change is retried |
-| Stripe | The Worker's outbound `fetch` to `https://api.stripe.com` with the Worker's own key goes to local Stripe; without that key it answers 401, and to any other address 502. Local Stripe sells Cire's plans and products, each price `price_<plan or product id>`, signs each event under a webhook secret the runner draws at each boot and gives the Worker alone, and delivers it to `/webhook`. It tries each event four times, 200 ms apart; one still refused is retried in the background for about 19 minutes, never holding up an answer, and given up with one line on stderr |
+| Stripe | The Worker's outbound `fetch` to `https://api.stripe.com` with the Worker's own key goes to local Stripe; without that key it answers 401, and to any other address 502. Local Stripe sells Cire's plans and products, each price `price_<plan or product id>`, signs each event under a webhook secret the runner draws at each boot and gives the Worker alone, and delivers it to `/webhook`. The events a Worker call or the clock sets off go out one at a time, in the order it made them; an admin route sends its own in order as it runs. It tries each event four times, 200 ms apart; one still refused is retried in the background for about 19 minutes, never holding up an answer, and given up with one line on stderr |
 | Stripe's clock | Local Stripe runs on the real clock. An open session past its `expires_at` expires, with `checkout.session.expired`; a trial past its end turns `active`, and a period past its end renews, each with a paid invoice and `invoice.paid`. Each moves when a call reads it or the cron runs. Deleting a customer cancels its live subscriptions, with `customer.subscription.deleted` for each |
 | Stripe's objects | Saved to `stripe.json` in the state directory after each change and loaded at boot, beside the D1 that names them, so a restart keeps both |
 | Cron | Every 15 minutes, as the stack declares it. `BILLING_LOCAL_CRON=off` stops it; `POST /__local/scheduled` runs it once |
