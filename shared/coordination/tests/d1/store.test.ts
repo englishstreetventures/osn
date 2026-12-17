@@ -21,7 +21,7 @@ async function boot(persist?: string): Promise<Miniflare> {
     modules: true,
     script,
     compatibilityDate: "2025-03-01",
-    compatibilityFlags: ["nodejs_compat", "nodejs_compat_populate_process_env"],
+    compatibilityFlags: ["nodejs_compat", "nodejs_compat_populate_process_env", "temporal"],
     durableObjects: { STORE: { className: "ObservedStore", useSQLite: true } },
     ...(persist === undefined ? {} : { durableObjectsPersist: persist }),
   });

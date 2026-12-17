@@ -15,7 +15,11 @@ compatibility_date = "2025-03-01"
 # module evaluation — so a config parsed at module top level still sees nothing.
 # See src/observability.ts (lazy `Layer.suspend`) and the `OSN_ENV` binding read
 # in src/index.ts.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
+# `temporal` gives the Worker the `Temporal` global, which workerd turns on by
+# default only from compatibility_date 2026-12-01. Code reaches it through
+# `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
+# date reaches 2026-12-01.
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "temporal"]
 
 # Refuse to publish the top-level (env-less) config to a *.workers.dev URL. This
 # block carries the PRODUCTION D1 binding but a local security posture

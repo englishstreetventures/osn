@@ -54,7 +54,7 @@ describe("the pulse stack, evaluated offline", () => {
       name: "pulse-landing-dev",
       domain: `pulse.${DEV_DOMAIN}`,
       main: "../landing/worker/index.ts",
-      compatibility: { date: "2026-08-31", flags: [] },
+      compatibility: { date: "2026-08-31", flags: ["temporal"] },
       assets: {
         directory: "../landing/dist",
         htmlHandling: "auto-trailing-slash",
