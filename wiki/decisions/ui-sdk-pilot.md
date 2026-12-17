@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-host-portal-layout]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # UI SDK pilot: cire/host's colour picker and command palette
@@ -21,17 +21,18 @@ last-reviewed: 2026-12-16
 `cire/host`'s `ColorPicker` and `CommandPalette` are built on UI SDK
 (`@ui-sdk/solid` and `@ui-sdk/core`, pinned to `0.1.0-beta.25`), not Kobalte.
 So are the rest of `cire/host`'s own popovers and tooltips
-(englishstreetventures/osn#2802), and `cire/host/package.json` lists no
-`@kobalte/core`. `@shared/ui`'s `Dialog`, `DropdownMenu`, `Popover` and
-`Tooltip` are on UI SDK too; its `Tabs` is still on Kobalte, and `Modal` is
-the platform `<dialog>` ([[native-dialog-over-kobalte]]). The pilot
+(englishstreetventures/osn#2802). `@shared/ui`'s `Dialog`, `DropdownMenu`,
+`Popover`, `Tooltip` and `Tabs` are on UI SDK too, `Modal` is the platform
+`<dialog>` ([[native-dialog-over-kobalte]]), and no `package.json` lists
+`@kobalte/core` (englishstreetventures/osn#2805). The pilot
 (englishstreetventures/osn#2714) asked whether `@shared/ui` should move its
 primitives to UI SDK. **The owner decided on 2026-12-11 to move off Kobalte**:
 "we're moving off of kobalte anyway". Every overlay, menu, tab set and tooltip
 moves to UI SDK in five phases (englishstreetventures/osn#2800), designed in
 [`docs/superpowers/specs/2026-12-11-kobalte-to-ui-sdk-design.md`](../../docs/superpowers/specs/2026-12-11-kobalte-to-ui-sdk-design.md).
-This page records what the pilot found, which the move builds on, and the
-Kobalte baseline it is measured against ([[#The Kobalte baseline]]).
+This page records what the pilot found, which the move builds on, the
+Kobalte baseline it is measured against ([[#The Kobalte baseline]]), and
+`cire/host` measured the same way with Kobalte gone ([[#With Kobalte gone]]).
 
 ## The alternatives
 
@@ -190,9 +191,10 @@ then `@shared/ui`'s popover family, its `Dialog`, and last its menus and tabs
 with `@kobalte/core` removed. `@shared/ui` keeps house components built on UI
 SDK, so a beta's breaking change is fixed in one place.
 
-- **The bytes only come back when Kobalte leaves.** UI SDK's popup code repeats
-  Kobalte's, so while both ship every app pays twice. That is why the move runs
-  to its end rather than stopping at a few parts.
+- **While both ship, every app pays twice.** UI SDK's popup code repeats
+  Kobalte's, which is why the move ran to its end rather than stopping at a few
+  parts. With Kobalte gone, `cire/host`'s UI SDK costs more than its Kobalte
+  did: about 113 KB gzip against 51 KB ([[#With Kobalte gone]]).
 - **It is a beta.** Both packages are pinned exactly, and each new beta waits
   out the three-day release delay unless the owner says otherwise.
 - **What it does well is worth having.** The top layer fixed a defect
@@ -201,7 +203,8 @@ SDK, so a beta's breaking change is fixed in one place.
 
 ### The Kobalte baseline
 
-The move ends by measuring `cire/host` the same way, with Kobalte gone.
+The move ends with `cire/host` measured the same way, with Kobalte gone
+([[#With Kobalte gone]]).
 
 | | gzip, estimated |
 |---|---:|
@@ -215,3 +218,202 @@ package through the sourcemap and each chunk's gzip size scaled by that share.*
 About 70 KB gzip could not be traced to a source (bundler glue), so these are
 lower bounds. Only Kobalte pulls in `@solid-primitives/*`, `@floating-ui/*` and
 `@internationalized/number`.
+
+### With Kobalte gone
+
+`cire/host` measured the same way once `@kobalte/core` left every package:
+
+| | Kobalte baseline, `e5878065a` | Kobalte gone, this branch |
+|---|---:|---:|
+| Whole build, JavaScript | 489094 B | 550888 B |
+| The library | Kobalte and its dependencies 51043 B | UI SDK 112680 B: `@ui-sdk/core` 102188, `@ui-sdk/solid` 10492 |
+| First load, JavaScript | 281491 B, 77 chunks | 307472 B, 75 chunks |
+| The library in the first load | 36954 B | 63215 B |
+| Not traced to a source | 69414 B | 70106 B |
+
+*Measured 2026-12-17 — the script below on `cire/host` built at `e5878065a`
+and at `d5a153a46` (`refactor/shared-ui-sdk-tabs-kobalte-out`), each in a
+separate worktree with `bun install --frozen-lockfile`. At `e5878065a` it
+reads Kobalte as `@kobalte/core` 31419, `@solid-primitives/*` 11642,
+`@floating-ui/*` 6875, `@kobalte/utils` 658 and `@internationalized/number`
+451, within 4 B of each baseline figure above, so the two columns come from
+one method.*
+
+UI SDK costs `cire/host` about 62 KB gzip more than Kobalte did, about 26 KB
+of it in the first load. Nearly all the growth since the baseline is that
+swap: the build grew 61794 B and the library 61637 B. Most of it is
+`@ui-sdk/core`, the shared engine every part runs on. What the move bought is
+in [[#What the pilot found]] and [[#The decision]]; the bytes are its price.
+
+The first load is the page's one `astro-island`: the chunks its
+`component-url` and `renderer-url` name in `dist/index.html`, and every chunk
+they import statically (`import … from "./x.js"` or `import "./x.js"`, not
+`import()`). The entry HTML has no `<script src>` or `modulepreload` of its
+own. The build uses `sourcemap: "hidden"`, which writes the maps without a
+`sourceMappingURL` comment, so its JavaScript is byte for byte the shipped
+build's (549789 B of JavaScript by `gzip -n`, in both). Its maps must never
+reach a deploy: `scripts/guard-bundle-size.sh` refuses a `dist` that holds
+one, so the build runs with `astro build` directly, never `bun run build`.
+
+To run it again, from a worktree at the commit to measure, after
+`bun install --frozen-lockfile`:
+
+```bash
+cp astro.sourcemap.config.mjs cire/host/
+(cd cire/host && rm -rf dist && CLAUDECODE= bunx astro build --config astro.sourcemap.config.mjs)
+bun attribute.ts cire/host/dist .
+```
+
+`astro.sourcemap.config.mjs`, beside `cire/host/astro.config.mjs`:
+
+```js
+import base from "./astro.config.mjs";
+
+export default {
+  ...base,
+  vite: { ...base.vite, build: { ...base.vite?.build, sourcemap: "hidden" } },
+};
+```
+
+`attribute.ts` gzips each `dist/_astro/*.js` at level 9, splits its bytes
+between source packages through its map (bytes with no source, and a chunk
+with no map, count as untraced), and scales the chunk's gzip size by each
+package's share:
+
+```ts
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+
+const [distArg, repoArg] = process.argv.slice(2);
+if (!distArg || !repoArg) throw new Error("usage: bun attribute.ts <app>/dist <repo root>");
+const dist = resolve(distArg);
+const repo = resolve(repoArg);
+const astro = join(dist, "_astro");
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function* segments(line: string) {
+  const out: number[] = [];
+  let value = 0;
+  let shift = 0;
+  for (const ch of line) {
+    if (ch === ",") {
+      yield out.splice(0);
+      continue;
+    }
+    const digit = B64.indexOf(ch);
+    value += (digit & 31) << shift;
+    if (digit & 32) {
+      shift += 5;
+      continue;
+    }
+    out.push(value & 1 ? -(value >>> 1) : value >>> 1);
+    value = 0;
+    shift = 0;
+  }
+  if (out.length) yield out;
+}
+
+function packageOf(source: string, mapDir: string): string {
+  const path = resolve(mapDir, source);
+  const at = path.lastIndexOf("/node_modules/");
+  if (at >= 0) {
+    const parts = path.slice(at + 14).split("/");
+    return parts[0]!.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]!;
+  }
+  const inRepo = relative(repo, path);
+  if (!inRepo.startsWith("..") && !source.includes("\0")) return inRepo.split("/").slice(0, 2).join("/");
+  return "(virtual)";
+}
+
+function attribute(file: string): Map<string, number> {
+  const code = readFileSync(file, "utf8");
+  if (!existsSync(`${file}.map`)) return new Map([["(no map)", Buffer.byteLength(code)]]);
+  const map = JSON.parse(readFileSync(`${file}.map`, "utf8"));
+  const mapDir = resolve(dirname(file), map.sourceRoot ?? "");
+  const owners: string[] = map.sources.map((s: string) => packageOf(s, mapDir));
+  const bytes = new Map<string, number>();
+  const add = (key: string, text: string) =>
+    bytes.set(key, (bytes.get(key) ?? 0) + Buffer.byteLength(text));
+  const lines = code.split("\n");
+  const mapped: string[] = map.mappings.split(";");
+  let col = 0;
+  let src = 0;
+  lines.forEach((text, i) => {
+    if (i < lines.length - 1) add("(unmapped)", "\n");
+    col = 0;
+    const spans: [number, string][] = [];
+    for (const seg of segments(mapped[i] ?? "")) {
+      col += seg[0]!;
+      if (seg.length >= 4) {
+        src += seg[1]!;
+        spans.push([col, owners[src]!]);
+      } else spans.push([col, "(unmapped)"]);
+    }
+    let from = 0;
+    let owner = "(unmapped)";
+    for (const [start, next] of spans) {
+      add(owner, text.slice(from, start));
+      from = start;
+      owner = next;
+    }
+    add(owner, text.slice(from));
+  });
+  return bytes;
+}
+
+function firstLoad(): Set<string> {
+  const html = readFileSync(join(dist, "index.html"), "utf8");
+  const entries = [...html.matchAll(/(?:component|renderer)-url="([^"]+)"/g)].map((m) =>
+    join(dist, m[1]!),
+  );
+  const seen = new Set<string>();
+  const walk = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const code = readFileSync(file, "utf8");
+    for (const m of code.matchAll(/(?:^|[;\n}])\s*(?:import|export)\s*(?:[^"'();]*?\bfrom\s*)?["']([^"']+)["']/g)) {
+      const spec = m[1]!;
+      walk(spec.startsWith("/") ? join(dist, spec) : resolve(dirname(file), spec));
+    }
+  };
+  entries.forEach(walk);
+  return seen;
+}
+
+const FAMILIES: [string, RegExp][] = [
+  ["Kobalte and its dependencies", /^(@kobalte\/|@solid-primitives\/|@floating-ui\/|@internationalized\/number$)/],
+  ["UI SDK", /^@ui-sdk\//],
+];
+const loaded = firstLoad();
+const total = { all: 0, first: 0 };
+const byPackage = new Map<string, { all: number; first: number }>();
+for (const name of readdirSync(astro).filter((f) => f.endsWith(".js"))) {
+  const file = join(astro, name);
+  const gz = gzipSync(readFileSync(file), { level: 9 }).length;
+  const isFirst = loaded.has(file);
+  total.all += gz;
+  if (isFirst) total.first += gz;
+  const bytes = attribute(file);
+  const raw = [...bytes.values()].reduce((a, b) => a + b, 0);
+  for (const [pkg, n] of bytes) {
+    const share = (gz * n) / raw;
+    const row = byPackage.get(pkg) ?? { all: 0, first: 0 };
+    row.all += share;
+    if (isFirst) row.first += share;
+    byPackage.set(pkg, row);
+  }
+}
+const round = (n: number) => Math.round(n);
+console.log(`total JS gzip -9: ${total.all} B; first load: ${total.first} B in ${loaded.size} chunks`);
+for (const [label, re] of FAMILIES) {
+  const rows = [...byPackage].filter(([pkg]) => re.test(pkg));
+  const sum = rows.reduce((a, [, r]) => ({ all: a.all + r.all, first: a.first + r.first }), { all: 0, first: 0 });
+  console.log(`${label}: ${round(sum.all)} B, first load ${round(sum.first)} B`);
+  for (const [pkg, r] of rows.sort((a, b) => b[1].all - a[1].all))
+    console.log(`  ${pkg} ${round(r.all)} (first load ${round(r.first)})`);
+}
+console.log("top packages:");
+for (const [pkg, r] of [...byPackage].sort((a, b) => b[1].all - a[1].all).slice(0, 15))
+  console.log(`  ${pkg} ${round(r.all)} (first load ${round(r.first)})`);
+```
