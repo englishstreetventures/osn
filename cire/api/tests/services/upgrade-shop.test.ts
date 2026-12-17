@@ -298,6 +298,38 @@ function setup(
 const started = (tier: string, fromTier: string, result: string) =>
   counterValue(CIRE_METRICS.upgradeCheckoutStarted, { tier, from_tier: fromTier, result });
 
+function watchStatements(db: Db, seen: (sql: string) => void): void {
+  const client = db.$client;
+  const query = client.query.bind(client);
+  Object.defineProperty(client, "query", {
+    configurable: true,
+    value: (sql: string) => {
+      seen(sql);
+      return query(sql);
+    },
+  });
+}
+
+const OPENING_READ = /from "weddings" left join "wedding_upgrade_purchases"/;
+const PURCHASE_WRITE = /^(update|insert into) "wedding_upgrade_purchases"/;
+
+function primaryReads(db: Db) {
+  let depth = 0;
+  const onPrimary: string[] = [];
+  watchStatements(db, (sql) => {
+    if (depth > 0) onPrimary.push(sql);
+  });
+  const fromPrimary = async <A>(read: () => Promise<A>): Promise<A> => {
+    depth += 1;
+    try {
+      return await read();
+    } finally {
+      depth -= 1;
+    }
+  };
+  return { fromPrimary, onPrimary };
+}
+
 describe("what the start refuses before it asks the Worker to sell", () => {
   it("1. answers already_held for a tier the wedding holds, and asks the Worker nothing", async () => {
     for (const [held, buying] of [
@@ -306,11 +338,13 @@ describe("what the start refuses before it asks the Worker to sell", () => {
       ["crimson", "crimson"],
     ] as const) {
       const { w, shop } = setup({ tier: held });
+      const before = await started(buying, held, "already_held");
       expect(failure(await shop.start(buying))).toMatchObject({
         _tag: "UpgradeConflict",
         reason: "already_held",
       });
       expect(w.calls).toEqual([]);
+      expect(await started(buying, held, "already_held")).toBe(before + 1);
     }
   });
 
@@ -318,10 +352,27 @@ describe("what the start refuses before it asks the Worker to sell", () => {
     for (const error of ["purchase_disabled", "purchases_off"]) {
       const { w, shop } = setup({}, { products: () => ({ ok: false, error }) });
       const before = await started("gold", "ivory", "unconfigured");
-      expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeUnavailable" });
+      let outcome!: Outcome;
+      const logs = await captureLogs(async () => {
+        outcome = await shop.start("gold");
+      });
+      expect(failure(outcome), error).toMatchObject({ _tag: "UpgradeUnavailable" });
       expect(await started("gold", "ivory", "unconfigured")).toBe(before + 1);
       expect(w.count("purchase")).toBe(0);
+      expect(logs, error).not.toContain("upgrade products refused by the billing Worker");
     }
+  });
+
+  it("2b. answers unconfigured, logged at error, when the Worker refuses the list for another reason", async () => {
+    const { w, shop } = setup({}, { products: () => ({ ok: false, error: "unknown_product" }) });
+    let outcome!: Outcome;
+    const logs = await captureLogs(async () => {
+      outcome = await shop.start("gold");
+    });
+    expect(failure(outcome)).toMatchObject({ _tag: "UpgradeUnavailable" });
+    expect(logs).toContain("upgrade products refused by the billing Worker");
+    expect(logs).toContain("unknown_product");
+    expect(w.count("purchase")).toBe(0);
   });
 
   it("3. answers unconfigured for a product listed but not for sale", async () => {
@@ -346,9 +397,11 @@ describe("what the start refuses before it asks the Worker to sell", () => {
 
   it("4. answers a provider error when the Worker cannot list its products", async () => {
     const { w, db, shop } = setup({}, { products: () => ({ ok: false, error: "unavailable" }) });
+    const before = await started("gold", "ivory", "error");
     expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeProviderError" });
     expect(w.count("purchase")).toBe(0);
     expect(rows(db)).toEqual([]);
+    expect(await started("gold", "ivory", "error")).toBe(before + 1);
   });
 
   it("6. sells nothing with the flag off, asking the Worker nothing, while the poll still settles", async () => {
@@ -437,8 +490,10 @@ describe("a purchase with no open row", () => {
   it("8. writes nothing and answers a provider error when the Worker cannot open a page", async () => {
     const { w, db, shop } = setup();
     w.refuse.push({ ok: false, error: "unavailable" });
+    const before = await started("gold", "ivory", "error");
     expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeProviderError" });
     expect(rows(db)).toEqual([]);
+    expect(await started("gold", "ivory", "error")).toBe(before + 1);
   });
 
   it("9. answers unconfigured, logged at error, for a refusal no retry mends", async () => {
@@ -447,6 +502,10 @@ describe("a purchase with no open row", () => {
       ["unknown_product", "upgrade checkout could not be created"],
       ["product_unavailable", "upgrade checkout could not be created"],
       ["invalid_reference", "upgrade checkout could not be created"],
+      ["invalid_status", "upgrade checkout could not be created"],
+      ["purchase_not_found", "upgrade checkout could not be created"],
+      ["purchase_state_refused", "upgrade checkout could not be created"],
+      ["acknowledgement_refused", "upgrade checkout could not be created"],
     ] as const) {
       const { w, db, shop } = setup();
       w.refuse.push({ ok: false, error });
@@ -461,15 +520,47 @@ describe("a purchase with no open row", () => {
     }
   });
 
+  it("9b. answers unconfigured, logging nothing at error, when the Worker sells nothing now", async () => {
+    for (const error of ["purchases_off", "purchase_disabled"] as const) {
+      const { w, db, shop } = setup();
+      w.refuse.push({ ok: false, error });
+      let outcome!: Outcome;
+      const logs = await captureLogs(async () => {
+        outcome = await shop.start("gold");
+      });
+      expect(failure(outcome), error).toMatchObject({ _tag: "UpgradeUnavailable" });
+      expect(logs, error).not.toContain("upgrade checkout could not be created");
+      expect(rows(db), error).toEqual([]);
+    }
+  });
+
+  it("9c. answers processing for a refusal only a held page can mend, and asks once", async () => {
+    for (const error of ["retry_changed", "reference_used", "purchase_unsettled"] as const) {
+      const { w, db, shop } = setup();
+      w.refuse.push({ ok: false, error });
+      const before = await started("gold", "ivory", "processing");
+      expect(failure(await shop.start("gold")), error).toMatchObject({
+        _tag: "UpgradeConflict",
+        reason: "processing",
+      });
+      expect(w.count("purchase"), error).toBe(1);
+      expect(w.count("purchaseStatus"), error).toBe(0);
+      expect(rows(db), error).toEqual([]);
+      expect(await started("gold", "ivory", "processing"), error).toBe(before + 1);
+    }
+  });
+
   it("10. answers processing when another press's purchase lands first, as D1 reports it, and hands out no page", async () => {
     const { w, db, shop } = setup();
     failLikeD1(db);
     beforeStatement(db, /^insert into "wedding_upgrade_purchases"/, () =>
       seedRow(db, { id: "upg_rival", session: "cs_rival" }),
     );
+    const before = await started("gold", "ivory", "processing");
     expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
     expect(rows(db).map((r) => r.id)).toEqual(["upg_rival"]);
     expect(w.count("purchase")).toBe(1);
+    expect(await started("gold", "ivory", "processing")).toBe(before + 1);
   });
 
   it("10. answers a write error, not processing, when the insert fails for another reason", async () => {
@@ -478,7 +569,9 @@ describe("a purchase with no open row", () => {
     db.$client.exec(
       "CREATE TRIGGER upg_fail BEFORE INSERT ON wedding_upgrade_purchases BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
     );
+    const before = await started("gold", "ivory", "error");
     expect(failure(await shop.start("gold"))).toMatchObject({ _tag: "UpgradeWriteError" });
+    expect(await started("gold", "ivory", "error")).toBe(before + 1);
   });
 
   it("19. hands out no page when a grant lands between the Worker's answer and the write", async () => {
@@ -504,11 +597,24 @@ describe("a purchase with no open row", () => {
   });
 
   it("18b. still answers processing for an old-shape row younger than a minute with no page", async () => {
-    const { w, shop } = setup({
-      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 30 },
-    });
-    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
-    expect(w.count("purchase")).toBe(0);
+    for (const age of [30, 60]) {
+      const { w, shop } = setup({
+        open: { shape: "stripe_platform", session: null, createdS: NOW_S - age },
+      });
+      expect(failure(await shop.start("gold")), String(age)).toMatchObject({
+        reason: "processing",
+      });
+      expect(w.count("purchase"), String(age)).toBe(0);
+    }
+  });
+
+  it("reads the wedding and its open purchase from the request's own session alone", async () => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    const { fromPrimary, onPrimary } = primaryReads(db);
+    const shop = shopFor(db, worker(), { fromPrimary });
+    success(await shop.start("gold"));
+    expect(onPrimary).toEqual([]);
   });
 });
 
@@ -521,6 +627,10 @@ describe("a purchase whose open row is for the same product", () => {
 
   it("14. hands back the same page and writes nothing while the Worker holds it open", async () => {
     const { w, db, shop } = openGold("open");
+    const writes: string[] = [];
+    watchStatements(db, (sql) => {
+      if (PURCHASE_WRITE.test(sql)) writes.push(sql);
+    });
     const before = rows(db);
     const reused = await started("gold", "ivory", "reused");
     expect(success(await shop.start("gold"))).toEqual({
@@ -531,6 +641,7 @@ describe("a purchase whose open row is for the same product", () => {
     expect(w.purchases()).toMatchObject([{ reference: OPEN_ID, product: "wedding_gold" }]);
     expect(w.purchases()[0]).not.toHaveProperty("replaces");
     expect(rows(db)).toEqual(before);
+    expect(writes).toEqual([]);
     expect(await started("gold", "ivory", "reused")).toBe(reused + 1);
   });
 
@@ -539,6 +650,20 @@ describe("a purchase whose open row is for the same product", () => {
     w.answerSession(() => "cs_second");
     expect(success(await shop.start("gold"))).toMatchObject({ purchaseId: OPEN_ID, reused: true });
     expect(rows(db)).toMatchObject([{ id: OPEN_ID, checkout_session_id: "cs_second" }]);
+  });
+
+  it("20b. hands out no page when the row leaves pending before the new session is recorded", async () => {
+    const { w, db, shop } = openGold("open");
+    w.answerSession(() => "cs_second");
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+      db.$client
+        .query("UPDATE wedding_upgrade_purchases SET status = 'expired' WHERE id = ?")
+        .run(OPEN_ID),
+    );
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(rows(db)).toMatchObject([
+      { id: OPEN_ID, status: "expired", checkout_session_id: "cs_open" },
+    ]);
   });
 
   it("11. settles a lost expiry and opens a new purchase, never answering processing", async () => {
@@ -552,6 +677,39 @@ describe("a purchase whose open row is for the same product", () => {
     expect(rows(db).map((r) => [r.id, r.status])).toEqual([
       [OPEN_ID, "expired"],
       ["upg_new1", "pending"],
+    ]);
+  });
+
+  it("11. reads the second pass, and only that one, from the primary", async () => {
+    const db = createDb(":memory:");
+    seedWedding(db);
+    seedRow(db);
+    const { fromPrimary, onPrimary } = primaryReads(db);
+    const w = worker();
+    w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "expired",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    const shop = shopFor(db, w, { fromPrimary });
+    success(await shop.start("gold"));
+    expect(onPrimary.filter((sql) => OPENING_READ.test(sql))).toHaveLength(1);
+  });
+
+  it("11e. answers processing when the second pass finds a purchase it did not settle", async () => {
+    const { w, db, shop } = openGold("expired");
+    let reads = 0;
+    watchStatements(db, (sql) => {
+      if (OPENING_READ.test(sql) && (reads += 1) === 2) {
+        seedRow(db, { id: "upg_rival", session: "cs_rival" });
+      }
+    });
+    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+    expect(w.purchases().map((p) => p.reference)).toEqual([OPEN_ID]);
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_rival", "pending"],
     ]);
   });
 
@@ -682,6 +840,44 @@ describe("a purchase whose open row is for another product", () => {
     expect(rows(db)).toEqual(before);
   });
 
+  it("17b. answers processing, asking once, when the Worker refuses to replace for a reason a settle cannot mend", async () => {
+    for (const error of ["reference_used", "retry_changed"] as const) {
+      const { w, db, shop } = setup({ open: { product: "gold" } });
+      w.held.set(OPEN_ID, {
+        product: "wedding_gold",
+        status: "open",
+        sessionId: "cs_open",
+        amountTotal: null,
+      });
+      w.refuse.push({ ok: false, error });
+      const before = rows(db);
+      expect(failure(await shop.start("crimson")), error).toMatchObject({ reason: "processing" });
+      expect(w.count("purchase"), error).toBe(1);
+      expect(w.count("purchaseStatus"), error).toBe(0);
+      expect(rows(db), error).toEqual(before);
+    }
+  });
+
+  it("16c. replaces an open Crimson page priced from Ivory once the wedding is on Gold", async () => {
+    const { w, db, shop } = setup({
+      tier: "gold",
+      open: { product: "crimson", fromTier: "ivory" },
+    });
+    w.held.set(OPEN_ID, {
+      product: "wedding_crimson",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    success(await shop.start("crimson"));
+    expect(w.purchases().map((p) => [p.reference, p.product, p.replaces])).toEqual([
+      ["upg_new1", "wedding_crimson_from_gold", OPEN_ID],
+    ]);
+    expect(rows(db).filter((r) => r.status === "pending")).toMatchObject([
+      { id: "upg_new1", entitlement: "crimson", from_tier: "gold", price_amount_minor: 7000 },
+    ]);
+  });
+
   it("16b. sells Crimson from Gold once the paid Gold page settles, never Crimson at the full price", async () => {
     const { w, db, shop } = setup({ open: { product: "gold" } });
     w.held.set(OPEN_ID, {
@@ -717,6 +913,14 @@ describe("the catalogue", () => {
     expect(await shop.catalogue("crimson")).toEqual({ entries: [] });
   });
 
+  it("21. asks the Worker nothing for a wedding with nothing left to buy", async () => {
+    const { w, shop } = setup();
+    expect(await shop.catalogue("crimson")).toStrictEqual({ entries: [] });
+    expect(w.calls).toEqual([]);
+    await shop.catalogue("gold");
+    expect(w.count("products")).toBe(1);
+  });
+
   it("21. leaves out a product the Worker does not offer", async () => {
     const { shop } = setup(
       {},
@@ -743,7 +947,48 @@ describe("the catalogue", () => {
       },
     );
     const answer = await shop.catalogue("ivory");
-    expect(answer.entries?.map((e) => e.tier)).toEqual(["gold"]);
+    expect(answer.entries?.map((e) => e.tier)).toStrictEqual(["gold"]);
+  });
+
+  it("21. leaves out a product listed as not for sale, or with no price, or not listed at all", async () => {
+    const listing = (
+      gold: { readonly available: boolean; readonly unitAmount: number | null },
+      crimson: boolean,
+    ) =>
+      setup(
+        {},
+        {
+          products: () => ({
+            ok: true,
+            products: [
+              { productId: "wedding_gold", name: "Gold", currency: "AUD", ...gold },
+              ...(crimson
+                ? [
+                    {
+                      productId: "wedding_crimson",
+                      name: "Crimson",
+                      currency: "AUD",
+                      unitAmount: 14_900,
+                      available: true,
+                    },
+                  ]
+                : []),
+            ],
+          }),
+        },
+      ).shop;
+    const tiers = async (shop: ReturnType<typeof listing>) =>
+      ((await shop.catalogue("ivory")).entries ?? []).map((e) => e.tier);
+    expect(await tiers(listing({ available: false, unitAmount: 7900 }, true))).toStrictEqual([
+      "crimson",
+    ]);
+    expect(await tiers(listing({ available: true, unitAmount: null }, true))).toStrictEqual([
+      "crimson",
+    ]);
+    expect(await tiers(listing({ available: true, unitAmount: 7900 }, false))).toStrictEqual([
+      "gold",
+    ]);
+    expect(await tiers(listing({ available: false, unitAmount: null }, false))).toStrictEqual([]);
   });
 
   it("23. lists nothing, and says so once, while the Worker sells nothing", async () => {
@@ -842,11 +1087,17 @@ describe("the return poll", () => {
     ).toBe(unknown);
   });
 
-  it("26. reads a purchase that has left pending without asking the Worker", async () => {
+  it("26. reads a purchase that has left pending without asking the Worker or the primary", async () => {
     for (const status of ["succeeded", "expired", "auto_refunded", "mismatch"]) {
-      const { w, shop } = setup({ open: { status } });
+      const db = createDb(":memory:");
+      seedWedding(db);
+      seedRow(db, { status });
+      const { fromPrimary, onPrimary } = primaryReads(db);
+      const w = worker();
+      const shop = shopFor(db, w, { fromPrimary });
       expect(await shop.poll(OPEN_ID), status).toEqual({ status, tier: "gold" });
       expect(w.calls, status).toEqual([]);
+      expect(onPrimary, status).toEqual([]);
     }
   });
 

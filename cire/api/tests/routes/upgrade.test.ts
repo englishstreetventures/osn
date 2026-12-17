@@ -88,7 +88,7 @@ const stripeStub = {
 function buildApp({
   binding = billing().binding as BillingBinding | null,
   tier = "ivory",
-  selling = true,
+  selling = true as boolean | null,
   stripe = null,
   platformSecret = null,
   connectSecret = null,
@@ -100,7 +100,7 @@ function buildApp({
 }: {
   binding?: BillingBinding | null;
   tier?: Tier;
-  selling?: boolean;
+  selling?: boolean | null;
   stripe?: StripeClient | null;
   platformSecret?: string | null;
   connectSecret?: string | null;
@@ -130,7 +130,6 @@ function buildApp({
   const options: Parameters<typeof createApp>[1] = {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
-    weddingUpgradesEnabled: selling,
     stripe,
     stripePlatformWebhookSecret: platformSecret,
     stripeWebhookSecret: connectSecret,
@@ -138,6 +137,7 @@ function buildApp({
     upgradeLimiter: limiter,
   };
   if (binding !== null) options.billingBinding = binding;
+  if (selling !== null) options.weddingUpgradesEnabled = selling;
   if (pollLimiter !== "default") options.upgradePollLimiter = pollLimiter;
   return { app: createApp(db, options), db };
 }
@@ -261,17 +261,19 @@ describe("what may be bought", () => {
     }
   });
 
-  it("404s with WEDDING_UPGRADES_ENABLED off, and lists nothing", async () => {
-    const fake = billing();
-    const { app } = buildApp({ binding: fake.binding, selling: false });
-    const res = await startSession(app, OWNER, { tier: "gold" });
-    expect(res.status).toBe(404);
-    expect(await jsonBody(res)).toEqual({ error: "not_purchasable" });
-    expect(await jsonBody(await get(app, `${base}/catalogue`, OWNER))).toEqual({
-      tier: "ivory",
-      upgrades: [],
-    });
-    expect(fake.calls).toEqual([]);
+  it("404s with WEDDING_UPGRADES_ENABLED off or unset, and lists nothing", async () => {
+    for (const selling of [false, null]) {
+      const fake = billing();
+      const { app } = buildApp({ binding: fake.binding, selling });
+      const res = await startSession(app, OWNER, { tier: "gold" });
+      expect(res.status, String(selling)).toBe(404);
+      expect(await jsonBody(res)).toEqual({ error: "not_purchasable" });
+      expect(await jsonBody(await get(app, `${base}/catalogue`, OWNER))).toEqual({
+        tier: "ivory",
+        upgrades: [],
+      });
+      expect(fake.calls, String(selling)).toEqual([]);
+    }
   });
 
   it("502s when the Worker cannot open a page", async () => {
@@ -369,6 +371,20 @@ describe("polling a purchase", () => {
   it("404s a purchase id that is not this wedding's", async () => {
     const { app } = buildApp();
     expect((await get(app, `${base}/purchases/upg_nope`, OWNER)).status).toBe(404);
+  });
+
+  it("answers the row as read within 3 s when the Worker never answers the settle", async () => {
+    const fake = billing({ purchaseStatus: () => new Promise(() => {}) });
+    const { app } = buildApp({ binding: fake.binding });
+    const started = (await jsonBody(await startSession(app, OWNER, { tier: "gold" }))) as {
+      purchaseId: string;
+    };
+    const asked = performance.now();
+    const res = await get(app, `${base}/purchases/${started.purchaseId}`, OWNER);
+    const waited = performance.now() - asked;
+    expect(await jsonBody(res)).toEqual({ purchase: { status: "pending", tier: "gold" } });
+    expect(waited).toBeGreaterThanOrEqual(2900);
+    expect(waited).toBeLessThan(4500);
   });
 
   it("29. has its own limiter, 30 a minute by default, which leaves the start's alone", async () => {

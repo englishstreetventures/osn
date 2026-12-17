@@ -106,6 +106,21 @@ describe("cire-api's route for the local billing Worker's purchase changes", () 
     expect(settled).toEqual([]);
   });
 
+  it("36b. takes JSON however the content type spells it", async () => {
+    for (const type of [
+      "application/json; charset=utf-8",
+      "Application/JSON",
+      "application/json ;charset=utf-8",
+    ]) {
+      const { handle, settled } = events();
+      expect(
+        (await handle(delivery(change("upg_bloom"), { type }), "127.0.0.1"))?.status,
+        type,
+      ).toBe(204);
+      expect(settled, type).toEqual(["upg_bloom"]);
+    }
+  });
+
   it("36b. takes a loopback peer however the socket writes it", async () => {
     for (const peer of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
       const { handle, settled } = events();

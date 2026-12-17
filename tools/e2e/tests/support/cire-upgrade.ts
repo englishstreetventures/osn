@@ -219,6 +219,11 @@ export async function refundGold(flow: Flow, page: Page): Promise<void> {
     mail[0]?.text.includes(`We could not upgrade ${name} to Gold`) === true &&
       mail[0]?.text.includes((GOLD_MINOR / 100).toFixed(2)) === true,
   );
+  flow.check(
+    "refund: the mail links the organiser portal",
+    true,
+    mail[0]?.text.split("\n").includes(ORIGINS.cireHost) === true,
+  );
 
   const paid = (await purchaseEvents()).find(
     (e) => e.reference === purchaseId && e.status === "paid",
