@@ -11,6 +11,7 @@ import type { MailDelivery, MemberEmail } from "../schemas/claim";
 import {
   hashGuestEmail,
   holdsOwnOptOut,
+  isLinkStop,
   leaveUnsubscribesStatement,
   NO_ADDRESS,
   optsOutSeat,
@@ -161,7 +162,7 @@ function resolveSeat(
           rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
           optOuts:
             request.countOptOuts === true
-              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
+              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} and not ${isLinkStop} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
                   Number,
                 )
               : sql<null>`null`,
