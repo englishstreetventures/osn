@@ -396,9 +396,9 @@ bunx wrangler tail cire-api-dev --format pretty
 ```
 
 **3. Buy something.** A purchase now goes through the billing Worker, not this
-endpoint. As a wedding **owner** on Ivory, open a locked module's nav row →
-**Upgrade to Gold** → pay with a Stripe test card (`4242 4242 4242 4242`, any
-future expiry and CVC) → you should land back in the portal with a toast naming
+endpoint. As a wedding **owner** on Ivory, open a locked module's nav row,
+press **Upgrade to Gold**, and pay with a Stripe test card (`4242 4242 4242 4242`, any
+future expiry and CVC). You should land back in the portal with a toast naming
 Gold, and the wedding's Gold modules open. Then buy Crimson from the Vendors
 row: the dialog should read **Upgrade from Gold** at 70.00. Its rows read
 `billing_shape = 'billing_worker'`; the Worker's purchase change settled them

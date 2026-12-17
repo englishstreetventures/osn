@@ -89,9 +89,9 @@ the products and their prices live in `cire/billing/src/products.ts`
 
 | Move | Product | Price (AUD, tax included) |
 | --- | --- | --- |
-| Ivory → Gold | `wedding_gold` | 79.00 |
-| Ivory → Crimson | `wedding_crimson` | 149.00 |
-| Gold → Crimson | `wedding_crimson_from_gold` | 70.00 |
+| Ivory to Gold | `wedding_gold` | 79.00 |
+| Ivory to Crimson | `wedding_crimson` | 149.00 |
+| Gold to Crimson | `wedding_crimson_from_gold` | 70.00 |
 
 A product the Worker does not list, lists as unavailable, or lists with no
 amount is not for sale. A Gold wedding is never offered `wedding_crimson`. The
