@@ -25,8 +25,8 @@ import {
   bindsAccount,
   bindsSeat,
   confirmAddressStatement,
-  hashGuestEmail,
   isRowOf,
+  mailboxHash,
   mailboxKey,
   rehashStatement,
   unsubscribeStatements,
@@ -103,9 +103,11 @@ export type GuestCommsDelivery =
  * says, with two exceptions, so that nothing a host sees turns on a linked
  * musubi account's address.
  *
- * - A seat mailed at the account's address reads `linked_account` and no more,
- *   unless the address is unsubscribed.
- * - A stop made while a send runs reads `changed`, whichever it is.
+ * - A seat planned at its linked account reads `linked_account` and no more,
+ *   whatever holds the account's address, and so does one whose link a stop of
+ *   that address stopped from an email to somebody else.
+ * - A stop made while a send runs reads `changed`, unless only the stop of a
+ *   linked account's own address holds it, which reads `sent`.
  *
  * An unsubscribed address, whoever stopped it and from which email, reads
  * `unconfirmed`, whether or not a request to confirm went to it: the log alone
@@ -228,7 +230,7 @@ const heldRow = (plan: Extract<Plan, { kind: "hold" }>, kind: GuestCommsKind): L
     guestId: plan.row.guestId,
     kind,
     result: "skipped",
-    reason: plan.shown ? "unconfirmed" : HELD_UNSHOWN,
+    reason: plan.shown || plan.via ? "unconfirmed" : HELD_UNSHOWN,
     via: plan.via,
   });
 
@@ -326,10 +328,14 @@ const toldToHosts = (
   const asked = ofKind("address_confirmation");
   return plans.map((p) => {
     const seat = { guestId: p.row.guestId, kind };
-    if (p.via && p.kind !== "hold") return { ...seat, result: "linked_account", reason: null };
+    if (p.via) return { ...seat, result: "linked_account", reason: null };
     if (p.kind === "skip") return { ...seat, result: "skipped", reason: p.reason };
     const { result, reason } = ended.get(p.row.guestId)!;
-    if (p.kind === "mail" || p.shown || result !== "skipped") return { ...seat, result, reason };
+    const told =
+      p.kind === "mail"
+        ? result !== "skipped" || reason !== HELD_UNSHOWN
+        : p.shown || result !== "skipped";
+    if (told) return { ...seat, result, reason };
     const ask = asked.get(p.row.guestId) ?? { result: "sent", reason: null };
     return { ...seat, result: ask.result, reason: ask.reason };
   });
@@ -596,17 +602,18 @@ export const guestCommsService = {
   },
 
   /**
-   * Stop the wedding's emails to the mailbox a link was sent to: take it off
-   * every seat and keep its hash, whatever has become of the seat since
-   * ({@link unsubscribeStatements}). A link of any account that keeps an address
-   * of it goes with it.
+   * Stop the wedding's emails to the mailbox a link was sent to and keep its
+   * hash, whatever has become of the seat since ({@link unsubscribeStatements}).
+   * A link of any account that keeps an address of it, as the batch finds it, goes
+   * with it, and the hosts are not told of that link.
    *
-   * An email to a linked account's address stops the account: every link it has
-   * in the wedding and the address each keeps, and every email to the seats they
-   * name. Only the mailbox the link was sent to leaves the wedding: the account may
-   * have another address since, and whoever reads the old mailbox holds the link.
-   * A seat the account is no longer linked to is left as it is: its address may
-   * be somebody else's by now.
+   * From an email to a seat's address, the mailbox comes off every seat. From an
+   * email to a linked account's address, it comes off none: the account stops,
+   * every link it has in the wedding and every email to the seats they name, and
+   * the hosts are told so of those seats alone. Only the mailbox the link was sent
+   * to leaves the wedding: the account may have another address since, and
+   * whoever reads the old mailbox holds the link. A seat the account is no longer
+   * linked to is left as it is: its address may be somebody else's by now.
    */
   unsubscribe(
     target: GuestLinkTarget,
@@ -617,8 +624,7 @@ export const guestCommsService = {
       const { weddingId, emailHash, osnAccountId } = target;
       const rows = yield* dbQuery(() =>
         db
-          .select({
-            id: guestAccountLinks.id,
+          .selectDistinct({
             accountEmail: sql<string>`${guestAccountLinks.accountEmail}`.as("account_email"),
           })
           .from(guestAccountLinks)
@@ -631,19 +637,18 @@ export const guestCommsService = {
           .all(),
       );
       const mailbox = mailboxKey(emailHash);
-      const links = yield* Effect.promise(() =>
+      const spellings = yield* Effect.promise(() =>
         Promise.all(
-          rows.map(async ({ id, accountEmail }) =>
-            mailboxKey(await hashGuestEmail(weddingId, accountEmail)) === mailbox ? [id] : [],
+          rows.map(async ({ accountEmail }) =>
+            (await mailboxHash(weddingId, accountEmail)) === mailbox ? [accountEmail] : [],
           ),
         ),
       );
-      const linkIds = links.flat();
       const results = yield* write(
         db,
         unsubscribeStatements(
           db,
-          { weddingId, mailboxes: [mailbox], linkIds, osnAccountId },
+          { weddingId, mailboxes: [mailbox], spellings: spellings.flat(), osnAccountId },
           at ?? new Date(),
         ),
         "link",
@@ -667,7 +672,7 @@ export const guestCommsService = {
       const results = yield* write(
         db,
         [
-          confirmAddressStatement(db, { weddingId, emailHash }, sentAt),
+          confirmAddressStatement(db, { weddingId, emailHash, guestId }, sentAt),
           db
             .select({ id: weddings.id, stopped: stopped.mapWith(Number).as("stopped") })
             .from(weddings)

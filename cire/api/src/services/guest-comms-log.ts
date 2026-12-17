@@ -17,8 +17,15 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { noticeBudgetDay, noticeBudgetKey } from "../lib/notice-budget";
-import { bindsAccount, bindsSeat, isRowOf, isUnsubscribe, mailboxKey } from "./email-suppression";
-import { type GuestCommsSkipReason, mailedRecently } from "./guest-comms-plan";
+import {
+  bindsAccount,
+  bindsSeat,
+  isRowOf,
+  isUnsubscribe,
+  mailboxKey,
+  shownByAddress,
+} from "./email-suppression";
+import { type GuestCommsSkipReason, HELD_UNSHOWN, mailedRecently } from "./guest-comms-plan";
 
 const MAX_ASKS_PER_MAILBOX = 3;
 const ASK_SPACING_S = 7 * 24 * 60 * 60;
@@ -149,8 +156,11 @@ const DROPPED = {
   repeat: "repeat",
 } as const satisfies Partial<Record<GuestCommsSkipReason, GuestCommsSkipReason>>;
 
+const stoppedAs = (weddingId: string): SQL =>
+  sql`case when ${listed(weddingId, sql`${stops} and ${shownByAddress}`)} then ${DROPPED.suppressed} else ${HELD_UNSHOWN} end`;
+
 const refusal = (weddingId: string, nowS: number): SQL =>
-  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.mailbox} is not null then null when not ${destinationStands} then ${DROPPED.changed} when ${addressStopped(weddingId)} then ${DROPPED.suppressed} when exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
+  sql`case when ${FIELD.result} <> 'unknown' or ${FIELD.mailbox} is not null then null when not ${destinationStands} then ${DROPPED.changed} when ${addressStopped(weddingId)} then ${stoppedAs(weddingId)} when exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${FIELD.guestId} and ${guestCommsLog.kind} = ${FIELD.kind} and ${mailedRecently(nowS)}) then ${DROPPED.repeat} end`;
 
 const claimedAsk = (send: SendContext, claimId: string): SQL =>
   sql`${emailConfirmationAsks.weddingId} = ${send.weddingId} and ${emailConfirmationAsks.mailboxHash} = ${FIELD.mailbox} and ${emailConfirmationAsks.claimId} = ${claimId}`;
@@ -169,7 +179,8 @@ const asksOf = (rows: readonly LogRow[]): LogRow[] => rows.filter((r) => r.to?.a
  * claim on one email, decided and made by this one statement: it stays
  * `unknown` only while its seat is as the send read it, nothing has stopped
  * the address since, and no other send took the same guest and kind
- * ({@link mailedRecently}). Otherwise it is written `skipped`, with why. An ask's row is written only where
+ * ({@link mailedRecently}). Otherwise it is written `skipped`, with why: a stop
+ * the hosts are not told of ({@link shownByAddress}) is `account_stopped`. An ask's row is written only where
  * {@link claimAsksStatements} claimed the ask for `claimId`. A row whose guest
  * is gone is not written. Mail only the rows answered as `unknown`.
  */

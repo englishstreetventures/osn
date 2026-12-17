@@ -70,11 +70,18 @@ const START_AGAIN = "We will then ask you, by email, to confirm that you want th
 
 type LinkPages = Record<"ask" | "nothing" | "invalid" | "unavailable" | "failed", string>;
 
+const STOP_BUTTON = `<form method="post"><button type="submit">Stop these emails</button></form>`;
+
+const ACCOUNT_ASK = linkPage(
+  "Stop emails about this wedding",
+  `<h1>Stop emails about this wedding?</h1><p>We delete the address we keep from your musubi account for this wedding, and you get no more of its emails.</p>${STOP_BUTTON}`,
+);
+
 const PAGES = {
   unsubscribe: {
     ask: linkPage(
       "Stop emails about this wedding",
-      `<h1>Stop emails about this wedding?</h1><p>We take this address off this wedding’s guest list, and you get no more of its emails here.</p><form method="post"><button type="submit">Stop these emails</button></form>`,
+      `<h1>Stop emails about this wedding?</h1><p>We take this address off this wedding’s guest list, and you get no more of its emails here.</p>${STOP_BUTTON}`,
     ),
     nothing: linkPage(
       "Link no longer applies",
@@ -182,7 +189,8 @@ export const createGuestCommsLinkRoutes = (
         if (!keys) return linkPageResponse(PAGES[link].unavailable, 503);
         const target = await targetOf(keys, link, typeof query.t === "string" ? query.t : "");
         if (!target) return linkPageResponse(PAGES[link].invalid, 400);
-        return linkPageResponse(PAGES[link].ask, 200);
+        const ofAccount = link === "unsubscribe" && target.osnAccountId !== null;
+        return linkPageResponse(ofAccount ? ACCOUNT_ASK : PAGES[link].ask, 200);
       })
       .post(path, { parse: () => ({}) }, async ({ query }) => {
         if (!keys) {

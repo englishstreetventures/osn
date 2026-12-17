@@ -1556,14 +1556,15 @@ describe("an address unsubscribed from the wedding", () => {
       },
     );
 
-    it("takes the account's address off a seat that has it, and shows the hosts that it was unsubscribed", async () => {
+    it("leaves the account's address on every seat that has it, and shows the hosts the account's own seat alone as unsubscribed", async () => {
       const { db, app } = buildApp();
       await seeded(app, ACCOUNT, ACCOUNT);
+      gaveHourAgo(db, "Bo");
       await accountStops(db);
       const roster = await rosterOf(app);
       expect([roster("Ada"), roster("Bo")]).toEqual([
-        [null, null, true],
-        [null, null, true],
+        [ACCOUNT, null, true],
+        [ACCOUNT, null, false],
       ]);
     });
 

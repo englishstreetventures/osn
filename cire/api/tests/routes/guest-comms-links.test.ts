@@ -28,13 +28,14 @@ import { CIRE_METRICS } from "../../src/metrics";
 import {
   hashGuestEmail,
   leaveSeatsStatement,
+  linkStopKey,
   mailboxKey,
   seatStopKey,
   sha256Hex,
 } from "../../src/services/email-suppression";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
-import { failStatements, TEST_CF_IP } from "../test-helpers";
+import { beforeStatement, failStatements, TEST_CF_IP } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
@@ -368,7 +369,16 @@ describe("guest comms links", () => {
     const unsubscribe = await call(app, "GET", "unsubscribe", await token("unsubscribe"));
     const stop = await unsubscribe.text();
     expect(stop).toContain("<h1>Stop emails about this wedding?</h1>");
+    expect(stop).toContain("We take this address off this wedding’s guest list");
     expect(titleOf(stop)).toBe("Stop emails about this wedding");
+    const ofAccount = await (
+      await call(app, "GET", "unsubscribe", await accountToken("unsubscribe"))
+    ).text();
+    expect(ofAccount).toContain("<h1>Stop emails about this wedding?</h1>");
+    expect(ofAccount).toContain(
+      "We delete the address we keep from your musubi account for this wedding, and you get no more of its emails.",
+    );
+    expect(ofAccount).not.toContain("guest list");
     const confirm = await call(app, "GET", "confirm", await token("confirm"));
     const ask = await confirm.text();
     expect(ask).toContain("<h1>Confirm your email?</h1>");
@@ -736,13 +746,14 @@ describe("guest comms links", () => {
     await addGuest(db, "gst_second", W, "second@example.test");
     await addGuest(db, "gst_z", W, "zed@example.test");
     await addGuest(db, "gst_elsewhere", "wed_other", ADDRESS);
+    const links: Record<string, string> = {};
     for (const [guestId, osnAccountId] of [
       ["gst_x", "acc_x"],
       ["gst_second", "acc_x"],
       ["gst_z", "acc_other"],
       ["gst_elsewhere", "acc_x"],
     ] as const) {
-      insertGuestAccountLink(db, {
+      links[guestId] = insertGuestAccountLink(db, {
         guestId,
         osnAccountId,
         osnProfileId: `usr_${guestId}`,
@@ -781,6 +792,8 @@ describe("guest comms links", () => {
         `null account_stopped ${seatStopKey(hash)}`,
         `gst_second account_stopped ${seatStopKey(await hashGuestEmail(W, "second@example.test"))}`,
         `gst_x account_stopped ${seatStopKey(hash)}`,
+        `gst_second account_stopped ${linkStopKey(links.gst_second!)}`,
+        `gst_x account_stopped ${linkStopKey(links.gst_x!)}`,
       ].toSorted(),
     );
     const after = stops(db);
@@ -800,7 +813,7 @@ describe("guest comms links", () => {
     expect(stops(db).gst_x![1]!.getTime()).toBeGreaterThan(first.getTime());
   });
 
-  it("K9f an address's unsubscribe stops every link that keeps it, and starts nothing at their seats' own addresses", async () => {
+  it("K9f an address's unsubscribe stops every link that keeps it, mails their seats nothing while linked, and tells the hosts nothing of them", async () => {
     const { db, app } = await build();
     await addGuest(db, "gst_second", W, "second@example.test");
     for (const [guestId, osnAccountId, accountEmail] of [
@@ -824,10 +837,48 @@ describe("guest comms links", () => {
       gst_y: null,
       gst_second: "second@example.test",
     });
+    expect(suppressions(db)).toEqual([
+      { guestId: "gst_x", reason: "unsubscribed" },
+      { guestId: "gst_y", reason: "unsubscribed" },
+    ]);
+    const linked = await sendOnce(db, later(1));
+    expect(inputsOf(linked)).toEqual([["other@example.test", false]]);
+    expect(linked.result.outcomes.find((o) => o.guestId === "gst_second")).toMatchObject({
+      result: "linked_account",
+    });
     db.delete(guestAccountLinks).run();
-    expect(inputsOf(await sendOnce(db, later(1)))).toEqual([]);
-    await saves(db, "gst_second", "second@example.test");
-    expect(inputsOf(await sendOnce(db, later(2)))).toEqual([["second@example.test", true]]);
+    expect(inputsOf(await sendOnce(db, later(2)))).toEqual([["second@example.test", false]]);
+  });
+
+  it("K9y an address's unsubscribe stops the links that keep it when its batch runs, not when the read before it ran", async () => {
+    const { db, app } = await build();
+    for (const [guestId, accountEmail] of [
+      ["gst_moves", ADDRESS],
+      ["gst_takes", "takes@example.test"],
+    ] as const) {
+      await addGuest(db, guestId, W);
+      insertGuestAccountLink(db, {
+        guestId,
+        osnAccountId: `acc_${guestId}`,
+        osnProfileId: `usr_${guestId}`,
+        accountEmail,
+      });
+    }
+    const signsIn = (guestId: string, accountEmail: string) =>
+      db
+        .update(guestAccountLinks)
+        .set({ accountEmail })
+        .where(eq(guestAccountLinks.guestId, guestId))
+        .run();
+    beforeStatement(db, /^update "email_suppressions"/i, () => {
+      signsIn("gst_moves", "moved@example.test");
+      signsIn("gst_takes", ADDRESS);
+    });
+    expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
+    expect(stops(db)).toEqual({
+      gst_moves: ["moved@example.test", null],
+      gst_takes: [null, expect.any(Date)],
+    });
   });
 
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -1472,11 +1523,11 @@ describe("guest comms links", () => {
     ["has no link", null],
     ["is linked to another account since", "acc_new"],
   ] as const)(
-    "K9b an old email's unsubscribe stops the account's other seat, keeps a stop of its own mailbox alone, not of the address the account has moved to, and leaves the own address of the seat it names, which %s",
+    "K9b an old email's unsubscribe stops the account's other seat, keeps a stop of its own mailbox and of that link alone, not of the address the account has moved to, and leaves the own address of the seat it names, which %s",
     async (_, linkedTo) => {
       const { db, app } = await build();
       db.update(guests).set({ email: null, emailHash: null }).where(eq(guests.id, "gst_y")).run();
-      insertGuestAccountLink(db, {
+      const link = insertGuestAccountLink(db, {
         guestId: "gst_y",
         osnAccountId: "acc_x",
         osnProfileId: "usr_x",
@@ -1503,7 +1554,9 @@ describe("guest comms links", () => {
           .all()
           .map((r) => r.emailHash)
           .toSorted(),
-      ).toEqual([mailboxKey(await hashGuestEmail(W, ACCOUNT_ADDRESS))]);
+      ).toEqual(
+        [mailboxKey(await hashGuestEmail(W, ACCOUNT_ADDRESS)), linkStopKey(link)].toSorted(),
+      );
       const mailed = inputsOf(await sendOnce(db, new Date(Date.now() + HOUR_MS)));
       expect(mailed).toEqual([[linkedTo === null ? ADDRESS : "new@example.test", false]]);
     },

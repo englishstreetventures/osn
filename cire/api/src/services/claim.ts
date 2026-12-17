@@ -37,6 +37,7 @@ import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/im
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import {
+  accountStoppedSeat,
   optsOutSeat,
   shownByAddress,
   storedAddressListed,
@@ -728,7 +729,7 @@ export const claimService = {
             emailSource: guests.emailSource,
             emailOptedOut: sql<number>`${storedAddressListed(optsOutSeat)}`.mapWith(Number),
             emailUnsubscribed:
-              sql<number>`(${unsubscribedSeat(storedAddressListed(sql`${unsubscribesSeat} and ${shownByAddress}`))} or (${guests.emailHash} is null and exists (select 1 from ${guestAccountLinks} where ${guestAccountLinks.guestId} = ${guests.id} and ${guestAccountLinks.mailStoppedAt} is not null)))`.mapWith(
+              sql<number>`(${unsubscribedSeat(storedAddressListed(sql`${unsubscribesSeat} and ${shownByAddress}`))} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
                 Number,
               ),
             eventId: guestEvents.eventId,

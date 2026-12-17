@@ -8,7 +8,7 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
@@ -17,6 +17,7 @@ import type { Db } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   hashGuestEmail,
+  isLinkStop,
   isUnsubscribe,
   isMailboxStop,
   mailboxKey,
@@ -25,6 +26,7 @@ import {
   rehashed,
   type Rehashed,
   shownByAddress,
+  stoppedByItsAccount,
   stoppedMailbox,
   stoppedSinceGiven,
   storedAddressListed,
@@ -100,6 +102,7 @@ export interface SeatRow {
   readonly osnAccountId: string | null;
   readonly linkedAtS: number | null;
   readonly accountKept: number;
+  readonly silentlyStopped: number;
   readonly accountEmail: string | null;
 }
 
@@ -138,6 +141,9 @@ const seatsQuery = (
       osnAccountId: guestAccountLinks.osnAccountId,
       linkedAtS: sql<number | null>`${guestAccountLinks.linkedAt}`.as("linked_at_s"),
       accountKept: flag(sql`${guestAccountLinks.accountEmail} is not null`),
+      silentlyStopped: flag(
+        sql`${guestAccountLinks.mailStoppedAt} is not null and not ${stoppedByItsAccount}`,
+      ),
       accountEmail: withAccountEmail ? guestAccountLinks.accountEmail : sql<null>`null`,
     })
     .from(guests)
@@ -158,7 +164,9 @@ export interface SeatAddress {
 
 /**
  * What a send does with one seat. `via`: the seat is mailed at its linked
- * account's address, and a host is told of it only that, unless it is held.
+ * account's address, or was until a stop of that address from an email to
+ * somebody else stopped its link (`skip`, `suppressed`), and a host is told of
+ * it only that.
  *
  * `mail`: the email goes to `to`, which is null for an account's address not read.
  *
@@ -166,8 +174,8 @@ export interface SeatAddress {
  * gets nothing, or a request to confirm in the name of the seat `asks`, to which
  * somebody has given it since. Where `shown`, the hosts are told that the guest
  * has to confirm (`unconfirmed`), and not whether a request went. Where not, only
- * the stop of a linked account's own address holds it, and the hosts are told of
- * it as of an address nobody stopped.
+ * the stop of a linked account's own address holds it, or the seat is `via`, and
+ * the hosts are told of it as of an address nobody stopped.
  */
 export type Plan = { readonly row: SeatRow; readonly via: boolean } & (
   | { readonly kind: "skip"; readonly reason: PlannedSkipReason }
@@ -189,7 +197,7 @@ export interface Planned {
   readonly rehash: readonly Rehashed[];
 }
 
-type Stop = "none" | "opted_out" | "stopped" | "until_confirmed";
+type Stop = "none" | "opted_out" | "stopped" | "until_confirmed" | "silent";
 
 interface PlacedSeat {
   readonly row: SeatRow;
@@ -223,8 +231,9 @@ async function placeSeat(
   emailHash: string | null,
   unsubscribed: ReadonlyMap<string, readonly Unsubscribed[]>,
 ): Promise<PlacedSeat> {
-  const via = row.accountKept === 1;
+  const via = row.accountKept === 1 || row.silentlyStopped === 1;
   const placed = (to: SeatAddress | null, stop: Stop) => ({ row, via, to, stop });
+  if (row.silentlyStopped === 1) return placed(null, "silent");
   if (via) {
     if (row.accountEmail === null) return placed(null, "none");
     const hash = await hashGuestEmail(weddingId, row.accountEmail);
@@ -268,7 +277,7 @@ function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAdd
     if (!via && to === null) noAddress += 1;
     else if (row.host === 1) skip("host_preview");
     else if (row.withdrawn === 1) skip("withdrawn");
-    else if (stop === "opted_out") skip("suppressed");
+    else if (stop === "opted_out" || stop === "silent") skip("suppressed");
     else if (shared && household.has(address)) skip("same_address");
     else {
       if (shared) household.add(address);
@@ -280,7 +289,7 @@ function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAdd
         const mailbox = mailboxKey(to.hash);
         const asks = given === undefined || asked.has(mailbox) ? null : given.row;
         if (asks !== null) asked.add(mailbox);
-        const shown = via || row.unsubscribedShown === 1;
+        const shown = !via && row.unsubscribedShown === 1;
         plans.push({ row, via, kind: "hold", to, asks, shown });
       }
     }
@@ -324,6 +333,7 @@ export function planGuestMail(
             and(
               eq(emailSuppressions.weddingId, request.weddingId),
               isUnsubscribe,
+              not(isLinkStop),
               withAccountEmail ? undefined : sql`false`,
             ),
           ),

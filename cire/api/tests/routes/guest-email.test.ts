@@ -530,6 +530,31 @@ describe("where a member's wedding emails go", () => {
     }
   });
 
+  it("tells a member nothing of a stop from an email to another member's linked account at the member's own address", async () => {
+    expect(
+      await answers(async (db) => {
+        const bo = guestId(db, "Bo");
+        insertGuestAccountLink(db, {
+          guestId: bo,
+          osnAccountId: "acc_bo",
+          osnProfileId: "usr_bo",
+          accountEmail: ADDRESS,
+        });
+        await Effect.runPromise(
+          guestCommsService
+            .unsubscribe({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              guestId: bo,
+              emailHash: await hashGuestEmail(BOOTSTRAP_WEDDING_ID, ADDRESS),
+              osnAccountId: "acc_bo",
+              sentAt: new Date(0),
+            })
+            .pipe(Effect.provideService(DbService, db)),
+        );
+      }),
+    ).toEqual(here);
+  });
+
   it("answers a save with what is true after it", async () => {
     const { db, app } = buildApp();
     const cookie = await answeringAs(app, db, "Cleo");
@@ -1392,6 +1417,42 @@ describe("guest email routes — the member step and opt-outs", () => {
         .all()
         .filter((r) => r.reason === "guest_removed_own"),
     ).toHaveLength(MAX_OPT_OUTS_PER_SEAT);
+  });
+
+  it("counts no stop of a linked account's address, made from another seat's email, toward the linked seat's cap", async () => {
+    const { db, app } = buildApp();
+    const cookie = await answeringAs(app, db, "Cleo");
+    const cleo = guestId(db, "Cleo");
+    for (let i = 0; i < MAX_OPT_OUTS_PER_SEAT - 1; i += 1) {
+      expect((await save(app, cookie, cleo, `cleo${i}@example.test`)).status).toBe(200);
+      expect((await remove(app, cookie, cleo)).status).toBe(200);
+    }
+    expect((await save(app, cookie, cleo, "cleo.own@example.test")).status).toBe(200);
+    const GUESS = "guess@example.test";
+    insertGuestAccountLink(db, {
+      guestId: cleo,
+      osnAccountId: "acc_cleo",
+      osnProfileId: "usr_cleo",
+      accountEmail: GUESS,
+    });
+    const bo = guestId(db, "Bo");
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, GUESS);
+    db.update(guests)
+      .set({ email: GUESS, emailHash, emailSource: "guest", emailConsentAt: new Date(0) })
+      .where(eq(guests.id, bo))
+      .run();
+    await Effect.runPromise(
+      guestCommsService
+        .unsubscribe({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          guestId: bo,
+          emailHash,
+          osnAccountId: null,
+          sentAt: new Date(0),
+        })
+        .pipe(Effect.provideService(DbService, db)),
+    );
+    expect((await save(app, cookie, cleo, "one-more@example.test")).status).toBe(200);
   });
 
   it("lets a seat at the cap give back an address it withdrew, and drops that opt-out", async () => {
