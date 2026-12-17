@@ -41,6 +41,7 @@
     "typebox": "1.4.8"
   },
   "devDependencies": {
+    "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2",
     "wrangler": "4.164.0"

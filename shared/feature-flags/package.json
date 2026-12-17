@@ -18,7 +18,8 @@
     "test:run": "bunx --bun vitest run"
   },
   "dependencies": {
-    "@growthbook/growthbook": "2.2.0"
+    "@growthbook/growthbook": "2.2.0",
+    "@shared/temporal": "workspace:*"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",

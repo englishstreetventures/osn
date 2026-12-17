@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@shared/crypto": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "jose": "6.2.19"
   },
   "devDependencies": {

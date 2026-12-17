@@ -67,6 +67,7 @@
   },
   "devDependencies": {
     "@shared/design-tokens": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
     "@solidjs/web": "^2.0.5",

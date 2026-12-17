@@ -20,5 +20,8 @@
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@shared/temporal": "workspace:*"
   }
 }
