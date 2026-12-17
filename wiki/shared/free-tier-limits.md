@@ -436,12 +436,12 @@ Workers Free allows 10 ms, lets an isolate pass it now and then, and ends the ru
 
 | One send | D1 calls | Statements, counted singly | Rows read | Rows written | CPU, median | CPU, most |
 |---|---|---|---|---|---|---|
-| 100 asked to confirm | 3 | 8 | 6,297 | 1,703 | 6 ms | 20 ms |
-| 200 asked to confirm | 4 | 13 | 12,600 | 3,404 | 9 ms | 13 ms |
-| 1,000 asked to confirm | 12 | 53 | 63,031 | 17,012 | 43 ms | 48 ms |
-| 100 mailed | 3 | 5 | 3,299 | 500 | 4 ms | 7 ms |
-| 200 mailed | 4 | 7 | 6,599 | 1,000 | 7 ms | 9 ms |
-| 1,000 mailed | 12 | 23 | 33,003 | 5,000 | 30 ms | 33 ms |
+| 100 asked to confirm | 3 | 7 | 4,999 | 1,703 | 8 ms | 28 ms |
+| 200 asked to confirm | 4 | 12 | 10,002 | 3,404 | 11 ms | 17 ms |
+| 1,000 asked to confirm | 12 | 52 | 50,030 | 17,012 | 50 ms | 56 ms |
+| 100 mailed | 3 | 4 | 2,500 | 500 | 5 ms | 9 ms |
+| 200 mailed | 4 | 6 | 5,000 | 1,000 | 7 ms | 11 ms |
+| 1,000 mailed | 12 | 22 | 25,002 | 5,000 | 33 ms | 42 ms |
 
 *Measured 2026-12-17 — `bun cire/api/tests/workerd/guest-comms-send.measure.ts`, on workerd with a stubbed Resend (Apple M2 Pro, 7 runs a row, compatibility date as cire-api's). CPU is the Worker's own, from a V8 profile, without D1's SQLite, which runs in the same process here and not on Cloudflare; a gap between samples is counted as waiting, so a short stall reads as a wait. Cloudflare's machines are not this one: read the figures as a scale, not a bill. The calls for 1,000 are also pinned by "D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches" in `cire/api/tests/db/d1-integration.test.ts` (`bun run --cwd cire/api test:d1`).*
 

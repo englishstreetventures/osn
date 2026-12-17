@@ -106,8 +106,8 @@ export type GuestCommsDelivery =
  * - A seat planned at its linked account reads `linked_account` and no more,
  *   whatever holds the account's address, and so does one whose link a stop of
  *   that address stopped from an email to somebody else.
- * - A stop made while a send runs reads `changed`, unless only the stop of a
- *   linked account's own address holds it, which reads `sent`.
+ * - An email that only the stop of a linked account's own address, made while
+ *   the send ran, held back reads `sent`.
  *
  * An unsubscribed address, whoever stopped it and from which email, reads
  * `unconfirmed`, whether or not a request to confirm went to it: the log alone

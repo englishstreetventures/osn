@@ -159,17 +159,18 @@ export const SUPPRESSION_REASONS = [
  * (`reason = 'guest_removed_own'`), and when someone stops the emails from a
  * link in one of them (`reason = 'unsubscribed'`). When that email went to a
  * linked account, the account's address and any other its seats have are stopped
- * (`reason = 'account_stopped'`), which hosts are told of on the seat it came
- * from, never by the account's address. A new reason needs
- * the trigger pair changed with it.
+ * (`reason = 'account_stopped'`), and so is each of its links, which hosts are
+ * told of on the account's own seats, never by the account's address. A new
+ * reason needs the trigger pair changed with it.
  *
  * Holds no address. A removal's `email_hash` is the SHA-256 hex of
  * `wedding_id + ":" + address`, as the address was spelled. That of an
- * `unsubscribed` or `account_stopped` row is of `wedding_id + ":mailbox:"` and the
+ * `unsubscribed` or `account_stopped` row is of `wedding_id + ":mailbox;"` and the
  * mailbox (`guestMailbox` in `@cire/guest-email`), so it stops every spelling its
  * provider is known to treat as one mailbox.
  * Where a linked account's emails were stopped and the address is the seat's own,
- * that is after `seat:`, since nobody who reads the mailbox asked for it.
+ * that is after `seat:`, since nobody who reads the mailbox asked for it. The row
+ * that marks a link stopped by its own account holds `link:` and the link's id.
  * `guests.email_hash` holds the first two (`hashGuestEmail` in
  * `cire/api/src/services/email-suppression.ts`). So a withdrawn address is not
  * kept in plain text here, and without a candidate address one person's rows
@@ -182,8 +183,8 @@ export const SUPPRESSION_REASONS = [
  * binds the wedding: one seat's objection to an address the hosts added stops
  * mail to every seat holding it. `guest_id` is the seat the row came from.
  *
- * An `unsubscribed` or `account_stopped` row is lifted by one thing, a
- * confirmation from its mailbox. Until then the address gets nothing from the
+ * An `unsubscribed` or `account_stopped` row of an address is lifted by one
+ * thing, a confirmation from its mailbox. Until then the address gets nothing from the
  * wedding, or at that seat, but the email that asks for it, whoever gives it. An
  * `unsubscribed` row names a seat whose address it took, until its guest gives
  * another or removes one.

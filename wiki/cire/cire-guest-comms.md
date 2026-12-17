@@ -34,12 +34,13 @@ One D1 call reads every seat of the households asked for, in a live wedding, wit
 | The hosts' preview household | `skipped` / `host_preview` |
 | A withdrawn household | `skipped` / `withdrawn` |
 | A guest removed or corrected the address, and that binds this seat ([[#Suppressions]]) | `skipped` / `suppressed` |
+| The seat's link was stopped by the stop link in an email to somebody else ([[#Links]]) | `skipped` / `suppressed` |
 | An earlier seat of the same household has the same address | `skipped` / `same_address` |
 | The same kind of email went to the same guest within `REPEAT_WINDOW_S` (10 minutes), or was held as `account_stopped` and the request to confirm sent in its place did not fail | `skipped` / `repeat` |
 | The address is unsubscribed, for the wedding or at this seat alone, whoever stopped it and from which email | `skipped` / `unconfirmed`, or `skipped` / `account_stopped` where only the stop of a linked account's own address holds it ([[#What a host sees]]), and an `address_confirmation` email in place of this one when [[#Confirmation]] says so |
 | Otherwise | mailed, at the account's address when the seat is linked and cire keeps it |
 
-A seat with no address of its own and no account address kept is counted (`noAddress`) and never logged; a seat whose account address a stop took is one of them when it has no address of its own. A linked seat never joins `same_address` with another one, and neither does a seat whose stop binds it alone while another seat of its household has the same address free of one: that seat is held, and the other is mailed. Every email is written in the name of the seat it is logged for.
+A seat with no address of its own and no account address kept is counted (`noAddress`) and never logged; a seat whose link its own account's email stopped is one of them when it has no address of its own. A linked seat never joins `same_address` with another one, and neither does a seat whose stop binds it alone while another seat of its household has the same address free of one: that seat is held, and the other is mailed. Every email is written in the name of the seat it is logged for.
 
 ### Suppressions
 
@@ -47,16 +48,17 @@ A seat with no address of its own and no account address kept is counted (`noAdd
 
 | `reason` | Written when | Binds | Lifted by |
 |---|---|---|---|
-| `unsubscribed` | someone used the stop link in an email | the wedding | the confirmation link sent to that mailbox, and nothing else |
-| `account_stopped`, of the account's address | someone stopped the emails of a linked account, and no seat had its address | the wedding | the same |
-| `account_stopped`, of a seat's own address | the same, where the seat of that account had another address of its own | that seat, and an account with that address linked to it; once the guest is deleted, as the next row | the same |
-| the same, under no seat | the same, for an address the hosts had added | every seat given the address since, and every account with it linked since | the same |
+| `unsubscribed` | someone used the stop link in an email to the address | the wedding | the confirmation link sent to that mailbox, and nothing else |
+| `account_stopped`, of the account's address | someone used the stop link in an email to a linked account, and the mailbox had no row yet; it names no seat | the wedding, told to the hosts on no seat ([[#What a host sees]]) | the same |
+| `account_stopped`, of a seat's own address | the same, where the seat of that account had another address of its own | that seat, and an account with that address linked to it; once the guest is deleted, as the next row | the confirmation link sent to that mailbox for that seat |
+| the same, under no seat | the same, for an address the hosts had added | every seat given the address since, and every account with it linked since | the confirmation link sent to that mailbox |
+| `account_stopped`, of a link | the same, for each link the account has in the wedding; it names the link's seat | nothing: it marks the link as stopped by its own account, so the hosts see that seat as unsubscribed | nothing; it matches no link once the link is gone |
 | `guest_removed`, `guest_corrected` | a guest removes, or replaces, an address the hosts added | the wedding | that guest saving the address again; any seat saving it once that guest is deleted |
 | `guest_removed_own` | a guest removes an address they gave themselves | that seat; once the guest is deleted, every seat whose address the hosts gave since | that guest saving the address again. An address a guest gives their own seat is never bound by another seat's row |
 
-Anyone with a household's code can type any address on its seats. So when a guest removes an address they typed, or stops the emails of a linked account, every other seat that has the address by then keeps its emails. Only the stop link in an email to the address itself, or a guest's word against an address the hosts added, stops it for every seat.
+Anyone with a household's code can type any address on its seats. So when a guest removes an address they typed, every other seat that has it by then keeps its emails, and so does every other seat that has the own address of a seat whose linked account's emails were stopped. Only the stop link in an email to the address itself, a linked account's address included, or a guest's word against an address the hosts added, stops it for every seat.
 
-**What a row is kept under.** A removal is about the address as it was typed: its row holds the SHA-256 of `<wedding id>:<address>` (`addressKey`). An unsubscribe stops a mailbox, however it is spelled: its row holds the SHA-256 of `<wedding id>:mailbox:<mailbox>` (`mailboxKey`, with the mailbox as [[#Confirmation]] says). A stop of a seat's own address, made from an email to its linked account, holds that hash after `seat:` (`seatStopKey`): nobody who reads that mailbox asked for it, so it does not bind the wedding. `guests.email_hash` holds the first two, one after the other (`hashGuestEmail` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)). A hash stored with the first alone is renewed by the wedding's next send, before anything goes. A removal is matched by the first 64 characters of its row, so a row that holds a seat's whole `email_hash` matches too.
+**What a row is kept under.** A removal is about the address as it was typed: its row holds the SHA-256 of `<wedding id>:<address>` (`addressKey`). An unsubscribe stops a mailbox, however it is spelled: its row holds the SHA-256 of `<wedding id>:mailbox;<mailbox>` (`mailboxKey`, with the mailbox as [[#Confirmation]] says). No address holds a `;`, so no address's own key can equal a mailbox's. A stop of a seat's own address, made from an email to its linked account, holds that hash after `seat:` (`seatStopKey`): nobody who reads that mailbox asked for it, so it does not bind the wedding. The row that marks a link stopped from an email to its own account holds the link's id after `link:` (`linkStopKey`): it is about no address, so no read of an address finds it and no confirmation lifts it. `guests.email_hash` holds the first two, one after the other (`hashGuestEmail` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)). A hash stored with the first alone is renewed in the first write of the wedding's next send, before anything goes. A removal is matched by the first 64 characters of its row, so a row that holds a seat's whole `email_hash` matches too.
 
 **A removal and an unsubscribe of one address** are two rows, so confirming lifts the one and leaves the other. A guest who removes or replaces their address takes their seat's name off its `unsubscribed` row (`leaveUnsubscribesStatement`), so the row is not taken for why the seat has no address.
 
@@ -64,7 +66,7 @@ Anyone with a household's code can type any address on its seats. So when a gues
 
 ## Confirmation
 
-An unsubscribed address is asked to confirm in place of the next email a host sends it, and no other address ever is. The email has a link sealed for that mailbox, and the link deletes every `unsubscribed` and `account_stopped` row of the mailbox in the wedding made in an earlier second than the link was. So a link from before a later unsubscribe lifts nothing.
+An unsubscribed address is asked to confirm in place of the next email a host sends it, and no other address ever is. The email has a link sealed for that mailbox and the seat it was asked for, and the link deletes every `unsubscribed` and `account_stopped` row of the mailbox in the wedding made in an earlier second than the link was, but a stop of another seat's own address (`seat:`), which stays until that seat is asked. So a link from before a later unsubscribe lifts nothing.
 
 An address is asked only when it was given to the seat after the unsubscribe, and a linked account's only when the account was linked after it: giving the address again, or linking again, is how someone asks for the emails. The hosts are told that the guest has to confirm, and not whether an ask went ([[#What a host sees]]).
 
@@ -107,7 +109,7 @@ With delivery on, seats go in batches of 100, one after another, under the key `
 
 A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes.
 
-Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 2 + ⌈seats mailed or held back ÷ 100⌉ D1 calls, and one more when it renews hashes ([[#Suppressions]]). A send to 1,000 addresses fits Workers Paid and not Workers Free ([[free-tier-limits]]).
+Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 2 + ⌈seats mailed or held back ÷ 100⌉ D1 calls; a renewal of hashes ([[#Suppressions]]) rides in its first write. A send to 1,000 addresses fits Workers Paid and not Workers Free ([[free-tier-limits]]).
 
 ## Links
 
@@ -118,18 +120,25 @@ Two links, both on cire-api's own origin and both mounted before `originGuard` (
 
 The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_LINK_SECRET`, one key per link, so the URL shows no id or hash ([guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)). It names the wedding, the seat, the hash of the address the email went to, the linked account's id when the address was the account's, and when it was sent. Without the secret, or with one under 32 characters, the routes answer 503.
 
-`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email:
+`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing.
 
-1. The address goes, in every spelling of its mailbox ([[#Confirmation]]): from every seat of the wedding that has it, with its consent record, and from every account link that keeps it, which is marked stopped (`mail_stopped_at`).
-2. The mailbox's hash stays, as an `unsubscribed` row for each seat that had it. When none did, and the mailbox has no row yet, one stays under no seat: `unsubscribed`, or `account_stopped` when the email went to a linked account. A repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing.
-3. When the email went to a linked account, every link the account has in the wedding loses the address it keeps and is marked stopped. Only the mailbox the email went to leaves the guest list and is kept as a stop: an email sent before the account changed its address reaches whoever reads the old mailbox, so the account's new address stays on every other seat that has it.
-4. The seat of each link marked stopped keeps any other address of its own and gets nothing there, under an `account_stopped` row, with one more under no seat when the hosts gave the address. Another seat that has that address keeps its emails. A seat the account has left since is not touched: its address may be someone else's by now.
+From an email to an address on the guest list:
+
+1. The address goes, in every spelling of its mailbox, from every seat of the wedding that has it, with its consent record.
+2. The mailbox's hash stays, as an `unsubscribed` row for each seat that had it. When none did, and the mailbox has no row the hosts are told of, one stays under no seat.
+3. Nothing names the seat of a link it stopped, since the email went to somebody else. The hosts go on seeing that seat as linked ([[#What a host sees]]), and it gets nothing while the link stands.
+
+From an email to a linked account:
+
+1. No seat loses an address. The mailbox gets an `account_stopped` row under no seat where it has no row yet. That row holds every seat's mail to it, at a seat or through a link, and tells the hosts of it on no seat.
+2. Every link the account has in the wedding loses the address it keeps and is marked stopped, under a `link:` row of its own. Only the mailbox the email went to is kept as a stop: an email sent before the account changed its address reaches whoever reads the old mailbox, so the account's new address goes on being mailed wherever it is.
+3. The seat of each of those links keeps any other address of its own and gets nothing there, under a `seat:` row that names it, with one more under no seat when the hosts gave the address. Another seat that has that address keeps its emails. A seat the account has left since is not touched: its address may be someone else's by now.
 
 Each link has its own pages ([guest-comms-links.ts](../../cire/api/src/routes/guest-comms-links.ts)), because one reader wants the emails and the other does not. They share a shell with the reply digest's stop page ([link-page.ts](../../cire/api/src/lib/link-page.ts)).
 
 | | Unsubscribe | Confirm |
 |---|---|---|
-| GET | asks, with one button, and says the address comes off the wedding's guest list | asks, with one button, and says the address was unsubscribed |
+| GET | asks, with one button, and says the address comes off the wedding's guest list, or, from an email to a linked account, that the address cire keeps from the account is deleted | asks, with one button, and says the address was unsubscribed |
 | Done | "Emails stopped", and how to start again: add the address on the invitation, or unlink the account and link it again, and then confirm by email | "Thank you", or "Emails to this address are still stopped" when it was unsubscribed again, or removed by its guest, since the email |
 | The wedding is deleted | "This link no longer applies" | "This link no longer applies" |
 | A token that does not open | the other ways to stop: remove the address, unlink the Musubi account, write to us | go back to the email, or copy the whole link |
@@ -146,13 +155,14 @@ A guest who links their seat to a Musubi account is told, before the Link button
 |---|---|
 | `account_email` | the link route, from the guest's own `cire_org_session` email when that session is the linking profile's and still stands; every sign-in of a profile that made one of the account's links, on every versioned link of the account that is not stopped; cleared by a stop, when a sign-in brings no proven address or one cire does not store (`isValidGuestEmail` in `@cire/guest-email`), and when osn-api revokes the account's sessions (connection revoked, sign out everywhere, recovery disowned, email changed, erasure). A deleted profile's links move to the profile the account last signed in to cire with and keep the address ([[cire-auth#Sign-in chain (click → cookie)]]) |
 | `email_notice_version` | the link route |
-| `mail_stopped_at` | an unsubscribe of the account, or of the address the link keeps |
+| `mail_stopped_at` | an unsubscribe of the account, or of the address the link keeps; a `link:` row in `email_suppressions` says it was the account's own |
 
 ### After a stop
 
 - **A sign-in to cire stores nothing on a stopped link**, whatever address it brings, so it never starts the emails again. It refreshes the account's links that are not stopped, as ever.
 - **An own address the seat had by the time of the stop stays there and gets nothing**, also after the link is gone, until someone gives it again, with "Start emails again" for one. The next send then asks it to confirm. A different address given since is mailed: the guest asked for it.
-- **Linking again asks afresh.** Unlinking deletes the link and its mark, and the new link keeps the account's address, which is still unsubscribed by its hash. The next send asks it to confirm, and nothing else goes there until it does. An account whose address is the seat's own stopped one is asked too. The hash also outlives "Remove my Cire data" and the account's erasure, and goes with the wedding's guest data.
+- **A link stopped from an email to somebody else** stops the seat's mail and nothing more: the seat's own address gets nothing while the link stands, and is mailed again once the guest unlinks.
+- **Linking again asks afresh.** Unlinking deletes the link and its mark, and the `link:` row then matches no link. The new link keeps the account's address, which is still unsubscribed by its hash. The next send asks it to confirm, and nothing else goes there until it does. An account whose address is the seat's own stopped one is asked too. The hash also outlives "Remove my Cire data" and the account's erasure, and goes with the wedding's guest data.
 - **Confirming lifts the address, not the account's other stops.** A link of the account at another seat stays stopped until that seat is linked again.
 
 ### What the household sees
@@ -176,21 +186,22 @@ After the deadline the API takes only an address that is the seat's already: the
 
 On the guest list, the editor and the spreadsheet import ([[cire-guest-event-editor]]):
 
-- an address that is unsubscribed shows "unsubscribed: the guest must confirm first", whichever seat it was unsubscribed from, and a guest whose address an unsubscribe took away, their linked account's included, shows "unsubscribed from wedding emails". Neither says who did it or when. A removal shows "opted out", and comes first when both hold;
+- an address that is unsubscribed shows "unsubscribed: the guest must confirm first", whichever seat it was unsubscribed from, and a guest whose address an unsubscribe took away, or whose link their own account's email stopped, shows "unsubscribed from wedding emails". Neither says who did it or when. A removal shows "opted out", and comes first when both hold;
 - a host who adds an unsubscribed address is told, before they attest to it, that the guest has to confirm before any other email goes there;
 - undoing a change never puts an unsubscribed address back.
 
-**A stop made from an email to a linked account is told of by the seat, never by the address.** The guest list shows that seat as unsubscribed. Where the seat has an address of its own, a preview and a send answer `unconfirmed` for it; where it has none, they count it among the seats with no address, as any seat an unsubscribe took the address from. Its own address, stopped with it (`seat:`), counts as unsubscribed wherever the hosts give it, since they gave it or saw it on the guest list. The stop of the account's own address is in no answer about an address (`shownByAddress` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)): a host who types it on any seat, an existing one or a new guest, gets no warning, attests to the same, sees the seat as not unsubscribed, and an undo puts it back. The address still gets nothing but the request to confirm, and a preview and a send answer for that seat as for an address nobody stopped: the preview counts it among the emails to send, and the send answers `sent`, or what came of the request to confirm where that did not go, and `repeat` within ten minutes. The comms log keeps `skipped` / `account_stopped` for it. The stop link deletes an account's address from the guest list as well where it is there, like any address that is unsubscribed, and the seats that had it show "unsubscribed from wedding emails".
+**A stop made from an email to a linked account is told of on the account's own seats, never by the address.** The guest list shows each seat the account is linked to as unsubscribed, and no other seat. Where the seat has an address of its own, a preview and a send answer `unconfirmed` for it; where it has none, they count it among the seats with no address, as any seat an unsubscribe took the address from. Its own address, stopped with it (`seat:`), counts as unsubscribed wherever the hosts give it, since they gave it or saw it on the guest list. The stop of the account's own address is in no answer about an address (`shownByAddress` in [email-suppression.ts](../../cire/api/src/services/email-suppression.ts)): a host who types it on any seat, an existing one or a new guest, gets no warning, attests to the same, sees the seat as not unsubscribed, and an undo puts it back. The address still gets nothing but the request to confirm, and a preview and a send answer for that seat as for an address nobody stopped: the preview counts it among the emails to send, and the send answers `sent`, or what came of the request to confirm where that did not go, and `repeat` within ten minutes. The comms log keeps `skipped` / `account_stopped` for it. The stop leaves the account's address on every seat that has it, and those seats are told of in the same way.
+
+**A link stopped from an email to somebody else is told of nowhere.** The stop link in an email to an address stops every link that keeps it ([[#Links]]), and the hosts would learn whose account holds that address if any answer changed. So the guest list shows the seat as it did, a preview and a send answer `linked_account` for it, and nothing goes to it while the link stands.
 
 A preview and a send answer for each seat (`Plan` in [guest-comms-plan.ts](../../cire/api/src/services/guest-comms-plan.ts), `GuestCommsAddressOutcome` in [guest-comms.ts](../../cire/api/src/services/guest-comms.ts)):
 
 | The seat | The host is told |
 |---|---|
-| has a linked account's address, not unsubscribed | `linked_account`, whatever happened |
-| has an address that is unsubscribed, for the wedding or at the seat alone, by any stop but that of a linked account's own address | `skipped` / `unconfirmed`, whether or not an ask went |
-| has an address that only the stop of a linked account's own address holds | what a seat nobody stopped is told: `sent`, or what came of the request to confirm where that did not go, and `repeat` within the window |
-| was stopped while the send ran, by a stop of any kind | `skipped` / `changed` |
-| any other | what its log row says |
+| is mailed at its linked account's address, or was until a stop from an email to somebody else | `linked_account`, whatever happened and whatever holds the address |
+| has an address of its own that is unsubscribed, for the wedding or at the seat alone, by any stop but that of a linked account's own address | `skipped` / `unconfirmed`, whether or not an ask went |
+| has an address of its own that only the stop of a linked account's own address holds, from before the send or made while it ran | what a seat nobody stopped is told: `sent`, or what came of the request to confirm where that did not go, and `repeat` within the window |
+| any other | what its log row says: a stop made while the send ran reads `skipped` / `changed`, or `suppressed` where it left the address in place |
 
 A send answers `sent` for a seat whose email it held back only where the stop of a linked account's own address alone holds it.
 
@@ -205,7 +216,7 @@ An OSN email change clears the account's address here ([[sessions#Sign out every
 | Table | Holds | Goes |
 |---|---|---|
 | `guest_comms_log` | one row per seat each time a send reaches it: kind, result, reason, `via_account`, time; no address, hash or body | with the guest, the wedding, and the guest-data sweep |
-| `email_suppressions` | per wedding and hash, of an address or of a mailbox: the seat, the reason and the time | as [[#Suppressions]] says, with the wedding, and the guest-data sweep |
+| `email_suppressions` | per wedding and hash, of an address or of a mailbox, or a stopped link's id: the seat, the reason and the time | as [[#Suppressions]] says, with the wedding, and the guest-data sweep |
 | `email_confirmation_asks` | per wedding and mailbox hash: asks, last ask, the batch that claimed it | with the wedding and the guest-data sweep |
 | `owner_notice_budget`, `asks:`, `asks-to:` and `asks-by:` rows | per host profile, per mailbox tag, or per both, and UTC day: confirmation emails asked for or sent | with the next ask or owner notice after the day; the two that name a profile also with its account's erasure |
 

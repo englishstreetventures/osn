@@ -481,7 +481,7 @@ owners, each with an `owner` seat. Two consequences:
   go to an owner like any guest's. Access: the six columns on their row
   (`email_hash` included); any `email_suppressions` row whose `email_hash`
   equals the SHA-256 of `wedding_id + ":" + address` (a removal, with the
-  address as they spell it) or of `wedding_id + ":mailbox:" + mailbox` (an
+  address as they spell it) or of `wedding_id + ":mailbox;" + mailbox` (an
   unsubscribe, with a `+tag` taken off at the providers `guestMailbox` names,
   and the dots for Gmail), or is the
   latter after `seat:` (a seat's own address, stopped with its linked account's
@@ -509,7 +509,7 @@ owners, each with an `owner` seat. Two consequences:
   `asks-by:` with the host's profile id). Only cire-api's
   `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
   with the next confirmation email or owner notice after the day. An
-  unsubscribe from a guest email deletes the address from every guest of the
+  unsubscribe from a guest email to the address deletes it from every guest of the
   wedding who has it and leaves an `unsubscribed` suppression row, which is
   treated as the objection above. Only the confirmation link sent to that
   mailbox lifts it ([[cire-guest-comms#Confirmation]]). When
@@ -523,12 +523,15 @@ owners, each with an `owner` seat. Two consequences:
   link-box wording's version (`email_notice_version`) and the time of any stop
   (`mail_stopped_at`); access finds it by the account id with the rest of the
   link, and erasure goes with the link. An account that was unsubscribed leaves
-  an `account_stopped` row, a hash of its address that names no account
-  (`unsubscribed` when the address was on the guest list too), and another for
-  any other address its seat had, so erasing the account does not start the
-  emails again; access finds them by hashing the account's address and any other
-  the requester names. That part of the answer goes to the requester alone: hosts
-  are told that the seat stopped its emails, never the account's address. Only the linked account can unlink a seat, and no host can, so when a guest's seat is linked to an account
+  an `account_stopped` row, a hash of its address that names no account, where
+  that address had no row yet, and another for any other address its seat had,
+  so erasing the account does not start the emails again; access finds them by
+  hashing the account's address and any other the requester names. Each of its
+  links also leaves a row that holds the link's id after `link:` and names the
+  link's seat, found by that seat's `guest_id`; it says the seat's emails were
+  stopped, and stays, matching no link, after the link goes. That part of the
+  answer goes to the requester alone: hosts are told that the seat stopped its
+  emails, never the account's address. Only the linked account can unlink a seat, and no host can, so when a guest's seat is linked to an account
   that is not theirs, an operator deletes the link by hand on request.
   The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household

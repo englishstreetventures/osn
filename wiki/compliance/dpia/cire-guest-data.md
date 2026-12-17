@@ -197,8 +197,9 @@ final sign-off now turns only on the residual retention gaps below.
   goes through one service ([[cire-guest-comms]]). An address gets the
   wedding's emails on the consent recorded with it, the guest's own or the one
   a host attests to, and is not asked to confirm first. Every email carries a
-  one-click unsubscribe. It deletes the address, with its consent record, from
-  every guest of the wedding who has it, and keeps its hash on the suppression
+  one-click unsubscribe. In an email to an address on the guest list, it
+  deletes the address, with its consent record, from every guest of the
+  wedding who has it, and keeps its hash on the suppression
   list as an `unsubscribed` row, for every spelling of its mailbox at the few
   providers known to treat spellings as one mailbox. Whoever
   gives the address again, it then gets one thing: an email that asks whether
@@ -220,19 +221,20 @@ final sign-off now turns only on the residual retention gaps below.
   account links only to the guest it names, or after the person confirms the
   seat is theirs, and only that account removes the link. The unsubscribe in
   an email sent there deletes the account's address from every link of the
-  account in the wedding, and the address the email went to from every guest
-  who has it, keeping that address's hash.
+  account in the wedding and keeps the hash of the address the email went
+  to; no guest loses an address.
   Any other address of one of those seats stays on it and gets nothing there
   (`account_stopped`), and another guest who has it keeps their emails. A
   later sign-in to cire stores no address on those links. Hosts are told
-  that such a seat stopped its emails, as of any unsubscribe, and never see
-  the account's address. One who gives any seat the account's address sees no
-  warning and no mark on the guest list; the address gets the request to
-  confirm and nothing else, and a preview and a send read for that seat as
-  for an address nobody stopped, `sent` included, so a host learns nothing
-  of the stop by guessing the address. Where the account's
-  address was on the guest list as well, the hosts see that it was
-  unsubscribed. A log (`guest_comms_log`) records what came of each email per
+  that the account's own seats stopped their emails, and never see
+  the account's address. One who gives any seat the account's address, or
+  finds it on one already, sees no warning and no mark on the guest list;
+  the address gets the request to confirm and nothing else, and a preview
+  and a send read for that seat as for an address nobody stopped, `sent`
+  included, so a host learns nothing of the stop by guessing the address.
+  An unsubscribe from an email to an address also stops every link that
+  keeps it, and the hosts are told nothing of that: the seat reads as linked,
+  and gets nothing while the link stands. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
