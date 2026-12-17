@@ -398,6 +398,19 @@ The run's CPU time against Free's 10 ms an invocation is not measured: it parses
 
 At worst a message costs 12 queries and 6 calls, so five messages would pass the first limit, and six the second. Workers Paid raises only the first, so there the second sets the batch. Each refund mail is also two external subrequests (osn-api's address lookup and Resend), so eight a batch.
 
+**An upgrade's start and its return poll each settle inside the request.** A start can settle the wedding's open purchase once before it opens a page, and a poll settles a pending purchase before it answers ([[cire-upgrades#Buying through the billing Worker]]). Each is one invocation, against the same 50 queries and 32 Worker invocations. On the worst path — a reused page the Worker refuses, a settle whose writes never land, then a replacement page — the counts, every statement of a batch counted on its own and the access gate included, are:
+
+| Request | Statements | Calls to the billing Worker |
+|---|---|---|
+| `POST /upgrade/session` | 17 | 6 |
+| `GET /upgrade/purchases/:id` | 14 | 3 |
+
+*Measured 2026-12-17 — `bun test tests/routes/upgrade.test.ts -t "32\."` in `cire/api`, which records every statement the app sends to its database and every call to a stand-in billing Worker, and fails above 50 or 32.*
+
+A start also closes a stale old-shape row in its batch, one statement more. Neither request's CPU time is measured: read the `cpuTime` of `POST /upgrade/session` and `GET /upgrade/purchases/:id` in Workers Logs after the first dev deploy and record it here.
+
+*Unverified — no start through the billing Worker has run on dev yet.*
+
 *Measured 2026-12-17 — `bun test tests/index.test.ts -t "purchase-change queue"` in `cire/api`, which counts every statement one batch of four sends to Miniflare's D1 and every call to a stand-in billing Worker, for each row of the table.*
 
 Its CPU time depends most on whether the isolate is new:

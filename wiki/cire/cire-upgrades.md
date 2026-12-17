@@ -17,7 +17,7 @@ last-reviewed: 2026-12-17
 # Self-serve upgrades — buying a plan tier
 
 An owner of the wedding presses **Upgrade** on a locked module's nav row, pays on a
-Stripe-hosted page, and the wedding moves up a plan tier — every module that
+Stripe-hosted page that Cire's billing Worker opens, and the wedding moves up a plan tier — every module that
 tier includes opens at once. The tiers themselves, and what each one opens,
 are [[cire-entitlements]].
 
@@ -58,11 +58,90 @@ A purchase row and a refund record each say who holds the money, in
 | `billing_worker` | Cire's billing Worker, on its own Stripe account ([[cire-billing#Products]]) | `cire/api/src/services/upgrade-settle.ts`, from the Worker's purchase-change queue |
 
 Each path names its own value in every write, so neither can move the other's
-records. Every purchase an owner starts is `stripe_platform`: cire-api never
-calls the Worker's `purchase`, and `BILLING_PURCHASE_ENABLED` is off on dev.
-englishstreetventures/osn#1180 moves buying to the Worker. Until
+records. Every purchase an owner starts is `billing_worker`: cire-api asks the
+Worker for its products and opens each page through the Worker's `purchase`
+([[#Buying through the billing Worker]]). A `stripe_platform` row is one cire
+sold on its own Stripe account before that, on dev alone; the platform webhook
+and the daily reconciliation still settle those, and nothing starts a new one.
+From [[#Two Stripe relationships, deliberately kept apart]] to
 [[#Settling a purchase the billing Worker holds]], this page describes the
 `stripe_platform` path.
+
+---
+
+## Buying through the billing Worker
+
+The upgrade routes mount wherever cire-api has the `BILLING` binding, which is
+dev alone: production binds no billing Worker, so its bundle holds no upgrade
+route at all (`cire/infra/tests/workerd/routes.test.ts`). The routes sell only
+while `WEDDING_UPGRADES_ENABLED` is `"true"`: off, the catalogue lists nothing
+and the start answers 404 `not_purchasable`, while the return poll and the
+queue keep settling what was already paid. The dev stack sets it to `"true"`,
+an investigation stage (whose Worker sells nothing) to `"false"`, and
+`dev-env` and the E2E stack set it beside a local billing Worker. The service is
+`createUpgradeShop` in `cire/api/src/services/upgrade-shop.ts`.
+
+**What is for sale** comes from the Worker's `products()`, never from cire-api:
+the products and their prices live in `cire/billing/src/products.ts`
+([[cire-billing#Products]]). Each move maps to one product:
+
+| Move | Product | Price (AUD, tax included) |
+| --- | --- | --- |
+| Ivory → Gold | `wedding_gold` | 79.00 |
+| Ivory → Crimson | `wedding_crimson` | 149.00 |
+| Gold → Crimson | `wedding_crimson_from_gold` | 70.00 |
+
+A product the Worker does not list, lists as unavailable, or lists with no
+amount is not for sale. A Gold wedding is never offered `wedding_crimson`. The
+catalogue calls `products()` with a 3-second budget and answers 502
+`payment_provider_unavailable` when the Worker cannot be reached, which the
+portal shows as its failed state; any refusal (`purchases_off`,
+`purchase_disabled` and the rest) answers an empty list.
+
+**The start** (`startPurchase`) reads, in one statement, the wedding's tier and
+its pending row with that row's holder, product, from-tier and session. A tier
+already held answers 409 `already_held`; then it asks `products()`, with
+10 seconds. Then:
+
+| The pending row | Call to the Worker |
+| --- | --- |
+| None | `purchase({ reference: <new id> })` |
+| A `billing_worker` row for the same product and from-tier | `purchase({ reference: <that row> })`: the Worker hands back the open page (`reused: true`) |
+| Any other `billing_worker` row | `purchase({ reference: <new id>, replaces: <that row> })`: the Worker closes the old page first |
+| A `stripe_platform` row with no session, older than `STALE_PENDING_MS` | closed as `failed`, then a new purchase |
+| Any other `stripe_platform` row | 409 `processing` |
+
+Where the Worker says the old page cannot go out — `reference_used` or
+`purchase_unsettled` to a reuse, `purchase_unsettled` to a replace — the start
+settles that row once from `purchaseStatus` (the same settle the queue runs),
+then reads again from the primary and decides once more. That second pass never
+settles and calls `purchase` at most once, so a start makes at most two
+`purchase` calls. If the row is still `pending` on the second pass, a
+`purchase_unsettled` answers 409 `processing`, and a `reference_used` (a page
+past its expiry that the Worker's cron has not closed) replaces it. Every other
+refusal maps in one exhaustive `switch`: `unavailable` is 502;
+`purchases_off` and `purchase_disabled` are 404 `not_purchasable`;
+`unknown_product`, `product_unavailable`, `invalid_reference` and the like are
+404, logged at error, and `return_url_refused` logs
+`BILLING_PURCHASE_RETURN_ORIGINS does not hold the portal origin`.
+
+The new row is written in one batch with the closes it needs: the replaced
+`billing_worker` row goes to `expired`, but only when the Worker's replace
+succeeded, and a stale old-shape row goes to `failed`. The insert is an
+`INSERT … SELECT` from `weddings` that lands only while the wedding is live and
+still on the tier the start read; nothing landed, or the one-pending index
+refusing it, answers 409 `processing`.
+
+**The return poll** (`GET /purchases/:id`) settles a `billing_worker` row still
+`pending` before it answers, with a 3-second budget per Worker call, and then
+reads the row again from the primary. It has its own per-organiser limiter, 30
+a minute, so a return that polls does not spend the start's ten. The start's
+and the poll's inline settles count in `cire.upgrade.inline_settles`.
+
+The Worker's purchase changes reach cire-api through the queue on dev
+([[#Settling a purchase the billing Worker holds]]). Locally there is no queue:
+the local billing Worker POSTs each change to cire-api's Bun server
+([[#Local development]]).
 
 ---
 
@@ -95,6 +174,8 @@ chain, and so after the guard; no type limit keeps them there
 ---
 
 ## Flow
+
+The flow of a `stripe_platform` purchase, which nothing starts now:
 
 ```mermaid
 sequenceDiagram
@@ -153,73 +234,30 @@ same URL without `upgrade` on cancel.
 > query that finds the caller's seat, and that is what the catalogue prices
 > from, so it costs no query of its own. See [[cire-entitlements]].
 
-They are mounted after `createApp`'s route chain, with the platform webhook,
-and only with both a Stripe client and `STRIPE_PLATFORM_WEBHOOK_SECRET`: the
-routes open a checkout, and only the platform webhook grants the tier it pays
-for, so where the webhook cannot exist no tier is sold. Both use one upgrade
-service ([[cire-development#Mounting a route]]).
+They are mounted after `createApp`'s route chain, wherever the `BILLING`
+binding is ([[#Buying through the billing Worker]]). The platform webhook mounts
+on its own condition: a Stripe client and a `STRIPE_PLATFORM_WEBHOOK_SECRET`
+that, on a deployed tier, differs from `STRIPE_WEBHOOK_SECRET`
+([[cire-development#Mounting a route]]). The catalogue and the start share one
+per-organiser limiter, ten a minute; the poll has its own, thirty a minute.
 
 ---
 
 ## Pricing
 
-cire-api stores no money amount. A catalogue entry names a **Stripe Price
-id** supplied per deployment, and the amount is read back from Stripe, so what a
-host is charged is always Stripe's. The marketing site publishes the offer as
-text in `cire/landing/src/lib/plans.ts` (Gold A$79, Crimson A$149, A$70 from Gold
-to Crimson), checked by hand against these Prices before a release: change a
-Price, change that file ([[cire-landing#Pricing]]). The title and blurb for each tier are product copy that ships with the
-release (`COPY` in `cire/api/src/services/upgrade-catalogue.ts`).
+cire-api stores no price. What each move costs is the billing Worker's product
+(`cire/billing/src/products.ts`, [[#Buying through the billing Worker]]), and
+the amount a person paid is what the Worker reports once the page is paid. The
+marketing site publishes the offer as text in `cire/landing/src/lib/plans.ts`
+(Gold A$79, Crimson A$149, A$70 from Gold to Crimson), checked by hand against
+those products before a release: change a product, change that file
+([[cire-landing#Pricing]]). The title and blurb for each tier are product copy
+that ships with the release (`UPGRADE_COPY` in
+`cire/api/src/services/upgrade-shop.ts`).
 
-| Move | Var |
-| --- | --- |
-| Ivory → Gold | `STRIPE_UPGRADE_PRICE_GOLD` |
-| Ivory → Crimson | `STRIPE_UPGRADE_PRICE_CRIMSON` |
-| Gold → Crimson | `STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD` — a second Price on the Crimson product |
-
-The Worker reads them in `cire/api/src/index.ts` (into the catalogue's
-`prices: { gold, crimson, crimsonFromGold }`), and the local server in
-`cire/api/src/local.ts` from `process.env`. They are ordinary `[vars]` in each
-environment of `cire/api/wrangler.toml`, not secrets, and named envs inherit no
-vars, so each tier declares its own. They are commented out in every
-environment until the Stripe Prices exist: with none set, the catalogue is
-empty, every checkout 404s, and the locked rows offer an upgrade nobody can
-complete. Test-mode Price ids in dev, live ones in production; a test id in
-production fails at checkout.
-
-**Key-optional and fail-closed.** A move with no configured Price is not for
-sale: absent from the catalogue, 404 from the checkout route. In particular,
-with `STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD` unset a Gold wedding is not
-offered Crimson at all — never at the full price again. Absent configuration
-never means free, and a blank or whitespace var counts as absent.
-
-**No webhook, no sale.** With no `STRIPE_SECRET_KEY`, or no
-`STRIPE_PLATFORM_WEBHOOK_SECRET` (blank counts as none), the upgrade routes are
-not mounted: the catalogue and the checkout route answer 404, and the portal
-reads that as nothing for sale, so the dialog says upgrades are not available.
-Without the webhook an owner could pay and the purchase would stay `pending`
-for good. Where the key and a Price id come without the secret, the Worker logs
-`upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET`
-once when it builds the app; set the secret, then deploy, since a warm isolate
-keeps the app it built. On a deployed tier the same holds when
-`STRIPE_PLATFORM_WEBHOOK_SECRET` is the same value as `STRIPE_WEBHOOK_SECRET`:
-the two are separate Stripe endpoints, each with its own secret, so one value
-in both means one of them verifies nothing. The Worker sells no tier and logs
-`upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET`.
-Locally one `stripe listen` signs both, and the same value is right.
-
-Prices are cached per isolate for ten minutes (`PRICE_CACHE_TTL_MS`) — the
-catalogue is read on every upgrade dialog, and each would otherwise spend a
-Stripe call against the platform's quota on an answer that has not moved. A
-Price Stripe refuses drops only its own entry and is not cached, so fixing it
-recovers without a deploy.
-
-`startPurchase` reads the Price it is about to charge through the same cache
-(`catalogue.quote`) before it writes or sends anything, and records its id,
-amount and currency on the purchase row (`price_id`, `price_amount_minor`,
-`price_currency`). A Stripe Price's amount cannot change once the Price exists,
-so a cached read is as good as a fresh one. A Price Stripe will not read opens
-no purchase: 502, with the checkout result `error`.
+A `stripe_platform` row records the Stripe Price it charged (`price_id`,
+`price_amount_minor`, `price_currency`). Those rows settle as before; no tier
+holds a Price var any more.
 
 ---
 
@@ -233,10 +271,13 @@ Upgrade again must not get a second payment page.
 
 A wedding has **at most one pending purchase, whatever it buys**: the partial
 unique index `wedding_upgrade_purchases_one_pending_uniq` is on `(wedding_id)
-WHERE status = 'pending'`. `startPurchase` reads the wedding's tier, any
-pending purchase and any legacy page (below) in one statement.
+WHERE status = 'pending'`, whoever holds the payment.
 
-First it closes every **legacy page** that may still take money. The tier
+The start through the billing Worker leaves the Worker to close and reuse
+pages ([[#Buying through the billing Worker]]). What follows is how the old
+start, which sold `stripe_platform` rows, did it.
+
+First it closed every **legacy page** that may still take money. The tier
 migration marked each pending per-module purchase `expired` in D1, but a
 database write cannot close a Stripe session, which stays payable for a day
 after it opened (sessions are created with no `expires_at`). So the opening
@@ -246,7 +287,7 @@ Each is probed: an open one is expired at Stripe; one that is `complete`, that
 Stripe will not expire, or that cannot be probed answers **409 `processing`**.
 englishstreetventures/osn#1315 removes this with the legacy rows.
 
-Then it resolves the pending purchase **before** it ever reaches an insert:
+For a `stripe_platform` row, the old start resolved the pending purchase **before** it ever reached an insert:
 
 | Pending purchase | Action |
 | --- | --- |
@@ -614,14 +655,16 @@ the purchase's id, and a daily count finds the wedding until somebody acts
 
 > [!warning]
 > The Worker sends an `expired` change once, and `expired` is not one of the
-> states it sends again. A row whose message was lost stays `pending`. Whatever
-> starts a purchase through the Worker must first settle the wedding's open row
-> from `purchaseStatus`, or that wedding could never buy again.
+> states it sends again. A row whose message was lost stays `pending`. The start
+> therefore settles the wedding's open row from `purchaseStatus` whenever the
+> Worker says its page cannot go out ([[#Buying through the billing Worker]]);
+> without that, the wedding could never buy again.
 
 The proof is `cire/api/tests/workerd/upgrade-queue.test.ts` (in `test:d1`): the
 deployed cire-api bundle, a real D1 and the local billing Worker
 ([[billing-worker#Running it locally]]), with a grant, a refund, an expiry and a
-purged wedding. What a batch costs in queries is in
+purged wedding, and one wedding that starts Gold, replaces it with Crimson,
+pays and polls. What a batch costs in queries is in
 [[free-tier-limits#Cloudflare D1]].
 
 ---
@@ -729,30 +772,43 @@ holds it), `refund_failed` (a person has to return the money) and `mismatch`
 
 ## Local development
 
-Two forwarders, because there are two endpoints:
+`bun run dev` and `dev:cire` start the local billing Worker
+([[billing-worker#Running it locally]]), and `dev-env` gives cire-api
+`BILLING_HTTP_URL` and `WEDDING_UPGRADES_ENABLED=true`, and the Worker
+`BILLING_EVENTS_URL` naming cire-api, under portless with TLS
+([[devloop-urls]]). An owner then buys through local Stripe with no Stripe
+account: pay a page with
+`POST /__local/stripe/sessions/<id>/complete` on the Worker's origin, or close
+it unpaid with `…/expire` (or `…/expire-quietly`, which tells the Worker
+nothing).
+
+The Worker POSTs each purchase change to cire-api's Bun server as
+`{ id, attempts, body }`. `cire/api/src/lib/local-billing-events.ts` takes it on
+`POST /` only while a local Worker is bound, only as `application/json` and only
+from a loopback peer (the raw socket address, so a page in a browser cannot send
+one), and settles it as the queue would: 204 once settled or unreadable, 503
+when another try may finish it. Anything else falls through to the app. No
+bundle and no tier has the route.
+
+The old platform path still runs locally for its own tests: one `stripe listen`
+forwards to both webhooks and prints **one** signing secret, so locally both
+secrets carry the same value.
 
 ```bash
 stripe listen --forward-connect-to localhost:8787/api/stripe/webhook \
               --forward-to         localhost:8787/api/stripe/platform-webhook
-STRIPE_SECRET_KEY=sk_test_… \
-STRIPE_WEBHOOK_SECRET=whsec_… STRIPE_PLATFORM_WEBHOOK_SECRET=whsec_… \
-STRIPE_UPGRADE_PRICE_GOLD=price_… STRIPE_UPGRADE_PRICE_CRIMSON=price_… \
-STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD=price_… \
-  bun run --cwd cire/api dev:app
 ```
 
-One `stripe listen` prints **one** signing secret for everything it forwards,
-so locally both secrets carry the same value. Deployed tiers have two dashboard
-endpoints and two different secrets — that difference is a deployed property,
-and it is what the wrong-secret test pins.
+Deployed tiers have two dashboard endpoints and two different secrets — that
+difference is a deployed property, and it is what the wrong-secret test pins
+([[stripe-webhooks]]).
 
-Creating either endpoint and the three Prices in the Stripe dashboard, and
-verifying a deployed tier end to end, is [[stripe-webhooks]].
-
-The E2E suite sells Gold through a Stripe stand-in, with no Stripe account:
-`cire-checklist-starter` buys it and is granted it, and pays for a second
-checkout whose wedding was deleted while it was open, which is refunded and
-its owner mailed ([[testing-patterns]] §An upgrade bought and refunded).
+The E2E suite buys Gold through the local billing Worker:
+`cire-checklist-starter` opens a page, has it close quietly, opens a second,
+pays with the tab closed and is granted Gold; it pays for a deleted wedding's
+page, which the Worker refunds and whose owner is mailed once; and its Gold
+wedding is offered Crimson at 70.00 ([[testing-patterns]] §An upgrade bought and
+refunded).
 
 ---
 
@@ -760,17 +816,19 @@ its owner mailed ([[testing-patterns]] §An upgrade bought and refunded).
 
 | Instrument                      | Attributes |
 | ------------------------------- | ---------- |
-| `cire.upgrade.checkout.started` | `tier` (`gold`/`crimson`), `from_tier` (`ivory`/`gold`/`crimson`), `result` (`ok`/`reused`/`processing`/`already_held`/`unconfigured`/`error` — Stripe refused to read the Price or open the session) |
+| `cire.upgrade.checkout.started` | `tier` (`gold`/`crimson`), `from_tier` (`ivory`/`gold`/`crimson`), `result` (`ok`/`reused`/`processing`/`already_held`/`unconfigured` — not for sale, or a refusal logged at error/`error` — the billing Worker could not be reached) |
 | `cire.upgrade.purchase.settled` | `tier` (`gold`/`crimson`/`unmapped`), `outcome` (`granted`/`replayed`/`unpaid`/`failed`/`expired`/`unknown`/`refunded`/`auto_refunded`/`refund_failed`) |
-| `cire.upgrade.queue.messages`   | `outcome`: `settled`, `retried` (handed back to the queue), `malformed` (no reference in it; acknowledged and logged) |
+| `cire.upgrade.queue.messages`   | `outcome`: `settled`, `retried` (handed back to the queue), `malformed` (no reference in it; acknowledged and logged). The local route counts here too |
+| `cire.upgrade.inline_settles`   | `caller` (`start`/`poll`), `answer` (`done`/`retry`): a settle the start or the return poll ran while a person waited |
 
 Spans: `cire.upgrade.catalogue`, `cire.upgrade.startPurchase`,
 `cire.upgrade.settlePurchase`, `cire.upgrade.refund`,
 `cire.upgrade.refundFailed`, `cire.upgrade.failPurchase`,
 `cire.upgrade.reconcile`, `cire.upgrade.reportRefundsWaiting`,
-`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.purchaseStatus`, and `cire.upgrade.queue.settle` for each queue
-message, with a `cire.billing.<method>` span under it for each call to the
-Worker.
+`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.purchaseStatus`,
+`cire.upgrade.start.settle` and `cire.upgrade.poll.settle` for an inline settle,
+and `cire.upgrade.queue.settle` for each queue message, with a
+`cire.billing.<method>` span under it for each call to the Worker.
 
 Closed unions only; no wedding, purchase or profile id ever becomes an
 attribute. The gap between the first two counters is the health signal: money taken
@@ -787,7 +845,8 @@ customer owed money until a retry or a person returns it: the
 ## Related
 
 - [[cire-entitlements]] — the tiers, the tier gate, and changing a tier by hand
-- [[stripe-webhooks]] — creating the two endpoints and the Prices, verifying a tier
+- [[stripe-webhooks]] — the platform endpoint the old rows settle through
+- [[cire-billing]] — the products the billing Worker sells
 - [[cire-host-portal-layout]] — the locked nav row that opens the dialog
 - [[cire-registry]], [[cire-vendors]] — modules a tier opens
 - [[cire-auth]] — role gate ordering

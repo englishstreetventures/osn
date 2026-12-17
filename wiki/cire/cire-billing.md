@@ -22,7 +22,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[backup-dr]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Cire's billing Worker
@@ -56,12 +56,15 @@ binding is made inside the cire stack, which declares the billing Worker before
 cire-api, so it needs no other stack's state. No production cire-api binds it.
 cire-api builds each reference from its `OSN_ISSUER_URL`'s origin and a
 listing's `owner_org_id`, calls `check`, `status`, `checkout`, `portal` and
-`catalogue`, and bounds each call at 3 seconds. It does not call `forget`, and
-starts no purchase: englishstreetventures/osn#1180 moves buying a wedding
-upgrade to `purchase`. It settles one, though: on dev it consumes
-`billing-events-cire-dev` and calls `purchaseStatus`, `completePurchase`,
-`refundPurchase` and `acknowledgePurchase`, at 10 seconds each, 25 for a refund
-([[cire-upgrades#Settling a purchase the billing Worker holds]]).
+`catalogue`, and bounds each call at 3 seconds. It does not call `forget`.
+It sells wedding upgrades through `products` and `purchase`: `products` at 3
+seconds for the catalogue and 10 for a start, `purchase` at 10
+([[cire-upgrades#Buying through the billing Worker]]), while
+`WEDDING_UPGRADES_ENABLED` is `"true"` on cire-api. It settles each one: on dev
+it consumes `billing-events-cire-dev` and calls `purchaseStatus`,
+`completePurchase`, `refundPurchase` and `acknowledgePurchase`, at 10 seconds
+each, 25 for a refund, and 3 each when a start or a return poll settles while a
+person waits ([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
 **osn-api** calls `forget` alone, over `BillingErasure` (`CIRE_BILLING_ERASURE`),
 for each organisation it deletes ([[account-deletion#Organisation billing]]).
@@ -135,7 +138,7 @@ The names are the billing Worker's ([[billing-worker#Configuration]]).
 | `BILLING_CHECKOUT_ENABLED` | `"false"` until the launch checklist (englishstreetventures/osn#1177) turns it on | `"false"`, the same |
 | `BILLING_RETURN_ORIGINS` | Cire's vendor portal origin, `https://vendor.cire.<DEV_DOMAIN>` | `https://vendor.cireweddings.com` |
 | `BILLING_PORTAL_CONFIGURATION` | unset | unset |
-| `BILLING_PURCHASE_ENABLED` | `"false"` until englishstreetventures/osn#1177 turns it on | unset |
+| `BILLING_PURCHASE_ENABLED` | `"true"`, with the test-mode key alone | unset |
 | `BILLING_PURCHASE_RETURN_ORIGINS` | Cire's host site origin, `https://host.cire.<DEV_DOMAIN>` | unset |
 | `BILLING_EVENTS` | `billing-events-cire-dev` | unbound |
 | `BILLING_TICK` | `billing-tick-dev` | unbound |
@@ -146,8 +149,9 @@ call answers `purchases_off` ([[billing-worker#Purchases]]). Its webhook reads
 the empty `billing_purchases` once for each purchase event, finds nothing and
 answers 200, so a vendor subscription's `charge.refunded` is never sent
 again. An investigation stage declares neither queue nor the purchase vars,
-and sells nothing either. `BILLING_PURCHASE_ENABLED` turns on only once the
-Stripe DPA is accepted ([[subprocessors]]).
+and sells nothing either; its cire-api sets `WEDDING_UPGRADES_ENABLED` to
+`"false"`. Dev sells with a test-mode key, which takes no real money; a tier
+that would take real money waits for the Stripe DPA ([[subprocessors]]).
 
 ## Queues
 
@@ -157,7 +161,7 @@ change ([[free-tier-limits#Cloudflare Queues]]).
 
 | Queue | Logical id | Producer | Consumer |
 |---|---|---|---|
-| `billing-events-cire-dev` | `BillingEvents` | the billing Worker, `BILLING_EVENTS`: one message per purchase change | cire-api (`BillingEventsConsumer`): 4 to a batch, 5 retries a minute apart, 5 seconds' wait. A message whose retries run out is dropped, with no dead-letter queue, and the Worker sends a waiting change again ([[cire-upgrades#Settling a purchase the billing Worker holds]]) |
+| `billing-events-cire-dev` | `BillingEvents` | the billing Worker, `BILLING_EVENTS`: one message per purchase change | cire-api (`BillingEventsConsumer`): 4 to a batch, 5 retries a minute apart, 5 seconds' wait. A message whose retries run out is dropped, with no dead-letter queue, and the Worker sends a waiting change again ([[cire-upgrades#Settling a purchase the billing Worker holds]]). Locally there is no queue: the local Worker POSTs each change to cire-api's Bun server ([[cire-upgrades#Local development]]) |
 | `billing-tick-dev` | `BillingTick` | the billing Worker's cron, `BILLING_TICK`: one tick every 15 minutes | the billing Worker itself (`BillingTickConsumer`): 10 to a batch, no retry, 5 seconds' wait ([[billing-worker#The tick]]) |
 
 Neither queue nor either consumer is retained on destroy or replacement: a lost
