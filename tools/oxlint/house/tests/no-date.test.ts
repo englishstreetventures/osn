@@ -65,6 +65,9 @@ export let read: (text: string) => number;
   "default-parameter-now.ts": `
 export const ms = ({ now } = Date) => now();
 `,
+  "reflect-apply.ts": `
+export const stamp = Reflect.apply(Date, undefined, []);
+`,
   "reflect-construct.ts": `
 export const now = Reflect.construct(Date, []);
 `,
@@ -148,6 +151,7 @@ describe("house/no-date", () => {
       "new-date-from.ts",
       "new-date.ts",
       "optional-now.ts",
+      "reflect-apply.ts",
       "reflect-construct.ts",
       "self-new.ts",
       "self-now.ts",
