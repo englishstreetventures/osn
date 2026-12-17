@@ -49,13 +49,12 @@ export interface GuestFooter {
 /**
  * The footer every guest email ends with, as text lines and HTML, and the
  * unsubscribe headers. URLs lose any line break first, so no value can start
- * a new header. `why` says why this address gets the email; by default, that
- * the reader is on the guest list, which holds for any email sent after the
- * address was confirmed.
+ * a new header. `why` says why this address gets the email. By default it speaks
+ * of a guest, not the reader: nobody has checked that the two are the same.
  */
 export function guestFooter(
   frame: GuestMailFrame,
-  why = `You are getting this because you are on the guest list for ${oneLine(frame.weddingName)}, which sends its news through Cire Weddings.`,
+  why = `This email is for a guest of ${oneLine(frame.weddingName)}, which sends its news through Cire Weddings.`,
 ): GuestFooter {
   const unsubscribeUrl = frame.unsubscribeUrl.replaceAll(/[\r\n]+/g, "");
   const privacyNoticeUrl = frame.privacyNoticeUrl.replaceAll(/[\r\n]+/g, "");

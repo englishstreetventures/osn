@@ -626,7 +626,8 @@ the chain still has it. This works only for a nullable column or one with a
 `DEFAULT`: every insert the Worker sends leaves the column out, and SQLite fills
 it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
-test fails on one. The drop comes once the first release is in production:
+test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
+there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
 `db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above.
 `tasks.assigned_host_id` is the example: `0091_task_assignees.sql` keeps it, and
 englishstreetventures/osn#1636 drops it.

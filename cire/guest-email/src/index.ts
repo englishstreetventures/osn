@@ -47,15 +47,31 @@ export function parseGuestEmail(raw: string): string | null {
   return isValidGuestEmail(address) ? address : null;
 }
 
+const DOTLESS = new Set(["gmail.com", "googlemail.com"]);
+
+const PLUS_TAGGED = new Set([
+  ...DOTLESS,
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "fastmail.com",
+  "proton.me",
+  "protonmail.com",
+]);
+
 /**
- * The mailbox an already-normalised address reaches, as far as its spelling
- * shows: without a `+tag`, and at Gmail (`gmail.com`, `googlemail.com`, one
- * service) without dots. For counting the emails sent to one mailbox, never
- * for sending: mail goes to the address as it was given.
+ * The mailbox an already-normalised address reaches, where its provider is known
+ * to treat other spellings as the same mailbox: at Gmail (`gmail.com` and
+ * `googlemail.com`, one service) without dots or a `+tag`; at `outlook.com`,
+ * `hotmail.com`, `live.com`, `fastmail.com`, `proton.me` and `protonmail.com`
+ * without a `+tag`. Anywhere else it is the address itself, since `a+b@` and `a@`
+ * may be two people there. For stopping and counting the emails to one mailbox,
+ * never for sending: mail goes to the address as it was given.
  */
 export function guestMailbox(address: string): string {
   const [local = "", domain = ""] = address.split("@");
-  const gmail = domain === "gmail.com" || domain === "googlemail.com";
+  if (!PLUS_TAGGED.has(domain)) return address;
+  const gmail = DOTLESS.has(domain);
   const untagged = local.replace(/\+.*$/, "");
   const box = gmail ? untagged.replaceAll(".", "") : untagged;
   if (box === "") return address;

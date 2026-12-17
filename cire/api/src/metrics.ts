@@ -836,9 +836,7 @@ type ImageTransformAttrs = {
   format: OutputFormat;
 };
 type AccountLinkRequestsAttrs = { result: AccountLinkResult };
-/** Who took the account off the seat: the guest signed in to it, or a host. */
-export type AccountLinkUnlinkActor = "guest" | "host";
-type AccountLinkUnlinksAttrs = { result: "ok" | "error"; by: AccountLinkUnlinkActor };
+type AccountLinkUnlinksAttrs = { result: "ok" | "error" };
 /** How a household session's member was chosen. */
 type HouseholdMemberSource = "picked" | "auto_single";
 type HouseholdMemberChosenAttrs = { source: HouseholdMemberSource };
@@ -1300,7 +1298,7 @@ const accountLinkRequests = createCounter<AccountLinkRequestsAttrs>({
 
 const accountLinkUnlinks = createCounter<AccountLinkUnlinksAttrs>({
   name: CIRE_METRICS.accountLinkUnlinks,
-  description: "Guest account-link removals, by outcome and by whom",
+  description: "Guest account-link removals, by outcome",
   unit: "{unlink}",
 });
 
@@ -1848,8 +1846,8 @@ export const metricImageTransform = (
 export const metricAccountLinkRequest = (result: AccountLinkResult): void =>
   accountLinkRequests.inc({ result });
 
-export const metricAccountLinkUnlink = (result: "ok" | "error", by: AccountLinkUnlinkActor): void =>
-  accountLinkUnlinks.inc({ result, by });
+export const metricAccountLinkUnlink = (result: "ok" | "error"): void =>
+  accountLinkUnlinks.inc({ result });
 
 export const metricHouseholdMemberChosen = (source: HouseholdMemberSource): void =>
   householdMemberChosen.inc({ source });

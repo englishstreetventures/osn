@@ -2,18 +2,16 @@ import { describe, expect, it } from "bun:test";
 
 import {
   emailConfirmationAsks,
-  emailConfirmations,
   emailSuppressions,
   families,
   guestAccountLinks,
   guestCommsLog,
   guests,
-  organiserSessions,
   ownerNoticeBudget,
   type SUPPRESSION_REASONS,
   weddings,
 } from "@cire/db";
-import { ACCOUNT_EMAIL_NOTICE, guestMailbox } from "@cire/guest-email";
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { EmailError, renderTemplate, type EmailService, type SendEmailInput } from "@shared/email";
 import { and, eq, inArray } from "drizzle-orm";
 import { Cause, Effect, Exit, type Layer, Option } from "effect";
@@ -25,7 +23,14 @@ import { guestLinkKeysFor, mailboxTag, openGuestLink } from "../../src/lib/guest
 import { CIRE_METRICS } from "../../src/metrics";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { accountLinkService } from "../../src/services/account-link";
-import { hashGuestEmail, sha256Hex } from "../../src/services/email-suppression";
+import { claimService } from "../../src/services/claim";
+import {
+  addressKey,
+  hashGuestEmail,
+  mailboxKey,
+  sha256Hex,
+  suppressedAmong,
+} from "../../src/services/email-suppression";
 import {
   type GuestCommsAddressOutcome,
   type GuestCommsResult,
@@ -49,8 +54,13 @@ import {
   type KeyedAnswer,
   unkeyedEmail,
 } from "../test-helpers/fake-keyed-email";
-import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import {
+  accountEmails,
+  insertGuestAccountLink,
+  markStoppedByItsAccount,
+} from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { suppressionKey } from "../test-helpers/suppression-key";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "wed_comms";
@@ -78,7 +88,7 @@ function household(
   opts: { kind?: "guest" | "host"; withdrawn?: boolean; weddingId?: string } = {},
 ): string {
   sequence += 1;
-  const id = `fam_${sequence}`;
+  const id = `fam_${String(sequence).padStart(5, "0")}`;
   db.insert(families)
     .values({
       id,
@@ -98,7 +108,7 @@ async function seat(
   db: TestDb,
   familyId: string,
   email: string | null,
-  opts: { hostAdded?: boolean; weddingId?: string } = {},
+  opts: { hostAdded?: boolean; weddingId?: string; givenAt?: Date } = {},
 ): Promise<string> {
   sequence += 1;
   const id = `gst_${String(sequence).padStart(5, "0")}`;
@@ -111,21 +121,12 @@ async function seat(
       email,
       emailHash: email ? await hashGuestEmail(opts.weddingId ?? W, email) : null,
       emailSource: email ? (opts.hostAdded ? "organiser_attested" : "guest") : null,
+      emailConsentAt: email ? (opts.givenAt ?? NOW) : null,
       createdAt: NOW,
       updatedAt: NOW,
     })
     .run();
   return id;
-}
-
-async function confirmed(db: TestDb, email: string, weddingId = W): Promise<void> {
-  db.insert(emailConfirmations)
-    .values({
-      weddingId,
-      emailHash: await hashGuestEmail(weddingId, email),
-      confirmedAt: new Date(NOW.getTime() - DAY_MS),
-    })
-    .run();
 }
 
 async function suppress(
@@ -134,18 +135,22 @@ async function suppress(
   reason: (typeof SUPPRESSION_REASONS)[number],
   guestId: string | null,
   createdAt: Date = NOW,
+  weddingId = W,
 ): Promise<void> {
   db.insert(emailSuppressions)
     .values({
       id: crypto.randomUUID(),
-      weddingId: W,
-      emailHash: await hashGuestEmail(W, email),
+      weddingId,
+      emailHash: suppressionKey(reason, guestId)(await hashGuestEmail(weddingId, email)),
       guestId,
       reason,
       createdAt,
     })
     .run();
 }
+
+const unsubscribed = (db: TestDb, email: string, weddingId = W): Promise<void> =>
+  suppress(db, email, "unsubscribed", null, new Date(NOW.getTime() - DAY_MS), weddingId);
 
 const request = (over: Partial<GuestCommsRequest> = {}): GuestCommsRequest => ({
   weddingId: W,
@@ -223,7 +228,7 @@ const askRow = async (db: TestDb, email: string) =>
     .where(
       and(
         eq(emailConfirmationAsks.weddingId, W),
-        eq(emailConfirmationAsks.mailboxHash, await hashGuestEmail(W, guestMailbox(email))),
+        eq(emailConfirmationAsks.mailboxHash, mailboxKey(await hashGuestEmail(W, email))),
       ),
     )
     .all()[0];
@@ -232,7 +237,7 @@ const asked = async (db: TestDb, email: string, requests: number, at: Date): Pro
   db.insert(emailConfirmationAsks)
     .values({
       weddingId: W,
-      mailboxHash: await hashGuestEmail(W, guestMailbox(email)),
+      mailboxHash: mailboxKey(await hashGuestEmail(W, email)),
       requests,
       requestedAt: at,
     })
@@ -246,13 +251,13 @@ const spentOn = (db: TestDb, key: string) =>
     .where(eq(ownerNoticeBudget.key, key))
     .all();
 
-async function many(db: TestDb, count: number, confirm = true): Promise<string[]> {
+async function many(db: TestDb, count: number, mailed = true): Promise<string[]> {
   const home = household(db);
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
     const address = `guest${String(i).padStart(4, "0")}@example.test`;
     ids.push(await seat(db, i % 3 === 0 ? household(db) : home, address));
-    if (confirm) await confirmed(db, address);
+    if (!mailed) await unsubscribed(db, address);
   }
   return ids;
 }
@@ -275,7 +280,6 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F1 skips an address the wedding suppressed, whichever seat holds it", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     await suppress(db, "ada@example.test", "guest_removed", null);
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
@@ -285,18 +289,34 @@ describe("guestCommsService.send — who is mailed", () => {
     ]);
   });
 
+  it("F1b a removal of an address spelled as another's mailbox key stops that address alone", async () => {
+    const db = freshDb();
+    const real = "v.ada@gmail.com";
+    const crafted = `mailbox:vada@gmail.com`;
+    expect(addressKey(await hashGuestEmail(W, crafted))).not.toBe(
+      mailboxKey(await hashGuestEmail(W, real)),
+    );
+    const a = await seat(db, household(db), real);
+    await suppress(db, crafted, "guest_removed", null);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    expect(sentTo(calls)).toEqual([real]);
+    expect(logFor(db, a)[0]).toMatchObject({ result: "sent" });
+  });
+
   it("F2 binds a seat's own opt-out to that seat alone", async () => {
     const db = freshDb();
     const home = household(db);
     const x = await seat(db, home, "shared@example.test");
     const z = await seat(db, home, "shared@example.test");
-    await confirmed(db, "shared@example.test");
     await suppress(db, "shared@example.test", "guest_removed_own", x);
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     expect(sentTo(calls)).toEqual(["shared@example.test"]);
     expect(logFor(db, x)[0]).toMatchObject({ result: "skipped", reason: "suppressed" });
-    expect(logFor(db, z)[0]).toMatchObject({ result: "sent", reason: null });
+    expect(logFor(db, z)).toEqual([
+      { kind: "save_the_date", result: "sent", reason: null, via: false },
+    ]);
   });
 
   it("F3 F4 never mails the hosts' preview household or a withdrawn one", async () => {
@@ -305,8 +325,6 @@ describe("guestCommsService.send — who is mailed", () => {
     const goneHome = household(db, { withdrawn: true });
     const host = await seat(db, hostHome, "host@example.test");
     const gone = await seat(db, goneHome, "gone@example.test");
-    await confirmed(db, "host@example.test");
-    await confirmed(db, "gone@example.test");
     const linkedIn = async (familyId: string) => {
       const guestId = await seat(db, familyId, null);
       insertGuestAccountLink(db, {
@@ -340,7 +358,6 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F5 sends a confirmed address the composed email and logs it sent", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     const result = await send(db, layer);
     expect(calls).toHaveLength(1);
@@ -354,9 +371,63 @@ describe("guestCommsService.send — who is mailed", () => {
     ]);
   });
 
-  it("F6 asks an unconfirmed address to confirm in place of the email, and records the ask", async () => {
+  it.each([
+    ["the guest", false],
+    ["the hosts", true],
+  ])("F5c mails an address %s gave at once, and asks nobody", async (_, hostAdded) => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test", { hostAdded });
+    const { calls, layer } = fakeKeyedEmail();
+    expect(await preview(db, layer)).toMatchObject({ toSend: 1, skipped: { unconfirmed: 0 } });
+    await send(db, layer);
+    expect(calls.flatMap((c) => c.inputs).map(isKindMail)).toEqual([true]);
+    expect(db.select().from(emailConfirmationAsks).all()).toEqual([]);
+  });
+
+  it("F6d asks an unsubscribed address whoever gives it again, and nothing else goes to it", async () => {
+    const db = freshDb();
+    await suppress(db, "ada@example.test", "unsubscribed", null, new Date(NOW.getTime() - 1000));
+    await seat(db, household(db), "ada@example.test", { hostAdded: true });
+    await seat(db, household(db), "ada@example.test");
+    for (const days of [0, 1, 7, 14, 21]) {
+      const { calls, layer } = fakeKeyedEmail();
+      const now = new Date(NOW.getTime() + days * DAY_MS);
+      const seen = await preview(db, layer, request(), { now });
+      const { outcomes } = await send(db, layer, request(), { now });
+      const asks = [0, 7, 14].includes(days) ? 1 : 0;
+      expect(seen).toMatchObject({ toSend: 0, skipped: { unconfirmed: 2 } });
+      expect(calls.flatMap((c) => c.inputs).map(isConfirmation)).toEqual(
+        Array.from({ length: asks }, () => true),
+      );
+      expect(outcomes.map((o) => o.reason)).toEqual(["unconfirmed", "unconfirmed"]);
+    }
+  });
+
+  it.each([
+    ["removed by a guest whose hosts had given it", "guest_removed", true, "suppressed"],
+    ["removed by its guest, given again by a host", "guest_removed_own", true, "suppressed"],
+    ["removed by its guest, and held by another since before", "guest_removed_own", false, null],
+  ] as const)(
+    "F6e neither mails nor asks an address %s",
+    async (_, reason, givenSince, expected) => {
+      const db = freshDb();
+      await suppress(db, "ada@example.test", reason, null);
+      const ada = await seat(db, household(db), "ada@example.test", { hostAdded: true });
+      db.update(guests)
+        .set({ emailConsentAt: new Date(NOW.getTime() + (givenSince ? 1000 : -1000)) })
+        .where(eq(guests.id, ada))
+        .run();
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer);
+      expect(sentTo(calls)).toEqual(expected === null ? ["ada@example.test"] : []);
+      expect(logFor(db, ada)[0]?.reason).toBe(expected);
+    },
+  );
+
+  it("F6 asks an unsubscribed address to confirm in place of the email, and lifts nothing by asking", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     expect(calls[0]!.inputs.map(isConfirmation)).toEqual([true]);
@@ -365,12 +436,13 @@ describe("guestCommsService.send — who is mailed", () => {
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
     expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
-    expect(db.select().from(emailConfirmations).all()).toEqual([]);
+    expect(db.select().from(emailSuppressions).all()).toHaveLength(1);
   });
 
   it("F7 asks again only after 7 days, and 3 times in all", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     const at = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
     for (const days of [0, 6, 7, 13, 14, 21, 28]) await send(db, layer, request(), at(days));
@@ -381,6 +453,7 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F7b F7c the guest's own save resets the count, but not the 7-day spacing", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     for (const days of [0, 7, 14]) {
       await send(db, layer, request(), { now: new Date(NOW.getTime() + days * DAY_MS) });
@@ -407,6 +480,7 @@ describe("guestCommsService.send — who is mailed", () => {
     const a = await seat(db, home, "shared@example.test");
     const b = await seat(db, home, "shared@example.test");
     const other = await seat(db, household(db), "shared@example.test");
+    await unsubscribed(db, "shared@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     expect(calls[0]!.inputs).toHaveLength(1);
@@ -418,7 +492,6 @@ describe("guestCommsService.send — who is mailed", () => {
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
 
-    await confirmed(db, "solo@example.test");
     const pair = household(db);
     await seat(db, pair, "solo@example.test");
     const twin = await seat(db, pair, "solo@example.test");
@@ -428,102 +501,14 @@ describe("guestCommsService.send — who is mailed", () => {
     expect(logFor(db, twin)[0]).toMatchObject({ reason: "same_address" });
   });
 
-  it.each([
-    ["first", 0],
-    ["last", 1],
-  ])(
-    "F8c mails an address once for the seat it is confirmed for, when the %s seat of the household must confirm it afresh",
-    async (_, marked) => {
-      const db = freshDb();
-      const home = household(db);
-      const seats = [
-        await seat(db, home, "shared@example.test"),
-        await seat(db, home, "shared@example.test"),
-      ];
-      await confirmed(db, "shared@example.test");
-      db.update(guests).set({ emailConfirmAfter: NOW }).where(eq(guests.id, seats[marked]!)).run();
-      const { calls, layer } = fakeKeyedEmail();
-      await send(db, layer);
-      expect(calls.flatMap((c) => c.inputs).map((i) => [i.to, isKindMail(i)])).toEqual([
-        ["shared@example.test", true],
-      ]);
-      expect(logFor(db, seats[1 - marked]!)[0]).toMatchObject({ result: "sent" });
-      expect(logFor(db, seats[marked]!)).toEqual([
-        { kind: "save_the_date", result: "skipped", reason: "same_address", via: false },
-      ]);
-    },
-  );
-
-  it.each([
-    [
-      "is mailed at its linked account",
-      (db: TestDb, guestId: string) =>
-        insertGuestAccountLink(db, {
-          guestId,
-          osnAccountId: "acc_ada",
-          osnProfileId: "usr_ada",
-          accountEmail: "account@example.test",
-        }),
-    ],
-    [
-      "has opted out of it",
-      (db: TestDb, guestId: string) =>
-        suppress(db, "shared@example.test", "guest_removed_own", guestId),
-    ],
-  ])(
-    "F8e asks a seat to confirm a shared address afresh when the seat it is confirmed for %s",
-    async (_, arrange) => {
-      const db = freshDb();
-      const home = household(db);
-      const first = await seat(db, home, "shared@example.test");
-      const marked = await seat(db, home, "shared@example.test");
-      await confirmed(db, "shared@example.test");
-      db.update(guests).set({ emailConfirmAfter: NOW }).where(eq(guests.id, marked)).run();
-      await arrange(db, first);
-      const { calls, layer } = fakeKeyedEmail();
-      await send(db, layer);
-      expect(
-        calls
-          .flatMap((c) => c.inputs)
-          .filter((i) => i.to === "shared@example.test")
-          .map(isConfirmation),
-      ).toEqual([true]);
-      expect(logFor(db, marked)).toEqual([
-        { kind: "address_confirmation", result: "sent", reason: null, via: false },
-        { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
-      ]);
-    },
-  );
-
-  it("F8d takes only a confirmation later than the time the seat must be confirmed from", async () => {
-    const db = freshDb();
-    const guestId = await seat(db, household(db), "ada@example.test");
-    const at = (s: number) => new Date(NOW.getTime() - DAY_MS + s * 1000);
-    await confirmed(db, "ada@example.test");
-    const sends: string[] = [];
-    for (const [i, s] of [1, 0, -1].entries()) {
-      db.update(guests)
-        .set({ emailConfirmAfter: at(s) })
-        .where(eq(guests.id, guestId))
-        .run();
-      const { calls, layer } = fakeKeyedEmail();
-      await send(db, layer, request(), { now: new Date(NOW.getTime() + i * 8 * DAY_MS) });
-      sends.push(calls[0]!.inputs.map((m) => (isKindMail(m) ? "mailed" : "asked")).join());
-    }
-    expect(sends).toEqual(["asked", "asked", "mailed"]);
-  });
-
   it("F17 F18 reaches only the named households of a live wedding", async () => {
     const db = freshDb();
     insertWedding(db, { id: "wed_other", slug: "other", displayName: "Other" });
     const theirs = household(db, { weddingId: "wed_other" });
     await seat(db, theirs, "theirs@example.test", { weddingId: "wed_other" });
-    await confirmed(db, "theirs@example.test", "wed_other");
     const mine = household(db);
     const a = await seat(db, mine, "ada@example.test");
     const b = await seat(db, household(db), "bo@example.test");
-    await confirmed(db, "ada@example.test");
-    await confirmed(db, "bo@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer, request({ households: [mine, theirs] }));
     expect(sentTo(calls)).toEqual(["ada@example.test"]);
@@ -543,14 +528,13 @@ describe("guestCommsService.send — who is mailed", () => {
     const mailed = await seat(db, home, "ada@example.test");
     const twin = await seat(db, home, "ada@example.test");
     const asking = await seat(db, household(db), "bo@example.test");
-    await confirmed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const { layer } = fakeKeyedEmail();
     const result = await send(db, layer);
     expect(result.outcomes.map((o) => [o.guestId, o.kind])).toEqual([
       [mailed, "save_the_date"],
       [twin, "save_the_date"],
       [asking, "save_the_date"],
-      [asking, "address_confirmation"],
     ]);
   });
 
@@ -558,7 +542,6 @@ describe("guestCommsService.send — who is mailed", () => {
     const db = freshDb();
     const home = household(db);
     const a = await seat(db, home, "ada@example.test");
-    await confirmed(db, "ada@example.test");
     const seen: unknown[] = [];
     const { layer } = fakeKeyedEmail();
     await send(
@@ -577,7 +560,8 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F6b sends no ask that another send claimed first, and logs the seat unconfirmed", async () => {
     const db = freshDb();
     const b = await seat(db, household(db), "bo@example.test");
-    const mailboxHash = await hashGuestEmail(W, "bo@example.test");
+    await unsubscribed(db, "bo@example.test");
+    const mailboxHash = mailboxKey(await hashGuestEmail(W, "bo@example.test"));
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.insert(emailConfirmationAsks)
         .values({ weddingId: W, mailboxHash, claimId: "other", requestedAt: NOW, requests: 1 })
@@ -599,10 +583,11 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F6c asks no address that has confirmed since the send read it", async () => {
     const db = freshDb();
     const b = await seat(db, household(db), "bo@example.test");
-    const emailHash = await hashGuestEmail(W, "bo@example.test");
+    await unsubscribed(db, "bo@example.test");
+    const emailHash = mailboxKey(await hashGuestEmail(W, "bo@example.test"));
     await asked(db, "bo@example.test", 1, new Date(NOW.getTime() - 8 * DAY_MS));
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
-      db.insert(emailConfirmations).values({ weddingId: W, emailHash, confirmedAt: NOW }).run();
+      db.delete(emailSuppressions).where(eq(emailSuppressions.emailHash, emailHash)).run();
     });
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
@@ -616,21 +601,20 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F7d counts asks by mailbox: one per send, 7 days apart, whatever the spelling, each to the address as typed", async () => {
     const db = freshDb();
     const typed = ["v.i.c+1@gmail.com", "vic+2@googlemail.com", "vic@gmail.com"];
-    for (const email of typed) await seat(db, household(db), email);
-    await seat(db, household(db), "v.i.c@example.test");
-    await seat(db, household(db), "vic@example.test");
+    for (const email of [...typed, "v.i.c@example.test", "vic@example.test"]) {
+      await seat(db, household(db), email);
+      await unsubscribed(db, email);
+    }
     const { calls, layer } = fakeKeyedEmail();
     const at = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
-    const seen = await preview(db, layer);
     for (const days of [0, 1, 7, 14, 21]) await send(db, layer, request(), at(days));
     expect(calls.map((c) => c.inputs.map((i) => i.to))).toEqual(
       Array.from({ length: 3 }, () => [typed[0]!, "v.i.c@example.test", "vic@example.test"]),
     );
-    expect(seen.confirmationsToSend).toBe(3);
     expect(await askRow(db, typed[1]!)).toMatchObject({ requests: 3 });
   });
 
-  it("F7e asks at most 1,000 addresses per host per UTC day, over every wedding, and mails confirmed ones past it", async () => {
+  it("F7e asks at most 1,000 addresses per host per UTC day, over every wedding, and mails the others past it", async () => {
     const db = freshDb();
     const today = NOW.toISOString().slice(0, 10);
     db.insert(ownerNoticeBudget)
@@ -643,11 +627,10 @@ describe("guestCommsService.send — who is mailed", () => {
     const a = await seat(db, household(db), "ada@example.test");
     const b = await seat(db, household(db), "bo@example.test");
     await seat(db, household(db), "cy@example.test");
-    await confirmed(db, "cy@example.test");
+    await unsubscribed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const { calls, layer } = fakeKeyedEmail();
-    const seen = await preview(db, layer);
     await send(db, layer);
-    expect(seen).toMatchObject({ toSend: 1, confirmationsToSend: 1 });
     expect(sentTo(calls)).toEqual(["ada@example.test", "cy@example.test"]);
     expect(logFor(db, a)).toHaveLength(2);
     expect(logFor(db, b)).toEqual([
@@ -665,6 +648,7 @@ describe("guestCommsService.send — who is mailed", () => {
   it("F7f a budget another send used up since the read leaves no ask", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.insert(ownerNoticeBudget)
         .values({ key: `asks:${HOST}`, day: NOW.toISOString().slice(0, 10), sent: 1001 })
@@ -691,7 +675,7 @@ describe("guestCommsService.send — what every email carries", () => {
     const db = freshDb();
     const own = await seat(db, household(db), "ada@example.test");
     const added = await seat(db, household(db), "bo@example.test", { hostAdded: true });
-    await confirmed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     const keys = await LINKS.keys();
@@ -716,7 +700,9 @@ describe("guestCommsService.send — what every email carries", () => {
       expect(await openGuestLink(keys.unsubscribe, token)).toEqual({
         weddingId: W,
         guestId,
-        to: { address: await hashGuestEmail(W, to) },
+        emailHash: await hashGuestEmail(W, to),
+        osnAccountId: null,
+        sentAt: NOW,
       });
     }
     const confirmUrl = (byTo.get("bo@example.test")!.data as { confirmUrl: string }).confirmUrl;
@@ -739,14 +725,14 @@ describe("guestCommsService.send — what every email carries", () => {
         ["ada@example.test", "bo@example.test", "seat@example.test", "account@example.test"].map(
           (email) => hashGuestEmail(W, email),
         ),
-      )),
+      ).then((hashes) => hashes.flatMap((hash) => [addressKey(hash), mailboxKey(hash)]))),
       await mailboxTag((await LINKS.keys()).mailbox, "bo@example.test"),
     ];
     const world = async () => {
       const db = freshDb();
       await seat(db, household(db), "ada@example.test");
       await seat(db, household(db), "bo@example.test");
-      await confirmed(db, "ada@example.test");
+      await unsubscribed(db, "bo@example.test");
       const linked = await seat(db, household(db), "seat@example.test");
       insertGuestAccountLink(db, {
         guestId: linked,
@@ -831,12 +817,91 @@ describe("guestCommsService.send — what every email carries", () => {
   });
 });
 
+describe("guestCommsService.send — the statements each batch carries", () => {
+  const batchesOf = (db: TestDb) => {
+    const batches: string[][] = [];
+    const spied = Object.assign(Object.create(db) as TestDb, {
+      batch: async (
+        statements: readonly (PromiseLike<unknown> & { toSQL(): { sql: string } })[],
+      ) => {
+        batches.push(
+          statements.map(
+            (st) =>
+              /^\w+ (?:into |from )?"\w+"/.exec(st.toSQL().sql)?.[0] ?? st.toSQL().sql.slice(0, 6),
+          ),
+        );
+        const answers: unknown[] = [];
+        for (const statement of statements) answers.push(await statement);
+        return answers;
+      },
+    });
+    return { batches, spied };
+  };
+
+  it("F16 writes each batch once before its email, renews an old hash in that write, and carries no statement for asks it has not", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    const old = await seat(db, household(db), "bo@example.test");
+    db.update(guests)
+      .set({ emailHash: await sha256Hex(`${W}:bo@example.test`) })
+      .where(eq(guests.id, old))
+      .run();
+    const { batches, spied } = batchesOf(db);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(spied, layer);
+    expect(sentTo(calls)).toEqual(["ada@example.test", "bo@example.test"]);
+    expect(batches[0]).toHaveLength(2);
+    expect(batches.slice(1)).toEqual([
+      ['update "guests"', 'insert into "guest_comms_log"'],
+      ['update "guest_comms_log"'],
+    ]);
+    const again = batchesOf(db);
+    await send(again.spied, layer, request(), { now: new Date(NOW.getTime() + 11 * MINUTE_MS) });
+    expect(again.batches.slice(1)).toEqual([
+      ['insert into "guest_comms_log"'],
+      ['update "guest_comms_log"'],
+    ]);
+  });
+
+  it("F16c writes nothing with delivery off when no seat has an address", async () => {
+    const db = freshDb();
+    await seat(db, household(db), null);
+    const { batches, spied } = batchesOf(db);
+    const { layer } = unkeyedEmail();
+    const result = await send(spied, layer);
+    expect(result.noAddress).toBe(1);
+    expect(batches).toHaveLength(1);
+  });
+
+  it("F16b claims, counts and settles an ask in the batch that sends it, and releases none that went", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
+    db.update(guests)
+      .set({ emailConsentAt: new Date(NOW.getTime() + 1000) })
+      .run();
+    const { batches, spied } = batchesOf(db);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(spied, layer, request(), { now: new Date(NOW.getTime() + 2000) });
+    expect(calls.flatMap((c) => c.inputs).filter(isConfirmation)).toHaveLength(1);
+    expect(batches.slice(1)).toEqual([
+      [
+        'insert into "email_confirmation_asks"',
+        'insert into "guest_comms_log"',
+        'delete from "owner_notice_budget"',
+        'insert into "owner_notice_budget"',
+      ],
+      ['update "guest_comms_log"'],
+    ]);
+  });
+});
+
 describe("guestCommsService.send — delivery off", () => {
   it("F9 with no keyed transport: sends nothing, asks nothing, logs not_sent", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
     const b = await seat(db, household(db), "bo@example.test");
-    await confirmed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const { sent, layer } = unkeyedEmail();
     const result = await send(db, layer);
     expect(sent).toEqual([]);
@@ -851,7 +916,6 @@ describe("guestCommsService.send — delivery off", () => {
     expect(result.outcomes).toEqual([
       { guestId: a, kind: "save_the_date", result: "not_sent", reason: "delivery_off" },
       { guestId: b, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
-      { guestId: b, kind: "address_confirmation", result: "asked", reason: null },
     ]);
     expect(await askRow(db, "bo@example.test")).toBeUndefined();
   });
@@ -859,7 +923,7 @@ describe("guestCommsService.send — delivery off", () => {
   it("F9b with delivery off still logs each skipped seat under its reason", async () => {
     const db = freshDb();
     const c = await seat(db, household(db), "cy@example.test");
-    await suppress(db, "cy@example.test", "unsubscribed", c);
+    await suppress(db, "cy@example.test", "guest_removed", c);
     const { layer } = unkeyedEmail();
     await send(db, layer);
     expect(logFor(db, c)).toEqual([
@@ -919,7 +983,7 @@ describe("guestCommsService.send — what the provider answers", () => {
       .run();
     await seat(db, household(db), "ada@example.test");
     await seat(db, household(db), "bo@example.test");
-    await confirmed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const { calls, layer } = fakeKeyedEmail(
       () => new EmailError({ reason: "dispatch_failed", status: 422 }),
     );
@@ -931,6 +995,7 @@ describe("guestCommsService.send — what the provider answers", () => {
   it("F11b a release leaves an ask another send made since", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     beforeStatement(db, /^update "email_confirmation_asks"/i, () => {
       db.update(emailConfirmationAsks).set({ claimId: "another send" }).run();
     });
@@ -956,8 +1021,9 @@ describe("guestCommsService.send — what the provider answers", () => {
     const asks = db.select().from(emailConfirmationAsks).all();
     expect(asks).toHaveLength(100);
     expect(asks.every((r) => r.requests === 0)).toBe(true);
-    expect(result.outcomes.filter((o) => o.result === "asked")).toHaveLength(150);
-    expect(result.outcomes.filter((o) => o.reason === "rate_limited")).toEqual([]);
+    expect(result.outcomes.map((o) => o.reason)).toEqual(
+      Array.from({ length: 150 }, () => "unconfirmed"),
+    );
   });
 
   it("F22b stops at a rate limit between batches: what went stays sent, and only it was asked", async () => {
@@ -1118,7 +1184,6 @@ describe("guestCommsService.send — what the provider answers", () => {
   ])("F26 reads %s", async (_, answer, tries, result, reason) => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail(() => answer);
     await send(db, layer);
     expect(calls).toHaveLength(tries);
@@ -1143,6 +1208,7 @@ describe("guestCommsService.send — what the provider answers", () => {
   it("F20c leaves an ask's row unknown when its result cannot be written", async () => {
     const db = freshDb();
     const b = await seat(db, household(db), "bo@example.test");
+    await unsubscribed(db, "bo@example.test");
     failStatements(db, (sql) => /^update "guest_comms_log"/i.test(sql));
     const { calls, layer } = fakeKeyedEmail();
     const exit = await sendExit(db, layer);
@@ -1161,7 +1227,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
     await seat(db, household(db), "bo@example.test");
-    await confirmed(db, "ada@example.test");
+    await unsubscribed(db, "bo@example.test");
     const failing = failStatements(db, (sql) => statement.test(sql));
     const { calls, layer } = fakeKeyedEmail();
     const exit = await sendExit(db, layer);
@@ -1202,8 +1268,8 @@ describe("guestCommsService.send — what the provider answers", () => {
     for (let i = 0; i < 250; i += 1) {
       const address = `guest${String(i).padStart(4, "0")}@example.test`;
       await seat(db, home, address);
-      if (i !== 120) continue;
-      await confirmed(db, address);
+      if (i === 120) continue;
+      await unsubscribed(db, address);
     }
     const { calls, layer } = fakeKeyedEmail();
     const compose = () => {
@@ -1219,7 +1285,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     });
     expect(db.select().from(emailConfirmationAsks).all()).toHaveLength(100);
     expect(result.outcomes.filter((o) => o.result === "failed")).toHaveLength(1);
-    expect(result.outcomes.filter((o) => o.result === "asked")).toHaveLength(249);
+    expect(result.outcomes.filter((o) => o.reason === "unconfirmed")).toHaveLength(249);
   });
 
   it("F21 does not mail a guest deleted since the send read the list, and goes on", async () => {
@@ -1227,8 +1293,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     const gone = await seat(db, household(db), "gone@example.test");
     const goneAsk = await seat(db, household(db), "gone-ask@example.test");
     const stays = await seat(db, household(db), "stays@example.test");
-    await confirmed(db, "gone@example.test");
-    await confirmed(db, "stays@example.test");
+    await unsubscribed(db, "gone-ask@example.test");
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => {
       db.delete(guests)
         .where(inArray(guests.id, [gone, goneAsk]))
@@ -1243,7 +1308,7 @@ describe("guestCommsService.send — what the provider answers", () => {
     expect(logFor(db, stays)[0]).toMatchObject({ result: "sent" });
     expect(result.outcomes).toEqual([
       { guestId: gone, kind: "save_the_date", result: "skipped", reason: "changed" },
-      { guestId: goneAsk, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+      { guestId: goneAsk, kind: "save_the_date", result: "skipped", reason: "changed" },
       { guestId: stays, kind: "save_the_date", result: "sent", reason: null },
     ]);
   });
@@ -1282,7 +1347,6 @@ describe("guestCommsService.send — the same email twice", () => {
   it("F27b mails the same kind again only after 10 minutes, another kind at once", async () => {
     const db = freshDb();
     const a = await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     const at = (ms: number) => ({ now: new Date(NOW.getTime() + ms) });
     await send(db, layer);
@@ -1304,7 +1368,6 @@ describe("guestCommsService.send — the same email twice", () => {
   ])("F27c after a batch is %s, a second send at once makes %s", async (_, answer, sends) => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     const first = fakeKeyedEmail(() => answer);
     await send(db, first.layer);
     const second = fakeKeyedEmail();
@@ -1324,11 +1387,9 @@ describe("guestCommsService.send — what changes while it runs", () => {
     const home = household(db);
     for (let i = 0; i < 100; i += 1) {
       await seat(db, home, ADDRESS(i));
-      await confirmed(db, ADDRESS(i));
     }
     const lastHome = household(db);
     const last = await seat(db, lastHome, "last@example.test");
-    await confirmed(db, "last@example.test");
     if (linked) {
       insertGuestAccountLink(db, {
         guestId: last,
@@ -1362,10 +1423,10 @@ describe("guestCommsService.send — what changes while it runs", () => {
       (db: TestDb) => suppress(db, "last@example.test", "unsubscribed", null),
     ],
     [
-      "the seat's own address is stopped",
+      "its guest removes it and a host puts it back",
       "suppressed",
       (db: TestDb, guestId: string) =>
-        suppress(db, "last@example.test", "account_stopped", guestId),
+        suppress(db, "last@example.test", "guest_removed_own", guestId),
     ],
     [
       "the guest changes the address",
@@ -1391,30 +1452,6 @@ describe("guestCommsService.send — what changes while it runs", () => {
         void db.update(weddings).set({ deletedAt: NOW }).where(eq(weddings.id, W)).run(),
     ],
     [
-      "the address has to be confirmed afresh",
-      "changed",
-      async (db: TestDb) => {
-        const emailHash = await hashGuestEmail(W, "last@example.test");
-        db.delete(emailConfirmations).where(eq(emailConfirmations.emailHash, emailHash)).run();
-      },
-    ],
-    [
-      "a host takes an account off the seat",
-      "changed",
-      async (db: TestDb, guestId: string) => {
-        insertGuestAccountLink(db, {
-          guestId,
-          osnAccountId: "acc_last",
-          osnProfileId: "usr_last",
-        });
-        await Effect.runPromise(
-          accountLinkService
-            .removeByHost({ weddingId: W, guestId })
-            .pipe(Effect.provideService(DbService, db)),
-        );
-      },
-    ],
-    [
       "the seat is linked to an account",
       "changed",
       (db: TestDb, guestId: string) =>
@@ -1426,15 +1463,17 @@ describe("guestCommsService.send — what changes while it runs", () => {
         }),
     ],
     [
-      "a link that kept no address is stopped",
-      "changed",
-      (db: TestDb, guestId: string) =>
-        void insertGuestAccountLink(db, {
+      "the account it is linked to stops its emails",
+      "suppressed",
+      (db: TestDb, guestId: string) => {
+        insertGuestAccountLink(db, {
           guestId,
           osnAccountId: "acc_last",
           osnProfileId: "usr_last",
           mailStoppedAt: NOW,
-        }),
+        });
+        return suppress(db, "last@example.test", "account_stopped", guestId);
+      },
     ],
   ])("F28b does not mail a seat of a later batch once %s", async (_, reason, change) => {
     const { db, last, calls, outcome } = await during(change);
@@ -1442,7 +1481,12 @@ describe("guestCommsService.send — what changes while it runs", () => {
     expect(logFor(db, last)).toEqual([
       { kind: "save_the_date", result: "skipped", reason, via: false },
     ]);
-    expect(outcome).toEqual({ guestId: last, kind: "save_the_date", result: "skipped", reason });
+    expect(outcome).toEqual({
+      guestId: last,
+      kind: "save_the_date",
+      result: "skipped",
+      reason: "changed",
+    });
   });
 
   it.each([
@@ -1490,24 +1534,24 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
   const byHost = async (email: string, host = HOST) => `asks-by:${host}:${await tagOf(email)}`;
   const spend = (db: TestDb, key: string, sent: number) =>
     void db.insert(ownerNoticeBudget).values({ key, day: TODAY, sent }).run();
+  const seatToAsk = async (db: TestDb, email: string, weddingId = W): Promise<string> => {
+    await unsubscribed(db, email, weddingId);
+    return seat(db, household(db, { weddingId }), email, { weddingId });
+  };
   const full = async (db: TestDb, email: string) => spend(db, await toMailbox(email), 5);
   const askOf = (guestId: string): GuestCommsAddressOutcome[] => [
     { guestId, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
-    { guestId, kind: "address_confirmation", result: "asked", reason: null },
   ];
   const inWedding = async (db: TestDb, n: number, email: string) => {
     const weddingId = `wed_other_${n}`;
     insertWedding(db, { id: weddingId, slug: `other-${n}`, displayName: `Wedding ${n}` });
-    const guestId = await seat(db, household(db, { weddingId }), email, { weddingId });
+    const guestId = await seatToAsk(db, email, weddingId);
     return async (host: string, now = NOW) => {
       const { calls, layer } = fakeKeyedEmail();
       const req = request({ weddingId, hostOsnProfileId: host });
-      const seen = await preview(db, layer, req, { now });
       const { outcomes } = await send(db, layer, req, { now });
-      const asks = outcomes.filter((o) => o.kind === "address_confirmation").length;
-      expect(seen.confirmationsToSend).toBe(asks);
-      expect(outcomes).toEqual(asks === 1 ? askOf(guestId) : askOf(guestId).slice(0, 1));
-      return { mailed: sentTo(calls).length, shown: asks };
+      expect(outcomes).toEqual(askOf(guestId));
+      return sentTo(calls).length;
     };
   };
 
@@ -1517,19 +1561,14 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     const mailed: number[] = [];
     for (let n = 0; n < 7; n += 1) {
       const ask = await inWedding(db, n, spellings[n % 3]!);
-      const got = await ask(`usr_host_${n}`);
-      expect(got.shown).toBe(1);
-      mailed.push(got.mailed);
+      mailed.push(await ask(`usr_host_${n}`));
     }
     expect(mailed).toEqual([1, 1, 1, 1, 1, 0, 0]);
     const key = await toMailbox("vic@gmail.com");
     expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 5 }]);
 
     const tomorrow = await inWedding(db, 7, "vic@gmail.com");
-    expect(await tomorrow("usr_host_7", new Date("2026-12-16T00:00:00Z"))).toEqual({
-      mailed: 1,
-      shown: 1,
-    });
+    expect(await tomorrow("usr_host_7", new Date("2026-12-16T00:00:00Z"))).toBe(1);
     expect(spentOn(db, key)).toEqual([{ day: "2026-12-16", sent: 1 }]);
   });
 
@@ -1539,251 +1578,75 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     for (let n = 0; n < 5; n += 1) asks.push(await inWedding(db, n, "ada@example.test"));
     const seen = [];
     for (const ask of asks.slice(0, 4)) seen.push(await ask(HOST));
-    expect(seen).toEqual([
-      { mailed: 1, shown: 1 },
-      { mailed: 1, shown: 1 },
-      { mailed: 0, shown: 0 },
-      { mailed: 0, shown: 0 },
-    ]);
+    expect(seen).toEqual([1, 1, 0, 0]);
     expect(spentOn(db, await byHost("ada@example.test"))).toEqual([{ day: TODAY, sent: 2 }]);
-    expect(await asks[4]!("usr_other_host")).toEqual({ mailed: 1, shown: 1 });
+    expect(await asks[4]!("usr_other_host")).toBe(1);
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 3 }]);
-    expect(await asks[2]!(HOST, new Date("2026-12-16T00:00:00Z"))).toEqual({ mailed: 1, shown: 1 });
+    expect(await asks[2]!(HOST, new Date("2026-12-16T00:00:00Z"))).toBe(1);
   });
 
-  it("asks the wedding's other seats when the host's 2 for one mailbox are used up, and previews so", async () => {
+  it("asks the wedding's other seats when the host's 2 for one mailbox are used up", async () => {
     const db = freshDb();
-    const ada = await seat(db, household(db), "ada@example.test");
-    const bo = await seat(db, household(db), "bo@example.test");
-    await seat(db, household(db), null);
+    const ada = await seatToAsk(db, "ada@example.test");
+    const bo = await seatToAsk(db, "bo@example.test");
     spend(db, await byHost("ada@example.test"), 2);
     const { calls, layer } = fakeKeyedEmail();
-    expect(await preview(db, layer)).toMatchObject({
-      confirmationsToSend: 1,
-      skipped: { unconfirmed: 2 },
-      noAddress: 1,
-    });
-    expect(await preview(db, layer, request(), { links: null })).toMatchObject({
-      delivery: { state: "off" },
-      skipped: { unconfirmed: 2 },
-      noAddress: 1,
-    });
     const { outcomes } = await send(db, layer);
     expect(sentTo(calls)).toEqual(["bo@example.test"]);
-    expect(outcomes).toEqual([...askOf(ada).slice(0, 1), ...askOf(bo)]);
+    expect(outcomes).toEqual([...askOf(ada), ...askOf(bo)]);
   });
 
   it("makes no ask when the host's other sends used up their 2 since the send read it", async () => {
     const db = freshDb();
-    const ada = await seat(db, household(db), "ada@example.test");
+    const ada = await seatToAsk(db, "ada@example.test");
     const key = await byHost("ada@example.test");
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => spend(db, key, 2));
     const { calls, layer } = fakeKeyedEmail();
     const { outcomes } = await send(db, layer);
     expect(calls).toEqual([]);
-    expect(outcomes).toEqual(askOf(ada).slice(0, 1));
+    expect(outcomes).toEqual(askOf(ada));
     expect(spentOn(db, key)).toEqual([{ day: TODAY, sent: 2 }]);
     expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
   });
 
-  const shownFromLog = (db: TestDb, guestId: string) =>
-    logFor(db, guestId).map(({ kind, result, reason }) =>
-      kind === "address_confirmation" ? { kind, result: "asked" } : { kind, result, reason },
-    );
-
   const accepted: KeyedAnswer = { accepted: 1, refused: 0, refusedIndexes: [] };
-  it.each<[string, KeyedAnswer, boolean, number]>([
-    ["alone in its batch", accepted, false, 0],
-    ["beside another address", accepted, true, 0],
-    ["with one ask left to the host", accepted, true, 999],
-    [
-      "in a batch Resend refuses",
-      new EmailError({ reason: "dispatch_failed", status: 422 }),
-      true,
-      0,
-    ],
-    [
-      "in a batch over Resend's limit",
-      new EmailError({ reason: "rate_limited", status: 429 }),
-      true,
-      0,
-    ],
-    ["in a batch Resend does not answer", "hang", true, 0],
-  ])(
-    "shows a host the same for a mailbox past its 5 as for a fresh one: %s",
-    async (_, answer, beside, hostSpent) => {
-      const seen = async (atCap: boolean) => {
-        const db = freshDb();
-        sequence = 0;
-        const ids = [await seat(db, household(db), "ada@example.test")];
-        if (beside) ids.push(await seat(db, household(db), "bo@example.test"));
-        if (atCap) await full(db, "ada@example.test");
-        if (hostSpent > 0) spend(db, `asks:${HOST}`, hostSpent);
-        const { calls, layer } = fakeKeyedEmail(() => answer);
-        const before = await preview(db, layer);
-        const sent = await send(db, layer);
-        expect(sentTo(calls).includes("ada@example.test")).toBe(!atCap);
-        return {
-          before,
-          sent,
-          log: ids.map((id) => shownFromLog(db, id)),
-          host: [
-            spentOn(db, `asks:${HOST}`),
-            spentOn(db, await byHost("ada@example.test")),
-            spentOn(db, await byHost("bo@example.test")),
-          ],
-        };
-      };
-      const atCap = await seen(true);
-      expect(atCap).toEqual(await seen(false));
-      expect(atCap.before.confirmationsToSend).toBe(beside && hostSpent === 0 ? 2 : 1);
-    },
-  );
-
-  it("shows a host with several weddings the same stop at 2, with the mailbox past its 5 or fresh", async () => {
-    const seen = async (atCap: boolean) => {
-      const db = freshDb();
-      if (atCap) await full(db, "ada@example.test");
-      const shown: number[] = [];
-      for (let n = 0; n < 3; n += 1) {
-        const ask = await inWedding(db, n, "ada@example.test");
-        shown.push((await ask(HOST)).shown);
-      }
-      return shown;
-    };
-    expect(await seen(true)).toEqual([1, 1, 0]);
-    expect(await seen(false)).toEqual([1, 1, 0]);
-  });
-
   const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
   const refusedBatch = new EmailError({ reason: "dispatch_failed", status: 422 });
-  it.each<[string, readonly KeyedAnswer[], number, number]>([
-    ["every batch is taken", [], 0, 3],
-    ["the first send stops at a rate limit in its batch", [accepted, rateLimited], 120, 4],
-    ["the first send stops at a rate limit in the batch before", [rateLimited], 120, 4],
-    ["its batch is refused in the first send", [accepted, refusedBatch], 120, 4],
-    ["its batch is not answered in the first send", [accepted, "hang", "hang"], 120, 3],
-  ])(
-    "shows a host the same at every preview and send, over 4 weeks, for a mailbox past its 5 as for a fresh one when %s",
-    async (_, answers, before, asks) => {
-      const steps = [0, 0, 1, 7, 8, 14, 21, 28].map((d) => new Date(NOW.getTime() + d * DAY_MS));
-      const seen = async (atCap: boolean) => {
-        const db = freshDb();
-        sequence = 0;
-        const others = before === 0 ? [] : await many(db, before, false);
-        sequence = 9_998;
-        const ada = await seat(db, household(db), "ada@example.test");
-        const left = [...answers];
-        const { calls, layer } = fakeKeyedEmail(() => left.shift() ?? accepted);
-        const at = [];
-        for (const now of steps) {
-          const day = now.toISOString().slice(0, 10);
-          const key = await toMailbox("ada@example.test");
-          if (atCap && spentOn(db, key).every((row) => row.day !== day)) {
-            db.insert(ownerNoticeBudget).values({ key, day, sent: 5 }).run();
-          }
-          const counted = await preview(db, layer, request(), { now });
-          const sent = await send(db, layer, request(), { now });
-          const ask = await askRow(db, "ada@example.test");
-          at.push({
-            counted,
-            sent,
-            log: [ada, ...others].map((id) => shownFromLog(db, id)),
-            ask: [ask?.requests ?? 0, ask?.requestedAt ?? null],
-            host: [spentOn(db, `asks:${HOST}`), spentOn(db, await byHost("ada@example.test"))],
-          });
-        }
-        const shown = at.flatMap(({ sent }) =>
-          sent.outcomes
-            .filter((o) => o.guestId === ada && o.kind === "address_confirmation")
-            .map((o) => o.result),
-        );
-        const mailed = sentTo(calls).filter((to) => to === "ada@example.test");
-        return { at, shown, mailed: mailed.length };
-      };
-      const atCap = await seen(true);
-      const fresh = await seen(false);
-      for (const [i, step] of fresh.at.entries()) expect(atCap.at[i]).toEqual(step);
-      expect(atCap.shown).toEqual(Array.from({ length: asks }, () => "asked"));
-      expect(atCap.mailed).toBe(0);
-      expect(fresh.mailed).toBeGreaterThanOrEqual(3);
-    },
-  );
 
-  it("logs a held-back ask as skipped with its own reason, and mails the mailbox after the 7 days", async () => {
+  it("makes no ask of a mailbox that has had its 5, and makes it the next day", async () => {
     const db = freshDb();
-    const ada = await seat(db, household(db), "ada@example.test");
+    const ada = await seatToAsk(db, "ada@example.test");
     await full(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
-    const metric = { kind: "address_confirmation", outcome: "skipped" } as const;
-    const counted = await counterValue(CIRE_METRICS.guestCommsAddresses, metric);
-    await send(db, layer);
+    const { outcomes } = await send(db, layer);
+    expect(outcomes).toEqual(askOf(ada));
     expect(calls).toEqual([]);
     expect(logFor(db, ada)).toEqual([
-      {
-        kind: "address_confirmation",
-        result: "skipped",
-        reason: "mailbox_full",
-        via: false,
-      },
       { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
     ]);
-    expect(await counterValue(CIRE_METRICS.guestCommsAddresses, metric)).toBe(counted + 1);
-    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
+    expect(await askRow(db, "ada@example.test")).toBeUndefined();
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
+    expect(spentOn(db, `asks:${HOST}`)).toEqual([]);
 
     const next = fakeKeyedEmail();
-    const later = new Date(NOW.getTime() + 7 * DAY_MS);
-    await send(db, next.layer, request(), { now: later });
+    await send(db, next.layer, request(), { now: new Date("2026-12-16T00:00:00Z") });
     expect(sentTo(next.calls)).toEqual(["ada@example.test"]);
-    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 2, requestedAt: later });
   });
 
-  it("keeps a held-back ask's own reason in the log from the first write, whatever its batch does", async () => {
-    const db = freshDb();
-    const ada = await seat(db, household(db), "ada@example.test");
-    const bo = await seat(db, household(db), "bo@example.test");
-    const cy = await seat(db, household(db), "cy@example.test");
-    await full(db, "ada@example.test");
-    const askIn = (guestId: string) =>
-      logFor(db, guestId).find((row) => row.kind === "address_confirmation");
-    const held = {
-      kind: "address_confirmation",
-      result: "skipped",
-      reason: "mailbox_full",
-      via: false,
-    } as const;
-    const whileSending: ReturnType<typeof askIn>[] = [];
-    const { layer } = fakeKeyedEmail(() => {
-      whileSending.push(askIn(ada));
-      return { accepted: 1, refused: 1, refusedIndexes: [1] };
-    });
-    const { outcomes } = await send(db, layer);
-    expect(whileSending).toEqual([held]);
-    expect(askIn(ada)).toEqual(held);
-    expect(askIn(bo)).toMatchObject({ result: "sent", reason: null });
-    expect(askIn(cy)).toMatchObject({ result: "failed", reason: "refused" });
-    expect(outcomes).toEqual([...askOf(ada), ...askOf(bo), ...askOf(cy)]);
-    expect(await askRow(db, "ada@example.test")).toMatchObject({ requests: 1, requestedAt: NOW });
-    expect(await askRow(db, "cy@example.test")).toMatchObject({ requests: 0, requestedAt: null });
-  });
-
-  it.each<[string, KeyedAnswer | "held", GuestCommsResult, string | null]>([
+  it.each<[string, KeyedAnswer, GuestCommsResult, string | null]>([
     ["sent", accepted, "sent", null],
-    ["held back", "held", "skipped", "mailbox_full"],
     ["refused on its own", { accepted: 0, refused: 1, refusedIndexes: [0] }, "failed", "refused"],
     ["refused with its batch", refusedBatch, "failed", "dispatch_failed"],
     ["over Resend's limit", rateLimited, "not_sent", "rate_limited"],
     ["not answered", "hang", "unknown", "timeout"],
   ])(
-    "tells the host an ask alone in its batch was asked, and the log what came of it: %s",
+    "tells the host no more of an unsubscribed address than that, whatever came of its ask: %s",
     async (_, answer, result, reason) => {
       const db = freshDb();
-      const ada = await seat(db, household(db), "ada@example.test");
-      if (answer === "held") await full(db, "ada@example.test");
-      const { calls, layer } = fakeKeyedEmail(() => (answer === "held" ? accepted : answer));
+      const ada = await seatToAsk(db, "ada@example.test");
+      const { layer } = fakeKeyedEmail(() => answer);
+      expect(await preview(db, layer)).toMatchObject({ toSend: 0, skipped: { unconfirmed: 1 } });
       const sent = await send(db, layer);
-      expect(calls.length > 0).toBe(answer !== "held");
       expect(sent.outcomes).toEqual(askOf(ada));
       expect(logFor(db, ada)[0]).toEqual({
         kind: "address_confirmation",
@@ -1794,20 +1657,9 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     },
   );
 
-  it("keeps the mailbox's day as it was when a batch with a held-back ask does not go", async () => {
+  it("makes no ask when other weddings used the mailbox's last one since the send read it", async () => {
     const db = freshDb();
-    await seat(db, household(db), "ada@example.test");
-    await seat(db, household(db), "bo@example.test");
-    await full(db, "ada@example.test");
-    const { layer } = fakeKeyedEmail(() => new EmailError({ reason: "rate_limited", status: 429 }));
-    await send(db, layer);
-    expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
-    expect(spentOn(db, await toMailbox("bo@example.test"))).toEqual([{ day: TODAY, sent: 0 }]);
-  });
-
-  it("holds back an ask when other weddings used the last one since the send read it", async () => {
-    const db = freshDb();
-    const ada = await seat(db, household(db), "ada@example.test");
+    const ada = await seatToAsk(db, "ada@example.test");
     const key = await toMailbox("ada@example.test");
     beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => spend(db, key, 5));
     const { calls, layer } = fakeKeyedEmail();
@@ -1828,7 +1680,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
       const addresses = ["ada@example.test", "bo@example.test"];
       const keys = [];
       for (const email of addresses) {
-        await seat(db, household(db), email);
+        await seatToAsk(db, email);
         keys.push([await toMailbox(email), await byHost(email)]);
       }
       if (before > 0) for (const key of keys.flat()) spend(db, key, before);
@@ -1843,17 +1695,16 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
     }
   });
 
-  it("still mails a confirmed address past the cap, and counts nothing for it or for a send that cannot deliver", async () => {
+  it("still mails any other address past the cap, and counts nothing for it or for a send that cannot deliver", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
-    await confirmed(db, "ada@example.test");
     await full(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     expect(sentTo(calls)).toEqual(["ada@example.test"]);
     expect(spentOn(db, await toMailbox("ada@example.test"))).toEqual([{ day: TODAY, sent: 5 }]);
 
-    await seat(db, household(db), "bo@example.test");
+    await seatToAsk(db, "bo@example.test");
     await send(db, unkeyedEmail().layer);
     await send(db, fakeKeyedEmail().layer, request(), { links: null });
     for (const key of [await toMailbox("bo@example.test"), await byHost("bo@example.test")]) {
@@ -1863,7 +1714,7 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
 
   it("keeps no more of the mailbox than a keyed tag and a count", async () => {
     const db = freshDb();
-    await seat(db, household(db), "ada@example.test");
+    await seatToAsk(db, "ada@example.test");
     const { layer } = fakeKeyedEmail();
     await send(db, layer);
     const rows = db.select().from(ownerNoticeBudget).all();
@@ -1874,9 +1725,8 @@ describe("guestCommsService — asks to one mailbox over every wedding", () => {
         await byHost("ada@example.test"),
       ].toSorted(),
     );
-    const plain = await Promise.all(
-      ["ada@example.test", `${W}:ada@example.test`].map((text) => sha256Hex(text)),
-    );
+    const hash = await hashGuestEmail(W, "ada@example.test");
+    const plain = [await sha256Hex("ada@example.test"), addressKey(hash), mailboxKey(hash)];
     for (const value of ["ada@example.test", W, ...plain]) {
       expect(JSON.stringify(rows)).not.toContain(value);
     }
@@ -1887,6 +1737,7 @@ describe("guestCommsService — reads of the day's counts", () => {
   it("finds every row it counts, sweeps or gives back by an index, however many the day has", async () => {
     const db = freshDb();
     await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
     const statements = recordStatements(db);
     const { layer } = fakeKeyedEmail(
       () => new EmailError({ reason: "dispatch_failed", status: 422 }),
@@ -1894,7 +1745,7 @@ describe("guestCommsService — reads of the day's counts", () => {
     await preview(db, layer);
     await send(db, layer);
     const counting = statements.filter((s) => s.sql.includes("owner_notice_budget"));
-    expect(counting.length).toBeGreaterThanOrEqual(6);
+    expect(counting).toHaveLength(4);
     for (const { sql } of counting) {
       const plan = db.$client.prepare<{ detail: string }, []>(`explain query plan ${sql}`).all();
       const steps = plan.map((step) => step.detail).join("\n");
@@ -1906,29 +1757,6 @@ describe("guestCommsService — reads of the day's counts", () => {
 });
 
 describe("guestCommsService.preview", () => {
-  it("F16b counts an ask only where the send would make one: not at 3 asks, nor within 7 days", async () => {
-    const db = freshDb();
-    const later = new Date(NOW.getTime() + 30 * DAY_MS);
-    const askedBefore = (email: string, requests: number, days: number) =>
-      asked(db, email, requests, new Date(later.getTime() - days * DAY_MS));
-    for (const email of ["ada@example.test", "cy@example.test", "gil@example.test"]) {
-      await seat(db, household(db), email);
-      await confirmed(db, email);
-    }
-    await seat(db, household(db), "bo@example.test");
-    await seat(db, household(db), "dee@example.test");
-    await askedBefore("dee@example.test", 3, 8);
-    await seat(db, household(db), "eve@example.test");
-    await askedBefore("eve@example.test", 1, 1);
-    await seat(db, household(db), "fay@example.test");
-    await askedBefore("fay@example.test", 2, 8);
-    const { layer } = fakeKeyedEmail();
-    const seen = await preview(db, layer, request(), { now: later });
-    expect(seen.toSend).toBe(3);
-    expect(seen.confirmationsToSend).toBe(2);
-    expect(seen.skipped.unconfirmed).toBe(4);
-  });
-
   it("F16 writes and sends nothing, and counts what the send then does", async () => {
     const db = freshDb();
     const home = household(db);
@@ -1951,8 +1779,7 @@ describe("guestCommsService.preview", () => {
         createdAt: NOW,
       })
       .run();
-    await confirmed(db, "bo@example.test");
-    await confirmed(db, "dee@example.test");
+    await unsubscribed(db, "ada@example.test");
     const { calls, layer } = fakeKeyedEmail();
     const before = recordStatements(db);
     const seen = await preview(db, layer);
@@ -1961,7 +1788,6 @@ describe("guestCommsService.preview", () => {
     expect(seen).toEqual({
       delivery: { state: "on" },
       toSend: 1,
-      confirmationsToSend: 1,
       skipped: {
         suppressed: 1,
         host_preview: 1,
@@ -1975,11 +1801,11 @@ describe("guestCommsService.preview", () => {
     });
     await send(db, layer);
     expect(calls[0]!.inputs.filter(isKindMail)).toHaveLength(seen.toSend);
-    expect(calls[0]!.inputs.filter(isConfirmation)).toHaveLength(seen.confirmationsToSend);
   });
 });
 
 describe("guestCommsService — a seat linked to a musubi account", () => {
+  const LINKED_AT = new Date(NOW.getTime() - DAY_MS);
   const linkedWorld = async (
     link: {
       accountEmail?: string | null;
@@ -1992,7 +1818,7 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     const db = freshDb();
     const home = household(db, { withdrawn: own.withdrawn });
     const email = own.email === undefined ? "seat@example.test" : own.email;
-    const linked = await seat(db, home, email, { hostAdded: true });
+    const linked = await seat(db, home, email, { hostAdded: true, givenAt: LINKED_AT });
     insertGuestAccountLink(db, {
       guestId: linked,
       osnAccountId: "acc_ada",
@@ -2003,18 +1829,43 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     return { db, home, linked };
   };
 
-  const stopFromAccount = (db: TestDb, guestId: string) =>
-    Effect.runPromise(
-      guestCommsService
-        .unsubscribe({ weddingId: W, guestId, to: { account: "acc_ada" } }, NOW)
-        .pipe(Effect.provideService(DbService, db)),
+  const run = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
+    Effect.runPromise(effect.pipe(Effect.provideService(DbService, db)));
+  const stop = async (
+    db: TestDb,
+    guestId: string,
+    { email = "account@example.test", osnAccountId = "acc_ada" as string | null, at = NOW } = {},
+  ) =>
+    run(
+      db,
+      guestCommsService.unsubscribe(
+        {
+          weddingId: W,
+          guestId,
+          emailHash: await hashGuestEmail(W, email),
+          osnAccountId,
+          sentAt: LINKED_AT,
+        },
+        at,
+      ),
     );
-  const revoke = (db: TestDb) =>
-    Effect.runPromise(
-      organiserSessionService
-        .revokeAllForProfile("usr_ada")
-        .pipe(Effect.provideService(DbService, db)),
-    );
+  const after = (days: number) => ({ now: new Date(NOW.getTime() + days * DAY_MS) });
+  const give = async (
+    db: TestDb,
+    guestId: string,
+    email: string,
+    at = new Date(NOW.getTime() + MINUTE_MS),
+  ) =>
+    db
+      .update(guests)
+      .set({
+        email,
+        emailHash: await hashGuestEmail(W, email),
+        emailSource: "organiser_attested",
+        emailConsentAt: at,
+      })
+      .where(eq(guests.id, guestId))
+      .run();
 
   it("K4 mails the account's address alone, unasked, with an unsubscribe link naming the account", async () => {
     const { db, linked } = await linkedWorld();
@@ -2030,7 +1881,9 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     expect(await openGuestLink((await LINKS.keys()).unsubscribe, token)).toEqual({
       weddingId: W,
       guestId: linked,
-      to: { account: "acc_ada" },
+      emailHash: await hashGuestEmail(W, "account@example.test"),
+      osnAccountId: "acc_ada",
+      sentAt: NOW,
     });
     expect(db.select().from(emailConfirmationAsks).all()).toEqual([]);
     expect(logFor(db, linked)).toEqual([
@@ -2061,95 +1914,106 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     ]);
   });
 
-  it("K4d reads the account's address only for a send that can deliver", async () => {
-    const readBy = async (run: (db: TestDb) => Promise<unknown>) => {
+  it("K4d reads the account's address only for a send or preview that can deliver", async () => {
+    const readBy = async (act: (db: TestDb) => Promise<unknown>) => {
       const { db } = await linkedWorld();
       const statements = recordStatements(db);
-      await run(db);
-      return statements.filter((s) => /"account_email"\s*,/.test(s.sql)).length;
+      await act(db);
+      return statements.filter((s) => /"account_email"\s*(,|from )/.test(s.sql)).length;
     };
     const { layer } = fakeKeyedEmail();
     expect(await readBy((db) => send(db, layer))).toBe(1);
-    expect(await readBy((db) => preview(db, layer))).toBe(0);
+    expect(await readBy((db) => preview(db, layer))).toBe(1);
     expect(await readBy((db) => send(db, unkeyedEmail().layer))).toBe(0);
+    expect(await readBy((db) => preview(db, unkeyedEmail().layer))).toBe(0);
   });
 
-  const LINKED_AT = new Date(NOW.getTime() - DAY_MS);
-  const told = async (
-    world: { db: TestDb; linked: string },
-    expectation: { mailed: boolean; reason: string | null },
-  ) => {
+  type Got = "mail" | "ask" | "nothing";
+  const told = async (world: { db: TestDb; linked: string }, got: Got, via = true, at = NOW) => {
     const { calls, layer } = fakeKeyedEmail();
-    const seen = await preview(world.db, layer);
-    const result = await send(world.db, layer);
-    expect(sentTo(calls)).toEqual(expectation.mailed ? ["account@example.test"] : []);
-    expect(logFor(world.db, world.linked)).toEqual([
+    const seen = await preview(world.db, layer, request(), { now: at });
+    const { outcomes } = await send(world.db, layer, request(), { now: at });
+    const inputs = calls.flatMap((c) => c.inputs);
+    expect(inputs.map((i) => [i.to, isKindMail(i) ? "mail" : "ask"])).toEqual(
+      got === "nothing" ? [] : [["account@example.test", got]],
+    );
+    const unconfirmed = {
+      kind: "save_the_date",
+      result: "skipped",
+      reason: "unconfirmed",
+      via,
+    } as const;
+    expect(logFor(world.db, world.linked)).toEqual(
+      got === "mail"
+        ? [{ kind: "save_the_date", result: "sent", reason: null, via: true }]
+        : got === "ask"
+          ? [{ kind: "address_confirmation", result: "sent", reason: null, via: true }, unconfirmed]
+          : [unconfirmed],
+    );
+    expect(outcomes).toEqual([
       {
+        guestId: world.linked,
         kind: "save_the_date",
-        result: expectation.mailed ? "sent" : "skipped",
-        reason: expectation.reason,
-        via: true,
+        result: via ? "linked_account" : "skipped",
+        reason: via ? null : "unconfirmed",
       },
     ]);
-    return { seen, outcomes: result.outcomes };
+    expect(seen).toMatchObject({
+      toSend: 0,
+      linkedAccount: via ? 1 : 0,
+      skipped: { unconfirmed: via ? 0 : 1 },
+    });
+    return { seen, outcomes };
   };
 
-  it("K5 K5b tells the hosts only 'linked account', mailed, stopped or unsubscribed at that address", async () => {
-    const open = await linkedWorld({ linkedAt: LINKED_AT });
-    const mailed = await told(open, { mailed: true, reason: null });
-    const stopped = await linkedWorld({ mailStoppedAt: NOW, linkedAt: LINKED_AT });
-    const byLink = await told(stopped, { mailed: false, reason: "suppressed" });
-    const unsubscribed = await linkedWorld({ linkedAt: LINKED_AT });
-    await suppress(unsubscribed.db, "account@example.test", "unsubscribed", null);
-    const byAddress = await told(unsubscribed, { mailed: false, reason: "suppressed" });
-
-    for (const [world, { seen, outcomes }] of [
-      [open, mailed],
-      [stopped, byLink],
-      [unsubscribed, byAddress],
-    ] as const) {
-      expect(seen).toEqual(mailed.seen);
-      expect(seen).toMatchObject({ linkedAccount: 1, toSend: 0 });
-      expect(outcomes).toEqual([
-        {
-          guestId: world.linked,
-          kind: "save_the_date",
-          result: "linked_account",
-          reason: null,
-        },
-      ]);
-    }
+  it("K5 tells the hosts 'linked account' of an account mailed, unsubscribed elsewhere or asked, and 'unconfirmed' of a seat stopped from its account's own email", async () => {
+    const world = () => linkedWorld({ linkedAt: LINKED_AT });
+    const open = await world();
+    await told(open, "mail");
+    const stopped = await world();
+    await stop(stopped.db, stopped.linked);
+    await told(stopped, "nothing", false);
+    const elsewhere = await world();
+    await suppress(elsewhere.db, "account@example.test", "unsubscribed", null);
+    await told(elsewhere, "nothing");
+    const linkedAgain = await linkedWorld({ linkedAt: new Date(NOW.getTime() - MINUTE_MS) });
+    await unsubscribed(linkedAgain.db, "account@example.test");
+    await told(linkedAgain, "ask");
   });
 
-  it.each([
-    ["the moment the link was made", 0, "unsubscribed", false],
-    ["a second before the link was made", -1000, "unsubscribed", true],
-    ["since the link was made, by a removal", 1000, "guest_removed", true],
-  ] as const)(
-    "K5c an unsubscribe at the account's address counts only from the link on: %s",
-    async (_, offset, reason, mailed) => {
-      const world = await linkedWorld({ linkedAt: LINKED_AT });
-      await suppress(
-        world.db,
-        "account@example.test",
-        reason,
-        null,
-        new Date(LINKED_AT.getTime() + offset),
-      );
-      await told(world, { mailed, reason: mailed ? null : "suppressed" });
-    },
-  );
+  it.each<[string, number, "unsubscribed" | "guest_removed", Got]>([
+    ["an unsubscribe a second after the link was made", 1000, "unsubscribed", "nothing"],
+    ["an unsubscribe in the second the link was made", 0, "unsubscribed", "ask"],
+    ["a seat's removal since the link was made", 1000, "guest_removed", "mail"],
+  ])("K5c answers %s at the account's address", async (_, offset, reason, got) => {
+    const world = await linkedWorld({ linkedAt: LINKED_AT });
+    await suppress(
+      world.db,
+      "account@example.test",
+      reason,
+      null,
+      new Date(LINKED_AT.getTime() + offset),
+    );
+    await told(world, got);
+  });
 
   it("K5d an unsubscribe at the seat's own address leaves an account with another address mailed", async () => {
     const world = await linkedWorld({ linkedAt: LINKED_AT });
     await suppress(world.db, "seat@example.test", "unsubscribed", world.linked);
-    await told(world, { mailed: true, reason: null });
+    await told(world, "mail");
+  });
+
+  it("K5e asks nothing at the account's address once an unsubscribe since the link holds it, though one before the link alone would ask", async () => {
+    const world = await linkedWorld({ linkedAt: LINKED_AT });
+    const at = (offset: number) => new Date(LINKED_AT.getTime() + offset);
+    await suppress(world.db, "account@example.test", "unsubscribed", null, at(-DAY_MS));
+    await suppress(world.db, "account@example.test", "unsubscribed", world.linked, at(1000));
+    await told(world, "nothing");
   });
 
   it("K6 never folds a linked seat into an unlinked seat's address", async () => {
     const { db, home } = await linkedWorld();
     await seat(db, home, "account@example.test");
-    await confirmed(db, "account@example.test");
     const { calls, layer } = fakeKeyedEmail();
     await send(db, layer);
     expect(sentTo(calls)).toEqual(["account@example.test", "account@example.test"]);
@@ -2158,7 +2022,6 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   it("K7 K1b falls back to the seat's own address when the link kept none, or was made without the notice", async () => {
     for (const link of [{ accountEmail: null }, { emailNoticeVersion: null }]) {
       const { db, linked } = await linkedWorld(link);
-      await confirmed(db, "seat@example.test");
       const { calls, layer } = fakeKeyedEmail();
       const result = await send(db, layer);
       expect(sentTo(calls)).toEqual(["seat@example.test"]);
@@ -2168,61 +2031,794 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
   });
 
   it.each([
-    ["the account's address, confirmed", "account@example.test", true],
-    ["another address, confirmed", "seat@example.test", true],
-    ["another address, never confirmed", "seat@example.test", false],
-    ["no address", null, false],
+    ["the account's address", "account@example.test", "account@example.test"],
+    ["another address", "seat@example.test", "seat@example.test"],
+    ["no address", null, null],
   ])(
-    "K10 a stop from the link holds once a revoke clears the account's address: a seat with %s",
-    async (_, email, isConfirmed) => {
-      const world = async () => {
-        const made = await linkedWorld({}, { email });
-        if (email !== null && isConfirmed) await confirmed(made.db, email);
-        return made;
-      };
-      const kept = await world();
-      const { layer } = fakeKeyedEmail();
-      const keptSeen = await preview(kept.db, layer);
-      const keptResult = await send(kept.db, layer);
-
-      const { db, linked } = await world();
-      await stopFromAccount(db, linked);
-      await revoke(db);
+    "K10 a stop from the account deletes the address the link kept and leaves the seat any address of its own, unused, which the hosts are told of as of any unsubscribe: a seat with %s",
+    async (_, email, left) => {
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email });
+      await stop(db, linked);
       expect(accountEmails(db)).toEqual({ [linked]: null });
+      const own = db.select().from(guests).where(eq(guests.id, linked)).get();
+      expect(own?.email ?? null).toBe(left);
+      expect(own?.emailHash ?? null).toBe(left === null ? null : await hashGuestEmail(W, left));
       const stopped = fakeKeyedEmail();
-      expect(await preview(db, stopped.layer)).toEqual(keptSeen);
-      const result = await send(db, stopped.layer);
+      const seen = await preview(db, stopped.layer, request(), after(1));
+      const result = await send(db, stopped.layer, request(), after(1));
       expect(stopped.calls).toEqual([]);
-      expect(result).toEqual({
-        ...keptResult,
-        outcomes: [
-          { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
-        ],
+      const held = left === null ? 0 : 1;
+      expect(seen).toMatchObject({
+        toSend: 0,
+        linkedAccount: 0,
+        noAddress: 1 - held,
+        skipped: { unconfirmed: held },
       });
-      expect(keptSeen).toMatchObject({ linkedAccount: 1, noAddress: 0 });
-      expect(result.noAddress).toBe(0);
-      expect(logFor(db, linked)).toEqual([
-        { kind: "save_the_date", result: "skipped", reason: "suppressed", via: true },
+      expect(result.noAddress).toBe(1 - held);
+      const unconfirmed = {
+        kind: "save_the_date",
+        result: "skipped",
+        reason: "unconfirmed",
+      } as const;
+      expect(result.outcomes).toEqual(left === null ? [] : [{ guestId: linked, ...unconfirmed }]);
+      expect(logFor(db, linked)).toEqual(left === null ? [] : [{ ...unconfirmed, via: false }]);
+      expect(await run(db, claimService.getAllGuests(W))).toMatchObject([
+        { guestId: linked, emailUnsubscribed: true },
       ]);
     },
   );
 
-  it("K11 a withdrawn household's linked seat reads the same to the hosts, stopped or not", async () => {
+  const hostSees = async (db: TestDb, at: Date, seats: readonly string[]) => {
+    const { calls, layer } = fakeKeyedEmail();
+    const seen = await preview(db, layer, request(), { now: at });
+    const { outcomes } = await send(db, layer, request(), { now: at });
+    const roster = await run(db, claimService.getAllGuests(W));
+    const inputs = calls.flatMap((c) => c.inputs);
+    return {
+      seen,
+      outcomes: outcomes.filter((o) => seats.includes(o.guestId)),
+      roster: roster
+        .filter((r) => seats.includes(r.guestId))
+        .map(({ guestId, email, emailOptedOut, emailUnsubscribed }) => ({
+          guestId,
+          email,
+          emailOptedOut,
+          emailUnsubscribed,
+        })),
+      went: inputs.map((i) => `${isKindMail(i) ? "mail" : "ask"} ${i.to}`),
+      asks: inputs.filter(isConfirmation),
+    };
+  };
+  const OWN = "seat@example.test";
+  const OF_ACCOUNT = "account@example.test";
+  const minuteAfter = new Date(NOW.getTime() + MINUTE_MS);
+
+  it("K22 an account's stop changes nothing the hosts are told of another household's seats with its address, given before it or since, and mails that address only a request to confirm, at the seat given it since", async () => {
+    const hash = await hashGuestEmail(W, OF_ACCOUNT);
+    const world = async (stopped: boolean) => {
+      sequence = 0;
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email: null });
+      const before = await seat(db, household(db), OF_ACCOUNT, {
+        hostAdded: true,
+        givenAt: LINKED_AT,
+      });
+      if (stopped) await stop(db, linked);
+      const since = await seat(db, household(db), OF_ACCOUNT, {
+        hostAdded: true,
+        givenAt: minuteAfter,
+      });
+      const sees = await hostSees(db, after(1).now, [before, since]);
+      const listed = await run(db, suppressedAmong(W, [hash]));
+      return {
+        ...sees,
+        warned: [before, since].map((id) => listed.of(hash, id)),
+        held: [before, since].map(
+          (id) => db.select().from(guests).where(eq(guests.id, id)).get()?.email,
+        ),
+      };
+    };
+    const open = await world(false);
+    const stopped = await world(true);
+    expect(open.went).toEqual(Array.from({ length: 3 }, () => `mail ${OF_ACCOUNT}`));
+    expect(stopped.went).toEqual([`ask ${OF_ACCOUNT}`]);
+    expect(stopped.outcomes).toEqual(open.outcomes);
+    expect(stopped.roster).toEqual(open.roster);
+    expect(stopped.warned).toEqual([null, null]);
+    expect(stopped.warned).toEqual(open.warned);
+    expect(stopped.held).toEqual([OF_ACCOUNT, OF_ACCOUNT]);
+    expect([stopped.seen.toSend, stopped.seen.skipped]).toEqual([
+      open.seen.toSend,
+      open.seen.skipped,
+    ]);
+  });
+
+  it.each([
+    ["no address of its own", null],
+    ["its own address in the account's mailbox", OF_ACCOUNT],
+  ])(
+    "K22b a confirmation asked for at another seat leaves the account's own seat, with %s its guest gave, as the account's stop left it",
+    async (_, own) => {
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email: own });
+      db.update(guests).set({ emailSource: "guest" }).where(eq(guests.id, linked)).run();
+      await stop(db, linked);
+      const other = await seat(db, household(db), OF_ACCOUNT, {
+        hostAdded: true,
+        givenAt: minuteAfter,
+      });
+      const first = await hostSees(db, after(1).now, [linked]);
+      expect(first.asks).toHaveLength(1);
+      const token = new URL(
+        (first.asks[0]!.data as { confirmUrl: string }).confirmUrl,
+      ).searchParams.get("t")!;
+      const target = await openGuestLink((await LINKS.keys()).confirm, token);
+      expect(target?.guestId).toBe(other);
+      expect(await run(db, guestCommsService.confirm(target!))).toBe("confirmed");
+      const second = await hostSees(db, after(2).now, [linked]);
+      expect(first.roster).toEqual([
+        { guestId: linked, email: own, emailOptedOut: false, emailUnsubscribed: true },
+      ]);
+      expect(second.roster).toEqual(first.roster);
+      expect(second.outcomes).toEqual(first.outcomes);
+      expect(second.seen).toEqual(first.seen);
+      expect(second.went).toEqual([`mail ${OF_ACCOUNT}`]);
+    },
+  );
+
+  it("K22c a stop by the account a seat was linked to before tells the hosts nothing of a stop the seat's next account is caught in", async () => {
+    const world = async (caught: boolean) => {
+      sequence = 0;
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email: null });
+      await stop(db, linked);
+      db.delete(guestAccountLinks).run();
+      insertGuestAccountLink(db, {
+        guestId: linked,
+        osnAccountId: "acc_zed",
+        osnProfileId: "usr_zed",
+        accountEmail: "zed@example.test",
+        linkedAt: NOW,
+      });
+      const other = await seat(db, household(db), "zed@example.test", {
+        hostAdded: true,
+        givenAt: LINKED_AT,
+      });
+      if (caught) {
+        await stop(db, other, { email: "zed@example.test", osnAccountId: null, at: minuteAfter });
+      }
+      return hostSees(db, after(1).now, [linked]);
+    };
+    const open = await world(false);
+    const caught = await world(true);
+    expect(open.outcomes).toEqual([
+      {
+        guestId: expect.any(String),
+        kind: "save_the_date",
+        result: "linked_account",
+        reason: null,
+      },
+    ]);
+    expect(caught.outcomes).toEqual(open.outcomes);
+    expect(caught.roster).toEqual(open.roster);
+    expect(caught.seen.linkedAccount).toBe(open.seen.linkedAccount);
+    expect(caught.went).toEqual([]);
+  });
+
+  it.each([
+    ["no address of its own", null],
+    ["another address of its own", OWN],
+  ])(
+    "K23 an unsubscribe from another seat's email, at the address a linked account keeps, changes nothing the hosts are told of the linked seat with %s, and mails it nothing",
+    async (_, own) => {
+      const world = async (caught: boolean) => {
+        sequence = 0;
+        const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email: own });
+        const other = await seat(db, household(db), OF_ACCOUNT, {
+          hostAdded: true,
+          givenAt: LINKED_AT,
+        });
+        if (caught) {
+          await stop(db, other, { email: OF_ACCOUNT, osnAccountId: null, at: minuteAfter });
+        }
+        return { linked, sees: await hostSees(db, after(1).now, [linked]) };
+      };
+      const open = await world(false);
+      const caught = await world(true);
+      expect(open.sees.outcomes).toEqual([
+        { guestId: open.linked, kind: "save_the_date", result: "linked_account", reason: null },
+      ]);
+      expect(caught.sees.outcomes).toEqual(open.sees.outcomes);
+      expect(caught.sees.roster).toEqual(open.sees.roster);
+      expect(caught.sees.seen.linkedAccount).toBe(1);
+      expect(caught.sees.went).toEqual([]);
+    },
+  );
+
+  it("K24 a stop from an email to a linked account, landing while a send runs, is told of another seat with that address as of an address nobody stopped", async () => {
+    const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT }, { email: null });
+    const other = await seat(db, household(db), OF_ACCOUNT, {
+      hostAdded: true,
+      givenAt: LINKED_AT,
+    });
+    const emailHash = mailboxKey(await hashGuestEmail(W, OF_ACCOUNT));
+    beforeStatement(
+      db,
+      /^insert into "guest_comms_log"/i,
+      () =>
+        void db
+          .insert(emailSuppressions)
+          .values({
+            id: "sup_mid_send",
+            weddingId: W,
+            emailHash,
+            guestId: null,
+            reason: "account_stopped",
+            createdAt: NOW,
+          })
+          .run(),
+    );
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer);
+    expect(sentTo(calls)).toEqual([]);
+    expect(outcomes).toEqual([
+      { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+      { guestId: other, kind: "save_the_date", result: "sent", reason: null },
+    ]);
+    expect(logFor(db, other)).toEqual([
+      { kind: "save_the_date", result: "skipped", reason: "account_stopped", via: false },
+    ]);
+  });
+
+  interface Wedding {
+    readonly db: TestDb;
+    readonly linked: string;
+    readonly home: string;
+    readonly gives: (guestId: string, email: string, minute?: number) => Promise<void>;
+    readonly sends: (minute: number, answer?: KeyedAnswer | "off") => Promise<void>;
+  }
+
+  const bothWays = async (script: (wedding: Wedding) => Promise<void>) => {
+    const world = async (stopped: boolean) => {
+      sequence = 0;
+      const { db, home, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+      if (stopped) await stop(db, linked);
+      db.delete(guestAccountLinks).run();
+      const outcome: string[] = [];
+      const typed: string[] = [];
+      const went: string[] = [];
+      const at = (minute: number) => new Date(NOW.getTime() + DAY_MS + minute * MINUTE_MS);
+      await script({
+        db,
+        home,
+        linked,
+        gives: async (guestId, email, minute = 0) => {
+          await give(db, guestId, email, at(minute));
+        },
+        sends: async (minute, answer) => {
+          const { calls, layer } =
+            answer === "off"
+              ? { calls: [], layer: unkeyedEmail().layer }
+              : fakeKeyedEmail((_, inputs) => answer ?? acceptAll(inputs));
+          const composed: string[] = [];
+          const req = request({
+            compose: (target) => {
+              composed.push(target.guestId);
+              return request().compose(target);
+            },
+          });
+          const seen = await preview(db, layer, req, { now: at(minute) });
+          const { outcomes } = await send(db, layer, req, { now: at(minute) });
+          const unconfirmed = outcomes.filter((o) => o.reason === "unconfirmed").length;
+          expect(seen.skipped.unconfirmed).toBe(unconfirmed);
+          for (const { guestId } of outcomes.filter((o) => o.result === "sent")) {
+            if (composed.includes(guestId)) continue;
+            const { email } = db.select().from(guests).where(eq(guests.id, guestId)).get()!;
+            expect([stopped, email]).toEqual([true, ACCOUNT]);
+          }
+          const ofAccount = outcomes.filter(
+            (o) =>
+              o.guestId !== linked &&
+              db.select().from(guests).where(eq(guests.id, o.guestId)).get()?.email === ACCOUNT,
+          );
+          typed.push(ofAccount.map((o) => `${o.result} ${o.reason}`).join());
+          const ofLinked = outcomes.find((o) => o.guestId === linked);
+          outcome.push(ofLinked === undefined ? "none" : `${ofLinked.result} ${ofLinked.reason}`);
+          const inputs = calls.flatMap((c) => c.inputs);
+          went.push(inputs.map((i) => `${isKindMail(i) ? "mail" : "ask"} ${i.to}`).join());
+        },
+      });
+      return { outcome, typed, went };
+    };
+    return [await world(false), await world(true)] as const;
+  };
+
+  const SEAT = "seat@example.test";
+  const ACCOUNT = "account@example.test";
+  const held = (sends: number) => Array.from({ length: sends }, () => "skipped unconfirmed");
+  const AS_OPEN = "as without the stop";
+  it.each<
+    [string, (wedding: Wedding) => Promise<void>, string[], string[], string[] | typeof AS_OPEN]
+  >([
+    [
+      "sends at once, again within 10 minutes and again after",
+      async ({ sends }) => {
+        for (const minute of [0, 5, 11]) await sends(minute);
+      },
+      [`mail ${SEAT}`, "", `mail ${SEAT}`],
+      ["", "", ""],
+      held(3),
+    ],
+    [
+      "types the account's address, then the same with a tag, at a provider not known to fold spellings",
+      async ({ db, linked, gives, sends }) => {
+        await gives(linked, ACCOUNT);
+        await gives(await seat(db, household(db), null), "account+probe@example.test");
+        await sends(0);
+        await sends(8 * 24 * 60);
+      },
+      Array.from({ length: 2 }, () => `mail ${ACCOUNT},mail account+probe@example.test`),
+      Array.from({ length: 2 }, () => `ask ${ACCOUNT},mail account+probe@example.test`),
+      AS_OPEN,
+    ],
+    [
+      "gives the address to a second seat of the household between two sends",
+      async ({ db, gives, sends }) => {
+        const home = household(db);
+        const first = await seat(db, home, null);
+        await gives(await seat(db, home, null), ACCOUNT);
+        await sends(0);
+        await gives(first, ACCOUNT, 1);
+        for (const minute of [2, 11, 13]) await sends(minute);
+      },
+      [`mail ${SEAT},mail ${ACCOUNT}`, `mail ${ACCOUNT}`, `mail ${SEAT}`, `mail ${ACCOUNT}`],
+      [`ask ${ACCOUNT}`, "", "", ""],
+      held(4),
+    ],
+    [
+      "has a seat nobody stopped, with the same address, after the stopped one",
+      async ({ db, home, linked, gives, sends }) => {
+        await seat(db, home, SEAT, { givenAt: LINKED_AT });
+        await sends(0);
+        await sends(1);
+        await gives(linked, "other@example.test", 2);
+        await sends(3);
+      },
+      [`mail ${SEAT}`, "", `mail ${SEAT}`],
+      [`mail ${SEAT}`, "", "mail other@example.test"],
+      [...held(2), "sent null"],
+    ],
+    [
+      "gives the address again to a second seat of its household",
+      async ({ db, home, gives, sends }) => {
+        await gives(await seat(db, home, null), SEAT);
+        await sends(0);
+      },
+      [`mail ${SEAT}`],
+      [`ask ${SEAT}`],
+      held(1),
+    ],
+    [
+      "sends with delivery off, twice, then on",
+      async ({ sends }) => {
+        await sends(0, "off");
+        await sends(1, "off");
+        await sends(2);
+      },
+      ["", "", `mail ${SEAT}`],
+      ["", "", ""],
+      held(3),
+    ],
+    [
+      "types the account's address and sends with delivery off, then on, again within 10 minutes, off after, and on",
+      async ({ linked, gives, sends }) => {
+        await gives(linked, ACCOUNT);
+        await sends(0, "off");
+        for (const minute of [1, 5]) await sends(minute);
+        await sends(12, "off");
+        await sends(14);
+      },
+      ["", `mail ${ACCOUNT}`, "", "", `mail ${ACCOUNT}`],
+      ["", `ask ${ACCOUNT}`, "", "", ""],
+      AS_OPEN,
+    ],
+    [
+      "types the account's address on seats of two households and sends with delivery off, then on",
+      async ({ db, gives, sends }) => {
+        for (let i = 0; i < 2; i += 1) await gives(await seat(db, household(db), null), ACCOUNT);
+        await sends(0, "off");
+        await sends(1);
+      },
+      ["", `mail ${SEAT},mail ${ACCOUNT},mail ${ACCOUNT}`],
+      ["", `ask ${ACCOUNT}`],
+      held(2),
+    ],
+    [
+      "sends in a batch Resend refuses, then again",
+      async ({ db, linked, gives, sends }) => {
+        await gives(linked, ACCOUNT);
+        await seat(db, household(db), "bo@example.test");
+        await sends(0, new EmailError({ reason: "dispatch_failed", status: 422 }));
+        await sends(1);
+      },
+      Array.from({ length: 2 }, () => `mail ${ACCOUNT},mail bo@example.test`),
+      Array.from({ length: 2 }, () => `ask ${ACCOUNT},mail bo@example.test`),
+      AS_OPEN,
+    ],
+    [
+      "sends in a batch Resend does not answer, then again",
+      async ({ db, sends }) => {
+        await seat(db, household(db), "bo@example.test");
+        await sends(0, "hang");
+        await sends(1);
+      },
+      [`mail ${SEAT},mail bo@example.test,mail ${SEAT},mail bo@example.test`, ""],
+      ["mail bo@example.test,mail bo@example.test", ""],
+      held(2),
+    ],
+    [
+      "gives an address that was already unsubscribed",
+      async ({ db, linked, gives, sends }) => {
+        await suppress(db, ACCOUNT, "unsubscribed", null, LINKED_AT);
+        await gives(linked, ACCOUNT);
+        await sends(0);
+      },
+      [`ask ${ACCOUNT}`],
+      [`ask ${ACCOUNT}`],
+      held(1),
+    ],
+    [
+      "gives back an address its guest removed",
+      async ({ db, linked, gives, sends }) => {
+        await run(
+          db,
+          guestEmailService.removeOwn({
+            guestId: linked,
+            weddingId: W,
+            email: SEAT,
+            rsvpClosed: false,
+          }),
+        );
+        await gives(linked, SEAT);
+        await sends(0);
+      },
+      [""],
+      [""],
+      ["skipped suppressed"],
+    ],
+    [
+      "sends while the address itself is unsubscribed",
+      async ({ db, sends }) => {
+        const emailHash = mailboxKey(await hashGuestEmail(W, SEAT));
+        const row = { id: "sup_now", weddingId: W, emailHash, guestId: null, createdAt: NOW };
+        beforeStatement(
+          db,
+          /^insert into "guest_comms_log"/i,
+          () =>
+            void db
+              .insert(emailSuppressions)
+              .values({ ...row, reason: "unsubscribed" })
+              .run(),
+        );
+        await sends(0);
+      },
+      [""],
+      [""],
+      held(1),
+    ],
+  ])(
+    "K18 a host who %s is told of the seat a linked account stopped as of any unsubscribe, and of the account's own address, wherever it is typed, as of an address nobody stopped",
+    async (_, script, open, stopped, outcome) => {
+      const [without, withStop] = await bothWays(script);
+      expect(without.went).toEqual(open);
+      expect(withStop.went).toEqual(stopped);
+      expect(withStop.outcome).toEqual(outcome === AS_OPEN ? without.outcome : outcome);
+      expect(withStop.typed).toEqual(without.typed);
+    },
+  );
+
+  it("K18b a host whose send stops between two batches is told of the seat a linked account stopped as unconfirmed in either, and of the account's own address as of an address nobody stopped", async () => {
+    const rateLimited = new EmailError({ reason: "rate_limited", status: 429 });
+    const outcomesOf = async (answers: KeyedAnswer[]) => {
+      const seen: string[][] = [];
+      await bothWays(async ({ db, linked, gives }) => {
+        const early = await seat(db, household(db), null);
+        await many(db, 120);
+        const late = await seat(db, household(db), null);
+        await gives(early, ACCOUNT);
+        await gives(late, "account+probe@example.test");
+        const { calls, layer } = fakeKeyedEmail(
+          (call, inputs) => answers[call] ?? acceptAll(inputs),
+        );
+        const { outcomes } = await send(db, layer, request(), after(1));
+        expect(calls).toHaveLength(answers.length);
+        seen.push(
+          outcomes
+            .filter((o) => [linked, early, late].includes(o.guestId))
+            .map((o) => `${o.result} ${o.reason}`),
+        );
+      });
+      return seen;
+    };
+    const taken: KeyedAnswer = { accepted: 100, refused: 0, refusedIndexes: [] };
+    const limited = "not_sent rate_limited";
+    expect(await outcomesOf([rateLimited])).toEqual([
+      [limited, limited, limited],
+      ["skipped unconfirmed", limited, limited],
+    ]);
+    expect(await outcomesOf([taken, rateLimited])).toEqual([
+      ["sent null", "sent null", limited],
+      ["skipped unconfirmed", "sent null", limited],
+    ]);
+  });
+
+  it("K18c tells the hosts what it logs of an address a linked account stopped, and mails the rest of its batch", async () => {
+    const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+    await stop(db, linked);
+    db.delete(guestAccountLinks).run();
+    const logged = [
+      { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
+    ] as const;
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer, request(), after(1));
+    expect(outcomes).toMatchObject([{ guestId: linked, result: "skipped", reason: "unconfirmed" }]);
+    expect(logFor(db, linked)).toEqual([...logged]);
+    expect(calls).toEqual([]);
+
+    const refused = await seat(db, household(db), "refused@example.test");
+    const taken = await seat(db, household(db), "taken@example.test");
+    const next = fakeKeyedEmail(() => ({ accepted: 1, refused: 1, refusedIndexes: [0] }));
+    const second = await send(db, next.layer, request(), after(2));
+    expect(sentTo(next.calls)).toEqual(["refused@example.test", "taken@example.test"]);
+    expect(second.outcomes).toMatchObject([
+      { guestId: linked, result: "skipped", reason: "unconfirmed" },
+      { guestId: refused, result: "failed" },
+      { guestId: taken, result: "sent" },
+    ]);
+    expect(logFor(db, linked)).toEqual([...logged, ...logged]);
+  });
+
+  it("K19 a stop from an email sent before the account changed its address stops the account and that old mailbox, and leaves the account's new address to every other seat", async () => {
+    const NEW = "account.new@example.test";
+    const world = async (changed: boolean) => {
+      sequence = 0;
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+      const other = await seat(db, household(db), NEW);
+      const old = await seat(db, household(db), "account@example.test");
+      if (changed) db.update(guestAccountLinks).set({ accountEmail: NEW }).run();
+      await stop(db, linked);
+      const newMailbox = mailboxKey(await hashGuestEmail(W, NEW));
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer, request(), after(1));
+      const roster = await run(db, claimService.getAllGuests(W));
+      return {
+        link: db
+          .select({
+            accountEmail: guestAccountLinks.accountEmail,
+            stopped: guestAccountLinks.mailStoppedAt,
+          })
+          .from(guestAccountLinks)
+          .all()
+          .map(({ accountEmail, stopped }) => [accountEmail, stopped !== null]),
+        emails: [other, old].map(
+          (id) => db.select().from(guests).where(eq(guests.id, id)).get()?.email ?? null,
+        ),
+        unsubscribed: [linked, other, old].map(
+          (id) => roster.find((r) => r.guestId === id)?.emailUnsubscribed,
+        ),
+        stopsOfNew: db
+          .select()
+          .from(emailSuppressions)
+          .all()
+          .filter((r) => r.emailHash.endsWith(newMailbox)).length,
+        mailed: sentTo(calls),
+      };
+    };
+    const before = await world(false);
+    const changed = await world(true);
+    expect(changed).toEqual(before);
+    expect(changed).toEqual({
+      link: [[null, true]],
+      emails: [NEW, "account@example.test"],
+      unsubscribed: [true, false, false],
+      stopsOfNew: 0,
+      mailed: [NEW, "account@example.test"],
+    });
+  });
+
+  it("K18d logs what it held of the account's own address, typed on another seat, as account_stopped, beside the request to confirm, and tells the hosts it went", async () => {
+    const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+    await stop(db, linked);
+    db.delete(guestAccountLinks).run();
+    const typed = await seat(db, household(db), null);
+    await give(db, typed, "account@example.test");
+    const open = await seat(db, household(db), "open@example.test");
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer, request(), after(1));
+    expect(outcomes).toEqual([
+      { guestId: linked, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+      { guestId: typed, kind: "save_the_date", result: "sent", reason: null },
+      { guestId: open, kind: "save_the_date", result: "sent", reason: null },
+    ]);
+    expect([logFor(db, typed), logFor(db, open)]).toEqual([
+      [
+        { kind: "address_confirmation", result: "sent", reason: null, via: false },
+        { kind: "save_the_date", result: "skipped", reason: "account_stopped", via: false },
+      ],
+      [{ kind: "save_the_date", result: "sent", reason: null, via: false }],
+    ]);
+    expect(
+      calls.flatMap((c) => c.inputs).map((i) => [isKindMail(i) ? "mail" : "ask", i.to]),
+    ).toEqual([
+      ["ask", "account@example.test"],
+      ["mail", "open@example.test"],
+    ]);
+  });
+
+  it("K14 an address stopped at one seat stops the link that keeps it elsewhere, mails that seat nothing, and tells the hosts of it as before", async () => {
+    const world = async (stopped: boolean) => {
+      sequence = 0;
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+      const other = await seat(db, household(db), "account@example.test");
+      if (stopped) await stop(db, other, { osnAccountId: null });
+      const { calls, layer } = fakeKeyedEmail();
+      const seen = await preview(db, layer, request(), after(1));
+      const { outcomes } = await send(db, layer, request(), after(1));
+      return { db, linked, seen, calls, ofLinked: outcomes.filter((o) => o.guestId === linked) };
+    };
+    const before = await world(false);
+    const { db, linked, seen, calls, ofLinked } = await world(true);
+    expect(sentTo(before.calls)).toEqual(["account@example.test", "account@example.test"]);
+    expect(calls).toEqual([]);
+    expect(accountEmails(db)).toEqual({ [linked]: null });
+    expect(db.select().from(guests).where(eq(guests.id, linked)).get()?.email).toBe(
+      "seat@example.test",
+    );
+    expect([before.seen.linkedAccount, seen.linkedAccount]).toEqual([1, 1]);
+    expect(seen).toMatchObject({ toSend: 0, noAddress: 1, skipped: { unconfirmed: 0 } });
+    expect(ofLinked).toEqual(before.ofLinked);
+    expect(ofLinked).toEqual([
+      { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+    ]);
+  });
+
+  it.each([
+    ["the one it had", null, null],
+    ["another given since", "new@example.test", "mail"],
+    ["the one it had, given again since", "seat@example.test", "ask"],
+  ])(
+    "K15 mails a stopped account's seat at its own address only when that was given after the stop: %s",
+    async (_, given, got) => {
+      const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+      await stop(db, linked);
+      if (given !== null) await give(db, linked, given);
+      const { calls, layer } = fakeKeyedEmail();
+      const mailed = got === "mail" ? 1 : 0;
+      expect(await preview(db, layer, request(), after(1))).toMatchObject({
+        linkedAccount: 0,
+        toSend: mailed,
+        skipped: { unconfirmed: 1 - mailed },
+      });
+      const { outcomes } = await send(db, layer, request(), after(1));
+      expect(
+        calls.flatMap((c) => c.inputs).map((i) => `${isKindMail(i) ? "mail" : "ask"} ${i.to}`),
+      ).toEqual(got === null ? [] : [`${got} ${given}`]);
+      expect(outcomes).toEqual([
+        {
+          guestId: linked,
+          kind: "save_the_date",
+          ...(mailed === 1
+            ? { result: "sent", reason: null }
+            : { result: "skipped", reason: "unconfirmed" }),
+        },
+      ]);
+    },
+  );
+
+  it("K16 asks a mailbox once, where an account's link and another seat have it", async () => {
+    const { db, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+    const typed = await seat(db, household(db), "account@example.test");
+    const before = new Date(LINKED_AT.getTime() - 1000);
+    await suppress(db, "account@example.test", "unsubscribed", null, before);
+    const { calls, layer } = fakeKeyedEmail();
+    const { outcomes } = await send(db, layer);
+    expect(sentTo(calls)).toEqual(["account@example.test"]);
+    expect(outcomes).toEqual([
+      { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+      { guestId: typed, kind: "save_the_date", result: "skipped", reason: "unconfirmed" },
+    ]);
+  });
+
+  it.each<[string, number, (db: TestDb) => void]>([
+    [
+      "the address is unsubscribed again",
+      0,
+      (db) => void db.update(emailSuppressions).set({ createdAt: NOW }).run(),
+    ],
+    ["the address is confirmed", 0, (db) => void db.delete(emailSuppressions).run()],
+    [
+      "the link is stopped",
+      0,
+      (db) => void db.update(guestAccountLinks).set({ mailStoppedAt: NOW }).run(),
+    ],
+    ["the link goes", 0, (db) => void db.delete(guestAccountLinks).run()],
+    ["nothing else happens", 1, () => undefined],
+  ])("K17 after %s since the send read it, asks the account %d times", async (_, asks, change) => {
+    const { db } = await linkedWorld({ linkedAt: LINKED_AT });
+    const before = new Date(LINKED_AT.getTime() - 1000);
+    await suppress(db, "account@example.test", "unsubscribed", null, before);
+    beforeStatement(db, /^insert into "email_confirmation_asks"/i, () => change(db));
+    const { calls, layer } = fakeKeyedEmail();
+    await send(db, layer);
+    expect(sentTo(calls)).toHaveLength(asks);
+  });
+
+  it.each<[string, number, (db: TestDb, row: { emailHash: string; guestId: string }) => void]>([
+    [
+      "the address is unsubscribed again",
+      0,
+      (db) => void db.update(emailSuppressions).set({ createdAt: NOW }).run(),
+    ],
+    [
+      "its guest removes it and the hosts add it back",
+      0,
+      (db, row) =>
+        void db
+          .insert(emailSuppressions)
+          .values({
+            ...row,
+            id: "sup_own",
+            weddingId: W,
+            reason: "guest_removed_own",
+            createdAt: new Date(NOW.getTime() - MINUTE_MS),
+          })
+          .run(),
+    ],
+    ["nothing else happens", 1, () => undefined],
+  ])(
+    "K17b after %s since the send read it, asks a seat's own address %d times",
+    async (_, asks, change) => {
+      const db = freshDb();
+      const guestId = await seat(db, household(db), "ada@example.test");
+      await unsubscribed(db, "ada@example.test");
+      const emailHash = addressKey(await hashGuestEmail(W, "ada@example.test"));
+      beforeStatement(db, /^insert into "email_confirmation_asks"/i, () =>
+        change(db, { emailHash, guestId }),
+      );
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer);
+      expect(sentTo(calls)).toHaveLength(asks);
+    },
+  );
+
+  it("K11 a withdrawn household's linked seat reads 'linked account' while the link keeps the account's address or a stop from another seat's email took it, and 'withdrawn' once a stop from its account's own email did", async () => {
     const kept = await linkedWorld({}, { withdrawn: true });
+    const caught = await linkedWorld(
+      { accountEmail: null, mailStoppedAt: NOW },
+      { withdrawn: true },
+    );
     const stopped = await linkedWorld(
       { accountEmail: null, mailStoppedAt: NOW },
       { withdrawn: true },
     );
-    for (const { db, linked } of [kept, stopped]) {
+    markStoppedByItsAccount(stopped.db, stopped.linked, NOW);
+    for (const [{ db, linked }, via] of [
+      [kept, true],
+      [caught, true],
+      [stopped, false],
+    ] as const) {
       const { calls, layer } = fakeKeyedEmail();
-      expect(await preview(db, layer)).toMatchObject({ linkedAccount: 1, noAddress: 0 });
+      expect(await preview(db, layer)).toMatchObject({
+        linkedAccount: via ? 1 : 0,
+        skipped: { withdrawn: via ? 0 : 1 },
+        noAddress: 0,
+      });
       const result = await send(db, layer);
       expect(calls).toEqual([]);
       expect(logFor(db, linked)).toEqual([
-        { kind: "save_the_date", result: "skipped", reason: "withdrawn", via: true },
+        { kind: "save_the_date", result: "skipped", reason: "withdrawn", via },
       ]);
       expect(result.outcomes).toEqual([
-        { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null },
+        via
+          ? { guestId: linked, kind: "save_the_date", result: "linked_account", reason: null }
+          : { guestId: linked, kind: "save_the_date", result: "skipped", reason: "withdrawn" },
       ]);
     }
   });
@@ -2245,14 +2841,10 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     ],
   ];
 
-  async function removedWorld(
-    remove: Remove,
-    link: { mailStoppedAt?: Date } = {},
-    own: { email?: string | null } = {},
-  ) {
-    const world = await linkedWorld(link, own);
-    await confirmed(world.db, "seat@example.test");
+  async function removedWorld(remove: Remove, stopped: boolean) {
+    const world = await linkedWorld({ linkedAt: LINKED_AT });
     const shares = await seat(world.db, household(world.db), "seat@example.test");
+    if (stopped) await stop(world.db, world.linked);
     await Effect.runPromise(
       remove(world.home, world.linked).pipe(
         Effect.provideService(DbService, world.db),
@@ -2263,143 +2855,81 @@ describe("guestCommsService — a seat linked to a musubi account", () => {
     return { ...world, shares };
   }
 
-  const rowsFor = (db: TestDb) =>
-    db
-      .select({
-        guestId: emailSuppressions.guestId,
-        emailHash: emailSuppressions.emailHash,
-        reason: emailSuppressions.reason,
-        createdAt: emailSuppressions.createdAt,
-      })
-      .from(emailSuppressions)
-      .all();
-
   describe.each(removals)("when %s", (_, remove) => {
-    const STOPPED_AT = new Date(NOW.getTime() - DAY_MS);
-
-    it("K13 a stop on the link carries to the seat's own address, for that seat alone, until the guest saves it again", async () => {
-      const { db, linked, shares } = await removedWorld(remove, { mailStoppedAt: STOPPED_AT });
-      const emailHash = await hashGuestEmail(W, "seat@example.test");
-      expect(rowsFor(db)).toEqual([
-        { guestId: linked, emailHash, reason: "account_stopped", createdAt: STOPPED_AT },
-      ]);
-      const first = fakeKeyedEmail();
-      await send(db, first.layer);
-      expect(sentTo(first.calls)).toEqual(["seat@example.test"]);
-      expect(logFor(db, linked)).toEqual([
-        { kind: "save_the_date", result: "skipped", reason: "suppressed", via: false },
-      ]);
-      expect(logFor(db, shares)[0]).toMatchObject({ result: "sent" });
-
-      await Effect.runPromise(
-        guestEmailService
-          .setOwn(
-            {
-              guestId: linked,
-              weddingId: W,
-              email: "seat@example.test",
-              rsvpClosed: false,
-              optOuts: 1,
-            },
-            "seat@example.test",
-          )
-          .pipe(Effect.provideService(DbService, db)),
-      );
-      const second = fakeKeyedEmail();
-      await send(db, second.layer, request({ kind: "event_update" }));
-      expect(sentTo(second.calls)).toEqual(["seat@example.test", "seat@example.test"]);
-      expect(logFor(db, linked).map(({ kind, reason }) => [kind, reason])).toEqual([
-        ["address_confirmation", null],
-        ["event_update", "unconfirmed"],
-        ["save_the_date", "suppressed"],
+    it("K13 a stop from the account outlives the link, at its address and the seat's own, for every seat given either", async () => {
+      const { db, linked, shares } = await removedWorld(remove, true);
+      await give(db, linked, "seat@example.test");
+      await give(db, shares, "account@example.test");
+      const { calls, layer } = fakeKeyedEmail();
+      await send(db, layer, request(), after(1));
+      expect(calls.flatMap((c) => c.inputs).map((i) => [i.to, isConfirmation(i)])).toEqual([
+        ["seat@example.test", true],
+        ["account@example.test", true],
       ]);
     });
 
-    it.each([["other@example.test"], [null]])(
-      "K13e a stop holds at an address the seat had before, with %p on it when the link went",
-      async (meanwhile) => {
-        const { db, linked, shares } = await removedWorld(
-          remove,
-          { mailStoppedAt: STOPPED_AT },
-          { email: meanwhile },
-        );
-        const emailHash = await hashGuestEmail(W, "seat@example.test");
-        db.update(guests)
-          .set({ email: "seat@example.test", emailHash, emailSource: "organiser_attested" })
-          .where(eq(guests.id, linked))
-          .run();
-        const { calls, layer } = fakeKeyedEmail();
-        await send(db, layer);
-        expect(logFor(db, linked)).toEqual([
-          { kind: "address_confirmation", result: "sent", reason: null, via: false },
-          { kind: "save_the_date", result: "skipped", reason: "unconfirmed", via: false },
-        ]);
-        expect(logFor(db, shares)).toEqual([
-          { kind: "save_the_date", result: "sent", reason: null, via: false },
-        ]);
-        expect(calls[0]!.inputs.filter(isKindMail)).toHaveLength(1);
-      },
-    );
-
     it("K13b a link nobody stopped leaves no stop behind", async () => {
-      const { db, linked } = await removedWorld(remove);
-      expect(rowsFor(db)).toEqual([]);
+      const { db, linked } = await removedWorld(remove, false);
+      expect(db.select().from(emailSuppressions).all()).toEqual([]);
       const { calls, layer } = fakeKeyedEmail();
       await send(db, layer);
       expect(logFor(db, linked)[0]).toMatchObject({ result: "sent", via: false });
       expect(sentTo(calls)).toEqual(["seat@example.test", "seat@example.test"]);
     });
-
-    it("K13c a stopped link of a seat with no address of its own leaves no row", async () => {
-      const { db } = await removedWorld(remove, { mailStoppedAt: STOPPED_AT }, { email: null });
-      expect(rowsFor(db)).toEqual([]);
-    });
   });
 
-  it("K13d an opt-out the seat already holds keeps its own reason when a stop is carried", async () => {
-    const { db, home, linked } = await linkedWorld({ mailStoppedAt: NOW });
-    await suppress(db, "seat@example.test", "unsubscribed", linked);
-    const before = rowsFor(db);
-    await Effect.runPromise(
-      accountLinkService
-        .unlink({ familyId: home, guestId: linked, osnAccountId: "acc_ada" })
-        .pipe(Effect.provideService(DbService, db)),
-    );
-    expect(rowsFor(db)).toEqual(before);
-  });
-
-  it("K12 unlinking and linking again undoes a stop made from the link", async () => {
-    const { db, home, linked } = await linkedWorld();
-    await stopFromAccount(db, linked);
-    await revoke(db);
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const seatLink = { familyId: home, guestId: linked, osnAccountId: "acc_ada" };
-        yield* accountLinkService.unlink(seatLink);
-        db.insert(organiserSessions)
-          .values({
-            id: "oss_ada",
-            token: "tok_ada",
+  it("K12 neither a sign-in nor linking again restarts a stopped account's mail: linking again asks, and the mailbox's answer does", async () => {
+    const { db, home, linked } = await linkedWorld({ linkedAt: LINKED_AT });
+    await asked(db, "account@example.test", 3, new Date(NOW.getTime() - 8 * DAY_MS));
+    await stop(db, linked);
+    const signIn = async () => {
+      const { token } = await run(
+        db,
+        organiserSessionService.create(
+          {
             osnProfileId: "usr_ada",
             osnSub: "pw_ada",
-            expiresAt: new Date(Date.now() + DAY_MS),
-            createdAt: NOW,
-          })
-          .run();
-        yield* accountLinkService.link({
-          ...seatLink,
-          osnProfileId: "usr_ada",
-          emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
-          signIn: { id: "oss_ada", email: "Account@example.test", displayName: null },
-          confirmed: true,
-        });
-      }).pipe(Effect.provideService(DbService, db)),
+            email: "Account@example.test",
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        ),
+      );
+      return run(db, organiserSessionService.validate(token));
+    };
+    const session = await signIn();
+    expect(accountEmails(db)).toEqual({ [linked]: null });
+    const seatLink = { familyId: home, guestId: linked, osnAccountId: "acc_ada" };
+    await run(db, accountLinkService.unlink(seatLink));
+    await run(
+      db,
+      accountLinkService.link({
+        ...seatLink,
+        osnProfileId: "usr_ada",
+        emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version,
+        signIn: session,
+        confirmed: true,
+      }),
     );
-    const { calls, layer } = fakeKeyedEmail();
-    await send(db, layer);
-    expect(sentTo(calls)).toEqual(["account@example.test"]);
-    expect(logFor(db, linked)).toEqual([
-      { kind: "save_the_date", result: "sent", reason: null, via: true },
+    await signIn();
+    expect(accountEmails(db)).toEqual({ [linked]: "account@example.test" });
+
+    const first = fakeKeyedEmail();
+    await send(db, first.layer, request(), after(1));
+    const inputs = first.calls.flatMap((c) => c.inputs);
+    expect(inputs.map((i) => [i.to, isConfirmation(i)])).toEqual([["account@example.test", true]]);
+    expect(await askRow(db, "account@example.test")).toMatchObject({ requests: 1 });
+
+    const { confirmUrl } = inputs[0]!.data as { confirmUrl: string };
+    const token = new URL(confirmUrl).searchParams.get("t")!;
+    const target = await openGuestLink((await LINKS.keys()).confirm, token);
+    expect(await run(db, guestCommsService.confirm(target!))).toBe("confirmed");
+    const second = fakeKeyedEmail();
+    await send(db, second.layer, request(), after(2));
+    expect(second.calls.flatMap((c) => c.inputs).map((i) => [i.to, isKindMail(i)])).toEqual([
+      ["account@example.test", true],
     ]);
   });
 });

@@ -1,8 +1,9 @@
-import { families, guestAccountLinks, guests } from "@cire/db";
+import { emailSuppressions, families, guestAccountLinks, guests } from "@cire/db";
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { eq } from "drizzle-orm";
 
 import type { TestDb } from "../../src/db/setup";
+import { linkStopKey } from "../../src/services/email-suppression";
 
 /**
  * Link `guestId`'s seat to an OSN account the way `accountLinkService.link`
@@ -61,4 +62,29 @@ export function accountEmails(db: TestDb): Record<string, string | null> {
       .all()
       .map((r) => [r.guestId, r.email]),
   );
+}
+
+/**
+ * Mark `guestId`'s link as stopped from an email to its own account, as an
+ * account's unsubscribe leaves it beside `mail_stopped_at`: the row that tells the
+ * hosts of the stop. A link stopped with no such row was stopped from an email to
+ * somebody else.
+ */
+export function markStoppedByItsAccount(db: TestDb, guestId: string, at = new Date()): void {
+  const link = db
+    .select({ id: guestAccountLinks.id, weddingId: guestAccountLinks.weddingId })
+    .from(guestAccountLinks)
+    .where(eq(guestAccountLinks.guestId, guestId))
+    .get();
+  if (!link) throw new Error(`no link for ${guestId}`);
+  db.insert(emailSuppressions)
+    .values({
+      id: crypto.randomUUID(),
+      weddingId: link.weddingId,
+      emailHash: linkStopKey(link.id),
+      guestId,
+      reason: "account_stopped",
+      createdAt: at,
+    })
+    .run();
 }

@@ -63,7 +63,6 @@ const LIMITER_OPTIONS = [
   "weddingCreateLimiter",
   "remintLimiter",
   "hostLimiter",
-  "guestLinkLimiter",
   "weddingLifecycleLimiter",
   "taskWriteLimiter",
   "handleSearchLimiter",

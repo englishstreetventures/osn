@@ -52,7 +52,6 @@ import {
 } from "./routes/invite";
 import { createInviteFaqRoutes } from "./routes/invite-faq";
 import { createOrganiserAccountRoutes } from "./routes/organiser-account";
-import { createOrganiserAccountLinkRoutes } from "./routes/organiser-account-link";
 import { createOrganiserChangeRoutes } from "./routes/organiser-changes";
 import { createOrganiserEnquiriesRoutes } from "./routes/organiser-enquiries";
 import { createOrganiserHandleSearchRoutes } from "./routes/organiser-handle-search";
@@ -162,7 +161,6 @@ const defaultExportLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_0
 const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 60_000 });
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
-const defaultGuestLinkLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
@@ -272,8 +270,6 @@ export interface AppOptions {
   remintLimiter?: RateLimiterBackend;
   /** Override the co-host add/remove rate limiter (useful for testing). */
   hostLimiter?: RateLimiterBackend;
-  /** Override the host's removal-of-a-guest's-account-link rate limiter (useful for testing). */
-  guestLinkLimiter?: RateLimiterBackend;
   /** Override the wedding delete + restore rate limiter (useful for testing). */
   weddingLifecycleLimiter?: RateLimiterBackend;
   /** Override the removal-of-a-host's-data rate limiter (useful for testing). */
@@ -723,7 +719,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
     hostLimiter = defaultHostLimiter,
-    guestLinkLimiter = defaultGuestLinkLimiter,
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
@@ -1102,7 +1097,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
     .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
-    .use(createOrganiserAccountLinkRoutes(db, osnAuthOptions, guestLinkLimiter))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
     .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))

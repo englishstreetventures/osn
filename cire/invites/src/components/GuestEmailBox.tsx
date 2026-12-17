@@ -33,12 +33,20 @@ import { readMail } from "./utils";
  * it are stopped it says that and offers "Start emails again": the same save,
  * of the same address, with the consent box ticked afresh, before the deadline
  * and after it. When someone else in the household made the stop, the save
- * does not undo it, and the note says who can. While the member's musubi
- * account is linked, the box says the emails go to that account; it knows no
- * more than the API tells the household, which is neither the account's
- * address nor whether its emails are stopped. A stop made in another household
- * is not told either, so a plain address is said to be for the emails, never
- * that they will come.
+ * does not undo it, and the note says who can.
+ *
+ * An unsubscribe, from the link in an email, takes the address off the seat:
+ * the form says so, and what adding it again does. No save lifts one. An
+ * unsubscribed address that is given again offers the same button, and what
+ * follows is an email asking it to confirm, which the box says. After the
+ * deadline that form still stands, since the API takes the address back; it
+ * refuses any other, and the box says why.
+ *
+ * While the member's musubi account is linked, the box says the emails go to
+ * that account; it knows no more than the API tells the household, which is
+ * neither the account's address nor whether its emails are stopped. A stop or
+ * an unsubscribe made in another household is not told either, so a plain
+ * address is said to be for the emails, never that they will come.
  *
  * Purely additive, like the account-link box: a failure says so in the box and
  * never touches the invite around it. Its buttons are named for the address
@@ -82,6 +90,11 @@ const CLOSED_NOTE = "RSVPs have closed, so we can’t take a new email address."
 const REMOVED_OWN_NOTE = "Removed. We’ve deleted that address from your invitation.";
 const STARTED_NOTE =
   "You’ve asked for wedding emails to this address again. We may email you first to confirm it.";
+const UNSUBSCRIBED_NOTE =
+  "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.";
+const UNSUBSCRIBED_AWAY =
+  "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. We’ll then ask you by email to confirm it.";
+const TAKES_BACK_ONLY = "RSVPs have closed, so we can only take back the address you had.";
 const STILL_STOPPED_NOTE =
   "These emails are still stopped. Someone else on your invitation stopped them. They can start them again under their own name";
 const TO_ACCOUNT =
@@ -107,6 +120,9 @@ function aboutStored({ email, delivery }: MemberMail, closed: boolean): string {
     return `${TO_ACCOUNT} We use this one only if we have none for that account.`;
   }
   if (delivery === "stopped") return "Wedding emails to it are stopped.";
+  if (delivery === "unsubscribed") {
+    return "It was unsubscribed from these emails, so it gets none until you confirm it by email.";
+  }
   if (email?.source === "guest") return "It is for your hosts’ emails about the wedding.";
   return closed
     ? "Remove it to stop wedding emails to it."
@@ -140,6 +156,10 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const [removedAddress, setRemovedAddress] = createSignal<string | null>(null);
   const isClosed = () => props.closed === true || serverClosed();
   const restarting = () => form() === "restart";
+  const unsubscribedAway = () =>
+    props.mail.delivery === "unsubscribed" && props.mail.email === null;
+  const formStands = () =>
+    !isClosed() || restarting() || removedAddress() !== null || unsubscribedAway();
   const stored = () =>
     restarting() || (form() === "address" && !isClosed()) ? null : props.mail.email;
   const status = () =>
@@ -170,7 +190,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
     queueMicrotask(() => moveFocus(target(), quiet));
 
   createEffect(isClosed, (closed, was) => {
-    if (!closed || was !== false || restarting()) return;
+    if (!closed || was !== false || restarting() || unsubscribedAway()) return;
     const active = document.activeElement;
     if (active === null || active === document.body || section?.contains(active)) {
       moveFocus(heading, false);
@@ -225,6 +245,8 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
           if (restart) {
             setNote(stillStopped());
             showStored();
+          } else if (unsubscribedAway()) {
+            setError(TAKES_BACK_ONLY);
           }
           return;
         }
@@ -241,6 +263,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       props.onChange(saved);
       setRemovedAddress(null);
       if (saved.delivery === "stopped") setNote(stillStopped());
+      else if (saved.delivery === "unsubscribed") setNote(UNSUBSCRIBED_NOTE);
       else if (restart) setNote(STARTED_NOTE);
       showStored();
     } catch {
@@ -312,9 +335,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         class={[
           "text-text-muted text-ui-sm leading-ui-normal block font-light",
           {
-            "mb-3":
-              status() !== "" &&
-              (!isClosed() || props.mail.email !== null || removedAddress() !== null),
+            "mb-3": status() !== "" && (formStands() || props.mail.email !== null),
           },
         ]}
       >
@@ -323,13 +344,15 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       <Show
         when={stored()}
         fallback={
-          <Show when={!isClosed() || restarting() || removedAddress() !== null}>
+          <Show when={formStands()}>
             <form class="flex flex-col gap-3" onSubmit={(e) => void save(e)}>
               <Show when={note() === "" && !restarting()}>
                 <p class="text-text-muted text-ui-sm leading-ui-normal font-light">
                   {props.mail.delivery === "account"
                     ? `${TO_ACCOUNT} An address you add here is used only if we have none for that account.`
-                    : "Optional. Add your email so your hosts can send you news about the wedding through Cire."}
+                    : unsubscribedAway()
+                      ? UNSUBSCRIBED_AWAY
+                      : "Optional. Add your email so your hosts can send you news about the wedding through Cire."}
                 </p>
               </Show>
               <div>
@@ -352,7 +375,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
                   name="email"
                   autocomplete="email"
                   spellcheck="false"
-                  readonly={isClosed() || restarting()}
+                  readonly={restarting() || (isClosed() && !unsubscribedAway())}
                   disabled={busy()}
                   aria-invalid={showInvalid() || refused() ? "true" : undefined}
                   aria-describedby={describedBy()}
@@ -440,7 +463,9 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
               {aboutStored(props.mail, isClosed())}
             </p>
             <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <Show when={props.mail.delivery === "stopped"}>
+              <Show
+                when={props.mail.delivery === "stopped" || props.mail.delivery === "unsubscribed"}
+              >
                 <Button
                   variant="touchLink"
                   type="button"

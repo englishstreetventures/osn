@@ -325,10 +325,12 @@ export interface MemberEmail {
 /**
  * Where a member's wedding emails go when not simply to their own address
  * (cire/api's `MailDelivery`). `account`: to the email address of the musubi
- * account their seat is linked to. `stopped`: someone in the household stopped
- * emails to the address.
+ * account their seat is linked to. `stopped`: someone in the household removed
+ * or corrected the address. `unsubscribed`: the address was unsubscribed from a
+ * link in an email, and gets no other until its mailbox confirms; with no
+ * address, that took it off the seat.
  */
-export type MailDelivery = "account" | "stopped";
+export type MailDelivery = "account" | "stopped" | "unsubscribed";
 
 /**
  * The chosen member's own address and where their wedding emails go, as the

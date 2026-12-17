@@ -131,7 +131,6 @@ export const guests = sqliteTable(
     emailConsentVersion: text("email_consent_version"),
     emailAttestedByOsnProfileId: text("email_attested_by_osn_profile_id"),
     emailHash: text("email_hash"),
-    emailConfirmAfter: integer("email_confirm_after", { mode: "timestamp" }),
   },
   (t) => [
     index("guests_family_id_sort_idx").on(t.familyId, t.sortOrder),
@@ -150,12 +149,6 @@ export const SUPPRESSION_REASONS = [
   "account_stopped",
 ] as const;
 
-/** The reasons that bind only the seat the row names, never the whole wedding. */
-export const SEAT_ONLY_SUPPRESSIONS = [
-  "guest_removed_own",
-  "account_stopped",
-] as const satisfies readonly (typeof SUPPRESSION_REASONS)[number][];
-
 /**
  * Addresses a wedding must not email: the suppression list guest comms read
  * before every send (migration 20261026144244_guest_emails). A row is
@@ -163,32 +156,47 @@ export const SEAT_ONLY_SUPPRESSIONS = [
  * (`reason = 'guest_removed'`), when a guest replaces one with a different
  * address (`reason = 'guest_corrected'`: the guest has said the hosts' address
  * is wrong), when a guest removes an address they gave themselves
- * (`reason = 'guest_removed_own'`), when someone stops the emails from a link
- * in one of them (`reason = 'unsubscribed'`), and when a seat's link to a
- * Musubi account goes after that account stopped them
- * (`reason = 'account_stopped'`). A new reason needs the trigger pair changed
- * with it.
+ * (`reason = 'guest_removed_own'`), and when someone stops the emails from a
+ * link in one of them (`reason = 'unsubscribed'`). When that email went to a
+ * linked account, the account's address and any other its seats have are stopped
+ * (`reason = 'account_stopped'`), and so is each of its links, which hosts are
+ * told of on the account's own seats, never by the account's address. A new
+ * reason needs the trigger pair changed with it.
  *
- * Holds no address: `email_hash` is the SHA-256 hex of
- * `wedding_id + ":" + address` (`hashGuestEmail` in
- * `cire/api/src/services/email-suppression.ts`), so a withdrawn address is not
+ * Holds no address. A removal's `email_hash` is the SHA-256 hex of
+ * `wedding_id + ":" + address`, as the address was spelled. That of an
+ * `unsubscribed` or `account_stopped` row is of `wedding_id + ":mailbox;"` and the
+ * mailbox (`guestMailbox` in `@cire/guest-email`), so it stops every spelling its
+ * provider is known to treat as one mailbox.
+ * Where a linked account's emails were stopped and the address is the seat's own,
+ * that is after `seat:`, since nobody who reads the mailbox asked for it. The row
+ * that marks a link stopped by its own account holds `link:` and the link's id.
+ * `guests.email_hash` holds the first two (`hashGuestEmail` in
+ * `cire/api/src/services/email-suppression.ts`). So a withdrawn address is not
  * kept in plain text here, and without a candidate address one person's rows
  * cannot be joined across weddings. Anyone holding a candidate address can
  * test it, so it is pseudonymous personal data.
  *
- * An address is suppressed for a seat when a row matches
- * `(wedding_id, email_hash)` and either binds the wedding — every reason but
- * those in {@link SEAT_ONLY_SUPPRESSIONS} — or is a seat-only row that seat
- * holds: one seat's objection to an address the hosts added stops mail to
- * every seat holding it, while removing an address the guest typed binds that
- * seat alone. `account_stopped` is seat-only too: the seat's linked Musubi
- * account had stopped the emails, and its link is gone. `guest_id` is the seat
- * the row came from, and only that seat putting the address back clears it, so
- * one household cannot undo another's opt-out. When the guest row goes the
- * opt-out stays, with `guest_id` NULL: one that binds the wedding is then
- * cleared by any seat that gives the address, which has to be confirmed again
- * before any other email, and a seat-only row left so binds nobody. A trigger
- * pair refuses a reason outside the list.
+ * An address is suppressed for a seat when a row matches it and binds the seat.
+ * A `guest_removed_own` row and a `seat:` one bind the seat they name, since its
+ * guest may have typed the address and can type anybody's. Every other row
+ * binds the wedding: one seat's objection to an address the hosts added stops
+ * mail to every seat holding it. `guest_id` is the seat the row came from.
+ *
+ * An `unsubscribed` or `account_stopped` row of an address is lifted by one
+ * thing, a confirmation from its mailbox. Until then the address gets nothing from the
+ * wedding, or at that seat, but the email that asks for it, whoever gives it. An
+ * `unsubscribed` row names a seat whose address it took, until its guest gives
+ * another or removes one.
+ *
+ * Any other row is cleared by its own seat putting the address back, so one
+ * household cannot undo another's opt-out. When the guest row goes the row
+ * stays, with `guest_id` NULL: one that binds the wedding is then cleared by any
+ * guest who gives the address, and one that bound a seat binds the seats the
+ * hosts, or for a `seat:` row anyone, give the address to from then on
+ * (`bindsSeat`, same file). An `account_stopped` row for the account's address,
+ * and a second `seat:` one for an address the hosts gave, are written with no
+ * seat. A trigger pair refuses a reason outside the list.
  */
 export const emailSuppressions = sqliteTable(
   "email_suppressions",
@@ -229,13 +237,11 @@ export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "ski
  * kind of email: what happened to it. Holds no address, no hash and no body.
  * An `unknown` row is written before its email goes and is the send's claim on
  * that guest and kind, so a second send finds it and does not mail them again.
- * `via_account` marks a seat mailed at its linked Musubi account's address or
- * stopped from it; a host-facing read reports such a row as "linked account"
- * and no more, so its result tells a host nothing about that address or the
- * stop. An `address_confirmation` row keeps what came of the ask, `skipped` /
- * `mailbox_full` when it was held back because the mailbox had its day's asks
- * from every wedding together. A host-facing read or count shows every such row
- * as "asked" and no more, whatever its result and reason.
+ * `via_account` marks a seat whose email goes, or would go, to its linked Musubi
+ * account's address.
+ * Those rows and the `address_confirmation` ones say what came of each email and
+ * not what a host is told: a host-facing answer comes from what the send
+ * answered (`GuestCommsAddressOutcome` in `cire/api/src/services/guest-comms.ts`).
  */
 export const guestCommsLog = sqliteTable(
   "guest_comms_log",
@@ -268,33 +274,14 @@ export const guestCommsLog = sqliteTable(
 );
 
 /**
- * Addresses a wedding may mail: whoever reads the mailbox confirmed it from the
- * link in the confirmation email. Keyed like the suppression list, by the
- * wedding and the address's hash, so a changed address is unconfirmed by
- * construction.
- */
-export const emailConfirmations = sqliteTable(
-  "email_confirmations",
-  {
-    weddingId: text("wedding_id")
-      .notNull()
-      .references(() => weddings.id, { onDelete: "cascade" }),
-    emailHash: text("email_hash").notNull(),
-    confirmedAt: integer("confirmed_at", { mode: "timestamp" }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.weddingId, t.emailHash] })],
-);
-
-/**
- * The confirmation emails a wedding has sent one mailbox, which bound the next:
- * one every 7 days, 3 in all, until a guest saves an address of that mailbox
- * again. `mailbox_hash` is the suppression list's hash taken over the address's
- * mailbox form (`guestMailbox` in `@cire/guest-email`: no `+tag`, no dots at
- * Gmail), so one mailbox is counted once however its address is spelled; it
- * equals `email_hash` when the two forms are the same. `claim_id` names the
- * batch that made the latest ask, so only that batch gives it back when the
- * email did not go. An ask held back (`mailbox_full` in `guest_comms_log`) is
- * counted and timed here like one that was made.
+ * The emails a wedding has sent one mailbox to ask whether an address it
+ * unsubscribed may be emailed again, which bound the next: one every 7 days, 3
+ * in all, until a guest saves an address of that mailbox or links an account
+ * that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
+ * in `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
+ * in `@cire/guest-email`: no `+tag` at a few named providers, and no dots at
+ * Gmail), so one mailbox is counted once however its address is spelled there. `claim_id` names the batch that made the
+ * latest ask, so only that batch gives it back when the email did not go.
  */
 export const emailConfirmationAsks = sqliteTable(
   "email_confirmation_asks",

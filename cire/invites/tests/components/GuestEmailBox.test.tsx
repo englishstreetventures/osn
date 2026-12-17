@@ -233,6 +233,7 @@ describe("GuestEmailBox", () => {
       expect(screen.getByRole("status").textContent).toBe(
         "RSVPs have closed, so we can’t take a new email address.",
       );
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 
@@ -407,6 +408,113 @@ describe("GuestEmailBox", () => {
       fireEvent.click(screen.getByRole("button", { name: "Use this email" }));
       await waitFor(() => expect(mail()).toEqual({ email: next, delivery: null }));
       expect(screen.getByRole("status").textContent).toBe("");
+    });
+  });
+
+  describe("with the address unsubscribed", () => {
+    const NOTE =
+      "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.";
+    const LEAD =
+      "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. We’ll then ask you by email to confirm it.";
+    const add = (address: string) => {
+      fireEvent.input(screen.getByLabelText("Your email, Ada"), { target: { value: address } });
+      fireEvent.click(screen.getByRole("checkbox", { name: /emails about this wedding/ }));
+    };
+
+    it.each([
+      ["before", false, "Add email"],
+      ["after", true, "Put it back"],
+    ])("says why it is gone and takes it again, %s RSVPs close", async (_, closed, button) => {
+      const { mail, box } = renderBox({ email: null, delivery: "unsubscribed" }, closed);
+      expect(box.textContent).toContain(LEAD);
+      expect(box.textContent).not.toMatch(/Optional/);
+      expect(screen.getByLabelText<HTMLInputElement>("Your email, Ada").readOnly).toBe(false);
+      add("ada@example.test");
+      fetchMock.mockResolvedValueOnce(Response.json({ email: own, delivery: "unsubscribed" }));
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(mail()).toEqual({ email: own, delivery: "unsubscribed" }));
+      expect(sent()).toMatchObject({ memberGuestId: "g-ada", email: "ada@example.test" });
+      expect(screen.getByRole("status").textContent?.startsWith(NOTE)).toBe(true);
+      expect(box.textContent).toContain(
+        "You added this. It was unsubscribed from these emails, so it gets none until you confirm it by email.",
+      );
+    });
+
+    it("says nothing of confirming when the address given instead needs none", async () => {
+      const { mail, box } = renderBox({ email: null, delivery: "unsubscribed" });
+      add("new@example.test");
+      const next = { address: "new@example.test", source: "guest" as const };
+      fetchMock.mockResolvedValueOnce(Response.json({ email: next }));
+      fireEvent.click(screen.getByRole("button", { name: "Add email" }));
+      await waitFor(() => expect(mail()).toEqual({ email: next, delivery: null }));
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(box.textContent).not.toMatch(/confirm/);
+    });
+
+    it("says that another address is refused once RSVPs have closed, and keeps the form", async () => {
+      renderBox({ email: null, delivery: "unsubscribed" }, true);
+      add("new@example.test");
+      fetchMock.mockResolvedValueOnce(Response.json({ error: "rsvp_closed" }, { status: 403 }));
+      fireEvent.click(screen.getByRole("button", { name: "Put it back" }));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toContain(
+          "RSVPs have closed, so we can only take back the address you had.",
+        ),
+      );
+      expect(screen.getByLabelText<HTMLInputElement>("Your email, Ada").value).toBe(
+        "new@example.test",
+      );
+    });
+
+    it("moves focus to the heading when RSVPs close on a guest whose address is held", async () => {
+      const [closed, setClosed] = createSignal(false);
+      render(() => (
+        <GuestEmailBox
+          apiUrl="https://api.test"
+          member={ada}
+          mail={{ email: own, delivery: "unsubscribed" }}
+          closed={closed()}
+          onChange={() => {}}
+          onMemberRequired={() => {}}
+        />
+      ));
+      const inside = screen.getAllByRole("button")[0]!;
+      inside.focus();
+      expect(document.activeElement).toBe(inside);
+      setClosed(true);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading")));
+    });
+
+    it("keeps its form, and the guest's place in it, when RSVPs close meanwhile", async () => {
+      const [closed, setClosed] = createSignal(false);
+      render(() => (
+        <GuestEmailBox
+          apiUrl="https://api.test"
+          member={ada}
+          mail={{ email: null, delivery: "unsubscribed" }}
+          closed={closed()}
+          onChange={() => {}}
+          onMemberRequired={() => {}}
+        />
+      ));
+      const field = screen.getByLabelText("Your email, Ada");
+      field.focus();
+      setClosed(true);
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toMatch(/RSVPs have closed/),
+      );
+      expect(document.activeElement).toBe(field);
+    });
+
+    it("asks again when its guest starts the emails, and says what comes", async () => {
+      const { mail } = renderBox({ email: own, delivery: "unsubscribed" });
+      fireEvent.click(screen.getByRole("button", { name: "Start emails again" }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: /emails about this wedding/ }));
+      fetchMock.mockResolvedValueOnce(Response.json({ email: own, delivery: "unsubscribed" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start emails again" }));
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe(NOTE));
+      expect(mail()).toEqual({ email: own, delivery: "unsubscribed" });
+      expect(sent()).toMatchObject({ email: "ada@example.test" });
     });
   });
 

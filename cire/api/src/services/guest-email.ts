@@ -1,6 +1,6 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
-import { GUEST_EMAIL_CONSENT, guestMailbox } from "@cire/guest-email";
-import { and, eq, ne, notExists, type SQL, sql } from "drizzle-orm";
+import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
+import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -10,12 +10,17 @@ import { metricGuestEmailChanged } from "../metrics";
 import type { MailDelivery, MemberEmail } from "../schemas/claim";
 import {
   hashGuestEmail,
-  bindsSeat,
-  forgetConfirmationsStatement,
   holdsOwnOptOut,
+  isLinkStop,
+  leaveUnsubscribesStatement,
+  NO_ADDRESS,
+  optsOutSeat,
+  storedAddressListed,
   suppressCurrentStatement,
   suppressReplacedStatement,
-  undoStopStatements,
+  undoOptOutStatement,
+  unsubscribedSeat,
+  unsubscribesSeat,
 } from "./email-suppression";
 import { resetAsksStatement } from "./guest-comms-log";
 
@@ -75,28 +80,15 @@ export interface MemberMail {
 }
 
 const stopper = alias(guests, "stopper");
-const sharer = alias(guests, "sharer");
 
-const givesUpAnAddress = (
-  db: Db,
-  seat: { readonly guestId: string; readonly weddingId: string },
-  replacementHash: string,
-): SQL =>
-  sql`(${guests.id} = ${seat.guestId} and ${guests.emailHash} <> ${replacementHash} and ${notExists(
-    db
-      .select({ one: sql`1` })
-      .from(families)
-      .innerJoin(sharer, eq(sharer.familyId, families.id))
-      .where(
-        and(
-          eq(families.weddingId, seat.weddingId),
-          eq(sharer.emailHash, guests.emailHash),
-          ne(sharer.id, guests.id),
-        ),
-      ),
-  )})`;
+const madeInHousehold = (why: SQL) =>
+  storedAddressListed(
+    sql`${why} and exists (select 1 from ${guests} as ${sql.identifier("stopper")} where ${stopper.id} = ${emailSuppressions.guestId} and ${stopper.familyId} = ${outerColumn(guests.familyId)})`,
+  );
 
-const stoppedInHousehold = sql`exists (select 1 from ${emailSuppressions} join ${guests} as ${sql.identifier("stopper")} on ${stopper.id} = ${emailSuppressions.guestId} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))} and ${stopper.familyId} = ${outerColumn(guests.familyId)})`;
+const optedOutInHousehold = madeInHousehold(optsOutSeat);
+
+const unsubscribedInHousehold = unsubscribedSeat(madeInHousehold(unsubscribesSeat));
 
 /**
  * The columns {@link memberMailFrom} reads, for a query over `guests` joined
@@ -107,15 +99,17 @@ const stoppedInHousehold = sql`exists (select 1 from ${emailSuppressions} join $
  * - A seat counts as mailed at its account when its link was made with the
  *   account-email notice, whether or not the account's address is held and
  *   whether or not its emails are stopped.
- * - Its own address counts as stopped when someone in the household stopped
- *   it. A stop made in another household is not told: a member may save any
- *   address, so the answer would say who else had stopped theirs.
+ * - Its own address counts as unsubscribed when that was done from an email to
+ *   someone in the household or to their linked account, and so does a seat whose
+ *   address an unsubscribe took away. It counts as stopped when someone in the
+ *   household removed or corrected it. What another household did is not told: a
+ *   member may save any address, so the answer would say who else had stopped theirs.
  */
 export const memberMailColumns = {
   email: guests.email,
   emailSource: guests.emailSource,
   delivery:
-    sql<MailDelivery | null>`case when ${guestAccountLinks.emailNoticeVersion} is not null then ${"account"} when ${stoppedInHousehold} then ${"stopped"} end`.as(
+    sql<MailDelivery | null>`case when ${guestAccountLinks.emailNoticeVersion} is not null then ${"account"} when ${optedOutInHousehold} then ${"stopped"} when ${unsubscribedInHousehold} then ${"unsubscribed"} end`.as(
       "delivery",
     ),
 };
@@ -168,7 +162,7 @@ function resolveSeat(
           rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
           optOuts:
             request.countOptOuts === true
-              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
+              ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} and not ${isLinkStop} limit ${MAX_OPT_OUTS_PER_SEAT}))`.mapWith(
                   Number,
                 )
               : sql<null>`null`,
@@ -207,13 +201,15 @@ export const guestEmailService = {
   resolveSeat,
 
   /**
-   * Whether this seat itself removed `address` (already normalised), so that
-   * saving it again only undoes the seat's own removal. After the RSVP
-   * deadline that is the one save allowed: without it a removal made then, by
-   * anyone holding the household code, could never be undone.
+   * Whether `address` (already normalised) is no new one to this seat: it holds
+   * it, removed it itself, or had it until an unsubscribe took it away. After
+   * the RSVP deadline a save of one is the only save allowed: without it a
+   * removal made then, by anyone holding the household code, could never be
+   * undone, and an unsubscribed address could not be asked to confirm again.
    */
-  withdrewOwn(seat: Seat, address: string): Effect.Effect<boolean, never, DbService> {
+  isOwnAddress(seat: Seat, address: string): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
+      if (seat.email === address) return true;
       const emailHash = yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
       return yield* holdsOwnOptOut({
         weddingId: seat.weddingId,
@@ -238,15 +234,13 @@ export const guestEmailService = {
   /**
    * Store `address` (already normalised and valid) as the seat's own, under
    * the guest's consent, in one batch: record an address the hosts added that
-   * this one replaces as the seat's opt-out (`guest_corrected`), forget that
-   * the one it replaces was confirmed when the seat has or had an account link
-   * ({@link forgetConfirmationsStatement}), write the address, and undo the
-   * opt-out this seat, or a guest since deleted, made for the same address
-   * ({@link undoStopStatements}). A guest may type any address, so the one
-   * replaced stays confirmed while another seat has it. Another guest's opt-out
-   * stays. Once the seat holds
-   * {@link MAX_OPT_OUTS_PER_SEAT} opt-outs it may give back only an address it
-   * withdrew itself, which takes one away. Answers with what the seat's mail
+   * this one replaces as the seat's opt-out (`guest_corrected`), write the
+   * address, and undo the opt-out this seat, or a guest since deleted, made for
+   * the same address ({@link undoOptOutStatement}). Another guest's opt-out
+   * stays, and so does an unsubscribe, whoever made it: the next send asks the
+   * mailbox to confirm. Once the seat holds {@link MAX_OPT_OUTS_PER_SEAT}
+   * opt-outs it may give back only an address it withdrew itself, which takes
+   * one away. Answers with what the seat's mail
    * is once the batch has run, read inside it.
    */
   setOwn(
@@ -255,12 +249,7 @@ export const guestEmailService = {
   ): Effect.Effect<MemberMail, GuestEmailTooManyChanges | GuestEmailWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [emailHash, mailboxHash] = yield* Effect.promise(() =>
-        Promise.all([
-          hashGuestEmail(seat.weddingId, address),
-          hashGuestEmail(seat.weddingId, guestMailbox(address)),
-        ]),
-      );
+      const emailHash = yield* Effect.promise(() => hashGuestEmail(seat.weddingId, address));
       if (seat.optOuts >= MAX_OPT_OUTS_PER_SEAT) {
         const givesOwnBack = yield* holdsOwnOptOut({
           weddingId: seat.weddingId,
@@ -273,14 +262,16 @@ export const guestEmailService = {
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
+            leaveUnsubscribesStatement(db, {
+              weddingId: seat.weddingId,
+              guestId: seat.guestId,
+              keeping: emailHash,
+            }),
             suppressReplacedStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
               replacementHash: emailHash,
               now,
-            }),
-            forgetConfirmationsStatement(db, seat.weddingId, {
-              leaving: givesUpAnAddress(db, seat, emailHash),
             }),
             db
               .update(guests)
@@ -294,12 +285,12 @@ export const guestEmailService = {
                 updatedAt: now,
               })
               .where(eq(guests.id, seat.guestId)),
-            ...undoStopStatements(db, {
+            undoOptOutStatement(db, {
               weddingId: seat.weddingId,
               emailHash,
               guestId: seat.guestId,
             }),
-            resetAsksStatement(db, { weddingId: seat.weddingId, mailboxHash }),
+            resetAsksStatement(db, { weddingId: seat.weddingId, emailHash }),
             memberMailQuery(db, eq(guests.id, seat.guestId)),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
@@ -315,9 +306,11 @@ export const guestEmailService = {
    * an address the hosts attested stops mail to it for the wedding; removing
    * one the guest gave themselves binds this seat alone, so typing an address
    * and removing it cannot block it for another seat, while the hosts putting
-   * it back on this seat are warned. The opt-out is decided on, and takes, the
+   * it back on this seat are warned. An unsubscribe of the address stays beside
+   * it. The opt-out is decided on, and takes, the
    * address the row holds when the batch runs, so an organiser's change that
-   * lands between the seat read and the batch is the one recorded and cleared.
+   * lands between the seat read and the batch is the one recorded and cleared, and
+   * an unsubscribe that lands there leaves nothing to record.
    * Removing a seat with no address changes nothing.
    */
   removeOwn(seat: Seat): Effect.Effect<void, GuestEmailWriteError, DbService> {
@@ -328,6 +321,11 @@ export const guestEmailService = {
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
+            leaveUnsubscribesStatement(
+              db,
+              { weddingId: seat.weddingId, guestId: seat.guestId },
+              isNotNull(guests.emailHash),
+            ),
             suppressCurrentStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,
@@ -335,15 +333,7 @@ export const guestEmailService = {
             }),
             db
               .update(guests)
-              .set({
-                email: null,
-                emailHash: null,
-                emailSource: null,
-                emailConsentAt: null,
-                emailConsentVersion: null,
-                emailAttestedByOsnProfileId: null,
-                updatedAt: now,
-              })
+              .set({ ...NO_ADDRESS, updatedAt: now })
               .where(eq(guests.id, seat.guestId)),
           ]),
         catch: (cause) => new GuestEmailWriteError({ cause }),
