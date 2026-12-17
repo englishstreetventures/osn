@@ -237,8 +237,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
-| cire/host | static | 579888 B | 579888 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone — see below)* |
-| cire/vendor | static | 191314 B | 191314 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK — see below)* |
+| cire/host | static | 579865 B | 579865 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone — see below)* |
+| cire/vendor | static | 191295 B | 191295 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
@@ -690,19 +690,20 @@ last `package.json` (englishstreetventures/osn#2805), which ends the move off
 Kobalte. Until phase 5 ends each threshold is its measured total, by the
 owner's rule for the move.
 
-`cire/host` falls by 15 B, all of it CSS: `global.css` loses the rule that
-cancelled a padding scroll lock, which only Kobalte's lock needed. It draws no
-tabs, so its JavaScript does not move. Its base, the menus' branch at
+Both cire portals fall, and all of it is CSS; neither draws tabs, so their
+JavaScript does not move. `cire/host`'s `global.css` loses the rule that
+cancelled a padding scroll lock, which only Kobalte's lock needed, and both
+portals' stylesheets stop scanning `@shared/ui`'s `tabs.tsx` for classes, as
+they already skip the orb. `cire/host`'s base, the menus' branch at
 `ffc396394`, measured 579903 B: 11 B over the 579892 B line, for a change to
 `@cire/ui`'s dietary presets that reached `main` after that line was set.
-`cire/vendor` does not move: 191314 B, which still counts UI SDK's sheet
-presentation chunk (15245 B) that its menus, at `presentation="popover"`,
-never load.
+`cire/vendor` still counts UI SDK's sheet presentation chunk (15245 B), which
+its menus, at `presentation="popover"`, never load.
 
 | App | Base | This branch |
 |---|---:|---:|
-| cire/host | 579903 B, 107 files (`ffc396394`) | **579888 B**, 107 files (−15) |
-| cire/vendor | 191314 B, 23 files (`ffc396394`) | **191314 B**, 23 files |
+| cire/host | 579903 B, 107 files (`ffc396394`) | **579865 B**, 107 files (−38) |
+| cire/vendor | 191314 B, 23 files (`ffc396394`) | **191295 B**, 23 files (−19) |
 
 The whole phase, menus and tabs, by each app's JavaScript, from `main` before
 it (`e35e5d99b`) to this branch:
@@ -711,19 +712,27 @@ it (`e35e5d99b`) to this branch:
 |---|---:|---:|---:|
 | cire/host | 573430 B | 549789 B | −23641 B |
 | cire/vendor | 135527 B | 171017 B | +35490 B |
-| musubi/social | 340710 B | 327419 B | −13291 B |
-| pulse/web | 268053 B | 256744 B | −11309 B |
-| tools/lab | 993144 B | 947584 B | −45560 B |
+| musubi/social | 340710 B | 327472 B | −13238 B |
+| pulse/web | 268053 B | 256823 B | −11230 B |
+| tools/lab | 993144 B | 947686 B | −45458 B |
 
-`Tabs` alone, from `ffc396394`: pulse/web −5413 B (262157 B before) and
-tools/lab −30039 B (977623 B before); the other three draw no tabs. cire/vendor
+Before phase 1, at `db4343ac0`, the same sums read cire/host 566381 B,
+cire/vendor 135376 B, musubi/social 281065 B, pulse/web 202963 B and
+tools/lab 896358 B. That span also holds a week of unrelated work, so the
+table above, from the base of the menus' pull request, is the phase's own
+effect.
+
+`Tabs` alone, from `ffc396394`: pulse/web −5334 B (262157 B before) and
+tools/lab −29937 B (977623 B before); the other three draw no tabs. cire/vendor
 grows because its menus are the first UI SDK code it ships, the unused sheet
 chunk among it. What `cire/host` ships for UI SDK against what it shipped for
 Kobalte, by package, is in [[ui-sdk-pilot#With Kobalte gone]].
 
 *Measured 2026-12-17 — `bun run --cwd <app> build` for each app on
-`refactor/shared-ui-sdk-tabs-kobalte-out` at `d5a153a46`, and at `e35e5d99b`
-and `ffc396394` in a separate worktree after `bun install --frozen-lockfile`.
+`refactor/shared-ui-sdk-tabs-kobalte-out` at `d05619168` (the cire portals'
+guard totals once more after their `tabs.tsx` exclusion, which changes no
+JavaScript), and at `e35e5d99b`, `ffc396394` and `db4343ac0` in a separate
+worktree after `bun install --frozen-lockfile`.
 The guard totals are what `guard-bundle-size.sh .` printed; each JavaScript
 total is the sum of `gzip -nc <file> | wc -c` over every `.js` file under the
 app's `dist`. At `e35e5d99b` the guard printed `cire/host dist/_astro gzip

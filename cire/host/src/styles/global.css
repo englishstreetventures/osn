@@ -15,6 +15,9 @@
 /* `@shared/design-tokens` scans `@shared/ui` for every app, but no portal page
    draws the orb. A page that draws `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
+/* Nor `@shared/ui`'s `Tabs`: no page here draws it (cire's tabs are
+   `SegmentedTabs`). A page that draws `Tabs` needs this line gone. */
+@source not "../../../../shared/ui/src/ui/tabs.tsx";
 
 /* ── The two ramps ──────────────────────────────────────────────────────────
  * Every colour in the portal is one of the custom properties below, and every
