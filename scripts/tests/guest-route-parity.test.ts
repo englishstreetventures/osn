@@ -22,6 +22,7 @@ import {
   routeFor,
   routesFromPages,
   SEEDED_PROBES,
+  sides,
   seedRendered,
   blockedReason,
   startRelay,
@@ -59,8 +60,8 @@ const html = (body: string): Response =>
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 
-const page = async (head: string, origin = OWN): Promise<Observation> =>
-  observe(html(head), origin);
+const page = async (head: string, origins: readonly string[] = [OWN]): Promise<Observation> =>
+  observe(html(head), origins);
 
 describe("routes and probes", () => {
   test("PF1: reads every route from the build's manifest, in .js and .mjs chunks alike, and lists a route no probe reaches", () => {
@@ -204,13 +205,24 @@ describe("compare", () => {
 
   test("PF6: a Location that differs only by each side's own origin matches; one that differs in its path does not", async () => {
     const redirect = (to: string) => new Response(null, { status: 307, headers: { location: to } });
-    const edge = await observe(redirect(`${OWN}/privacy/`), OWN);
-    const local = await observe(redirect(`${LOCAL}/privacy/`), LOCAL);
+    const edge = await observe(redirect(`${OWN}/privacy/`), [OWN]);
+    const local = await observe(redirect(`${LOCAL}/privacy/`), [LOCAL]);
     expect(compare("/x", edge, local)).toEqual([]);
-    const elsewhere = await observe(redirect(`${LOCAL}/terms/`), LOCAL);
+    const elsewhere = await observe(redirect(`${LOCAL}/terms/`), [LOCAL]);
     expect(compare("/x", edge, elsewhere)).toEqual([
       "location: /privacy/ on the Alchemy upload, /terms/ on Wrangler",
     ]);
+  });
+
+  test("PF46: an absolute URL the build bakes from the guest site's origin matches on both sides; one naming another origin does not", async () => {
+    const { alchemy, wrangler } = sides({ origin: OWN, access: {} }, LOCAL);
+    const baked = `<link rel="canonical" href="${OWN}/cire-wedding"><meta property="og:url" content="${OWN}/cire-wedding">`;
+    const edge = await page(baked, alchemy.strip);
+    expect(compare("/x", edge, await page(baked, wrangler.strip))).toEqual([]);
+    const elsewhere = baked.replaceAll(OWN, "https://elsewhere.example.test");
+    expect(
+      compare("/x", edge, await page(elsewhere, wrangler.strip)).map((l) => l.split(":")[0]),
+    ).toEqual(["page canonical", "page ogUrl"]);
   });
 
   test("PF7: an allowance covers only its paths, its exact local value and its exact edge value, and the report names each use", () => {
@@ -255,10 +267,9 @@ describe("compare", () => {
       '<title>Ada &amp; Kit — You\'re Invited</title><meta name="robots" content="noindex">' +
       '<link rel="stylesheet" href="/_astro/a.css"><script src="/_astro/a.js"></script>';
     const one = await page(`${head}<astro-island component-url="/_astro/I.js"></astro-island>`);
-    const same = await page(
-      `${head}<astro-island component-url="/_astro/I.js"></astro-island>`,
+    const same = await page(`${head}<astro-island component-url="/_astro/I.js"></astro-island>`, [
       LOCAL,
-    );
+    ]);
     expect(compare("/x", one, same)).toEqual([]);
     const other = await page(
       head.replace("Ada", "Bea") + '<astro-island component-url="/_astro/J.js"></astro-island>',
@@ -272,7 +283,7 @@ describe("compare", () => {
       new Response("<html><body><h1> Page   not found </h1></body></html>", {
         headers: { "content-type": "text/html" },
       }),
-      OWN,
+      [OWN],
     );
     expect(h1.body).toMatchObject({ landmarks: { h1: ["Page not found"] } });
     expect(compare("/x", noH1, h1)).toContain(
@@ -323,7 +334,7 @@ describe("compare", () => {
       new Response(`<!doctype html><html lang="fr"><head>${full}</head></html>`, {
         headers: { "content-type": "text/html; charset=utf-8" },
       }),
-      OWN,
+      [OWN],
     );
     expect(compare("/x", observed, otherLang).map((line) => line.split(":")[0])).toEqual([
       "page lang",
@@ -331,14 +342,12 @@ describe("compare", () => {
   });
 
   test("PF9: reports a body difference in any answer that is not a page", async () => {
-    const a = await observe(
-      new Response("one", { headers: { "content-type": "text/plain" } }),
+    const a = await observe(new Response("one", { headers: { "content-type": "text/plain" } }), [
       OWN,
-    );
-    const b = await observe(
-      new Response("two", { headers: { "content-type": "text/plain" } }),
+    ]);
+    const b = await observe(new Response("two", { headers: { "content-type": "text/plain" } }), [
       OWN,
-    );
+    ]);
     expect(compare("/x", a, b)).toHaveLength(1);
     expect(compare("/x", a, b)[0]).toStartWith("body: sha256 ");
   });
@@ -364,7 +373,7 @@ describe("refusals", () => {
           status,
           headers: { "content-type": "text/html" },
         }),
-        OWN,
+        [OWN],
       );
     expect(seedRendered(await titled("Ada &amp; Kit · You're Invited"))).toBe(true);
     expect(seedRendered(await titled("You're Invited"))).toBe(false);
@@ -799,7 +808,7 @@ describe("the report", () => {
     const report = async (origin: string) => {
       const observation = await observe(
         new Response(null, { status: 302, headers: { location: `${origin}/next` } }),
-        origin,
+        [origin],
       );
       return renderReport({
         result: "match",

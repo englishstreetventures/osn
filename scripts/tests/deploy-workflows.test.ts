@@ -1299,22 +1299,25 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
   });
 });
 
-describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cire/invites` in a step of its own, after every other package", () => {
+describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cire/invites` and `@cire/api` each in a step of its own, after every other package", () => {
   test.each([
     ["deploy.yml", dev],
     ["production-release.yml", production],
   ] as const)("%s", (_file, workflow) => {
-    const name = (
-      JSON.parse(readFileSync(join(root, "cire/invites/package.json"), "utf8")) as { name: string }
-    ).name;
-    expect(name).toBe("@cire/invites");
+    const nameOf = (dir: string) =>
+      (JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as { name: string }).name;
+    const invites = nameOf("cire/invites");
+    const api = nameOf("cire/api");
+    expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
     const steps = stepsOf(workflow.jobs.build);
     const runs = steps.map((step) => step.run ?? "");
-    const rest = runs.indexOf(`bun run test --filter='!${name}'`);
-    const alone = runs.indexOf(`bun run test --filter=${name}`);
+    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}'`);
+    const invitesAlone = runs.indexOf(`bun run test --filter=${invites}`);
+    const apiAlone = runs.indexOf(`bun run test --filter=${api} -- --parallel`);
     expect(rest).toBeGreaterThanOrEqual(0);
-    expect(alone).toBeGreaterThan(rest);
-    for (const step of [steps[rest], steps[alone]]) {
+    expect(invitesAlone).toBeGreaterThan(rest);
+    expect(apiAlone).toBeGreaterThan(rest);
+    for (const step of [steps[rest], steps[invitesAlone], steps[apiAlone]]) {
       expect({ if: step?.if, "continue-on-error": step?.["continue-on-error"] }).toEqual({
         if: undefined,
         "continue-on-error": undefined,
@@ -1326,8 +1329,8 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
           runsUnitTests(step.run ?? "", dir, pkg) ? [`${id}#${index}`] : [],
         ),
       );
-    expect(running("cire/invites", name)).toEqual([`build#${alone}`]);
-    expect(running("cire/api", "@cire/api")).toEqual([`build#${rest}`]);
+    expect(running("cire/invites", invites)).toEqual([`build#${invitesAlone}`]);
+    expect(running("cire/api", api)).toEqual([`build#${apiAlone}`]);
   });
 });
 

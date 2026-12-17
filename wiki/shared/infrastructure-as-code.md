@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Infrastructure as code (Alchemy)
@@ -333,6 +333,8 @@ The cire stack uploads the guest Worker on both tiers from the `@astrojs/cloudfl
 
 - every route in the build's own route manifest (the pages, `/_image` and `/_server-islands/[name]`), the seeded wedding (`cire-wedding`) by its path and query links, an unknown slug, both forms of the legal pages, every file in `cire/invites/public`, the files `.assetsignore` keeps out (`wrangler.json`, `.dev.vars`), and the first built file of every extension in `dist/client`, never `_headers`, `_redirects`, `.assetsignore` or what it lists;
 - for each, the status, `Cache-Control`, `Content-Type`, `Location`, both CSP headers and the other security headers; for a page, its landmarks (title, language, robots, canonical and `og:url`, `h1`s, scripts, stylesheets, islands); for any other body, its SHA-256.
+
+Each side's answers are compared without its own origin. The Wrangler side's are also compared without `PARITY_ORIGIN`: the build bakes that origin in as `PUBLIC_SITE_URL` and writes it into absolute URLs such as `og:url`, and the Alchemy side, served at that origin, drops it as its own (`sides` in the script).
 
 The step sets two origins: `PARITY_ORIGIN`, the dev guest host, and `PARITY_API_ORIGIN`, the cire-api origin the guest build was given as `PUBLIC_API_URL`. Every request the script sends to either carries smoke-check's `CI_USER_AGENT`, since Cloudflare's Bot Fight Mode challenges Bun's own user agent from a GitHub runner.
 
