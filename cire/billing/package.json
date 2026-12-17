@@ -24,7 +24,7 @@
     "@shared/billing-worker": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@shared/db-utils": "workspace:*",
     "@shared/infra": "workspace:*",
     "@shared/observability": "workspace:*",

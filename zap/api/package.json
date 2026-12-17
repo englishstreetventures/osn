@@ -42,7 +42,7 @@
     "typebox": "1.4.8"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@effect/vitest": "4.1.7",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",

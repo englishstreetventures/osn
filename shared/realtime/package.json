@@ -27,14 +27,14 @@
     "effect": "4.1.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
     "@solidjs/web": "^2.0.5",
     "happy-dom": "^21.0.4",
     "miniflare": "^4.20260730.0",
     "solid-js": "^2.0.5",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
