@@ -1,5 +1,12 @@
 # @musubi/infra
 
+## 0.12.5
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+
 ## 0.12.4
 
 ### Patch Changes

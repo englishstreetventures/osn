@@ -1068,7 +1068,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",
@@ -1087,7 +1087,7 @@
     },
     "tools/local-stripe": {
       "name": "@tools/local-stripe",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "typescript": "7.1.0-beta",
