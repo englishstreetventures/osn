@@ -817,6 +817,74 @@ describe("guestCommsService.send — what every email carries", () => {
   });
 });
 
+describe("guestCommsService.send — the statements each batch carries", () => {
+  const batchesOf = (db: TestDb) => {
+    const batches: string[][] = [];
+    const spied = Object.assign(Object.create(db) as TestDb, {
+      batch: async (
+        statements: readonly (PromiseLike<unknown> & { toSQL(): { sql: string } })[],
+      ) => {
+        batches.push(
+          statements.map(
+            (st) =>
+              /^\w+ (?:into |from )?"\w+"/.exec(st.toSQL().sql)?.[0] ?? st.toSQL().sql.slice(0, 6),
+          ),
+        );
+        const answers: unknown[] = [];
+        for (const statement of statements) answers.push(await statement);
+        return answers;
+      },
+    });
+    return { batches, spied };
+  };
+
+  it("F16 writes each batch once before its email, renews an old hash in that write, and carries no statement for asks it has not", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    const old = await seat(db, household(db), "bo@example.test");
+    db.update(guests)
+      .set({ emailHash: await sha256Hex(`${W}:bo@example.test`) })
+      .where(eq(guests.id, old))
+      .run();
+    const { batches, spied } = batchesOf(db);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(spied, layer);
+    expect(sentTo(calls)).toEqual(["ada@example.test", "bo@example.test"]);
+    expect(batches.slice(1)).toEqual([
+      ['update "guests"', 'insert into "guest_comms_log"'],
+      ['update "guest_comms_log"'],
+    ]);
+    const again = batchesOf(db);
+    await send(again.spied, layer, request(), { now: new Date(NOW.getTime() + 11 * MINUTE_MS) });
+    expect(again.batches.slice(1)).toEqual([
+      ['insert into "guest_comms_log"'],
+      ['update "guest_comms_log"'],
+    ]);
+  });
+
+  it("F16b claims, counts and settles an ask in the batch that sends it, and releases none that went", async () => {
+    const db = freshDb();
+    await seat(db, household(db), "ada@example.test");
+    await unsubscribed(db, "ada@example.test");
+    db.update(guests)
+      .set({ emailConsentAt: new Date(NOW.getTime() + 1000) })
+      .run();
+    const { batches, spied } = batchesOf(db);
+    const { calls, layer } = fakeKeyedEmail();
+    await send(spied, layer, request(), { now: new Date(NOW.getTime() + 2000) });
+    expect(calls.flatMap((c) => c.inputs).filter(isConfirmation)).toHaveLength(1);
+    expect(batches.slice(1)).toEqual([
+      [
+        'insert into "email_confirmation_asks"',
+        'insert into "guest_comms_log"',
+        'delete from "owner_notice_budget"',
+        'insert into "owner_notice_budget"',
+      ],
+      ['update "guest_comms_log"'],
+    ]);
+  });
+});
+
 describe("guestCommsService.send — delivery off", () => {
   it("F9 with no keyed transport: sends nothing, asks nothing, logs not_sent", async () => {
     const db = freshDb();
