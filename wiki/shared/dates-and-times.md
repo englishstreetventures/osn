@@ -79,7 +79,7 @@ Pass a Temporal value as its ISO string across `postMessage`, `history.state` an
 
 The conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias.
 
-A page script that defines a partial `globalThis.Temporal` before the first access would be used. That is accepted.
+The package takes `globalThis.Temporal` only when its `Now.instant` is a function; any other value gets the polyfill. A page script that defines a partial `globalThis.Temporal` with a callable `Now.instant` before the first access would be used. That is accepted.
 
 Vitest caches transformed modules on disk (`node_modules/.vitest-cache`). After a change to the `imports` field alone, run `vitest run --no-fsModuleCache` to see it; CI starts with no cache.
 

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import { DateTimeFormat, Temporal } from "@shared/temporal";
-import { Temporal as Polyfill } from "temporal-polyfill/implementation";
+import { Intl as PolyfillIntl, Temporal as Polyfill } from "temporal-polyfill/implementation";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 type Namespace = typeof Polyfill;
@@ -48,6 +48,24 @@ describe("Temporal, as Vitest resolves @shared/temporal", () => {
       );
     });
   });
+
+  test.each([{}, { Now: {} }, { Now: { instant: "2026-12-17T00:00:00Z" } }])(
+    "is the polyfill when the global has no callable Now.instant (%o)",
+    (stranger) => {
+      Object.defineProperty(globalThis, "Temporal", {
+        value: stranger,
+        configurable: true,
+        writable: true,
+      });
+      expect(Temporal.Instant).toBe(Polyfill.Instant);
+      expect(new DateTimeFormat("en-GB")).toBeInstanceOf(PolyfillIntl.DateTimeFormat);
+      expect(
+        new DateTimeFormat("en-GB", { dateStyle: "long" }).format(
+          Temporal.PlainDate.from("2026-12-17"),
+        ),
+      ).toBe("17 December 2026");
+    },
+  );
 
   test("follows a global replaced after its first read, as Vitest's fake timers replace it", () => {
     expect(Temporal.Now.instant().epochMilliseconds).toBeGreaterThan(0);

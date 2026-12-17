@@ -12,8 +12,21 @@ export interface Selection {
   readonly DateTimeFormat: Format;
 }
 
-/** The runtime's own `globalThis.Temporal` when it has one, else the polyfill. */
-export const found = (): Namespace => (globalThis as { Temporal?: Namespace }).Temporal ?? Polyfill;
+interface Candidate {
+  readonly Now?: { readonly instant?: unknown };
+}
+
+const isNamespace = (candidate: Candidate | undefined): candidate is Namespace =>
+  typeof candidate?.Now?.instant === "function";
+
+/**
+ * The runtime's own `globalThis.Temporal` when it is a Temporal namespace,
+ * one whose `Now.instant` is a function, else the polyfill.
+ */
+export const found = (): Namespace => {
+  const { Temporal: candidate } = globalThis as { Temporal?: Candidate };
+  return isNamespace(candidate) ? candidate : Polyfill;
+};
 
 /**
  * `Temporal` and a matching `DateTimeFormat` that ask `current` which
