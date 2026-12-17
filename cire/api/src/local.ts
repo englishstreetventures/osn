@@ -212,6 +212,7 @@ const billingEvents = billingBinding
         runInD1Session(localBinding, () =>
           runCire(effect.pipe(Effect.provideService(DbService, db))),
         ),
+      apiOrigin: process.env.CIRE_API_ORIGIN,
     })
   : null;
 
@@ -224,7 +225,9 @@ const server = Bun.serve({
   hostname,
   async fetch(request, srv) {
     const peer = srv.requestIP(request)?.address ?? null;
-    const change = billingEvents ? await billingEvents(request, peer) : null;
+    const change = billingEvents
+      ? await billingEvents(request, { peer, port: srv.port ?? port })
+      : null;
     if (change !== null) return change;
     const headers = localClientAddress(request.headers, peer ?? "127.0.0.1", keepSentClientAddress);
     return runInD1Session(localBinding, () => app.fetch(new Request(request, { headers })));

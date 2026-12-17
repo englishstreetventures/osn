@@ -9,7 +9,9 @@ import type { SettleAnswer } from "../../src/services/upgrade-settle";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-function events(answer: SettleAnswer = "done") {
+const PORT = 8787;
+
+function events(answer: SettleAnswer = "done", apiOrigin?: string) {
   const settled: string[] = [];
   const handle = createLocalBillingEvents({
     settler: {
@@ -20,15 +22,24 @@ function events(answer: SettleAnswer = "done") {
         }),
     },
     run: (effect) => Effect.runPromise(effect.pipe(Effect.provideService(DbService, {} as never))),
+    apiOrigin,
   });
-  return { handle, settled };
+  return {
+    handle: (request: Request, peer: string | null) => handle(request, { peer, port: PORT }),
+    settled,
+  };
 }
 
 const delivery = (
   body: unknown,
-  { method = "POST", path = "/", type = "application/json" } = {},
+  {
+    method = "POST",
+    path = "/",
+    type = "application/json",
+    host = `127.0.0.1:${PORT}`,
+  }: { method?: string; path?: string; type?: string; host?: string } = {},
 ): Request =>
-  new Request(`http://127.0.0.1:8787${path}`, {
+  new Request(`http://${host}${path}`, {
     method,
     headers: { "content-type": type },
     body: method === "GET" ? null : JSON.stringify(body),
@@ -126,6 +137,62 @@ describe("cire-api's route for the local billing Worker's purchase changes", () 
       const { handle, settled } = events();
       expect((await handle(delivery(change("upg_bloom")), peer))?.status, peer).toBe(204);
       expect(settled).toEqual(["upg_bloom"]);
+    }
+  });
+
+  it("36c. takes a change addressed to this server by a loopback name and its port", async () => {
+    for (const host of [`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]) {
+      const { handle, settled } = events();
+      expect(
+        (await handle(delivery(change("upg_bloom"), { host }), "127.0.0.1"))?.status,
+        host,
+      ).toBe(204);
+      expect(settled, host).toEqual(["upg_bloom"]);
+    }
+  });
+
+  it("36c. leaves to the app a change addressed to another name, as a page that rebinds its name to this machine sends it", async () => {
+    const { handle, settled } = events("done", "https://api.cire.localhost");
+    for (const host of [
+      "evil.example",
+      `evil.example:${PORT}`,
+      "127.0.0.1",
+      `127.0.0.1:${PORT + 1}`,
+      "localhost",
+      "api.cire.localhost.evil.example",
+      "other.cire.localhost",
+    ]) {
+      expect(await handle(delivery(change("upg_bloom"), { host }), "127.0.0.1"), host).toBeNull();
+    }
+    expect(settled).toEqual([]);
+  });
+
+  it("36c. takes a change addressed to the portless name CIRE_API_ORIGIN gives, however portless writes the port", async () => {
+    for (const host of ["api.cire.localhost", "api.cire.localhost:443", "API.Cire.Localhost"]) {
+      const { handle, settled } = events("done", "https://api.cire.localhost");
+      expect(
+        (await handle(delivery(change("upg_bloom"), { host }), "127.0.0.1"))?.status,
+        host,
+      ).toBe(204);
+      expect(settled, host).toEqual(["upg_bloom"]);
+    }
+  });
+
+  it("36c. answers to no portless name unless CIRE_API_ORIGIN is https on a .localhost name", async () => {
+    for (const apiOrigin of [
+      undefined,
+      "http://api.cire.localhost",
+      "https://api.cire.example",
+      "not a url",
+    ]) {
+      const { handle, settled } = events("done", apiOrigin);
+      const host =
+        apiOrigin === "https://api.cire.example" ? "api.cire.example" : "api.cire.localhost";
+      expect(
+        await handle(delivery(change("upg_bloom"), { host }), "127.0.0.1"),
+        String(apiOrigin),
+      ).toBeNull();
+      expect(settled, String(apiOrigin)).toEqual([]);
     }
   });
 });
