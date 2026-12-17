@@ -151,7 +151,6 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OIDC_CLIENT_SECRET",
           "CIRE_OWNER_NOTICE_MARK_SECRET",
           "OSN_ARC_KID_SECRET",
-          "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
         ],

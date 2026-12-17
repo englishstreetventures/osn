@@ -140,13 +140,17 @@ describe("secret inventory", () => {
     }
   });
 
-  test("a release refuses cire-api production while it holds the platform webhook secret; dev still needs it for the upgrades sold before the billing Worker", () => {
+  test("a release refuses cire-api production while it holds the platform webhook secret, which no tier needs and cire-api never reads", () => {
     const name = "STRIPE_PLATFORM_WEBHOOK_SECRET";
-    const production = tierSecrets("cire-api", "production");
-    expect(production.forbidden).toContain(name);
-    expect(production.secrets).not.toContain(name);
-    expect(production.optional).not.toContain(name);
-    expect(tierSecrets("cire-api", "dev").secrets).toContain(name);
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
+        tier,
+        needed: false,
+      });
+    }
+    expect(reads("cire/api/src", name)).toBe(false);
   });
 
   test("a release refuses cire-api while a replay's secret is left on it, which no tier needs", () => {
