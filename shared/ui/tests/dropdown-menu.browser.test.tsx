@@ -1916,3 +1916,30 @@ describe("the menu's close callback", () => {
     expect(heard).toEqual([true, "reopened", true, false]);
   });
 });
+
+describe("a menu inside a framed Modal", () => {
+  it("is not clipped by the frame: a press lands on its row", async () => {
+    const pressed = vi.fn();
+    render(() => (
+      <Modal open onClose={() => {}} label="Framed" frame>
+        <DropdownMenu>
+          <DropdownMenuTrigger>More</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onSelect={pressed}>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Modal>
+    ));
+
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const row = await screen.findByRole("menuitem", { name: "Rename" });
+    await vi.waitFor(() => {
+      expect(row.closest("[popover]")?.matches(":popover-open")).toBe(true);
+      const rect = row.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      expect(row.contains(hit)).toBe(true);
+    });
+    await userEvent.click(row);
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+});
