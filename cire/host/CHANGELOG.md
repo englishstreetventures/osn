@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.66.19
+
+### Patch Changes
+
+- Updated dependencies [bf774ad]
+  - @shared/realtime@0.3.5
+
 ## 0.66.18
 
 ### Patch Changes
