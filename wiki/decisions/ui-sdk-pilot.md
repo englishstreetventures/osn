@@ -232,7 +232,7 @@ lower bounds. Only Kobalte pulls in `@solid-primitives/*`, `@floating-ui/*` and
 | Not traced to a source | 69414 B | 70106 B |
 
 *Measured 2026-12-17 — the script below on `cire/host` built at `e5878065a`
-and at `d5a153a46` (`refactor/shared-ui-sdk-tabs-kobalte-out`), each in a
+and at `23e267993` (`refactor/shared-ui-sdk-tabs-kobalte-out`), each in a
 separate worktree with `bun install --frozen-lockfile`. At `e5878065a` it
 reads Kobalte as `@kobalte/core` 31419, `@solid-primitives/*` 11642,
 `@floating-ui/*` 6875, `@kobalte/utils` 658 and `@internationalized/number`

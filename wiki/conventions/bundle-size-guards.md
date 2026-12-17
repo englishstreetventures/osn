@@ -729,9 +729,9 @@ chunk among it. What `cire/host` ships for UI SDK against what it shipped for
 Kobalte, by package, is in [[ui-sdk-pilot#With Kobalte gone]].
 
 *Measured 2026-12-17 — `bun run --cwd <app> build` for each app on
-`refactor/shared-ui-sdk-tabs-kobalte-out` at `d05619168` (the cire portals'
-guard totals once more after their `tabs.tsx` exclusion, which changes no
-JavaScript), and at `e35e5d99b`, `ffc396394` and `db4343ac0` in a separate
+`refactor/shared-ui-sdk-tabs-kobalte-out` at `401b1111d`, the cire portals
+again at `2b0f7b4a1` after their `tabs.tsx` exclusion, which changes no
+JavaScript, and at `e35e5d99b`, `ffc396394` and `db4343ac0` in a separate
 worktree after `bun install --frozen-lockfile`.
 The guard totals are what `guard-bundle-size.sh .` printed; each JavaScript
 total is the sum of `gzip -nc <file> | wc -c` over every `.js` file under the
