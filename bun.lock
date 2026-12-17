@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.75.5",
+      "version": "0.76.0",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -66,7 +66,7 @@
     },
     "cire/billing": {
       "name": "@cire/billing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/billing-worker": "workspace:*",
@@ -91,7 +91,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.49.2",
+      "version": "0.50.0",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
@@ -179,7 +179,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.8.2",
+      "version": "0.9.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -671,7 +671,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -690,7 +690,7 @@
     },
     "shared/billing-worker": {
       "name": "@shared/billing-worker",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -1054,7 +1054,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",
