@@ -366,9 +366,9 @@ describe("refusals", () => {
         }),
         OWN,
       );
-    expect(seedRendered(await titled("Ada &amp; Kit — You're Invited"))).toBe(true);
+    expect(seedRendered(await titled("Ada &amp; Kit · You're Invited"))).toBe(true);
     expect(seedRendered(await titled("You're Invited"))).toBe(false);
-    expect(seedRendered(await titled("Ada &amp; Kit — You're Invited", 404))).toBe(false);
+    expect(seedRendered(await titled("Ada &amp; Kit · You're Invited", 404))).toBe(false);
     expect(seedRendered(undefined)).toBe(false);
   });
 

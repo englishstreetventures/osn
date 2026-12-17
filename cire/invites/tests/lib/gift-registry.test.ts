@@ -280,7 +280,7 @@ describe("formatGiftPrice", () => {
 
 describe("giftPageTitle", () => {
   it("names the couple first, like the invite's own title", () => {
-    expect(giftPageTitle("Gift Registry", "Anita & Ben")).toBe("Anita & Ben — Gift Registry");
+    expect(giftPageTitle("Gift Registry", "Anita & Ben")).toBe("Anita & Ben · Gift Registry");
   });
 
   it("stands on the heading alone when the couple set no title", () => {

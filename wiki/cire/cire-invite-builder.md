@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-17
 ---
 # Cire invite builder
 
@@ -1084,6 +1084,21 @@ static-asset layer without running the Worker, so they get only the
 not use the trial ([[cire-development#Chrome origin trials]]).
 `tests/lib/security-headers.test.ts` fails if `_headers` gains either, and
 `tests/pages/legal-pages.test.ts` fails if a legal page stops prerendering.
+
+**A shared invite link unfurls as a preview card.** Both design packs'
+`Document.astro` write the tags from `linkPreviewTags()`
+(`cire/invites/src/lib/link-preview.ts`): `og:title` (the tab title,
+`inviteTitle()`), a fixed `og:description`, `og:url`, `og:image` and
+`twitter:card` (`summary_large_image`). Messaging apps read these despite the
+`noindex` header. The tags come from the public invite payload and the slug
+alone, so they hold no household name or code: `og:url` is built from
+`invitePath(slug)`, never the request URL, which can carry `?code=`. The image is
+the couple's hero photo at the `card` variant (800 px) when the hero is shown,
+served by cire-api; otherwise `public/link-preview.png`, a fixed 1200x630 card of
+the placeholder wax seal that `scripts/link-preview.ts` draws and the asset layer
+serves with a one-day `Cache-Control`. The `cire-invite-edges` E2E flow fetches
+both kinds as four crawlers and writes what each saw to
+`e2e-artifacts/cire-invite-edges/link-preview.json`.
 
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
 header. It and `public/favicon.ico` are static files, so the asset layer answers

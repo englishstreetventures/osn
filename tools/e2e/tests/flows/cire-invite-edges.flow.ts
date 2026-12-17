@@ -1,9 +1,16 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { CIRE_GIFT_LIST, CIRE_HOUSEHOLD, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import {
+  ARTIFACT_DIR,
+  CIRE_GIFT_LIST,
+  CIRE_HOUSEHOLD,
+  CIRE_ORGANISER,
+  ORIGINS,
+  SCREENSHOT_DIR,
+} from "../../src/config";
 import { expect, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-edges");
@@ -18,6 +25,31 @@ const LANDSCAPE = { width: 844, height: 390 };
 const SIDES = { top: 0, bottom: 21, left: 47, right: 47 };
 
 const HEX = /^#[0-9a-f]{6}$/;
+
+const PREVIEW_DIR = resolve(ARTIFACT_DIR, "cire-invite-edges");
+const BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const CRAWLERS = [
+  "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+  "WhatsApp/2.23.20.0",
+  "Twitterbot/1.0",
+  "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+] as const;
+const PREVIEW_KEYS = ["og:title", "og:description", "og:image", "twitter:card"] as const;
+
+function headOf(html: string): string {
+  return html.slice(0, Math.max(0, html.indexOf("</head>")));
+}
+
+function previewTags(head: string): Record<string, string> {
+  const tags: Record<string, string> = {};
+  for (const m of head.matchAll(
+    /<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)"/g,
+  )) {
+    tags[m[1]] = m[2].replaceAll("&amp;", "&").replaceAll("&#39;", "'");
+  }
+  return tags;
+}
 
 async function setInsets(page: Page, insets: typeof NOTCH) {
   const session = await page.context().newCDPSession(page);
@@ -117,6 +149,119 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
       );
     },
   );
+
+  await flow.step("a link-preview crawler gets a card with no guest data", async () => {
+    mkdirSync(PREVIEW_DIR, { recursive: true });
+    const fetchHead = async (url: string, ua: string) => {
+      const response = await page.request.get(url, { headers: { "user-agent": ua } });
+      return { status: response.status(), head: headOf(await response.text()) };
+    };
+    const fetchImage = async (url: string) => {
+      const response = await page.request.get(url, {
+        headers: { "user-agent": CRAWLERS[0], accept: "*/*" },
+      });
+      return {
+        status: response.status(),
+        type: response.headers()["content-type"] ?? "",
+        bytes: (await response.body()).length,
+      };
+    };
+    const record: Record<string, unknown> = {};
+
+    const cases = [
+      { name: "no hero photo", url: INVITE, image: "seal" },
+      {
+        name: "hero photo",
+        url: `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.slug}`,
+        image: "hero",
+      },
+    ] as const;
+    for (const c of cases) {
+      const browserView = await fetchHead(c.url, BROWSER_UA);
+      const tags = previewTags(browserView.head);
+      for (const key of PREVIEW_KEYS) {
+        flow.check(`${c.name}: ${key} is present`, true, (tags[key] ?? "").length > 0);
+      }
+      flow.check(
+        `${c.name}: og:title has no em-dash`,
+        false,
+        (tags["og:title"] ?? "").includes("\u2014"),
+      );
+      flow.check(
+        `${c.name}: twitter:card`,
+        "summary_large_image",
+        tags["twitter:card"] ?? "missing",
+      );
+      const crawlers: Record<string, number> = {};
+      for (const ua of CRAWLERS) {
+        const crawled = await fetchHead(c.url, ua);
+        crawlers[ua] = crawled.status;
+        flow.check(`${c.name}: ${ua.split(/[ /]/)[0]} gets 200`, 200, crawled.status);
+        flow.check(
+          `${c.name}: ${ua.split(/[ /]/)[0]} gets the browser's head`,
+          true,
+          crawled.head === browserView.head,
+        );
+      }
+      const imageUrl = tags["og:image"] ?? "";
+      const image = await fetchImage(imageUrl);
+      flow.check(`${c.name}: og:image answers 200`, 200, image.status);
+      flow.check(`${c.name}: og:image is an image`, true, image.type.startsWith("image/"));
+      flow.check(
+        `${c.name}: og:image is under 300 KB`,
+        true,
+        image.bytes > 0 && image.bytes < 300 * 1024,
+      );
+      if (c.image === "seal") {
+        flow.check(
+          `${c.name}: og:image is the seal card`,
+          `${ORIGINS.cireInvites}/link-preview.png`,
+          imageUrl,
+        );
+        flow.check(`${c.name}: seal card is a PNG`, "image/png", image.type);
+      } else {
+        flow.check(
+          `${c.name}: og:image is the hero card variant`,
+          true,
+          /\/image\/hero\b.*variant=card/.test(imageUrl),
+        );
+      }
+      record[c.name] = { url: c.url, tags, crawlers, image: { url: imageUrl, ...image } };
+    }
+
+    const household = (await fetchHead(INVITE, CRAWLERS[0])).head;
+    flow.check("the head names no household", false, household.includes("Sampleton"));
+    flow.check("the head holds no guest code", false, household.includes(CIRE_HOUSEHOLD.code));
+    for (const member of CIRE_HOUSEHOLD.members) {
+      flow.check(
+        `the head names no guest ${member}`,
+        false,
+        new RegExp(`\\b${member}\\b`).test(household),
+      );
+    }
+
+    const preview = `${ORIGINS.cireInvites}/${CIRE_GIFT_LIST.slug}?code=${CIRE_GIFT_LIST.previewCode}`;
+    const previewTagsSeen = previewTags((await fetchHead(preview, CRAWLERS[1])).head);
+    flow.check(
+      "og:url drops a ?code= the link carried",
+      false,
+      (previewTagsSeen["og:url"] ?? "").includes("code="),
+    );
+    flow.check(
+      "no preview tag carries the code",
+      false,
+      Object.values(previewTagsSeen).some((v) => v.includes(CIRE_GIFT_LIST.previewCode)),
+    );
+    record["code in the link"] = {
+      url: preview.replace(CIRE_GIFT_LIST.previewCode, "<code>"),
+      tags: previewTagsSeen,
+    };
+
+    writeFileSync(
+      resolve(PREVIEW_DIR, "link-preview.json"),
+      `${JSON.stringify(record, null, 2)}\n`,
+    );
+  });
 
   await flow.step("a notched phone gets both strips at the inset height", async () => {
     await page.setViewportSize(PHONE);
