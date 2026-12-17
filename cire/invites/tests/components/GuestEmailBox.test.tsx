@@ -233,6 +233,7 @@ describe("GuestEmailBox", () => {
       expect(screen.getByRole("status").textContent).toBe(
         "RSVPs have closed, so we can’t take a new email address.",
       );
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 
@@ -463,6 +464,25 @@ describe("GuestEmailBox", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Your email, Ada").value).toBe(
         "new@example.test",
       );
+    });
+
+    it("moves focus to the heading when RSVPs close on a guest whose address is held", async () => {
+      const [closed, setClosed] = createSignal(false);
+      render(() => (
+        <GuestEmailBox
+          apiUrl="https://api.test"
+          member={ada}
+          mail={{ email: own, delivery: "unsubscribed" }}
+          closed={closed()}
+          onChange={() => {}}
+          onMemberRequired={() => {}}
+        />
+      ));
+      const inside = screen.getAllByRole("button")[0]!;
+      inside.focus();
+      expect(document.activeElement).toBe(inside);
+      setClosed(true);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading")));
     });
 
     it("keeps its form, and the guest's place in it, when RSVPs close meanwhile", async () => {
