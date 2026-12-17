@@ -10,16 +10,18 @@ related:
   - "[[bundle-size-guards]]"
   - "[[frontend-patterns]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-17
 ---
 
 # Modal on the platform `<dialog>`, not Kobalte's
 
 `@shared/ui`'s `Modal` is built on the browser's own `<dialog>` element and
-`showModal()`, even though the same package already ships a Kobalte-backed
-`Dialog`. Two things decided it: Kobalte does not fit inside the bundle budgets
-of the two apps that would have to adopt it, and the top layer makes a bug class
-impossible rather than merely avoided.
+`showModal()`, even though the same package ships a `Dialog`. Two things
+decided it, when that `Dialog` was Kobalte's: Kobalte does not fit inside the
+bundle budgets of the two apps that would have to adopt it, and the top layer
+makes a bug class impossible rather than merely avoided. `Dialog` now wraps UI
+SDK's dialog, whose shared popup code alone is about 48 KB gzip
+([[ui-sdk-pilot]]), so the first reason holds more strongly.
 
 ## The alternatives
 
@@ -71,14 +73,14 @@ being avoided by convention — and the element needs no `z-index` and no portal
 | Reach for | When |
 |---|---|
 | `Modal` (`@shared/ui/ui/modal`) | The default. Any overlay in `@cire/*`, and anything that only needs to be a modal dialog, with `@shared/ui/ui/modal-parts` for a sticky title row, a close button and a footer. pulse's guest list and More filters use it |
-| `Dialog` (`@shared/ui/ui/dialog`, on UI SDK's dialog) | A sheet that drags down to close below `md` (`presentation="sheet"` or `"bottom"`), or a dialog with a `Popover`, an `InfoPopover` or a `Tooltip` opened inside it, which UI SDK keeps out of the dialog's `inert` walk: `@musubi/social`'s and `@osn/auth-ui`'s dialogs, `@pulse/web`'s share sheet and `cire/host`'s phone module menu. A Kobalte `DropdownMenu` neither opens inside it nor nests a popover of its own ([[component-library]]) |
+| `Dialog` (`@shared/ui/ui/dialog`, on UI SDK's dialog) | A sheet that drags down to close below `md` (`presentation="sheet"` or `"bottom"`), or a dialog with a `Popover`, an `InfoPopover`, a `Tooltip` or a `DropdownMenu` opened inside it, which UI SDK keeps out of the dialog's `inert` walk: `@musubi/social`'s and `@osn/auth-ui`'s dialogs, `@pulse/web`'s share sheet and `cire/host`'s phone module menu ([[component-library]]) |
 
 ## What would make this worth revisiting
 
-- Kobalte's dialog becomes separately importable at a cost that fits inside
-  ~11.7 KB gzip, or the cire budgets grow for an unrelated reason that leaves
-  that much room.
-- `@cire/invites` or `@cire/landing` takes on Kobalte for something else, at
+- UI SDK's dialog comes to fit inside the guest site's and the marketing
+  site's budgets, or those budgets grow for an unrelated reason that leaves
+  room for it.
+- `@cire/invites` or `@cire/landing` takes on UI SDK for something else, at
   which point the incremental cost of its dialog is no longer the entry price.
 - A requirement appears that the top layer cannot serve — nested modals with
   independent dismissal, or a dialog that must be anchored rather than centred.

@@ -148,7 +148,12 @@ cire/invites   worker  244700   # measured 244641
 # cire/host is then lowered by 23726 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16): its
 # menus leave Kobalte's dropdown for UI SDK's menu, which shares the UI SDK runtime cire/host already ships. Its
 # base, 1af6360fe, measured 603618 B on this machine. Until phase 5 ends the threshold is the measured total.
-cire/host      static  579892   # measured 579892
+# cire/host is then lowered by 38 B with Kobalte gone (englishstreetventures/osn#2805, 2026-12-17): global.css loses
+# the rule that cancelled a padding scroll lock, which only Kobalte's lock needed, and stops scanning @shared/ui's
+# tabs.tsx, which no portal page draws. Its base, ffc396394, measured 579903 B on this machine, 11 B over the line
+# above for a change to @cire/ui's dietary presets that reached main after it was set. The threshold is the
+# measured total.
+cire/host      static  579865   # measured 579865
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -169,8 +174,10 @@ cire/host      static  579892   # measured 579892
 # dropdown-menu chunk (54457 B) replaces Kobalte's menu-classes chunk (31445 B), and the build carries UI SDK's
 # sheet presentation (15245 B), a lazy chunk the menu never loads at presentation="popover" but the guard counts.
 # The other files lose 2598 B between them. Its base, 1af6360fe, measured 155655 B on this machine. Until phase 5
-# ends the threshold is the measured total.
-cire/vendor    static  191314   # measured 191314
+# ends the threshold is the measured total. It is then lowered by 19 B with Kobalte gone (englishstreetventures/osn#2805,
+# 2026-12-17): global.css stops scanning @shared/ui's tabs.tsx, which no vendor page draws. The threshold is the
+# measured total.
+cire/vendor    static  191295   # measured 191295
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

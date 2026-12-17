@@ -542,7 +542,7 @@ export const TooltipStory = () => (
 
 export const TabsStory = () => (
   <Tabs defaultValue="going" class="max-w-md">
-    <TabsList>
+    <TabsList aria-label="Replies">
       <TabsTrigger value="going">Going</TabsTrigger>
       <TabsTrigger value="maybe">Maybe</TabsTrigger>
       <TabsTrigger value="invited">Invited</TabsTrigger>
@@ -563,12 +563,12 @@ export const TabsStory = () => (
 );
 
 /**
- * `Modal` is the other dialog, and it is not Kobalte.
+ * `Modal` is the other dialog, and it is not UI SDK's.
  *
  * It is the platform's `<dialog>` + `showModal()`, which gives the focus trap,
- * Escape, background inertness and a `::backdrop` for nothing — Kobalte's
- * `Dialog` costs 15.3 KB gzip, against roughly 11.7 KB of headroom in each of
- * the two cire apps that carry no Kobalte at all.
+ * Escape, background inertness and a `::backdrop` for nothing — `Dialog` brings
+ * UI SDK's shared popup code, about 48 KB gzip, which the guest site and the
+ * marketing site, the two cire apps that ship no UI SDK, have no room for.
  *
  * The bench below is the part worth seeing. A `showModal()` dialog renders in
  * the **top layer**, so it is above every stacking context in the document by

@@ -47,7 +47,7 @@ type SwitchProps = Omit<SafeProps<"label">, "onChange"> & {
  * click anywhere on the label does, and a screen reader announces a switch; the
  * track and thumb beside it are what paints.
  *
- * Native rather than Kobalte's switch: the element already carries every
+ * Native rather than UI SDK's switch: the element already carries every
  * behaviour a switch needs, and this renders on cire's organiser portal, whose
  * bundle budget has no room for a form-control layer it would not use.
  */

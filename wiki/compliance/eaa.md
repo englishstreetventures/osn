@@ -5,7 +5,7 @@ related:
   - "[[index]]"
   - "[[scope-matrix]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-17
 ---
 
 # EAA — Accessibility
@@ -29,8 +29,8 @@ as "consumer-oriented services" once we have EU users.
 | Surface | Today | Gap |
 |---|---|---|
 | `@musubi/landing` | Astro static site, simple markup | Run `axe-core` audit; document. |
-| `@musubi/social` | Solid + Kobalte; Kobalte primitives are accessible by default | Custom components (`ProfileChoice`, SecurityEventsBanner) need an audit. |
-| `@pulse/web` | Solid + Kobalte; map + calendar are custom | The map's keyboard support is unproven; audit. |
+| `@musubi/social` | Solid + UI SDK, whose primitives carry their ARIA roles and keyboard behaviour | Custom components (`ProfileChoice`, SecurityEventsBanner) need an audit. |
+| `@pulse/web` | Solid + UI SDK; map + calendar are custom | The map's keyboard support is unproven; audit. |
 | `@zap/app` | Not shipped | Build accessibility in from the start. |
 
 ## Project changes required
@@ -53,4 +53,4 @@ Tracked with `C-` IDs:
 
 - WCAG 2.1: https://www.w3.org/TR/WCAG21/
 - EAA text: Directive (EU) 2019/882
-- Kobalte accessibility docs: https://kobalte.dev/
+- UI SDK docs: https://ui-sdk.dev

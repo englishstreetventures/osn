@@ -24,14 +24,14 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Component Library (Zaidan)
 
 Components are **Zaidan**-style — the SolidJS equivalent of shadcn/ui: owned
 source files in the repo rather than a versioned dependency, backed by
-**UI SDK** headless primitives (Kobalte for `Tabs`), styled with **Tailwind CSS** + **CVA**
+**UI SDK** headless primitives, styled with **Tailwind CSS** + **CVA**
 (class-variance-authority), and coloured through the `--ui-*` token contract in
 `@shared/design-tokens` ([[design-tokens]]).
 
@@ -43,7 +43,7 @@ product layer, and which one a component belongs in is decided by
 
 | Package        | On disk                                   | Holds                                                                                                                                                                           | Depends on                                                              |
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@kobalte/core`, `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA          |
+| `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
 | `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `SegmentedTabs`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal`, a combobox `UsernameInput` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`                  |
 
@@ -122,7 +122,7 @@ shared/ui/src/
     ├── switch.tsx          ← Switch — an on/off change that takes effect at once (native)
     ├── switch-classes.ts   ← the switch's track and thumb classes, which the menu's switch row draws too
     ├── table.tsx           ← Table and its parts
-    ├── tabs.tsx            ← Tabs, TabsList, TabsTrigger (Kobalte)
+    ├── tabs.tsx            ← Tabs, TabsList, TabsTrigger, TabsContent (UI SDK)
     ├── textarea.tsx        ← Textarea
     ├── tooltip.tsx         ← Tooltip — a label that explains itself on hover and keyboard focus (UI SDK)
     ├── tooltip-classes.ts  ← tooltipLabelClass, Tooltip's label, which cire's TipNote draws too — no UI SDK
@@ -246,9 +246,9 @@ passed through `render` (`cire/host`'s `KeyButton`, `TimeTrigger`, `LockTitle`).
 
 - **Placement.** `side` (default `"bottom"`), `align` (default `"center"`),
   `sideOffset` (default 0, flush, where UI SDK's own default is 4). UI SDK flips
-  the side when there is no room; the wrapper also flips `start` to `end` and back,
-  as Kobalte did, when the panel would pass the window's 8px margin and the other
-  end passes it by less (`cire/ui`'s dietary picker opens at `start`). It works
+  the side when there is no room; the wrapper also flips `start` to `end` and back
+  when the panel would pass the window's 8px margin and the other end passes it
+  by less (`cire/ui`'s dietary picker opens at `start`). It works
   that out each time UI SDK places the panel: as it opens, and again when one of
   its props changes while it is open, not when the panel merely grows.
   `flipAlign={false}` keeps the alignment asked for, and UI SDK slides the panel
@@ -535,8 +535,8 @@ What a mouse, a keyboard and a touch screen get:
   opens one.
 - **The panel can be hovered** (WCAG 2.1 SC 1.4.13): it stays while the
   pointer heads from the label onto it inside the triangle from the last point
-  on the label to the panel's near edge, as Kobalte's and UI SDK's safe areas
-  do, and while it rests on either. It goes the moment the pointer leaves that
+  on the label to the panel's near edge, as UI SDK's safe areas do, and while
+  it rests on either. It goes the moment the pointer leaves that
   path, or 100ms after it stops on the way, with no exit.
 - **The trigger is `inline-block`** and inherits the text's case, alignment,
   indent and cursor, so the label looks as it did inside a span. An inline
@@ -1283,8 +1283,7 @@ import CireButton from "@cire/ui/button";
 
 | Package                    | Role                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `@kobalte/core`            | Headless UI primitives (Tabs)                                                               |
-| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Dialog, DropdownMenu, Popover, Tooltip); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
+| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Dialog, DropdownMenu, Popover, Tooltip, Tabs); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
 | `class-variance-authority` | Type-safe variant definitions for Button, Badge                                             |
 | `clsx`                     | Conditional class string joining                                                            |
 
@@ -1294,12 +1293,12 @@ The orb's drawing engine is not a dependency: it is upstream source vendored int
 `shared/ui/vendor/thinking-orbs/`, with no entry in `package.json` or
 `bun.lock` (§`Orb` above).
 
-> [!note] Kobalte is not free everywhere
-> `cire/invites` and `cire/landing` carry no Kobalte at all, and importing
-> `@kobalte/core/dialog` costs 15.3 KB gzip against roughly 11.7 KB of headroom
-> in each. That is why `Modal` is built on the platform `<dialog>` rather than
-> on Kobalte's. The measurement, its method and which of the two to reach for
-> are in [[native-dialog-over-kobalte]]; the budgets are in
+> [!note] UI SDK is not free everywhere
+> `cire/invites` and `cire/landing` ship no UI SDK: they draw `Modal`, the
+> platform `<dialog>`, which imports nothing from it
+> (`shared/ui/tests/ui/modal-imports.test.ts`). UI SDK's popup code alone is
+> about 48 KB gzip ([[ui-sdk-pilot]]). Which of `Modal` and `Dialog` to reach
+> for is in [[native-dialog-over-kobalte]]; the budgets are in
 > `scripts/bundle-size-budgets.txt`, and the rules they obey in
 > [[bundle-size-guards]].
 
@@ -1307,8 +1306,8 @@ The orb's drawing engine is not a dependency: it is upstream source vendored int
 > `cire/host`'s `ColorPicker` sits on UI SDK's colour picker inside this
 > package's `Popover`, and its `CommandPalette` on UI SDK's dialog
 > (`@ui-sdk/solid`, pinned to a beta). [[ui-sdk-pilot]] says what the pilot
-> measured and links the design for moving the rest of this package off
-> Kobalte.
+> measured, why every primitive here moved to UI SDK, and what `cire/host`
+> ships with Kobalte gone.
 
 ## Class composition: the `base:` prefix and `clsx()`
 
@@ -1464,9 +1463,6 @@ examples — one mapping a shadcn ramp, one mapping cire's two OKLCH ramps.
 > inverts the layering and would scan cire's classes into every musubi, pulse,
 > lab and metrics build.
 
-Ten edges across six Kobalte-backed primitives still spell `border-border` and
-`bg-border` rather than a contract token, so a consuming app also defines a
-`--color-border` alias; every app that depends on `@shared/ui` today does.
 
 _Measured 2026-09-17 — `grep -o 'base:bg-border\|base:border-border' shared/ui/src/ui/*.tsx | cut -d: -f1 | sort | uniq -c`_
 
@@ -1508,7 +1504,7 @@ its ink stays `--ui-ink`.
 
 ### Overlay components (Dialog, Popover, Tooltip, Tabs)
 
-These wrap UI SDK's primitives, and `Tabs` Kobalte's, with styling. They provide proper accessibility by default:
+These wrap UI SDK's primitives with styling. They provide proper accessibility by default:
 
 ```tsx
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@shared/ui/ui/dialog";
@@ -1533,9 +1529,9 @@ Key behaviours you get by default:
 - **Dialog** — UI SDK's, portaled to `<body>`, overlay click dismisses, Escape key dismisses, focus trapped, and the page behind it `inert` but for the app's toaster (`persistentElements`) and every live region on the page as it opens (`aria-live`, `status`, `alert`, `log`, `<output>`), which UI SDK keeps readable with whatever is inside it, so a toast or a status line stays announced and a live region holds no control (§`Notice` above); a node added to `<body>` after it opens is not made inert. Its entry starts a frame after it mounts, and any CSS transition that starts inside the panel in that first frame is finished at once, so a child that runs its own transition from its first frame (an `@starting-style` entry) starts it a task after it mounts, as `CheckEmailView`'s Resend fill does, so a view drawn with the dialog, such as a sign-up wait the sheet reopens on, still drains. Under happy-dom a closed panel leaves the page in the same flush; a test of what happens while its exit runs makes one that never ends, as `osn/auth-ui/tests/helpers/motion.ts`'s `exitThatNeverEnds()` does ([[testing-patterns#Writes queued past a test's end]])
 - **Popover** — UI SDK's, portaled, auto-positioned, outside press and Escape dismiss; focus moves in only with `initialFocus` (§`Popover` above)
 - **DropdownMenu** — UI SDK's, portaled, roving focus by arrow keys, typeahead, both passing over disabled rows; §`DropdownMenu` above for its looks, rows and where focus goes
-- **Tabs** — `role="tablist"` / `role="tab"` / `role="tabpanel"`, keyboard arrow navigation
+- **Tabs** — UI SDK's, drawn in place: `role="tablist"` / `role="tab"` / `role="tabpanel"`. The arrow keys move along the list and choose the tab they land on, wrapping at either end, and Home and End go to the first and last; a disabled tab takes the focus and is never chosen. The root reports a choice through `onValueChange`, and a held `value` moves only when its caller sets it. A tab points `aria-controls` at its `TabsContent` only while that panel is on the page, so pulse's guest list, which draws no panels, points at nothing. Name the list with `aria-label` or `aria-labelledby`. The chosen tab sits on the accent, and in a forced-colours theme, which drops that fill, it is underlined; a disabled tab is dimmed to half and takes no hover fill. A tab fades only its colour and background, on `--ui-dur-fast`, so its focus ring arrives at once. A tab and a text-only panel, which UI SDK makes focusable, both show the browser's own focus ring (`tests/tabs.browser.test.tsx`, inside a `Modal`)
 - **Tooltip** — hover and keyboard focus, the words as the label's description, the panel hidden from assistive technology; §`Tooltip` above says why
-- **Switch** — not Kobalte: a native `<input type="checkbox" role="switch">`, visually hidden inside its label beside a painted track, so Space toggles it and it is announced as a switch. The element carries everything a switch needs, and it renders on the organiser portal, whose bundle budget had no room for Kobalte's form-control layer (~0.9 KB gzip there). Controlled: it shows `checked` and nothing else. Use it where flipping it *is* the action, and a `Checkbox` for a choice saved later with a form. `readOnly` is for someone who may read the setting but not change it — it stays in the tab order, announced as read-only, at full contrast — and `busy` holds it read-only and announced as busy while a change saves, so it keeps focus. `disabled` removes it from the tab order; prefer `readOnly` whenever the state is worth reading
+- **Switch** — not UI SDK's: a native `<input type="checkbox" role="switch">`, visually hidden inside its label beside a painted track, so Space toggles it and it is announced as a switch. The element carries everything a switch needs, so a form-control layer would add bytes for nothing. Controlled: it shows `checked` and nothing else. Use it where flipping it *is* the action, and a `Checkbox` for a choice saved later with a form. `readOnly` is for someone who may read the setting but not change it — it stays in the tab order, announced as read-only, at full contrast — and `busy` holds it read-only and announced as busy while a change saves, so it keeps focus. `disabled` removes it from the tab order; prefer `readOnly` whenever the state is worth reading
 
 **A closing panel stays drawn through its exit.** `Dialog`, `DropdownMenu`,
 `Popover` and `Tooltip` sit on UI SDK, which keeps a closing popup drawn, in
@@ -1701,7 +1697,7 @@ lab's `DialogScrollEdge` story shows it.
 
 ### Choice controls — Checkbox, RadioGroup and Switch
 
-`Checkbox`, `RadioGroup` and `RadioGroupItem` are native `<input>`s inside their `<label>`, like `Switch`, with nothing from Kobalte: Space ticks a box, the arrow keys move between radios of one `name`, a click anywhere on the label ticks or chooses, and `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-invalid`, `disabled`, `name`, `value`, `id` and `required` land on the input itself. Both are controlled, as `Switch` is: the element is put back to the value it was given and `onChange` asks for the new one, so a change the caller refuses never shows as made. A `RadioGroup`'s `value` is required (`""` for none chosen yet); its `name` defaults to a fresh id, since native radios only exclude each other within one name.
+`Checkbox`, `RadioGroup` and `RadioGroupItem` are native `<input>`s inside their `<label>`, like `Switch`, with nothing from UI SDK: Space ticks a box, the arrow keys move between radios of one `name`, a click anywhere on the label ticks or chooses, and `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-invalid`, `disabled`, `name`, `value`, `id` and `required` land on the input itself. Both are controlled, as `Switch` is: the element is put back to the value it was given and `onChange` asks for the new one, so a change the caller refuses never shows as made. A `RadioGroup`'s `value` is required (`""` for none chosen yet); its `name` defaults to a fresh id, since native radios only exclude each other within one name.
 
 **One rule for all three.** Every box, radio and switch in every app is drawn by it; a call site passes no class that moves the control, its gap or its row's height.
 
@@ -1736,7 +1732,7 @@ The outer element of a `Checkbox` is a `<div>` holding the label and the note, e
 
 Two guarantees hold beyond a plain client render, for `Switch` too. A page the browser restores (a reload, a back navigation the cache missed) can tick an input before it hydrates, and hydration writes no property, so each part puts the caller's value back once mounted: a box never shows a state the caller does not hold, which matters most for a consent box. And a Windows contrast theme drops `box-shadow` and repaints backgrounds, so the focus mark is an outline, which the theme keeps, and the chosen dot and the switch's thumb keep the text colour. `tests/choice-restore.browser.test.tsx` holds both.
 
-The drawn box keeps the DOM shape Kobalte's parts had — a clipped input, then the painted box — inside the first-line slot. The vendor portal's listing editor draws the native box (`box="native"`), and its soft-shapes test reads the 13px box with a 2px corner. `tests/checkbox.browser.test.tsx` and `tests/radio-group.browser.test.tsx` hold both boxes in Chromium.
+The drawn box is a clipped input, then the painted box, inside the first-line slot. The vendor portal's listing editor draws the native box (`box="native"`), and its soft-shapes test reads the 13px box with a 2px corner. `tests/checkbox.browser.test.tsx` and `tests/radio-group.browser.test.tsx` hold both boxes in Chromium.
 
 ### Simple styled components (Input, Label, Card, Textarea, Select)
 
@@ -1910,7 +1906,7 @@ labelled box with `getByRole("textbox", { name: /Digit 1$/ })`.
 
 `tests/otp-input.browser.test.tsx` holds the geometry, the empty box's edge
 contrast, the names and error as Chrome exposes them, each focus case (a
-disabled mount, a Kobalte dialog, a `Modal`, a step switch inside an open
+disabled mount, a `Dialog`, a `Modal`, a step switch inside an open
 dialog, the error refocus), the input rules (Backspace, Delete, cut, arrow
 keys, an input that changes nothing, a whole-code fill) and the focus mark in
 and out of a contrast theme; `tests/ui/otp-input.dom.test.tsx` holds the
@@ -2049,7 +2045,7 @@ descendant marked `autofocus`, if one is there. A caller that wants a field or
 a button focused on every opening marks it `autofocus` (pulse's More filters
 marks From, its guest list the ×).
 
-`@shared/ui` ships a Kobalte-backed `Dialog` too. Which to reach for, and why
+`@shared/ui` ships a `Dialog` on UI SDK too. Which to reach for, and why
 `Modal` exists at all, is [[native-dialog-over-kobalte]] — not re-argued here.
 
 Its motion is split, and the split is not arbitrary:
@@ -2170,8 +2166,8 @@ The tests are `shared/ui/tests/modal-escape.browser.test.tsx`, beside the
 #### `ModalHeader`, `ModalTitle`, `ModalClose`, `ModalFooter`
 
 `@shared/ui/ui/modal-parts` holds the parts a `Modal` with a title row uses.
-They import `Modal` and nothing from `dialog.tsx` or Kobalte, so a page that
-draws a `Modal` ships no Kobalte (`shared/ui/tests/ui/modal-imports.test.ts`
+They import `Modal` and nothing from `dialog.tsx` or UI SDK, so a page that
+draws a `Modal` ships no UI SDK (`shared/ui/tests/ui/modal-imports.test.ts`
 walks the imports).
 
 | Part | What it draws |
@@ -2289,8 +2285,8 @@ has to sit _below_ them or the rows stop reading as rows, and
 `cire/invites/tests/components/consent/consent-dialog-surface.browser.test.tsx`
 is what holds that.
 
-`DialogContent` takes the same `sheet`, for the Kobalte-backed dialog. The
-two move differently: `Modal`'s sheet rises `--ui-distance-enter` as it fades
+`DialogContent`, the dialog on UI SDK, takes the same `presentation="sheet"`.
+The two move differently: `Modal`'s sheet rises `--ui-distance-enter` as it fades
 in and sinks `--ui-distance-exit` as it fades out, like its card, while
 `Dialog`'s sheet slides its whole height up and back down at full opacity,
 and under reduced motion fades in place instead
@@ -2802,7 +2798,7 @@ A, scale only"), from three looks rendered in the lab, and the look
   the button is never left pressed. It presses only when the key's default
   runs: a handler that takes Enter over stops this press as it stops
   Space's. Not `data-pressed`,
-  which Kobalte's toggle button sets while it is on.
+  which UI SDK's toggle sets while it is on.
 - **`buttonClass` alone has no Enter.** An `<a>` or a trigger dressed with
   `buttonClass` presses under the pointer, and under Space where it is a
   `<button>`; Enter needs `Button`'s script.
@@ -2958,8 +2954,7 @@ column never scrolls sideways.
 - **Focus.** The heading (`tabindex="-1"`) takes focus when the view appears,
   because the form that sent the link has just gone, and again when a send
   ends with Resend holding focus and the wait disabling it. Focus never falls
-  to `<body>`, which in a Kobalte dialog would leave the trap restoring to a
-  disabled button.
+  to `<body>`.
 - **Recovery promises nothing.** Recovery answers every address alike, so its
   sentence reads "If ada@example.com has an account, a link is on its way". The
   other three say "We sent a link to …", as the code screens they replace did.
@@ -2986,9 +2981,8 @@ column never scrolls sideways.
 
 For a host:
 
-- Mount it inside a dialog that is already open, as `Register` swaps its steps.
-  A Kobalte dialog that opens straight onto the view runs its own autofocus
-  after the view's, and takes the heading's focus away.
+- Mount it inside a dialog that is already open, as `Register` swaps its steps,
+  so the focus a dialog moves as it opens cannot take the heading's away.
 - Both buttons are `type="button"`, so the view may sit inside a `<form>`.
 - For sign-up and recovery, pass the same `status` and `errorMessage` whether
   or not the address has an account. A request for an address with no account

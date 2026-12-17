@@ -18,8 +18,9 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../../src/ui/popover";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../src/ui/tabs";
 
-describe("the menu's, the popover's, the chip's and the badge's parts", () => {
+describe("the menu's, the popover's, the tabs', the chip's and the badge's parts", () => {
   it("refuse the props that write markup", () => {
     const refused = () => (
       <>
@@ -53,6 +54,14 @@ describe("the menu's, the popover's, the chip's and the badge's parts", () => {
         <PopoverTitle innerHTML="<img src=x onerror=alert(1)>" />
         {/* @ts-expect-error — nor is text written over a description. */}
         <PopoverDescription textContent="For the ceremony" />
+        {/* @ts-expect-error — markup is not a tab set's prop. */}
+        <Tabs innerHTML="<img src=x onerror=alert(1)>" />
+        {/* @ts-expect-error — nor a tab list's. */}
+        <TabsList innerHTML="<img src=x onerror=alert(1)>" />
+        {/* @ts-expect-error — nor a tab's: its words are children. */}
+        <TabsTrigger value="going" innerHTML="<img src=x onerror=alert(1)>" />
+        {/* @ts-expect-error — nor is text written over a panel. */}
+        <TabsContent value="going" textContent="Twelve people" />
         {/* @ts-expect-error — markup is not a chip's prop: its words are children. */}
         <Chip innerHTML="<img src=x onerror=alert(1)>">live</Chip>
         {/* @ts-expect-error — nor is a title: a badge explains itself in a Tooltip. */}
