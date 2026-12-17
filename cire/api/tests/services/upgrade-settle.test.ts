@@ -241,7 +241,13 @@ function settler(
     now: () => NOW_MS,
     newId: (prefix) => `${prefix}_${(minted += 1)}`,
   });
-  return () => Effect.runPromise(settle(REF).pipe(Effect.provideService(DbService, db)));
+  return () =>
+    Effect.runPromise(
+      settle(REF).pipe(
+        Effect.map(({ answer }) => answer),
+        Effect.provideService(DbService, db),
+      ),
+    );
 }
 
 const mailbox = () => {
@@ -1131,7 +1137,7 @@ describe("settle: a refund the Worker made", () => {
         );
       }).pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
     );
-    expect(answer).toMatchObject({ _tag: "Success", value: "done" });
+    expect(answer).toMatchObject({ _tag: "Success", value: { answer: "done" } });
     expect(records(db).refunds).toMatchObject([{ status: "auto_refunded" }]);
     expect(one(db, "SELECT owners_notified_at FROM platform_refunds")).not.toEqual({
       owners_notified_at: null,
@@ -1774,5 +1780,74 @@ describe("settle: what the Worker refuses", () => {
     });
     expect(logs).toContain("upgrade settle overtaken at the billing Worker");
     expect(logs).not.toMatch(/ERROR[^\n]*overtaken/);
+  });
+});
+
+describe("settle: what it hands back of the purchase row", () => {
+  const settleOnce = (
+    db: Db,
+    from: FakeWorker,
+    notifyRefund?: (refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>,
+  ) =>
+    Effect.runPromise(
+      createPurchaseSettler({
+        purchases: createPurchaseClient(from.binding),
+        notifyRefund,
+        now: () => NOW_MS,
+        newId: (prefix) => `${prefix}_1`,
+      })
+        .settle(REF)
+        .pipe(Effect.provideService(DbService, db)),
+    );
+
+  it("hands back the row its last read found when it wrote nothing", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    expect(await settleOnce(db, worker("open"))).toEqual({
+      answer: "done",
+      lastRead: { row: { status: "pending", product: "gold" } },
+    });
+  });
+
+  it("hands back no row when its last round wrote, so the caller reads again", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    expect(await settleOnce(db, worker("paid"))).toStrictEqual({ answer: "done" });
+    expect(records(db).row).toEqual({ status: "succeeded" });
+  });
+
+  it("hands back what a later round read after an earlier round wrote", async () => {
+    const db = createDb(":memory:");
+    seed(db, { deleted: true, row: { status: "pending" } });
+    const from = worker("paid");
+    expect(await settleOnce(db, from)).toEqual({
+      answer: "done",
+      lastRead: { row: { status: "refunding", product: "gold" } },
+    });
+    expect(from.said()).toEqual(["purchaseStatus", "purchaseStatus", "refundPurchase"]);
+  });
+
+  it("hands back no row when the round marked the owners as mailed", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } });
+    const mail = mailbox();
+    expect(await settleOnce(db, worker("refunded"), mail.notify)).toStrictEqual({ answer: "done" });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("hands back a null row when its read found none", async () => {
+    const db = createDb(":memory:");
+    expect(await settleOnce(db, worker("expired"))).toEqual({
+      answer: "done",
+      lastRead: { row: null },
+    });
+  });
+
+  it("hands back no row when the Worker could not be asked", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    const from = worker("open");
+    from.failing.set("purchaseStatus", "unavailable");
+    expect(await settleOnce(db, from)).toStrictEqual({ answer: "retry" });
   });
 });

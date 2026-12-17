@@ -81,6 +81,8 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   VENDOR_BILLING_CHECKOUT_ENABLED: "the same: vendor billing runs on dev only",
   VENDOR_BILLING_ENFORCED: "the same: vendor billing runs on dev only",
   VENDOR_BILLING_INR_ENABLED: "the same: vendor billing runs on dev only",
+  WEDDING_UPGRADES_ENABLED:
+    "the same: wedding upgrades sell through the billing Worker, which runs on dev only",
 };
 
 const PRODUCTION_ONLY: Readonly<Record<string, string>> = {

@@ -15,7 +15,7 @@ export interface LocalBillingConfig {
   readonly stateDir: string;
   /** Whether the Worker's cron runs every 15 minutes; `POST /__local/scheduled` runs it either way. */
   readonly cron: boolean;
-  /** A bare loopback origin each purchase change is POSTed to, or `null` to keep them in the outbox alone. */
+  /** A bare loopback origin, or a portless `https://*.localhost` one, each purchase change is POSTed to; `null` keeps them in the outbox alone. */
   readonly eventsUrl: string | null;
   /** The Worker's Stripe key: test mode only, drawn at random when unset. It never leaves the process. */
   readonly secretKey: string;
@@ -91,14 +91,15 @@ const eventsOrigin = (env: Env): string | null => {
   if (raw === undefined) return null;
   const refused = new ConfigRefused(
     "BILLING_EVENTS_URL",
-    "must be a bare loopback origin: http or https, localhost, 127.0.0.1 or [::1], no path or credentials",
+    "must be a bare loopback origin: http or https on localhost, 127.0.0.1 or [::1], or https on a *.localhost name portless serves; no path or credentials",
   );
   if (!URL.canParse(raw)) throw refused;
   const url = new URL(raw);
   const bare = url.pathname === "/" && url.search === "" && url.hash === "";
+  const portless = url.protocol === "https:" && url.hostname.endsWith(".localhost");
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
-    !LOOPBACK_HOSTNAMES.has(url.hostname) ||
+    !(LOOPBACK_HOSTNAMES.has(url.hostname) || portless) ||
     url.username !== "" ||
     url.password !== "" ||
     !bare
@@ -111,7 +112,8 @@ const eventsOrigin = (env: Env): string | null => {
 /**
  * The runner's configuration from `env`, refusing a listen host that is not
  * loopback, a Stripe key that is not test mode, and an events URL that is not
- * a bare loopback origin. With no key set, each call draws a new one.
+ * a bare loopback origin or a portless `https://*.localhost` one. With no key
+ * set, each call draws a new one.
  */
 export function readConfig(env: Env): LocalBillingConfig {
   const host = listenHost(env);

@@ -66,7 +66,6 @@ function buildApp({
     stripe: stripeStub(refunds),
     stripePlatformWebhookSecret: platformSecret,
     stripeWebhookSecret: CONNECT_SECRET,
-    upgradePrices: { crimson: "price_c" },
     upgradeLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
     ...(mail === undefined
       ? {}

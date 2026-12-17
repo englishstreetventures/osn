@@ -25,6 +25,7 @@ import type { StripeClient } from "../../src/services/stripe";
 import type { StripeConnectOAuth } from "../../src/services/stripe-connect-oauth";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody } from "../test-helpers";
+import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import {
   fullWeddingCode,
   fullWeddingKeys,
@@ -82,6 +83,7 @@ const LIMITER_OPTIONS = [
   "plusOneLimiter",
   "registryContributeLimiter",
   "upgradeLimiter",
+  "upgradePollLimiter",
   "unlockCodeLimiter",
   "registryStripeLimiter",
   "stripeOAuthCallbackLimiter",
@@ -122,6 +124,7 @@ type Fixture = {
   app: ReturnType<typeof createApp>;
   cookie: string;
   zapCalls: string[];
+  billingCalls: BillingBindingCall[];
 };
 
 async function fixture(deleted: boolean): Promise<Fixture> {
@@ -152,6 +155,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       return { messages: [] };
     },
   };
+  const billing = fakeBillingBinding();
   const assets = createAssetsStub();
   for (const key of fullWeddingKeys(WID).assets) {
     await assets.put(key, new Uint8Array([137, 80, 78, 71]), {
@@ -167,6 +171,8 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     stripeConnectOAuth,
     stripeWebhookSecret: "whsec_net",
     stripePlatformWebhookSecret: "whsec_net_platform",
+    billingBinding: billing.binding,
+    weddingUpgradesEnabled: true,
     assets,
     enquiryZapClient: zap,
     orgMembership: async (orgId, profileId) =>
@@ -189,7 +195,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       .where(eq(weddings.id, WID))
       .run();
   }
-  return { db, app, cookie, zapCalls };
+  return { db, app, cookie, zapCalls, billingCalls: billing.calls };
 }
 
 function snapshot(f: Fixture): string {
@@ -201,6 +207,7 @@ function snapshot(f: Fixture): string {
     gifts: db.select().from(registryContributions).all(),
     enquiries: db.select().from(vendorEnquiries).all(),
     zap: f.zapCalls,
+    billing: f.billingCalls,
   });
 }
 
@@ -524,6 +531,13 @@ describe("a soft-deleted wedding, across every mounted route", () => {
         route.path !== `${ORGANISER_PREFIX}/restore`,
     );
     expect(organiserRoutes.length).toBeGreaterThan(90);
+    expect(organiserRoutes.map((route) => `${route.method} ${route.path}`)).toEqual(
+      expect.arrayContaining([
+        `GET ${ORGANISER_PREFIX}/upgrade/catalogue`,
+        `POST ${ORGANISER_PREFIX}/upgrade/session`,
+        `GET ${ORGANISER_PREFIX}/upgrade/purchases/:purchaseId`,
+      ]),
+    );
     const wrong: string[] = [];
     for (const route of organiserRoutes) {
       const path = route.path.replace(":weddingId", WID).replace(/:[^/]+/g, "x");
@@ -537,6 +551,7 @@ describe("a soft-deleted wedding, across every mounted route", () => {
       }
     }
     expect(wrong).toEqual([]);
+    expect(f.billingCalls).toEqual([]);
   });
 
   it("lets the owner through the organiser routes while the wedding is live", async () => {
