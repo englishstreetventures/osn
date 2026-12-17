@@ -1,5 +1,11 @@
 # @cire/waves
 
+## 0.2.1
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,20 @@
 # @cire/host
 
+## 0.66.21
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @cire/ui@0.7.10
+  - @cire/waves@0.2.1
+  - @shared/db-utils@0.15.4
+  - @shared/realtime@0.3.6
+  - @shared/rp-auth@0.3.1
+  - @shared/sortable@0.4.1
+  - @shared/toast@0.4.3
+  - @shared/ui@0.29.1
+
 ## 0.66.20
 
 ### Patch Changes
