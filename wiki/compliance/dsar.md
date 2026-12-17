@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # DSAR Runbook
@@ -478,9 +478,13 @@ owners, each with an `owner` seat. Two consequences:
   `email_attested_by_osn_profile_id`) are the guest's data, and their requests
   go to an owner like any guest's. Access: the six columns on their row
   (`email_hash` included); any `email_suppressions` row whose `email_hash`
-  equals the SHA-256 of `wedding_id + ":" + address` (the list holds no
-  address, so it is found only by hashing the requester's); and the copies in
-  the wedding's change history — read the `Guest Email` column of each object
+  equals the SHA-256 of `wedding_id + ":" + address` (a removal, with the
+  address as they spell it) or of `wedding_id + ":mailbox:" + mailbox` (an
+  unsubscribe, with a `+tag` taken off at the providers `guestMailbox` names,
+  and the dots for Gmail), or is the
+  latter after `seat:` (a seat's own address, stopped with its linked account's
+  emails; the list holds no address, so a row is found only by hashing the
+  requester's); and the copies in the wedding's change history — read the `Guest Email` column of each object
   its `imports` rows name in `cire-sheets` (uploads, editor drafts, previews,
   before-images). The attester's profile id identifies a co-host:
   an access answer says the hosts added the address, not which host
@@ -495,35 +499,35 @@ owners, each with an `owner` seat. Two consequences:
   emailed again keeps their suppression row, which is the record of that
   objection (Art. 21(3)); deleting it as well is erasure of the objection, and
   an operator does it by hand on request.
-  The same hash finds the address's `email_confirmations` row (when it was
-  confirmed) and, over the address with any `+tag` taken off (and the dots, for
-  Gmail), its `email_confirmation_asks` row (how often it was asked, and when
-  last). The guest's `guest_comms_log` rows are found by their
-  `guest_id`: which wedding emails went, were skipped or failed, and when; no
+  The mailbox's hash also finds its `email_confirmation_asks` row (how often it
+  was asked to confirm after an unsubscribe, and when last). The guest's
+  `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
   address is kept there. How many confirmation emails the mailbox had that day
   sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
   `asks-by:` with the host's profile id). Only cire-api's
   `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
   with the next confirmation email or owner notice after the day. An
-  unsubscribe from a guest email is the seat's
-  `unsubscribed` suppression row and is treated as the objection above. When
-  the guest who made an opt-out for the whole wedding has been deleted, saving
-  the address again on any seat's invitation undoes it, and the address must
-  then be confirmed afresh. A
+  unsubscribe from a guest email deletes the address from every guest of the
+  wedding who has it and leaves an `unsubscribed` suppression row, which is
+  treated as the objection above. Only the confirmation link sent to that
+  mailbox lifts it ([[cire-guest-comms#Confirmation]]). When
+  the guest who made another opt-out for the whole wedding has been deleted,
+  saving the address again on any seat's invitation undoes it. A
   guest whose seat is linked to a Musubi account is mailed at that
   account's address instead, on the hosts' legitimate interest in reaching a
   guest where they use the account they linked (Art. 6(1)(f); how to object is
   in [[#Art. 21 — Right to object]]). It is kept in
   `guest_account_links.account_email` with the
-  link-box wording's version (`email_notice_version`) and any stop
+  link-box wording's version (`email_notice_version`) and the time of any stop
   (`mail_stopped_at`); access finds it by the account id with the rest of the
-  link, and erasure goes with the link, leaving a stop on the seat itself
-  (`reason = 'account_stopped'`, a hash of the seat's own address and nothing of
-  the account's), so erasing an account does not start the emails again. A
-  host's removal of the link leaves no stop: stopped or not, the guest is asked
-  to confirm their own address again before any other email. A guest
-  linked to an account that is not theirs may ask a host, who can remove the
-  link ([[cire-auth#Guest account linking (the one deliberate dual-credential route)]]).
+  link, and erasure goes with the link. An account that was unsubscribed leaves
+  an `account_stopped` row, a hash of its address that names no account
+  (`unsubscribed` when the address was on the guest list too), and another for
+  any other address its seat had, so erasing the account does not start the
+  emails again; access finds them by hashing the account's address and any other
+  the requester names. That part of the answer goes to the requester alone: hosts
+  are told that the seat stopped its emails, never the account's address. Only the linked account can unlink a seat, and no host can, so when a guest's seat is linked to an account
+  that is not theirs, an operator deletes the link by hand on request.
   The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household
   made against someone's address the hosts had put on its seat, when the person whose address it is asks. An erasure request from the
@@ -726,14 +730,11 @@ hosts' legitimate interest in reaching a guest where they use the account they
 linked ([[dpia/cire-guest-data#2. Necessity and proportionality]]). The guest
 objects in any of these ways, and gives no reason:
 
-- The stop link in an email sent there. It ends this wedding's emails at the
-  account's address and at the seat's own, for every seat the account is linked
-  to.
+- The stop link in an email sent there. It deletes Cire's copy of the address,
+  and this wedding's emails end at every seat the account is linked to, whether
+  or not the seat has another address.
 - Unlinking on the invitation, or "Remove my Cire data" in the portal. Cire's
-  copy of the address goes with the link. A stop already made stays with the
-  seat.
-- Asking a host to take the link off. The guest then confirms their own address
-  again before any other email goes there.
+  copy of the address goes with the link. A stop already made stays.
 - Writing to the privacy address, which the stop link's page names when a link
   does not open. Nothing in the product takes this request: it is done by hand.
 
