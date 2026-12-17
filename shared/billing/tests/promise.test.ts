@@ -74,6 +74,7 @@ describe("the Promise facade", () => {
     await expect(cire.purchaseStatus(upgrade)).rejects.toMatchObject({
       _tag: "PurchaseNotFound",
     });
+    expect((await cire.products()).map((product) => product.unitAmount)).toEqual([7900, 14_900]);
     const started = await cire.purchase({
       ...upgrade,
       productId: "wedding_gold",

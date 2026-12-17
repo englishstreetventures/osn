@@ -19,12 +19,14 @@ import {
   type RefundNotice,
   RECONCILE_PER_RUN,
   REFUND_GIVE_UP_MS,
+  reportRefundsWaiting,
+  reportTiersStillHeld,
   STALE_PENDING_MS,
   tierForProduct,
   UpgradeConflict,
   upgradeConflictReason,
 } from "../../src/services/upgrades";
-import { beforeStatement, failLikeD1 } from "../test-helpers";
+import { beforeStatement, boundParameterCount, failLikeD1 } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
@@ -310,7 +312,7 @@ function makeService(
     notifyRefund: (notice) =>
       Effect.sync(() => {
         notices.push(notice);
-        return true;
+        return "sent" as const;
       }),
   });
 }
@@ -2199,13 +2201,8 @@ describe("reconcile", () => {
       expect(await run(db, svc.reconcile())).toEqual({ read: 1, failed: 0 });
     });
     expect(logs).toContain("upgrade refund given up");
-    expect(logs).toContain("upgrade refunds waiting for a person");
     expect(purchases(db)[0]).toMatchObject({ status: "refund_failed", refund_id: null });
-
-    const again = await captureLogs(async () => {
-      expect(await run(db, svc.reconcile())).toEqual({ read: 0, failed: 0 });
-    });
-    expect(again).toContain("upgrade refunds waiting for a person");
+    expect(await run(db, svc.reconcile())).toEqual({ read: 0, failed: 0 });
   });
 
   it("never gives up a refund that may exist at Stripe", async () => {
@@ -2591,7 +2588,7 @@ describe("reconcile", () => {
   });
 
   it("records the owners as told only when the notice went out", async () => {
-    for (const sent of [true, false]) {
+    for (const mail of ["sent", "not_sent", "unknown"] as const) {
       const db = createDb();
       seedWedding(db);
       seedPurchase(db, {
@@ -2606,12 +2603,12 @@ describe("reconcile", () => {
         stripe: stripe.client,
         catalogue: createUpgradeCatalogue({ stripe: stripe.client, prices: PRICES }),
         now: () => BASE_MS + DAY,
-        notifyRefund: () => Effect.succeed(sent),
+        notifyRefund: () => Effect.succeed(mail),
       });
       await run(db, svc.reconcile());
       const record = refundRecords(db)[0];
-      expect(record?.status, String(sent)).toBe("auto_refunded");
-      expect(record?.owners_notified_at === null, String(sent)).toBe(!sent);
+      expect(record?.status, mail).toBe("auto_refunded");
+      expect(record?.owners_notified_at === null, mail).toBe(mail !== "sent");
     }
   });
 
@@ -2656,6 +2653,264 @@ describe("reconcile", () => {
       status: "pending",
       updated_at: secondsAt(BASE_MS + DAY + 5000),
     });
+  });
+});
+
+describe("reportRefundsWaiting", () => {
+  const HOLDERS = { upg_platform: "stripe_platform", upg_worker: "billing_worker" } as const;
+
+  it("counts the refunds given up by either holder of the payment, and no other", async () => {
+    const db = createDb();
+    for (const [id, shape] of Object.entries(HOLDERS)) {
+      seedRefund(db, { id, product: "gold", status: "refund_failed" });
+      db.$client
+        .query("UPDATE platform_refunds SET billing_shape = ? WHERE purchase_id = ?")
+        .run(shape, id);
+    }
+    for (const status of ["refunding", "auto_refunded", "refunded"]) {
+      seedRefund(db, { id: `upg_${status}`, product: "gold", status });
+    }
+    const logs = await captureLogs(() => run(db, reportRefundsWaiting));
+    expect(logs).toContain("upgrade refunds waiting for a person");
+    expect(logs).toContain('"count":2');
+  });
+
+  it("says nothing while none waits", async () => {
+    const db = createDb();
+    seedRefund(db, { id: "upg_1", product: "gold", status: "auto_refunded" });
+    expect(await captureLogs(() => run(db, reportRefundsWaiting))).toBe("");
+  });
+});
+
+describe("reportTiersStillHeld", () => {
+  const REFUNDED_MS = BASE_MS + 5000;
+
+  function refundedUpgrade(
+    given: {
+      tier?: Tier;
+      source?: string | null;
+      deleted?: boolean;
+      sale?: boolean;
+      product?: string;
+      status?: string;
+      keeps?: Omit<Parameters<typeof seedPurchase>[1], "id">;
+    } = {},
+  ) {
+    const db = createDb();
+    seedWedding(db, "wed_test", given.tier ?? "gold");
+    db.$client
+      .query("UPDATE weddings SET tier_source = ?, deleted_at = ?")
+      .run(given.source === undefined ? "purchase" : given.source, given.deleted ? 1 : null);
+    seedPurchase(db, {
+      id: "upg_refunded",
+      product: given.product ?? "gold",
+      status: given.status ?? "refunded",
+      updatedMs: REFUNDED_MS,
+    });
+    if (given.sale !== false) {
+      db.$client.exec(
+        "INSERT INTO platform_sales VALUES ('sal_1', 'upg_refunded', 'gold', 7900, 'AUD', 1)",
+      );
+    }
+    if (given.keeps !== undefined) {
+      seedPurchase(db, { status: "succeeded", ...given.keeps, id: "upg_kept" });
+    }
+    return db;
+  }
+
+  it.each([
+    ["holds the tier it paid for", {}],
+    ["holds a higher one", { tier: "crimson" }],
+    ["bought a product that gave the tier under another name", { product: "registry" }],
+    [
+      "holds it by a later step that was priced from the refunded one",
+      { tier: "crimson", keeps: { product: "crimson", fromTier: "gold" } },
+    ],
+    [
+      "has another purchase that is open",
+      {
+        tier: "gold",
+        keeps: { product: "gold", status: "pending", createdMs: REFUNDED_MS + 1000 },
+      },
+    ],
+    [
+      "has a purchase of a lower tier",
+      { tier: "crimson", product: "crimson", keeps: { product: "gold" } },
+    ],
+  ] as const)("counts a refunded upgrade whose wedding %s", async (_, given) => {
+    const db = refundedUpgrade(given);
+    const logs = await captureLogs(() => run(db, reportTiersStillHeld));
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain("refunded upgrades still hold their tier");
+    expect(logs).toContain('"count":1');
+  });
+
+  it.each([
+    ["was lowered", { tier: "ivory" }],
+    ["was given the tier by a person", { source: "comp" }],
+    ["has no recorded source for its tier", { source: null }],
+    ["is deleted", { deleted: true }],
+    ["never had the sale", { sale: false }],
+    ["bought nothing that gives a tier", { product: "ai" }],
+    ["has not been refunded", { status: "succeeded" }],
+    ["had its refund made by cire", { status: "auto_refunded" }],
+    ["paid for the tier again from ivory", { keeps: { product: "gold" } }],
+    ["paid for it from no tier", { keeps: { product: "gold", fromTier: null } }],
+    [
+      "paid for a higher one from ivory",
+      { tier: "crimson", keeps: { product: "crimson", fromTier: "ivory" } },
+    ],
+    [
+      "paid for a higher one after the refund",
+      {
+        tier: "crimson",
+        keeps: { product: "crimson", fromTier: "gold", createdMs: REFUNDED_MS + 1000 },
+      },
+    ],
+  ] as const)("says nothing of an upgrade whose wedding %s", async (_, given) => {
+    const db = refundedUpgrade(given);
+    expect(await captureLogs(() => run(db, reportTiersStillHeld))).toBe("");
+  });
+
+  it("searches one wedding's purchases for another that gives the tier, not every sale", async () => {
+    const db = refundedUpgrade();
+    const client = db.$client;
+    const query = client.query.bind(client);
+    let text = "";
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (statement: string) => {
+        text = statement;
+        return query(statement);
+      },
+    });
+    await captureLogs(() => run(db, reportTiersStillHeld));
+    const plan = query(`EXPLAIN QUERY PLAN ${text}`).all(
+      ...Array.from({ length: boundParameterCount(text) }, () => 1),
+    ) as { detail: string }[];
+    const steps = plan.map(({ detail }) => detail).join("\n");
+    expect(steps).toContain(
+      "SEARCH kept USING INDEX wedding_upgrade_purchases_wedding_entitlement_idx (wedding_id=?)",
+    );
+    expect(steps).not.toContain("SCAN");
+  });
+
+  it("keeps another wedding's purchase out of it", async () => {
+    const db = refundedUpgrade();
+    seedWedding(db, "wed_other", "gold");
+    seedPurchase(db, {
+      id: "upg_other",
+      product: "gold",
+      status: "succeeded",
+      weddingId: "wed_other",
+    });
+    expect(await captureLogs(() => run(db, reportTiersStillHeld))).toContain('"count":1');
+  });
+});
+
+describe("a purchase the billing Worker holds", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const held = (db: Db, row: Parameters<typeof seedPurchase>[1]) => {
+    seedPurchase(db, row);
+    for (const [table, column] of [
+      ["wedding_upgrade_purchases", "id"],
+      ["platform_refunds", "purchase_id"],
+    ]) {
+      db.$client
+        .query(`UPDATE ${table} SET billing_shape = 'billing_worker' WHERE ${column} = ?`)
+        .run(row.id);
+    }
+  };
+  const records = (db: Db) => [purchases(db), refundRecords(db), sales(db), tierRow(db)];
+  const PAID = {
+    checkoutSessionId: "cs_1",
+    paid: true,
+    paidAmountMinor: 4900,
+    paidCurrency: "aud",
+    paymentIntentId: "pi_1",
+  };
+
+  it("is never read, asked about at Stripe or moved by the daily reconciliation", async () => {
+    const db = createDb();
+    seedWedding(db);
+    seedWedding(db, "wed_2");
+    held(db, { id: "upg_stale", product: "gold", sessionId: "cs_1" });
+    held(db, {
+      id: "upg_refunding",
+      product: "gold",
+      status: "refunding",
+      sessionId: "cs_2",
+      paymentIntentId: "pi_2",
+      weddingId: "wed_2",
+    });
+    const before = records(db);
+    const stripe = stubStripe();
+    stripe.probe = { status: "expired", stripeStatus: "expired" };
+    const svc = makeService(stripe.client, { t: BASE_MS + REFUND_GIVE_UP_MS + DAY });
+
+    expect(await run(db, svc.reconcile())).toEqual({ read: 0, failed: 0 });
+    expect([stripe.probed, stripe.refunds]).toEqual([[], []]);
+    expect(records(db)).toEqual(before);
+  });
+
+  it.each(["pending", "refunding"])(
+    "is neither granted nor refunded by a payment on Cire's own account while %s",
+    async (status) => {
+      const db = createDb();
+      seedWedding(db);
+      held(db, { id: "upg_1", product: "gold", status, sessionId: "cs_1" });
+      const before = records(db);
+      const stripe = stubStripe();
+      const svc = makeService(stripe.client, { t: BASE_MS });
+
+      await captureLogs(async () => {
+        expect(await run(db, svc.settlePurchase({ purchaseId: "upg_1", ...PAID }))).toBe("unknown");
+      });
+      expect(stripe.refunds).toEqual([]);
+      expect(records(db)).toEqual(before);
+    },
+  );
+
+  it("is not closed by Cire's webhook, nor its refund marked failed by one", async () => {
+    const db = createDb();
+    seedWedding(db);
+    seedWedding(db, "wed_2");
+    held(db, { id: "upg_1", product: "gold", sessionId: "cs_1" });
+    held(db, {
+      id: "upg_2",
+      product: "gold",
+      status: "refunding",
+      sessionId: "cs_2",
+      weddingId: "wed_2",
+    });
+    const before = records(db);
+    const svc = makeService(stubStripe().client, { t: BASE_MS });
+
+    expect(
+      await run(
+        db,
+        svc.failPurchase({ purchaseId: "upg_1", checkoutSessionId: "cs_1", status: "expired" }),
+      ),
+    ).toBe("ignored");
+    await captureLogs(async () => {
+      expect(await run(db, svc.refundFailed({ purchaseId: "upg_2", refundId: "re_1" }))).toBe(
+        "ignored",
+      );
+    });
+    expect(records(db)).toEqual(before);
+  });
+
+  it("is not closed by a new purchase, which waits on it however old it is", async () => {
+    const db = createDb();
+    seedWedding(db);
+    held(db, { id: "upg_1", product: "gold", sessionId: null });
+    const before = records(db);
+    const stripe = stubStripe();
+    const svc = makeService(stripe.client, { t: BASE_MS + STALE_PENDING_MS });
+
+    expect(await conflictOf(db, svc.startPurchase(START))).toBe("processing");
+    expect(stripe.created).toEqual([]);
+    expect(records(db)).toEqual(before);
   });
 });
 

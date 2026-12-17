@@ -89,6 +89,7 @@ import { MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
+import { createPurchaseClient } from "../../src/services/billing";
 import {
   ChangeConflict,
   claimChanges,
@@ -162,6 +163,7 @@ import { tasksService } from "../../src/services/tasks";
 import { BASE_GUEST_CAP, TIER_PEOPLE_LIMIT, tierService } from "../../src/services/tiers";
 import { unlockCodeService } from "../../src/services/unlock-codes";
 import { createUpgradeCatalogue } from "../../src/services/upgrade-catalogue";
+import { createPurchaseSettler } from "../../src/services/upgrade-settle";
 import { createUpgradeService } from "../../src/services/upgrades";
 import { vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
@@ -169,6 +171,7 @@ import {
   CurrencyLockedByCashGifts,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
@@ -5903,6 +5906,104 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(await run(tierService.tierOf(BOOTSTRAP_WEDDING_ID))).toBe("crimson");
     },
     MF_TIMEOUT_MS,
+  );
+
+  it.each([
+    {
+      ends: "a grant",
+      id: "upg_d1_worker_grant",
+      tier: "ivory",
+      blocked: "platform_sales",
+      call: "completePurchase",
+      row: "succeeded",
+      after: { tier: "gold", sales: 1, refunds: 0 },
+    },
+    {
+      ends: "a refund claim",
+      id: "upg_d1_worker_claim",
+      tier: "crimson",
+      blocked: "platform_refunds",
+      call: "refundPurchase",
+      row: "refunding",
+      after: { tier: "crimson", sales: 0, refunds: 1 },
+    },
+  ] as const)(
+    "settles a payment the billing Worker holds on D1: $ends is one batch, whole or not at all",
+    async ({ id, tier, blocked, call, row, after }) => {
+      const now = new Date();
+      const weddingId = `wed_${id}`;
+      await db.insert(weddings).values({
+        id: weddingId,
+        slug: id.replaceAll("_", "-"),
+        displayName: "Worker",
+        tier,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await db.insert(weddingUpgradePurchases).values({
+        id,
+        weddingId,
+        entitlement: "gold",
+        fromTier: "ivory",
+        status: "pending",
+        checkoutSessionId: `cs_${id}`,
+        createdByOsnProfileId: "usr_test",
+        createdAt: now,
+        updatedAt: now,
+        paymentHolder: "billing_worker",
+      });
+      const { binding, calls } = fakeBillingBinding({
+        purchaseStatus: async ({ reference }) => ({
+          ok: true,
+          reference,
+          productId: "wedding_gold",
+          status: "paid",
+          acknowledgedStatus: null,
+          currency: "AUD",
+          amountTotal: 7900,
+          amountTax: 718,
+          amountRefundedByPerson: 0,
+          expiresAt: now.getTime(),
+        }),
+        completePurchase: async () => ({ ok: true, status: "completed" }),
+        refundPurchase: async () => ({ ok: true, status: "refunding" }),
+      });
+      const { settle } = createPurchaseSettler({ purchases: createPurchaseClient(binding) });
+      const held = async () => {
+        const [purchase] = await db
+          .select({ status: weddingUpgradePurchases.status })
+          .from(weddingUpgradePurchases)
+          .where(eq(weddingUpgradePurchases.id, id));
+        const sales = await db
+          .select({ id: platformSales.id })
+          .from(platformSales)
+          .where(eq(platformSales.purchaseId, id));
+        const refunds = await db
+          .select({ id: platformRefunds.id })
+          .from(platformRefunds)
+          .where(eq(platformRefunds.purchaseId, id));
+        return {
+          row: purchase?.status,
+          tier: await run(tierService.tierOf(weddingId)),
+          sales: sales.length,
+          refunds: refunds.length,
+        };
+      };
+
+      await d1
+        .prepare(
+          `CREATE TRIGGER no_${blocked} BEFORE INSERT ON ${blocked} BEGIN SELECT RAISE(ABORT, 'blocked'); END`,
+        )
+        .run();
+      expect(await run(settle(id))).toBe("retry");
+      await d1.prepare(`DROP TRIGGER no_${blocked}`).run();
+      expect(await held()).toEqual({ row: "pending", tier, sales: 0, refunds: 0 });
+      expect(calls.map(({ method }) => method)).toEqual(["purchaseStatus"]);
+
+      expect(await run(settle(id))).toBe("done");
+      expect(await held()).toEqual({ row, ...after });
+      expect(calls.at(-1)).toEqual({ method: call, input: { reference: id } });
+    },
   );
 
   it(

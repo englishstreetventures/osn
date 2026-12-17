@@ -22,7 +22,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[backup-dr]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 
 # Cire's billing Worker
@@ -57,9 +57,11 @@ cire-api, so it needs no other stack's state. No production cire-api binds it.
 cire-api builds each reference from its `OSN_ISSUER_URL`'s origin and a
 listing's `owner_org_id`, calls `check`, `status`, `checkout`, `portal` and
 `catalogue`, and bounds each call at 3 seconds. It does not call `forget`, and
-calls no purchase method yet: cire-api moves the wedding upgrades onto them
-under englishstreetventures/osn#1180, and consumes `billing-events-cire-dev`
-then.
+starts no purchase: englishstreetventures/osn#1180 moves buying a wedding
+upgrade to `purchase`. It settles one, though: on dev it consumes
+`billing-events-cire-dev` and calls `purchaseStatus`, `completePurchase`,
+`refundPurchase` and `acknowledgePurchase`, at 10 seconds each, 25 for a refund
+([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
 **osn-api** calls `forget` alone, over `BillingErasure` (`CIRE_BILLING_ERASURE`),
 for each organisation it deletes ([[account-deletion#Organisation billing]]).
@@ -155,10 +157,10 @@ change ([[free-tier-limits#Cloudflare Queues]]).
 
 | Queue | Logical id | Producer | Consumer |
 |---|---|---|---|
-| `billing-events-cire-dev` | `BillingEvents` | the billing Worker, `BILLING_EVENTS`: one message per purchase change | none yet; cire-api, under englishstreetventures/osn#1180. Until then each message expires after 24 hours |
+| `billing-events-cire-dev` | `BillingEvents` | the billing Worker, `BILLING_EVENTS`: one message per purchase change | cire-api (`BillingEventsConsumer`): 4 to a batch, 5 retries a minute apart, 5 seconds' wait. A message whose retries run out is dropped, with no dead-letter queue, and the Worker sends a waiting change again ([[cire-upgrades#Settling a purchase the billing Worker holds]]) |
 | `billing-tick-dev` | `BillingTick` | the billing Worker's cron, `BILLING_TICK`: one tick every 15 minutes | the billing Worker itself (`BillingTickConsumer`): 10 to a batch, no retry, 5 seconds' wait ([[billing-worker#The tick]]) |
 
-Neither queue nor the consumer is retained on destroy or replacement: a lost
+Neither queue nor either consumer is retained on destroy or replacement: a lost
 change is sent again by the next tick's run, and a lost tick waits for the
 next cron. The dev deploy token needs `Queues: Edit` to make them
 ([[dev-environment#Two accounts, two Environments]]). Production declares no queue until the upgrades go

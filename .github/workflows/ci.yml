@@ -682,6 +682,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # cire-api's bundle settling that Worker's purchases off its queue
+      # (cire/api/tests/workerd/upgrade-queue.test.ts): for a grant, a refund,
+      # an expiry and a purged wedding, what the queue was told, what Cire
+      # recorded and where the Worker stood. The test writes the file when it
+      # fails too; a cached run restores it (cire/api/turbo.json declares it as
+      # the task's output), and a rerun writes the same bytes.
+      - name: Upload cire-api's upgrade settle results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cire-settle
+          path: e2e-artifacts/cire-settle/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Each production database's move to Alchemy's migrator, proved on local
       # D1 (shared/infra/tests/d1/ledger-conversion.test.ts): per database,
       # the ledger counts before and after, and every write the move sent.

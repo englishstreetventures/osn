@@ -125,7 +125,7 @@ const WORKERS = [
   "CireLanding",
 ];
 const STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords", "BillingDb"];
-const QUEUES = ["BillingEvents", "BillingTick", "BillingTickConsumer"];
+const QUEUES = ["BillingEvents", "BillingTick", "BillingTickConsumer", "BillingEventsConsumer"];
 const QUEUE_TYPES = new Set(["Cloudflare.Queues.Queue", "Cloudflare.Queues.Consumer"]);
 
 const SITE_ORIGINS = [
@@ -202,6 +202,7 @@ describe("the cire stack, evaluated offline", () => {
       BillingEvents: "billing-events-cire-dev",
       BillingTick: "billing-tick-dev",
       BillingTickConsumer: undefined,
+      BillingEventsConsumer: undefined,
     });
     expect(
       Object.fromEntries(
@@ -395,7 +396,7 @@ describe("the cire stack, evaluated offline", () => {
     }
   });
 
-  test("K5: every resource the dev stage keeps is retained on destroy and replacement; its queues and their consumer, whose lost messages are sent again, are not", () => {
+  test("K5: every resource the dev stage keeps is retained on destroy and replacement; its queues and their consumers, whose lost messages are sent again, are not", () => {
     const resources = Object.values(resourcesOf(dev));
     const kept = resources.filter((resource) => !QUEUE_TYPES.has(resource.Type));
     expect(kept.map((resource) => [resource.LogicalId, resource.RemovalPolicy])).toEqual(
@@ -1301,18 +1302,33 @@ describe("the billing Worker", () => {
     expect(boundTo(dev, "BillingTick")).toEqual(["BillingApiCire.BILLING_TICK"]);
   });
 
-  test("BQ2: on dev, the billing Worker consumes its tick queue alone, ten to a batch, never retrying, and nothing consumes the purchase-change queue yet", () => {
+  test("BQ2: on dev, the billing Worker consumes its tick queue, ten to a batch, never retrying, and cire-api consumes the purchase-change queue, four to a batch, five retries a minute apart", () => {
     const resources = resourcesOf(dev);
-    const consumers = Object.values(resources).filter(
-      (resource) => resource.Type === "Cloudflare.Queues.Consumer",
-    );
-    expect(consumers.map((consumer) => consumer.LogicalId)).toEqual(["BillingTickConsumer"]);
-    const props = resources.BillingTickConsumer?.Props as
-      | Partial<Cloudflare.Queues.ConsumerProps>
-      | undefined;
-    expect(props?.settings).toEqual({ batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 });
-    expect(referenceOf(props?.queueId)).toEqual(["BillingTick", "queueId"]);
-    expect(referenceOf(props?.scriptName)).toEqual(["BillingApiCire", "workerName"]);
+    const consumers = Object.values(resources)
+      .filter((resource) => resource.Type === "Cloudflare.Queues.Consumer")
+      .map((resource) => {
+        const props = resource.Props as unknown as Partial<Cloudflare.Queues.ConsumerProps>;
+        return [
+          resource.LogicalId,
+          {
+            queue: referenceOf(props.queueId),
+            worker: referenceOf(props.scriptName),
+            settings: props.settings,
+          },
+        ];
+      });
+    expect(Object.fromEntries(consumers)).toEqual({
+      BillingTickConsumer: {
+        queue: ["BillingTick", "queueId"],
+        worker: ["BillingApiCire", "workerName"],
+        settings: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
+      },
+      BillingEventsConsumer: {
+        queue: ["BillingEvents", "queueId"],
+        worker: ["CireApi", "workerName"],
+        settings: { batchSize: 4, maxRetries: 5, retryDelay: 60, maxWaitTimeMs: 5000 },
+      },
+    });
   });
 
   test("BQ3: an investigation stage and production declare no queue or consumer, and their billing Workers sell nothing", async () => {

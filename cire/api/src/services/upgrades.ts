@@ -2,19 +2,23 @@ import { platformRefunds, platformSales, weddingUpgradePurchases, weddings } fro
 import {
   and,
   asc,
+  type Column,
   count,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lte,
   not,
+  notExists,
   notInArray,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery, driverErrorText } from "../db";
@@ -28,6 +32,7 @@ import {
   type Tier,
   TIERS,
   tierAtLeast,
+  tierRankSql,
   tierService,
   tiersBelow,
 } from "./tiers";
@@ -55,18 +60,23 @@ class UpgradeProviderError extends Data.TaggedError("UpgradeProviderError")<{
   readonly reason: string;
 }> {}
 
-const OPEN_STATUSES = ["pending", "expired", "failed", "mismatch"] as const;
+/** The purchase statuses a payment can still settle. */
+export const OPEN_STATUSES = ["pending", "expired", "failed", "mismatch"] as const;
 
-const isOpen = (status: string): boolean => (OPEN_STATUSES as readonly string[]).includes(status);
+/** Whether a payment can still settle a purchase in this status. */
+export const isOpen = (status: string): boolean =>
+  (OPEN_STATUSES as readonly string[]).includes(status);
 
-type RefundReason =
+/** Why a payment cannot raise its wedding's tier, as the refund record stores it. */
+export type RefundReason =
   | "no_tier"
   | "wedding_not_live"
   | "unknown_tier"
   | "not_from_tier"
   | "already_held";
 
-function refundReason(
+/** Why this purchase cannot grant `tier` as its wedding stands, or `null` when it can. */
+export function refundReason(
   row: {
     id: string;
     fromTier: "ivory" | "gold" | null;
@@ -86,12 +96,112 @@ function refundReason(
   return null;
 }
 
-function fromTierHeld(fromTier: "ivory" | "gold" | null): SQL | undefined {
+/** The wedding still holds at least the tier a purchase was priced from; no condition when it names none. */
+export function fromTierHeld(fromTier: "ivory" | "gold" | null): SQL | undefined {
   if (fromTier === null) return undefined;
   const held = TIERS.filter((t) => tierAtLeast(t, fromTier));
   // oxlint-disable-next-line house/no-unbounded-in-array -- at most three values: drawn from TIERS
   return inArray(weddings.tier, held);
 }
+
+/** A condition: the purchase row reads `status` now. */
+export const purchaseReads = (purchaseId: string, status: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${purchaseId} AND ${weddingUpgradePurchases.status} = ${status})`;
+
+/**
+ * A condition: the purchase's wedding is live and either below `tier` while
+ * still at or above the tier the purchase was priced from, or already raised
+ * by this purchase. {@link refundReason} decides the same from rows read.
+ */
+export const grantable = (
+  purchase: { id: string; weddingId: string; fromTier: "ivory" | "gold" | null },
+  tier: PaidTier,
+): SQL => {
+  // oxlint-disable-next-line house/no-unbounded-in-array -- at most two values: drawn from TIERS, below `tier`
+  const below = and(inArray(weddings.tier, tiersBelow(tier)), fromTierHeld(purchase.fromTier));
+  return sql`EXISTS (SELECT 1 FROM ${weddings} WHERE ${weddings.id} = ${purchase.weddingId} AND ${weddings.deletedAt} IS NULL AND (${below} OR ${weddings.tierGrantedBy} = ${`stripe:${purchase.id}`}))`;
+};
+
+const PLATFORM_PURCHASE = eq(weddingUpgradePurchases.paymentHolder, "stripe_platform");
+
+const PLATFORM_REFUND = eq(platformRefunds.paymentHolder, "stripe_platform");
+
+/**
+ * Logs how many refunds were handed to a person and still wait for one,
+ * whoever holds the payment: nothing else says so once the refund's own error
+ * has scrolled away. The daily cron runs it on every tier.
+ */
+export const reportRefundsWaiting: Effect.Effect<void, never, DbService> = Effect.gen(function* () {
+  const db = yield* DbService;
+  const waiting = yield* dbQuery(() =>
+    db
+      .select({ n: count() })
+      .from(platformRefunds)
+      .where(eq(platformRefunds.status, "refund_failed"))
+      .all(),
+  );
+  const owed = waiting[0]?.n ?? 0;
+  if (owed > 0) {
+    yield* Effect.logError("upgrade refunds waiting for a person", { count: owed });
+  }
+}).pipe(Effect.withSpan("cire.upgrade.reportRefundsWaiting"));
+
+/**
+ * Logs how many purchases returned by a person, whoever held the payment,
+ * still lend their wedding its tier. Nothing lowers a tier on its own, and
+ * the settle that learns of such a refund says so once. A wedding is left out
+ * once a person sets its tier, or while another purchase of that tier or a
+ * higher one stands by itself: priced from ivory, or made after the refund.
+ * The unary plus keeps SQLite off the status index there, so it searches one
+ * wedding's purchases and not every sale. The daily cron runs it on every tier.
+ */
+export const reportTiersStillHeld: Effect.Effect<void, never, DbService> = Effect.gen(function* () {
+  const db = yield* DbService;
+  const kept = alias(weddingUpgradePurchases, "kept");
+  const paidFor = productRankSql(weddingUpgradePurchases.entitlement);
+  const held = yield* dbQuery(() =>
+    db
+      .select({ n: count() })
+      .from(weddingUpgradePurchases)
+      .innerJoin(
+        weddings,
+        and(
+          eq(weddings.id, weddingUpgradePurchases.weddingId),
+          isNull(weddings.deletedAt),
+          eq(weddings.tierSource, "purchase"),
+        ),
+      )
+      .innerJoin(platformSales, eq(platformSales.purchaseId, weddingUpgradePurchases.id))
+      .where(
+        and(
+          eq(weddingUpgradePurchases.status, "refunded"),
+          gte(tierRankSql(weddings.tier), paidFor),
+          notExists(
+            db
+              .select({ id: kept.id })
+              .from(kept)
+              .where(
+                and(
+                  eq(kept.weddingId, weddingUpgradePurchases.weddingId),
+                  sql`+${kept.status} = 'succeeded'`,
+                  gte(productRankSql(kept.entitlement), paidFor),
+                  or(
+                    isNull(kept.fromTier),
+                    eq(kept.fromTier, "ivory"),
+                    gt(kept.createdAt, weddingUpgradePurchases.updatedAt),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      )
+      .all(),
+  );
+  const waiting = held[0]?.n ?? 0;
+  if (waiting > 0) {
+    yield* Effect.logError("refunded upgrades still hold their tier", { count: waiting });
+  }
+}).pipe(Effect.withSpan("cire.upgrade.reportTiersStillHeld"));
 
 function readBack(result: unknown): string | undefined {
   return Array.isArray(result) ? (result[0] as { status?: string } | undefined)?.status : undefined;
@@ -175,6 +285,13 @@ export function tierForProduct(product: string): PaidTier | null {
 }
 
 const TIER_PRODUCTS = ["gold", "registry", "capacity_500", "crimson", "vendors", "capacity_1000"];
+
+const productRankSql = (product: Column): SQL<number> => {
+  const ranks = TIER_PRODUCTS.map(
+    (name) => sql`WHEN ${name} THEN ${TIERS.indexOf(tierForProduct(name) ?? "ivory")}`,
+  );
+  return sql<number>`(CASE ${product} ${sql.join(ranks, sql` `)} END)`;
+};
 
 /**
  * The products whose purchase granted a tier ranked above `tier` — what a
@@ -260,11 +377,19 @@ interface UpgradeServiceDeps {
   newId?: (prefix: string) => string;
   /**
    * Emails the wedding's owners that a payment was refunded, once Stripe has
-   * accepted the refund, and says whether it sent. Absent where cire cannot
-   * send owner mail.
+   * accepted the refund, and says what became of the mail. Absent where cire
+   * cannot send owner mail.
    */
-  notifyRefund?: ((refund: RefundNotice) => Effect.Effect<boolean, never, DbService>) | undefined;
+  notifyRefund?:
+    | ((refund: RefundNotice) => Effect.Effect<RefundNoticeResult, never, DbService>)
+    | undefined;
 }
+
+/**
+ * What became of a refund notice: it went, nobody was mailed, or a send was
+ * asked for and nothing says whether it went.
+ */
+export type RefundNoticeResult = "sent" | "not_sent" | "unknown";
 
 /** What the owners are told about a refund cire made. */
 export interface RefundNotice {
@@ -383,6 +508,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
         .where(
           and(
             eq(weddingUpgradePurchases.id, purchaseId),
+            PLATFORM_PURCHASE,
             eq(weddingUpgradePurchases.status, "pending"),
             expect.sessionId === null
               ? isNull(weddingUpgradePurchases.checkoutSessionId)
@@ -391,15 +517,6 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
         )
         .run(),
     );
-
-  const purchaseReads = (purchaseId: string, status: string): SQL =>
-    sql`EXISTS (SELECT 1 FROM ${weddingUpgradePurchases} WHERE ${weddingUpgradePurchases.id} = ${purchaseId} AND ${weddingUpgradePurchases.status} = ${status})`;
-
-  const grantable = (purchase: PurchaseRef, tier: PaidTier): SQL => {
-    // oxlint-disable-next-line house/no-unbounded-in-array -- at most two values: drawn from TIERS, below `tier`
-    const below = and(inArray(weddings.tier, tiersBelow(tier)), fromTierHeld(purchase.fromTier));
-    return sql`EXISTS (SELECT 1 FROM ${weddings} WHERE ${weddings.id} = ${purchase.weddingId} AND ${weddings.deletedAt} IS NULL AND (${below} OR ${weddings.tierGrantedBy} = ${`stripe:${purchase.id}`}))`;
-  };
 
   const paymentIntentOr = (paymentIntentId: string | null): SQL =>
     sql`coalesce(${paymentIntentId}, ${weddingUpgradePurchases.paymentIntentId})`;
@@ -432,6 +549,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(platformRefunds.purchaseId, purchaseId),
+                PLATFORM_REFUND,
                 accepted
                   ? or(
                       eq(platformRefunds.status, "refunding"),
@@ -450,6 +568,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, purchaseId),
+                PLATFORM_PURCHASE,
                 accepted
                   ? or(
                       eq(weddingUpgradePurchases.status, "refunding"),
@@ -501,7 +620,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           currency: row.currency,
         })
         .pipe(Effect.timeout(NOTICE_TIMEOUT));
-      if (!sent) return;
+      if (sent !== "sent") return;
       yield* dbQuery(() =>
         db
           .update(platformRefunds)
@@ -633,7 +752,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           })
           .from(weddingUpgradePurchases)
           .leftJoin(weddings, eq(weddings.id, weddingUpgradePurchases.weddingId))
-          .where(eq(weddingUpgradePurchases.id, input.purchaseId))
+          .where(and(eq(weddingUpgradePurchases.id, input.purchaseId), PLATFORM_PURCHASE))
           .all(),
       );
       const row = rows[0];
@@ -685,6 +804,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, row.id),
+                PLATFORM_PURCHASE,
                 // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
                 inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
                 eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
@@ -708,6 +828,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   ownersNotifiedAt: bound(null, platformRefunds.ownersNotifiedAt),
                   createdAt: bound(new Date(now()), platformRefunds.createdAt),
                   updatedAt: bound(new Date(now()), platformRefunds.updatedAt),
+                  paymentHolder: weddingUpgradePurchases.paymentHolder,
                 })
                 .from(weddingUpgradePurchases)
                 .where(
@@ -741,6 +862,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, purchase.id),
+                PLATFORM_PURCHASE,
                 // oxlint-disable-next-line house/no-unbounded-in-array -- OPEN_STATUSES is a four-member constant
                 inArray(weddingUpgradePurchases.status, [...OPEN_STATUSES]),
                 eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
@@ -846,6 +968,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
           .where(
             and(
               eq(weddingUpgradePurchases.id, input.purchaseId),
+              PLATFORM_PURCHASE,
               eq(weddingUpgradePurchases.status, "pending"),
               eq(weddingUpgradePurchases.checkoutSessionId, input.checkoutSessionId),
             ),
@@ -922,6 +1045,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.id, row.id),
+                PLATFORM_PURCHASE,
                 eq(weddingUpgradePurchases.status, "pending"),
                 eq(weddingUpgradePurchases.checkoutSessionId, sessionId),
               ),
@@ -1109,6 +1233,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               .where(
                 and(
                   eq(platformRefunds.purchaseId, input.purchaseId),
+                  PLATFORM_REFUND,
                   or(
                     and(
                       eq(platformRefunds.status, "auto_refunded"),
@@ -1125,6 +1250,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               .where(
                 and(
                   eq(weddingUpgradePurchases.id, input.purchaseId),
+                  PLATFORM_PURCHASE,
                   or(
                     and(
                       eq(weddingUpgradePurchases.status, "auto_refunded"),
@@ -1181,7 +1307,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
               updatedAt: platformRefunds.updatedAt,
             })
             .from(platformRefunds)
-            .where(eq(platformRefunds.status, "refunding"))
+            .where(and(eq(platformRefunds.status, "refunding"), PLATFORM_REFUND))
             .orderBy(asc(platformRefunds.updatedAt), asc(platformRefunds.purchaseId))
             .limit(RECONCILE_PER_RUN)
             .all(),
@@ -1197,6 +1323,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
             .where(
               and(
                 eq(weddingUpgradePurchases.status, "pending"),
+                PLATFORM_PURCHASE,
                 isNotNull(weddingUpgradePurchases.checkoutSessionId),
                 lte(
                   weddingUpgradePurchases.createdAt,
@@ -1248,6 +1375,7 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   .where(
                     and(
                       eq(platformRefunds.purchaseId, item.id),
+                      PLATFORM_REFUND,
                       eq(platformRefunds.status, "refunding"),
                     ),
                   )
@@ -1258,22 +1386,12 @@ export function createUpgradeService(deps: UpgradeServiceDeps) {
                   .where(
                     and(
                       eq(weddingUpgradePurchases.id, item.id),
+                      PLATFORM_PURCHASE,
                       eq(weddingUpgradePurchases.status, "pending"),
                     ),
                   )
                   .run(),
           );
-        }
-        const waiting = yield* dbQuery(() =>
-          db
-            .select({ n: count() })
-            .from(platformRefunds)
-            .where(eq(platformRefunds.status, "refund_failed"))
-            .all(),
-        );
-        const owed = waiting[0]?.n ?? 0;
-        if (owed > 0) {
-          yield* Effect.logError("upgrade refunds waiting for a person", { count: owed });
         }
         return { read: queue.length, failed };
       }).pipe(Effect.withSpan("cire.upgrade.reconcile"));

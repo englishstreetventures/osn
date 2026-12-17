@@ -95,7 +95,7 @@ The daily cron's two R2 orphan reconcilers permanently delete `cire-sheets` and 
 
    `--remote` is required: without it wrangler writes to local storage, reports success, and nothing stops. No deploy touches these objects, so the stop holds until you remove it.
 2. **Check** with `bunx wrangler r2 object get cire-sheets/reconcile/stop --remote --pipe` (and the same for `cire-assets`). The next 04:00 UTC run logs `r2 reconcile stopped` and, where `CIRE_OPS_EMAIL` is set, emails it with the stop's age in days.
-3. **Restore** `cire-db`, and replay its deletion records ([[#cire-api, after a restore of cire-db]]).
+3. **Restore** `cire-db`, and replay its deletion records ([[#cire-api, after a restore of cire-db]]). An upgrade the billing Worker sold since the restore point keeps its payment and loses its sale record and tier. The Worker holds it as `completed` and never sends it again, and a settle that does meet one writes nothing and logs `upgrade settle for a completed purchase with no sale` at error ([[cire-upgrades#The settle table]]). So a person goes through the payments made since that point in billing's Stripe dashboard and raises each tier with `grant-tier.ts`.
 4. **Keep what must be kept.** Copy any object the restored rows no longer name and that must survive into a dedicated R2 bucket in the same Cloudflare account, bound to no Worker and with public access off, readable only through the operator's Cloudflare login; restore it into `cire-sheets` or `cire-assets` under rebuilt rows, then delete the copy and its bucket — once the rows are rebuilt, and within 30 days at most ([[retention]]).
 5. **Lift the stop** within **14 days**: orphaned guest data is not removed while it is in place. Delete both objects:
 

@@ -6,6 +6,12 @@ import { type BillingCallMethod, metricBillingCall } from "../metrics";
 /** How long one call over the binding may take before it counts as `unavailable`. */
 export const BILLING_CALL_TIMEOUT = "3 seconds";
 
+/** {@link BILLING_CALL_TIMEOUT} for a purchase call, which no person waits on. */
+export const PURCHASE_CALL_TIMEOUT = "10 seconds";
+
+/** {@link PURCHASE_CALL_TIMEOUT} for `refundPurchase`, which waits on a Stripe refund inside the Worker. */
+export const PURCHASE_REFUND_TIMEOUT = "25 seconds";
+
 /** The Worker vars that switch vendor billing on, each read on only as the exact text `true`. */
 export interface VendorBillingVars {
   readonly VENDOR_BILLING_CHECKOUT_ENABLED?: string | undefined;
@@ -58,6 +64,18 @@ export interface BillingBinding {
   ): Promise<BillingWorker.CheckoutAnswer>;
   portal(input: BillingWorker.PortalRequest): Promise<BillingWorker.PortalAnswer>;
   catalogue(): Promise<BillingWorker.CatalogueAnswer>;
+  purchaseStatus(
+    input: BillingWorker.PurchaseRefRequest,
+  ): Promise<BillingWorker.PurchaseStatusAnswer>;
+  completePurchase(
+    input: BillingWorker.PurchaseRefRequest,
+  ): Promise<BillingWorker.CompletePurchaseAnswer>;
+  refundPurchase(
+    input: BillingWorker.PurchaseRefRequest,
+  ): Promise<BillingWorker.RefundPurchaseAnswer>;
+  acknowledgePurchase(
+    input: BillingWorker.AcknowledgeRequest,
+  ): Promise<BillingWorker.AcknowledgePurchaseAnswer>;
 }
 
 /** A call the Worker refused, or one that failed; `reason` is the Worker's, or `unavailable`. */
@@ -66,10 +84,16 @@ export class BillingRefused extends Data.TaggedError("BillingRefused")<{
   readonly reason: BillingRefusalReason;
 }> {}
 
+/** {@link BillingRefused} for a purchase call, with the purchase calls' own reasons. */
+export class PurchaseRefused extends Data.TaggedError("PurchaseRefused")<{
+  readonly method: BillingCallMethod;
+  readonly reason: BillingWorker.PurchaseCallRefusal;
+}> {}
+
 /** Whether an organisation holds `vendor_pro`: `unavailable` when the Worker could not say. */
 export type VendorProAnswer = "yes" | "no" | "unavailable";
 
-type Success<A> = Exclude<A, BillingWorker.Refusal>;
+type Success<A> = Extract<A, { readonly ok: true }>;
 type StatusAnswer = Success<Awaited<ReturnType<BillingBinding["status"]>>>;
 
 /** An organisation's subscriptions, grants and feature answers, without its reference. */
@@ -92,9 +116,69 @@ export interface BillingClient {
   catalogue(): Effect.Effect<readonly BillingCatalogueEntry[], BillingRefused>;
 }
 
+/** Where one wedding upgrade's purchase stands, as the Worker holds it. */
+export type PurchaseView = Success<BillingWorker.PurchaseStatusAnswer>;
+
+/** Every status the Worker gives a purchase. */
+export type PurchaseStatus = BillingWorker.PurchaseStatus;
+
+/** The purchase calls settling an upgrade makes, each by its `upg_` reference. */
+export interface PurchaseClient {
+  purchaseStatus(reference: string): Effect.Effect<PurchaseView, PurchaseRefused>;
+  completePurchase(
+    reference: string,
+  ): Effect.Effect<Success<BillingWorker.CompletePurchaseAnswer>, PurchaseRefused>;
+  refundPurchase(
+    reference: string,
+  ): Effect.Effect<Success<BillingWorker.RefundPurchaseAnswer>, PurchaseRefused>;
+  acknowledgePurchase(
+    reference: string,
+    status: PurchaseStatus,
+  ): Effect.Effect<Success<BillingWorker.AcknowledgePurchaseAnswer>, PurchaseRefused>;
+}
+
 function originOf(issuer: string): string | null {
   return URL.canParse(issuer) ? new URL(issuer).origin : null;
 }
+
+type AnyAnswer<Reason> =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: Reason | "unavailable" };
+
+const callBinding = <
+  A extends AnyAnswer<Reason>,
+  Reason extends string,
+  E extends { readonly reason: Reason | "unavailable" },
+>(
+  bound: BillingBinding | undefined,
+  method: BillingCallMethod,
+  timeout: Duration.Input,
+  run: (bound: BillingBinding) => Promise<A>,
+  refuse: (reason: Reason | "unavailable") => E,
+): Effect.Effect<Success<A>, E> => {
+  const unavailable = refuse("unavailable");
+  const answered: Effect.Effect<A, E> =
+    bound === undefined
+      ? Effect.fail(unavailable)
+      : Effect.tryPromise({ try: () => run(bound), catch: () => unavailable }).pipe(
+          Effect.timeoutOrElse({
+            duration: timeout,
+            orElse: () => Effect.fail(unavailable),
+          }),
+        );
+  return answered.pipe(
+    Effect.flatMap((answer): Effect.Effect<Success<A>, E> =>
+      answer.ok ? Effect.succeed(answer as Success<A>) : Effect.fail(refuse(answer.error)),
+    ),
+    Effect.tap(() => Effect.sync(() => metricBillingCall(method, "ok"))),
+    Effect.tapError((refused) =>
+      Effect.sync(() =>
+        metricBillingCall(method, refused.reason === "unavailable" ? "unavailable" : "refused"),
+      ),
+    ),
+    Effect.withSpan(`cire.billing.${method}`),
+  );
+};
 
 /**
  * The client over `binding`, for organisations on the network `issuer`
@@ -111,33 +195,14 @@ export function createBillingClient(
   const call = <A extends object>(
     method: BillingCallMethod,
     run: (bound: BillingBinding) => Promise<BillingWorker.Answer<A>>,
-  ): Effect.Effect<A, BillingRefused> => {
-    const unavailable = new BillingRefused({ method, reason: "unavailable" });
-    const bound = binding;
-    const answered: Effect.Effect<BillingWorker.Answer<A>, BillingRefused> = bound === undefined ||
-    origin === null
-      ? Effect.fail(unavailable)
-      : Effect.tryPromise({ try: () => run(bound), catch: () => unavailable }).pipe(
-          Effect.timeoutOrElse({
-            duration: BILLING_CALL_TIMEOUT,
-            orElse: () => Effect.fail(unavailable),
-          }),
-        );
-    return answered.pipe(
-      Effect.flatMap((answer) =>
-        answer.ok
-          ? Effect.succeed(answer)
-          : Effect.fail(new BillingRefused({ method, reason: answer.error })),
-      ),
-      Effect.tap(() => Effect.sync(() => metricBillingCall(method, "ok"))),
-      Effect.tapError((refused) =>
-        Effect.sync(() =>
-          metricBillingCall(method, refused.reason === "unavailable" ? "unavailable" : "refused"),
-        ),
-      ),
-      Effect.withSpan(`cire.billing.${method}`),
+  ) =>
+    callBinding(
+      origin === null ? undefined : binding,
+      method,
+      BILLING_CALL_TIMEOUT,
+      run,
+      (reason: BillingRefusalReason) => new BillingRefused({ method, reason }),
     );
-  };
 
   return {
     holdsVendorPro: (orgId) =>
@@ -165,6 +230,37 @@ export function createBillingClient(
       ),
     catalogue: () =>
       call("catalogue", (bound) => bound.catalogue()).pipe(Effect.map(({ plans }) => plans)),
+  };
+}
+
+/** The purchase calls over `binding`; with none bound, every call is `unavailable`. */
+export function createPurchaseClient(binding: BillingBinding | undefined): PurchaseClient {
+  const call = <A extends object>(
+    method: BillingCallMethod,
+    run: (bound: BillingBinding) => Promise<BillingWorker.PurchaseAnswer<A>>,
+    timeout: Duration.Input = PURCHASE_CALL_TIMEOUT,
+  ) =>
+    callBinding(
+      binding,
+      method,
+      timeout,
+      run,
+      (reason: BillingWorker.PurchaseCallRefusal) => new PurchaseRefused({ method, reason }),
+    );
+
+  return {
+    purchaseStatus: (reference) =>
+      call("purchaseStatus", (bound) => bound.purchaseStatus({ reference })),
+    completePurchase: (reference) =>
+      call("completePurchase", (bound) => bound.completePurchase({ reference })),
+    refundPurchase: (reference) =>
+      call(
+        "refundPurchase",
+        (bound) => bound.refundPurchase({ reference }),
+        PURCHASE_REFUND_TIMEOUT,
+      ),
+    acknowledgePurchase: (reference, status) =>
+      call("acknowledgePurchase", (bound) => bound.acknowledgePurchase({ reference, status })),
   };
 }
 

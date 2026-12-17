@@ -9,6 +9,7 @@ import type {
   CatalogueEntry,
   CheckoutInput,
   GrantInput,
+  ProductOffer,
   PurchaseChange,
   PurchaseHookContext,
   PurchaseInput,
@@ -31,6 +32,7 @@ export type Runner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
 /** {@link import("./billing/types").PurchaseCalls}, method for method, as Promises. */
 export interface PromisePurchaseCalls<ProductId extends string = string> {
+  products(): Promise<readonly ProductOffer<ProductId>[]>;
   purchase(input: PurchaseInput<ProductId>): Promise<PurchaseStarted>;
   purchaseStatus(input: PurchaseRef): Promise<PurchaseView<ProductId>>;
   completePurchase(input: PurchaseRef): Promise<{ readonly status: "completed" }>;
@@ -137,6 +139,7 @@ export function createBilling<
     forConsumer: (consumer) => {
       const calls = billing.forConsumer(consumer);
       return {
+        products: () => run(calls.products()),
         purchase: (input) => run(calls.purchase(input)),
         purchaseStatus: (input) => run(calls.purchaseStatus(input)),
         completePurchase: (input) => run(calls.completePurchase(input)),
