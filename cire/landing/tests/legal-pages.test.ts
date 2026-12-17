@@ -63,7 +63,7 @@ describe("legal pages", () => {
     );
     expect(text).toMatch(/You cannot change an address a guest added themselves, only remove it/);
     expect(text).toMatch(
-      /When someone uses it, we delete that address from your guest list and show you that it was unsubscribed/,
+      /When someone uses it, we delete that address from your guest list and show you that it was unsubscribed, unless the email went to a guest(’|&rsquo;)s linked Musubi account\./,
     );
     expect(text).toMatch(
       /the only email we then send there asks them to confirm that they want your wedding&rsquo;s emails/,
@@ -100,7 +100,7 @@ describe("legal pages", () => {
 
   it("the hosts' notice says why a guest is mailed at a linked account's address, and that hosts never see it", () => {
     expect(flat(hosts)).toMatch(
-      /at that account(’|&rsquo;)s address (—|&mdash;) your legitimate interest in reaching a guest where they use the account they linked\. We never show you that address, and you cannot remove the link\. If the guest stops the emails to that account, we tell you that they stopped your wedding(’|&rsquo;)s emails, but not the address\. If you then add that address for another guest, the send can show it as sent when we only asked them to confirm\./,
+      /at that account(’|&rsquo;)s address (—|&mdash;) your legitimate interest in reaching a guest where they use the account they linked\. We never show you that address, and you cannot remove the link\. If the guest stops the emails to that account, we tell you that they stopped your wedding(’|&rsquo;)s emails, but not the address\. If that address is on another guest, or you add it for one, the send can show it as sent when we sent it nothing or only asked them to confirm\./,
     );
   });
 

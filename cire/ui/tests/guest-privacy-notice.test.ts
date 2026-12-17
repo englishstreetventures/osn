@@ -53,7 +53,7 @@ describe("guest privacy notice", () => {
       "<strong>Resend</strong>, in the United States",
       "We do not ask you to confirm an address before we send this wedding’s emails to it",
       "Every email has a link to stop",
-      "we delete the address from every guest at the wedding who has it, in any spelling that we know reaches the same mailbox. We keep a fingerprint of it, not the address itself",
+      "we delete the address from every guest at the wedding who has it, in any spelling that we know reaches the same mailbox, unless the email went to a Musubi account. We keep a fingerprint of it, not the address itself",
       "You can add the address again under “Wedding emails” on your invitation",
       "Whoever adds it, the only email we then send there asks you to confirm that you want these emails, and we send no other unless you do",
       "a record of each email",
@@ -85,7 +85,7 @@ describe("guest privacy notice", () => {
       "when you stop these emails, when you sign out everywhere or withdraw Cire’s access in Musubi",
       "how often we asked a stopped address to confirm",
       "We copy the address from your Musubi sign-in when you link, and when you sign in to Cire with the same Musubi profile, unless you have stopped these emails",
-      "If you stop the emails to your account, we tell your hosts that you stopped these emails, but not your account’s address. The stop link deletes the address that email was sent to, wherever it is on the guest list. It stops every email about this wedding to your account",
+      "If you stop the emails to your account, we tell your hosts that you stopped these emails, but not your account’s address. The stop link stops emails to the address that email was sent to, wherever it is on the guest list. It stops every email about this wedding to your account",
       "If your invitation has a different address for you, it stays there, and we send nothing to it either. Another guest who has that address still gets their emails",
       "If we hold no address for your account, we use the one on your invitation",
       "they see only that your invitation is linked to an account. Your invitation does not show the address either",
@@ -120,7 +120,9 @@ describe("guest privacy notice", () => {
       ),
     );
     expect(body).toMatch(
-      phrase("Your hosts see when a stop link was used for an address on their guest list"),
+      phrase(
+        "Your hosts see when a stop link was used for an address on their guest list, and are told so if they add it again, unless the link was in an email to a Musubi account.",
+      ),
     );
   });
 
@@ -231,7 +233,7 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "When you remove your email address, replace one your hosts added, or use the stop link in an email, the address comes off the guest list at once",
+        "When you remove your email address, replace one your hosts added, or use the stop link in an email sent to it, the address comes off the guest list at once",
       ),
     );
     expect(body).toMatch(

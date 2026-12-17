@@ -257,8 +257,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <p>
     <strong>Stopping.</strong> Every email has a link to stop this wedding’s emails to that
-    address. When you use it, we delete the address from every guest at the wedding who has it, in
-    any spelling that we know reaches the same mailbox. We keep a fingerprint of it, not the address itself,
+    address.
+  </p>
+  <p>
+    When you use it, we delete the address from every guest at the wedding who has it, in any
+    spelling that we know reaches the same mailbox, unless the email went to a Musubi account.
+    We keep a fingerprint of it, not the address itself,
     so that we can recognise it if it is added again.
   </p>
   <p>
@@ -288,8 +292,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     </li>
     <li>
       If you stop the emails to your account, we tell your hosts that you stopped these emails, but
-      not your account’s address. The stop link deletes the address that email was sent to, wherever
-      it is on the guest list. It stops every email about this wedding to your account, and still
+      not your account’s address. The stop link stops emails to the address that email was sent to,
+      wherever it is on the guest list. It stops every email about this wedding to your account, and still
       holds after you remove the link.
     </li>
     <li>
@@ -353,7 +357,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     says they are you, so that you can check it, and correct it until RSVPs close (after that,
     ask your hosts). It also shows them if someone on your invitation stopped emails to that
     address, or if a stop link deleted it. Your hosts see when a stop link was used for an address
-    on their guest list, and are told so if they add it again. Your invitation never shows one
+    on their guest list, and are told so if they add it again, unless the link was in an email to a
+    Musubi account. Your invitation never shows one
     member’s address to someone who says they are another.
   </p>
   <p>
@@ -485,7 +490,7 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   </p>
   <p>
     When you remove your email address, replace one your hosts added, or use the stop link in an
-    email, the address comes off the guest list at once, though copies can remain in your hosts’
+    email sent to it, the address comes off the guest list at once, though copies can remain in your hosts’
     saved guest-list history until that is deleted on the schedule above. We keep a fingerprint of
     the removed address, not the address itself, so that we can recognise it and not email it
     again, and delete that with the rest of the wedding’s guest information, or, after a stop link,
