@@ -379,10 +379,15 @@ describe("guest comms links", () => {
       "We delete the address we keep from your musubi account for this wedding, and you get no more of its emails.",
     );
     expect(ofAccount).not.toContain("guest list");
+    expect(titleOf(ofAccount)).toBe("Stop emails about this wedding");
     const confirm = await call(app, "GET", "confirm", await token("confirm"));
     const ask = await confirm.text();
     expect(ask).toContain("<h1>Confirm your email?</h1>");
     expect(titleOf(ask)).toBe("Confirm your email");
+    const accountAsk = await (
+      await call(app, "GET", "confirm", await accountToken("confirm"))
+    ).text();
+    expect(accountAsk).toContain("<h1>Confirm your email?</h1>");
     const wrongLink = await call(app, "GET", "unsubscribe", await token("confirm"));
     for (const res of [
       wrongLink.clone(),

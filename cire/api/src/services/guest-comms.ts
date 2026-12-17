@@ -331,11 +331,7 @@ const toldToHosts = (
     if (p.via) return { ...seat, result: "linked_account", reason: null };
     if (p.kind === "skip") return { ...seat, result: "skipped", reason: p.reason };
     const { result, reason } = ended.get(p.row.guestId)!;
-    const told =
-      p.kind === "mail"
-        ? result !== "skipped" || reason !== HELD_UNSHOWN
-        : p.shown || result !== "skipped";
-    if (told) return { ...seat, result, reason };
+    if (reason !== HELD_UNSHOWN) return { ...seat, result, reason };
     const ask = asked.get(p.row.guestId) ?? { result: "sent", reason: null };
     return { ...seat, result: ask.result, reason: ask.reason };
   });

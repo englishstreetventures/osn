@@ -850,6 +850,7 @@ describe("guestCommsService.send — the statements each batch carries", () => {
     const { calls, layer } = fakeKeyedEmail();
     await send(spied, layer);
     expect(sentTo(calls)).toEqual(["ada@example.test", "bo@example.test"]);
+    expect(batches[0]).toHaveLength(2);
     expect(batches.slice(1)).toEqual([
       ['update "guests"', 'insert into "guest_comms_log"'],
       ['update "guest_comms_log"'],
@@ -860,6 +861,16 @@ describe("guestCommsService.send — the statements each batch carries", () => {
       ['insert into "guest_comms_log"'],
       ['update "guest_comms_log"'],
     ]);
+  });
+
+  it("F16c writes nothing with delivery off when no seat has an address", async () => {
+    const db = freshDb();
+    await seat(db, household(db), null);
+    const { batches, spied } = batchesOf(db);
+    const { layer } = unkeyedEmail();
+    const result = await send(spied, layer);
+    expect(result.noAddress).toBe(1);
+    expect(batches).toHaveLength(1);
   });
 
   it("F16b claims, counts and settles an ask in the batch that sends it, and releases none that went", async () => {
