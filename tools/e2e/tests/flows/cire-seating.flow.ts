@@ -5,6 +5,7 @@ import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { cireGuestLink } from "../support/cire-guest-link";
 import {
   answersFor,
   choicesFor,
@@ -292,6 +293,105 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 
   await revertSteps(flow, page, { apply: applyImport, attestation });
+  await unsubscribeSteps(flow, page, { upload, apply: applyImport, attestation });
+}
+
+async function unsubscribeSteps(
+  flow: Flow,
+  page: Page,
+  controls: {
+    upload: (gusAddress: string) => Promise<unknown>;
+    apply: Locator;
+    attestation: Locator;
+  },
+): Promise<void> {
+  const address = sheetAddresses.first;
+  const applySheet = async () => {
+    await controls.attestation.check();
+    const response = page.waitForResponse(
+      (r) => r.url() === `${EMAILS_CHANGES_API}/apply` && r.request().method() === "POST",
+    );
+    const reloaded = page.waitForEvent("load");
+    await controls.apply.click();
+    const status = (await response).status();
+    await reloaded;
+    return status;
+  };
+  const gave = await flow.step(`a sheet gives ${noAddress} ${address}`, async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests/edit`);
+    await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+    await controls.upload(address);
+    return applySheet();
+  });
+  flow.check("the sheet applies", 200, gave);
+  const seat = queryOne<{ guestId: string }>(
+    DB_FILES.cire,
+    `SELECT g.id AS guestId FROM guests g JOIN families f ON f.id = g.family_id
+      WHERE f.wedding_id = ? AND g.first_name = ?`,
+    emailsWeddingId,
+    noAddress,
+  );
+  await flow.step(`${noAddress}'s reader follows an email's stop link`, async () => {
+    await page.goto(
+      cireGuestLink("unsubscribe", {
+        weddingId: emailsWeddingId,
+        guestId: seat?.guestId ?? "none",
+        email: address,
+        sentAtS: 0,
+      }),
+    );
+    await page.getByRole("button", { name: "Stop these emails" }).click();
+    await expect(page.getByRole("heading", { name: "Emails stopped" })).toBeVisible();
+  });
+  flow.check(`${noAddress}'s address is taken off`, "none", addressOf(noAddress)?.email ?? "none");
+
+  const stoppedLine = await flow.step(
+    `the guest list says ${noAddress}'s address was unsubscribed`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests`);
+      const line = page.getByText("unsubscribed from wedding emails").locator("xpath=..");
+      await expect(line).toContainText(noAddress);
+      return (await line.innerText()).replace(/\s+/g, " ").trim();
+    },
+  );
+  flow.check(
+    `${noAddress}'s line on the guest list`,
+    `${noAddress} ${household} unsubscribed from wedding emails`,
+    stoppedLine,
+  );
+
+  const warned = await flow.step(
+    `a sheet that gives ${address} back warns that the guest has to confirm`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests/edit`);
+      await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+      await controls.upload(address);
+      const warning = page.getByText("unsubscribed from this wedding's emails", { exact: false });
+      await expect(warning).toBeVisible();
+      return { warning: (await warning.innerText()).trim(), status: await applySheet() };
+    },
+  );
+  flow.check(
+    "the sheet's warning",
+    "1 email address you are adding was unsubscribed from this wedding's emails. It is stored, but the guest has to confirm before any other wedding email goes to it.",
+    warned.warning,
+  );
+  flow.check("the sheet applies", 200, warned.status);
+
+  const heldLine = await flow.step(
+    `the guest list says ${address} waits for the guest to confirm`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests`);
+      const line = page.getByText(address).locator("xpath=..");
+      await expect(line).toContainText("unsubscribed: the guest must confirm first");
+      return (await line.innerText()).replace(/\s+/g, " ").trim();
+    },
+  );
+  flow.check(
+    `${noAddress}'s line on the guest list`,
+    `${noAddress} ${household} ${address} · added by a host · unsubscribed: the guest must confirm first`,
+    heldLine,
+  );
 }
 
 function householdsInDb(): string {
