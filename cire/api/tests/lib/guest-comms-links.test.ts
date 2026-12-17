@@ -96,6 +96,8 @@ describe("guest comms links", () => {
     ["a hash with a character after it", documented("gst_123", { hash: `${HASH}0` })],
     ["no time", documented("gst_123", { sentAt: "" })],
     ["a time that is not one", documented("gst_123", { sentAt: "1766000000x" })],
+    ["a time with a character before it", documented("gst_123", { sentAt: "x1766000000" })],
+    ["a time of 13 digits", documented("gst_123", { sentAt: "1".repeat(13) })],
     ["a byte-order mark before it", `\uFEFF${documented("gst_123")}`],
     [
       "bytes that are not UTF-8",
