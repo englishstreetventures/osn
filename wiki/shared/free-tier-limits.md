@@ -398,19 +398,6 @@ The run's CPU time against Free's 10 ms an invocation is not measured: it parses
 
 At worst a message costs 12 queries and 6 calls, so five messages would pass the first limit, and six the second. Workers Paid raises only the first, so there the second sets the batch. Each refund mail is also two external subrequests (osn-api's address lookup and Resend), so eight a batch.
 
-**An upgrade's start and its return poll each settle inside the request.** A start can settle the wedding's open purchase once before it opens a page, and a poll settles a pending purchase before it answers ([[cire-upgrades#Buying through the billing Worker]]). Each is one invocation, against the same 50 queries and 32 Worker invocations. On the worst path — a reused page the Worker refuses, a settle whose writes never land, then a replacement page — the counts, every statement of a batch counted on its own and the access gate included, are:
-
-| Request | Statements | Calls to the billing Worker |
-|---|---|---|
-| `POST /upgrade/session` | 17 | 6 |
-| `GET /upgrade/purchases/:id` | 14 | 3 |
-
-*Measured 2026-12-17 — `bun test tests/routes/upgrade.test.ts -t "32\."` in `cire/api`, which records every statement the app sends to its database and every call to a stand-in billing Worker, and fails above 50 or 32.*
-
-A start also closes a stale old-shape row in its batch, one statement more. Neither request's CPU time is measured: read the `cpuTime` of `POST /upgrade/session` and `GET /upgrade/purchases/:id` in Workers Logs after the first dev deploy and record it here.
-
-*Unverified — no start through the billing Worker has run on dev yet.*
-
 *Measured 2026-12-17 — `bun test tests/index.test.ts -t "purchase-change queue"` in `cire/api`, which counts every statement one batch of four sends to Miniflare's D1 and every call to a stand-in billing Worker, for each row of the table.*
 
 Its CPU time depends most on whether the isolate is new:
@@ -428,6 +415,21 @@ Its CPU time depends most on whether the isolate is new:
 Workers Free allows 10 ms, lets an isolate pass it now and then, and ends the runs of a Worker that keeps passing it. The messages an ended run had not acknowledged come back after a minute, up to five times, and settling one again completes what the first run began, all but an owners' email it had already claimed ([[cire-upgrades#Settling a purchase the billing Worker holds]]). Only dev is on Workers Free, and only dev has the queue.
 
 *Unverified — no purchase change has reached a deployed `cire-api`. Its CPU time there is `cloudflare.cpu_time_ms` on the root span of the `queue` run's trace; dev writes no invocation log. A message with an unknown reference costs one read and one call, so it gives the least a run can cost; the figure to record here comes from four paid purchases in one batch, once purchases start through the Worker.*
+
+**An upgrade's start and its return poll each settle inside the request.** A start can settle the wedding's open purchase once before it opens a page, and a poll settles a pending purchase before it answers ([[cire-upgrades#Buying through the billing Worker]]). Each is one invocation, against the same 50 queries and 32 Worker invocations. The most each can send, every statement of a batch counted on its own and the access gate included, is:
+
+| Request | Statements | Calls to the billing Worker |
+|---|---|---|
+| `POST /upgrade/session` | 17 | 9 |
+| `GET /upgrade/purchases/:id` | 15 | 6 |
+
+The two columns peak on different paths. A start sends 17 statements where a reused page is refused, the settle's writes never land and a replacement page opens; it makes 9 calls where the settle's three acknowledgements are all overtaken before the replacement. A poll sends 15 where the settle's third grant lands and the poll reads the row again; it makes 6 calls where the three acknowledgements are overtaken. A start's batch holds at most two statements: the one-pending index never lets a stale old-shape row and a replaced row both be open, so it never closes both.
+
+*Measured 2026-12-17 — `bun test tests/routes/upgrade.test.ts -t "32\."` in `cire/api`, which records every statement the app sends to its database and every call to a stand-in billing Worker on each of those paths, and fails above 50 or 32.*
+
+Neither request's CPU time is measured: read the `cpuTime` of `POST /upgrade/session` and `GET /upgrade/purchases/:id` in Workers Logs after the first dev deploy and record it here.
+
+*Unverified — no start through the billing Worker has run on dev yet.*
 
 **One erasure call from osn-api is one cire-api invocation.** `POST /internal/account-deleted` makes at most 1 read of the weddings the person owns, 1 statement ending the person's organiser sessions, 3 statements for each of at most `MAX_OWNED_WEDDINGS_PER_CALL` = 3 of them, and the 24-statement account batch on the call that finishes: 35 of the 50, counting every statement singly (`cire/api/src/services/account-erasure.ts`). A wedding whose payout account holder the call takes, with another owner left, adds the owners' email in the same invocation: the owners' read and the email budget's 2-statement batch, and 2 subrequests (osn-api's address lookup and Resend). At the cap that is 44 of the 50, and 6 subrequests, 7 when the isolate has yet to fetch osn-api's ARC key. A person who owns more weddings takes one more call per three, and one with more than 200 seats below owner one more call per 200 (`MAX_LOWER_SEATS_PER_CALL`), since osn-api calls again on its next pass. The call's deletion record adds two R2 writes to the bucket bound as `DELETION_RECORDS`, the record before the erasure and its outcome after, and a third when the outcome's write is tried again ([[backup-dr#Deletion records outside the databases]]). Each email to a wedding's remaining owners adds two R2 calls to the same bucket, a read of its mark before the send and a write after, and a second read when the first fails: 6 at the cap, 9 when every first read fails. When the mark already holds every owner, the notice makes only the owners' read, 1 statement, and no lookup, budget or send. R2 calls count against the 1,000 subrequests to Cloudflare services, not the 50 external.
 

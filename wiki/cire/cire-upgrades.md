@@ -79,7 +79,9 @@ and the start answers 404 `not_purchasable`, while the return poll and the
 queue keep settling what was already paid. The dev stack sets it to `"true"`,
 an investigation stage (whose Worker sells nothing) to `"false"`, and
 `dev-env` and the E2E stack set it beside a local billing Worker. The service is
-`createUpgradeShop` in `cire/api/src/services/upgrade-shop.ts`.
+`createUpgradeShop` in `cire/api/src/services/upgrade-shop.ts`;
+`createBillingUpgradeShop` beside it builds it over the binding as `createApp`
+mounts it.
 
 **What is for sale** comes from the Worker's `products()`, never from cire-api:
 the products and their prices live in `cire/billing/src/products.ts`
@@ -100,8 +102,9 @@ portal shows as its failed state; any refusal (`purchases_off`,
 
 **The start** (`startPurchase`) reads, in one statement, the wedding's tier and
 its pending row with that row's holder, product, from-tier and session. A tier
-already held answers 409 `already_held`; then it asks `products()`, with
-10 seconds. Then:
+already held answers 409 `already_held`, and a `stripe_platform` row that is not
+stale answers 409 `processing`, both before any call to the Worker; then it asks
+`products()`, with 10 seconds. Then:
 
 | The pending row | Call to the Worker |
 | --- | --- |
@@ -132,9 +135,18 @@ succeeded, and a stale old-shape row goes to `failed`. The insert is an
 still on the tier the start read; nothing landed, or the one-pending index
 refusing it, answers 409 `processing`.
 
+The whole start has one budget, `START_BUDGET`, 20 seconds. With less left than
+a `purchase` call's 10 seconds it answers 409 `processing` rather than call; with
+less left than one 3-second settle call it answers the same rather than settle;
+and it cuts a settle short where the budget ends. The Worker's calls are safe to
+make again, and the queue settles whatever a start leaves, so a cut start loses
+neither a payment nor a grant.
+
 **The return poll** (`GET /purchases/:id`) settles a `billing_worker` row still
-`pending` before it answers, with a 3-second budget per Worker call, and then
-reads the row again from the primary. It has its own per-organiser limiter, 30
+`pending` before it answers, with a 3-second budget per Worker call. When the
+settle's last round wrote nothing, the poll answers the row that round read from
+the primary; after a write, it reads the row again from the primary. It has its
+own per-organiser limiter, 30
 a minute, so a return that polls does not spend the start's ten. The start's
 and the poll's inline settles count in `cire.upgrade.inline_settles`.
 
@@ -784,11 +796,16 @@ nothing).
 
 The Worker POSTs each purchase change to cire-api's Bun server as
 `{ id, attempts, body }`. `cire/api/src/lib/local-billing-events.ts` takes it on
-`POST /` only while a local Worker is bound, only as `application/json` and only
-from a loopback peer (the raw socket address, so a page in a browser cannot send
-one), and settles it as the queue would: 204 once settled or unreadable, 503
-when another try may finish it. Anything else falls through to the app. No
-bundle and no tier has the route.
+`POST /` only while a local Worker is bound, and only when three checks hold. The
+body is `application/json`, which a page on another site cannot send without a
+preflight. The raw socket peer is loopback, which keeps out the rest of the
+network. The `Host` names this server: `localhost`, `127.0.0.1` or `[::1]` with
+the server's own port, or the portless name `CIRE_API_ORIGIN` gives when it is
+`https` on a `.localhost` name. A page whose own name resolves to this machine
+sends its own name as `Host`, so it falls through. A delivery that passes is
+settled as the queue would settle it: 204 once settled or unreadable, 503 when
+another try may finish it. Anything else falls through to the app. No bundle and
+no tier has the route.
 
 The old platform path still runs locally for its own tests: one `stripe listen`
 forwards to both webhooks and prints **one** signing secret, so locally both
