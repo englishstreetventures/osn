@@ -1812,7 +1812,7 @@ describe("settle: what it hands back of the purchase row", () => {
   it("hands back no row when its last round wrote, so the caller reads again", async () => {
     const db = createDb(":memory:");
     seed(db, { row: { status: "pending" } });
-    expect(await settleOnce(db, worker("paid"))).toEqual({ answer: "done" });
+    expect(await settleOnce(db, worker("paid"))).toStrictEqual({ answer: "done" });
     expect(records(db).row).toEqual({ status: "succeeded" });
   });
 
@@ -1831,7 +1831,7 @@ describe("settle: what it hands back of the purchase row", () => {
     const db = createDb(":memory:");
     seed(db, { row: { status: "auto_refunded" }, refund: { status: "auto_refunded" } });
     const mail = mailbox();
-    expect(await settleOnce(db, worker("refunded"), mail.notify)).toEqual({ answer: "done" });
+    expect(await settleOnce(db, worker("refunded"), mail.notify)).toStrictEqual({ answer: "done" });
     expect(mail.sent).toHaveLength(1);
   });
 
@@ -1848,6 +1848,6 @@ describe("settle: what it hands back of the purchase row", () => {
     seed(db, { row: { status: "pending" } });
     const from = worker("open");
     from.failing.set("purchaseStatus", "unavailable");
-    expect(await settleOnce(db, from)).toEqual({ answer: "retry" });
+    expect(await settleOnce(db, from)).toStrictEqual({ answer: "retry" });
   });
 });

@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, weddingHosts } from "@cire/db";
+import { EmailService, type SendEmailInput } from "@shared/email";
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
@@ -101,6 +102,7 @@ function buildApp({
   pollLimiter = createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }) as
     | RateLimiterBackend
     | "default",
+  mail,
 }: {
   binding?: BillingBinding | null;
   tier?: Tier;
@@ -111,6 +113,7 @@ function buildApp({
   deployed?: boolean;
   limiter?: RateLimiterBackend;
   pollLimiter?: RateLimiterBackend | "default";
+  mail?: SendEmailInput[];
 } = {}) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -143,6 +146,15 @@ function buildApp({
   if (binding !== null) options.billingBinding = binding;
   if (selling !== null) options.weddingUpgradesEnabled = selling;
   if (pollLimiter !== "default") options.upgradePollLimiter = pollLimiter;
+  if (mail !== undefined) {
+    options.organiserEmailLookup = async (ids) => ({
+      answered: true,
+      emails: new Map(ids.map((id) => [id, `${id}@example.test`] as const)),
+    });
+    options.emailLayer = Layer.succeed(EmailService, {
+      send: (input: SendEmailInput) => Effect.sync(() => void mail.push(input)),
+    });
+  }
   return { app: createApp(db, options), db };
 }
 type App = ReturnType<typeof buildApp>["app"];
@@ -679,6 +691,27 @@ describe("32. what one request may cost on Workers Free", () => {
       statements: 5,
       workerCalls: 6,
     });
+  });
+
+  it("mails the owners when the poll's settle finds the refund landed", async () => {
+    const mail: SendEmailInput[] = [];
+    const fake = billing({
+      purchaseStatus: refunded,
+      acknowledgePurchase: async () => ({ ok: true, status: "refunded", acknowledged: true }),
+    });
+    const { app, db } = buildApp({ binding: fake.binding, mail });
+    seedOpen(db);
+    refundedAlready(db);
+    db.$client.exec("UPDATE platform_refunds SET status = 'refunding'");
+
+    const res = await get(app, `${base}/purchases/upg_open`, OWNER);
+
+    expect(res.status).toBe(200);
+    expect(mail.map((m) => m.template)).toEqual(["upgrade-refund"]);
+    expect(fake.calls.map((c) => c.method)).toEqual(["purchaseStatus", "acknowledgePurchase"]);
+    expect(
+      db.$client.query("SELECT owners_notified_at IS NOT NULL AS told FROM platform_refunds").get(),
+    ).toEqual({ told: 1 });
   });
 
   it("32b. never calls purchase more than twice in one start, and answers each path", async () => {
