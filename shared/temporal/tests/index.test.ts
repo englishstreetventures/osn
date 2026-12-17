@@ -81,6 +81,16 @@ describe("the default entry, which browsers and Node take", () => {
     expect(once.Temporal.Instant).toBe(Polyfill.Instant);
     expect(longDate(once)).toBe("17 December 2026");
   });
+
+  test("chooses the runtime's own Temporal when it has one, and keeps it when the global goes", async () => {
+    const once = await load();
+    expect(NATIVE).toBeDefined();
+    expect(once.Temporal.Instant).toBe(NATIVE?.Instant);
+    withoutGlobal(() => {
+      expect(once.Temporal.Instant).toBe(NATIVE?.Instant);
+      expect(longDate(once)).toBe("17 December 2026");
+    });
+  });
 });
 
 describe("DateTimeFormat", () => {
