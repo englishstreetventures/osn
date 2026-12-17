@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,6 +19,8 @@ const ARTIFACT = join(REPO, "e2e-artifacts/cire-settle/settle.json");
 const HOST_ORIGIN = "https://host.cire.example.test";
 
 const FORWARDED = [
+  "products",
+  "purchase",
   "purchaseStatus",
   "completePurchase",
   "refundPurchase",
@@ -102,6 +105,7 @@ beforeAll(async () => {
           OSN_JWKS_URL: "https://id.example.test/.well-known/jwks.json",
           OSN_ISSUER_URL: "https://id.example.test",
           OSN_AUDIENCE: "osn-access",
+          WEDDING_UPGRADES_ENABLED: "true",
         },
       },
       {
@@ -334,5 +338,133 @@ describe("cire-api's bundle settling the local billing Worker's purchases off th
     ]);
     expect(await Promise.all(references.map(held))).toEqual(before);
     complete = true;
+  });
+});
+
+async function organiserCookie(weddingId: string, osnProfileId: string): Promise<string> {
+  const token = randomBytes(32).toString("hex");
+  const now = Math.floor(Date.now() / 1000);
+  await d1.batch([
+    d1
+      .prepare(
+        `INSERT INTO weddings (id, slug, display_name, code_style, currency, tier, created_at, updated_at)
+         VALUES (?, ?, 'Bought here', 'secure', 'AUD', 'ivory', ?, ?)`,
+      )
+      .bind(weddingId, weddingId.replaceAll("_", "-"), now, now),
+    d1
+      .prepare(
+        `INSERT INTO wedding_hosts (id, wedding_id, osn_profile_id, added_by_osn_profile_id, role, created_at)
+         VALUES (?, ?, ?, ?, 'owner', ?)`,
+      )
+      .bind(`whost_${weddingId}`, weddingId, osnProfileId, osnProfileId, now),
+    d1
+      .prepare(
+        `INSERT INTO organiser_sessions (id, token, osn_profile_id, osn_sub, profile_checked_at, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        `oss_${osnProfileId}`,
+        createHash("sha256").update(token).digest("hex"),
+        osnProfileId,
+        `pw_${osnProfileId}`,
+        now,
+        now + 3600,
+        now,
+      ),
+  ]);
+  return `cire_org_session=${token}`;
+}
+
+describe("cire-api's bundle selling an upgrade through the local billing Worker", () => {
+  const weddingId = "wed_sell_here";
+  let cookie: string;
+
+  beforeAll(async () => {
+    cookie = await organiserCookie(weddingId, "usr_sell_owner");
+  });
+
+  const ask = async (method: "GET" | "POST", path: string, body?: unknown) => {
+    const response = await mf.dispatchFetch(
+      `https://api.example.test/api/organiser/weddings/${weddingId}${path}`,
+      {
+        method,
+        headers: {
+          cookie,
+          origin: HOST_ORIGIN,
+          "cf-connecting-ip": "203.0.113.90",
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
+    );
+    return { status: response.status, body: (await response.json()) as Answer };
+  };
+
+  const rows = async () =>
+    (
+      await d1
+        .prepare(
+          `SELECT id, entitlement, from_tier, status, checkout_session_id, billing_shape
+             FROM wedding_upgrade_purchases WHERE wedding_id = ? ORDER BY created_at, id`,
+        )
+        .bind(weddingId)
+        .all<Answer>()
+    ).results;
+
+  test("starts Gold, replaces it with Crimson through local Stripe, and the poll after payment grants Crimson", async () => {
+    const catalogue = await ask("GET", "/upgrade/catalogue");
+    expect(catalogue).toMatchObject({
+      status: 200,
+      body: {
+        upgrades: [
+          { tier: "gold", amountMinor: 7900, currency: "AUD" },
+          { tier: "crimson", amountMinor: 14900, currency: "AUD" },
+        ],
+      },
+    });
+
+    const gold = await ask("POST", "/upgrade/session", { tier: "gold" });
+    expect(gold).toMatchObject({ status: 200, body: { reused: false } });
+    const goldId = String(gold.body.purchaseId);
+    const goldSession = String(new URL(String(gold.body.url)).pathname.split("/").at(-1));
+
+    const crimson = await ask("POST", "/upgrade/session", { tier: "crimson" });
+    expect(crimson).toMatchObject({ status: 200, body: { reused: false } });
+    const crimsonId = String(crimson.body.purchaseId);
+    const crimsonSession = String(new URL(String(crimson.body.url)).pathname.split("/").at(-1));
+    expect(crimsonSession).not.toBe(goldSession);
+    expect(await rows()).toEqual([
+      {
+        id: goldId,
+        entitlement: "gold",
+        from_tier: "ivory",
+        status: "expired",
+        checkout_session_id: goldSession,
+        billing_shape: "billing_worker",
+      },
+      {
+        id: crimsonId,
+        entitlement: "crimson",
+        from_tier: "ivory",
+        status: "pending",
+        checkout_session_id: crimsonSession,
+        billing_shape: "billing_worker",
+      },
+    ]);
+    expect(await post("purchaseStatus", [{ reference: goldId }])).toMatchObject({
+      status: "expired",
+    });
+
+    await post(`__local/stripe/sessions/${crimsonSession}/complete`);
+    const polled = await ask("GET", `/upgrade/purchases/${crimsonId}`);
+    expect(polled).toEqual({
+      status: 200,
+      body: { purchase: { status: "succeeded", tier: "crimson" } },
+    });
+    const wedding = await d1
+      .prepare("SELECT tier FROM weddings WHERE id = ?")
+      .bind(weddingId)
+      .first<Answer>();
+    expect(wedding).toEqual({ tier: "crimson" });
   });
 });

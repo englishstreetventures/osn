@@ -184,24 +184,23 @@ ZAP_API_URL = "http://localhost:3002"
 # aren't available on this site yet."
 # STRIPE_WEBHOOK_SECRET UNSET ⇒ /api/stripe/webhook does not exist (gifts).
 # STRIPE_PLATFORM_WEBHOOK_SECRET UNSET ⇒ /api/stripe/platform-webhook does not
-# exist (upgrades), and nor do the upgrade routes: nothing else moves a purchase
-# off `pending`, so no tier is sold where none could be granted. With the key and
-# a STRIPE_UPGRADE_PRICE_* set, the Worker logs "upgrades disabled:
-# STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET" when it builds
-# the app.
+# exist. That webhook settles only the upgrades cire sold on its own Stripe
+# account before the billing Worker sold them, which happened on dev alone.
+# PRODUCTION NEVER HOLDS IT: the secret inventory forbids it there, and a
+# release refuses cire-api while it is set. Wedding upgrades are sold by the
+# billing Worker, through the BILLING binding, and need no Stripe value here.
 # Nothing else authenticates either endpoint — the signature IS the
 # authentication — so without a signing secret neither may be reachable.
 #
 #   bunx wrangler secret put STRIPE_SECRET_KEY --env production
 #   bunx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
-#   bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production
 #
-# All three are SECRETS, never [vars]: the API key can move money, and a signing
-# secret is what stops anyone else's body being believed. The two webhook
-# secrets come from DIFFERENT endpoints in the Stripe dashboard; reusing one for
-# both means every delivery to the other is refused. A deployed tier holding one
-# value in both mounts no upgrade route and logs "upgrades disabled:
-# STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET".
+# Both are SECRETS, never [vars]: the API key can move money, and a signing
+# secret is what stops anyone else's body being believed. On dev the platform
+# secret comes from a DIFFERENT Stripe endpoint from STRIPE_WEBHOOK_SECRET; a
+# deployed tier holding one value in both mounts no platform webhook and logs
+# "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same
+# value as STRIPE_WEBHOOK_SECRET".
 #
 # STRIPE_CONNECT_CLIENT_ID — the platform's Stripe Connect OAuth client id
 # (`ca_…`), from Settings → Connect → Onboarding options → OAuth. With it, the
@@ -222,14 +221,11 @@ ZAP_API_URL = "http://localhost:3002"
 # than something a couple can change later.
 # STRIPE_ACCOUNT_COUNTRY = "AU"
 #
-# STRIPE_UPGRADE_PRICE_* are ordinary vars too — Price ids, not secrets. A plan
-# tier with no Price id here is NOT FOR SALE in that deployment: absent from the
-# catalogue, 404 from the checkout route. CRIMSON_FROM_GOLD is a second Price on
-# the Crimson product, charged to a wedding already on Gold; unset, a Gold
-# wedding is not offered Crimson at all. Absent configuration never means free. The AMOUNT
-# lives at Stripe and is read back from it, so changing what an upgrade costs is
-# a dashboard change plus a var rather than a deploy, and no price is duplicated
-# here to drift from what customers are charged.
+# WEDDING_UPGRADES_ENABLED = "true" lets owners buy a tier: the catalogue lists
+# the billing Worker's products and the start opens its page. Any other value,
+# or none, sells nothing, while a payment already made still settles. Products
+# and prices live in the billing Worker (cire/billing/src/products.ts), not
+# here. Only the dev tier sets it; production has no BILLING binding.
 # Named envs inherit NO vars, so each tier below declares its own.
 
 # ── GrowthBook feature flags (KEY-OPTIONAL) ──────────────────────────────────
@@ -487,14 +483,6 @@ CIRE_R2_RECONCILE_DISABLED = "false"
 # first-class organiser who creates their own weddings via
 # POST /api/organiser/weddings, with per-wedding access scoped by
 # weddingOwner()/weddingMember() — there is no global boot gate or seeded owner.
-# Self-serve upgrade prices — LIVE-mode Price ids here, test-mode ones in the
-# dev tier. A test id in production fails at checkout. Unset ⇒ nothing is for
-# sale: the catalogue is empty and every checkout 404s, so the locked modules
-# keep offering an upgrade nobody can complete. Setting these is part of
-# turning the feature on.
-# STRIPE_UPGRADE_PRICE_GOLD = "price_..."
-# STRIPE_UPGRADE_PRICE_CRIMSON = "price_..."
-# STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD = "price_..."
 
 # Mirror of the top-level [triggers] block — named environments do NOT inherit
 # it, so without this the daily expired-session sweep would be registered only on

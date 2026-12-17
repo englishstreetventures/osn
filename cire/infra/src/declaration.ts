@@ -170,8 +170,7 @@ function devBillingVars(hosts: StageHosts, sells: boolean) {
   if (!sells) return vars;
   return {
     ...vars,
-    // DEFER: purchase stays off until englishstreetventures/osn#1177 lands.
-    BILLING_PURCHASE_ENABLED: "false",
+    BILLING_PURCHASE_ENABLED: "true",
     BILLING_PURCHASE_RETURN_ORIGINS: origin(hosts.cireHost),
   };
 }
@@ -691,6 +690,7 @@ export function cireDeclaration(input: {
         VENDOR_BILLING_CHECKOUT_ENABLED: "true",
         VENDOR_BILLING_ENFORCED: "false",
         VENDOR_BILLING_INR_ENABLED: "false",
+        WEDDING_UPGRADES_ENABLED: sells ? "true" : "false",
       },
       bindings: {
         DB: { kind: "d1" },
