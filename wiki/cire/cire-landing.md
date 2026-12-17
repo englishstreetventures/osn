@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Cire Landing
@@ -246,10 +246,11 @@ so the page cannot quote two prices for one plan.
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
   when a cap, a tier or their order differs, or when it cannot find them.
-- **Prices are not.** What a host is charged is the Stripe Price the deployment
-  configures, read back from Stripe; the amounts here are the published offer,
-  checked by hand against those Prices before a release. Change a Price, change
-  `plans.ts`.
+- **Prices are not.** What a host is charged is the billing Worker's product
+  price in [`cire/billing/src/products.ts`](../../cire/billing/src/products.ts)
+  ([[cire-billing#Products]]); the amounts here are the published offer,
+  checked by hand against those products before a release. Change a product,
+  change `plans.ts`.
 - **Legal pages lag.** `/terms` and `/refunds` do not describe these tiers yet;
   englishstreetventures/osn#1317 holds that decision.
 

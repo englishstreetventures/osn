@@ -1,0 +1,193 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-upgrades-buy-through-billing",
+    "base_sha": "33cb7706a4ffb2c5bf0f2d19ca2608db0a130434",
+    "head_sha": "8e24d732bd6736be550b0e59770b739d19216625",
+    "generated_at": "2026-12-17T13:22:11.532Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 1180,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:5",
+      "complexity:unconfirmed"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "unconfirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-17T05:48:08.892Z",
+    "last_ts": "2026-12-17T13:22:07.098Z",
+    "span_seconds": 27238,
+    "active_seconds": 17230,
+    "compactions": 3
+  },
+  "spend": {
+    "usd_equivalent": 128.5122328,
+    "tokens": {
+      "input": 2360,
+      "output": 954521,
+      "thinking": 432554,
+      "cache_write_5m": 3287436,
+      "cache_write_1h": 734768,
+      "cache_read": 217742622
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 2360,
+          "output": 954521,
+          "thinking": 432554,
+          "cache_write_5m": 3287436,
+          "cache_write_1h": 734768,
+          "cache_read": 217742622
+        },
+        "usd_equivalent": 128.5122328,
+        "messages": 1174
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 180,
+          "output": 58393,
+          "thinking": 7275,
+          "cache_write_5m": 0,
+          "cache_write_1h": 734768,
+          "cache_read": 15494256
+        },
+        "usd_equivalent": 13.244426400000002,
+        "messages": 91
+      },
+      "subagent": {
+        "tokens": {
+          "input": 2180,
+          "output": 896128,
+          "thinking": 425279,
+          "cache_write_5m": 3287436,
+          "cache_write_1h": 0,
+          "cache_read": 202248366
+        },
+        "usd_equivalent": 115.26780639999997,
+        "messages": 1083
+      }
+    },
+    "effort": {
+      "medium": 178,
+      "xhigh": 691,
+      "high": 305
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 23,
+      "docs": 13,
+      "config": 1,
+      "source": 20
+    },
+    "loc": {
+      "generated": {
+        "added": 12,
+        "deleted": 0
+      },
+      "test": {
+        "added": 3043,
+        "deleted": 510
+      },
+      "docs": {
+        "added": 305,
+        "deleted": 222
+      },
+      "config": {
+        "added": 16,
+        "deleted": 28
+      },
+      "source": {
+        "added": 1070,
+        "deleted": 247
+      }
+    },
+    "packages": [
+      "cire/api",
+      "cire/infra",
+      "shared/dev-urls",
+      "shared/infra",
+      "tools/e2e",
+      "tools/local-billing"
+    ],
+    "touches_migration": false,
+    "commits": 17
+  },
+  "interaction": {
+    "user_turns": 2,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 1986044,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 1097,
+      "Read": 36,
+      "Edit": 15,
+      "Skill": 13,
+      "Write": 12,
+      "Agent": 10,
+      "SubagentHandback": 9,
+      "TaskStop": 8,
+      "Monitor": 6,
+      "ToolSearch": 3,
+      "AskUserQuestion": 2,
+      "ScheduleWakeup": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 4,
+      "max_edits_one_file": 12
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 2,
+      "obsidian:obsidian-markdown": 2,
+      "prep-pr": 1,
+      "review-security": 2,
+      "review-performance": 1,
+      "review-state": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "Plan": 1,
+      "attacker": 2,
+      "implementer": 2,
+      "reviewer": 5
+    },
+    "requests": {
+      "main": 91,
+      "subagent": 1083,
+      "with_tools": 1159,
+      "with_one_tool": 1114,
+      "context_median": 180862,
+      "context_p90": 300376
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 7,
+    "located": 6,
+    "acted_on": 5,
+    "paired": 6,
+    "acted_on_paired": 5,
+    "control_changed": 1,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

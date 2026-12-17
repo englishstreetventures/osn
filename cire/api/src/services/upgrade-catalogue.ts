@@ -2,21 +2,11 @@ import { Effect } from "effect";
 
 import { type StripeClient, StripeError, type StripePrice } from "./stripe";
 import { PAID_TIERS, type PaidTier, type Tier, tierAtLeast } from "./tiers";
+import { UPGRADE_COPY } from "./upgrade-shop";
 
 /** The tiers sold self-serve: every paid tier. The session route's body
  *  schema admits exactly these. */
 export const PURCHASABLE_TIERS = PAID_TIERS;
-
-const COPY = {
-  gold: {
-    title: "Gold",
-    blurb: "Your budget, checklist, gift registry and seating chart, for up to 500 guests.",
-  },
-  crimson: {
-    title: "Crimson",
-    blurb: "Everything in Gold, plus vendors and premium invite designs, for up to 1,000 guests.",
-  },
-} satisfies Record<PaidTier, { title: string; blurb: string }>;
 
 /**
  * Stripe Price ids. `gold` and `crimson` are each tier's own Price, charged to
@@ -131,7 +121,7 @@ export function createUpgradeCatalogue(deps: {
           return {
             tier,
             fromTier: from,
-            ...COPY[tier],
+            ...UPGRADE_COPY[tier],
             priceId,
             amountMinor: price.success.unitAmountMinor,
             currency: price.success.currency,

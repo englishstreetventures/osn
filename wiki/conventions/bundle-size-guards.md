@@ -236,7 +236,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
+| cire/invites | worker | 245214 B | 245300 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions and the link-preview tags — see below)* |
 | cire/host | static | 579865 B | 579865 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone — see below)* |
 | cire/vendor | static | 191295 B | 191295 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
@@ -1137,6 +1137,20 @@ cire/invites build` three times on `feat/cire-invites-rsvp-questions-meals`
 (244444 B, then 244443 B twice), and once with `cire/invites/src` and
 `cire/ui/src` taken from `c0fac26aa`, reading the total the guard prints; each
 chunk by `gzip -nc` over `dist/server`.*
+
+### `cire/invites` went up for the link-preview tags
+
+The Open Graph and Twitter tags on the invitation and gift pages
+([[cire-invite-builder]]) take the guest Worker from **244745 B** to
+**245214 B**, **+469 B**: `linkPreviewTags` and the head markup in both design
+packs and the gift page. The preview's fallback image is a static file in
+`public/`, which the asset layer serves, so it adds nothing to the Worker. No
+dependency was added. The threshold is the measured total rounded up to the
+next 100 B.
+
+*Measured 2026-12-17 — `bun run --cwd cire/invites build` on `main` at
+`56fa4a6d3` (244745 B) and on `feat/cire-invite-link-preview` (245211 B, then
+245214 B, then 245214 B), reading the total the guard prints.*
 
 ### `cire/invites` went up for the household member step
 

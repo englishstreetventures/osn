@@ -73,15 +73,19 @@ describe("boot refuses a listen port that is not a port number", () => {
   });
 });
 
-describe("boot refuses a BILLING_EVENTS_URL that is not a bare loopback origin", () => {
+describe("boot refuses a BILLING_EVENTS_URL that is not a bare loopback or portless origin", () => {
   test.each([
     "https://cire-api.example.test",
     "http://10.0.0.1:8787",
     "http://127.0.0.1:8787/queue",
     "http://127.0.0.1:8787/?to=x",
     "http://user:pass@127.0.0.1:8787",
-    "https://x.localhost",
-    "https://api.cire.localhost:443",
+    "http://x.localhost",
+    "http://api.cire.localhost:1355",
+    "https://api.cire.localhost/queue",
+    "https://user:pass@api.cire.localhost",
+    "https://api.cire.localhost.evil.example",
+    "https://evil-localhost",
     "ftp://127.0.0.1",
     "not a url",
   ])("%s, never echoing the URL", (url) => {
@@ -99,5 +103,14 @@ describe("boot refuses a BILLING_EVENTS_URL that is not a bare loopback origin",
       "http://localhost:9",
     );
     expect(readConfig({}).eventsUrl).toBeNull();
+  });
+
+  test("a portless origin is taken over https alone", () => {
+    expect(readConfig({ BILLING_EVENTS_URL: "https://x.localhost" }).eventsUrl).toBe(
+      "https://x.localhost",
+    );
+    expect(
+      readConfig({ BILLING_EVENTS_URL: "https://rsvp-sheet.api.cire.localhost:1355/" }).eventsUrl,
+    ).toBe("https://rsvp-sheet.api.cire.localhost:1355");
   });
 });

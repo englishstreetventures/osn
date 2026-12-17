@@ -49,10 +49,6 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only by src/local.ts, the Bun dev server, for a loopback Stripe stand-in; the inventory forbids it on both tiers",
   STRIPE_ACCOUNT_COUNTRY:
     "the optional default country for Connect onboarding; production sets none either",
-  STRIPE_UPGRADE_PRICE_CRIMSON:
-    "unset until the Stripe Prices exist, so nothing is for sale; production sets none either",
-  STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD: "the same: unset until the Stripe Prices exist",
-  STRIPE_UPGRADE_PRICE_GOLD: "the same: unset until the Stripe Prices exist",
   TURNSTILE_SECRET_KEY:
     "key-optional: unset, the Turnstile gate does not verify; the inventory declares it on neither tier",
   ZAP_API_URL:

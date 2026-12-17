@@ -8,7 +8,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-17
 ---
 
 # Stripe webhooks (cire-api)
@@ -17,7 +17,7 @@ last-reviewed: 2026-12-14
 interchangeable. Every question about which secret, which events or why a
 delivery is being refused resolves to which of the two you are holding.
 
-| | Gifts | Upgrades |
+| | Gifts | Old upgrades (dev only) |
 |---|---|---|
 | Path | `/api/stripe/webhook` | `/api/stripe/platform-webhook` |
 | Stripe scope | **Connected accounts** | **Your account** (the platform) |
@@ -25,8 +25,13 @@ delivery is being refused resolves to which of the two you are holding.
 | Charge type | direct, on the couple's account | platform charge |
 | Signing secret | `STRIPE_WEBHOOK_SECRET` | `STRIPE_PLATFORM_WEBHOOK_SECRET` |
 | `event.account` | always present | must be **absent** |
-| Unset or blank secret ⇒ | route not mounted, and guests are offered no money gift | route not mounted, and no tier is sold: the upgrade routes are not mounted either |
+| Unset or blank secret ⇒ | route not mounted, and guests are offered no money gift | route not mounted; the old rows wait for the daily reconciliation. Production never holds this secret |
 | System page | [[cire-registry]] | [[cire-upgrades]] |
+
+Wedding upgrades are sold by Cire's billing Worker, on its own Stripe account
+and its own endpoint ([[cire-billing]], [[cire-upgrades#Buying through the billing Worker]]),
+so nothing new reaches the platform endpoint. It stays on dev to settle the
+`stripe_platform` purchases cire sold on its own account before that.
 
 A Stripe endpoint is scoped to one or the other, each carries its own signing
 secret, and a verifier holds exactly one. That is why there are two routes
@@ -41,9 +46,9 @@ whatever secret it is handed.
 > days, and nothing settles or grants. The dashboard shows a wall of failed
 > deliveries and the Worker logs show a signature error, with no hint that the
 > cause is the *other* endpoint's secret. One value in both variables is the
-> one mistake a deployed tier catches when it builds the app: it sells no tier
-> and logs `upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value
-> as STRIPE_WEBHOOK_SECRET`.
+> one mistake a deployed tier catches when it builds the app: it mounts no
+> platform webhook and logs `platform webhook not mounted:
+> STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET`.
 
 ---
 
@@ -257,21 +262,19 @@ dev. Then `SELECT stripe_account_id, stripe_account_type FROM registry_settings 
 names the account as `standard`. Connecting the same account on a second
 wedding with the same owners should not deliver `account.application.deauthorized`.
 
-## Recreate — the platform endpoint (upgrades)
+## Recreate — the platform endpoint (old upgrades, dev only)
 
-Needed for every self-serve upgrade. Without its secret cire-api sells no tier
-at all — the upgrade routes are not mounted, and the portal's dialog says
-upgrades are not available — and, where `STRIPE_SECRET_KEY` and a
-`STRIPE_UPGRADE_PRICE_*` are set, logs `upgrades disabled: STRIPE_SECRET_KEY is
-set without STRIPE_PLATFORM_WEBHOOK_SECRET` when it builds the app. With the
-secret set but the endpoint missing at Stripe, a paid purchase stays `pending`.
+Dev alone has this endpoint, for the `stripe_platform` purchases sold before the
+billing Worker. Without its secret the platform webhook is not mounted, and
+those rows settle only through the daily reconciliation. Production never holds
+the secret: the secret inventory forbids it there, and a release refuses
+cire-api while it is set.
 
 1. Create the endpoint at the API version cire-api pins: Workbench → Webhooks
    → **Create new destination** when it offers that version, otherwise the
    API ([[#API version]]).
 2. URL:
    - dev — `https://api.cire.<DEV_DOMAIN>/api/stripe/platform-webhook` (`stripe_platform_webhook_url` in the run summary)
-   - production — `https://api.cireweddings.com/api/stripe/platform-webhook`
 3. Events from: **Your account**. Not connected accounts.
 4. Subscribe to exactly four:
 
@@ -282,35 +285,15 @@ secret set but the endpoint missing at Stripe, a paid purchase stays `pending`.
    | `checkout.session.async_payment_failed` | the same, for a debit that bounced |
    | `refund.failed` | marks an automatic refund the bank returned `refund_failed`, and logs it for a person |
 
-5. Copy **that** endpoint's secret — not the Connect one — and set it the same
-   way. On dev:
+5. Copy **that** endpoint's secret — not the Connect one — and set it in the
+   `dev` Environment:
 
    ```bash
    printf '%s' "$SECRET" | gh secret set STRIPE_PLATFORM_WEBHOOK_SECRET --env dev --repo englishstreetventures/osn
    ```
 
-   On production, in the same order as the Connect secret: the inventory row
-   first, then
-   `bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production`.
-
-The upgrade path also needs **three Prices**, or nothing is for sale: one
-product per paid tier, each with a one-off Price, plus a second Price on the
-Crimson product for a wedding upgrading from Gold. Test-mode Prices for dev,
-live-mode for production; a test id in production fails at checkout. They are
-ordinary vars: production's in `cire/api/wrangler.toml` under
-`[env.production.vars]`, commented out until the Prices exist, and dev's in the
-cire stack's declaration (`cire/infra/src/declaration.ts`), which sets none
-until then:
-
-```toml
-STRIPE_UPGRADE_PRICE_GOLD              = "price_..."
-STRIPE_UPGRADE_PRICE_CRIMSON           = "price_..."
-STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD = "price_..."
-```
-
-Leave `CRIMSON_FROM_GOLD` unset and a Gold wedding is simply not offered
-Crimson — never charged its full price a second time. Which Price sells which
-move is in [[cire-upgrades]] §Pricing.
+Its products and prices are the billing Worker's
+([[cire-upgrades#Buying through the billing Worker]]); cire-api holds no Price.
 
 cire-api refunds an upgrade payment it cannot grant (`POST /v1/refunds`, as the
 platform), with the same `STRIPE_SECRET_KEY`. A standard secret key may do so
@@ -319,7 +302,7 @@ write** (create, read and expire a session), **PaymentIntents: read** and
 **Charges: read** (the reconciliation reads a session with its payment and
 charge expanded), and **Refunds: write** (refund, and list a payment's refunds).
 Without them each call is refused, the session probe answers 409 `processing`
-to a press of Upgrade, and a refund waits for a person; the logs carry Stripe's
+for an old row, and a refund waits for a person; the logs carry Stripe's
 status and code ([[cire-upgrades#The refund]]). Turn on **Refunds** under Settings, Customer emails,
 too: Stripe's receipt is the only notice a couple who deleted their
 wedding gets.
@@ -350,7 +333,7 @@ stripe listen --forward-connect-to localhost:8787/api/stripe/webhook \
 ```
 
 `--forward-connect-to` carries events that happened on a connected account —
-the gifts. `--forward-to` carries the platform's own — the upgrades. They are
+the gifts. `--forward-to` carries the platform's own — the old upgrades. They are
 two flags because they carry two different things, not two spellings of one.
 
 It prints **one** signing secret for everything it forwards, so locally both
@@ -359,8 +342,6 @@ secrets take the same value:
 ```bash
 STRIPE_SECRET_KEY=sk_test_… \
 STRIPE_WEBHOOK_SECRET=whsec_… STRIPE_PLATFORM_WEBHOOK_SECRET=whsec_… \
-STRIPE_UPGRADE_PRICE_GOLD=price_… STRIPE_UPGRADE_PRICE_CRIMSON=price_… \
-STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD=price_… \
   bun run --cwd cire/api dev:app
 ```
 
@@ -414,15 +395,17 @@ show here, and this is the first thing to read rather than the last:
 bunx wrangler tail cire-api-dev --format pretty
 ```
 
-**3. Buy something.** As a wedding **owner** on Ivory, open a locked module's
-nav row → **Upgrade to Gold** → pay with a Stripe test card
-(`4242 4242 4242 4242`, any future expiry and CVC) → you should land back in
-the portal with a toast naming Gold, and the wedding's Gold modules open. Then buy Crimson from the Vendors row:
-the dialog should read **Upgrade from Gold** at the from-Gold Price.
+**3. Buy something.** A purchase now goes through the billing Worker, not this
+endpoint. As a wedding **owner** on Ivory, open a locked module's nav row,
+press **Upgrade to Gold**, and pay with a Stripe test card (`4242 4242 4242 4242`, any
+future expiry and CVC). You should land back in the portal with a toast naming
+Gold, and the wedding's Gold modules open. Then buy Crimson from the Vendors
+row: the dialog should read **Upgrade from Gold** at 70.00. Its rows read
+`billing_shape = 'billing_worker'`; the Worker's purchase change settled them
+([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
-**4. Prove it was the webhook that granted it, not the browser.** The return
-from Stripe only polls; nothing in the query string can grant. So check the
-rows:
+**4. Prove the browser granted nothing.** The return from Stripe only polls;
+nothing in the query string can grant. So check the rows:
 
 ```bash
 bunx wrangler d1 execute cire-db-dev --remote --command \
@@ -470,8 +453,8 @@ bunx wrangler d1 execute cire-db-dev --remote --command \
 | Upgrade endpoint 200s but grants nothing | the delivery carried `event.account` — a Connect event reached the platform route, which refuses it by design. Or the body's `outcome` says why: `auto_refunded` (the payment could not upgrade the wedding and was refunded: the `upgrade settle refunding a payment it cannot grant` log names the reason), `refund_failed` (that refund was refused; the daily reconciliation asks again), `refunded` (a person refunded the purchase), `unknown` (no such purchase, or a session the purchase does not hold — not cire's checkout) |
 | Every automatic refund comes back `refund_failed` | the key cannot refund: a restricted key without Refunds: write. The `upgrade refund failed` log carries Stripe's code |
 | Every press of Upgrade answers 409 `processing` after a first checkout, or the reconciliation never settles a lost webhook | the key cannot read a session: a restricted key without Checkout Sessions, PaymentIntents or Charges read. `upgrade session probe failed` carries Stripe's status and code |
-| Dialog says upgrades are not available | `STRIPE_PLATFORM_WEBHOOK_SECRET` is unset or blank, or on a deployed tier the same value as `STRIPE_WEBHOOK_SECRET`, so no upgrade route is mounted; the Worker logs `upgrades disabled: …` when it builds the app (for an unset one, if a Price is set). Set the platform endpoint's own secret, then deploy. Or no `STRIPE_UPGRADE_PRICE_*` for that move in this tier — for a Gold wedding buying Crimson, `STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD`. Absent configuration never means free |
-| Checkout 404s | the same, from the session route: `{ "error": "Not found" }` when the route is not mounted, `not_purchasable` when the move has no Price |
+| Dialog says upgrades are not available | the tier has no `BILLING` binding (production), or `WEDDING_UPGRADES_ENABLED` is not `"true"`, or the billing Worker lists the move's product as unavailable or refuses purchases (`BILLING_PURCHASE_ENABLED`) ([[cire-upgrades#Buying through the billing Worker]]). Absent configuration never means free |
+| Checkout 404s | the same, from the session route: `{ "error": "Not found" }` when the route is not mounted, `not_purchasable` when the move is not for sale; `BILLING_PURCHASE_RETURN_ORIGINS does not hold the portal origin` in the logs means the Worker refused the return URL |
 | Secret changed and nothing changed | warm isolates. Redeploy |
 
 ---

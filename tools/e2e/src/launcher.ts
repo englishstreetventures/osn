@@ -15,7 +15,6 @@ import {
   SCREENSHOT_DIR,
   STATE_DIR,
   STRIPE_CONNECT_WEBHOOK_SECRET,
-  STRIPE_PLATFORM_WEBHOOK_SECRET,
   TRACE_DIR,
   type AppName,
 } from "./config";
@@ -317,7 +316,6 @@ export async function launch(options: LaunchOptions): Promise<number> {
   try {
     mail = startMailServer(PORTS.mail);
     stripe = startStripeServer(PORTS.stripe, {
-      platformWebhookSecret: STRIPE_PLATFORM_WEBHOOK_SECRET,
       connectWebhookSecret: STRIPE_CONNECT_WEBHOOK_SECRET,
       now: () => CLOCK_T0 + (Date.now() - realStart),
     });

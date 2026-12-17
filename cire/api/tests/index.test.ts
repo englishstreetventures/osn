@@ -614,15 +614,13 @@ describe("connecting an existing Stripe account needs the client id on the Worke
   });
 });
 
-describe("upgrades need the platform webhook secret on the Worker", () => {
+describe("where the Worker mounts the upgrade routes and the platform webhook", () => {
   const KEY = "stripe-key-under-test-4b8e";
   const PLATFORM_SECRET = "platform-webhook-secret-under-test-2d6a";
-  const WARNING =
-    "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET";
 
-  async function catalogueThroughWorker(
+  async function throughWorker(
     extra: Record<string, unknown>,
-  ): Promise<{ statuses: number[]; bodies: unknown[]; logs: string }> {
+  ): Promise<{ catalogue: number[]; webhook: number[]; logs: string }> {
     const freshBinding = {
       prepare: (query: string) => DB.prepare(query),
       batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
@@ -630,68 +628,82 @@ describe("upgrades need the platform webhook secret on the Worker", () => {
     };
     const env = {
       ...BASE_ENV,
-      STRIPE_SECRET_KEY: KEY,
-      STRIPE_UPGRADE_PRICE_GOLD: "price_gold_under_test",
       ...extra,
       DB: freshBinding,
     } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1];
-    const read = () =>
+    const headers = { origin: BASE_ENV.WEB_ORIGIN, "cf-connecting-ip": "203.0.113.65" };
+    const catalogue = () =>
       new Request("https://api.example.com/api/organiser/weddings/wed_none/upgrade/catalogue", {
-        headers: { origin: BASE_ENV.WEB_ORIGIN, "cf-connecting-ip": "203.0.113.65" },
+        headers,
       }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
-    const statuses: number[] = [];
-    const bodies: unknown[] = [];
+    const webhook = () =>
+      new Request("https://api.example.com/api/stripe/platform-webhook", {
+        method: "POST",
+        headers,
+        body: "{}",
+      }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+    const statuses = { catalogue: [] as number[], webhook: [] as number[] };
     const logs = await captureLogs(async () => {
       for (let i = 0; i < 2; i++) {
-        const res = await handler.fetch!(read(), env, ctx);
-        statuses.push(res.status);
-        bodies.push(await jsonBody(res));
+        statuses.catalogue.push((await handler.fetch!(catalogue(), env, ctx)).status);
+        statuses.webhook.push((await handler.fetch!(webhook(), env, ctx)).status);
       }
     });
-    return { statuses, bodies, logs };
+    return { ...statuses, logs };
   }
 
-  it("sells no tier with a key and a Price but no platform secret, and says why once, never with the key", async () => {
-    const { statuses, bodies, logs } = await catalogueThroughWorker({});
-    expect(statuses).toEqual([404, 404]);
-    expect(bodies).toEqual([{ error: "Not found" }, { error: "Not found" }]);
-    expect(logs.split(WARNING).length - 1).toBe(1);
-    expect(logs).toContain("the platform webhook secret is set and the Worker redeployed");
-    expect(logs).not.toContain(KEY);
+  it("mounts the upgrade routes on BILLING with no Stripe key, and no platform webhook", async () => {
+    const { catalogue, webhook, logs } = await throughWorker({
+      BILLING: fakeBillingBinding().binding,
+    });
+    expect(catalogue).toEqual([401, 401]);
+    expect(webhook).toEqual([404, 404]);
+    expect(logs).not.toContain("platform webhook not mounted");
   });
 
-  it("mounts the routes, and says nothing, with the platform secret set", async () => {
-    const { statuses, logs } = await catalogueThroughWorker({
+  it("has no upgrade routes without BILLING, whatever Stripe holds", async () => {
+    const { catalogue, webhook } = await throughWorker({
+      STRIPE_SECRET_KEY: KEY,
       STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
     });
-    expect(statuses).toEqual([401, 401]);
-    expect(logs).not.toContain(WARNING);
-    expect(logs).not.toContain(KEY);
-    expect(logs).not.toContain(PLATFORM_SECRET);
+    expect(catalogue).toEqual([404, 404]);
+    expect(webhook).toEqual([400, 400]);
+  });
+
+  it("mounts the platform webhook only with the platform secret, and says nothing of the key", async () => {
+    const without = await throughWorker({ STRIPE_SECRET_KEY: KEY });
+    expect(without.webhook).toEqual([404, 404]);
+    expect(without.logs).not.toContain(KEY);
+    const withSecret = await throughWorker({
+      STRIPE_SECRET_KEY: KEY,
+      STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
+    });
+    expect(withSecret.webhook).toEqual([400, 400]);
+    expect(withSecret.logs).not.toContain(KEY);
+    expect(withSecret.logs).not.toContain(PLATFORM_SECRET);
   });
 
   const SHARED =
-    "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
+    "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
   const oneValueForBoth = {
+    STRIPE_SECRET_KEY: KEY,
     STRIPE_WEBHOOK_SECRET: PLATFORM_SECRET,
     STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
+    BILLING: fakeBillingBinding().binding,
   };
 
-  it("sells no tier on a deployed tier whose two webhook secrets are one value, and says so once", async () => {
-    const { statuses, bodies, logs } = await catalogueThroughWorker(oneValueForBoth);
-    expect(statuses).toEqual([404, 404]);
-    expect(bodies).toEqual([{ error: "Not found" }, { error: "Not found" }]);
+  it("mounts no platform webhook on a deployed tier whose two webhook secrets are one value, and says so once", async () => {
+    const { catalogue, webhook, logs } = await throughWorker(oneValueForBoth);
+    expect(webhook).toEqual([404, 404]);
+    expect(catalogue).toEqual([401, 401]);
     expect(logs.split(SHARED).length - 1).toBe(1);
     expect(logs).not.toContain(PLATFORM_SECRET);
     expect(logs).not.toContain(KEY);
   });
 
-  it("mounts the routes on the local tier, where one stripe listen signs for both", async () => {
-    const { statuses, logs } = await catalogueThroughWorker({
-      ...oneValueForBoth,
-      OSN_ENV: "local",
-    });
-    expect(statuses).toEqual([401, 401]);
+  it("mounts the platform webhook on the local tier, where one stripe listen signs for both", async () => {
+    const { webhook, logs } = await throughWorker({ ...oneValueForBoth, OSN_ENV: "local" });
+    expect(webhook).toEqual([400, 400]);
     expect(logs).not.toContain(SHARED);
   });
 });

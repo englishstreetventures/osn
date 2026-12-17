@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.66.20
+
+### Patch Changes
+
+- Updated dependencies [c19c5a2]
+  - @cire/envelope@0.1.10
+
 ## 0.66.19
 
 ### Patch Changes

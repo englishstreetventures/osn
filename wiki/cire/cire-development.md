@@ -150,7 +150,7 @@ on one fluent Elysia chain. Where a new route goes:
 | Where | What goes there |
 |---|---|
 | Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
-| After the chain | The Stripe mounts: the Connect webhook, the upgrade routes and the platform webhook. The upgrade routes and the platform webhook share one upgrade service and mount together, only with both a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret): the early return skips both otherwise, since only that webhook grants what the routes sell. No type limit keeps the two webhooks here |
+| After the chain | The Stripe Connect webhook, the upgrade routes and the platform webhook. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). The platform webhook mounts on its own, with a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret), to settle the purchases cire sold before the billing Worker. No type limit keeps the two webhooks here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
 The two Stripe webhooks sit after the guard and skip it by exact path instead —
@@ -297,14 +297,15 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   out the first and the `workerd` folder with `--path-ignore-patterns`, as the
   vitest packages exclude theirs by path, but workerd still boots there for the
   index, D1 session, query error and R2 reconcile tests.
-- **Exercising the upgrade checkout locally** needs TWO `stripe listen`
-  forwarders, because there are two endpoints: `--forward-connect-to` for gift
-  events (which happen on a couple's connected account) and `--forward-to` for
-  the platform's own (an upgrade, where cire is the merchant). One `stripe
-  listen` prints ONE signing secret for everything it forwards, so locally
-  `STRIPE_WEBHOOK_SECRET` and `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same
-  value; deployed tiers have two dashboard endpoints and two different secrets.
-  The full command is in `wiki/cire/cire-upgrades.md`.
+- **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
+  dev` starts the local billing Worker, which sells the upgrades through local
+  Stripe and posts each purchase change to cire-api's Bun server
+  ([[cire-upgrades#Local development]]). The two Stripe webhooks still take
+  TWO `stripe listen` forwarders, `--forward-connect-to` for gift events and
+  `--forward-to` for the platform's own, and one `stripe listen` prints ONE
+  signing secret, so locally `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same value; deployed tiers have two
+  dashboard endpoints and two different secrets.
 - **Integration tests run against a local D1 in Miniflare (`bun run test:d1`) —
   do not mock the database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way
@@ -339,7 +340,7 @@ the editor finds it for test files (see [[testing-patterns#Rules]]).
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
 | `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
-| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts`) are run by hand under Bun, never in the Worker |
+| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
 
 No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).

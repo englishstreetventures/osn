@@ -591,11 +591,15 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    and `https://api.cire.<D>/api/stripe/platform-webhook` (each stack run's
    summary prints both as `stripe_webhook_url` and `stripe_platform_webhook_url`);
    their signing secrets go in `STRIPE_WEBHOOK_SECRET` and
-   `STRIPE_PLATFORM_WEBHOOK_SECRET`. [[stripe-webhooks]] A third endpoint,
+   `STRIPE_PLATFORM_WEBHOOK_SECRET`. The platform endpoint settles only the
+   upgrades cire sold before the billing Worker, and needs no Price.
+   [[stripe-webhooks]] A third endpoint,
    `https://billing.cire.<D>/webhook`, on the Stripe account
    `BILLING_STRIPE_SECRET_KEY` belongs to, takes the events
    [[billing#Wiring a consumer]] lists; its signing secret goes in
-   `STRIPE_BILLING_WEBHOOK_SECRET`.
+   `STRIPE_BILLING_WEBHOOK_SECRET`. That Worker sells the wedding upgrades on
+   dev, with `BILLING_PURCHASE_ENABLED` and cire-api's
+   `WEDDING_UPGRADES_ENABLED` both `"true"` ([[cire-upgrades]]).
 7. **The state store.** Run **Actions → Alchemy state store** with `tier: dev,
    action: bootstrap`, then `action: check`.
 8. **The first deploys**, on `main`:
