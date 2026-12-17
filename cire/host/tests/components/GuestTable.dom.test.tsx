@@ -399,6 +399,20 @@ describe("GuestTable", () => {
     expect(screen.queryByRole("button", { name: /^Download/i })).toBeNull();
   });
 
+  it("shows no unsubscribed line on the sample rows held while the list loads", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const { container } = render(() => (
+      <GuestTable
+        weddingId="wed_a"
+        canManage
+        weddingName="Nadia & Sam"
+        weddingSlug="nadia-sam-abc123"
+      />
+    ));
+    await waitFor(() => expect(container.textContent).toContain("Chiamaka"));
+    expect(container.textContent).not.toMatch(/unsubscribed/);
+  });
+
   it("uses the host's custom message as the first line when one is set", async () => {
     withClipboard();
     primeLoad("Come celebrate with us in Goa!");

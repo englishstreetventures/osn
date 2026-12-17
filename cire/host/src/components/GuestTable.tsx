@@ -138,28 +138,40 @@ function groupIntoFamilies(rows: readonly OrganiserGuestRow[]): FamilyGroup[] {
 }
 
 function GuestEmailLine(props: { member: FamilyMember }) {
+  const source = () =>
+    props.member.emailSource === "guest" ? "added by the guest" : "added by a host";
+  const held = () =>
+    props.member.emailOptedOut
+      ? "opted out: no wedding email goes here"
+      : props.member.emailUnsubscribed
+        ? "unsubscribed: the guest must confirm first"
+        : null;
   return (
     <Show
       when={props.member.email}
       fallback={
         <Show when={props.member.emailUnsubscribed}>
-          <span class="text-warn text-ui-xs mt-0.5 block">unsubscribed from wedding emails</span>
+          <span
+            class="text-warn text-ui-xs mt-0.5 block truncate"
+            title="unsubscribed from wedding emails"
+          >
+            unsubscribed from wedding emails
+          </span>
         </Show>
       }
     >
       {(email) => (
-        <span class="text-text-muted text-ui-xs mt-0.5 block break-all">
+        <span
+          class="text-text-muted text-ui-xs mt-0.5 block truncate"
+          title={[email(), source(), held()].filter(Boolean).join(" · ")}
+        >
           {email()}
-          <span class="whitespace-nowrap">
-            {" · "}
-            {props.member.emailSource === "guest" ? "added by the guest" : "added by a host"}
-          </span>
-          <Show when={props.member.emailOptedOut || props.member.emailUnsubscribed}>
-            <span class="text-warn whitespace-nowrap">
+          {" · "}
+          {source()}
+          <Show when={held()}>
+            <span class="text-warn">
               {" · "}
-              {props.member.emailOptedOut
-                ? "opted out: no wedding email goes here"
-                : "unsubscribed: the guest must confirm first"}
+              {held()}
             </span>
           </Show>
         </span>
