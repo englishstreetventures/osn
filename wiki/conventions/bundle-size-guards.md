@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Guards with a threshold
@@ -237,8 +237,8 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
-| cire/host | static | 579570 B | 579570 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK — see below)* |
-| cire/vendor | static | 190991 B | 190991 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK — see below)* |
+| cire/host | static | 579892 B | 579892 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK — see below)* |
+| cire/vendor | static | 191314 B | 191314 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
@@ -654,35 +654,34 @@ it `@cire/ui`'s message info in the enquiry thread. Until phase 5 ends each
 threshold is its measured total, with no headroom, by the owner's rule for the
 move.
 
-`cire/host` falls by 24048 B: its menus move onto the UI SDK runtime it
+`cire/host` falls by 23726 B: its menus move onto the UI SDK runtime it
 already ships for its popovers, tooltips and dialog, and Kobalte's menu code
 leaves.
 
-`cire/vendor` grows by 35336 B, the first UI SDK code it takes. By file, with
+`cire/vendor` grows by 35659 B, the first UI SDK code it takes. By file, with
 the guard's `gzip -n`: the account menu and the message info load UI SDK's
-menu in a `dropdown-menu` chunk of 54315 B, in place of Kobalte's
-`menu-classes` chunk of 31445 B (+22870 B); UI SDK's sheet presentation adds a
+menu in a `dropdown-menu` chunk of 54457 B, in place of Kobalte's
+`menu-classes` chunk of 31445 B (+23012 B); UI SDK's sheet presentation adds a
 chunk of 15245 B, which the menu imports only for `presentation="sheet"` or
 `"auto"`, so the house menu, at `"popover"`, never loads it, though the guard
-counts it; the other files lose 2779 B between them, the preload helper's
-chunk 4464 B less and the enquiry thread's 1138 B more for the message info
+counts it; the other files lose 2598 B between them, the preload helper's
+chunk 4464 B less and the enquiry thread's 1319 B more for the message info
 that now loads with it. The base measured 155655 B here, 106 B over the
 155549 B the line held.
 
 | App | Base, `1af6360fe` | The branch |
 |---|---:|---:|
-| cire/host | 603618 B, 109 files | **579570 B**, 107 files (−24048) |
-| cire/vendor | 155655 B, 24 files | **190991 B**, 23 files (+35336) |
+| cire/host | 603618 B, 109 files | **579892 B**, 107 files (−23726) |
+| cire/vendor | 155655 B, 24 files | **191314 B**, 23 files (+35659) |
 
-*Measured 2026-12-16 — `bun run --cwd cire/host build` and `bun run --cwd
+*Measured 2026-12-17 — `bun run --cwd cire/host build` and `bun run --cwd
 cire/vendor build`, which end with `guard-bundle-size.sh .`, on
-`refactor/shared-ui-sdk-dropdown-menu` at `f49e62434`, and `cire/vendor` again
-with the branch's `cire/ui`, `cire/vendor`, `shared/ui` and
-`shared/design-tokens` sources put back to `1af6360fe`'s. `cire/host`'s base
-was built at `1af6360fe` in a separate worktree, where the guard printed
-`cire/host dist/_astro gzip total: 603618 bytes across 109 files`. By
-file: `gzip -nc <file> | wc -c` of each `.js` file in `dist/_astro`, matched
-across builds by name without the hash.*
+`refactor/shared-ui-sdk-dropdown-menu` at `7b1e3342b`. The bases were built at
+`1af6360fe` in a separate worktree, where the guard printed
+`cire/host dist/_astro gzip total: 603618 bytes across 109 files` and
+`cire/vendor dist/_astro gzip total: 155655 bytes`. By file: `gzip -nc <file> |
+wc -c` of each `.js` file in `dist/_astro`, matched across builds by name
+without the hash.*
 
 ### `cire/host` went **up** on a change that made the first load smaller
 
