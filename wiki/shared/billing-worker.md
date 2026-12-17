@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # The billing Worker
@@ -71,7 +71,7 @@ organisation).
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |
 | `forget(ref)` | Stripe, then D1 | `{ forgotten }`, false when the Worker held nothing for `ref`. See [[#Erasure]] |
 | `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, sessionId, expiresAt }`: `sessionId` is the Stripe Checkout session's id, `expiresAt` in epoch ms |
-| `products()` | Stripe, for the prices its five-minute cache lacks | `{ products }`: each product's id, name, currency, `unitAmount` in minor units, and `available`, false with a null amount where `purchase` would refuse its price |
+| `products()` | Stripe, for the prices its five-minute cache lacks | `{ products }`: each product's id, name, currency, `unitAmount` in minor units, and `available`, false with a null amount where `purchase` would refuse its price or the price names no amount |
 | `purchaseStatus({ reference })` | D1 only | the purchase's product, status, acknowledged status, currency, amounts and `expiresAt` in epoch ms |
 | `completePurchase({ reference })` | D1 only | `{ status: "completed" }` |
 | `refundPurchase({ reference })` | D1, then Stripe | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person` |

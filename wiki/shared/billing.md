@@ -22,7 +22,7 @@ related:
   - "[[cire-billing]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # @shared/billing
@@ -433,7 +433,8 @@ purchase read.
 `purchase` uses ([[#Starting a purchase]]), reading every price the cache lacks
 in one Stripe call, so a product it lists as `available` is one `purchase`
 sells. One whose price `purchase` would refuse as `ProductUnavailable` is
-`available: false` with a null `unitAmount`.
+`available: false` with a null `unitAmount`, and so is one whose price names no
+amount in the product's currency.
 
 | Call | Answers | Refuses |
 |---|---|---|

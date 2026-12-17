@@ -62,7 +62,7 @@ Couples buy a wedding upgrade (Gold A$79, Crimson A$149, Crimson from Gold A$70)
 
 1. Stripe tells the Worker the session completed. The Worker reads the session back, requires `payment_status=paid` and that the session is the purchase's own, marks it `paid`, and sends `{ reference, status }` to the Queue. A Stripe event that finds the purchase already in that state sends the message again.
 2. Cire's Queue consumer and the return poll each run one function, *settle*, which reads the Worker's state and Cire's records for the reference, and takes the next step from the table below. Settle is idempotent, so a message delivered twice or out of order does no harm.
-3. **The Worker call follows the read-back, and is idempotent.** Settle calls `completePurchase` or `refundPurchase` only after its batch has committed and a fresh read of all three records shows the state that call needs. The read-back is that read, not a `SELECT` inside the batch, so a lost call and an ordinary one take the same path; settle goes round at most three times. Two triggers can both pass that read-back (a refund claim's insert cannot tell the winner from the loser), so the guarantee is that both calls are idempotent on the Worker: a second `completePurchase` or `refundPurchase` for the same reference changes nothing.
+3. **One order of reads, and writes that name what was read.** Settle goes round at most three times. Each round reads Cire's three records first, from the primary, then `purchaseStatus`, then takes one step. Every write names the exact status the round read for the row and for the refund record, or that there was none, so a write that another settle overtook changes nothing, and the next round reads both sides again. **The Worker call follows the write that landed**: a grant's `completePurchase` and a refund state's `acknowledgePurchase` come in the same round; a refund claim goes round once more, and `refundPurchase` follows the read that shows its record. All of them are idempotent on the Worker, so a lost call is made again by the next settle.
 4. The Worker owns refunds: the Stripe call (with `metadata[billing_purchase]` set), its retries, and giving up after 13 days. It reports the outcome as a change. A failed send to the Queue never fails the webhook; the re-send covers it.
 5. Cire tells the Worker it has recorded an outcome with `acknowledgePurchase(reference, status)`. `completePurchase` and `refundPurchase` count as acknowledging `paid`.
 
@@ -76,24 +76,24 @@ Cire's records for a reference: the purchase row (`wedding_upgrade_purchases`, g
 | `expired` | row open (`pending`, `failed`, `mismatch`) | row `expired`; a row already `expired` is settled and writes nothing |
 | `expired` | no row | nothing (a double press or a purged wedding); logged at info |
 | `paid` | a `platform_sales` record | `completePurchase` (a lost call) |
-| `paid` | a `platform_refunds` record in `refunding` | `refundPurchase` (a lost call) |
-| `paid` | a `platform_refunds` record in `refund_failed` | record back to `refunding`, then `refundPurchase` |
+| `paid` | a `platform_refunds` record in `refunding` | `refundPurchase`: done when it answers `refunding` or `refunded`, since the Worker sends that change; another round when it answers `refund_failed` or that the purchase has moved |
+| `paid` | a `platform_refunds` record in `refund_failed` | record (and row) back to `refunding`, then another round |
 | `paid` | row open, can grant | grant batch (row `succeeded`, tier raised, `platform_sales`), then `completePurchase` |
-| `paid` | row open, cannot grant | refund-claim batch (row and `platform_refunds` `refunding`), then `refundPurchase` |
-| `paid` | no row, no sale, no refund record | refund-claim batch (`platform_refunds` `refunding`, `wedding_not_live`), then `refundPurchase` |
+| `paid` | row open, cannot grant | refund-claim batch (row and `platform_refunds` `refunding`), then another round |
+| `paid` | no row, no sale, no refund record | refund-claim batch (`platform_refunds` `refunding`, `wedding_not_live`), then another round |
 | `refunding` | any | nothing; the Worker is retrying |
-| `refunded` | `platform_refunds` `refunding`, `refund_failed` or `refunded` | record (and row, if present) `auto_refunded` (a late success outranks a give-up or a hand mark); owner mailed once if the wedding lives; acknowledge |
+| `refunded` | `platform_refunds` `refunding`, `refund_failed` or `refunded` | record (and row, if present) `auto_refunded` (a late success outranks a give-up or a hand mark); acknowledge; then the owners mailed at most once, if the wedding lives |
 | `refund_failed` | `platform_refunds` `refunding` or `auto_refunded` | record (and row) `refund_failed`; counted in the daily "waiting for a person" line; acknowledge |
-| `refunded_by_person` | any | row (if present) `refunded`; a `platform_refunds` record in `refunding`, `refund_failed` or `auto_refunded` moves to `refunded` (the bank returned the Worker's own refund, then a person refunded by hand); tier unchanged until a person runs `grant-tier --lower`, and a settle that moves a granted row logs that once at error; acknowledge |
+| `refunded_by_person` | any | row (if present) `refunded`; a `platform_refunds` record in `refunding`, `refund_failed` or `auto_refunded` moves to `refunded` (the bank returned the Worker's own refund, then a person refunded by hand); tier unchanged until a person runs `grant-tier --lower`; a settle that moves the row of a recorded sale logs that once at error, and a daily count repeats it while the wedding holds the tier; acknowledge |
 | `completed` | a `platform_sales` record | nothing |
-| `completed` | no sale | no write; logged at error (a restore of Cire's database lost the sale) |
-| any other pair | — | no write; logged at error and counted |
+| `completed` | no sale | no write; logged at error and counted when a second round finds the same (a restore of Cire's database lost the sale) |
+| any other pair | — | no write; logged at error and counted when a second round finds the same |
 
 Settled pairs (`refunded` with record `auto_refunded`, `refund_failed` with record `refund_failed`, `refunded_by_person` with whatever row and record exist already `refunded`) are acknowledged and write nothing more. A step writes only when the records differ from its target.
 
 "Any other pair" also covers records of the old shape under a reference the Worker holds, a `paid` purchase with no amount or a product Cire does not know, and one whose product is not what the row bought. In a refund state the row is acknowledged, so it alarms once rather than looping. `paid` is not (the owner's choice, 2026-12-16): the Worker keeps sending it, and its 48-hour alarm keeps the held money in view.
 
-An acknowledgement the Worker answers `acknowledged: false` means the purchase moved meanwhile: settle reads `purchaseStatus` again and starts over, inside the same three rounds. The owners are mailed only after the acknowledgement of `refunded` lands.
+An acknowledgement the Worker answers `acknowledged: false` means the purchase moved meanwhile: settle goes round again, inside the same three rounds. The owners are mailed only after the acknowledgement of `refunded` lands, by the settle that claims the mail: it sets `owners_notified_at` where that is null and the record is `auto_refunded`, sends only if that write landed, and sets it back to null only when the sender says nothing went out. An outcome nobody saw leaves it set, since a second mail about the same money is worse than none. A settle that reaches this in its third round leaves the mail to the next delivery.
 
 ### Purchase statuses (Worker)
 
@@ -107,10 +107,10 @@ An acknowledgement the Worker answers `acknowledged: false` means the purchase m
 ### The Queue and the re-send
 
 - The cire stack declares `billing-events-cire`, binds it to the billing Worker as a producer, and attaches cire-api as its consumer. The Worker, the queue and cire-api are all in the one stack, so every binding is made inside it, as cire-api's service binding to the Worker is, and no cross-stack reference is needed.
-- Consumer batch 4, 5 retries, 60 seconds between retries, no dead-letter queue. A settle costs 3 to 5 D1 statements, 8 with a refund mail and 12 when no write of its three rounds lands, so a batch of four makes at most 48 of Workers Free's 50 a run.
+- Consumer batch 4, 5 retries, 60 seconds between retries, no dead-letter queue. A settle costs 2 to 4 D1 statements, 7 with a refund mail and at most 12, when no write of its three rounds lands, so a batch of four makes at most 48 of Workers Free's 50 a run. It makes at most 6 calls to the Worker, so a batch makes at most 25 of the 32 Worker invocations one run may, on every plan.
 - **The tick.** The Worker's cron (every 15 minutes) drops one message on `billing-tick`, a queue the Worker itself consumes. That run, with its own 50 queries, does the purchases work: the re-send, reading open sessions past their lifetime, and retrying refunds. The cron run itself gains no query.
 - **The re-send.** The tick run finds purchases waiting on their consumer — `paid`, or `refunded`, `refund_failed` or `refunded_by_person` not yet acknowledged — and sends each one's message again, at most 20 a run, oldest first by last send, in one `UPDATE … RETURNING` that stamps the send. A purchase waits 15 minutes between sends for its first 2 hours, then 6 hours. One re-sent for 48 hours is logged at error and counted. Phase 2 checks the Queues operation limits against this before any code.
-- Cire's daily cron gains one query: the count of refunds waiting for a person runs as its own job on every tier, over both shapes, so it no longer needs Cire's own Stripe key.
+- Cire's daily cron gains two queries, each a job of its own on every tier, over both shapes, with or without Cire's own Stripe key: the count of refunds waiting for a person, and the count of refunded upgrades whose wedding still holds the tier.
 - A message carries only a reference and a status.
 
 ### Gates

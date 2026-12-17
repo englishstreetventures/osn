@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Self-serve upgrades — buying a plan tier
@@ -440,6 +440,16 @@ refunds each day, whoever holds the payment, and while there are any logs
 every tier, with or without a `STRIPE_SECRET_KEY`, since a refund the billing
 Worker gave up on needs a person whether or not cire holds a key.
 
+Another (`reportTiersStillHeld`), on the same terms, counts the `refunded`
+purchases whose wedding still has what they paid for, and while there are any
+logs `refunded upgrades still hold their tier` at error with the count. It
+counts a purchase when cire recorded its sale, the wedding is live, its tier
+came from a purchase (`tier_source = 'purchase'`) and is the product's or
+higher, and no other `succeeded` purchase of that product or a higher one pays
+for it. Such a purchase pays for the tier when it started from Ivory or was
+bought after the refund: Crimson bought as an upgrade from Gold does not pay
+for the Gold under it.
+
 #### For a person
 
 These steps are for a `stripe_platform` purchase. For one the billing Worker
@@ -468,6 +478,29 @@ unixepoch() WHERE id = '<purchase id>' AND status = 'refund_failed' AND EXISTS
 on a `refunding` row: cire is still asking Stripe for that refund, and one
 that lands after a refund by hand pays the buyer twice.
 
+**When the log says `refunded upgrades still hold their tier`**, a person has
+refunded an upgrade and the wedding still has it. This holds whoever took the
+payment. An operator finds the weddings with
+
+```sql
+SELECT p.id, p.wedding_id, p.entitlement, p.from_tier, w.tier
+FROM wedding_upgrade_purchases p
+JOIN weddings w ON w.id = p.wedding_id
+JOIN platform_sales s ON s.purchase_id = p.id
+WHERE p.status = 'refunded' AND w.tier_source = 'purchase' AND w.deleted_at IS NULL;
+```
+
+which also lists a wedding whose tier another purchase still pays for; leave
+that one alone. For each of the others, run `grant-tier.ts`
+([[cire-entitlements#Changing a wedding's tier by hand]]), which prints the SQL:
+
+- to take the tier back, with `--lower` and the tier the wedding has still paid
+  for: `from_tier`, unless that was refunded too;
+- to let the wedding keep it, with `--lower` and the tier it has now. That
+  records the tier as a comp, with the operator's name, and lowers nothing.
+
+Either one sets `tier_source` to `comp`, which ends the daily line.
+
 Card-only sessions (`payment_method_types=[card]`) mean none can complete
 unpaid, so `async_payment_succeeded` is deliberately not handled. The unpaid
 check stays anyway — granting on an unpaid session is the one mistake a retry
@@ -490,12 +523,21 @@ messages, one at a time, and gives each reference to `createPurchaseSettler`
 used, so a message that comes twice, late or out of order does no harm. No
 other tier has the queue.
 
-A settle reads `purchaseStatus`, then goes round at most three times: read
-cire's row, sale and refund record in one query, take one step from the table,
-and either write one batch and read again, or make one call to the Worker and
-stop. So the Worker hears about a sale or a refund only after a read that shows
-cire holds its record. A settle that reaches no end in three rounds logs
-`upgrade settle could not decide` and goes back to the queue.
+A settle goes round at most three times. Each round does three things, in this
+order:
+
+1. It reads cire's row, sale and refund record in one query, from the primary
+   and not from a replica ([[d1-read-replication]]).
+2. It reads `purchaseStatus`.
+3. It takes one step from the table.
+
+A step that writes sends one batch. Every write in it names the status the round
+read for the row and for the refund record, or that there was none, so it
+changes nothing when another settle moved either one first. A batch that changed
+nothing sends the settle round again, to read both sides afresh. One that landed
+is followed at once by its call to the Worker, so the Worker hears about a sale
+or a refund only after cire has its record. A settle that reaches no end in
+three rounds logs `upgrade settle could not decide` and goes back to the queue.
 
 ### The settle table
 
@@ -507,12 +549,12 @@ cire holds its record. A settle that reaches no end in three rounds logs
 | `expired` | an open row | The row moves to `expired` |
 | `expired` | no row | Nothing; logged at info |
 | `paid` | a sale | `completePurchase`: the sale was recorded and the call lost |
-| `paid` | a refund record in `refunding` | `refundPurchase`: the same, for a refund |
-| `paid` | a refund record in `refund_failed` | The record and the row go back to `refunding`, then `refundPurchase` |
+| `paid` | a refund record in `refunding` | `refundPurchase` |
+| `paid` | a refund record in `refund_failed` | The record and the row go back to `refunding`, then another round, which calls `refundPurchase` |
 | `paid` | an open row the payment can upgrade | One batch: the row to `succeeded`, the tier raised, the `platform_sales` row. Then `completePurchase` |
-| `paid` | an open row it cannot upgrade, for a reason in [[#What a paid session of ours settles to]] | One batch: the row to `refunding` and the refund record. Then `refundPurchase` |
-| `paid` | nothing: no row, sale or record | The refund record alone, reason `wedding_not_live`. Then `refundPurchase` |
-| `refunded` | a refund record in any state | The record and the row move to `auto_refunded`, then acknowledge, then the owners' email |
+| `paid` | an open row it cannot upgrade, for a reason in [[#What a paid session of ours settles to]] | One batch: the row to `refunding` and the refund record. Then another round, which calls `refundPurchase` |
+| `paid` | nothing: no row, sale or record | The refund record alone, reason `wedding_not_live`. Then another round, which calls `refundPurchase` |
+| `refunded` | a refund record in any state | The record and the row move to `auto_refunded`, then acknowledge, then the owners' email where it has not gone |
 | `refund_failed` | a refund record in `refunding`, `auto_refunded` or `refund_failed` | The record and the row move to `refund_failed`, logged at error, then acknowledge |
 | `refunded_by_person` | anything | The row and the record, where they exist, move to `refunded`, then acknowledge |
 | `completed` | a sale | Nothing |
@@ -520,12 +562,15 @@ cire holds its record. A settle that reaches no end in three rounds logs
 | anything else | | Records it cannot place, below |
 
 A step writes only where the records differ from what it would write, so a
-change delivered again costs `purchaseStatus`, one read and at most one more
+change delivered again costs one read, `purchaseStatus` and at most one more
 call.
 
-**Records it cannot place.** Settle writes nothing, logs `upgrade settle found
-records it cannot place` at error and counts `unknown`. Besides a pair the table
-does not hold, these are a row or record that says `stripe_platform`, a `paid`
+**Records it cannot place.** Settle writes nothing. The first round to find them
+goes round again, since a grant or a refund that lands between the two reads of
+one round can look like this. When the next round finds the same, settle logs
+`upgrade settle found records it cannot place` at error and counts `unknown`. A
+`completed` purchase with no sale takes the same two looks. Besides a pair the
+table does not hold, these are a row or record that says `stripe_platform`, a `paid`
 purchase whose product or amount is missing or unknown, and one whose product
 is not what the row bought: `wedding_gold` is Gold, `wedding_crimson` is Crimson
 from Ivory, `wedding_crimson_from_gold` is Crimson from Gold. A `paid` one is not
@@ -539,19 +584,33 @@ no record to correct, and the Worker keeps its own.
 | Answer | What settle does |
 | --- | --- |
 | `unavailable`, `purchases_off`, or cire's own database fails | The message goes back to the queue: five retries, a minute apart, and after those the Worker's re-send |
-| `purchase_state_refused` | Done, at info: the purchase moved on, and the Worker sends that change too |
-| `acknowledged: false` | `purchaseStatus` is read again and the new status settled, inside the same three rounds |
+| `refundPurchase` answers `refunding` or `refunded` | Done: the Worker sends a change when that refund lands, and the record moves then |
+| `refundPurchase` answers `refund_failed`, or refuses with `purchase_state_refused` | Another round, which records what the purchase has become |
+| `purchase_state_refused` from any other call | Done, at info: the purchase moved on, and the Worker sends that change too |
+| `acknowledged: false` | Another round, which settles the new status |
 | Any other refusal, `purchase_not_found` among them | Done, at error as `upgrade settle refused by the billing Worker` |
 
-**The owners' email** goes as [[#The refund]] says, at most once, after the
-Worker has accepted the acknowledgement of `refunded`, from the settle whose
-write moved the record. A send that fails is not tried again: a second email
-about the same money is worse than none. `owners_notified_at` left null on an
-`auto_refunded` record finds the ones that were missed.
+**The owners' email** says what [[#The refund]] describes and goes at most once,
+after the Worker has accepted the acknowledgement of `refunded`. The settle that
+sends it first sets `owners_notified_at`, in a write that matches only while the
+record is `auto_refunded` and the column is empty, so two settles at once send
+one email. What the sender answers decides whether the column stays set:
+
+| The sender answers | `owners_notified_at` |
+| --- | --- |
+| `sent` | Stays |
+| `not_sent`: nothing went out, for want of an address, of budget or of a key, say | Set back to null |
+| `unknown`: a send began and its end was not seen, or it took over 20 seconds | Stays, and settle warns `upgrade refund notice failed`. A second email about the same money is worse than none |
+
+Null on an `auto_refunded` record, while its purchase row exists, therefore
+finds the owners nobody mailed; another settle of that purchase mails them. A
+settle whose third round is the one that would send leaves the email to the next
+delivery, so that no run passes its query limit.
 
 **A refund by a person after a grant** leaves the tier where it is. The settle
-that moves the row logs, once, that the wedding may still hold it, and an
-operator lowers it with `grant-tier.ts --lower`.
+that moves the row logs at error, once, that the wedding may still hold it, with
+the purchase's id, and a daily count finds the wedding until somebody acts
+([[#For a person]]).
 
 > [!warning]
 > The Worker sends an `expired` change once, and `expired` is not one of the
@@ -709,7 +768,7 @@ Spans: `cire.upgrade.catalogue`, `cire.upgrade.startPurchase`,
 `cire.upgrade.settlePurchase`, `cire.upgrade.refund`,
 `cire.upgrade.refundFailed`, `cire.upgrade.failPurchase`,
 `cire.upgrade.reconcile`, `cire.upgrade.reportRefundsWaiting`,
-`cire.upgrade.purchaseStatus`, and `cire.upgrade.queue.settle` for each queue
+`cire.upgrade.reportTiersStillHeld`, `cire.upgrade.purchaseStatus`, and `cire.upgrade.queue.settle` for each queue
 message, with a `cire.billing.<method>` span under it for each call to the
 Worker.
 
