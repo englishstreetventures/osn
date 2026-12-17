@@ -56,6 +56,10 @@ const tierOf = (weddingId: string): string =>
   queryOne<{ tier: string }>(DB_FILES.cire, "SELECT tier FROM weddings WHERE id = ?", weddingId)
     ?.tier ?? "none";
 
+const MODULE_READING_NO_EXPORT_ALLOWANCE = "events";
+
+const GOLD_ROW_WITHOUT_DOWNLOAD = "Run sheet — locked. Included with Gold.";
+
 const checkoutWaiters = new WeakMap<Page, (sessionId: string) => void>();
 
 async function routeCheckout(page: Page): Promise<void> {
@@ -99,13 +103,10 @@ async function openCheckout(
         req.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/session`,
     );
     await page.goto("about:blank");
-    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/overview`);
+    await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/${MODULE_READING_NO_EXPORT_ALLOWANCE}`);
     await expect(page.getByRole("button", { name: "Switch wedding" })).toContainText(name);
     const nav = page.getByRole("navigation", { name: "Wedding modules" });
-    await nav
-      .getByRole("button", { name: /— locked\. Included with Gold\.$/ })
-      .first()
-      .click();
+    await nav.getByRole("button", { name: GOLD_ROW_WITHOUT_DOWNLOAD, exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Upgrade to Gold" }).click();
     const dialog = page.getByRole("dialog", { name: "Upgrade: Gold" });
     const price = dialog.locator("p", { hasText: "one-off" }).first();

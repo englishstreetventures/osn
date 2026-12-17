@@ -43,6 +43,9 @@ const CLAIM_ARRIVAL = "/?name=Amara%20%26%20Sam";
 
 const CREATE_WEDDING = `${ORIGINS.cireApi}/api/organiser/weddings`;
 
+const SHARED_EXPORT_ALLOWANCE =
+  /^\/api\/organiser\/weddings\/[^/]+\/(?:(?:export\/)?[^/]+\.csv|rsvps|module-rows|archive)$/;
+
 async function countPushPongs(page: Page): Promise<void> {
   await page.addInitScript(
     ({ pong, path }) => {
@@ -898,6 +901,20 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     `${JSON.stringify(visits, null, 2)}\n`,
   );
 
+  const allowanceSpent: string[] = [];
+  const watchAllowance = (request: Request): void => {
+    const url = new URL(request.url());
+    if (url.origin === ORIGINS.cireApi && SHARED_EXPORT_ALLOWANCE.test(url.pathname)) {
+      allowanceSpent.push(url.pathname);
+    }
+  };
+  page.on("request", watchAllowance);
   await refundGold(flow, page);
   await buyGold(flow, page);
+  page.off("request", watchAllowance);
+  flow.check(
+    "upgrade: the journeys spend none of the organiser's shared export allowance",
+    "",
+    allowanceSpent.join(" · "),
+  );
 });
