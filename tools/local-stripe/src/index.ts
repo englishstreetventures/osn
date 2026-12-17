@@ -417,7 +417,7 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
   const cancels = new Set<() => void>();
   let seq = saved?.seq ?? 0;
   let closed = false;
-  let queued: Promise<unknown> = Promise.resolve();
+  let queued: Promise<void> = Promise.resolve();
   let written = loaded;
 
   const nextId = (prefix: string) => `${prefix}_local_${tag}${++seq}`;
@@ -444,9 +444,16 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
     written = text;
   };
 
-  const track = (work: Promise<unknown>) => {
-    pending.add(work);
-    void work.finally(() => pending.delete(work));
+  const track = (type: string, work: Promise<unknown>): Promise<void> => {
+    const settled = work.then(
+      () => undefined,
+      (cause: unknown) => {
+        process.stderr.write(`local-stripe: ${type} not delivered; ${String(cause)}\n`);
+      },
+    );
+    pending.add(settled);
+    void settled.finally(() => pending.delete(settled));
+    return settled;
   };
 
   const wait = (ms: number) =>
@@ -526,16 +533,17 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
       };
     }
     const retrying = !closed && backoff.length > 0;
-    if (retrying) track(laterAttempts(first, 0));
+    if (retrying) track(type, laterAttempts(first, 0));
     else giveUp(type, id, first, closed ? "local Stripe stopped" : "no background retries");
     return { type, delivered: false, status: first.status, attempts: first.attempts, retrying };
   };
 
   const sendLater = (type: string, object: EventObject) => {
     const snapshot = structuredClone(object);
-    const next = queued.then(() => sleep(0)).then(() => send(type, snapshot));
-    queued = next.catch(() => undefined);
-    track(next);
+    queued = track(
+      type,
+      queued.then(() => sleep(0)).then(() => send(type, snapshot)),
+    );
   };
 
   const amountOf = (priceId: string, currency: string) => {

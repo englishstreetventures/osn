@@ -738,6 +738,33 @@ describe("@tools/local-stripe's queued events", () => {
     stripe.close();
     await stripe.idle();
   });
+
+  test("one that cannot be sent is given up with one stderr line, and the next still goes out", async () => {
+    let clock = NOW;
+    let failNextSave = false;
+    const { stripe, sent } = stripeWith({
+      now: () => clock,
+      store: {
+        load: () => null,
+        save: () => {
+          if (!failNextSave) return;
+          failNextSave = false;
+          throw new Error("disk full");
+        },
+      },
+    });
+    const { subscription } = await subscribed(stripe, 30);
+    sent.length = 0;
+    clock = pastTrialEnd * 1000;
+    await stripe.handle(get(`/v1/subscriptions/${subscription}`));
+    failNextSave = true;
+    await stripe.idle();
+    expect(typesOf(sent)).toEqual(["invoice.paid"]);
+    expect(stderr).toHaveBeenCalledTimes(1);
+    expect(String(stderr.mock.calls[0]?.[0])).toMatch(
+      /^local-stripe: customer\.subscription\.updated not delivered; Error: disk full\n$/,
+    );
+  });
 });
 
 describe("@tools/local-stripe's saved state", () => {
