@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -8,12 +8,12 @@ import { Miniflare } from "miniflare";
 
 import { DDL } from "../../src/db/setup";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { BUNDLE_DIR, cireApiBundle } from "./cire-api-bundle";
 
 setDefaultTimeout(120_000);
 
 const API = join(import.meta.dirname, "../..");
 const REPO = join(API, "../..");
-const OUTDIR = join(API, ".wrangler/upgrade-queue-test");
 const ARTIFACT = join(REPO, "e2e-artifacts/cire-settle/settle.json");
 const HOST_ORIGIN = "https://host.cire.example.test";
 
@@ -40,28 +40,6 @@ export class BillingService extends WorkerEntrypoint {
 }
 export default { fetch: () => new Response(null, { status: 404 }) };
 `;
-
-interface Built {
-  readonly main: string;
-  readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
-}
-
-function buildApi(): Built {
-  rmSync(OUTDIR, { recursive: true, force: true });
-  const build = Bun.spawnSync(
-    [
-      "bun",
-      join(REPO, "shared/infra/scripts/bundle-worker.ts"),
-      join(REPO, "cire/infra/tests/workerd/bundle-source.ts"),
-      "dev",
-      "CireApi",
-      OUTDIR,
-    ],
-    { cwd: API, stdout: "pipe", stderr: "pipe" },
-  );
-  if (build.exitCode !== 0) throw new Error(`bundle-worker failed: ${build.stderr.toString()}`);
-  return JSON.parse(readFileSync(join(OUTDIR, "worker.json"), "utf8")) as Built;
-}
 
 async function startBilling(stateDir: string) {
   const child = Bun.spawn(["bun", "run", "start"], {
@@ -106,13 +84,13 @@ let d1: D1Database;
 beforeAll(async () => {
   stateDir = mkdtempSync(join(tmpdir(), "cire-settle-"));
   billing = await startBilling(stateDir);
-  const built = buildApi();
+  const built = cireApiBundle();
   mf = new Miniflare({
     workers: [
       {
         name: "cire-api",
-        modules: [{ type: "ESModule", path: join(OUTDIR, built.main) }],
-        modulesRoot: OUTDIR,
+        modules: [{ type: "ESModule", path: join(BUNDLE_DIR, built.main) }],
+        modulesRoot: BUNDLE_DIR,
         compatibilityDate: built.compatibility.date,
         compatibilityFlags: [...built.compatibility.flags],
         d1Databases: { DB: "cire-test-upgrade-queue" },
