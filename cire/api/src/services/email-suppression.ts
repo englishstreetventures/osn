@@ -631,10 +631,13 @@ interface Suppressions {
 
 const NOTHING_SUPPRESSED: Suppressions = { of: () => null };
 
+const LISTED = sql.identifier("listed");
+
 /**
  * The suppression list for `hashes`. One read, bounded by the hashes asked
  * about (they ride as one bound parameter) and the seats that have a row for each,
- * none for an empty list.
+ * none for an empty list: a range on the index for each key, so a removal whose
+ * row holds a whole `hashGuestEmail` is found too.
  */
 export function suppressedAmong(
   weddingId: string,
@@ -650,14 +653,13 @@ export function suppressedAmong(
           seat: sql<string | null>`case when ${isSeatOnly} then ${emailSuppressions.guestId} end`,
           why: sql<Suppression>`case when ${isUnsubscribe} then 'unsubscribed' else 'opted_out' end`,
         })
-        .from(emailSuppressions)
+        .from(
+          sql`json_each(${JSON.stringify([...new Set(hashes.flatMap((h) => [addressKey(h), mailboxKey(h), seatStopKey(h)]))])}) as ${LISTED} cross join ${emailSuppressions}`,
+        )
         .where(
           and(
             eq(emailSuppressions.weddingId, weddingId),
-            inArray(
-              listedKey,
-              jsonEachIn([...new Set(hashes.flatMap((h) => [addressKey(h), mailboxKey(h)]))]),
-            ),
+            keyedByAddress(sql`${LISTED}.value`),
             shownByAddress,
           ),
         )

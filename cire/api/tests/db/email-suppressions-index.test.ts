@@ -6,7 +6,11 @@ import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { claimService } from "../../src/services/claim";
-import { holdsOwnOptOut, undoOptOutStatement } from "../../src/services/email-suppression";
+import {
+  holdsOwnOptOut,
+  suppressedAmong,
+  undoOptOutStatement,
+} from "../../src/services/email-suppression";
 import { planGuestMail } from "../../src/services/guest-comms-plan";
 import { guestEmailService } from "../../src/services/guest-email";
 
@@ -67,7 +71,7 @@ const W = "wedding-index";
 const HASH = `${"a".repeat(64)}${"b".repeat(64)}`;
 
 describe("a seat's suppression rows are reached by its address, not by reading the wedding's", () => {
-  it("in the guest list, a send's plan, the household's view and a seat's own removal, with one read of the wedding's unsubscribes a send matches linked accounts against", async () => {
+  it("in the guest list, a send's plan, the household's view, a seat's own removal and the warnings of an import, with one read of the wedding's unsubscribes a send matches linked accounts against", async () => {
     const db = createDb(":memory:");
     const seen = capture(db);
     await run(db, claimService.getAllGuests(W));
@@ -77,6 +81,7 @@ describe("a seat's suppression rows are reached by its address, not by reading t
     );
     await run(db, guestEmailService.memberMail("family", "guest"));
     await run(db, holdsOwnOptOut({ weddingId: W, emailHash: HASH, guestId: "guest" }));
+    await run(db, suppressedAmong(W, [HASH, `${"c".repeat(64)}${"d".repeat(64)}`]));
     await run(
       db,
       Effect.gen(function* () {
@@ -89,7 +94,7 @@ describe("a seat's suppression rows are reached by its address, not by reading t
 
     const lookups = seen.filter(({ sql }) => /email_suppressions/.test(sql));
     expect(lookups.filter(({ sql }) => UNSUBSCRIBES_READ.test(sql))).toHaveLength(1);
-    expect(lookups.length).toBeGreaterThanOrEqual(6);
+    expect(lookups.length).toBeGreaterThanOrEqual(7);
     expect(
       weddingWideReads(
         db,
