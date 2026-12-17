@@ -245,8 +245,8 @@ export async function refundGold(flow: Flow, page: Page): Promise<void> {
   flow.check("refund: a second delivery answers 204", 204, again);
   flow.check(
     "refund: a second delivery leaves the record as it was",
-    JSON.stringify(record),
-    JSON.stringify(refundRecord(purchaseId)),
+    "same",
+    JSON.stringify(refundRecord(purchaseId)) === JSON.stringify(record) ? "same" : "changed",
   );
   const mailAfter = await mailFor(CIRE_ORGANISER.email);
   flow.check(

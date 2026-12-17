@@ -599,6 +599,18 @@ describe("a purchase with no open row", () => {
     expect(w.count("purchase")).toBe(1);
   });
 
+  it("19b. hands out no page when the wedding is deleted between the Worker's answer and the write", async () => {
+    const { w, db, shop } = setup();
+    beforeStatement(db, /^insert into "wedding_upgrade_purchases"/, () =>
+      db.$client.query("UPDATE weddings SET deleted_at = ? WHERE id = ?").run(NOW_S, WEDDING),
+    );
+    const outcome = await shop.start("gold");
+    expect(failure(outcome)).toMatchObject({ _tag: "UpgradeConflict", reason: "processing" });
+    expect(outcome._tag).toBe("Failure");
+    expect(rows(db)).toEqual([]);
+    expect(w.count("purchase")).toBe(1);
+  });
+
   it("18b. closes an old-shape row that never got a page, as failed, and sells", async () => {
     const { w, db, shop } = setup({
       open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
@@ -621,6 +633,54 @@ describe("a purchase with no open row", () => {
       });
       expect(w.calls, String(age)).toEqual([]);
     }
+  });
+
+  it.each([
+    [
+      "a page is attached to it",
+      "UPDATE wedding_upgrade_purchases SET checkout_session_id = 'cs_old' WHERE id = ?",
+      { status: "pending", checkout_session_id: "cs_old", billing_shape: "stripe_platform" },
+    ],
+    [
+      "it turns out younger than a minute",
+      `UPDATE wedding_upgrade_purchases SET created_at = ${NOW_S - 30} WHERE id = ?`,
+      { status: "pending", checkout_session_id: null, billing_shape: "stripe_platform" },
+    ],
+    [
+      "the billing Worker holds it",
+      "UPDATE wedding_upgrade_purchases SET billing_shape = 'billing_worker' WHERE id = ?",
+      { status: "pending", checkout_session_id: null, billing_shape: "billing_worker" },
+    ],
+  ] as const)(
+    "18c. leaves a stale old-shape row open, and hands out no page, when %s before the write",
+    async (_, change, kept) => {
+      const { w, db, shop } = setup({
+        open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
+      });
+      failLikeD1(db);
+      beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+        db.$client.query(change).run(OPEN_ID),
+      );
+      expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+      expect(rows(db)).toMatchObject([{ id: OPEN_ID, ...kept }]);
+      expect(w.count("purchase")).toBe(1);
+    },
+  );
+
+  it("18c. never fails an old-shape row that left pending before the write", async () => {
+    const { db, shop } = setup({
+      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
+    });
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+      db.$client
+        .query("UPDATE wedding_upgrade_purchases SET status = 'expired' WHERE id = ?")
+        .run(OPEN_ID),
+    );
+    success(await shop.start("gold"));
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
+      [OPEN_ID, "expired"],
+      ["upg_new1", "pending"],
+    ]);
   });
 
   it("reads the wedding and its open purchase from the request's own session alone", async () => {
@@ -680,6 +740,30 @@ describe("a purchase whose open row is for the same product", () => {
       { id: OPEN_ID, status: "expired", checkout_session_id: "cs_open" },
     ]);
   });
+
+  it.each([
+    [
+      "another start records its own session",
+      "UPDATE wedding_upgrade_purchases SET checkout_session_id = 'cs_rival' WHERE id = ?",
+      { status: "pending", checkout_session_id: "cs_rival", billing_shape: "billing_worker" },
+    ],
+    [
+      "the row turns out not to be the billing Worker's",
+      "UPDATE wedding_upgrade_purchases SET billing_shape = 'stripe_platform' WHERE id = ?",
+      { status: "pending", checkout_session_id: "cs_open", billing_shape: "stripe_platform" },
+    ],
+  ] as const)(
+    "20c. hands out no page, and keeps the row as it stands, when %s before the new session is recorded",
+    async (_, change, kept) => {
+      const { w, db, shop } = openGold("open");
+      w.answerSession(() => "cs_second");
+      beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+        db.$client.query(change).run(OPEN_ID),
+      );
+      expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
+      expect(rows(db)).toMatchObject([{ id: OPEN_ID, ...kept }]);
+    },
+  );
 
   it("11. settles a lost expiry and opens a new purchase, never answering processing", async () => {
     const { w, db, shop } = openGold("expired");
@@ -839,6 +923,53 @@ describe("a purchase whose open row is for another product", () => {
       ["upg_new1", "pending", "crimson"],
     ]);
   });
+
+  const openGoldForCrimson = () => {
+    const ctx = setup({ open: { product: "gold" } });
+    ctx.w.held.set(OPEN_ID, {
+      product: "wedding_gold",
+      status: "open",
+      sessionId: "cs_open",
+      amountTotal: null,
+    });
+    return ctx;
+  };
+
+  it("16d. never closes the old row when a grant lands on it before the write", async () => {
+    const { db, shop } = openGoldForCrimson();
+    beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+      db.$client.exec(
+        `UPDATE wedding_upgrade_purchases SET status = 'succeeded' WHERE id = '${OPEN_ID}';
+         UPDATE weddings SET tier = 'gold' WHERE id = '${WEDDING}';`,
+      ),
+    );
+    expect(failure(await shop.start("crimson"))).toMatchObject({ reason: "processing" });
+    expect(rows(db).map((r) => [r.id, r.status])).toEqual([[OPEN_ID, "succeeded"]]);
+  });
+
+  it.each([
+    [
+      "another start records its own session",
+      "UPDATE wedding_upgrade_purchases SET checkout_session_id = 'cs_rival' WHERE id = ?",
+      { checkout_session_id: "cs_rival", billing_shape: "billing_worker" },
+    ],
+    [
+      "the row turns out not to be the billing Worker's",
+      "UPDATE wedding_upgrade_purchases SET billing_shape = 'stripe_platform' WHERE id = ?",
+      { checkout_session_id: "cs_open", billing_shape: "stripe_platform" },
+    ],
+  ] as const)(
+    "16d. never closes the old row, and hands out no page, when %s before the write",
+    async (_, change, kept) => {
+      const { db, shop } = openGoldForCrimson();
+      failLikeD1(db);
+      beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
+        db.$client.query(change).run(OPEN_ID),
+      );
+      expect(failure(await shop.start("crimson"))).toMatchObject({ reason: "processing" });
+      expect(rows(db)).toMatchObject([{ id: OPEN_ID, status: "pending", ...kept }]);
+    },
+  );
 
   it("17. answers processing and writes nothing when the old page is paid at Stripe alone", async () => {
     const { w, db, shop } = setup({ open: { product: "gold" } });

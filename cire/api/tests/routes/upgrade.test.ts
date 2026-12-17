@@ -204,6 +204,14 @@ describe("who may start a purchase", () => {
     const res = await get(app, `${base}/catalogue`, EDITOR);
     expect(res.status).toBe(200);
   });
+
+  it("refuses the catalogue to a stranger and an unauthenticated caller, asking the Worker nothing", async () => {
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding });
+    expect((await get(app, `${base}/catalogue`, STRANGER)).status).toBe(403);
+    expect((await get(app, `${base}/catalogue`)).status).toBe(401);
+    expect(fake.calls).toEqual([]);
+  });
 });
 
 describe("what may be bought", () => {
@@ -375,6 +383,18 @@ describe("polling a purchase", () => {
   it("404s a purchase id that is not this wedding's", async () => {
     const { app } = buildApp();
     expect((await get(app, `${base}/purchases/upg_nope`, OWNER)).status).toBe(404);
+  });
+
+  it("refuses a stranger and an unauthenticated caller before any settle", async () => {
+    const fake = billing();
+    const { app } = buildApp({ binding: fake.binding });
+    const started = (await jsonBody(await startSession(app, OWNER, { tier: "gold" }))) as {
+      purchaseId: string;
+    };
+    const before = fake.calls.length;
+    expect((await get(app, `${base}/purchases/${started.purchaseId}`, STRANGER)).status).toBe(403);
+    expect((await get(app, `${base}/purchases/${started.purchaseId}`)).status).toBe(401);
+    expect(fake.calls.slice(before)).toEqual([]);
   });
 
   it("29. has its own limiter, 30 a minute by default, which leaves the start's alone", async () => {
@@ -661,24 +681,46 @@ describe("32. what one request may cost on Workers Free", () => {
     });
   });
 
-  it("32b. never calls purchase more than twice in one start", async () => {
-    for (const refusals of [
-      [{ ok: false, error: "reference_used" }],
-      [{ ok: false, error: "purchase_unsettled" }],
+  it("32b. never calls purchase more than twice in one start, and answers each path", async () => {
+    const PROCESSING = { status: 409, body: { error: "processing" } };
+    const untouched = [["upg_open", "pending"]];
+    for (const [refusals, answer, left] of [
+      [[{ ok: false, error: "reference_used" }], { status: 200 }, null],
+      [[{ ok: false, error: "purchase_unsettled" }], PROCESSING, untouched],
       [
-        { ok: false, error: "retry_changed" },
-        { ok: false, error: "purchase_unsettled" },
+        [
+          { ok: false, error: "retry_changed" },
+          { ok: false, error: "purchase_unsettled" },
+        ],
+        PROCESSING,
+        untouched,
       ],
       [
-        { ok: false, error: "reference_used" },
-        { ok: false, error: "purchase_unsettled" },
+        [
+          { ok: false, error: "reference_used" },
+          { ok: false, error: "purchase_unsettled" },
+        ],
+        PROCESSING,
+        untouched,
       ],
-    ] as PurchaseAnswer[][]) {
+    ] as [PurchaseAnswer[], { status: number; body?: { error: string } }, string[][] | null][]) {
+      const label = JSON.stringify(refusals);
       const fake = billing({ purchase: refusals, purchaseStatus: paid });
       const { app, db } = buildApp({ binding: fake.binding });
       seedOpen(db);
-      await startSession(app, OWNER, { tier: "gold" });
-      expect(purchaseInputs(fake.calls).length, JSON.stringify(refusals)).toBeLessThanOrEqual(2);
+      const res = await startSession(app, OWNER, { tier: "gold" });
+      expect(purchaseInputs(fake.calls).length, label).toBeLessThanOrEqual(2);
+      expect(res.status, label).toBe(answer.status);
+      if (answer.body !== undefined) expect(await jsonBody(res), label).toEqual(answer.body);
+      const held = db.$client
+        .query("SELECT id, status FROM wedding_upgrade_purchases ORDER BY created_at, id")
+        .values();
+      if (left !== null) expect(held, label).toEqual(left);
+      else
+        expect(
+          held.map(([, status]) => status),
+          label,
+        ).toEqual(["expired", "pending"]);
     }
   });
 });
