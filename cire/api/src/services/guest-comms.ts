@@ -371,13 +371,14 @@ const deliver = (
   timeout: Duration.Input,
   plans: readonly Deliverable[],
   opening: readonly LogRow[],
+  before: readonly BatchItem<"sqlite">[],
 ): Effect.Effect<LogRow[], GuestCommsWriteError, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const { kind } = writer.request;
     const sendId = crypto.randomUUID();
     const ended: LogRow[] = [...opening];
-    let settling: BatchItem<"sqlite">[] = [];
+    let settling: BatchItem<"sqlite">[] = [...before];
     let resting: LogRow[] = [...opening];
     for (let n = 0; n * RESEND_BATCH < plans.length; n += 1) {
       const batch = plans.slice(n * RESEND_BATCH, (n + 1) * RESEND_BATCH);
@@ -542,7 +543,7 @@ export const guestCommsService = {
         now,
         delivery.state === "on",
       );
-      if (rehash.length > 0) yield* write(db, [rehashStatement(db, rehash)], "log");
+      const renew = rehash.length > 0 ? [rehashStatement(db, rehash)] : [];
       const send: SendContext = { weddingId, hostOsnProfileId, now };
       const skips: LogRow[] = [];
       const pending: Deliverable[] = [];
@@ -561,9 +562,8 @@ export const guestCommsService = {
           ...skips,
           ...unsentRows(pending, kind, { result: "not_sent", reason: "delivery_off" }),
         ];
-        if (rows.length > 0) {
-          yield* write(db, [insertLogStatement(db, send, "", rows)], "log");
-        }
+        const logged = rows.length > 0 ? [insertLogStatement(db, send, "", rows)] : [];
+        yield* write(db, [...renew, ...logged], "log");
       } else {
         const keys = yield* Effect.promise(() => links.keys());
         rows = yield* deliver(
@@ -573,6 +573,7 @@ export const guestCommsService = {
           options.timeout ?? DEFAULT_TIMEOUT,
           pending,
           skips,
+          renew,
         );
       }
 

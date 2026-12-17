@@ -67,6 +67,8 @@ export const HELD_UNSHOWN = "account_stopped";
 
 const ask = alias(guestCommsLog, "ask");
 
+const OUTDATED_HASH_LENGTH = 64;
+
 const askDidNotGo = sql`exists (select 1 from ${guestCommsLog} as ${sql.identifier("ask")} where ${ask.guestId} = ${guestCommsLog.guestId} and ${ask.kind} = 'address_confirmation' and ${ask.createdAt} = ${guestCommsLog.createdAt} and ${ask.result} not in ('sent', 'unknown'))`;
 
 /**
@@ -306,6 +308,7 @@ export function planGuestMail(
 ): Effect.Effect<Planned, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
+    const whole = request.households === "all";
     const [read, unsubscribes, older] = yield* Effect.promise(() =>
       commitBatchResults(db, [
         seatsQuery(db, request, epochSeconds(now), withAccountEmail),
@@ -324,14 +327,20 @@ export function planGuestMail(
               withAccountEmail ? undefined : sql`false`,
             ),
           ),
-        outdatedHashesQuery(db, request.weddingId),
+        ...(whole ? [] : [outdatedHashesQuery(db, request.weddingId)]),
       ]),
     );
-    const rehash = yield* Effect.promise(() =>
-      rehashed(request.weddingId, older as Parameters<typeof rehashed>[1]),
-    );
-    const hashNow = new Map(rehash.map((r) => [r.guestId, r.hash]));
     const rows = read as readonly SeatRow[];
+    // DEFER: renews hashes until englishstreetventures/osn#2897 lands.
+    const outdated = whole
+      ? rows.flatMap(({ guestId, email, emailHash }) =>
+          email !== null && emailHash?.length === OUTDATED_HASH_LENGTH
+            ? [{ guestId, email, stored: emailHash }]
+            : [],
+        )
+      : (older as Parameters<typeof rehashed>[1]);
+    const rehash = yield* Effect.promise(() => rehashed(request.weddingId, outdated));
+    const hashNow = new Map(rehash.map((r) => [r.guestId, r.hash]));
     const unsubscribed = Map.groupBy(unsubscribes as readonly Unsubscribed[], (r) => r.hash);
     const placed = yield* Effect.promise(() =>
       Promise.all(

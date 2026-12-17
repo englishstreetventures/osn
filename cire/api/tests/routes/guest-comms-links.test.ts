@@ -248,7 +248,7 @@ const inputsOf = ({ calls }: Awaited<ReturnType<typeof sendOnce>>) =>
 
 const KIND_URL = "https://kind.example.test";
 
-async function sendOnce(db: TestDb, now = NOW) {
+async function sendOnce(db: TestDb, now = NOW, households: readonly string[] | "all" = "all") {
   const { calls, layer } = fakeKeyedEmail();
   const result = await Effect.runPromise(
     guestCommsService
@@ -256,7 +256,7 @@ async function sendOnce(db: TestDb, now = NOW) {
         {
           weddingId: W,
           kind: "save_the_date",
-          households: "all",
+          households,
           hostOsnProfileId: "usr_host",
           compose: () => ({
             template: "guest-address-confirmation",
@@ -1401,6 +1401,27 @@ describe("guest comms links", () => {
       const t = new URL(unsubscribeUrl).searchParams.get("t")!;
       expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
       expect(addresses(db)).toEqual({ gst_plain: null, gst_tagged: null, gst_tagged_too: null });
+    });
+
+    it("R14d a send to one household renews the stored hashes of every other, so its stop link takes the address off them too", async () => {
+      const { db, app } = await build();
+      db.delete(guests).run();
+      for (const [id, email] of [
+        ["gst_tagged", TAGGED],
+        ["gst_plain", PLAIN],
+      ] as const) {
+        await addGuest(db, id, W, email);
+        db.update(guests)
+          .set({ emailHash: await sha256Hex(`${W}:${email}`) })
+          .where(eq(guests.id, id))
+          .run();
+      }
+      const first = await sendOnce(db, NOW, ["fam_gst_tagged"]);
+      expect(first.calls.flatMap((c) => c.inputs.map((i) => i.to))).toEqual([TAGGED]);
+      const { unsubscribeUrl } = first.calls[0]!.inputs[0]!.data as { unsubscribeUrl: string };
+      const t = new URL(unsubscribeUrl).searchParams.get("t")!;
+      expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+      expect(addresses(db)).toEqual({ gst_plain: null, gst_tagged: null });
     });
   });
 
