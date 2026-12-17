@@ -115,10 +115,9 @@ type PopoverContentProps = PartProps<SafeProps<"div">> &
  * The panel, placed against its trigger, or against `anchor` for a popover
  * with none. `side` defaults to `"bottom"` and `align` to `"center"`; it
  * flips to the other side where there is no room, and from one end of the
- * anchor to the other, as Kobalte did, where its own end would pass the
- * window's 8px margin and the other passes it by less, worked out each time UI
- * SDK places it: as it opens, and again whenever one of its props changes
- * while it is open. `flipAlign={false}` keeps the alignment asked for, and UI
+ * anchor to the other where its own end would pass the window's 8px margin
+ * and the other passes it by less, worked out each time UI SDK places it: as
+ * it opens, and again whenever one of its props changes while it is open. `flipAlign={false}` keeps the alignment asked for, and UI
  * SDK slides the panel inside the window instead. `sideOffset` is the gap, 0
  * by default.
  *
