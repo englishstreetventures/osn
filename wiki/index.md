@@ -27,6 +27,7 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[schema-layers]] — Elysia TypeBox (HTTP) vs Effect Schema (domain)
 - [[state-transitions]] — writes of a status, flag or lifecycle timestamp: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
 - [[effect-v4-api]] — the v3 forms that no longer compile, and the v4 form to write instead
+- [[dates-and-times]] — `Temporal` from `@shared/temporal` on every runtime: which type for which value, formatting, the `temporal` flag on every Worker, fake timers, and the lint rules that refuse `Date` and the global
 - [[s2s-patterns]] — graphBridge, cross-package calls, ARC token flow
 - [[frontend-patterns]] — SolidJS, shared UI tokens, lazy loading
 - [[design-tokens]] — the `ui-*` contract every shared component reads, the scales under it, and the conformance harness

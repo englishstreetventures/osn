@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Backend Code Patterns
@@ -122,7 +122,7 @@ Before v4 this whole area bit the graph/organisation routes for weeks: every bus
 
 ## Service Layer -- Effect Schema for domain validation + transforms
 
-Services use Effect Schema to validate AND transform data into domain types. This is where strings become `Date` objects, enums are narrowed, and invariants are enforced.
+Services use Effect Schema to validate AND transform data into domain types. This is where strings become `Date` objects, enums are narrowed, and invariants are enforced. Code in a path that has moved off `Date` decodes to a Temporal value from `@shared/temporal` instead ([[dates-and-times]]); the example below is what the services not yet moved do.
 
 ```typescript
 const InsertEventSchema = Schema.Struct({
@@ -237,7 +237,7 @@ Elysia 2 compiles each route's handler and validators with `new Function` at run
 | Capture env | `__AOT_VARS__`, `__AOT_SECRETS__`, `__AOT_BINDINGS__` (`aot-globals.d.ts`) | the Worker's declared vars, a throwaway value for every secret name any tier of the Worker lists, and a stub per binding. A route behind a secret is therefore always compiled; a Worker without that secret answers 404 on it as before |
 | Plugin wiring | `apiBundleOptions()` and `elysiaAotPlugin()`, [`shared/infra/src/aot.ts`](../../shared/infra/src/aot.ts) | adds the plugin with `strip: true` (the build fails when a route still reaches the runtime compiler), fails the build on the plugin's unfrozen-slot warning and on its warning that an app gets no AOT manifest (a warning logged between two captures fails every build then running), defines `__AOT_CAPTURE__` `"false"` for the shipped bundle so the capture branch is dropped, and turns off `strictExecutionOrder` (the bundle is one module, and strict order initialises Elysia's validator subclass before its base). It also aliases the main module's `./aot-capture` import to a path that does not exist; the plugin's own `resolveId` runs before the alias and resolves the import to the real capture module, so a build that reaches Rolldown without the plugin's hooks (Alchemy's `stripEffects` drops every function in the props) fails with `Matched alias not found for './aot-capture'` at plan time, before any upload. The plugin fails a build in which no module beside the capture module imports it as `./aot-capture`, since the alias could not guard it. `withoutAotPlugin()` drops the plugin and that alias together |
 | Declaration | `ApiWorkerInput.aot` in each stack's `declaration.ts` | `{ entry }` for a Worker that runs Elysia, `null` otherwise. `apiWorkerProps` refuses `aot: null` when the Worker's source imports `elysia` (`AotEntryMissingError`), and refuses a var or secret named `ELYSIA_AOT_BUILD` before it checks the secrets inventory |
-| Compatibility | each API Worker's `flags` | `enable_weak_ref`: Elysia 2 needs `WeakRef`, which workerd hides before compatibility date 2025-05-05 |
+| Compatibility | each API Worker's `flags` | `enable_weak_ref`: Elysia 2 needs `WeakRef`, which workerd hides before compatibility date 2025-05-05. Each also carries `temporal`, for the `Temporal` that `@shared/temporal` reads ([[dates-and-times#Workers and the temporal flag]]) |
 | Rebuild rule | each API's `index.ts` | a Worker rebuilds its app on a new `env.DB` only while the app holds no AOT manifest (`Compiled.hasProgram`): a manifest is claimed once per app per isolate. A kept app logs one warning. osn-api and cire-api, whose builders await, build once per isolate behind one shared promise. Every step of a build that can throw runs before the app is created, so a failed build has claimed nothing and the next request builds again. A kept app holds the `env` values it was built with, so a secret an operator puts for one run and deletes after is read from each request's `env` (`cire/api/src/lib/run-secret.ts`), never copied at build |
 | Settings | the default normaliser; `openapi({ embedSpec: true })` | `normalize: "typebox"` leaves every validator the build compiled unused, so each request is checked by TypeBox's interpreter; a non-embedded spec compiles at runtime. pulse-api still sets `"typebox"`: under the default, Elysia leaves the mirrors of its signed-in responses unbuilt, and K11 refuses the runtime attempt |
 
