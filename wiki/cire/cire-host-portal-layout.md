@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 # Host Portal Layout System
 
@@ -35,7 +35,7 @@ wide-layout code unreachable.
 
 Two things follow:
 
-- **The overlay scroll lock must not pad the root.** A lock that pads `<html>` by `innerWidth − clientWidth`, to stand in for the scrollbar it hides, pads it by the gutter, which is still there under `overflow: hidden`: the page would narrow twice and every right-aligned control would jump as the overlay opens. No overlay here pads it. `@shared/ui`'s `DropdownMenu` locks nothing (`modal="pointer"`), and UI SDK's lock, which `Dialog` and the command palette use ([[ui-sdk-pilot]]), sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter` (Safari before 18.2, on the support floor), its only stand-in there. `global.css` also cancels a padding lock under a gutter, `@supports (scrollbar-gutter: stable) { html { padding-right: 0 !important } }`; with every lock UI SDK's, it has nothing to cancel.
+- **The overlay scroll lock must not pad the root.** A lock that pads `<html>` by `innerWidth − clientWidth`, to stand in for the scrollbar it hides, pads it by the gutter, which is still there under `overflow: hidden`: the page would narrow twice and every right-aligned control would jump as the overlay opens. No overlay here pads it. `@shared/ui`'s `DropdownMenu` locks nothing (`modal="pointer"`), and UI SDK's lock, which `Dialog` and the command palette use ([[ui-sdk-pilot]]), sets `overflow: hidden` and `scrollbar-gutter: stable` on the scroller and pads it only where the browser has no `scrollbar-gutter` (Safari before 18.2, on the support floor), its only stand-in there.
 - **Nothing paints in the gutter.** A fixed box, a top-layer dialog and its `::backdrop`, and the root's own background all stop at it: Chromium on macOS draws it as an empty scrollbar track. On a short view a veil or a right-edge drawer ends 15px short of the window. Accepted: on a long page the live scrollbar already stood there.
 
 *Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px*

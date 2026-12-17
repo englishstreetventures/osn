@@ -229,7 +229,7 @@ the report saying which it passed: **a keyboard path** (reachable and visibly
 focused, not a `<div onClick>` where a `<button>` belongs), **a programmatic
 label** (`<label htmlFor>` or `aria-label`, never placeholder-only), and **a
 state cue that is not colour alone**. Images need alt text, media needs
-captions, and a bespoke ARIA widget where a Kobalte primitive exists is usually
+captions, and a bespoke ARIA widget where a UI SDK primitive exists is usually
 an inaccessible widget we invented. File gaps as `C-`.
 
 Whichever of those applies, **say so explicitly in the report**: a gate nobody

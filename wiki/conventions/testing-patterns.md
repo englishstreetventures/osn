@@ -545,13 +545,6 @@ import the main one. The routed page tests in `@musubi/social` and
   `fireEvent` needs no call; one dispatched by hand (`el.dispatchEvent`) does.
   A `waitFor` gets there too, a poll later, but a `flush()` says what the test
   waits for.
-- **A happy-dom project that renders Kobalte inlines `@solid-primitives`.**
-  The plugin runs through Vite only the Solid packages it finds in the test
-  package's own dependencies, so Node loads Kobalte's `@solid-primitives/*`
-  against `@solidjs/web`'s server build, where `isServer` holds: no Escape,
-  focus trap, scroll lock or hiding of the page outside. Each such project
-  sets `server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } }`
-  (`shared/ui/vitest.config.ts`).
 - **happy-dom misreads an unquoted attribute.** The compiler leaves the
   quotes off a template attribute where HTML allows it, and happy-dom parses
   `<a href=/>` as `href=""`. A package whose tests read a link's `href`

@@ -567,7 +567,7 @@ export const TabsStory = () => (
  *
  * It is the platform's `<dialog>` + `showModal()`, which gives the focus trap,
  * Escape, background inertness and a `::backdrop` for nothing — `Dialog` brings
- * UI SDK's shared popup engine, about 49 KB gzip, which the guest site and the
+ * UI SDK's shared popup code, about 48 KB gzip, which the guest site and the
  * marketing site, the two cire apps that ship no UI SDK, have no room for.
  *
  * The bench below is the part worth seeing. A `showModal()` dialog renders in

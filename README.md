@@ -218,7 +218,7 @@ Four environments, two drivers, one Drizzle type:
 - **Standalone apps first**, working toward a hybrid super-app
 - **iOS first**, then web, then Android (Android deferred)
 - **SolidJS** everywhere; **Astro + Solid** for the web surfaces and marketing sites
-- Components in three layers, all built on Kobalte in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
+- Components in three layers, built on UI SDK in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
 
 ### Messaging architecture
 

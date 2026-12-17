@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Component Lab
@@ -316,9 +316,7 @@ every other Solid package uses, see [[testing-patterns]]. The lab's projects
 follow the Solid default ([[testing-patterns#Test environments]]): `unit`
 runs `registry.test.ts` under happy-dom, `unit-dom` runs
 `stories.dom.test.tsx`, and `unit-node` runs `cire-mapping.node.test.ts`,
-which reads files, under Node. Both DOM projects inline `@solid-primitives`
-so Kobalte's primitives run their browser code
-([[testing-patterns#Solid component tests]]).
+which reads files, under Node.
 
 ## HTML in canvas
 

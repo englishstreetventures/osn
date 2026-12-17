@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Frontend Patterns
@@ -35,7 +35,7 @@ last-reviewed: 2026-12-16
 
 ## Component Library
 
-UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by Kobalte and UI SDK headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
+UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by UI SDK headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
 
 ## Shared UI Tokens
 
@@ -106,7 +106,7 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 
 ## Solid 2
 
-Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2, UI SDK (`@ui-sdk/solid`) for `@shared/ui`'s overlays and menus, and `@kobalte/core` 2.1 for its `Tabs`. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
+Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2, UI SDK (`@ui-sdk/solid`) for `@shared/ui`'s overlays, menus and tabs. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
 
 ### A write shows after the flush
 
@@ -598,14 +598,13 @@ an exit, not to forbid one.
 
 ### A dialog focuses its first field as it opens, and Chromium rings it
 
-A dialog's focus trap, and Kobalte's on a modal popover, focuses the first
+A dialog's focus trap focuses the first
 tabbable element in the panel shortly after it opens. Chromium matches `:focus-visible` on that focus even
 when a mouse click opened the panel, so a select or a list wears the focus ring
 the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
 opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
-(`musubi/social`'s `AuthDialogs`). Kobalte moves no focus into a non-modal
-popover and fires no `onOpenAutoFocus` for one. UI SDK's popover, and
+(`musubi/social`'s `AuthDialogs`). UI SDK's popover, and
 `@shared/ui`'s `Popover` over it, focuses the panel with
 `initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
 `GuestsEditor`'s cut-short heads). Then

@@ -1627,7 +1627,7 @@ The date picker, a checklist row's two droplet popovers, the rail's module
 card and the RSVP table's reply key are `@shared/ui`'s `Popover`, and the
 RSVP badges, the run sheet's "Event removed" flag and the top bar's role chip
 `@shared/ui`'s `Tooltip`, both of which run on UI SDK's popover; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
-popover and tooltip directly. The menus and the phone's module menu (`Dialog`) are `@shared/ui`'s on UI SDK too, so no overlay here runs on Kobalte. The colour picker's panel holds a saturation and
+popover and tooltip directly. The menus and the phone's module menu (`Dialog`) are `@shared/ui`'s on UI SDK too. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
 hue track is `hue-track` in `global.css`: every hue at full saturation, from
