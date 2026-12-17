@@ -138,6 +138,7 @@ describe("GuestTable", () => {
           guest("Both", { emailOptedOut: true, emailUnsubscribed: true }),
           guest("Gone", { email: null, emailSource: null, emailUnsubscribed: true }),
           guest("None", { email: null, emailSource: null }),
+          guest("Own", { emailSource: "guest" }),
         ]),
       )
       .mockResolvedValueOnce(json(EVENTS))
@@ -161,6 +162,19 @@ describe("GuestTable", () => {
       "asked@example.test · added by a host · unsubscribed: the guest must confirm first",
       "both@example.test · added by a host · opted out: no wedding email goes here",
       "unsubscribed from wedding emails",
+      "own@example.test · added by the guest",
+    ]);
+    expect(
+      [...container.querySelectorAll("span.block[title]")].map((line) =>
+        line.getAttribute("title"),
+      ),
+    ).toEqual([
+      "plain@example.test · added by a host",
+      "opted@example.test · added by a host · opted out: no wedding email goes here",
+      "asked@example.test · added by a host · unsubscribed: the guest must confirm first",
+      "both@example.test · added by a host · opted out: no wedding email goes here",
+      "unsubscribed from wedding emails",
+      "own@example.test · added by the guest",
     ]);
   });
 
