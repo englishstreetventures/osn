@@ -389,7 +389,7 @@ async function unsubscribeSteps(
   );
   flow.check(
     `${noAddress}'s line on the guest list`,
-    `${noAddress} ${household} ${address} · added by a host · unsubscribed: the guest must confirm first`,
+    `${noAddress} ${household} unsubscribed: the guest must confirm first · ${address} · added by a host`,
     heldLine,
   );
 }
