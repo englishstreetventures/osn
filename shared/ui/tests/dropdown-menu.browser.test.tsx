@@ -572,6 +572,70 @@ describe("inside a Modal", () => {
   });
 });
 
+describe("where the panel renders, and what a modal menu does to the page", () => {
+  it("renders into the container it is given, over an open modal's own", async () => {
+    const host = document.createElement("div");
+    render(() => (
+      <Modal open onClose={() => {}} label="Test dialog">
+        {host}
+        <DropdownMenu>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent container={host}>
+            <DropdownMenuItem>Copy message</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Modal>
+    ));
+    await openByKeyboard();
+    const panel = screen.getByRole("menu");
+    expect(host.contains(panel)).toBe(true);
+    expect(panel.parentElement).not.toBe(document.querySelector("dialog"));
+  });
+
+  it("renders in place beside its trigger when container is null, as a popover in the top layer", async () => {
+    render(() => (
+      <section aria-label="Holder">
+        <DropdownMenu>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent container={null}>
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </section>
+    ));
+    await openByKeyboard();
+    const panel = screen.getByRole("menu");
+    expect(screen.getByRole("region", { name: "Holder" }).contains(panel)).toBe(true);
+    expect(panel.matches(":popover-open")).toBe(true);
+  });
+
+  it("makes the page outside it inert and locks its scroll while open with modal set, and frees both on Escape", async () => {
+    render(() => (
+      <div>
+        <p>Outside the menu</p>
+        <DropdownMenu modal>
+          <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Rename</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ));
+    const outside = screen.getByText("Outside the menu");
+    const scroller = document.scrollingElement as HTMLElement;
+    expect(outside.closest("[inert]")).toBeNull();
+    expect(scroller.style.overflow).toBe("");
+    await openByKeyboard();
+    await vi.waitFor(() => expect(outside.closest("[inert]")).not.toBeNull());
+    expect(scroller.style.overflow).toBe("hidden");
+    expect(screen.getByRole("menu").closest("[inert]")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await vi.waitFor(() => expect(outside.closest("[inert]")).toBeNull());
+    expect(scroller.style.overflow).toBe("");
+  });
+});
+
 describe("the accent variant", () => {
   function Accent(props: { theme?: "dark" | "light" }) {
     return (
