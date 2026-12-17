@@ -42,11 +42,9 @@ import { sessionService } from "./services/session";
 import { sheetReconcileService } from "./services/sheet-reconcile";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
-import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
 import { settlePurchaseChanges } from "./services/upgrade-queue";
 import { createPurchaseSettler } from "./services/upgrade-settle";
 import {
-  createUpgradeService,
   type RefundNotice,
   type RefundNoticeResult,
   reportRefundsWaiting,
@@ -359,25 +357,6 @@ const handler: ExportedHandler<Env> = {
         ),
       ),
     );
-
-    const upgradeStripe = createStripeClientFromEnv(env);
-    if (upgradeStripe) {
-      const upgrades = createUpgradeService({
-        stripe: upgradeStripe,
-        catalogue: createUpgradeCatalogue({ stripe: upgradeStripe, prices: {} }),
-        notifyRefund: refundNotifier(env, () => Promise.resolve(organiserEmailLookup)),
-      });
-      runSweep(() =>
-        runCire(
-          upgrades.reconcile().pipe(
-            Effect.catchDefect((cause) =>
-              Effect.logError("scheduled upgrade reconcile failed", { cause: String(cause) }),
-            ),
-            Effect.provide(dbLayer),
-          ),
-        ),
-      );
-    }
 
     runSweep(() =>
       runCire(

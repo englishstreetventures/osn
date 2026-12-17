@@ -8,11 +8,9 @@ import { Effect, Layer } from "effect";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { BillingBinding } from "../../src/services/billing";
-import type { StripeClient } from "../../src/services/stripe";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
-import { captureLogs } from "../test-helpers/capture-logs";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -84,20 +82,10 @@ function billing(
   return fakeBillingBinding(methods);
 }
 
-const PLATFORM_SECRET = "whsec_upgrade_test_platform";
-
-const stripeStub = {
-  retrievePrice: () => Effect.succeed({ unitAmountMinor: 0, currency: "AUD" }),
-} as unknown as StripeClient;
-
 function buildApp({
   binding = billing().binding as BillingBinding | null,
   tier = "ivory",
   selling = true as boolean | null,
-  stripe = null,
-  platformSecret = null,
-  connectSecret = null,
-  deployed,
   limiter = createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
   pollLimiter = createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }) as
     | RateLimiterBackend
@@ -107,10 +95,6 @@ function buildApp({
   binding?: BillingBinding | null;
   tier?: Tier;
   selling?: boolean | null;
-  stripe?: StripeClient | null;
-  platformSecret?: string | null;
-  connectSecret?: string | null;
-  deployed?: boolean;
   limiter?: RateLimiterBackend;
   pollLimiter?: RateLimiterBackend | "default";
   mail?: SendEmailInput[];
@@ -137,10 +121,6 @@ function buildApp({
   const options: Parameters<typeof createApp>[1] = {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
-    stripe,
-    stripePlatformWebhookSecret: platformSecret,
-    stripeWebhookSecret: connectSecret,
-    requireDistinctStripeSecrets: deployed,
     upgradeLimiter: limiter,
   };
   if (binding !== null) options.billingBinding = binding;
@@ -436,12 +416,8 @@ describe("polling a purchase", () => {
 });
 
 describe("where the routes mount", () => {
-  it("30. has no upgrade routes without BILLING, even with Stripe and a platform secret", async () => {
-    const { app } = buildApp({
-      binding: null,
-      stripe: stripeStub,
-      platformSecret: PLATFORM_SECRET,
-    });
+  it("30. has no upgrade routes without BILLING", async () => {
+    const { app } = buildApp({ binding: null });
     for (const res of [
       await get(app, `${base}/catalogue`, OWNER),
       await startSession(app, OWNER, { tier: "gold" }),
@@ -450,70 +426,11 @@ describe("where the routes mount", () => {
       expect(res.status).toBe(404);
       expect(await jsonBody(res)).toEqual({ error: "Not found" });
     }
-    expect((await platformWebhook(app)).status).toBe(400);
   });
 
   it("31. mounts the upgrade routes on BILLING alone, with no platform webhook", async () => {
     const { app } = buildApp();
     expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(200);
-    expect((await platformWebhook(app)).status).toBe(404);
-  });
-
-  it("mounts no platform webhook with Stripe but no platform secret, or a blank one", async () => {
-    for (const platformSecret of [null, "   "]) {
-      const { app } = buildApp({ stripe: stripeStub, platformSecret });
-      expect((await platformWebhook(app)).status, String(platformSecret)).toBe(404);
-    }
-  });
-});
-
-describe("where one value signs for both webhooks", () => {
-  const SAME = "whsec_one_value_for_both";
-  const ERROR =
-    "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
-
-  it("mounts no platform webhook on a deployed tier, and says why once, naming no value", async () => {
-    let app!: App;
-    const logs = await captureLogs(() => {
-      app = buildApp({
-        stripe: stripeStub,
-        platformSecret: SAME,
-        connectSecret: ` ${SAME} `,
-        deployed: true,
-      }).app;
-    });
-    expect(logs.split(ERROR).length - 1).toBe(1);
-    expect(logs).toContain("each Stripe endpoint signs with its own secret");
-    expect(logs).not.toContain(SAME);
-    expect((await platformWebhook(app)).status).toBe(404);
-    expect((await get(app, `${base}/catalogue`, OWNER)).status).toBe(200);
-  });
-
-  it("mounts the platform webhook with two values on a deployed tier, and with one value locally", async () => {
-    for (const opts of [
-      { connectSecret: "whsec_connect_endpoint", deployed: true },
-      { connectSecret: PLATFORM_SECRET },
-    ]) {
-      let app!: App;
-      const logs = await captureLogs(() => {
-        app = buildApp({ stripe: stripeStub, platformSecret: PLATFORM_SECRET, ...opts }).app;
-      });
-      expect(logs, JSON.stringify(opts)).not.toContain(ERROR);
-      expect((await platformWebhook(app)).status, JSON.stringify(opts)).toBe(400);
-    }
-  });
-
-  it("reads two missing secrets as missing, not as one value", async () => {
-    let app!: App;
-    const logs = await captureLogs(() => {
-      app = buildApp({
-        stripe: stripeStub,
-        platformSecret: null,
-        connectSecret: "  ",
-        deployed: true,
-      }).app;
-    });
-    expect(logs).not.toContain(ERROR);
     expect((await platformWebhook(app)).status).toBe(404);
   });
 });

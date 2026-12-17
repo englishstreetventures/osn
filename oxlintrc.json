@@ -456,7 +456,7 @@
           "cire/api/tests/db/d1-integration.test.ts": 114,
           "cire/api/tests/db/d1-session.test.ts": 5,
           "cire/api/tests/db/migrate-wrapper.test.ts": 4,
-          "cire/api/tests/index.test.ts": 20,
+          "cire/api/tests/index.test.ts": 18,
           "cire/api/tests/lib/csv.test.ts": 1,
           "cire/api/tests/services/gift-export.test.ts": 4,
           "cire/api/tests/services/planning-export.test.ts": 6,

@@ -81,7 +81,6 @@ export interface Env {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_CLIENT_ID?: string;
-  STRIPE_PLATFORM_WEBHOOK_SECRET?: string;
   WEDDING_UPGRADES_ENABLED?: string;
   STRIPE_ACCOUNT_COUNTRY?: string;
   RESEND_API_KEY?: string;
@@ -290,8 +289,6 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     stripe,
     stripeConnectOAuth: oauth.oauth,
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? null,
-    stripePlatformWebhookSecret: env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
-    requireDistinctStripeSecrets: isDeployedTier(env),
     weddingUpgradesEnabled: sellsWeddingUpgrades(env),
     settleFromPrimary: (read) => runInD1Session(d1, read),
     stripeAccountCountry: env.STRIPE_ACCOUNT_COUNTRY,
