@@ -50,6 +50,11 @@ const useVariant = () => useContext(MenuVariantContext);
 
 const MARKUP = new Set(["innerHTML", "innerText", "textContent"]);
 
+type MenuPartProps<E extends keyof JSX.IntrinsicElements> = Omit<
+  PartProps<SafeProps<E>>,
+  `prop:${string}`
+>;
+
 const ownOrRefused = (...own: string[]) => {
   const kept = new Set(own);
   return (key: string | symbol) =>
@@ -395,7 +400,14 @@ const DROPDOWN_MENU_TRIGGER_TREATMENT = {
 
 type DropdownMenuTriggerProps = Omit<
   ComponentProps<typeof SdkMenuTrigger>,
-  "class" | "innerHTML" | "innerText" | "textContent" | "controller" | "payload" | "shortcut"
+  | "class"
+  | "innerHTML"
+  | "innerText"
+  | "textContent"
+  | "controller"
+  | "payload"
+  | "shortcut"
+  | `prop:${string}`
 > & {
   /** `pill` rounds the trigger and rings it for the keyboard; `bare`, the default, adds nothing. */
   treatment?: keyof typeof DROPDOWN_MENU_TRIGGER_TREATMENT;
@@ -424,7 +436,7 @@ function DropdownMenuTrigger(props: DropdownMenuTriggerProps) {
   );
 }
 
-type DropdownMenuContentProps = Omit<PartProps<SafeProps<"div">>, "onKeyDown" | "onFocusIn"> & {
+type DropdownMenuContentProps = Omit<MenuPartProps<"div">, "onKeyDown" | "onFocusIn"> & {
   /** Runs before the menu's own keys; `event.preventDefault()` stops them. */
   onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>;
   /** Runs before the menu moves focus off a disabled row it opened onto. */
@@ -613,10 +625,10 @@ interface ItemOptions {
  * this window nor the address it came from.
  */
 type DropdownMenuItemProps =
-  | (Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> & ItemOptions & { as?: "div" })
+  | (Omit<MenuPartProps<"div">, keyof ItemOptions> & ItemOptions & { as?: "div" })
   | (Omit<
-      PartProps<SafeProps<"a">>,
-      keyof ItemOptions | "onClick" | "onKeyDown" | "href" | "target" | "rel" | `prop:${string}`
+      MenuPartProps<"a">,
+      keyof ItemOptions | "onClick" | "onKeyDown" | "href" | "target" | "rel"
     > &
       Omit<ItemOptions, "closeOnSelect"> & {
         as: "a";
@@ -730,10 +742,7 @@ function CheckMark() {
   );
 }
 
-type DropdownMenuCheckboxItemProps = Omit<
-  PartProps<SafeProps<"div">>,
-  "onChange" | keyof ItemOptions
-> &
+type DropdownMenuCheckboxItemProps = Omit<MenuPartProps<"div">, "onChange" | keyof ItemOptions> &
   Omit<ItemOptions, "onSelect"> & {
     checked: boolean;
     onChange?: (checked: boolean) => void;
@@ -796,8 +805,7 @@ const DropdownMenuRadioGroup: ParentComponent<{
 
 /** One row of a `DropdownMenuRadioGroup`; choosing it makes `value` the group's. */
 const DropdownMenuRadioItem: ParentComponent<
-  Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> &
-    Omit<ItemOptions, "onSelect"> & { value: string }
+  Omit<MenuPartProps<"div">, keyof ItemOptions> & Omit<ItemOptions, "onSelect"> & { value: string }
 > = (props) => {
   const variant = useVariant();
   const others = omit(props, ownOrRefused("class", "children"));
@@ -822,9 +830,9 @@ const DropdownMenuRadioItem: ParentComponent<
  *   are signed in as*: context rather than a heading, so it recedes.
  * - `eyebrow` leads a group of rows in small caps, in the secondary ink.
  */
-const DropdownMenuLabel: ParentComponent<
-  PartProps<SafeProps<"span">> & { tone?: MenuLabelTone }
-> = (props) => {
+const DropdownMenuLabel: ParentComponent<MenuPartProps<"span"> & { tone?: MenuLabelTone }> = (
+  props,
+) => {
   const variant = useVariant();
   const others = omit(props, ownOrRefused("class", "tone"));
   return (
@@ -837,7 +845,7 @@ const DropdownMenuLabel: ParentComponent<
 };
 
 /** The hairline between groups. */
-const DropdownMenuSeparator: ParentComponent<PartProps<SafeProps<"div">>> = (props) => {
+const DropdownMenuSeparator: ParentComponent<MenuPartProps<"div">> = (props) => {
   const variant = useVariant();
   const others = omit(props, ownOrRefused("class"));
   return (
@@ -872,7 +880,7 @@ function DropdownMenuHandle(props: { ref: (menu: DropdownMenuHandleValue) => voi
 }
 
 /** A group of rows, which a label names. Takes no markup props (`props.ts`). */
-const DropdownMenuGroup: ParentComponent<PartProps<SafeProps<"div">>> = (props) => (
+const DropdownMenuGroup: ParentComponent<MenuPartProps<"div">> = (props) => (
   <SdkMenuGroup {...(omit(props, ownOrRefused()) as ComponentProps<typeof SdkMenuGroup>)} />
 );
 

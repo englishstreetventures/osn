@@ -87,6 +87,30 @@ describe("a menu link row", () => {
   });
 });
 
+describe("the menu's other parts", () => {
+  it("take no DOM property, which they would drop", () => {
+    const refused = () => (
+      <>
+        {/* @ts-expect-error — a row takes no DOM property. */}
+        <DropdownMenuItem prop:align="left">Rename</DropdownMenuItem>
+        {/* @ts-expect-error — nor does a separator. */}
+        <DropdownMenuSeparator prop:align="left" />
+        {/* @ts-expect-error — nor does the panel. */}
+        <DropdownMenuContent prop:align="left" />
+        {/* @ts-expect-error — nor does the trigger. */}
+        <DropdownMenuTrigger prop:disabled={true}>Open</DropdownMenuTrigger>
+        {/* @ts-expect-error — nor does a group. */}
+        <DropdownMenuGroup prop:align="left" />
+        {/* @ts-expect-error — nor does a checkbox row. */}
+        <DropdownMenuCheckboxItem checked={false} prop:align="left" />
+        {/* @ts-expect-error — nor does a radio row. */}
+        <DropdownMenuRadioItem value="light" prop:align="left" />
+      </>
+    );
+    expect(typeof refused).toBe("function");
+  });
+});
+
 describe("the menu panel's key and focus handlers", () => {
   it("take a function, not a bound pair the panel would drop", () => {
     const key = (_: string, event: KeyboardEvent) => event.key;
