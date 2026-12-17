@@ -224,6 +224,88 @@ describe("a radio item", () => {
   });
 });
 
+describe("every part of the menu", () => {
+  it("lets no markup or text past its typed props, however it is spread and whenever it changes", async () => {
+    const [round, setRound] = createSignal(1);
+    const html = () => `<img data-injected="${round()}" src=x>`;
+    const text = () => `Injected ${round()}`;
+    const spread: any = {
+      get innerHTML() {
+        return html();
+      },
+      get textContent() {
+        return text();
+      },
+      get innerText() {
+        return text();
+      },
+      get "prop:innerHTML"() {
+        return html();
+      },
+      get "prop:textContent"() {
+        return text();
+      },
+      get "prop:innerText"() {
+        return text();
+      },
+      get "prop:outerHTML"() {
+        return html();
+      },
+    };
+    render(() => (
+      <DropdownMenu>
+        <DropdownMenuTrigger {...spread}>Open menu</DropdownMenuTrigger>
+        <DropdownMenuContent {...spread}>
+          <DropdownMenuGroup {...spread}>
+            <DropdownMenuLabel {...spread}>Signed in</DropdownMenuLabel>
+            <DropdownMenuItem {...spread}>Rename</DropdownMenuItem>
+            <DropdownMenuItem as="a" href="/account" {...spread}>
+              Account
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator {...spread} />
+          <DropdownMenuCheckboxItem checked={false} {...spread}>
+            Notify me
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuRadioGroup value="light">
+            <DropdownMenuRadioItem value="light" {...spread}>
+              Light
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ));
+    await openByKeyboard();
+    const panel = () => document.querySelector<HTMLElement>("[role='menu']");
+    const parts: [string, () => Element | null | undefined, string][] = [
+      ["trigger", () => document.querySelector("button[aria-haspopup='menu']"), "Open menu"],
+      ["content", panel, "Signed inRenameAccountNotify meLight"],
+      ["group", () => panel()?.querySelector("[role='group']"), "Signed inRenameAccount"],
+      ["label", () => panel()?.querySelector("[role='group'] > span"), "Signed in"],
+      ["row", () => panel()?.querySelector("div[role='menuitem']"), "Rename"],
+      ["link row", () => panel()?.querySelector("a[role='menuitem']"), "Account"],
+      ["separator", () => panel()?.querySelector("[role='separator']"), ""],
+      ["check row", () => panel()?.querySelector("[role='menuitemcheckbox']"), "Notify me"],
+      ["radio row", () => panel()?.querySelector("[role='menuitemradio']"), "Light"],
+    ];
+    const check = () => {
+      for (const [part, find, words] of parts) {
+        const el = find();
+        expect({ part, words: el?.textContent }).toEqual({ part, words });
+        expect({ part, injected: el?.querySelector("[data-injected]") }).toEqual({
+          part,
+          injected: null,
+        });
+      }
+      expect(document.querySelector("[data-injected]")).toBeNull();
+    };
+    check();
+    setRound(2);
+    flush();
+    check();
+  });
+});
+
 describe("a link item", () => {
   it("is an anchor, and keeps its href, target, rel and download", async () => {
     render(() => (

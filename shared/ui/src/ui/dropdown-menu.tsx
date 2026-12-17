@@ -48,6 +48,14 @@ import { SWITCH_THUMB_CLASS, SWITCH_TRACK_CLASS } from "./switch-classes";
 const MenuVariantContext = createContext<MenuVariant>("default");
 const useVariant = () => useContext(MenuVariantContext);
 
+const MARKUP = new Set(["innerHTML", "innerText", "textContent"]);
+
+const ownOrRefused = (...own: string[]) => {
+  const kept = new Set(own);
+  return (key: string | symbol) =>
+    typeof key === "string" && (kept.has(key) || key.startsWith("prop:") || MARKUP.has(key));
+};
+
 /** Where focus lands as the menu opens: the panel (`true`), or its first or last usable row. */
 type MenuFocus = true | "first" | "last";
 
@@ -401,7 +409,7 @@ type DropdownMenuTriggerProps = Omit<
  */
 function DropdownMenuTrigger(props: DropdownMenuTriggerProps) {
   const state = useContext(MenuStateContext);
-  const others = omit(props, "class", "treatment", "ref");
+  const others = omit(props, ownOrRefused("class", "treatment", "ref"));
   return (
     <SdkMenuTrigger
       ref={[
@@ -474,14 +482,16 @@ const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) =
   state.content.finalFocus = () => props.finalFocus;
   const others = omit(
     props,
-    "class",
-    "variant",
-    "container",
-    "finalFocus",
-    "children",
-    "ref",
-    "onKeyDown",
-    "onFocusIn",
+    ownOrRefused(
+      "class",
+      "variant",
+      "container",
+      "finalFocus",
+      "children",
+      "ref",
+      "onKeyDown",
+      "onFocusIn",
+    ),
   );
   const variant = () => props.variant ?? "default";
   const align = createMemo((): PanelAlign => {
@@ -621,7 +631,7 @@ type SdkItemProps = ComponentProps<typeof SdkMenuItem>;
 
 function DropdownMenuItem(props: DropdownMenuItemProps) {
   const variant = useVariant();
-  const others = omit(props, "as", "class", "onSelect");
+  const others = omit(props, ownOrRefused("as", "class", "onSelect"));
   return (
     <Show
       when={props.as === "a"}
@@ -666,13 +676,12 @@ function relFor(target: string | undefined, rel: string | undefined): string | u
   return kept.join(" ");
 }
 
-const LINK_OWN = new Set(["as", "class", "disabled", "onSelect"]);
+const linkOwn = ownOrRefused("as", "class", "disabled", "onSelect");
 
 const LINK_ADDRESS = new Set(["href", "target", "rel"]);
 
 const linkOwns = (key: string | symbol) =>
-  typeof key === "string" &&
-  (LINK_OWN.has(key) || key.startsWith("prop:") || LINK_ADDRESS.has(key.toLowerCase()));
+  linkOwn(key) || (typeof key === "string" && LINK_ADDRESS.has(key.toLowerCase()));
 
 function LinkItem(props: LinkItemProps) {
   const variant = useVariant();
@@ -743,7 +752,10 @@ type DropdownMenuCheckboxItemProps = Omit<
 const DropdownMenuCheckboxItem: ParentComponent<DropdownMenuCheckboxItemProps> = (props) => {
   const variant = useVariant();
   const made = createUniqueId();
-  const others = omit(props, "class", "children", "indicator", "checked", "onChange", "value");
+  const others = omit(
+    props,
+    ownOrRefused("class", "children", "indicator", "checked", "onChange", "value"),
+  );
   const on = () => (props.checked ? "" : undefined);
   return (
     <SdkMenuCheckboxItem
@@ -788,7 +800,7 @@ const DropdownMenuRadioItem: ParentComponent<
     Omit<ItemOptions, "onSelect"> & { value: string }
 > = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class", "children");
+  const others = omit(props, ownOrRefused("class", "children"));
   return (
     <SdkMenuRadioItem
       {...(others as ComponentProps<typeof SdkMenuRadioItem>)}
@@ -814,7 +826,7 @@ const DropdownMenuLabel: ParentComponent<
   PartProps<SafeProps<"span">> & { tone?: MenuLabelTone }
 > = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class", "tone");
+  const others = omit(props, ownOrRefused("class", "tone"));
   return (
     <SdkMenuGroupLabel
       {...(others as ComponentProps<typeof SdkMenuGroupLabel>)}
@@ -827,7 +839,7 @@ const DropdownMenuLabel: ParentComponent<
 /** The hairline between groups. */
 const DropdownMenuSeparator: ParentComponent<PartProps<SafeProps<"div">>> = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class");
+  const others = omit(props, ownOrRefused("class"));
   return (
     <SdkMenuSeparator
       {...(others as ComponentProps<typeof SdkMenuSeparator>)}
@@ -861,7 +873,7 @@ function DropdownMenuHandle(props: { ref: (menu: DropdownMenuHandleValue) => voi
 
 /** A group of rows, which a label names. Takes no markup props (`props.ts`). */
 const DropdownMenuGroup: ParentComponent<PartProps<SafeProps<"div">>> = (props) => (
-  <SdkMenuGroup {...(props as ComponentProps<typeof SdkMenuGroup>)} />
+  <SdkMenuGroup {...(omit(props, ownOrRefused()) as ComponentProps<typeof SdkMenuGroup>)} />
 );
 
 export {
