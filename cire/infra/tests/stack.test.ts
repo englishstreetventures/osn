@@ -1236,7 +1236,12 @@ describe("the billing Worker", () => {
       build: devProps?.build,
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "temporal",
+          "legacy_module_registry",
+        ],
       },
     });
     expect(devProps?.compatibility).toEqual(props?.compatibility);

@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@shared/crypto": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "miniflare": "^4.20260730.0",
     "vitest": "5.1.2"

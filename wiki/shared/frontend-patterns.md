@@ -20,6 +20,7 @@ related:
   - "[[cire-development]]"
   - "[[cire-invite-designs]]"
   - "[[house-lint-rules]]"
+  - "[[dates-and-times]]"
 packages:
   - "@cire/host"
   - "@pulse/web"
@@ -183,11 +184,15 @@ What holds each kind of app to the floor:
 | Plain Vite: `musubi/social`, `pulse/web`, `tools/lab`, `tools/metrics` | Lowered to the floor by Vite's build target | Not checked: these apps type-check at `lib` ES2023 |
 | Astro: `cire/host`, `cire/invites`, `cire/landing`, `cire/vendor`, `musubi/landing`, `pulse/landing` | Not lowered: Astro builds the client bundle at `esnext` | `cire/invites` and every workspace package it imports type-check at `lib` ES2022; the rest at their own `lib` |
 
-Nothing polyfills. Babel core finds the file when it resolves `targets` for the
-Solid transform, but no plugin in the build acts on them, so the file changes no
-build output. It is in `turbo.json`'s `globalDependencies` and in the deploy
-workflow's list of root build files, so an edit to it rebuilds and redeploys
-everything.
+Nothing polyfills from this file. Babel core finds it when it resolves `targets`
+for the Solid transform, but no plugin in the build acts on them, so the file
+changes no build output. It is in `turbo.json`'s `globalDependencies` and in the
+deploy workflow's list of root build files, so an edit to it rebuilds and
+redeploys everything.
+
+Temporal is polyfilled by import, not by target: code that imports
+`@shared/temporal` ships temporal-polyfill to every browser, and uses the
+browser's own `Temporal` where it has one ([[dates-and-times]]).
 
 ## Type-checking .astro files
 

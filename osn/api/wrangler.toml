@@ -17,7 +17,11 @@ compatibility_date = "2025-03-01"
 # the lazy `Layer.suspend` in src/observability.ts. Note this does NOT apply to
 # secrets-as-`env`-bindings: `src/index.ts` still threads the request-scoped
 # `env` object through `buildAppDeps`, which is the only correct source for keys.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
+# `temporal` gives the Worker the `Temporal` global, which workerd turns on by
+# default only from compatibility_date 2026-12-01. Code reaches it through
+# `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
+# date reaches 2026-12-01.
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "temporal"]
 
 # Refuse to publish the top-level (env-less) config to a *.workers.dev URL. The
 # top-level block is the local `wrangler dev` posture (OSN_ENV=local: ephemeral

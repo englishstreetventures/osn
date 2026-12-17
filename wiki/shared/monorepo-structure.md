@@ -71,6 +71,7 @@ packages:
   - "@shared/realtime"
   - "@shared/rp-auth"
   - "@shared/sortable"
+  - "@shared/temporal"
   - "@shared/toast"
   - "@shared/turnstile"
   - "@shared/typescript-config"
@@ -82,7 +83,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-17
 ---
 
 # Monorepo Structure
@@ -164,6 +165,7 @@ shared/
   realtime/            # @shared/realtime — invalidation signals over WebSocket: the per-topic Durable Object hub, publish/subscribe helpers, the browser client and useTopic
   rp-auth/             # @shared/rp-auth — browser half of an OSN relying party: the redirect sign-in flow and its cookie contract
   sortable/            # @shared/sortable — drag for SolidJS: re-order lists (pointer sensor, closestCenter, the whole keyboard / screen-reader path) and drop zones for moving an item between containers
+  temporal/            # @shared/temporal — Temporal on every runtime: the runtime's own, else temporal-polyfill's side-effect-free build; writes no global
   toast/               # @shared/toast — SolidJS toasts themed through --toast-* custom properties
   turnstile/           # @shared/turnstile — key-optional, fail-closed Turnstile verifier
   typescript-config/   # @shared/typescript-config — base.json, node.json, solid.json

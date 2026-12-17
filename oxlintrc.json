@@ -25,6 +25,34 @@
     "prefer-const": "warn",
     "eqeqeq": ["error", "always", { "null": "ignore" }],
     "no-var": "error",
+    // Temporal comes from `@shared/temporal` on every runtime, never off the
+    // global: a Worker has it only with the `temporal` compatibility flag
+    // and no browser at the `.browserslistrc` floor has it, while Bun always
+    // does, so a bare `Temporal` passes every unit test and throws on the
+    // first deployed request or old browser. The package reads the global
+    // itself (wiki/shared/dates-and-times.md).
+    "no-restricted-globals": [
+      "error",
+      { "name": "Temporal", "message": "import { Temporal } from '@shared/temporal'" }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "globalThis",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      },
+      {
+        "object": "window",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      },
+      {
+        "object": "self",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
+      }
+    ],
     // Effect.ts `_tag` discriminants and `_`-prefixed intentionally-unused
     // bindings are idiomatic here; this style rule leaked in via an oxlint
     // category re-shuffle and was never opted into.
@@ -197,6 +225,16 @@
     // on its line, with a reason that names the cap. Every site was fixed or
     // suppressed before this went on, so it starts at "error".
     "house/no-unbounded-in-array": "error",
+
+    // Time comes from Temporal, imported from @shared/temporal: `Date`'s
+    // getters and parser fall back to the runtime's local zone, its parser
+    // accepts loose text, and a test that fakes `Date` alone leaves
+    // `Temporal.Now` on the real clock. The paths
+    // that call `Date` today are switched off in `overrides` below until the
+    // migration reaches them (wiki/shared/dates-and-times.md); every other
+    // path, a new package included, gets both rules.
+    "house/no-date": "error",
+    "house/fake-temporal-with-date": "error",
 
     // jsdoc — a tag you write must carry content. Every rule here measured
     // zero hits across the tree when it was turned on, so each one only ever
@@ -485,6 +523,65 @@
   },
   "overrides": [
     {
+      // Every path that calls `Date`, or fakes `Date` without `Temporal`,
+      // and has not moved to Temporal yet. A path leaves this list when its
+      // code moves; none joins it.
+      "files": [
+        ".claude/mods/branch-gates/**",
+        "cire/api/**",
+        "cire/build-tools/**",
+        "cire/db/**",
+        "cire/host/**",
+        "cire/infra/**",
+        "cire/invites/**",
+        "cire/ui/**",
+        "cire/vendor/**",
+        "musubi/social/**",
+        "osn/api/**",
+        "osn/auth-ui/**",
+        "osn/client/**",
+        "osn/db/**",
+        "pulse/api/**",
+        "pulse/db/**",
+        "pulse/web/**",
+        "scripts/**",
+        "shared/billing/**",
+        "shared/billing-worker/**",
+        "shared/coordination/**",
+        "shared/crypto/**",
+        "shared/db-utils/**",
+        "shared/email/**",
+        "shared/feature-flags/**",
+        "shared/infra/**",
+        "shared/observability/**",
+        "shared/osn-auth-client/**",
+        "shared/rate-limit/**",
+        "shared/realtime/**",
+        "shared/rp-auth/**",
+        "shared/ui/**",
+        "tools/e2e/**",
+        "tools/lab/**",
+        "tools/local-billing/**",
+        "tools/local-stripe/**",
+        "tools/pr-metrics/**",
+        "zap/api/**",
+        "zap/db/**",
+        "zap/infra/**"
+      ],
+      "rules": {
+        "house/no-date": "off",
+        "house/fake-temporal-with-date": "off"
+      }
+    },
+    {
+      // Only @shared/temporal's source reads the global `Temporal`.
+      "files": ["shared/temporal/src/**"],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-properties": "off"
+      }
+    },
+    {
       // A workspace's Bend law sets (`<workspace>/laws/<topic>/`) ship in no
       // build: scripts/deploy-surfaces.ts redeploys nothing for them and they
       // need no changeset. So no shipped code may import one, or a proof-only
@@ -523,7 +620,13 @@
                 "message": "A Bend law set ships in nothing; import its model only from tests (wiki/osn/account-deletion-laws.md)."
               },
               {
-                "group": ["@osn/api", "@osn/api/**", "@osn/db", "@osn/db/**", "!@osn/db/display-name"],
+                "group": [
+                  "@osn/api",
+                  "@osn/api/**",
+                  "@osn/db",
+                  "@osn/db/**",
+                  "!@osn/db/display-name"
+                ],
                 "message": "pulse-api calls osn-api over HTTP (services/graphBridge.ts); of OSN's packages it imports only @osn/db/display-name (wiki/shared/s2s-patterns.md)."
               }
             ]

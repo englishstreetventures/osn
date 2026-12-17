@@ -463,6 +463,7 @@ export function cireProductionApis(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -562,7 +563,7 @@ export function cireProductionApis(input: {
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,
@@ -668,6 +669,7 @@ export function cireDeclaration(input: {
         flags: [
           "nodejs_compat",
           "nodejs_compat_populate_process_env",
+          "temporal",
           "legacy_module_registry",
           "enable_weak_ref",
         ],
@@ -784,7 +786,7 @@ export function cireDeclaration(input: {
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,
