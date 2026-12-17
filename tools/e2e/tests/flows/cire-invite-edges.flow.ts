@@ -290,10 +290,14 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
       );
     }
 
-    const preview = `${ORIGINS.cireInvites}/${CIRE_GIFT_LIST.slug}?code=${CIRE_GIFT_LIST.previewCode}`;
+    const previewQuery = new URLSearchParams({
+      slug: CIRE_GIFT_LIST.slug,
+      code: CIRE_GIFT_LIST.previewCode,
+    });
+    const preview = `${ORIGINS.cireInvites}/cire/invite?${previewQuery}`;
     const previewTagsSeen = previewTags((await fetchHead(preview, CRAWLERS[1])).head);
     flow.check(
-      "og:url drops a ?code= the link carried",
+      "og:url drops the code the link carried",
       false,
       (previewTagsSeen["og:url"] ?? "").includes("code="),
     );
