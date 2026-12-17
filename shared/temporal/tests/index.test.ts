@@ -6,6 +6,8 @@ import { DateTimeFormat, Temporal } from "@shared/temporal";
 import { Intl as PolyfillIntl, Temporal as Polyfill } from "temporal-polyfill/implementation";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { ALIAS_CHECKS } from "./type-aliases";
+
 type Namespace = typeof Polyfill;
 
 const PACKAGE = join(import.meta.dirname, "..");
@@ -195,5 +197,12 @@ describe("Temporal's types", () => {
     );
     expect(specTypes.length).toBeGreaterThan(50);
     expect(aliases).toEqual(specTypes);
+  });
+
+  test("check every alias against the spec member of its name, at compile time in type-aliases.ts", () => {
+    const aliases = [
+      ...readFileSync(join(PACKAGE, "src/index.ts"), "utf8").matchAll(/^ {2}type (\w+)/gm),
+    ].map((match) => match[1] ?? "");
+    expect(Object.keys(ALIAS_CHECKS).toSorted()).toEqual(aliases.toSorted());
   });
 });
