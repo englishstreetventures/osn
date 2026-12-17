@@ -1299,6 +1299,38 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
   });
 });
 
+describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cire/invites` in a step of its own, after every other package", () => {
+  test.each([
+    ["deploy.yml", dev],
+    ["production-release.yml", production],
+  ] as const)("%s", (_file, workflow) => {
+    const name = (
+      JSON.parse(readFileSync(join(root, "cire/invites/package.json"), "utf8")) as { name: string }
+    ).name;
+    expect(name).toBe("@cire/invites");
+    const steps = stepsOf(workflow.jobs.build);
+    const runs = steps.map((step) => step.run ?? "");
+    const rest = runs.indexOf(`bun run test --filter='!${name}'`);
+    const alone = runs.indexOf(`bun run test --filter=${name}`);
+    expect(rest).toBeGreaterThanOrEqual(0);
+    expect(alone).toBeGreaterThan(rest);
+    for (const step of [steps[rest], steps[alone]]) {
+      expect({ if: step?.if, "continue-on-error": step?.["continue-on-error"] }).toEqual({
+        if: undefined,
+        "continue-on-error": undefined,
+      });
+    }
+    const running = (dir: string, pkg: string) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        stepsOf(job).flatMap((step, index) =>
+          runsUnitTests(step.run ?? "", dir, pkg) ? [`${id}#${index}`] : [],
+        ),
+      );
+    expect(running("cire/invites", name)).toEqual([`build#${alone}`]);
+    expect(running("cire/api", "@cire/api")).toEqual([`build#${rest}`]);
+  });
+});
+
 describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand, and replaces nothing", () => {
   const release = load(".github/workflows/bendtt-release.yml");
   const text = readFileSync(join(root, ".github/workflows/bendtt-release.yml"), "utf8");
