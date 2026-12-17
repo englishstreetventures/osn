@@ -68,7 +68,7 @@ async function boot(dir: string, bundle: Bundle, compatibility: Compatibility): 
   }
 }
 
-describe("a Worker that imports @shared/temporal, bundled as the cire stack bundles cire-api", () => {
+describe("a Worker that imports @shared/temporal, bundled through Alchemy under cire-api's compatibility", () => {
   const compatibility = getCompatibility({
     main: MAIN,
     bundle: true,
