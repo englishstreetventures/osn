@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-18
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -68,9 +68,9 @@ cannot drift.
 **A tier only ever moves up on its own.** The grant is one conditional
 `UPDATE … WHERE id = ? AND tier IN (<tiers below the target>)`
 (`tierGrantStatement` in `tiers.ts`), so a wedding already on the target or
-above it is left alone, with its attribution. A replayed webhook, or a late
-one for a Gold purchase on a wedding that has since reached Crimson, changes
-nothing. Lowering a tier — after a refund — is a deliberate operator act with
+above it is left alone, with its attribution. A purchase change settled
+twice, or a late one for a Gold purchase on a wedding that has since reached
+Crimson, changes nothing. Lowering a tier — after a refund — is a deliberate operator act with
 `grant-tier.ts --lower` (below); nothing lowers a tier automatically. A
 purchase priced as an upgrade from a tier adds one condition: its grant matches
 only while the wedding still holds that tier, so a from-Gold Crimson paid after
@@ -438,17 +438,17 @@ answers to its RSVP questions gets no refund, so the statement fails with
 the guard out, for a refund the law requires; the answers stay stored either
 way ([[cire-rsvp-questions#Leaving Gold]]). The second marks the wedding's
 `succeeded` purchases of anything above the new tier `refunded`; the third
-lowers the tier. The webhook grants nothing for a `refunded` purchase, so the refund holds when
-Stripe redelivers the original payment or an operator resends it from the
-dashboard, and marking first means a delivery landing between the last two
-statements already finds the purchase refunded. Setting Crimson, or raising
+lowers the tier. Settle grants nothing for a `refunded` purchase, so the
+refund holds when the billing Worker sends the purchase's change again, and
+marking first means a change settled between the last two statements already
+finds the purchase refunded. Setting Crimson, or raising
 without `--lower`, prints one statement and refunds nothing.
 
 A checkout still open when the wedding is lowered settles on its own once
 paid: a from-Gold Crimson page paid after a lowering below Gold is refunded
 automatically, never granted, and any other page grants the tier it sold
 ([[cire-upgrades#Taking money and granting nothing]]). Expire the wedding's
-open Checkout Session in the Stripe dashboard first if neither is wanted.
+open Checkout Session in billing's Stripe dashboard first if neither is wanted.
 
 > [!warning]
 > A production D1 write is an owner step: an agent never runs it, and it needs explicit authorisation naming `cire-db`.
@@ -546,10 +546,10 @@ D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run one
 at a time outside a transaction, so the atomicity holds on D1 only;
 `d1-integration.test.ts` stages the race.
 
-**An open checkout holds a code back.** The upgrade webhook grants raise-only but
-records the sale regardless ([[cire-upgrades]]), so a checkout opened before a
-code was redeemed and paid after it would take money for a tier the wedding
-already held. A code is therefore refused with `purchase_in_flight` while a
+**An open checkout holds a code back.** A checkout opened before a code was
+redeemed and paid after it would take money for a tier the wedding already
+held, which settle then refunds
+([[cire-upgrades#What a paid purchase settles to]]). A code is therefore refused with `purchase_in_flight` while a
 checkout can still be paid, up to a day (`PURCHASE_SESSION_LIFETIME_S`). The
 other order is already safe: the upgrade service refuses a checkout for a tier
 the wedding holds.
@@ -631,7 +631,7 @@ abuse; the people-limit checks ride the existing `cire.host.add` and
 
 ## Related
 
-- [[cire-upgrades]] — buying a tier: catalogue, checkout, the webhook that grants
+- [[cire-upgrades]] — buying a tier: catalogue, checkout, the settle that grants
 - [[cire-auth]] — the role gates the tier gate sits behind
 - [[cire-host-portal-layout]] — the locked nav row and its popover
 - [[cire-budget]], [[cire-checklist-tasks]], [[cire-registry]], [[cire-seating]] — the Gold modules

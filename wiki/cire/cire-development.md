@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Cire development guide
@@ -150,10 +150,10 @@ on one fluent Elysia chain. Where a new route goes:
 | Where | What goes there |
 |---|---|
 | Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
-| After the chain | The Stripe Connect webhook, the upgrade routes and the platform webhook. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). The platform webhook mounts on its own, with a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret), to settle the purchases cire sold before the billing Worker. No type limit keeps the two webhooks here |
+| After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
-The two Stripe webhooks sit after the guard and skip it by exact path instead —
+The Stripe webhook sits after the guard and skips it by exact path instead —
 [[cire-auth#CSRF origin guard]].
 
 **Every response the app builds carries `X-Content-Type-Options: nosniff`.**
@@ -300,12 +300,9 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 - **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
   dev` starts the local billing Worker, which sells the upgrades through local
   Stripe and posts each purchase change to cire-api's Bun server
-  ([[cire-upgrades#Local development]]). The two Stripe webhooks still take
-  TWO `stripe listen` forwarders, `--forward-connect-to` for gift events and
-  `--forward-to` for the platform's own, and one `stripe listen` prints ONE
-  signing secret, so locally `STRIPE_WEBHOOK_SECRET` and
-  `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same value; deployed tiers have two
-  dashboard endpoints and two different secrets.
+  ([[cire-upgrades#Local development]]). The gift webhook takes
+  `stripe listen --forward-connect-to`, whose signing secret goes in
+  `STRIPE_WEBHOOK_SECRET` ([[stripe-webhooks#Local development]]).
 - **Integration tests run against a local D1 in Miniflare (`bun run test:d1`) —
   do not mock the database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way

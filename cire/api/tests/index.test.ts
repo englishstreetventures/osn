@@ -614,8 +614,9 @@ describe("connecting an existing Stripe account needs the client id on the Worke
   });
 });
 
-describe("where the Worker mounts the upgrade routes and the platform webhook", () => {
+describe("where the Worker mounts the upgrade routes", () => {
   const KEY = "stripe-key-under-test-4b8e";
+  const CONNECT_SECRET = "connect-webhook-secret-under-test-7f3c";
   const PLATFORM_SECRET = "platform-webhook-secret-under-test-2d6a";
 
   async function throughWorker(
@@ -652,59 +653,28 @@ describe("where the Worker mounts the upgrade routes and the platform webhook", 
     return { ...statuses, logs };
   }
 
-  it("mounts the upgrade routes on BILLING with no Stripe key, and no platform webhook", async () => {
+  const STRIPE_HELD = {
+    STRIPE_SECRET_KEY: KEY,
+    STRIPE_WEBHOOK_SECRET: CONNECT_SECRET,
+    STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
+  };
+
+  it("mounts the upgrade routes on BILLING and no platform webhook, whatever Stripe holds", async () => {
     const { catalogue, webhook, logs } = await throughWorker({
+      ...STRIPE_HELD,
       BILLING: fakeBillingBinding().binding,
     });
     expect(catalogue).toEqual([401, 401]);
     expect(webhook).toEqual([404, 404]);
-    expect(logs).not.toContain("platform webhook not mounted");
+    expect(logs).not.toContain(KEY);
+    expect(logs).not.toContain(CONNECT_SECRET);
+    expect(logs).not.toContain(PLATFORM_SECRET);
   });
 
   it("has no upgrade routes without BILLING, whatever Stripe holds", async () => {
-    const { catalogue, webhook } = await throughWorker({
-      STRIPE_SECRET_KEY: KEY,
-      STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
-    });
+    const { catalogue, webhook } = await throughWorker(STRIPE_HELD);
     expect(catalogue).toEqual([404, 404]);
-    expect(webhook).toEqual([400, 400]);
-  });
-
-  it("mounts the platform webhook only with the platform secret, and says nothing of the key", async () => {
-    const without = await throughWorker({ STRIPE_SECRET_KEY: KEY });
-    expect(without.webhook).toEqual([404, 404]);
-    expect(without.logs).not.toContain(KEY);
-    const withSecret = await throughWorker({
-      STRIPE_SECRET_KEY: KEY,
-      STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
-    });
-    expect(withSecret.webhook).toEqual([400, 400]);
-    expect(withSecret.logs).not.toContain(KEY);
-    expect(withSecret.logs).not.toContain(PLATFORM_SECRET);
-  });
-
-  const SHARED =
-    "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET";
-  const oneValueForBoth = {
-    STRIPE_SECRET_KEY: KEY,
-    STRIPE_WEBHOOK_SECRET: PLATFORM_SECRET,
-    STRIPE_PLATFORM_WEBHOOK_SECRET: PLATFORM_SECRET,
-    BILLING: fakeBillingBinding().binding,
-  };
-
-  it("mounts no platform webhook on a deployed tier whose two webhook secrets are one value, and says so once", async () => {
-    const { catalogue, webhook, logs } = await throughWorker(oneValueForBoth);
     expect(webhook).toEqual([404, 404]);
-    expect(catalogue).toEqual([401, 401]);
-    expect(logs.split(SHARED).length - 1).toBe(1);
-    expect(logs).not.toContain(PLATFORM_SECRET);
-    expect(logs).not.toContain(KEY);
-  });
-
-  it("mounts the platform webhook on the local tier, where one stripe listen signs for both", async () => {
-    const { webhook, logs } = await throughWorker({ ...oneValueForBoth, OSN_ENV: "local" });
-    expect(webhook).toEqual([400, 400]);
-    expect(logs).not.toContain(SHARED);
   });
 });
 
@@ -1128,7 +1098,7 @@ describe("D1 session routing at the entry points", () => {
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
-  it("runs the upgrade reconciliation where there is a Stripe key, on a session of its own", async () => {
+  it("runs no upgrade reconciliation, with or without Cire's Stripe key", async () => {
     const reads = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
       probe.sessionQueries.filter((queries) =>
         queries.some(
@@ -1138,13 +1108,11 @@ describe("D1 session routing at the entry points", () => {
         ),
       );
 
-    const withKey = await runCron({ STRIPE_SECRET_KEY: "sk_test_cron" });
-    expect(withKey.pending).toHaveLength(14);
-    expect(reads(withKey.probe)).toHaveLength(1);
-
-    const without = await runCron();
-    expect(without.pending).toHaveLength(13);
-    expect(reads(without.probe)).toHaveLength(0);
+    for (const env of [{ STRIPE_SECRET_KEY: "sk_test_cron" }, {}]) {
+      const { pending, probe } = await runCron(env);
+      expect(pending).toHaveLength(13);
+      expect(reads(probe)).toHaveLength(0);
+    }
   }, 60_000);
 
   it("counts the refunds waiting for a person every day, with no Stripe key of Cire's own", async () => {
@@ -1474,110 +1442,6 @@ describe("D1 session routing at the entry points", () => {
     } finally {
       resend.restore();
     }
-  }, 30_000);
-
-  async function landRefundThroughCron(id: string, env: Record<string, unknown>) {
-    const db = createD1Db(DB);
-    const now = new Date();
-    await db
-      .insert(weddings)
-      .values({
-        id: `wed_${id}`,
-        slug: id.replaceAll("_", "-"),
-        displayName: "Cron Refund",
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: now,
-      })
-      .onConflictDoNothing();
-    await db
-      .insert(weddingHosts)
-      .values(ownerSeat(`wed_${id}`, "usr_cron_owner"))
-      .onConflictDoNothing();
-    const decided = Math.floor(now.getTime() / 1000) - 24 * 60 * 60;
-    await DB.batch([
-      DB.prepare(
-        `INSERT INTO wedding_upgrade_purchases
-           (id, wedding_id, entitlement, from_tier, status, checkout_session_id, payment_intent_id,
-            amount_minor, currency, created_by_osn_profile_id, created_at, updated_at)
-         VALUES (?, ?, 'gold', 'ivory', 'refunding', ?, ?, 4900, 'AUD', 'usr_cron_owner', ?, 1)`,
-      ).bind(`upg_${id}`, `wed_${id}`, `cs_${id}`, `pi_${id}`, decided),
-      DB.prepare(
-        `INSERT INTO platform_refunds
-           (id, purchase_id, entitlement, payment_intent_id, amount_minor, currency, reason,
-            status, refund_id, owners_notified_at, created_at, updated_at)
-         VALUES (?, ?, 'gold', ?, 4900, 'AUD', 'wedding_not_live', 'refunding', NULL, NULL, ?, 1)`,
-      ).bind(`rfd_${id}`, `upg_${id}`, `pi_${id}`, decided),
-    ]);
-
-    const refunds: string[] = [];
-    const lookups: string[] = [];
-    const mail: { to: string[]; subject: string }[] = [];
-    const spy = spyOn(globalThis, "fetch").mockImplementation(((
-      input: string | URL | Request,
-      init?: RequestInit,
-    ) => {
-      const url = input instanceof Request ? input.url : String(input);
-      if (url === "https://api.stripe.com/v1/refunds") {
-        refunds.push(String(init?.body));
-        return Promise.resolve(Response.json({ id: `re_${id}`, status: "succeeded" }));
-      }
-      if (url === "https://osn.example.test/internal/accounts/emails") {
-        lookups.push(url);
-        return Promise.resolve(
-          Response.json({
-            emails: [{ profile_id: "usr_cron_owner", email: "owner@example.test" }],
-          }),
-        );
-      }
-      if (url.startsWith("https://api.resend.com/")) {
-        const body = JSON.parse(String(init?.body)) as unknown;
-        for (const one of Array.isArray(body) ? body : [body]) {
-          mail.push(one as { to: string[]; subject: string });
-        }
-        return Promise.resolve(Response.json({ id: "email_test", data: [{ id: "email_test" }] }));
-      }
-      return Promise.resolve(Response.json({}, { status: 404 }));
-    }) as typeof fetch);
-    try {
-      await captureLogs(() =>
-        runCron({
-          STRIPE_SECRET_KEY: "sk_test_cron",
-          WEB_ORIGIN: "https://invite.example.com,https://host.example.com",
-          ...env,
-        }),
-      );
-    } finally {
-      spy.mockRestore();
-    }
-    const record = await DB.prepare(
-      "SELECT status, refund_id, owners_notified_at FROM platform_refunds WHERE purchase_id = ?",
-    )
-      .bind(`upg_${id}`)
-      .first<{ status: string; refund_id: string | null; owners_notified_at: number | null }>();
-    const ours = refunds.filter((body) => body.includes(`payment_intent=pi_${id}`));
-    const told = mail.filter((m) => m.subject === "Your Cire upgrade payment has been refunded");
-    return { ours, lookups, told, record };
-  }
-
-  it("mails the wedding's owner when the daily run lands a refund Stripe refused before", async () => {
-    const landed = await landRefundThroughCron("cron", {
-      RESEND_API_KEY: "re_test",
-      ...(await osnArc()),
-    });
-    expect(landed.ours).toHaveLength(1);
-    expect(landed.told).toEqual([expect.objectContaining({ to: ["owner@example.test"] })]);
-    expect(landed.record).toMatchObject({ status: "auto_refunded", refund_id: "re_cron" });
-    expect(landed.record?.owners_notified_at).not.toBeNull();
-  }, 30_000);
-
-  it("lands the refund but tells nobody without a Resend key", async () => {
-    const landed = await landRefundThroughCron("cron_quiet", await osnArc());
-    expect(landed.ours).toHaveLength(1);
-    expect(landed.lookups).toEqual([]);
-    expect(landed.told).toEqual([]);
-    expect(landed.record).toMatchObject({ status: "auto_refunded", refund_id: "re_cron_quiet" });
-    expect(landed.record?.owners_notified_at).toBeNull();
   }, 30_000);
 
   async function sweepGatedEnquiryThroughCron(
@@ -2258,6 +2122,32 @@ describe("D1 session routing at the entry points", () => {
         });
       } finally {
         mail.restore();
+      }
+    });
+
+    it("lands the refund but looks nobody up and tells nobody without a Resend key", async () => {
+      const lookup = spyOn(osnBridge, "createOrganiserEmailLookupFromEnv");
+      const mail = stubMail();
+      try {
+        const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue([await seedUpgrade("q_quiet", refunding)], {
+          BILLING: binding,
+          ...(await osnArc()),
+        });
+        expect(run.outcomes).toEqual(["acked"]);
+        expect(lookup).not.toHaveBeenCalled();
+        expect(mail.subjects).toEqual([]);
+        const record = DB.prepare(
+          "SELECT status, owners_notified_at FROM platform_refunds WHERE purchase_id = 'upg_q_quiet'",
+        );
+        expect(await record.first<Record<string, unknown>>()).toEqual({
+          status: "auto_refunded",
+          owners_notified_at: null,
+        });
+      } finally {
+        mail.restore();
+        lookup.mockRestore();
       }
     });
 

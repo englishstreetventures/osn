@@ -129,7 +129,6 @@ const appOptions: Parameters<typeof createApp>[1] = {
   stripe,
   stripeConnectOAuth: stripeOAuth.oauth,
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? null,
-  stripePlatformWebhookSecret: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET ?? null,
   weddingUpgradesEnabled: sellsWeddingUpgrades({
     WEDDING_UPGRADES_ENABLED: process.env.WEDDING_UPGRADES_ENABLED,
   }),

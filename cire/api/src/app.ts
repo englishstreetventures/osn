@@ -108,7 +108,6 @@ import { createRsvpDigestStopRoutes } from "./routes/rsvp-digest-stop";
 import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
-import { createStripePlatformWebhookRoutes } from "./routes/stripe-platform-webhook";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
@@ -145,9 +144,7 @@ import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
-import { createUpgradeCatalogue } from "./services/upgrade-catalogue";
 import { createBillingUpgradeShop } from "./services/upgrade-shop";
-import { createUpgradeService } from "./services/upgrades";
 import type { ZapChatClient } from "./services/zap-bridge";
 
 const defaultClaimLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
@@ -579,24 +576,6 @@ export interface AppOptions {
    */
   stripe?: StripeClient | null;
   stripeWebhookSecret?: string | null;
-  /**
-   * Signing secret for the PLATFORM webhook, which settles the upgrades cire
-   * sold on its own Stripe account before the billing Worker sold them. A
-   * DIFFERENT secret from `stripeWebhookSecret`, because they are different
-   * Stripe endpoints: that one is Connect-scoped and hears about gifts on a
-   * couple's account. The platform route mounts only with this and `stripe`;
-   * absent or blank, it is not mounted, since nothing could be verified.
-   * Production never holds it.
-   */
-  stripePlatformWebhookSecret?: string | null;
-  /**
-   * True on a deployed tier, where the two webhooks are two Stripe dashboard
-   * endpoints and each signs with its own secret: one value in both
-   * variables means one endpoint verifies nothing, so the platform webhook is
-   * not mounted and building the app logs an error. False locally, where one
-   * `stripe listen` signs for both and the same value is right.
-   */
-  requireDistinctStripeSecrets?: boolean;
   /** Country for a newly created connected account (`AU` unless overridden). */
   stripeAccountCountry?: string;
   /**
@@ -784,8 +763,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     registryContributeLimiter = defaultRegistryContributeLimiter,
     stripe = null,
     stripeWebhookSecret = null,
-    stripePlatformWebhookSecret = null,
-    requireDistinctStripeSecrets = false,
     stripeAccountCountry,
     registryStripeLimiter = defaultRegistryStripeLimiter,
     stripeConnectOAuth = null,
@@ -804,7 +781,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const corsOriginSet = new Set(corsOrigins);
 
   const connectWebhookSecret = stripeWebhookSecret?.trim() || null;
-  const platformWebhookSecret = stripePlatformWebhookSecret?.trim() || null;
   const giftStripe = connectWebhookSecret ? stripe : null;
   const takesPayments = giftStripe !== null;
   const oauthDeps =
@@ -1259,28 +1235,13 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const withStripeWebhook: AnyElysia = connectWebhookSecret
     ? rootApp.use(createStripeWebhookRoutes(db, { webhookSecret: connectWebhookSecret }))
     : rootApp;
-  const sharesConnectSecret =
-    requireDistinctStripeSecrets &&
-    platformWebhookSecret !== null &&
-    platformWebhookSecret === connectWebhookSecret;
-  if (stripe && sharesConnectSecret) {
-    runCireSync(
-      Effect.logError(
-        "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET",
-        {
-          detail:
-            "each Stripe endpoint signs with its own secret; set the platform endpoint's and redeploy the Worker",
-        },
-      ),
-    );
-  }
   const upgradeShop = billingBinding
     ? createBillingUpgradeShop(billingBinding, {
         notifyRefund: ownerNotices?.refundIssued,
         fromPrimary: settleFromPrimary,
       })
     : null;
-  const withUpgrades: AnyElysia = withStripeWebhook.use(
+  return withStripeWebhook.use(
     upgradeShop
       ? createUpgradeRoutes(db, osnAuthOptions, {
           shop: upgradeShop,
@@ -1290,17 +1251,5 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           selling: weddingUpgradesEnabled,
         })
       : new Elysia(),
-  );
-  if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withUpgrades;
-  const upgrades = createUpgradeService({
-    stripe,
-    catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-    notifyRefund: ownerNotices?.refundIssued,
-  });
-  return withUpgrades.use(
-    createStripePlatformWebhookRoutes(db, {
-      webhookSecret: platformWebhookSecret,
-      upgrades,
-    }),
   );
 }

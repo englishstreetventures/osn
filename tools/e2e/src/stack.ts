@@ -19,7 +19,6 @@ import {
   STATE_DIR,
   TURNSTILE_TEST_SITEKEY,
   STRIPE_CONNECT_WEBHOOK_SECRET,
-  STRIPE_PLATFORM_WEBHOOK_SECRET,
   type AppName,
   VENDOR_PORTAL_ORIGIN,
 } from "./config";
@@ -133,7 +132,6 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
     STRIPE_CONNECT_URL: ORIGINS.stripe,
     STRIPE_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
     STRIPE_CONNECT_CLIENT_ID: "ca_e2eStandIn",
-    STRIPE_PLATFORM_WEBHOOK_SECRET,
   };
 }
 

@@ -837,7 +837,6 @@ jobs:
           CIRE_OWNER_NOTICE_MARK_SECRET: ${{ secrets.CIRE_OWNER_NOTICE_MARK_SECRET }}
           OSN_ARC_KID_SECRET: ${{ secrets.OSN_ARC_KID_SECRET }}
           STRIPE_CONNECT_CLIENT_ID: ${{ secrets.STRIPE_CONNECT_CLIENT_ID }}
-          STRIPE_PLATFORM_WEBHOOK_SECRET: ${{ secrets.STRIPE_PLATFORM_WEBHOOK_SECRET }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           # The billing Worker's dev Worker secrets: its own test-mode Stripe

@@ -374,6 +374,27 @@ describe("settle: nothing to do yet", () => {
 });
 
 describe("settle: a paid purchase cire can grant", () => {
+  it("grants whatever amount the Worker took, and records that amount beside the price it opened at", async () => {
+    const db = createDb(":memory:");
+    seed(db, { row: { status: "pending" } });
+    db.$client
+      .query(
+        "UPDATE wedding_upgrade_purchases SET price_amount_minor = 7900, price_currency = 'AUD' WHERE id = ?",
+      )
+      .run(REF);
+    const from = worker("paid", { amountTotal: 5390 });
+    expect(await settler(db, from)()).toBe("done");
+    expect(records(db)).toMatchObject({
+      row: { status: "succeeded" },
+      tier: { tier: "gold" },
+      sales: [{ entitlement: "gold", amount_minor: 5390, currency: "AUD" }],
+      refunds: [],
+    });
+    expect(
+      one(db, "SELECT amount_minor, currency, price_amount_minor FROM wedding_upgrade_purchases"),
+    ).toEqual({ amount_minor: 5390, currency: "AUD", price_amount_minor: 7900 });
+  });
+
   it.each(OPEN)("grants a row that is %s, then completes it at the Worker", async (status) => {
     const db = createDb(":memory:");
     seed(db, { row: { status } });

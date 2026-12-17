@@ -188,15 +188,9 @@ export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 export const E2E_RESEND_KEY = "re_e2e_local";
 
 /**
- * The secret cire-api checks a platform Stripe event's signature with, and the
- * Stripe stand-in signs the events the flows deliver with. Local only.
- */
-export const STRIPE_PLATFORM_WEBHOOK_SECRET = "whsec_e2e_platform_not_a_real_secret";
-
-/**
  * The Connect webhook's secret: cire-api checks a gift event's signature with
- * it, and the Stripe stand-in signs a connected account's events with it. Not
- * the platform's value, as no deployed tier may share one. Local only.
+ * it, and the Stripe stand-in signs a connected account's events with it.
+ * Local only.
  */
 export const STRIPE_CONNECT_WEBHOOK_SECRET = "whsec_e2e_connect_not_a_real_secret";
 

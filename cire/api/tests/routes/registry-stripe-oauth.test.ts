@@ -107,12 +107,6 @@ function stripeStub(account: StripeAccount | null = STANDARD) {
     },
     createCheckoutSession: () => Effect.die(new Error("not part of the connect")),
     retrieveCheckoutSession: () => Effect.die(new Error("not part of the connect")),
-    createPlatformCheckoutSession: refuse,
-    retrievePlatformCheckoutSession: refuse,
-    expirePlatformCheckoutSession: refuse,
-    createPlatformRefund: refuse,
-    findPlatformRefund: refuse,
-    retrievePrice: refuse,
   };
   return { client, calls };
 }

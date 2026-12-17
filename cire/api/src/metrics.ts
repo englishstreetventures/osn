@@ -695,18 +695,19 @@ type RsvpQuestionRefusedAttrs = { reason: RsvpQuestionRefusedReason };
  *  want to read. */
 type RegistryGiftAction = "thanked" | "unthanked" | "note_hidden" | "note_unhidden";
 type RegistryGiftAttrs = { action: RegistryGiftAction };
-/** Which tier an upgrade counter is about. `unmapped` is a purchase row whose
- *  product names no tier — only ever counted beside the `defect` outcome. */
+/** Which tier an upgrade counter is about. `unmapped` is a purchase whose
+ *  product names no tier. */
 type UpgradeTier = PaidTier | "unmapped";
 /** How an attempt to start a checkout ended. `reused` and `processing` are the
  *  two that keep a customer from paying twice and are worth watching apart:
  *  `reused` handed back a payment page still open, `processing` refused because
- *  a paid session has not been settled by the webhook yet. A sustained rise in
- *  `processing` means deliveries are lagging, not that organisers are confused.
- *  `unconfigured` is a tier with no Stripe Price in this deployment for the
- *  tier the wedding is on now. `already_held` is a wedding already on that tier
- *  or above it. `error` is Stripe refusing to read the Price or to open the
- *  session. */
+ *  the wedding's open purchase has not settled yet, or is one on Cire's own
+ *  Stripe account that nothing in Cire can settle. A sustained rise in
+ *  `processing` means settles are lagging, not that organisers are confused.
+ *  `unconfigured` is a product the billing Worker does not sell now, or a
+ *  refusal no retry mends. `already_held` is a wedding already on that tier
+ *  or above it. `error` is the billing Worker out of reach, or the purchase
+ *  row not written. */
 type UpgradeCheckoutResult =
   | "ok"
   | "reused"
@@ -719,24 +720,18 @@ type UpgradeCheckoutStartedAttrs = {
   from_tier: Tier;
   result: UpgradeCheckoutResult;
 };
-/** What the webhook concluded about a purchase. `granted` is the only one that
- *  could move a tier; `replayed` is Stripe's ordinary redelivery and is
- *  expected, not a fault. `unknown` is an event this deployment has no purchase
- *  row for — on a platform endpoint shared with whatever else the account does,
- *  that is a normal outcome rather than an error. `unpaid` should be zero while
- *  sessions are card-only; a non-zero count means that restriction slipped.
- *  `auto_refunded` is a paid checkout cire could not grant — the product names
- *  no tier, the wedding was deleted, or it already held the tier — whose
- *  payment Stripe has accepted to refund. `refund_failed` is one refund
- *  attempt Stripe refused or could not take, counted on every attempt, or a
- *  refund the bank later returned: every count is a customer owed money until
- *  a retry or a person returns it. `refunded` is a delivery for a purchase a
- *  person has refunded, which grants nothing. */
+/** What a settle from the billing Worker concluded about a purchase. `granted`
+ *  is the only one that could move a tier; `replayed` is a change settled
+ *  before, and is expected, not a fault. `expired` is a page closed unpaid.
+ *  `unknown` is a change whose records Cire cannot place, an old-shape row
+ *  among them. `auto_refunded` is a paid purchase Cire could not grant — the
+ *  wedding was deleted, or it already held the tier — whose refund the Worker
+ *  made. `refund_failed` is a refund the Worker gave up on: every count is a
+ *  customer owed money until a person returns it. `refunded` is a purchase a
+ *  person refunded, which grants nothing. */
 type UpgradeSettleOutcome =
   | "granted"
   | "replayed"
-  | "unpaid"
-  | "failed"
   | "expired"
   | "unknown"
   | "refunded"
@@ -1068,8 +1063,7 @@ const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
 
 const upgradePurchaseSettled = createCounter<UpgradePurchaseSettledAttrs>({
   name: CIRE_METRICS.upgradePurchaseSettled,
-  description:
-    "Upgrade purchases settled, by the platform webhook or from the billing Worker, by tier and outcome",
+  description: "Upgrade purchases settled from the billing Worker, by tier and outcome",
   unit: "{purchase}",
 });
 

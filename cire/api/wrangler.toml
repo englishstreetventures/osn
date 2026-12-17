@@ -164,47 +164,31 @@ ZAP_API_URL = "http://localhost:3002"
 # and builds vendor chat in src/index.ts. The secret inventory forbids both.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
-# TWO relationships with Stripe, and they are opposites. Keeping them apart is
-# the point of everything below.
+# Cire-api's Stripe values serve GIFTS alone, which are Connect. The couple are
+# the merchant of record: a contribution is a DIRECT charge on their own
+# connected account, so the money goes from the guest's card to their bank and
+# cire never holds it. Holding gift funds, even in transit, is money
+# transmission — this is the line that keeps the platform on the right side of
+# it.
 #
-# GIFTS are Connect. The couple are the merchant of record: a contribution is a
-# DIRECT charge on their own connected account, so the money goes from the
-# guest's card to their bank and cire never holds it. Holding gift funds, even
-# in transit, is money transmission — this is the line that keeps the platform
-# on the right side of it.
+# WEDDING UPGRADES are sold by the billing Worker, through the BILLING binding,
+# and need no Stripe value here.
 #
-# UPGRADES are a platform checkout. When a host buys a locked module, cire IS
-# the merchant and the charge is the platform's own. That is a different
-# relationship with different obligations, and it is why the two have separate
-# endpoints rather than one route with a branch: a Stripe endpoint is scoped
-# either to the platform or to connected accounts, they carry different signing
-# secrets, and a verifier holds exactly one.
-#
-# STRIPE_SECRET_KEY UNSET ⇒ neither the organiser Connect routes nor the upgrade
-# routes are mounted, so a deployment with no Stripe account has no payment
-# surface at all rather than one that 500s. The portal does not probe for this:
-# it shows the Money-gifts section on every deployment, and on one with no key
-# its Connect button gets a 404, which it reports as the toast "Money gifts
-# aren't available on this site yet."
+# STRIPE_SECRET_KEY UNSET ⇒ the organiser Connect routes are not mounted, so a
+# deployment with no Stripe account has no gift payment surface at all rather
+# than one that 500s. The portal does not probe for this: it shows the
+# Money-gifts section on every deployment, and on one with no key its Connect
+# button gets a 404, which it reports as the toast "Money gifts aren't
+# available on this site yet."
 # STRIPE_WEBHOOK_SECRET UNSET ⇒ /api/stripe/webhook does not exist (gifts).
-# STRIPE_PLATFORM_WEBHOOK_SECRET UNSET ⇒ /api/stripe/platform-webhook does not
-# exist. That webhook settles only the upgrades cire sold on its own Stripe
-# account before the billing Worker sold them, which happened on dev alone.
-# PRODUCTION NEVER HOLDS IT: the secret inventory forbids it there, and a
-# release refuses cire-api while it is set. Wedding upgrades are sold by the
-# billing Worker, through the BILLING binding, and need no Stripe value here.
-# Nothing else authenticates either endpoint — the signature IS the
-# authentication — so without a signing secret neither may be reachable.
+# Nothing else authenticates that endpoint — the signature IS the
+# authentication — so without its signing secret it may not be reachable.
 #
 #   bunx wrangler secret put STRIPE_SECRET_KEY --env production
 #   bunx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
 #
 # Both are SECRETS, never [vars]: the API key can move money, and a signing
-# secret is what stops anyone else's body being believed. On dev the platform
-# secret comes from a DIFFERENT Stripe endpoint from STRIPE_WEBHOOK_SECRET; a
-# deployed tier holding one value in both mounts no platform webhook and logs
-# "platform webhook not mounted: STRIPE_PLATFORM_WEBHOOK_SECRET is the same
-# value as STRIPE_WEBHOOK_SECRET".
+# secret is what stops anyone else's body being believed.
 #
 # STRIPE_CONNECT_CLIENT_ID — the platform's Stripe Connect OAuth client id
 # (`ca_…`), from Settings → Connect → Onboarding options → OAuth. With it, the

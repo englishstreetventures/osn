@@ -178,7 +178,7 @@ function seedRow(
     readonly id?: string;
     readonly wedding?: string;
     readonly status?: string;
-    readonly product?: PaidTier;
+    readonly product?: PaidTier | "vendors" | "registry";
     readonly fromTier?: "ivory" | "gold";
     readonly session?: string | null;
     readonly shape?: "billing_worker" | "stripe_platform";
@@ -435,12 +435,37 @@ describe("what the start refuses before it asks the Worker to sell", () => {
     expect(tierOf(db)).toBe("gold");
   });
 
-  it("18. answers processing for an old-shape purchase that holds a page, asking the Worker nothing", async () => {
-    const { w, db, shop } = setup({ open: { shape: "stripe_platform" } });
-    expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
-    expect(w.calls).toEqual([]);
-    expect(rows(db).map((r) => r.status)).toEqual(["pending"]);
-  });
+  it.each([
+    ["holds a page", "cs_open", NOW_S - 600],
+    ["never got a page, two minutes old", null, NOW_S - 120],
+    ["never got a page, thirty seconds old", null, NOW_S - 30],
+  ] as const)(
+    "18. answers processing for an old-shape purchase that %s, asks the Worker nothing and says which",
+    async (_, session, createdS) => {
+      const { w, db, shop } = setup({ open: { shape: "stripe_platform", session, createdS } });
+      const before = await started("gold", "ivory", "processing");
+      let outcome!: Outcome;
+      const logs = await captureLogs(async () => {
+        outcome = await shop.start("gold");
+      });
+      expect(failure(outcome)).toMatchObject({ _tag: "UpgradeConflict", reason: "processing" });
+      expect(w.calls).toEqual([]);
+      expect(rows(db)).toMatchObject([
+        {
+          id: OPEN_ID,
+          status: "pending",
+          checkout_session_id: session,
+          billing_shape: "stripe_platform",
+        },
+      ]);
+      expect(await started("gold", "ivory", "processing")).toBe(before + 1);
+      expect(logs).toMatch(
+        / ERROR \(#\d+\): upgrade start held by a purchase on Cire's own Stripe account /,
+      );
+      expect(logs).toContain(OPEN_ID);
+      expect(logs).toContain(WEDDING);
+    },
+  );
 });
 
 describe("which product the start sells", () => {
@@ -609,78 +634,6 @@ describe("a purchase with no open row", () => {
     expect(outcome._tag).toBe("Failure");
     expect(rows(db)).toEqual([]);
     expect(w.count("purchase")).toBe(1);
-  });
-
-  it("18b. closes an old-shape row that never got a page, as failed, and sells", async () => {
-    const { w, db, shop } = setup({
-      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
-    });
-    success(await shop.start("gold"));
-    expect(w.purchases().map((p) => p.replaces)).toEqual([undefined]);
-    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
-      [OPEN_ID, "failed"],
-      ["upg_new1", "pending"],
-    ]);
-  });
-
-  it("18b. still answers processing for an old-shape row younger than a minute with no page", async () => {
-    for (const age of [30, 60]) {
-      const { w, shop } = setup({
-        open: { shape: "stripe_platform", session: null, createdS: NOW_S - age },
-      });
-      expect(failure(await shop.start("gold")), String(age)).toMatchObject({
-        reason: "processing",
-      });
-      expect(w.calls, String(age)).toEqual([]);
-    }
-  });
-
-  it.each([
-    [
-      "a page is attached to it",
-      "UPDATE wedding_upgrade_purchases SET checkout_session_id = 'cs_old' WHERE id = ?",
-      { status: "pending", checkout_session_id: "cs_old", billing_shape: "stripe_platform" },
-    ],
-    [
-      "it turns out younger than a minute",
-      `UPDATE wedding_upgrade_purchases SET created_at = ${NOW_S - 30} WHERE id = ?`,
-      { status: "pending", checkout_session_id: null, billing_shape: "stripe_platform" },
-    ],
-    [
-      "the billing Worker holds it",
-      "UPDATE wedding_upgrade_purchases SET billing_shape = 'billing_worker' WHERE id = ?",
-      { status: "pending", checkout_session_id: null, billing_shape: "billing_worker" },
-    ],
-  ] as const)(
-    "18c. leaves a stale old-shape row open, and hands out no page, when %s before the write",
-    async (_, change, kept) => {
-      const { w, db, shop } = setup({
-        open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
-      });
-      failLikeD1(db);
-      beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
-        db.$client.query(change).run(OPEN_ID),
-      );
-      expect(failure(await shop.start("gold"))).toMatchObject({ reason: "processing" });
-      expect(rows(db)).toMatchObject([{ id: OPEN_ID, ...kept }]);
-      expect(w.count("purchase")).toBe(1);
-    },
-  );
-
-  it("18c. never fails an old-shape row that left pending before the write", async () => {
-    const { db, shop } = setup({
-      open: { shape: "stripe_platform", session: null, createdS: NOW_S - 120 },
-    });
-    beforeStatement(db, /^update "wedding_upgrade_purchases"/, () =>
-      db.$client
-        .query("UPDATE wedding_upgrade_purchases SET status = 'expired' WHERE id = ?")
-        .run(OPEN_ID),
-    );
-    success(await shop.start("gold"));
-    expect(rows(db).map((r) => [r.id, r.status])).toEqual([
-      [OPEN_ID, "expired"],
-      ["upg_new1", "pending"],
-    ]);
   });
 
   it("reads the wedding and its open purchase from the request's own session alone", async () => {
@@ -1161,11 +1114,18 @@ describe("the catalogue", () => {
 });
 
 describe("the return poll", () => {
-  it("24. reads an old-shape purchase without asking the Worker", async () => {
-    const { w, shop } = setup({ open: { shape: "stripe_platform" } });
-    expect(await shop.poll(OPEN_ID)).toEqual({ status: "pending", tier: "gold" });
-    expect(w.calls).toEqual([]);
-  });
+  it.each([
+    ["gold", "pending", "gold"],
+    ["vendors", "succeeded", "crimson"],
+    ["registry", "pending", "gold"],
+  ] as const)(
+    "24. reads an old-shape %s purchase that is %s, naming the tier it bought, without asking the Worker",
+    async (product, status, tier) => {
+      const { w, shop } = setup({ open: { shape: "stripe_platform", product, status } });
+      expect(await shop.poll(OPEN_ID)).toEqual({ status, tier });
+      expect(w.calls).toEqual([]);
+    },
+  );
 
   it("25. settles a pending purchase and answers what the settle made of it", async () => {
     const { w, db, shop } = setup({ open: {} });

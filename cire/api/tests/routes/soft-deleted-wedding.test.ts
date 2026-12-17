@@ -103,12 +103,6 @@ const stripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 const stripeConnectOAuth: StripeConnectOAuth = {
   clientId: "ca_net",
@@ -169,7 +163,6 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     stripe,
     stripeConnectOAuth,
     stripeWebhookSecret: "whsec_net",
-    stripePlatformWebhookSecret: "whsec_net_platform",
     billingBinding: billing.binding,
     weddingUpgradesEnabled: true,
     assets,
@@ -463,8 +456,6 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "money settles into a soft-deleted wedding by decision; tests/routes/stripe-webhook.test.ts",
   "GET /api/organiser/stripe/oauth/callback":
     "Stripe's redirect, which names a wedding only through a state its start minted, and refuses a deleted one before the exchange; tests/routes/registry-stripe-oauth.test.ts",
-  "POST /api/stripe/platform-webhook":
-    "an upgrade paid for a soft-deleted wedding is refunded, never granted, by decision; tests/routes/stripe-platform-webhook.test.ts",
   "GET /api/organiser/weddings":
     "the caller's own list; its live/deleted split is tests/services/weddings.test.ts",
   "POST /api/organiser/weddings": "creates a new wedding",

@@ -1,5 +1,5 @@
 import { weddings, weddingUpgradePurchases } from "@cire/db";
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Clock, Data, Duration, Effect } from "effect";
 
 import { bound, commitBatchResults, type Db, DbService, dbQuery, driverErrorText } from "../db";
@@ -24,7 +24,7 @@ import {
   type SettledRow,
   type SettleResult,
 } from "./upgrade-settle";
-import { STALE_PENDING_MS, tierForProduct, upgradeConflictReason } from "./upgrades";
+import { tierForProduct, upgradeConflictReason } from "./upgrades";
 
 /** A start that cannot hand out a page: nothing to sell, or a purchase that has not settled yet. */
 export class UpgradeConflict extends Data.TaggedError("UpgradeConflict")<{
@@ -126,7 +126,6 @@ interface OpenRow {
   readonly product: string;
   readonly fromTier: "ivory" | "gold" | null;
   readonly sessionId: string | null;
-  readonly createdAt: Date;
 }
 
 interface PolledRow extends SettledRow {
@@ -156,7 +155,8 @@ type NextStep =
 /**
  * Wedding upgrades sold through the billing Worker: the catalogue, the start
  * and the return poll. Every purchase it opens is `billing_worker`; an
- * old-holder row only ever holds a start back.
+ * old-holder row only ever holds a start back, and the start says so at
+ * error, since nothing in Cire can settle it.
  */
 export function createUpgradeShop(deps: UpgradeShopDeps) {
   const now = deps.now ?? (() => Date.now());
@@ -174,7 +174,6 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
             product: weddingUpgradePurchases.entitlement,
             fromTier: weddingUpgradePurchases.fromTier,
             sessionId: weddingUpgradePurchases.checkoutSessionId,
-            createdAt: weddingUpgradePurchases.createdAt,
           })
           .from(weddings)
           .leftJoin(
@@ -194,15 +193,13 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           found !== undefined &&
           found.id !== null &&
           found.holder !== null &&
-          found.product !== null &&
-          found.createdAt !== null
+          found.product !== null
             ? {
                 id: found.id,
                 holder: found.holder,
                 product: found.product,
                 fromTier: found.fromTier,
                 sessionId: found.sessionId,
-                createdAt: found.createdAt,
               }
             : null;
         return { tier: normaliseTier(found?.tier), pending };
@@ -249,20 +246,6 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           row.sessionId === null
             ? isNull(weddingUpgradePurchases.checkoutSessionId)
             : eq(weddingUpgradePurchases.checkoutSessionId, row.sessionId),
-        ),
-      );
-
-  const closeStale = (db: Db, row: OpenRow) =>
-    db
-      .update(weddingUpgradePurchases)
-      .set({ status: "failed", updatedAt: new Date(now()) })
-      .where(
-        and(
-          eq(weddingUpgradePurchases.id, row.id),
-          eq(weddingUpgradePurchases.paymentHolder, "stripe_platform"),
-          eq(weddingUpgradePurchases.status, "pending"),
-          isNull(weddingUpgradePurchases.checkoutSessionId),
-          lte(weddingUpgradePurchases.createdAt, new Date(now() - STALE_PENDING_MS)),
         ),
       );
 
@@ -342,11 +325,12 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
         if (product === null) return yield* conflict("already_held");
 
         const row = opening.pending;
-        let stale: OpenRow | null = null;
         if (row !== null && row.holder === "stripe_platform") {
-          const old = row.sessionId === null && now() - row.createdAt.getTime() > STALE_PENDING_MS;
-          if (!old) return yield* conflict("processing");
-          stale = row;
+          yield* Effect.logError("upgrade start held by a purchase on Cire's own Stripe account", {
+            weddingId: input.weddingId,
+            purchaseId: row.id,
+          });
+          return yield* conflict("processing");
         }
         const open = row !== null && row.holder === "billing_worker" ? row : null;
 
@@ -450,7 +434,6 @@ export function createUpgradeShop(deps: UpgradeShopDeps) {
           Effect.gen(function* () {
             const statements = [
               ...(replaces === null ? [] : [closeOld(db, replaces)]),
-              ...(stale === null ? [] : [closeStale(db, stale)]),
               insertNew(db, input, from, sale, purchaseId, page.sessionId),
             ];
             const results = yield* Effect.tryPromise({

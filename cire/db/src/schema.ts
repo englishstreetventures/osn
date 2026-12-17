@@ -1201,9 +1201,12 @@ export const imports = sqliteTable(
 );
 
 /**
- * Who holds an upgrade's payment: `stripe_platform`, Cire's own Stripe
- * account, which Cire reads and refunds itself, or `billing_worker`, the
- * billing Worker, which tells Cire what happened to it.
+ * Who holds an upgrade's payment: `billing_worker`, the billing Worker, which
+ * tells Cire what happened to it, or `stripe_platform`, Cire's own Stripe
+ * account, which sold upgrades before the Worker and which Cire no longer
+ * reads, closes or refunds. An ORM `.values()` insert that leaves it out is the
+ * Worker's; the SQL default still names the old holder, so an
+ * `insert().select()` or a raw insert must name the holder itself.
  */
 export const PAYMENT_HOLDERS = ["stripe_platform", "billing_worker"] as const;
 
@@ -1257,7 +1260,8 @@ export const weddingUpgradePurchases = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
     paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
       .notNull()
-      .default("stripe_platform"),
+      .default("stripe_platform")
+      .$defaultFn(() => "billing_worker"),
   },
   (t) => [
     index("wedding_upgrade_purchases_wedding_entitlement_idx").on(t.weddingId, t.entitlement),
@@ -1310,7 +1314,8 @@ export const platformRefunds = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
     paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
       .notNull()
-      .default("stripe_platform"),
+      .default("stripe_platform")
+      .$defaultFn(() => "billing_worker"),
   },
   (t) => [
     index("platform_refunds_status_updated_idx").on(t.status, t.updatedAt),

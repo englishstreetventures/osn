@@ -71,12 +71,6 @@ const unreachedStripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 
 const unreachedOAuth: StripeConnectOAuth = {
@@ -93,7 +87,6 @@ const deployedApp = createApp(createDb(":memory:"), {
   stripe: unreachedStripe,
   stripeConnectOAuth: unreachedOAuth,
   stripeWebhookSecret: "whsec_test_connect",
-  stripePlatformWebhookSecret: "whsec_test_platform",
 });
 
 const CHECKLIST_REORDER = "/api/organiser/weddings/w1/tasks/reorder";
@@ -179,7 +172,7 @@ const BEFORE_GUARD = new Set([
   "POST /api/guest-comms/confirm",
   "POST /api/invite/resolve",
 ]);
-const EXEMPT = new Set(["POST /api/stripe/webhook", "POST /api/stripe/platform-webhook"]);
+const EXEMPT = new Set(["POST /api/stripe/webhook"]);
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const writeRoutes = deployedApp.routes

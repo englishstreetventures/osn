@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -935,14 +935,11 @@ Production sells no upgrade yet. Wedding upgrades are sold by Cire's billing
 Worker ([[cire-billing]]), which production cire-api does not bind, so its
 bundle holds no upgrade route ([[cire-upgrades#Buying through the billing Worker]]).
 There is nothing to set for upgrades on production cire-api: no Price var, no
-`WEDDING_UPGRADES_ENABLED`, and no platform webhook.
+`WEDDING_UPGRADES_ENABLED`, and no upgrade webhook.
 
-> [!warning]
-> Never set `STRIPE_PLATFORM_WEBHOOK_SECRET` on production cire-api. That
-> webhook settles only the upgrades cire sold on its own Stripe account before
-> the billing Worker, which happened on dev alone. The secret inventory forbids
-> it on production, so a release refuses cire-api while it is set (§5.9); to
-> clear it, `bunx wrangler secret delete STRIPE_PLATFORM_WEBHOOK_SECRET --name cire-api-production`.
+`STRIPE_PLATFORM_WEBHOOK_SECRET` is forbidden on production cire-api, which
+never reads it: a release refuses cire-api while it is set (§5.9). To clear it,
+`bunx wrangler secret delete STRIPE_PLATFORM_WEBHOOK_SECRET --name cire-api-production`.
 
 Turning upgrades on in production is a later phase of englishstreetventures/osn#1180:
 it binds the billing Worker, declares its queues and sets the flag, and this

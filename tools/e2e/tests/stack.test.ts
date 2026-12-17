@@ -54,12 +54,7 @@ describe("appSpecs in Stripe test mode", () => {
     const cire = byName["cireApi"] ?? {};
     expect(cire["STRIPE_SECRET_KEY"]).toBe(secretKey);
     expect(cire["STRIPE_WEBHOOK_SECRET"]).toBe(webhookSecret);
-    for (const unset of [
-      "STRIPE_API_URL",
-      "STRIPE_CONNECT_URL",
-      "STRIPE_CONNECT_CLIENT_ID",
-      "STRIPE_PLATFORM_WEBHOOK_SECRET",
-    ]) {
+    for (const unset of ["STRIPE_API_URL", "STRIPE_CONNECT_URL", "STRIPE_CONNECT_CLIENT_ID"]) {
       expect(cire, unset).not.toHaveProperty(unset);
     }
   });
