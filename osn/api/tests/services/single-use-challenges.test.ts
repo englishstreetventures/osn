@@ -304,11 +304,11 @@ describe("discoverable passkey challenge", () => {
 
       const opened = createServerMac(PEPPER).openChallenge(challengeId!);
       if (!opened.ok) throw new Error("the minted challenge does not open");
-      const later = vi.spyOn(Date, "now").mockReturnValue(opened.expiresAt + 59_000);
+      vi.setSystemTime(opened.expiresAt + 59_000);
       try {
         expect(yield* Effect.promise(() => claims.claim(opened.nonce, 1_000))).toBe(false);
       } finally {
-        later.mockRestore();
+        vi.useRealTimers();
       }
     }).pipe(Effect.provide(createTestLayer()));
   });

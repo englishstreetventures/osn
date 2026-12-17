@@ -18,6 +18,7 @@ import { createArcJwksRoutes } from "../helpers/routes";
 afterEach(() => {
   _resetOutboundKeyForTests();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("GET /.well-known/arc-jwks.json", () => {
@@ -104,7 +105,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
     const { layer } = createTestLayerWithSqlite();
     const app = limited(layer);
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     const statuses: number[] = [];
     const burst = async (count: number) => {
       for (let i = 0; i < count; i++) {
@@ -114,7 +115,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
     };
     await burst(8);
     for (let minute = 5; minute <= 55; minute += 5) {
-      clock.mockReturnValue(start + minute * MINUTE_MS);
+      vi.setSystemTime(start + minute * MINUTE_MS);
       // eslint-disable-next-line no-await-in-loop -- one fetch at a time
       await burst(minute === 30 ? 9 : 1);
     }
@@ -125,7 +126,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
   it("refuses the request past 30 in a minute without reading a key, and serves another address", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const app = limited(layer);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       expect((await get(app, "203.0.113.7")).status).toBe(200);
@@ -142,16 +143,16 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
     const { layer } = createTestLayerWithSqlite();
     const app = limited(layer);
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     const minute = MINUTE_MS + 1_000;
     for (let m = 0; m < 3; m++) {
-      clock.mockReturnValue(start + m * minute);
+      vi.setSystemTime(start + m * minute);
       for (let i = 0; i < 20; i++) {
         // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
         expect((await get(app, "203.0.113.9")).status).toBe(200);
       }
     }
-    clock.mockReturnValue(start + 3 * minute);
+    vi.setSystemTime(start + 3 * minute);
     expect((await get(app, "203.0.113.9")).status).toBe(429);
   });
 
@@ -194,7 +195,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("serves an app after another tenant's Worker spent the shared address's budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const stranger = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "stranger.example" };
     await spend(routes, stranger);
     expect(await get(routes, stranger)).toBe(429);
@@ -206,7 +207,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("refuses the apps past their own minute budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const apps = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "cire.example" };
     await spend(routes, apps);
     expect(await get(routes, apps)).toBe(429);
@@ -215,7 +216,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("budgets a direct caller naming an app's zone by its own address", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const direct = { "cf-connecting-ip": "203.0.113.20", "cf-worker": "cire.example" };
     await spend(routes, direct);
     expect(await get(routes, direct)).toBe(429);
@@ -237,7 +238,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
       { trustCloudflare: true },
       ["cire-api.tenant.workers.dev"],
     );
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const platform = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "workers.dev" };
     await spend(routes, platform);
     expect(await get(routes, platform)).toBe(429);
@@ -281,7 +282,7 @@ describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () =
   it("counts every address in one IPv6 /64 against one budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = routes(layer);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": `2001:db8:1:2::${(i + 1).toString(16)}` });
@@ -294,7 +295,7 @@ describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () =
     const { layer } = createTestLayerWithSqlite();
     const lines: Line[] = [];
     const app = routes(layer, lines);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const direct = { "cf-connecting-ip": "203.0.113.30" };
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests + 2; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
@@ -370,7 +371,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
   it("takes a zone as an app's only on a label boundary, and reads the header loosely", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = build(layer, ["api.cire.example", "zap.example"]);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     await spendWorkerAddress(app);
     const from = (zone: string) =>
       status(app, { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": zone });
@@ -388,7 +389,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       minute: memoryLimiter(OSN_RATE_LIMITS.arcJwksIp),
       hour: hour.limiter,
     });
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests + 10; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": "203.0.113.40" });
@@ -404,22 +405,22 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       hour: hour.limiter,
     });
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     const minute = MINUTE_MS + 1_000;
     const caller = { "cf-connecting-ip": "203.0.113.41" };
     for (let m = 0; m < 3; m++) {
-      clock.mockReturnValue(start + m * minute);
+      vi.setSystemTime(start + m * minute);
       for (let i = 0; i < 20; i++) {
         // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
         await status(app, caller);
       }
     }
-    clock.mockReturnValue(start + 3 * minute);
+    vi.setSystemTime(start + 3 * minute);
     expect(await status(app, caller)).toBe(429);
     const asked = hour.counter.checks;
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked);
-    clock.mockReturnValue(start + 4 * minute);
+    vi.setSystemTime(start + 4 * minute);
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked + 1);
   });
@@ -429,7 +430,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
     const lines: { message: unknown }[] = [];
     const app = build(layer, ["api.cire.example"], undefined, lines);
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     const refusals = () =>
       lines.filter((line) => JSON.stringify(line.message).includes("refused a caller"));
     const appFetch = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "cire.example" };
@@ -441,7 +442,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       await status(app, direct);
     }
     await vi.waitFor(() => expect(refusals()).toHaveLength(2));
-    clock.mockReturnValue(start + MINUTE_MS + 1_000);
+    vi.setSystemTime(start + MINUTE_MS + 1_000);
     for (let i = 0; i <= OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, direct);
@@ -461,7 +462,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       },
     );
     const app = createApp(built.deps);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "stranger.example" });

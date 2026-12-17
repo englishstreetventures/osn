@@ -617,7 +617,7 @@ describe("the hold on an email_changed row", () => {
   it.effect("the hold ends exactly 7 days after the change", () => {
     const { layer, seed, acknowledged } = makeSeeded();
     const frozen = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(frozen);
+    vi.setSystemTime(frozen);
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
       const profile = yield* registered(auth, "sev-hold-edge@example.com", "sevholdedge");
@@ -640,7 +640,7 @@ describe("the hold on an email_changed row", () => {
       );
       expect(err._tag).toBe("EmailChangeHeldError");
       expect(acknowledged(notYet)).toBe(false);
-    }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => clock.mockRestore())));
+    }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
   });
 
   it.effect("ack-all acknowledges every row but a held one", () => {

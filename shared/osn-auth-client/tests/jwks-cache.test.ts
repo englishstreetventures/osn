@@ -113,7 +113,7 @@ describe("jwks-cache", () => {
   it("keeps an access-token key five minutes, then fetches again", async () => {
     routes.set(URL_1, [jwkA]);
     const start = Temporal.Now.instant().epochMilliseconds;
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: start });
+    vi.setSystemTime(start);
     try {
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       vi.setSystemTime(start + 5 * 60_000 - 1_000);
@@ -130,7 +130,7 @@ describe("jwks-cache", () => {
   it("keeps a refreshed key five minutes too", async () => {
     routes.set(URL_1, [jwkA]);
     const start = Temporal.Now.instant().epochMilliseconds;
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: start });
+    vi.setSystemTime(start);
     try {
       expect(await refreshPublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       vi.setSystemTime(start + 5 * 60_000 - 1_000);

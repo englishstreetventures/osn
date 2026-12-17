@@ -18,7 +18,10 @@ const KEY: PublishedArcKey = {
   use: "sig",
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 const counting = (key: PublishedArcKey | null) => {
   const reads = { count: 0 };
@@ -29,9 +32,9 @@ describe("osn-api's key memory", () => {
   it("lets a new ask read when the read it would share has run past five seconds", async () => {
     const memory = createOutboundKeyMemory();
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     void memory.answer("k.1", () => new Promise<PublishedArcKey | null>(() => {}), true);
-    clock.mockReturnValue(start + READ_SHARED_MS);
+    vi.setSystemTime(start + READ_SHARED_MS);
     const { reads, read } = counting(KEY);
     expect(await memory.answer("k.1", read, true)).toEqual({ key: KEY, read: true, full: false });
     expect(reads.count).toBe(1);
@@ -40,7 +43,7 @@ describe("osn-api's key memory", () => {
 
   it("holds a key found however many absences fill their own map", async () => {
     const memory = createOutboundKeyMemory();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const none = counting(null);
     for (let i = 0; i < ABSENT_MEMORY_MAX * 2; i++) {
       // eslint-disable-next-line no-await-in-loop -- one ask at a time
@@ -69,20 +72,20 @@ describe("osn-api's key memory", () => {
   it("counts a key's minute from when its read started", async () => {
     const memory = createOutboundKeyMemory();
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     let reads = 0;
     await memory.answer(
       "k.1",
       async () => {
         reads++;
-        clock.mockReturnValue(start + 10_000);
+        vi.setSystemTime(start + 10_000);
         return KEY;
       },
       true,
     );
-    clock.mockReturnValue(start + FOUND_KEY_HELD_MS - 1);
+    vi.setSystemTime(start + FOUND_KEY_HELD_MS - 1);
     expect(memory.held("k.1")).toEqual({ key: KEY });
-    clock.mockReturnValue(start + FOUND_KEY_HELD_MS);
+    vi.setSystemTime(start + FOUND_KEY_HELD_MS);
     expect(memory.held("k.1")).toBeUndefined();
     expect(reads).toBe(1);
   });

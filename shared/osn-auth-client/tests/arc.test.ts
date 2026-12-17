@@ -479,7 +479,7 @@ describe("asking osn-api for one key", () => {
     published.push(key.jwk);
     const header = await token(key);
     const start = Temporal.Now.instant().epochMilliseconds;
-    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: start });
+    vi.setSystemTime(start);
     try {
       expect(await verify(header)).toEqual({ ok: true });
       vi.setSystemTime(start + 4 * 60_000 - 1_000);
