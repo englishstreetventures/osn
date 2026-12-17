@@ -352,8 +352,10 @@ content showed. This is the opposite of the "fail closed" default in
 closed would hide every hero on the invite for the deploy window.
 
 **What the switch does not hide.** Switching the hero off hides the hero
-*section*. The couple title still names the page (the tab title and the site
-footer read `hero.title`), and the hero photo still heads the gift-list page.
+*section*. The couple title still names the page (the tab title, the link-preview
+card's title and the site footer read `hero.title`), and the hero photo still
+heads the gift-list page. A shared link's preview card shows the seal card in
+place of a switched-off hero photo.
 The builder's switched-off line for the hero says so.
 
 **Payloads carry no more than a guest will see.** A switched-off section's own
@@ -1085,26 +1087,33 @@ not use the trial ([[cire-development#Chrome origin trials]]).
 `tests/lib/security-headers.test.ts` fails if `_headers` gains either, and
 `tests/pages/legal-pages.test.ts` fails if a legal page stops prerendering.
 
-**A shared invite link unfurls as a preview card.** Both design packs'
-`Document.astro` write the tags from `linkPreviewTags()`
-(`cire/invites/src/lib/link-preview.ts`): `og:title` (the tab title,
-`inviteTitle()`), a fixed `og:description`, `og:url`, `og:image` and
-`twitter:card` (`summary_large_image`). Messaging apps read these despite the
-`noindex` header. The tags come from the public invite payload and the slug
-alone, so they hold no household name or code: `og:url` is built from
-`invitePath(slug)`, never the request URL, which can carry `?code=`. The image is
-the couple's hero photo at the `card` variant (800 px) when the hero is shown,
-served by cire-api; otherwise `public/link-preview.png`, a fixed 1200x630 card of
-the placeholder wax seal that `scripts/link-preview.ts` draws and the asset layer
-serves with a one-day `Cache-Control`. The `cire-invite-edges` E2E flow fetches
-both kinds as four crawlers and writes what each saw to
-`e2e-artifacts/cire-invite-edges/link-preview.json`.
+**A shared invite or gift-list link unfurls as a preview card.** Both design
+packs' `Document.astro` and the gift page's `GiftRegistryDocument.astro` write
+the tags from `linkPreviewTags()` (`cire/invites/src/lib/link-preview.ts`):
+`og:type` (`website`), `og:title` (the page's own tab title), a fixed
+`og:description`, `og:url`, `og:image` with `og:image:alt`, and `twitter:card`
+(`summary_large_image`) with `twitter:image:alt`. Messaging apps read these
+despite the `noindex` header. The tags come from the public invite payload and
+the page's canonical path, so they hold no household name or code: `og:url` is
+built from the slug (`invitePath`, `giftRegistryPath`), never the request URL,
+which can carry `?code=`. The image is the couple's hero photo at the `card`
+variant (800 px) when the hero is shown, served by cire-api; otherwise
+`public/link-preview.png`, a fixed 1200x630 card of the placeholder wax seal,
+which alone also carries `og:image:type`, `og:image:width` and
+`og:image:height`. The asset layer serves the card with a one-day
+`Cache-Control`. `bun run --cwd cire/invites link-preview` redraws it, taking the
+wax from `@cire/envelope/seal-colours` and the ground from
+`public/favicon.svg`; run it after either changes and commit the PNG, since the
+build does not run it. The `cire-invite-edges` E2E flow fetches an invite with
+and without a hero photo, the gala pack and the gift page as four crawlers, and
+writes what each saw to `e2e-artifacts/cire-invite-edges/link-preview.json`.
 
 `public/robots.txt` lets every crawler fetch every path, so crawlers reach the
 header. It and `public/favicon.ico` are static files, so the asset layer answers
 `/robots.txt` and `/favicon.ico` and neither path reaches the `[slug]` route.
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
-either file goes, or if `wrangler.jsonc` makes the Worker run ahead of static
+either of those two files goes, if `link-preview.png` stops being a PNG of the
+size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` writes the `.ico` from
 `public/favicon.svg`. Run it after any change to the SVG and commit both files;
 the build does not run it.

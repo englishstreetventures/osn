@@ -35,10 +35,25 @@ const CRAWLERS = [
   "Twitterbot/1.0",
   "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
 ] as const;
-const PREVIEW_KEYS = ["og:title", "og:description", "og:image", "twitter:card"] as const;
+const PREVIEW_KEYS = [
+  "og:title",
+  "og:description",
+  "og:image",
+  "og:image:alt",
+  "twitter:card",
+  "twitter:image:alt",
+] as const;
 
 function headOf(html: string): string {
   return html.slice(0, Math.max(0, html.indexOf("</head>")));
+}
+
+function decode(text: string): string {
+  return text.replaceAll("&amp;", "&").replaceAll("&#39;", "'");
+}
+
+function titleOf(head: string): string {
+  return decode(/<title>([^<]*)<\/title>/.exec(head)?.[1] ?? "");
 }
 
 function previewTags(head: string): Record<string, string> {
@@ -46,7 +61,7 @@ function previewTags(head: string): Record<string, string> {
   for (const m of head.matchAll(
     /<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)"/g,
   )) {
-    tags[m[1]] = m[2].replaceAll("&amp;", "&").replaceAll("&#39;", "'");
+    tags[m[1]] = decode(m[2]);
   }
   return tags;
 }
@@ -168,12 +183,31 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
     };
     const record: Record<string, unknown> = {};
 
+    const envelope = CIRE_ORGANISER.envelope.slug;
     const cases = [
-      { name: "no hero photo", url: INVITE, image: "seal" },
+      {
+        name: "no hero photo",
+        url: INVITE,
+        image: "seal",
+        canonical: `/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`,
+      },
       {
         name: "hero photo",
-        url: `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.slug}`,
+        url: `${ORIGINS.cireInvites}/cire/invite?slug=${envelope}`,
         image: "hero",
+        canonical: `/cire/invite?slug=${envelope}`,
+      },
+      {
+        name: "gala design",
+        url: `${ORIGINS.cireInvites}/cire/invite?slug=${envelope}&design=gala`,
+        image: "hero",
+        canonical: `/cire/invite?slug=${envelope}`,
+      },
+      {
+        name: "gift list",
+        url: `${ORIGINS.cireInvites}/${CIRE_GIFT_LIST.slug}/registry`,
+        image: "any",
+        canonical: `/cire/registry?slug=${CIRE_GIFT_LIST.slug}`,
       },
     ] as const;
     for (const c of cases) {
@@ -182,11 +216,24 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
       for (const key of PREVIEW_KEYS) {
         flow.check(`${c.name}: ${key} is present`, true, (tags[key] ?? "").length > 0);
       }
+      flow.check(`${c.name}: og:type`, "website", tags["og:type"] ?? "missing");
       flow.check(
-        `${c.name}: og:title has no em-dash`,
-        false,
-        (tags["og:title"] ?? "").includes("\u2014"),
+        `${c.name}: og:title is the page title`,
+        titleOf(browserView.head),
+        tags["og:title"] ?? "missing",
       );
+      flow.check(
+        `${c.name}: og:url is the canonical path`,
+        `${ORIGINS.cireInvites}${c.canonical}`,
+        tags["og:url"] ?? "missing",
+      );
+      if (c.image === "hero") {
+        flow.check(
+          `${c.name}: og:title is the couple's, with no em-dash`,
+          `${CIRE_ORGANISER.envelope.heroTitle} \u00b7 You're Invited`,
+          tags["og:title"] ?? "missing",
+        );
+      }
       flow.check(
         `${c.name}: twitter:card`,
         "summary_large_image",
@@ -219,7 +266,10 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
           imageUrl,
         );
         flow.check(`${c.name}: seal card is a PNG`, "image/png", image.type);
-      } else {
+        flow.check(`${c.name}: og:image:type`, "image/png", tags["og:image:type"] ?? "missing");
+        flow.check(`${c.name}: og:image:width`, "1200", tags["og:image:width"] ?? "missing");
+        flow.check(`${c.name}: og:image:height`, "630", tags["og:image:height"] ?? "missing");
+      } else if (c.image === "hero") {
         flow.check(
           `${c.name}: og:image is the hero card variant`,
           true,

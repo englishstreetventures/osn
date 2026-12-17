@@ -3,6 +3,7 @@ import '../../styles/global.css'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { inviteTitle } from '../../lib/invite-title'
 import { linkPreviewTags } from '../../lib/link-preview'
+import { invitePath } from '../../lib/invite'
 import { heroPreloadHref } from '../../components/invite-images'
 import InviteHeader from './InviteHeader'
 import InvitePage from './InvitePage'
@@ -33,7 +34,8 @@ const pageTitle = inviteTitle(initialInvite?.hero.title)
 // public payload and the slug alone, never `Astro.url`, which can carry `?code=`.
 const previewTags = linkPreviewTags({
   invite: initialInvite,
-  slug,
+  title: pageTitle,
+  path: invitePath(slug),
   siteOrigin: siteUrl || Astro.url.origin,
   apiUrl,
 })

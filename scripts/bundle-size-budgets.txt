@@ -67,10 +67,10 @@
 # Then +9126 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
 # englishstreetventures/osn#1405): the form, its controls and its action bar +4982 B, the rules for what it
 # shows and sends +2556 B. No dependency was added.
-# Then +226 B for the invite link-preview tags (englishstreetventures/osn#1855): main at 56fa4a6d3 measured
-# 244745 B on this machine and the branch 244971 B. The preview image is a static file, so it adds nothing.
-# Rounded up to the next 100 B, as above.
-cire/invites   worker  245000   # measured 244971
+# Then +469 B for the link-preview tags on the invitation and gift pages (englishstreetventures/osn#1855):
+# main at 56fa4a6d3 measured 244745 B on this machine and the branch 245214 B. The preview image is a
+# static file, so it adds nothing. Rounded up to the next 100 B, as above.
+cire/invites   worker  245300   # measured 245214
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch

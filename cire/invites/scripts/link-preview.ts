@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
+import { SEAL_WAX, SEAL_WAX_SIDE } from "@cire/envelope/seal-colours";
 import { chromium } from "playwright";
 
 const WIDTH = 1200;
@@ -9,15 +10,17 @@ const HEIGHT = 630;
 const FONT = "@fontsource/cormorant-garamond/files/cormorant-garamond-latin-600-normal.woff2";
 const FAMILY = "CireSeal";
 
-const GROUND = "#0b1a0d";
 const PAPER = "#f2ebdd";
 const PAPER_SIDE = "#ebe3d2";
 const PAPER_BOTTOM = "#efe7d8";
 const PAPER_FLAP = "#f5efe3";
-const WAX = "#7d1622";
-const WAX_SIDE = "#5e0f19";
 
 const appRoot = resolve(import.meta.dirname, "..");
+const GROUND = /<rect\b[^>]*\bfill="(#[0-9a-f]{6})"/i.exec(
+  readFileSync(join(appRoot, "public/favicon.svg"), "utf8"),
+)?.[1];
+if (!GROUND)
+  throw new Error("public/favicon.svg has no <rect> with a hex fill to take the ground from");
 const font = readFileSync(createRequire(import.meta.url).resolve(FONT)).toString("base64");
 
 function rim(cx: number, cy: number, r: number): string {
@@ -45,8 +48,8 @@ const svg = `<svg id="card" xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" 
     </radialGradient>
     <radialGradient id="wax" cx="0.4" cy="0.36" r="0.75">
       <stop offset="0" stop-color="#a3283a"/>
-      <stop offset="0.55" stop-color="${WAX}"/>
-      <stop offset="1" stop-color="${WAX_SIDE}"/>
+      <stop offset="0.55" stop-color="${SEAL_WAX}"/>
+      <stop offset="1" stop-color="${SEAL_WAX_SIDE}"/>
     </radialGradient>
     <filter id="drop" x="-20%" y="-20%" width="140%" height="150%">
       <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.45"/>
