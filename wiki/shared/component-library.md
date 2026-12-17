@@ -1072,6 +1072,16 @@ size="icon" />}`. A mouse press opens the menu on pointer-down, with focus on
 the panel; Enter, Space and a tap open it through the button's click, onto
 the first row; the down and up arrows open it onto the first or the last row.
 
+**Opening one in a test.** Send the trigger a whole press: `pointerDown`,
+`pointerUp`, then `click`. After a pointer-down on the trigger, the menu waits
+for the next pointer-up anywhere on the page. One that comes at least 200 ms
+later and has moved picks the row it lands on, or closes the menu off it
+(`@ui-sdk/core`'s `menu-api.js`, press-and-release). A test that sends the
+pointer-down alone leaves that wait armed, so its next pointer-up — later on a
+slow runner — picks a row or closes the menu.
+`cire/vendor/tests/components/ProfileMenu.dom.test.tsx`'s `openMenu()` is the
+shape to copy.
+
 **Keys.** The arrow keys, Home and End move between the rows that are not
 disabled, wrapping from the last to the first and back, and a menu that opens
 onto its first or last row lands on the first or last that is not disabled.
