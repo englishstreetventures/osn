@@ -38,11 +38,9 @@ import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import {
   accountStoppedSeat,
-  optsOutSeat,
-  shownByAddress,
-  storedAddressListed,
+  ADDRESS_STOP,
+  storedAddressStops,
   unsubscribedSeat,
-  unsubscribesSeat,
 } from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
 import { type MemberMail, memberMailColumns, memberMailFrom } from "./guest-email";
@@ -727,54 +725,40 @@ export const claimService = {
             deactivatedAt: families.deactivatedAt,
             email: guests.email,
             emailSource: guests.emailSource,
-            emailOptedOut: sql<number>`${storedAddressListed(optsOutSeat)}`.mapWith(Number),
-            emailUnsubscribed:
-              sql<number>`(${unsubscribedSeat(storedAddressListed(sql`${unsubscribesSeat} and ${shownByAddress}`))} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
+            mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
+            unsubscribedAway:
+              sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
                 Number,
               ),
-            eventId: guestEvents.eventId,
+            events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
           })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))
-          .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
           .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
           .orderBy(asc(guests.sortOrder))
           .all(),
       );
 
-      const byGuest = new Map<
-        string,
-        Omit<{ -readonly [K in keyof OrganiserGuestRow]: OrganiserGuestRow[K] }, "events"> & {
-          events: string[];
-        }
-      >();
-      for (const row of rows) {
-        let entry = byGuest.get(row.guestId);
-        if (!entry) {
-          entry = {
-            guestId: row.guestId,
-            familyId: row.familyId,
-            publicId: row.publicId,
-            familyName: row.familyName,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            nickname: row.nickname,
-            events: [],
-            plusOneAllowed: row.plusOneAllowed,
-            plusOneOf: row.plusOneOf,
-            codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
-            firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
-            deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
-            email: row.email,
-            emailSource: row.email === null ? null : row.emailSource,
-            emailOptedOut: Boolean(row.emailOptedOut),
-            emailUnsubscribed: Boolean(row.emailUnsubscribed),
-          };
-          byGuest.set(row.guestId, entry);
-        }
-        if (row.eventId !== null) entry.events.push(row.eventId);
-      }
-      return Array.from(byGuest.values());
+      return rows.map((row) => ({
+        guestId: row.guestId,
+        familyId: row.familyId,
+        publicId: row.publicId,
+        familyName: row.familyName,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        nickname: row.nickname,
+        events: (JSON.parse(row.events) as string[]).toSorted(),
+        plusOneAllowed: row.plusOneAllowed,
+        plusOneOf: row.plusOneOf,
+        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
+        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
+        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
+        email: row.email,
+        emailSource: row.email === null ? null : row.emailSource,
+        emailOptedOut: (row.mailStops & ADDRESS_STOP.optedOut) !== 0,
+        emailUnsubscribed:
+          row.unsubscribedAway === 1 || (row.mailStops & ADDRESS_STOP.unsubscribedShown) !== 0,
+      }));
     }).pipe(Effect.withSpan("cire.claim.getAllGuests"));
   },
 

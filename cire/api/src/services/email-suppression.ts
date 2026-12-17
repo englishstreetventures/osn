@@ -179,6 +179,37 @@ export const isRowOf = (weddingId: SQLWrapper | string, hash: SQLWrapper): SQL =
 export const storedAddressListed = (why: SQL): SQL =>
   sql`exists (select 1 from ${emailSuppressions} where ${isRowOf(outerColumn(families.weddingId), outerColumn(guests.emailHash))} and ${why})`;
 
+/** The bits {@link storedAddressStops} answers. */
+export const ADDRESS_STOP = {
+  /** A row {@link optsOutSeat}. */
+  optedOut: 1,
+  /** A row {@link unsubscribesSeat}. */
+  unsubscribed: 2,
+  /** One of those that is {@link shownByAddress}. */
+  unsubscribedShown: 4,
+  /** One of those {@link stoppedSinceGiven}. */
+  unsubscribedSinceGiven: 8,
+} as const;
+
+/**
+ * How the address of a `guests` row, in a query that joins it to `families`, is
+ * on its wedding's suppression list, as the bits of {@link ADDRESS_STOP}: one
+ * read of its rows where {@link storedAddressListed} would make one for each.
+ */
+export const storedAddressStops: SQL = (() => {
+  const bit = (why: SQL, value: number) => sql`max(${why}) * ${sql.raw(String(value))}`;
+  const bits = sql.join(
+    [
+      bit(optsOutSeat, ADDRESS_STOP.optedOut),
+      bit(unsubscribesSeat, ADDRESS_STOP.unsubscribed),
+      bit(sql`${unsubscribesSeat} and ${shownByAddress}`, ADDRESS_STOP.unsubscribedShown),
+      bit(sql`${unsubscribesSeat} and ${stoppedSinceGiven}`, ADDRESS_STOP.unsubscribedSinceGiven),
+    ],
+    sql` + `,
+  );
+  return sql`coalesce((select ${bits} from ${emailSuppressions} where ${isRowOf(outerColumn(families.weddingId), outerColumn(guests.emailHash))}), 0)`;
+})();
+
 const addressUnsubscribedAway: SQL = sql`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${outerColumn(guests.id)} and ${isWeddingUnsubscribe})`;
 
 /**

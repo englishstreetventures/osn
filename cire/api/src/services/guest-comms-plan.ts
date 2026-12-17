@@ -16,21 +16,18 @@ import { commitBatchResults, DbService, outerColumn } from "../db";
 import type { Db } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
+  ADDRESS_STOP,
   hashGuestEmail,
   isLinkStop,
   isUnsubscribe,
   isMailboxStop,
   mailboxKey,
-  optsOutSeat,
   outdatedHashesQuery,
   rehashed,
   type Rehashed,
-  shownByAddress,
   stoppedByItsAccount,
   stoppedMailbox,
-  stoppedSinceGiven,
-  storedAddressListed,
-  unsubscribesSeat,
+  storedAddressStops,
 } from "./email-suppression";
 
 /** A kind of guest email a caller sends; the confirmation is the pipeline's own. */
@@ -94,10 +91,8 @@ export interface SeatRow {
   readonly email: string | null;
   readonly emailHash: string | null;
   readonly hostAdded: number;
-  readonly optedOut: number;
-  readonly unsubscribed: number;
-  readonly unsubscribedShown: number;
-  readonly unsubscribedSinceGiven: number;
+  /** The bits of {@link ADDRESS_STOP} its own address has. */
+  readonly stops: number;
   readonly recent: number;
   readonly osnAccountId: string | null;
   readonly linkedAtS: number | null;
@@ -107,6 +102,8 @@ export interface SeatRow {
 }
 
 const flag = (condition: SQL) => sql<number>`${condition}`.mapWith(Number);
+
+const has = (row: SeatRow, bit: number): boolean => (row.stops & bit) !== 0;
 
 const seatsQuery = (
   db: Db,
@@ -129,12 +126,7 @@ const seatsQuery = (
       email: guests.email,
       emailHash: guests.emailHash,
       hostAdded: flag(sql`${guests.emailSource} = 'organiser_attested'`),
-      optedOut: flag(storedAddressListed(optsOutSeat)),
-      unsubscribed: flag(storedAddressListed(unsubscribesSeat)),
-      unsubscribedShown: flag(storedAddressListed(sql`${unsubscribesSeat} and ${shownByAddress}`)),
-      unsubscribedSinceGiven: flag(
-        storedAddressListed(sql`${unsubscribesSeat} and ${stoppedSinceGiven}`),
-      ),
+      stops: flag(storedAddressStops),
       recent: flag(
         sql`exists (select 1 from ${guestCommsLog} where ${guestCommsLog.guestId} = ${outerColumn(guests.id)} and ${guestCommsLog.kind} = ${request.kind} and ${mailedRecently(nowS)})`,
       ),
@@ -246,11 +238,11 @@ async function placeSeat(
   const to = { email: row.email, hash: emailHash, osnAccountId: null };
   return placed(
     to,
-    row.optedOut === 1
+    has(row, ADDRESS_STOP.optedOut)
       ? "opted_out"
-      : row.unsubscribedSinceGiven === 1
+      : has(row, ADDRESS_STOP.unsubscribedSinceGiven)
         ? "stopped"
-        : row.unsubscribed === 1
+        : has(row, ADDRESS_STOP.unsubscribed)
           ? "until_confirmed"
           : "none",
   );
@@ -289,7 +281,7 @@ function planSeats(seats: readonly PlacedSeat[]): Pick<Planned, "plans" | "noAdd
         const mailbox = mailboxKey(to.hash);
         const asks = given === undefined || asked.has(mailbox) ? null : given.row;
         if (asks !== null) asked.add(mailbox);
-        const shown = !via && row.unsubscribedShown === 1;
+        const shown = !via && has(row, ADDRESS_STOP.unsubscribedShown);
         plans.push({ row, via, kind: "hold", to, asks, shown });
       }
     }
