@@ -403,3 +403,56 @@ describe("unlock_codes constraints", () => {
     ).toThrow();
   });
 });
+
+describe("upgrade payment records", () => {
+  const purchase = (id: string) => ({
+    id,
+    weddingId: "wed_bootstrap",
+    entitlement: "gold" as const,
+    createdByOsnProfileId: "usr_owner",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  it("records a purchase written without a payment holder as the billing Worker's", () => {
+    const db = makeDb();
+    db.insert(schema.weddingUpgradePurchases).values(purchase("upg_default")).run();
+    const [row] = db.select().from(schema.weddingUpgradePurchases).all();
+    expect(row?.paymentHolder).toBe("billing_worker");
+  });
+
+  it("records a refund written without a payment holder as the billing Worker's", () => {
+    const db = makeDb();
+    db.insert(schema.platformRefunds)
+      .values({
+        id: "upg_default",
+        purchaseId: "upg_default",
+        entitlement: "gold",
+        reason: "no_tier",
+        status: "refunding",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const [row] = db.select().from(schema.platformRefunds).all();
+    expect(row?.paymentHolder).toBe("billing_worker");
+  });
+
+  it("lets the database refuse a purchase status cire does not write", () => {
+    const db = makeDb();
+    const insert = (id: string, status: string) =>
+      db.$client
+        .query(
+          `INSERT INTO wedding_upgrade_purchases
+             (id, wedding_id, entitlement, status, created_by_osn_profile_id, created_at, updated_at)
+           VALUES (?, 'wed_bootstrap', 'gold', ?, 'usr_owner', 1, 1)`,
+        )
+        .run(id, status);
+    const refused = "upgrade purchase status is not one cire writes";
+    expect(() => insert("upg_x", "refund-failed")).toThrow(refused);
+    insert("upg_y", "refund_failed");
+    expect(() =>
+      db.$client.exec("UPDATE wedding_upgrade_purchases SET status = 'done' WHERE id = 'upg_y'"),
+    ).toThrow(refused);
+  });
+});
