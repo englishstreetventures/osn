@@ -306,6 +306,21 @@ describe("createOwnerNotices — an upgrade refund", () => {
     ).toBe(answer);
   });
 
+  it("answers not_sent when the notice breaks before any mail is sent", async () => {
+    const { notices, db, transport } = setup({}, ["usr_a"]);
+    db.$client.exec("PRAGMA foreign_keys = OFF; DROP TABLE weddings;");
+    const answer = notices.refundIssued({
+      weddingId: "wed_one",
+      tier: "gold",
+      amountMinor: 7900,
+      currency: "AUD",
+    });
+    expect(await Effect.runPromise(answer.pipe(Effect.provideService(DbService, db)))).toBe(
+      "not_sent",
+    );
+    expect(transport.batches).toEqual([]);
+  });
+
   it("spends only the wedding's own budget", async () => {
     const { notices, run, transport } = setup({ emailsPerDay: 2 }, ["usr_a"]);
     const refund = (weddingId: string) =>

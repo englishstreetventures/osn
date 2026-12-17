@@ -191,7 +191,10 @@ function records(db: Db) {
     row: one(db, "SELECT status FROM wedding_upgrade_purchases") as { status: string } | null,
     tier: one(db, "SELECT tier, tier_source, tier_granted_by FROM weddings"),
     sales: db.$client.query("SELECT entitlement, amount_minor, currency FROM platform_sales").all(),
-    refunds: db.$client.query("SELECT status, reason FROM platform_refunds").all(),
+    refunds: db.$client.query("SELECT status, reason FROM platform_refunds").all() as {
+      status: string;
+      reason: string;
+    }[],
   };
 }
 
@@ -702,9 +705,12 @@ describe("settle: the wedding changes between the read and the write", () => {
     ]);
   });
 
-  it("leaves a refund already made as it was when it appears before the grant", async () => {
+  it.each([
+    ["claim", "gold"],
+    ["grant", "ivory"],
+  ])("leaves a refund already made as it was when it appears before the %s", async (_, tier) => {
     const db = createDb(":memory:");
-    seed(db, { tier: "gold", row: { status: "pending" } });
+    seed(db, { tier, row: { status: "pending" } });
     const from = worker("paid");
     beforeStatement(db, /^update "wedding_upgrade_purchases"/i, () =>
       refundRecorded(db, "auto_refunded"),
@@ -712,10 +718,49 @@ describe("settle: the wedding changes between the read and the write", () => {
     await settler(db, from)();
     expect(records(db)).toMatchObject({
       row: { status: "auto_refunded" },
+      tier: { tier },
       sales: [],
       refunds: [{ status: "auto_refunded" }],
     });
   });
+
+  it.each([
+    ["paid", "refund_failed", "refunding", "refunded"],
+    ["refunded", "refunding", "auto_refunded", "succeeded"],
+    ["refund_failed", "refunding", "refund_failed", "refunded"],
+  ] as const)(
+    "on %s, moves a refund's record from %s to %s and leaves a row that reads %s",
+    async (status, recorded, moved, row) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status: row }, refund: { status: recorded } });
+      expect(await settler(db, worker(status))()).toBe("done");
+      expect(records(db)).toMatchObject({ row: { status: row }, refunds: [{ status: moved }] });
+    },
+  );
+
+  it.each([
+    ["refunded", "auto_refunded"],
+    ["refunded_by_person", "refunded"],
+  ] as const)(
+    "counts a purchase %s once, as %s, when its first acknowledgement is overtaken",
+    async (status, outcome) => {
+      const db = createDb(":memory:");
+      seed(db, { row: { status: "refunding" }, refund: { status: "refunding" } });
+      const from = worker(status);
+      from.during.set("acknowledgePurchase", () => {
+        from.held.status = "refund_failed";
+        from.during.set("purchaseStatus", () => {
+          from.held.status = status;
+        });
+      });
+      const counted = await settled("gold", outcome);
+      const replayed = await settled("gold", "replayed");
+      expect(await settler(db, from)()).toBe("done");
+      expect(from.held.acknowledged).toBe(status);
+      expect(await settled("gold", outcome)).toBe(counted + 1);
+      expect(await settled("gold", "replayed")).toBe(replayed);
+    },
+  );
 
   it("leaves a grant as it was when it appears before the expiry", async () => {
     const db = createDb(":memory:");
@@ -1516,6 +1561,11 @@ describe("settle: records that do not fit the purchase", () => {
     expect(logs).toContain("ERROR");
     expect(logs).toContain(PLACED);
     expect(logs).toContain(REF);
+    const fields = JSON.stringify({
+      rowStatus: before.row?.status ?? null,
+      refundStatus: before.refunds[0]?.status ?? null,
+    });
+    expect(logs).toContain(fields.slice(1, -1));
     expect(from.said()).toEqual(["purchaseStatus", "purchaseStatus"]);
   });
 
@@ -1674,7 +1724,11 @@ describe("settle: what the Worker refuses", () => {
     const from = worker(status);
     from.failing.set(method, "unavailable");
     const settle = settler(db, from);
-    expect(await settle()).toBe("retry");
+    const logs = await captureLogs(async () => {
+      expect(await settle()).toBe("retry");
+    });
+    expect(logs).toContain("upgrade settle could not reach the billing Worker");
+    expect(from.calls.filter((call) => call.method === method)).toHaveLength(1);
     from.failing.clear();
     from.calls.length = 0;
     expect(await settle()).toBe("done");
