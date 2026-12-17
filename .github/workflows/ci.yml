@@ -374,11 +374,13 @@ jobs:
       - name: Build
         run: bun run build
 
-      # Every package's unit tests but `@cire/api`'s, which run in the job of
-      # their own below: they are the longest suite, and on this runner's four
-      # cores they compete with every other package's.
+      # Every package's unit tests but `@cire/api`'s and `@cire/invites`',
+      # which run in jobs of their own below: `@cire/api`'s are the longest
+      # suite, and on this runner's four cores, shared with every other
+      # package's, `@cire/invites`' RsvpPanel tests ran past Vitest's 5000 ms
+      # timeout.
       - name: Test
-        run: bun run test --filter='!@cire/api'
+        run: bun run test --filter='!@cire/api' --filter='!@cire/invites'
 
       # A bundle can grow by a whole library with nobody noticing: the
       # cire/invites SSR Worker bundle once reached 470 KB gzip, with an
@@ -531,6 +533,62 @@ jobs:
         with:
           path: .turbo/cire-api
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
+
+  # `@cire/invites`' unit tests: its `test` script's `unit`, `unit-node` and
+  # `ssr` Vitest projects. On a runner of their own, Vitest's workers get every
+  # core, so the RsvpPanel tests stay well inside the 5000 ms default they ran
+  # past in Build & Test. Its `browser` project runs in the `browser` job's
+  # `cire-invites` leg. No workspace package it depends on has a build step,
+  # so, like the job above, it needs no Build.
+  cire-invites-tests:
+    name: Unit tests (@cire/invites)
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
+    concurrency:
+      group: ${{ format('ci-{0}-cire-invites-tests', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # `@cire/invites` runs vitest on Node 22 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Restore bun dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-noinfra-
+
+      - name: Install dependencies except the infra packages
+        run: bun install --frozen-lockfile --filter '!@*/infra'
+
+      - name: Restore turbo cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .turbo/cire-invites
+          key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-cire-invites-
+
+      - name: Test
+        run: bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites
+
+      - name: Save turbo cache
+        if: github.event_name != 'merge_group'
+        uses: actions/cache/save@v4
+        with:
+          path: .turbo/cire-invites
+          key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
 
   # Each API's d1-integration.test.ts lives under `tests/d1/` (cire's under
   # `tests/db/`); `@shared/realtime`'s tests/d1/hub.test.ts joins this lane
@@ -1584,7 +1642,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, typecheck, build-test, cire-api-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
+    needs: [changes, lint, typecheck, build-test, cire-api-tests, cire-invites-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
     runs-on: ubuntu-latest
     steps:
       - name: Check results

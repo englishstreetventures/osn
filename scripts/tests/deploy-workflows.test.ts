@@ -963,17 +963,40 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
     }
   });
 
-  test("`@cire/api`'s unit tests are left out of Build & Test by the name of a real workspace, and run in their own job", () => {
-    const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
-    const name = (
-      JSON.parse(readFileSync(join(root, "cire/api/package.json"), "utf8")) as { name: string }
-    ).name;
-    expect(name).toBe("@cire/api");
-    expect(runsOf("build-test")).toContain(`bun run test --filter='!${name}'`);
-    expect(runsOf("cire-api-tests")).toContain(
-      `bun run test --filter=${name} --cache-dir=.turbo/cire-api -- --parallel`,
-    );
-  });
+  test.each([
+    ["cire/api", "cire-api-tests", " -- --parallel"],
+    ["cire/invites", "cire-invites-tests", ""],
+  ])(
+    "%s's unit tests are left out of Build & Test by the name of a real workspace, and run in their own job alone",
+    (dir, job, extra) => {
+      const workspaceName = (path: string) =>
+        (JSON.parse(readFileSync(join(root, path, "package.json"), "utf8")) as { name: string })
+          .name;
+      const name = workspaceName(dir);
+      expect(name).toBe(`@${dir}`);
+      const own = dir.replace("/", "-");
+      const excluded = ["cire/api", "cire/invites"]
+        .map((one) => `--filter='!${workspaceName(one)}'`)
+        .join(" ");
+      const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
+      expect(runsOf("build-test")).toContain(`bun run test ${excluded}`);
+      expect(runsOf(job)).toContain(
+        `bun run test --filter=${name} --cache-dir=.turbo/${own}${extra}`,
+      );
+      const running = Object.entries(ci.jobs).flatMap(([id, one]) =>
+        stepsOf(one)
+          .map((step) => step.run ?? "")
+          .filter((run) => /^bun run test( |$)/.test(run))
+          .filter((run) =>
+            /--filter=[^!']/.test(run)
+              ? run.includes(`--filter=${name} `) || run.endsWith(`--filter=${name}`)
+              : !run.includes(`--filter='!${name}'`),
+          )
+          .map(() => id),
+      );
+      expect(running).toEqual([job]);
+    },
+  );
 
   test("no actions/cache/save step runs on a merge-queue run", () => {
     const saves = Object.values(ci.jobs)
@@ -1183,6 +1206,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         "browser",
         "build-test",
         "cire-api-tests",
+        "cire-invites-tests",
         "d1",
         "e2e",
         "migration-flow",
@@ -1295,6 +1319,7 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     "browser",
     "build-test",
     "cire-api-tests",
+    "cire-invites-tests",
     "d1",
     "e2e",
     "migration-flow",
