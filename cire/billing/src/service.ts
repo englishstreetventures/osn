@@ -36,6 +36,9 @@ export type StatusAnswer = Worker.StatusAnswer<VendorPlanId, VendorFeatureId>;
 /** Every vendor plan, with the amounts Stripe holds. */
 export type CatalogueAnswer = Worker.CatalogueAnswer<VendorPlanId>;
 
+/** Every wedding upgrade, with the amount Stripe holds. */
+export type ProductsAnswer = Worker.ProductsAnswer<WeddingProductId>;
+
 /** A purchase of one wedding upgrade. */
 export type PurchaseRequest = Worker.PurchaseRequest<WeddingProductId>;
 

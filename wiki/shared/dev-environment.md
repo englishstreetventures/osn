@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-17
 ---
 
 # Dev environment (cire + OSN identity)
@@ -188,7 +188,10 @@ at most 4 jobs ([[account-deletion#The app contract]]).
    which the bundler erases: cire-api reads `@cire/billing` that way, so a
    change to the billing Worker's catalogue deploys the billing Worker alone. The production release reads the same map, so the two tiers
    agree on what a change touches.
-2. **`build`** — install, `bun run build`, `bun run test`, `bun run test:d1`.
+2. **`build`** — install, `bun run build`, `bun run test` for every package but
+   `@cire/invites`, then `@cire/invites`' alone (sharing the runner's four cores
+   with every other package, its RsvpPanel tests ran past Vitest's 5000 ms
+   timeout), then `bun run test:d1`.
    Everything below `needs:` it, so nothing ships from a broken tree.
 3. **`stack-<stack>-dev`** — `environment: dev`, no reviewers, runs unattended.
    It builds the stack's sites against the dev hosts, stops short of the

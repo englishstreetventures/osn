@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { Redacted } from "effect";
 import { aotFactory } from "elysia/plugin/aot/unplugin";
@@ -86,13 +86,25 @@ export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
   if (Array.isArray(plugin))
     throw new AotCaptureError("the Elysia AOT plugin is one Rolldown plugin");
   const single: Exclude<typeof plugin, readonly unknown[]> = plugin;
+  const entry = resolve(aot.entry);
+  const specifier = captureSpecifier(entry);
+  const resolveId = hookOf(single.resolveId);
   const buildStart = hookOf(single.buildStart);
   const buildEnd = hookOf(single.buildEnd);
   collectCaptureWarnings();
   let seen: string[] = [];
+  let guarded = false;
   const wrapped = {
     ...single,
+    async resolveId(source: string, importer: string | undefined, ...rest: unknown[]) {
+      if (source === specifier && importer !== undefined && dirname(importer) === dirname(entry)) {
+        guarded = true;
+        return entry;
+      }
+      return resolveId?.apply(this, [source, importer, ...rest] as never);
+    },
     async buildStart(...args: never[]) {
+      guarded = false;
       seen = [];
       active.add(seen);
       const own = seen;
@@ -116,11 +128,20 @@ export function elysiaAotPlugin(aot: ApiWorkerAot, capture: AotCapture) {
         active.delete(own);
       }
       if (own.length > 0) throw new AotCaptureError(own.join("\n"));
+      if (args[0] === undefined && !guarded)
+        throw new AotCaptureError(
+          `no module beside ${entry} imports it as "${specifier}", so a build without this plugin would not fail: the bundle's main module never imports ${specifier}`,
+        );
     },
   };
-  ENTRIES.set(wrapped, { entry: resolve(aot.entry), define });
+  ENTRIES.set(wrapped, { entry, define, alias: `${specifier}$` });
   return wrapped;
 }
+
+const captureSpecifier = (entry: string): string =>
+  `./${basename(entry).replace(/\.[cm]?[jt]sx?$/, "")}`;
+
+const NOT_BUILT = "the-elysia-aot-plugin-did-not-run";
 
 const ENTRIES = new WeakMap<object, AotEntry>();
 
@@ -128,6 +149,8 @@ const ENTRIES = new WeakMap<object, AotEntry>();
 export interface AotEntry {
   readonly entry: string;
   readonly define: AotDefine;
+  /** The `resolve.alias` key that points the capture's import at nothing unless this plugin resolved it. */
+  readonly alias: string;
 }
 
 /** The capture an AOT plugin made by {@link elysiaAotPlugin} evaluates, or undefined for any other plugin. */
@@ -167,13 +190,38 @@ export function apiBundleOptions(
   external: readonly string[],
 ): NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]> {
   if (aot === null) return { input: { external: [...external] } };
+  const plugin = elysiaAotPlugin(aot, capture);
+  const { entry, alias } = aotEntryOf(plugin) as AotEntry;
   return {
     input: {
       external: [...external],
-      plugins: [elysiaAotPlugin(aot, capture)],
+      plugins: [plugin],
+      resolve: { alias: { [alias]: join(dirname(entry), NOT_BUILT) } },
       transform: { define: aotBundleDefine(capture.stage) },
     },
     output: { strictExecutionOrder: false },
+  };
+}
+
+/**
+ * The same build options without the AOT plugin and its guard alias: the
+ * comparison build that shows a route needs the plugin on workerd.
+ */
+export function withoutAotPlugin(
+  build: NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]>,
+): NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]> {
+  const all = [build.input?.plugins].flat(4);
+  const guards = new Set(all.flatMap((plugin) => aotEntryOf(plugin)?.alias ?? []));
+  const alias = Object.fromEntries(
+    Object.entries(build.input?.resolve?.alias ?? {}).filter(([key]) => !guards.has(key)),
+  );
+  return {
+    ...build,
+    input: {
+      ...build.input,
+      plugins: all.filter((plugin) => aotEntryOf(plugin) === undefined),
+      resolve: { ...build.input?.resolve, alias },
+    },
   };
 }
 
@@ -184,6 +232,12 @@ export interface BundleSourceProps {
   readonly bindings: Readonly<Record<string, string>>;
   readonly build: NonNullable<import("@alchemy.run/cloudflare").WorkerProps["build"]>;
   readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
+  /**
+   * The stack's evaluated Worker props whole, when a stack declares the
+   * Worker: the bundle is then built by the provider's own plan-time `diff`,
+   * as a deploy builds the one it uploads.
+   */
+  readonly worker?: import("@alchemy.run/cloudflare").WorkerProps;
 }
 
 /** A product's stack, evaluated offline: its working directory and each Worker's props by logical id. */

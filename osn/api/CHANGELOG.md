@@ -1,5 +1,33 @@
 # @osn/osn
 
+## 3.66.7
+
+### Patch Changes
+
+- 4b658f8: Access tokens are signed and verified with the algorithm of the configured key: ES256 for the P-256 keys production loads, EdDSA for an Ed25519 key. At startup osn-api refuses a JWT key pair whose public key does not verify a signature from its private key. Adds a tear model test of refresh-token rotation (`bun run --cwd osn/api test:tear`).
+
+## 3.66.6
+
+### Patch Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
+## 3.66.5
+
+### Patch Changes
+
+- 152114f: Changing a Musubi account's email now reaches cire: osn-api asks cire-api to end the account's cire sessions and drop the old address from its guest links, and the next cire sign-in stores the new one. The change also deletes the account's OIDC authorization codes in flight, as signing out everywhere else does.
+
+  A retry of an email change whose change is already stored is answered with the new address at every step that could refuse it, and asks cire again.
+
+  Deleting one profile of an account ends that profile's cire sessions too, with `profile_deleted` as the `trigger` of `osn.auth.cire_session.revocations`, and so does a replay of osn-api's deletion records that deletes the profile again. The profile's guest links go to the profile the account last signed in to cire with and keep their address.
+
+  Every request that ends cire sessions is sent up to twice more when cire fails, times out or answers 5xx, and `osn.auth.cire_session.revocations` counts each profile's last answer, with `email_changed` a new `trigger`. The tries of one request carry one random `requestId`, and cire acts on one of them alone, so a cire sign-in made in between stands. A run, its profile lookup included, stops after 25 seconds and counts one `timeout`.
+
+  Neither a revoke nor a sign-in writes a guest link that already holds the address it would leave there.
+
+  A cire sign-in must begin after its profile's last revoke. cire keeps the latest time it was asked, whatever order the requests arrive in, for an hour, and a sign-in that came back to cire by then makes no session and stores no address; `cire.organiser_session.created` counts it as `revoked`.
+
 ## 3.66.4
 
 ### Patch Changes

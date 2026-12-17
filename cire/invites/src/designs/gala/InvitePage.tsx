@@ -13,7 +13,11 @@ import {
 } from "solid-js";
 
 import { awaitEventCards } from "../../components/await-event-cards";
-import { createSessionRestore } from "../../components/claim-session";
+import {
+  createInviteSync,
+  createSessionRestore,
+  questionsOf,
+} from "../../components/claim-session";
 import { createRsvpDeadlineState } from "../../components/createRsvpDeadlineState";
 import type { EventPanel } from "../../components/EventSheet";
 import { faqEntries } from "../../components/faq-entries";
@@ -37,7 +41,7 @@ import { prefetchOnIdle } from "../../components/prefetch-idle";
 import { formatDeadlineDay, RSVP_NOTICE_ID } from "../../components/rsvp-deadline";
 import { hasAnyHouseholdReply, hasHouseholdResponded } from "../../components/rsvp-responded";
 import { RsvpDeadlineNotice } from "../../components/RsvpDeadlineNotice";
-import type { ClaimResult, EventSummary, RsvpSummary } from "../../components/types";
+import type { ClaimResult, EventSummary } from "../../components/types";
 import { Z_CLASS } from "../../lib/z-index";
 
 const EventSheet = lazy(() =>
@@ -115,6 +119,13 @@ export default function InvitePage(props: InvitePageProps) {
       setRevealed(true);
       setClaimResult(result);
     },
+  });
+
+  const invite = createInviteSync({
+    apiUrl: props.apiUrl,
+    slug: props.slug,
+    result: claimResult,
+    onRead: setClaimResult,
   });
 
   const siteUrl = () =>
@@ -330,6 +341,8 @@ export default function InvitePage(props: InvitePageProps) {
               siteUrl={siteUrl()}
               members={claimResult()!.members}
               existingRsvps={claimResult()!.rsvps}
+              questions={questionsOf(claimResult()!, open.event).questions}
+              answers={claimResult()!.answers}
               apiUrl={props.apiUrl}
               preview={claimResult()!.preview}
               closed={rsvpClosed()}
@@ -337,11 +350,9 @@ export default function InvitePage(props: InvitePageProps) {
               closedOn={rsvpDeadline() ? formatDeadlineDay(rsvpDeadline()!) : undefined}
               themeVars={detailsVars()}
               onClose={() => setSheet(null)}
-              onSubmitted={(updated: RsvpSummary[]) => {
-                const current = claimResult();
-                if (!current) return;
-                setClaimResult({ ...current, rsvps: updated });
-              }}
+              onSubmitted={invite.takeSaved}
+              onReread={invite.reread}
+              takeTurn={invite.takeTurn}
               onConfirmed={() => setJustRespondedEventId(open.event.id)}
               memberRequired={memberRequired(claimResult())}
               answeringAs={chosenMember(claimResult())?.guestId ?? null}

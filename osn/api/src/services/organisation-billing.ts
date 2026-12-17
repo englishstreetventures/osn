@@ -27,7 +27,7 @@ export interface OrganisationBillingBinding {
 
 /** How this tier reaches the billing Worker. */
 export interface OrganisationBillingConfig {
-  /** The `BILLING` binding, or the local stand-in; null when neither is there. */
+  /** The `BILLING` binding, or the local billing Worker; null when neither is there. */
   readonly binding: OrganisationBillingBinding | null;
   /** The origin of `OSN_ISSUER_URL`; null when it is unset or not an http(s) URL. */
   readonly issuerOrigin: string | null;

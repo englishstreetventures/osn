@@ -13,6 +13,7 @@ export type BindingMethod =
   | "portal"
   | "catalogue"
   | "forget"
+  | "products"
   | "purchase"
   | "purchaseStatus"
   | "completePurchase"

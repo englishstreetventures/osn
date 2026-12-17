@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { billingCalls, endSubscription, subscribe, type BillingCall } from "../../src/billing";
 import { billingRef, CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import type { CapturedMail } from "../../src/mail";
 import { shoot } from "./cire-fund-gift";
@@ -16,31 +17,13 @@ const LINE = "This vendor replies by email and will receive your email address."
 const SEND_AGAIN = "Send again to go ahead.";
 const OWNER_ADDRESS = CIRE_ORGANISER.email;
 
-interface BillingCall {
-  readonly method: string;
-  readonly ref: string;
-  readonly feature: string;
-}
-
 interface StandInChat {
   readonly memberProfileIds: readonly string[];
   readonly messages: ReadonlyArray<{ readonly senderProfileId: string; readonly body: string }>;
 }
 
 async function lumenChecks(): Promise<BillingCall[]> {
-  const calls = (await (
-    await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)
-  ).json()) as BillingCall[];
-  return calls.filter((call) => call.method === "check" && call.ref === REF);
-}
-
-async function setSubscribed(active: boolean): Promise<number> {
-  const response = await fetch(`${ORIGINS.billing}/__e2e/billing/state`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ref: REF, active }),
-  });
-  return response.status;
+  return (await billingCalls()).filter((call) => call.method === "check" && call.ref === REF);
 }
 
 async function chats(): Promise<StandInChat[]> {
@@ -129,7 +112,7 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
     `${firstCheck[0]?.ref ?? "none"} ${firstCheck[0]?.feature ?? "none"}`,
   );
 
-  flow.check("the subscription ends", 204, await setSubscribed(false));
+  flow.check("the subscription ends", "canceled", await endSubscription(REF));
 
   const refused = await flow.step(
     "send: cire-api refuses an email the couple was not told of",
@@ -274,7 +257,7 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   flow.check("it carries that message", true, toldMail?.text.includes(toldMessage) ?? false);
   flow.check("its reply goes to the owner", OWNER_ADDRESS, toldMail?.replyTo ?? "none");
 
-  flow.check("the vendor subscribes again", 204, await setSubscribed(true));
+  flow.check("the vendor subscribes again, with no second trial", "active", await subscribe(REF));
 
   const threadMessage = "We marry on 2 May 2099 in Sydney. Are you free that day?";
   const again = await flow.step(`open ${listing.name}'s composer from a third wedding`, async () =>

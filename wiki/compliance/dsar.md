@@ -345,12 +345,14 @@ owners, each with an `owner` seat. Two consequences:
   answers are stored that no screen or file shows
   ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
   **guest id**, and the household's in `rsvp_household_answers`, read by
-  **family id** (`guests.family_id`), which no guest id finds. They are hidden
-  in four cases:
-  1. the guest has since declined or turned to maybe;
-  2. it is a household answer, and no invited member now attends, or no
-     member's own reply (a plus-one's does not count) holds consent that covers
-     answers;
+  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  none to read: it deletes the guest's own, and the household's once nobody of
+  it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
+  hidden from the couple in four cases:
+  1. an organiser has since recorded the guest as maybe;
+  2. it is a household answer, and nobody invited attends while a member has
+     still to say no, or no member's own reply (a plus-one's does not count)
+     holds consent that covers answers;
   3. the household's invite was withdrawn (`families.deactivated_at`);
   4. the guest's reply holds no consent that covers answers.
 
@@ -360,8 +362,8 @@ owners, each with an `owner` seat. Two consequences:
   deadline (`POST /api/rsvp`), or an editor's session records the same status
   with `answers: [{ questionId, clear: true }]`
   (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
-  `dietaryAttestedName`. Both pass at any plan tier, and no screen offers
-  either yet. The last answer of a reply with no dietary needs takes the
+  `dietaryAttestedName`. Both pass at any plan tier. The invite's RSVP form
+  offers the first, and no portal screen offers the second yet. The last answer of a reply with no dietary needs takes the
   consent record with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them

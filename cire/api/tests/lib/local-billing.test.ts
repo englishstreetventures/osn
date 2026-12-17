@@ -48,6 +48,12 @@ describe("localBillingBinding", () => {
       "http://127.0.0.1:4595/?to=elsewhere",
       "http://127.0.0.1:4595/#elsewhere",
       "ftp://127.0.0.1:4595",
+      "https://billing.cire.localhost.evil.example",
+      "https://evil-localhost",
+      "https://billing.cire.localhost.",
+      "https://user@billing.cire.localhost",
+      "https://billing.cire.localhost/check",
+      "http://billing.cire.localhost:1355",
       "not a url",
     ]) {
       let message = "";
@@ -57,7 +63,7 @@ describe("localBillingBinding", () => {
         message = (error as Error).message;
       }
       expect(message, value).toContain("BILLING_HTTP_URL");
-      expect(message, value).toContain("billing stand-in");
+      expect(message, value).toContain("local billing Worker");
       expect(message, value).not.toContain("evil");
       expect(message, value).not.toContain("musubi.social");
     }
@@ -69,6 +75,8 @@ describe("localBillingBinding", () => {
       "http://localhost:4595/",
       "http://[::1]:4595",
       "https://localhost:4595",
+      "https://billing.cire.localhost",
+      "https://rsvp-sheet.billing.cire.localhost:1355",
     ]) {
       expect(localBillingBinding({ BILLING_HTTP_URL: value }), value).toBeDefined();
     }
@@ -86,11 +94,23 @@ describe("localBillingBinding", () => {
     await binding.checkout(checkout);
     await binding.portal(portal);
     await binding.catalogue();
+    await binding.purchaseStatus({ reference: "upg_a" });
+    await binding.completePurchase({ reference: "upg_a" });
+    await binding.refundPurchase({ reference: "upg_a" });
+    await binding.acknowledgePurchase({ reference: "upg_a", status: "refunded" });
     expect(standIn.got).toEqual([
       { method: "POST", path: "/status", body: [`${ISSUER}:org_a`] },
       { method: "POST", path: "/checkout", body: [checkout] },
       { method: "POST", path: "/portal", body: [portal] },
       { method: "POST", path: "/catalogue", body: [] },
+      { method: "POST", path: "/purchaseStatus", body: [{ reference: "upg_a" }] },
+      { method: "POST", path: "/completePurchase", body: [{ reference: "upg_a" }] },
+      { method: "POST", path: "/refundPurchase", body: [{ reference: "upg_a" }] },
+      {
+        method: "POST",
+        path: "/acknowledgePurchase",
+        body: [{ reference: "upg_a", status: "refunded" }],
+      },
     ]);
   });
 

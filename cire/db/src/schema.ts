@@ -1199,6 +1199,15 @@ export const imports = sqliteTable(
   (t) => [index("imports_wedding_uploaded_at_idx").on(t.weddingId, t.uploadedAt)],
 );
 
+/**
+ * Who holds an upgrade's payment: `stripe_platform`, Cire's own Stripe
+ * account, which Cire reads and refunds itself, or `billing_worker`, the
+ * billing Worker, which tells Cire what happened to it.
+ */
+export const PAYMENT_HOLDERS = ["stripe_platform", "billing_worker"] as const;
+
+export type PaymentHolder = (typeof PAYMENT_HOLDERS)[number];
+
 export const weddingUpgradePurchases = sqliteTable(
   "wedding_upgrade_purchases",
   {
@@ -1245,6 +1254,9 @@ export const weddingUpgradePurchases = sqliteTable(
     createdByOsnProfileId: text("created_by_osn_profile_id").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
+      .notNull()
+      .default("stripe_platform"),
   },
   (t) => [
     index("wedding_upgrade_purchases_wedding_entitlement_idx").on(t.weddingId, t.entitlement),
@@ -1253,6 +1265,10 @@ export const weddingUpgradePurchases = sqliteTable(
     uniqueIndex("wedding_upgrade_purchases_one_pending_uniq")
       .on(t.weddingId)
       .where(sql`status = 'pending'`),
+    check(
+      "wedding_upgrade_purchases_billing_shape_ck",
+      sql`billing_shape in ('stripe_platform','billing_worker')`,
+    ),
   ],
 );
 
@@ -1291,12 +1307,19 @@ export const platformRefunds = sqliteTable(
     ownersNotifiedAt: integer("owners_notified_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
+      .notNull()
+      .default("stripe_platform"),
   },
   (t) => [
     index("platform_refunds_status_updated_idx").on(t.status, t.updatedAt),
     check(
       "platform_refunds_status_ck",
       sql`status in ('refunding','auto_refunded','refunded','refund_failed')`,
+    ),
+    check(
+      "platform_refunds_billing_shape_ck",
+      sql`billing_shape in ('stripe_platform','billing_worker')`,
     ),
   ],
 );

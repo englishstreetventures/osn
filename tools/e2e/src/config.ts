@@ -158,8 +158,8 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
-  /** The billing Worker stand-in cire-api's and osn-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
-  billing: 4595,
+  /** Cire's billing Worker, run locally (`tools/local-billing`): cire-api's and osn-api's `BILLING` calls go to it. */
+  billing: 8790,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
 } as const;
@@ -169,6 +169,9 @@ export type AppName = keyof typeof PORTS;
 export const ORIGINS: Record<AppName, string> = Object.fromEntries(
   Object.entries(PORTS).map(([name, port]) => [name, `http://localhost:${port}`]),
 ) as Record<AppName, string>;
+
+/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api and the billing Worker are told it. */
+export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
 
 /**
  * Cloudflare's Turnstile test sitekey that always passes and shows a visible
@@ -495,9 +498,9 @@ export const CIRE_ORGANISER = {
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
     /**
      * What the flow asks about the Reception, and the plus-one Ada's household
-     * names to answer. The versions are the ones `@cire/dietary` stamps on a
-     * reply with answers; cire-api refuses any other with 422, so a reworded
-     * box fails the flow here.
+     * names to answer. The words and versions are `@cire/dietary`'s: the box
+     * the guest ticks, and what a reply with answers records. A reworded box
+     * fails the flow here.
      */
     questions: {
       householdCode: "TESTSEAT-ALP-0001",
@@ -507,6 +510,8 @@ export const CIRE_ORGANISER = {
       },
       bus: { prompt: "Will your household take the bus home?" },
       plusOne: { firstName: "Pat", lastName: "Okafor" },
+      consentWords:
+        "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue. I confirm that Pat agreed to this too. See our privacy notice (opens in a new tab).",
       guestConsent: "2026-12-15",
       plusOneConsent: "inviter-2026-12-15",
     },
@@ -636,8 +641,8 @@ export const CIRE_ORGANISER = {
 export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
 
 /**
- * The organisations that hold `vendor_pro` when the billing stand-in starts
- * (`src/billing.ts`); every other organisation does not, so while the stack
+ * The organisations the launcher subscribes to `vendor_pro` at the billing
+ * Worker before any flow runs (`src/billing.ts`); every other organisation does not, so while the stack
  * enforces the vendor gate (`VENDOR_BILLING_ENFORCED`), an enquiry to a
  * listing it owns goes by email. Willow & Fern holds it, so the enquiry the
  * registry-money flow sends it still waits on its listing; so does Lumen,

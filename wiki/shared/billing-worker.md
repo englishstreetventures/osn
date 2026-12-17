@@ -19,7 +19,7 @@ related:
   - "[[metrics]]"
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-17
 ---
 
 # The billing Worker
@@ -70,7 +70,8 @@ organisation).
 | `portal({ ref, returnUrl })` | D1 and Stripe | `{ url }` |
 | `catalogue()` | Stripe, cached five minutes per isolate | `{ plans }` with amounts as Stripe holds them |
 | `forget(ref)` | Stripe, then D1 | `{ forgotten }`, false when the Worker held nothing for `ref`. See [[#Erasure]] |
-| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, expiresAt }`, `expiresAt` in epoch ms |
+| `purchase({ reference, product, successUrl, cancelUrl, replaces? })` | D1 and Stripe | `{ url, reused, sessionId, expiresAt }`: `sessionId` is the Stripe Checkout session's id, `expiresAt` in epoch ms |
+| `products()` | Stripe, for the prices its five-minute cache lacks | `{ products }`: each product's id, name, currency, `unitAmount` in minor units, and `available`, false with a null amount where `purchase` would refuse its price or the price names no amount |
 | `purchaseStatus({ reference })` | D1 only | the purchase's product, status, acknowledged status, currency, amounts and `expiresAt` in epoch ms |
 | `completePurchase({ reference })` | D1 only | `{ status: "completed" }` |
 | `refundPurchase({ reference })` | D1, then Stripe | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person` |
@@ -149,7 +150,9 @@ Each purchase call checks, in this order: the Worker sells (`purchases_off`);
 (`invalid_reference`); for `acknowledgePurchase`, `status` is a purchase
 status (`invalid_status`). `purchase` then refuses with `purchase_disabled`
 while `BILLING_PURCHASE_ENABLED` is not exactly `true`, or with a key that is
-not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does. All of
+not live-mode while `OSN_ENV` is neither `dev` nor `local`, as checkout does.
+`products` refuses as `purchase` does, so a consumer never lists what it could
+not sell. All of
 these answer before Stripe or D1. The other purchase calls answer whatever
 the flag says, so a purchase made while it was on can still be refunded and
 acknowledged.
@@ -164,6 +167,8 @@ else, at most 100 messages to a `sendBatch`. A send that throws fails the
 package's hook, which never fails the call or the webhook: the purchase waits
 unacknowledged, and the tick's run sends it again. The consumer must accept a
 change it has seen before, and calls `acknowledgePurchase` once it has acted.
+Cire's does both in its settle
+([[cire-upgrades#Settling a purchase the billing Worker holds]]).
 
 ## Erasure
 
@@ -299,8 +304,17 @@ Cloudflare's, and [`@tools/local-stripe`](../../tools/local-stripe/src/index.ts)
 answers every Stripe call the Worker makes.
 
 ```bash
-bun run --cwd tools/local-billing start
+bun run --cwd tools/local-billing start   # alone
+bun run dev:cire                          # with cire, on https://billing.cire.localhost
 ```
+
+`dev:cire` starts it on its portless host ([[devloop-urls]]) and points cire-api and
+osn-api at it through `BILLING_HTTP_URL`. Nothing in cire calls it until
+`VENDOR_BILLING_CHECKOUT_ENABLED` or `VENDOR_BILLING_ENFORCED` is `true` in
+`cire/api/.env` ([[cire-vendor-billing]]). A checkout's page is a `checkout.stripe.com`
+address that does not exist: pay it with the `complete` route below and the
+address's last segment. The E2E suite runs it too, on port 8790, and refuses to
+start while another process holds that port.
 
 | Part | What runs locally |
 |---|---|
@@ -322,16 +336,23 @@ bun run --cwd tools/local-billing start
 | `POST /__local/stripe/sessions/<id>/expire-quietly` | The session runs out and its event is lost, so only the cron finds it |
 | `POST /__local/stripe/subscriptions/<id>/cancel` | The subscription ends: `customer.subscription.deleted` |
 
-The Stripe routes answer 404 for an id local Stripe does not hold, and 409 for
+Every `/__local/*` route answers 503 until the database is migrated, which the
+E2E launcher waits out. The Stripe routes answer 404 for an id local Stripe does not hold, and 409 for
 a session that is not open, a subscription session whose customer is
 deleted, or a subscription already cancelled.
 
 The runner refuses to start, naming the variable and never its value, when
 `BILLING_LOCAL_HOST` is not `127.0.0.1`, `localhost` or `::1`, when
 `BILLING_STRIPE_SECRET_KEY` is not an `sk_test_` or `rk_test_` key, or when
-`BILLING_EVENTS_URL` is not a bare loopback origin. The bridge answers 403 to a
+`BILLING_EVENTS_URL` is not a bare loopback origin. When it fails later, on saved
+state from another version for one, it says why, names the state directory to
+remove and exits 1; under `turbo dev` that stops the other dev servers with it.
+The bridge answers 403 to a
 request whose `Host` is not a loopback name (`localhost`, `127.0.0.1`, `[::1]`,
-`*.localhost`) or that carries an `Origin` header, which every browser `POST`
+`*.localhost`), that a proxy passed on for another machine (an
+`X-Forwarded-For` address that is not loopback, or an `X-Forwarded-Host` that is
+not such a name, as in portless's LAN and tunnel modes), or that carries an
+`Origin` header, which every browser `POST`
 and every cross-origin request carries, and to `/__local/*` when a browser
 marks it `Sec-Fetch-Site` other than `none`; 415 to a call without
 `content-type: application/json`; 400 to a body that is not a JSON array; and
@@ -348,7 +369,7 @@ its own Workers hold, and local Stripe needs the Worker's Stripe key.
 
 | Variable | Default |
 |---|---|
-| `BILLING_LOCAL_HOST`, `BILLING_LOCAL_PORT` | `127.0.0.1`, `8790`; port `0` takes any free port |
+| `BILLING_LOCAL_HOST`, `BILLING_LOCAL_PORT` | `127.0.0.1`; the `PORT` portless sets, else `8790`; port `0` takes any free port |
 | `BILLING_LOCAL_STATE` | `.local-billing/` at the repository root, which git ignores. It holds the D1, `stripe.json` and the bundle; to start again, remove the directory whole |
 | `BILLING_LOCAL_CRON` | on; `off` stops it |
 | `BILLING_STRIPE_SECRET_KEY` | unset: a new `sk_test_local_` key drawn at each boot, which never leaves the machine |

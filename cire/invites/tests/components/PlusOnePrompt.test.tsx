@@ -46,9 +46,20 @@ const reply = (
   status: "attending",
   dietary: "",
   dietaryPresets: [],
-  dietaryConsentCurrent: false,
+  consentCurrent: false,
   ...extra,
 });
+
+const samLamb = {
+  questionId: "meal",
+  eventId: "e1",
+  guestId: "g-sam",
+  optionId: "lamb",
+  textValue: null,
+  boolValue: null,
+  optionRetired: false,
+  asked: true,
+};
 
 function household(members: FamilyMember[], rsvps: RsvpSummary[] = []): ClaimResult {
   return { publicId: "LEE-OAK-AB12", familyName: "Lee", members, events: [], rsvps };
@@ -61,6 +72,7 @@ function renderPrompt(initial: ClaimResult, closed = false) {
       apiUrl={API}
       members={result().members}
       rsvps={result().rsvps}
+      answers={result().answers}
       closed={closed}
       onChange={(update) => setResult(update(result()))}
     />
@@ -223,7 +235,7 @@ describe("PlusOnePrompt — naming a guest", () => {
     await waitFor(() => expect(screen.getByText(/already added/)).toBeTruthy());
     const notice = screen.getByText(/already added/).textContent ?? "";
     expect(notice).toMatch(/changed to Sam Park/);
-    expect(notice).toMatch(/were cleared/);
+    expect(notice).toMatch(/The dietary requirements given for them were cleared/);
   });
 
   it("explains a refusal and keeps what was typed", async () => {
@@ -306,7 +318,7 @@ describe("PlusOnePrompt — a named guest", () => {
     const { result } = renderPrompt(
       household(
         [bo, sam],
-        [reply("g-sam", "e1", { dietaryPresets: ["nuts"], dietaryConsentCurrent: true })],
+        [reply("g-sam", "e1", { dietaryPresets: ["nuts"], consentCurrent: true })],
       ),
     );
 
@@ -317,7 +329,95 @@ describe("PlusOnePrompt — a named guest", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
 
     await waitFor(() => expect(screen.getByText(/were cleared/)).toBeTruthy());
-    expect(result().rsvps[0]).toMatchObject({ dietaryPresets: [], dietaryConsentCurrent: false });
+    expect(result().rsvps[0]).toMatchObject({ dietaryPresets: [], consentCurrent: false });
+  });
+
+  it.each([
+    [
+      "their meal choice and answers alone",
+      [],
+      { answersCleared: true },
+      "meal choice and answers",
+    ],
+    [
+      "everything on file",
+      ["nuts"],
+      { answersCleared: true, dietaryCleared: true },
+      "dietary requirements, meal choice and answers",
+    ],
+  ])("warns that a new name clears %s, and says so after", async (_, presets, cleared, what) => {
+    fetchMock.mockResolvedValue(
+      json(
+        200,
+        savedSam({
+          created: false,
+          ...cleared,
+          plusOne: { ...savedSam().plusOne, firstName: "Alex", lastName: "" },
+        }),
+      ),
+    );
+    const rows = [
+      reply("g-sam", "e1", { dietaryPresets: presets }),
+      reply("g-bo", "e1", { dietaryPresets: ["vegan"] }),
+    ];
+    const { result } = renderPrompt({
+      ...household([bo, sam], rows),
+      answers: [samLamb, { ...samLamb, guestId: "g-bo" }],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    expect(screen.getByText(`Changing the name clears the ${what} you gave for Sam.`)).toBeTruthy();
+    fireEvent.input(firstName(), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(`The ${what} given for them were cleared. Add them again under Respond.`),
+      ).toBeTruthy(),
+    );
+    expect(result().answers).toMatchObject([{ guestId: "g-bo" }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    expect(screen.queryByText(/Changing the name clears/)).toBeNull();
+  });
+
+  it("says what a new name cleared when the answer to an earlier try was lost", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("net"));
+    const alex = { ...savedSam().plusOne, firstName: "Alex" };
+    fetchMock.mockResolvedValueOnce(json(200, savedSam({ plusOne: alex, created: false })));
+    const given = { dietary: "No sesame", consentCurrent: true };
+    const { result } = renderPrompt({
+      ...household([bo, sam], [reply("g-sam", "e1", given)]),
+      answers: [samLamb],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    fireEvent.input(firstName(), { target: { value: "Alex" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(
+      await screen.findByText(
+        "The dietary requirements, meal choice and answers given for them were cleared. Add them again under Respond.",
+      ),
+    ).toBeTruthy();
+    expect(result().rsvps).toEqual([reply("g-sam", "e1")]);
+    expect(result().answers).toEqual([]);
+  });
+
+  it.each([
+    ["nothing when nothing went", false, null],
+    [
+      "what another device had given",
+      true,
+      "The meal choice and answers given for them were cleared. Add them again under Respond.",
+    ],
+  ])("says, when the same name is saved again, %s", async (_, answersCleared, words) => {
+    fetchMock.mockResolvedValue(json(200, savedSam({ created: false, answersCleared })));
+    const rows = [reply("g-sam", "e1", { dietary: "No sesame" })];
+    renderPrompt({ ...household([bo, sam], rows), answers: [samLamb] });
+    fireEvent.click(screen.getByRole("button", { name: "Change name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Change name"));
+    expect(screen.queryByText(/were cleared/)?.textContent ?? null).toBe(words);
   });
 
   it("leaves the name alone when the change is cancelled", () => {
@@ -339,6 +439,33 @@ describe("PlusOnePrompt — a named guest", () => {
     expect(screen.getByText("Sam Park")).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent).toBe("Remove");
+  });
+
+  it.each([
+    ["nobody else is coming", "declined", true],
+    ["somebody else is", "attending", false],
+  ] as const)("says whether the household's answers go with them when %s", (_, status, goes) => {
+    const bus = {
+      questionId: "bus",
+      eventId: "e1",
+      guestId: null,
+      optionId: null,
+      textValue: null,
+      boolValue: true,
+      optionRetired: false,
+      asked: true,
+    };
+    const rows = [reply("g-bo", "e1", { status }), reply("g-sam", "e1")];
+    const answers = [bus, { ...bus, questionId: "wine", guestId: "g-sam" }];
+    renderPrompt({ ...household([bo, sam], rows), answers });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText(/Remove Sam Park\?/).textContent).toBe(
+      `Remove Sam Park? Any replies you've given for them are removed too.${
+        goes
+          ? " Your household's answers for any event nobody else is coming to are removed as well."
+          : ""
+      }`,
+    );
   });
 
   it("removes them, with their replies, and offers the form again", async () => {

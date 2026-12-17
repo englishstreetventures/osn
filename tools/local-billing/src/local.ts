@@ -38,6 +38,8 @@ type StripeAdmin = Pick<
 export interface LocalRoutesOptions {
   /** The boot's secret; a request without it is refused. */
   readonly secret: string;
+  /** False until the Worker's database is migrated; every `/__local/*` route answers 503 until then. */
+  readonly ready: () => boolean;
   readonly stripe: StripeAdmin;
   /** Runs the Worker's scheduled handler once and answers its outcome. */
   readonly scheduled: () => Promise<string>;
@@ -128,6 +130,9 @@ export function createLocalRoutes(options: LocalRoutesOptions): LocalRoutes {
       const delivered =
         options.eventsUrl === null || (answer !== null && answer < 300 && answer >= 200);
       return new Response(null, { status: delivered ? 204 : 502 });
+    }
+    if (path.startsWith("/__local/") && !options.ready()) {
+      return new Response("the billing Worker is starting", { status: 503 });
     }
     if (method === "GET" && path === "/__local/calls") return Response.json(calls);
     if (method === "GET" && path === "/__local/events") return Response.json(events);

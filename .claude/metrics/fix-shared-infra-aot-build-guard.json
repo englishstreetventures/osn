@@ -1,0 +1,192 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/shared-infra-aot-build-guard",
+    "base_sha": "f352874995001425f980edc7d7ff944f1eacc984",
+    "head_sha": "2cad8f84d36eac693d80162ad8a616d626c7e49f",
+    "generated_at": "2026-12-16T08:21:26.815Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": null,
+    "type": null,
+    "labels": []
+  },
+  "complexity": {
+    "declared": null,
+    "method": "none",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-15T11:07:24.985Z",
+    "last_ts": "2026-12-16T08:21:25.784Z",
+    "span_seconds": 76441,
+    "active_seconds": 2250,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 19.542452199999996,
+    "tokens": {
+      "input": 366,
+      "output": 106915,
+      "thinking": 35758,
+      "cache_write_5m": 136529,
+      "cache_write_1h": 579601,
+      "cache_read": 30208088
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 366,
+          "output": 106915,
+          "thinking": 35758,
+          "cache_write_5m": 136529,
+          "cache_write_1h": 579601,
+          "cache_read": 30208088
+        },
+        "usd_equivalent": 19.542452199999996,
+        "messages": 182
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 1
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 268,
+          "output": 72159,
+          "thinking": 22558,
+          "cache_write_5m": 0,
+          "cache_write_1h": 579601,
+          "cache_read": 25723590
+        },
+        "usd_equivalent": 16.370496,
+        "messages": 136
+      },
+      "subagent": {
+        "tokens": {
+          "input": 98,
+          "output": 34756,
+          "thinking": 13200,
+          "cache_write_5m": 136529,
+          "cache_write_1h": 0,
+          "cache_read": 4484498
+        },
+        "usd_equivalent": 3.171956200000001,
+        "messages": 47
+      }
+    },
+    "effort": {
+      "medium": 135,
+      "high": 47
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 12,
+      "docs": 1,
+      "config": 0,
+      "source": 2
+    },
+    "loc": {
+      "generated": {
+        "added": 8,
+        "deleted": 0
+      },
+      "test": {
+        "added": 74,
+        "deleted": 2
+      },
+      "docs": {
+        "added": 4,
+        "deleted": 4
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 147,
+        "deleted": 29
+      }
+    },
+    "packages": [
+      "cire/infra",
+      "musubi/infra",
+      "shared/infra",
+      "zap/infra"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 2,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 561203,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 167,
+      "Skill": 12,
+      "EnterWorktree": 1,
+      "Write": 1,
+      "Agent": 1,
+      "Read": 1,
+      "SubagentHandback": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 1
+    },
+    "requests": {
+      "main": 135,
+      "subagent": 47,
+      "with_tools": 181,
+      "with_one_tool": 179,
+      "context_median": 153280,
+      "context_p90": 279275
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 4,
+    "located": 4,
+    "acted_on": 3,
+    "paired": 4,
+    "acted_on_paired": 3,
+    "control_changed": 0,
+    "acted_on_by_test": 1,
+    "acted_on_paired_by_test": 1
+  }
+}

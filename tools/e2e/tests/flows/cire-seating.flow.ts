@@ -6,6 +6,16 @@ import { unzipSync } from "fflate";
 
 import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
+  answersFor,
+  choicesFor,
+  chosenIn,
+  consentBox,
+  openRsvpForm,
+  saveRsvpForm,
+  shootRsvpForm,
+  wordsBeside,
+} from "../support/cire-rsvp-form";
+import {
   claimFromOrganiserAddress,
   expect,
   onSuiteClock,
@@ -533,6 +543,54 @@ async function readMeals(page: Page): Promise<string> {
   ].join(" | ");
 }
 
+const HOUSEHOLD_HEADING = "For your household";
+const mealOptions = questions.meal.options.join(" | ");
+
+async function rejectStorage(page: Page): Promise<void> {
+  const prompt = page.getByRole("dialog", { name: "Privacy choices" });
+  await expect(prompt).toBeVisible({ timeout: 60_000 });
+  await prompt.getByRole("button", { name: "Reject all" }).click();
+  await expect(prompt).toBeHidden();
+}
+
+function storedAnswers(): string {
+  const row = queryOne<{ held: string | null }>(
+    DB_FILES.cire,
+    `SELECT group_concat(line, ' | ') AS held FROM (
+       SELECT g.first_name || ': ' || o.label AS line
+         FROM rsvp_answers a
+         JOIN guests g ON g.id = a.guest_id
+         JOIN families f ON f.id = g.family_id
+         JOIN rsvp_question_options o ON o.id = a.option_id
+        WHERE f.public_id = ?1 AND a.event_id = ?2
+       UNION ALL
+       SELECT 'household: ' || CASE h.bool_value WHEN 1 THEN 'yes' ELSE 'no' END
+         FROM rsvp_household_answers h
+         JOIN families f ON f.id = h.family_id
+        WHERE f.public_id = ?1 AND h.event_id = ?2
+        ORDER BY line)`,
+    questions.householdCode,
+    eventId,
+  );
+  return row?.held ?? "none";
+}
+
+function consentOnFile(): string {
+  const row = queryOne<{ held: string | null }>(
+    DB_FILES.cire,
+    `SELECT group_concat(line, ' | ') AS held FROM (
+       SELECT g.first_name || ': ' || coalesce(r.dietary_consent_version, 'none') AS line
+         FROM rsvps r
+         JOIN guests g ON g.id = r.guest_id
+         JOIN families f ON f.id = g.family_id
+        WHERE f.public_id = ? AND r.event_id = ?
+        ORDER BY g.first_name)`,
+    questions.householdCode,
+    eventId,
+  );
+  return row?.held ?? "none";
+}
+
 async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
   const asked = await flow.step(
     "ask a meal and a household question, then reword both",
@@ -571,18 +629,28 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
     },
   );
   const [lamb, barramundi] = asked.meal.options;
+  const [lambWords, barramundiWords] = questions.meal.options;
 
   const guestContext = await context.browser()!.newContext();
   await claimFromOrganiserAddress(guestContext);
   const guestPage = await flow.newPage(guestContext);
-  const reply = (body: object) =>
-    callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
-      memberGuestId: ada.guestId,
-      ...body,
-    });
+  const guestForm = {
+    for: (heading: string) => answersFor(guestPage.getByRole("dialog"), heading),
+    meal: (name: string) => choicesFor(guestForm.for(name), questions.meal.prompt),
+    bus: () => choicesFor(guestForm.for(HOUSEHOLD_HEADING), questions.bus.prompt),
+    tick: () => consentBox(guestPage.getByRole("dialog")),
+    held: async () =>
+      [
+        `${ada.name}: ${await chosenIn(guestForm.meal(ada.name))}`,
+        `${bo.name}: ${await chosenIn(guestForm.meal(bo.name))}`,
+        `${plusOneName}: ${await chosenIn(guestForm.meal(plusOneName))}`,
+        `bus: ${await chosenIn(guestForm.bus())}`,
+        (await guestForm.tick().isChecked()) ? "ticked" : "unticked",
+      ].join(" | "),
+  };
 
-  const answered = await flow.step(
-    "open the invitation as the Alpha household, name a plus-one, and answer for three",
+  const claimed = await flow.step(
+    "open the invitation as the Alpha household, and answer as Ada",
     async () => {
       const claim = guestPage.waitForResponse(
         (r) => r.url() === `${ORIGINS.cireApi}/api/claim` && r.request().method() === "POST",
@@ -591,61 +659,101 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${questions.householdCode}`,
       );
       const body = (await (await claim).json()) as {
-        events: { id: string; questions?: (AskedQuestion & { prompt: string })[] }[];
+        events: { id: string; questions?: { prompt: string }[] }[];
       };
+      await rejectStorage(guestPage);
+      await guestPage
+        .getByRole("group", { name: "Who are you?" })
+        .getByRole("button", { name: "Ada", exact: true })
+        .click();
+      await expect(guestPage.getByText("Answering as Ada")).toBeVisible();
       const shown = body.events.find((e) => e.id === eventId)?.questions ?? [];
-      const questionNow = (prompt: string) => shown.find((q) => q.prompt === prompt);
-      const mealShown = questionNow(questions.meal.prompt);
-      const busShown = questionNow(questions.bus.prompt);
-      const [lambShown, barramundiShown] = mealShown?.options ?? [];
-      const chosen = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/claim/member`, {
-        guestId: ada.guestId,
-      });
-      expect(chosen.status, "Ada answers").toBe(200);
-      const named = await callApi<{ plusOne: { guestId: string } }>(
-        guestPage,
-        "PUT",
-        `${ORIGINS.cireApi}/api/plus-one/${ada.guestId}`,
-        questions.plusOne,
-      );
-      expect(named.status, "plus-one named").toBe(200);
-      const plusOneId = named.json().plusOne.guestId;
-      const attending = { eventId, status: "attending", dietaryConsent: true };
-      const chooses = (guestId: string, option?: { id: string }) => ({
-        questionId: mealShown?.id,
-        rev: mealShown?.rev,
-        guestId,
-        optionId: option?.id,
-      });
-      const saved = await reply({
-        rsvps: [
-          { ...attending, guestId: ada.guestId },
-          { ...attending, guestId: bo.guestId },
-          {
-            ...attending,
-            guestId: plusOneId,
-            dietaryPresets: ["shellfish"],
-            dietaryAttestation: questions.plusOneConsent,
-            dietaryAttestedName: plusOneName,
-          },
-        ],
-        consentVersion: questions.guestConsent,
-        answers: [
-          chooses(ada.guestId, lambShown),
-          chooses(bo.guestId, lambShown),
-          chooses(plusOneId, barramundiShown),
-          { questionId: busShown?.id, rev: busShown?.rev, boolValue: true },
-        ],
-      });
-      return { status: saved.status, prompts: shown.map((q) => q.prompt).join(" | ") };
+      return shown.map((q) => q.prompt).join(" | ");
     },
   );
   flow.check(
     "the household's claim carries the couple's questions, in order",
     `${questions.meal.prompt} | ${questions.bus.prompt}`,
-    answered.prompts,
+    claimed,
   );
+
+  await flow.step("name Ada's plus-one on the page", async () => {
+    await guestPage.getByLabel("First name").fill(questions.plusOne.firstName);
+    await guestPage.getByLabel("Last name").fill(questions.plusOne.lastName);
+    await guestPage.getByRole("button", { name: "Add guest" }).click();
+    await expect(guestPage.getByText(plusOneName, { exact: true })).toBeVisible();
+  });
+
+  const asking = await flow.step("open the Reception's form, and say Pat is coming", async () => {
+    const sheet = await openRsvpForm(guestPage, "Reception");
+    await guestForm
+      .for(plusOneName)
+      .getByRole("button", { name: "Attending", exact: true })
+      .click();
+    const meal = guestForm.meal(plusOneName);
+    await expect(meal).toBeVisible();
+    await expect(guestForm.bus()).toBeVisible();
+    const offered = await meal
+      .getByRole("radio")
+      .evaluateAll((radios) =>
+        radios.map((radio) => radio.closest("label")?.textContent?.trim() ?? "").join(" | "),
+      );
+    await shootRsvpForm(guestPage, "questions-unanswered", guestForm.meal(ada.name));
+    return { offered, boxes: await consentBox(sheet).count() };
+  });
+  flow.check("each dish is offered, in the couple's order", mealOptions, asking.offered);
+  flow.check("a form holding nothing asks for no consent", 0, asking.boxes);
+
+  const answered = await flow.step(
+    "two lambs, Pat's barramundi and shellfish, yes to the bus, and one tick",
+    async () => {
+      const sheet = guestPage.getByRole("dialog");
+      await guestForm.meal(ada.name).getByRole("radio", { name: lambWords }).check();
+      await guestForm.meal(bo.name).getByRole("radio", { name: lambWords }).check();
+      await guestForm.meal(plusOneName).getByRole("radio", { name: barramundiWords }).check();
+      await guestForm
+        .for(plusOneName)
+        .locator("label")
+        .filter({ has: guestPage.getByRole("checkbox", { name: "Shellfish", exact: true }) })
+        .click();
+      await guestForm.bus().getByRole("radio", { name: "Yes", exact: true }).check();
+      const words = await wordsBeside(guestForm.tick());
+      const boxes = await guestForm.tick().count();
+      const opened = await guestForm.tick().isChecked();
+      await guestForm.tick().check();
+      await shootRsvpForm(guestPage, "questions-answered", guestForm.tick());
+      return { words, boxes, opened, status: await saveRsvpForm(guestPage, sheet) };
+    },
+  );
+  flow.check(
+    "one box names everyone the answers are about",
+    `1 ${questions.consentWords}`,
+    `${answered.boxes} ${answered.words}`,
+  );
+  flow.check("the box opens unticked over a first answer", false, answered.opened);
   flow.check("the household's answers are saved", 200, answered.status);
+  flow.check(
+    "each answer is stored for the person it is about",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+  flow.check(
+    "each reply records the words its person agreed to",
+    `Ada: ${questions.guestConsent} | Bo: ${questions.guestConsent} | Pat: ${questions.plusOneConsent}`,
+    consentOnFile(),
+  );
+
+  const reloaded = await flow.step("reload the invitation and open the form again", async () => {
+    await guestPage.reload();
+    await openRsvpForm(guestPage, "Reception");
+    await expect(guestForm.bus()).toBeVisible();
+    return guestForm.held();
+  });
+  flow.check(
+    "the answers come back chosen, and the box ticked",
+    `${ada.name}: ${lambWords} | ${bo.name}: ${lambWords} | ${plusOneName}: ${barramundiWords} | bus: Yes | ticked`,
+    reloaded,
+  );
 
   const before = await flow.step("read the meals as the organiser", () => readMeals(page));
   flow.check(
@@ -654,19 +762,143 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
     before,
   );
 
-  const changed = await flow.step(
-    "decline for Bo, take the barramundi off the menu, and give the preview household a meal",
+  const withoutBus = await flow.step("clear the bus answer and save", async () => {
+    const sheet = guestPage.getByRole("dialog");
+    await guestForm
+      .for(HOUSEHOLD_HEADING)
+      .getByRole("button", { name: /^Clear/ })
+      .click();
+    return saveRsvpForm(guestPage, sheet);
+  });
+  flow.check("the cleared answer is saved", 200, withoutBus);
+  flow.check(
+    "only the cleared answer is gone",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords}`,
+    storedAnswers(),
+  );
+
+  const renaming = await flow.step("ask to change Pat's name, and think again", async () => {
+    await guestPage.getByRole("button", { name: "Change name" }).click();
+    const warning = guestPage.getByText("Changing the name clears");
+    await expect(warning).toBeVisible();
+    const words = (await warning.textContent())?.trim() ?? "";
+    await guestPage.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(warning).toBeHidden();
+    return words;
+  });
+  flow.check(
+    "a new name says what it clears",
+    `Changing the name clears the dietary requirements, meal choice and answers you gave for ${questions.plusOne.firstName}.`,
+    renaming,
+  );
+
+  const busYesAndBoNo = async () => {
+    await guestForm.bus().getByRole("radio", { name: "Yes", exact: true }).check();
+    await guestForm
+      .for(bo.name)
+      .getByRole("button", { name: "Not attending", exact: true })
+      .click();
+  };
+
+  const declined = await flow.step("answer the bus again, and decline for Bo", async () => {
+    const sheet = await openRsvpForm(guestPage, "Reception");
+    const opened = await guestForm.tick().isChecked();
+    await busYesAndBoNo();
+    const asksAgain = !(await guestForm.tick().isChecked());
+    await guestForm.tick().check();
+    const warning = guestForm.for(bo.name).getByText("Saving this reply removes");
+    await expect(warning).toBeVisible();
+    await expect(guestForm.meal(bo.name)).toBeHidden();
+    await shootRsvpForm(guestPage, "answers-removed-by-a-no", warning);
+    const words = (await warning.textContent())?.trim() ?? "";
+    return { words, opened, asksAgain, status: await saveRsvpForm(guestPage, sheet) };
+  });
+  flow.check("the box opens ticked over answers already agreed to", true, declined.opened);
+  flow.check("a new answer unticks it", true, declined.asksAgain);
+  flow.check(
+    "a no says what it removes",
+    "Saving this reply removes Bo's meal choice and answers.",
+    declined.words,
+  );
+  flow.check("Bo's no is saved", 200, declined.status);
+  flow.check(
+    "Bo's answer goes with the no, and nobody else's",
+    `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+
+  const twoPhones = await flow.step(
+    "another phone says Bo is coming, and this page, still showing his no, clears the bus answer",
     async () => {
-      const declined = await reply({
-        rsvps: [{ guestId: bo.guestId, eventId, status: "declined" }],
+      const other = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+        memberGuestId: ada.guestId,
+        consentVersion: questions.guestConsent,
+        rsvps: [{ guestId: bo.guestId, eventId, status: "attending", dietaryConsent: true }],
+        answers: [
+          {
+            questionId: asked.meal.id,
+            guestId: bo.guestId,
+            rev: asked.meal.rev,
+            optionId: lamb?.id,
+          },
+        ],
       });
+      const sheet = await openRsvpForm(guestPage, "Reception");
+      const boSays = (words: string) =>
+        guestForm.for(bo.name).getByRole("button", { name: words, exact: true, pressed: true });
+      await expect(boSays("Not attending")).toBeVisible();
+      await guestForm
+        .for(HOUSEHOLD_HEADING)
+        .getByRole("button", { name: /^Clear/ })
+        .click();
+      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      const told = sheet.getByRole("alert");
+      await expect(told).toBeVisible();
+      await expect(boSays("Attending")).toBeVisible();
+      await shootRsvpForm(guestPage, "changed-on-another-phone", told);
+      const chosen = await chosenIn(guestForm.meal(bo.name));
+      return { other: other.status, told: (await told.textContent()) ?? "", chosen };
+    },
+  );
+  flow.check("the other phone's save lands", 200, twoPhones.other);
+  flow.check(
+    "the page says what changed, and stays open",
+    "Error: Bo's reply was changed to Attending while this page was open. Please check it.",
+    twoPhones.told,
+  );
+  flow.check("it shows the meal Bo chose", lambWords, twoPhones.chosen);
+  flow.check(
+    "Bo's reply and meal stay as the other phone left them",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords}`,
+    storedAnswers(),
+  );
+
+  const declinedAgain = await flow.step("decline for Bo again, seeing his yes", async () => {
+    await busYesAndBoNo();
+    await guestForm.tick().check();
+    return saveRsvpForm(guestPage, guestPage.getByRole("dialog"));
+  });
+  flow.check("the second no is saved", 200, declinedAgain);
+  flow.check(
+    "the answers are back to where they were",
+    `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+
+  const changed = await flow.step(
+    "take the barramundi off the menu, and give the preview household a meal",
+    async () => {
       const retired = await callApi(
         page,
         "PUT",
         `${WEDDING_API}/rsvp-questions/${asked.meal.id}/options/${barramundi?.id}/retired`,
         { retired: true },
       );
-      const minted = await callApi(page, "POST", `${WEDDING_API}/preview-code`);
+      const minted = await callApi<{ publicId: string }>(
+        page,
+        "POST",
+        `${WEDDING_API}/preview-code`,
+      );
       const preview = queryOne<{ id: string }>(
         DB_FILES.cire,
         "SELECT g.id AS id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.wedding_id = ? AND f.kind = 'host'",
@@ -687,10 +919,10 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
         preview?.id ?? "missing",
         lamb?.id ?? "missing",
       );
-      return `${declined.status} ${retired.status} ${minted.status}`;
+      return { statuses: `${retired.status} ${minted.status}`, code: minted.json().publicId };
     },
   );
-  flow.check("declined, retired and previewed", "200 200 200", changed);
+  flow.check("retired and previewed", "200 200", changed.statuses);
 
   const after = await flow.step("read the meals again", () => readMeals(page));
   flow.check(
@@ -698,15 +930,49 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
     "3 attending | Slow-roast lamb 1 | Pumpkin pie 0 | needs review: Pat (Barramundi) | no choice: Cy",
     after,
   );
+
+  const offMenu = await flow.step("reload: the form says Pat's dish is gone", async () => {
+    await guestPage.reload();
+    await openRsvpForm(guestPage, "Reception");
+    const notice = guestForm.for(plusOneName).getByText("no longer on offer");
+    await expect(notice).toBeVisible();
+    await shootRsvpForm(guestPage, "choice-no-longer-offered", notice);
+    return `${(await notice.textContent())?.trim()} Chosen: ${await chosenIn(guestForm.meal(plusOneName))}`;
+  });
   flow.check(
-    "Bo's answer stays stored behind the no",
-    1,
-    queryOne<{ n: number }>(
-      DB_FILES.cire,
-      "SELECT count(*) AS n FROM rsvp_answers WHERE guest_id = ? AND question_id = ?",
-      bo.guestId,
-      asked.meal.id,
-    )?.n ?? -1,
+    "a dish taken off the menu asks for another, with none chosen",
+    `${barramundiWords} is no longer on offer. Please choose again. Chosen: none`,
+    offMenu,
+  );
+
+  const previewed = await flow.step("open the couple's preview, and its form", async () => {
+    const previewContext = await context.browser()!.newContext();
+    await claimFromOrganiserAddress(previewContext);
+    const previewPage = await flow.newPage(previewContext);
+    await previewPage.goto(
+      `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${encodeURIComponent(changed.code)}`,
+    );
+    await expect(previewPage.getByText("Preview mode. Every event is shown")).toBeVisible();
+    await rejectStorage(previewPage);
+    const sheet = await openRsvpForm(previewPage, "Reception");
+    const prompts = sheet.getByRole("radiogroup");
+    await expect(prompts).toHaveCount(2);
+    await shootRsvpForm(previewPage, "host-preview", prompts.first());
+    const names = await prompts.evaluateAll((groups) =>
+      groups
+        .map((group) => {
+          const id = group.getAttribute("aria-labelledby") ?? "";
+          return document.getElementById(id)?.textContent?.trim() ?? "missing";
+        })
+        .join(" | "),
+    );
+    await previewContext.close();
+    return names;
+  });
+  flow.check(
+    "the couple's preview asks what a guest is asked",
+    `${questions.meal.prompt} | ${questions.bus.prompt}`,
+    previewed,
   );
 
   const putBack = async () => {
@@ -722,7 +988,10 @@ async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
       await retire(asked.meal),
       await retire(asked.bus),
       await callApi(guestPage, "DELETE", `${ORIGINS.cireApi}/api/plus-one/${ada.guestId}`),
-      await reply({ rsvps: [{ guestId: bo.guestId, eventId, status: "attending" }] }),
+      await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+        memberGuestId: ada.guestId,
+        rsvps: [{ guestId: bo.guestId, eventId, status: "attending" }],
+      }),
       await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
         allowed: false,
       }),

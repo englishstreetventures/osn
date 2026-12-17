@@ -236,7 +236,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 235249 B | 235300 B *(raised for Solid 2, then for guest email — see below)* |
+| cire/invites | worker | 244641 B | 244700 B *(raised for Solid 2, then for guest email, the shared dialogs and the RSVP form's questions — see below)* |
 | cire/host | static | 604202 B | 604202 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks — see below)* |
 | cire/vendor | static | 154862 B | 154862 B *(raised for Solid 2, then two shared fixes — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
@@ -1019,6 +1019,31 @@ cost of a motion-class library, so one such mistake still trips the warning.
 *Measured 2026-10-26 — `rm -rf cire/invites/dist && bun run --cwd cire/invites
 build` on `origin/main` at `9eeced131`, then
 `scripts/guard-bundle-size.sh cire/invites`.*
+
+### `cire/invites` went up for the RSVP form's questions
+
+The couple's questions and the meal choice on the RSVP form
+([[cire-rsvp-questions#The form on the invite]]) take the guest Worker from
+**235318 B** to **244444 B**, **+9126 B**. No dependency was added; the bytes
+are the feature's own code:
+
+| Chunk | Change |
+|---|---:|
+| `EventSheet`: the form, its controls, the action bar that says why a save was refused, and the shared radio group | +4982 B |
+| `rsvp-answers`: what the form shows, covers and sends | +2556 B |
+| `PlusOnePrompt`, and the chunks every page shares | +1588 B |
+
+`rsvp-answers` is a chunk of its own because only the event sheet and the
+plus-one prompt import it, both of them lazy. `claim-session.ts`, which every
+invite page loads first, hands the questions on unread for that reason: reading
+them there put the whole module, 2951 B gzip, in the first load of every visit.
+The threshold is the measured total rounded up to the next 100 B.
+
+*Measured 2026-12-16 — `rm -rf cire/invites/dist && CLAUDECODE= bun run --cwd
+cire/invites build` three times on `feat/cire-invites-rsvp-questions-meals`
+(244444 B, then 244443 B twice), and once with `cire/invites/src` and
+`cire/ui/src` taken from `c0fac26aa`, reading the total the guard prints; each
+chunk by `gzip -nc` over `dist/server`.*
 
 ### `cire/invites` went up for the household member step
 

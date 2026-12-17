@@ -6,7 +6,15 @@ export type BillingBindingCall =
   | { readonly method: "status"; readonly input: { readonly ref: string } }
   | { readonly method: "checkout"; readonly input: Parameters<BillingBinding["checkout"]>[0] }
   | { readonly method: "portal"; readonly input: Parameters<BillingBinding["portal"]>[0] }
-  | { readonly method: "catalogue"; readonly input: null };
+  | { readonly method: "catalogue"; readonly input: null }
+  | {
+      readonly method: "purchaseStatus" | "completePurchase" | "refundPurchase";
+      readonly input: { readonly reference: string };
+    }
+  | {
+      readonly method: "acknowledgePurchase";
+      readonly input: Parameters<BillingBinding["acknowledgePurchase"]>[0];
+    };
 
 /** The answer every method gives when a case names none: the Worker could not say. */
 export const BILLING_UNAVAILABLE = { ok: false, error: "unavailable" } as const;
@@ -41,6 +49,30 @@ export function fakeBillingBinding(over: Partial<BillingBinding> = {}): {
     catalogue: () => {
       calls.push({ method: "catalogue", input: null });
       return over.catalogue ? over.catalogue() : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    purchaseStatus: (input) => {
+      calls.push({ method: "purchaseStatus", input });
+      return over.purchaseStatus
+        ? over.purchaseStatus(input)
+        : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    completePurchase: (input) => {
+      calls.push({ method: "completePurchase", input });
+      return over.completePurchase
+        ? over.completePurchase(input)
+        : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    refundPurchase: (input) => {
+      calls.push({ method: "refundPurchase", input });
+      return over.refundPurchase
+        ? over.refundPurchase(input)
+        : Promise.resolve(BILLING_UNAVAILABLE);
+    },
+    acknowledgePurchase: (input) => {
+      calls.push({ method: "acknowledgePurchase", input });
+      return over.acknowledgePurchase
+        ? over.acknowledgePurchase(input)
+        : Promise.resolve(BILLING_UNAVAILABLE);
     },
   };
   return { binding, calls };

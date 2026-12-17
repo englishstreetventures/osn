@@ -21,7 +21,7 @@ related:
   - "[[observability-setup]]"
 packages:
   - "@cire/api"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-17
 ---
 
 # D1 Read Replication and the Sessions API
@@ -83,9 +83,9 @@ routes. The seam is `cire/api/src/db/d1-session.ts`:
 
 | Piece | Lifetime | Job |
 |---|---|---|
-| `createSessionRoutedClient(binding, entry)` | One per isolate for `fetch`; one per invocation for `scheduled` | A stable `{ prepare, batch }` the Drizzle handle is built over. Each call delegates to whichever session is current. `entry` (`"fetch"` or `"scheduled"`) labels the queries that found none. |
+| `createSessionRoutedClient(binding, entry)` | One per isolate for `fetch`; one per invocation for `scheduled` and `queue` | A stable `{ prepare, batch }` the Drizzle handle is built over. Each call delegates to whichever session is current. `entry` (`"fetch"`, `"scheduled"` or `"queue"`) labels the queries that found none. |
 | `withD1Session(session, body)` | One per request | Puts a session on an `AsyncLocalStorage` for the duration of `body`. |
-| `runInD1Session(d1, body)` | One per request | Opens a fresh session and does the above. Called in `fetch`, wrapping the entire dispatch, and once around each of the six `scheduled` sweeps. |
+| `runInD1Session(d1, body)` | One per request | Opens a fresh session and does the above. Called in `fetch`, wrapping the entire dispatch; once around each `scheduled` sweep; and in `queue` once around the batch and once around each settle round's read of cire's records. |
 
 `node:async_hooks` is available because the Worker sets `nodejs_compat`.
 
@@ -114,8 +114,8 @@ shim reports it itself:
 
 | Signal | When | Where to read it |
 |---|---|---|
-| Counter `cire.d1.session_missing`, attribute `entry` (`fetch` or `scheduled`) | Every query prepared on the raw binding. A batch is not counted again, since its statements were counted as they were prepared | Nowhere on a deployed tier yet: metrics are a no-op on workerd until a metric reader exists (see [[observability-setup]], Runtime split) |
-| Warning `D1 query ran outside a session, so it went to the primary`, field `entry` | The first such query per client: once per isolate for `fetch`, once per cron run for `scheduled` | Workers Logs for `cire-api` |
+| Counter `cire.d1.session_missing`, attribute `entry` (`fetch`, `scheduled` or `queue`) | Every query prepared on the raw binding. A batch is not counted again, since its statements were counted as they were prepared | Nowhere on a deployed tier yet: metrics are a no-op on workerd until a metric reader exists (see [[observability-setup]], Runtime split) |
+| Warning `D1 query ran outside a session, so it went to the primary`, field `entry` | The first such query per client: once per isolate for `fetch`, once per cron run for `scheduled`, once per batch for `queue` | Workers Logs for `cire-api` |
 
 Either should read zero. Both say that a context was lost, not where. To find
 the path, drive it through the probe binding in `cire/api/tests/index.test.ts`
@@ -288,6 +288,13 @@ however it is spelt.
   request in `fetch`, one per sweep in `scheduled`. Not per route, not per
   service — a session opened deeper down starts its own bookmark chain and
   re-pays the first-query trip to the primary.
+- **A read that must see another invocation's write opens a session of its
+  own.** Only a session's first query is sure to reach the primary; a later one
+  may be served by a replica that has the session's own writes and not yet
+  somebody else's. An upgrade's settle is the one case
+  ([[cire-upgrades#Settling a purchase the billing Worker holds]]): each round
+  reads cire's records again because another settle may have moved them. That is
+  at most three trips to the primary a message, in a queue run nobody waits on.
 - **Anything that queries after the response is sent must be created inside the
   session scope.** `ctx.waitUntil(p)` only registers `p`; what matters is where
   `p` was created. Each `scheduled` sweep is wrapped for this reason — one

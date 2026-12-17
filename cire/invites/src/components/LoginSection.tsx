@@ -500,6 +500,7 @@ export function LoginSection(props: LoginSectionProps) {
                 apiUrl={props.apiUrl}
                 members={members()}
                 rsvps={props.result?.rsvps ?? []}
+                answers={props.result?.answers}
                 closed={props.rsvpDeadlineState === "closed"}
                 onChange={onChange()}
                 class={`mb-8 ${layout().measure} ${layout().box}`}

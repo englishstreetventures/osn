@@ -158,6 +158,7 @@ describe("the Cire billing Worker's entry", () => {
         "completePurchase",
         "forget",
         "portal",
+        "products",
         "purchase",
         "purchaseStatus",
         "refundPurchase",

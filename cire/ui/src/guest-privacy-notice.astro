@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-15'
+const updated = '2026-12-16'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -204,8 +204,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       <strong>Meal choices and answers to your hosts’ questions</strong> — so your hosts can
       cater for you and plan the day around what you tell them. The basis is the same
       <strong>explicit consent</strong>, yours or that of a guest you bring. Withdraw it by
-      clearing the answer on your invitation, while your reply says you are coming and RSVPs
-      are open, or by asking your hosts or us at any time.
+      clearing the answer on your invitation, or by replying that you are not coming, while
+      RSVPs are open, or by asking your hosts or us at any time.
     </li>
     <li>
       <strong>Your email address</strong> — so your hosts can send you news about the
@@ -324,10 +324,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   <p>
     Your meal choice and answers are seen by whoever opens your invitation with your household’s
     code, and by your hosts and everyone helping them with the guest list; their caterers and the
-    venue may be given them. If your reply changes to not coming, or to maybe, your own meal
-    choice and answers stop showing to your hosts and on your invitation. We keep them with your
-    reply, and they show again if you change it back, until they are cleared or deleted. You can
-    ask us to delete them.
+    venue may be given them. If your reply changes to not coming, we delete your meal choice and
+    your own answers for that event, whoever records it. Answers given for your household go once
+    everyone in it who is invited to that event has said no, and no guest you bring is coming. If
+    your hosts record your reply as maybe, your own meal choice and answers stop showing to your
+    hosts, and your invitation still shows them to your household, so that you can clear them. You
+    can ask us to delete them at any time.
   </p>
   <p>
     Your email address, if one is held, is seen by your hosts and everyone helping them with

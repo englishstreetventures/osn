@@ -9,7 +9,7 @@ related:
   - "[[email]]"
   - "[[production-deploy]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-16
 ---
 # Vendor billing — Cire Vendor Pro and the enquiry gate
 
@@ -31,10 +31,10 @@ Two more variables exist for the local server alone ([`local.ts`](../../cire/api
 
 | Variable | What `local.ts` does with it |
 |---|---|
-| `BILLING_HTTP_URL` | answers the `BILLING` binding from a stand-in over HTTP: each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a loopback origin; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
+| `BILLING_HTTP_URL` | answers the `BILLING` binding over HTTP from a local billing Worker ([[billing-worker#Running it locally]]): each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a bare origin on a loopback host, or an `https` one on `*.localhost`; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
 | `CIRE_LOCAL_VENDOR_CHAT` | when exactly `"true"`, builds the vendor chat client from `ZAP_API_URL` and cire-api's ARC key, as the Worker does. Unset, the local server runs no vendor chat, so `bun run dev`, which exports `ZAP_API_URL`, is unchanged |
 
-The E2E suite sets both (§[[#End to end]]). The local server also reads the three flags from its environment.
+The E2E suite sets both (§[[#End to end]]); under `bun run dev:cire`, `dev-env` sets `BILLING_HTTP_URL` ([[devloop-urls]]), and nothing calls it until a flag in the table above is on in `cire/api/.env`. The local server also reads the three flags from its environment.
 
 ## Routes
 
@@ -120,7 +120,7 @@ Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A ref
 
 ## End to end
 
-`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing stand-in and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). The billing stand-in ([`billing.ts`](../../tools/e2e/src/billing.ts)) answers `check` in the Worker's own shape: an organisation holds `vendor_pro` when its reference is in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) or the flow has switched it on, and any other does not. It stands in for the Worker rather than running it, so the flow does not exercise a Stripe webhook or the RPC binding; the billing Worker's own tests cover those.
+`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing Worker and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). That Worker is the bundle the cire stack deploys, in workerd against local Stripe. The launcher starts a trial for each organisation in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) before any flow, and the flow ends and restarts Lumen's subscription, each through Checkout or a cancel at local Stripe and the signed webhook events that follow ([`billing.ts`](../../tools/e2e/src/billing.ts)). cire-api still reaches it over HTTP rather than the service binding, so the RPC binding is covered by the cire stack's own tests.
 
 On three Crimson weddings and one claimed listing, Lumen Photography:
 
@@ -128,8 +128,8 @@ On three Crimson weddings and one claimed listing, Lumen Photography:
 2. The subscription ends. The first Send answers 409 `replies_by_email`, writes nothing and mails nothing, and the line appears announced, ending "Send again to go ahead.", under the message box and above Send, with the message kept and no toast. The screenshot is `e2e-artifacts/screenshots/cire-registry-money/enquire-replies-by-email.png`.
 3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note and no reply box.
 4. Still unsubscribed, the composer on the second wedding shows the line as it opens, and the message box names it as its description (`enquire-replies-by-email-on-open.png`). The first Send goes by email with no refusal, since the composer sends what its read said: a second mail to Lumen, naming that wedding.
-5. Lumen subscribes again. On the third wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
-6. The stand-in served exactly seven `check` calls for Lumen.
+5. Lumen subscribes again, paid at once since its trial is spent. On the third wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
+6. cire-api made exactly seven `check` calls for Lumen, by the Worker's call ledger (`GET /__local/calls`).
 
 The results go to `e2e-artifacts/results.json` with no ids, thread URLs or whole mail texts, so a rerun matches it byte for byte.
 

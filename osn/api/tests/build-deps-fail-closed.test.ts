@@ -68,6 +68,16 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     ).rejects.toThrow(/expected a public key/i);
   });
 
+  it("throws when the private and public keys are halves of different pairs", async () => {
+    const other = await generateArcKeyPair();
+    await expect(
+      loadJwtKeyPair({
+        OSN_JWT_PRIVATE_KEY: privB64,
+        OSN_JWT_PUBLIC_KEY: b64(await exportJWK(other.publicKey)),
+      }),
+    ).rejects.toThrow(/are not one key pair/);
+  });
+
   it("accepts a genuine private key", async () => {
     const pair = await loadJwtKeyPair({
       OSN_JWT_PRIVATE_KEY: privB64,

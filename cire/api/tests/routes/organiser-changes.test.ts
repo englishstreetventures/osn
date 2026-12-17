@@ -2385,6 +2385,17 @@ describe("a change's warnings are read for its preview only", () => {
         { ...answer, questionId: "rq_song", eventId: reception, guestId: bo.id },
       ])
       .run();
+    db.insert(rsvps)
+      .values({
+        id: "rsvp_bo",
+        guestId: bo.id,
+        eventId: reception,
+        status: "attending",
+        dietaryConsentAt: now,
+        dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+        createdAt: now,
+      })
+      .run();
     const yes = { boolValue: true, answeredBy: "household" as const, updatedAt: now };
     db.insert(rsvpHouseholdAnswers)
       .values([
@@ -2532,6 +2543,146 @@ describe("a change's warnings are read for its preview only", () => {
       [`rsvp_${bo.id}_${reception}`]: [GUEST_RSVP_CONSENT.version, "attending"],
       [`rsvp_${bo.id}_${mehndi}`]: [GUEST_RSVP_CONSENT.version, "attending"],
     });
+  });
+
+  it("takes the household's answer, and the consent it stood on, when an un-invite leaves only members who said no", async () => {
+    const { app, db } = buildApp();
+    const change = async (guestsCsv: string) => {
+      const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+        eventsCsv: EVENTS_CSV,
+        guestsCsv,
+      });
+      const { changeId, warnings } = (await preview.json()) as {
+        changeId: string;
+        warnings: string[];
+      };
+      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+      return warnings.filter((w) => w.includes("RSVP questions"));
+    };
+    const household = (cy: string) =>
+      `${GUESTS_CSV}\n2,Sampleton,Cy,Sampleton,no,${cy}\n2,Sampleton,Di,Sampleton,no,no`;
+    await change(household("yes"));
+    const guest = (name: string) =>
+      db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+    const [ada, bo, cy] = [guest("Ada"), guest("Bo"), guest("Cy")];
+    const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_bus",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: reception,
+        kind: "yes_no",
+        scope: "household",
+        prompt: "?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    for (const { id, status } of [
+      { id: ada.id, status: "attending" as const },
+      { id: bo.id, status: "declined" as const },
+      { id: cy.id, status: "attending" as const },
+    ]) {
+      db.insert(rsvps)
+        .values({
+          id: `rsvp_${id}`,
+          guestId: id,
+          eventId: reception,
+          status,
+          dietaryConsentAt: now,
+          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          createdAt: now,
+        })
+        .run();
+    }
+    db.insert(rsvpHouseholdAnswers)
+      .values(
+        [ada.familyId, bo.familyId].map((familyId) => ({
+          questionId: "rq_bus",
+          eventId: reception,
+          familyId,
+          boolValue: true,
+          answeredBy: "household" as const,
+          updatedAt: now,
+        })),
+      )
+      .run();
+
+    expect(await change(household("no"))).toEqual([]);
+
+    expect(
+      db
+        .select()
+        .from(rsvpHouseholdAnswers)
+        .all()
+        .map((a) => a.familyId),
+    ).toEqual([ada.familyId]);
+    expect(db.select().from(rsvps).where(eq(rsvps.guestId, bo.id)).get()).toMatchObject({
+      status: "declined",
+      dietaryConsentVersion: null,
+      dietaryConsentAt: null,
+    });
+  });
+
+  it("takes the household's answer when the guest whose consent it stood on is removed, though somebody else is coming", async () => {
+    const { app, db } = buildApp();
+    const change = async (guestsCsv: string) => {
+      const preview = await ownerPost(app, `${CHANGES_BASE}/preview`, {
+        eventsCsv: EVENTS_CSV,
+        guestsCsv,
+      });
+      const { changeId } = (await preview.json()) as { changeId: string };
+      expect((await ownerPost(app, `${CHANGES_BASE}/apply`, { changeId })).status).toBe(200);
+    };
+    const withCy = `${GUESTS_CSV}\n2,Sampleton,Cy,Sampleton,no,yes`;
+    await change(withCy);
+    const guest = (name: string) =>
+      db.select().from(guests).where(eq(guests.firstName, name)).get()!;
+    const [bo, cy] = [guest("Bo"), guest("Cy")];
+    const reception = db.select().from(events).where(eq(events.name, "Reception")).get()!.id;
+    const now = new Date();
+    db.insert(rsvpQuestions)
+      .values({
+        id: "rq_bus",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: reception,
+        kind: "yes_no",
+        scope: "household",
+        prompt: "?",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(rsvps)
+      .values(
+        [bo, cy].map(({ id }) => ({
+          id: `rsvp_${id}`,
+          guestId: id,
+          eventId: reception,
+          status: "attending" as const,
+          dietaryConsentAt: id === cy.id ? now : null,
+          dietaryConsentVersion: id === cy.id ? GUEST_RSVP_CONSENT.version : null,
+          createdAt: now,
+        })),
+      )
+      .run();
+    db.insert(rsvpHouseholdAnswers)
+      .values({
+        questionId: "rq_bus",
+        eventId: reception,
+        familyId: bo.familyId,
+        boolValue: true,
+        answeredBy: "household",
+        updatedAt: now,
+      })
+      .run();
+
+    await change(withCy.replace(",Cy,Sampleton,no,yes", ",Cy,Sampleton,no,no"));
+    expect(db.select().from(rsvpHouseholdAnswers).all()).toHaveLength(1);
+    await change(GUESTS_CSV);
+    expect(db.select().from(rsvpHouseholdAnswers).all()).toEqual([]);
+    expect(db.select().from(rsvps).all()).toMatchObject([{ guestId: bo.id, status: "attending" }]);
   });
 
   it("reads no warning to revert a change, by any of the revert's paths", async () => {

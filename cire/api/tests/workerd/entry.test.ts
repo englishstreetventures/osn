@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync, rmSync } from "node:fs";
 
 import type { D1Database } from "@cloudflare/workers-types";
 import type { HubStub } from "@shared/realtime/server";
@@ -17,42 +16,18 @@ import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wedding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { readZip } from "../test-helpers/zip";
+import { BUNDLE_DIR, cireApiBundle } from "./cire-api-bundle";
 
 const HOOK_TIMEOUT_MS = 120_000;
-const API = `${import.meta.dirname}/../..`;
-const OUTDIR = `${API}/.wrangler/entry-test`;
 
-interface BuiltWorker {
-  readonly main: string;
-  readonly routes: readonly string[];
-  readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
-}
-
-function buildEntry(): BuiltWorker {
-  rmSync(OUTDIR, { recursive: true, force: true });
-  const build = Bun.spawnSync(
-    [
-      "bun",
-      `${API}/../../shared/infra/scripts/bundle-worker.ts`,
-      `${API}/../infra/tests/workerd/bundle-source.ts`,
-      "dev",
-      "CireApi",
-      OUTDIR,
-    ],
-    { cwd: API, stdout: "pipe", stderr: "pipe" },
-  );
-  if (build.exitCode !== 0) throw new Error(`bundle-worker failed: ${build.stderr.toString()}`);
-  return JSON.parse(readFileSync(`${OUTDIR}/worker.json`, "utf8"));
-}
-
-let built: BuiltWorker;
+let built: ReturnType<typeof cireApiBundle>;
 let mf: Miniflare;
 
 beforeAll(async () => {
-  built = buildEntry();
+  built = cireApiBundle();
   mf = new Miniflare({
-    modules: [{ type: "ESModule", path: `${OUTDIR}/${built.main}` }],
-    modulesRoot: OUTDIR,
+    modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+    modulesRoot: BUNDLE_DIR,
     compatibilityDate: built.compatibility.date,
     compatibilityFlags: [...built.compatibility.flags],
     d1Databases: { DB: "cire-test-entry" },
@@ -110,8 +85,8 @@ describe("the wedding archive on workerd", () => {
 
   beforeAll(async () => {
     archiveMf = new Miniflare({
-      modules: [{ type: "ESModule", path: `${OUTDIR}/${built.main}` }],
-      modulesRoot: OUTDIR,
+      modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+      modulesRoot: BUNDLE_DIR,
       compatibilityDate: built.compatibility.date,
       compatibilityFlags: [...built.compatibility.flags],
       d1Databases: { DB: "cire-test-archive" },
@@ -195,8 +170,8 @@ describe("the guest email links on workerd", () => {
 
   beforeAll(async () => {
     linksMf = new Miniflare({
-      modules: [{ type: "ESModule", path: `${OUTDIR}/${built.main}` }],
-      modulesRoot: OUTDIR,
+      modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+      modulesRoot: BUNDLE_DIR,
       compatibilityDate: built.compatibility.date,
       compatibilityFlags: [...built.compatibility.flags],
       d1Databases: { DB: "cire-test-links" },

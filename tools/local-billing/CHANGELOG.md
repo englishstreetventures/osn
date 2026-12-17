@@ -1,5 +1,32 @@
 # @tools/local-billing
 
+## 0.3.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+### Patch Changes
+
+- Updated dependencies [99ff893]
+  - @cire/billing@0.2.0
+  - @cire/infra@0.9.0
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+  - @cire/infra@0.8.2
+  - @cire/billing@0.1.0
+
+## 0.2.0
+
+### Minor Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
 ## 0.1.0
 
 ### Minor Changes

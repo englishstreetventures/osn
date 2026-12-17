@@ -244,17 +244,81 @@ describe("createOwnerNotices — an upgrade refund", () => {
     }
   });
 
-  it("says whether it mailed anyone", async () => {
-    const sent = setup({}, ["usr_a"]);
-    const answer = (n: typeof sent) =>
-      Effect.runPromise(
-        n.notices
+  const refusing = (error: ConstructorParameters<typeof EmailError>[0]) =>
+    Layer.succeed(EmailService, {
+      send: () => Effect.die("send should not be called when sendBatch exists"),
+      sendBatch: () => Effect.fail(new EmailError(error)),
+    });
+
+  it.each([
+    ["sent", "every owner was mailed", {}, "usr_a"],
+    ["not_sent", "no owner has an address", {}, "usr_z"],
+    ["not_sent", "the day's emails are spent", { emailsPerDay: 0 }, "usr_a"],
+    [
+      "not_sent",
+      "osn-api does not answer",
+      { lookup: async () => ({ answered: false, emails: new Map() }) },
+      "usr_a",
+    ],
+    [
+      "not_sent",
+      "the mail cannot be rendered",
+      { emailLayer: refusing({ reason: "render_failed" }) },
+      "usr_a",
+    ],
+    [
+      "not_sent",
+      "the mail service refuses the send",
+      { emailLayer: refusing({ reason: "rate_limited", status: 429 }) },
+      "usr_a",
+    ],
+    [
+      "unknown",
+      "the mail service breaks on the send",
+      { emailLayer: refusing({ reason: "dispatch_failed", status: 500 }) },
+      "usr_a",
+    ],
+    [
+      "unknown",
+      "the mail service does not answer the send",
+      { emailLayer: refusing({ reason: "api_unreachable" }) },
+      "usr_a",
+    ],
+    [
+      "unknown",
+      "a send of one email at a time is refused part-way",
+      {
+        emailLayer: Layer.succeed(EmailService, {
+          send: () => Effect.fail(new EmailError({ reason: "rate_limited", status: 429 })),
+        }),
+      },
+      "usr_a",
+    ],
+  ] as const)("answers %s when %s", async (...given) => {
+    const [answer, , overrides, owner] = given;
+    const { notices, db } = setup(overrides, [owner]);
+    expect(
+      await Effect.runPromise(
+        notices
           .refundIssued({ weddingId: "wed_one", tier: "gold", amountMinor: 7900, currency: "AUD" })
-          .pipe(Effect.provideService(DbService, n.db)),
-      );
-    expect(await answer(sent)).toBe(true);
-    const nobody = setup({}, ["usr_z"]);
-    expect(await answer(nobody)).toBe(false);
+          .pipe(Effect.provideService(DbService, db)),
+      ),
+    ).toBe(answer);
+  });
+
+  it("answers not_sent when the notice breaks before any mail is sent", async () => {
+    const { notices, db, transport } = setup({}, ["usr_a"]);
+    db.$client.exec("PRAGMA foreign_keys = OFF; DROP TABLE weddings;");
+    const answer = notices.refundIssued({
+      weddingId: "wed_one",
+      tier: "gold",
+      amountMinor: 7900,
+      currency: "AUD",
+    });
+    expect(await Effect.runPromise(answer.pipe(Effect.provideService(DbService, db)))).toBe(
+      "not_sent",
+    );
+    expect(transport.batches).toEqual([]);
   });
 
   it("spends only the wedding's own budget", async () => {

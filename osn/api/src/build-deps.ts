@@ -189,6 +189,12 @@ export async function loadJwtKeyPair(env: EnvVars) {
       );
     }
     const publicKey = await importPublicKeyFromJwk(atob(rawPub));
+    const probe = new TextEncoder().encode("osn-jwt-key-pair");
+    const algorithm = { name: "ECDSA", hash: "SHA-256" };
+    const signature = await crypto.subtle.sign(algorithm, privateKey, probe);
+    if (!(await crypto.subtle.verify(algorithm, publicKey, signature, probe))) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
     const kid = await thumbprintKid(publicKey);
     const jwtPublicKeyJwk = await exportJWK(publicKey);
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };
@@ -299,7 +305,7 @@ export interface BuildParts {
   deletionRecordBucket?: DeletionRecordBucket | null;
   /**
    * The billing Worker's `forget`: the `BILLING` service binding on Workers,
-   * the loopback stand-in `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
+   * the local billing Worker `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;

@@ -1,14 +1,15 @@
 import type { BillingBinding } from "../services/billing";
 import { loopbackOrigin } from "./loopback-origin";
 
-/** The binding over the stand-in `BILLING_HTTP_URL` names; `undefined` when it is unset or blank. */
+/** The binding over the local billing Worker `BILLING_HTTP_URL` names; `undefined` when it is unset or blank. */
 export function localBillingBinding(env: {
   readonly BILLING_HTTP_URL?: string | undefined;
 }): BillingBinding | undefined {
   const origin = loopbackOrigin(
     "BILLING_HTTP_URL",
     env.BILLING_HTTP_URL,
-    "a local billing stand-in",
+    "a local billing Worker",
+    { portlessHosts: true },
   );
   if (origin === undefined) return undefined;
 
@@ -18,7 +19,8 @@ export function localBillingBinding(env: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(args),
     });
-    if (!response.ok) throw new Error(`billing stand-in ${method} answered ${response.status}`);
+    if (!response.ok)
+      throw new Error(`local billing Worker: ${method} answered ${response.status}`);
     return (await response.json()) as A;
   };
 
@@ -28,5 +30,9 @@ export function localBillingBinding(env: {
     checkout: (input) => call("checkout", [input]),
     portal: (input) => call("portal", [input]),
     catalogue: () => call("catalogue", []),
+    purchaseStatus: (input) => call("purchaseStatus", [input]),
+    completePurchase: (input) => call("completePurchase", [input]),
+    refundPurchase: (input) => call("refundPurchase", [input]),
+    acknowledgePurchase: (input) => call("acknowledgePurchase", [input]),
   };
 }

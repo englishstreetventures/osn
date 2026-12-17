@@ -700,7 +700,9 @@ CREATE TABLE IF NOT EXISTS wedding_upgrade_purchases (
   refund_id TEXT,
   created_by_osn_profile_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT wedding_upgrade_purchases_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_wedding_entitlement_idx ON wedding_upgrade_purchases(wedding_id, entitlement);
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_payment_intent_idx ON wedding_upgrade_purchases(payment_intent_id);
@@ -727,7 +729,9 @@ CREATE TABLE IF NOT EXISTS platform_refunds (
   owners_notified_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed'))
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed')),
+  CONSTRAINT platform_refunds_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS platform_refunds_status_updated_idx ON platform_refunds(status, updated_at);
 CREATE TABLE IF NOT EXISTS link_thumb_transforms (

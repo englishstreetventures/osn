@@ -129,7 +129,7 @@ const RsvpSummary = Schema.Struct({
   status: Schema.String,
   dietary: Schema.String,
   dietaryPresets: Schema.Array(Schema.String),
-  dietaryConsentCurrent: Schema.Boolean,
+  consentCurrent: Schema.Boolean,
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
 type RsvpSummary = Schema.Schema.Type<typeof RsvpSummary>;

@@ -9,7 +9,7 @@ export const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export interface LocalBillingConfig {
   /** The one address the bridge listens on: `127.0.0.1`, `localhost` or `::1`. */
   readonly host: string;
-  /** `0` takes a free port. */
+  /** `BILLING_LOCAL_PORT`, else the `PORT` portless gives a dev server; `0` takes a free port. */
   readonly port: number;
   /** Where the Worker's D1 database and the bundle live between runs. */
   readonly stateDir: string;
@@ -64,11 +64,12 @@ const listenHost = (env: Env): string => {
 };
 
 const listenPort = (env: Env): number => {
-  const raw = setting(env, "BILLING_LOCAL_PORT");
+  const name = setting(env, "BILLING_LOCAL_PORT") === undefined ? "PORT" : "BILLING_LOCAL_PORT";
+  const raw = setting(env, name);
   if (raw === undefined) return DEFAULT_PORT;
   const port = Number(raw);
   if (!/^\d+$/.test(raw) || port > 65_535) {
-    throw new ConfigRefused("BILLING_LOCAL_PORT", "must be a port number, or 0 for any free port");
+    throw new ConfigRefused(name, "must be a port number, or 0 for any free port");
   }
   return port;
 };

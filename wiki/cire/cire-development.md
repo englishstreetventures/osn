@@ -167,9 +167,9 @@ route needs nothing for it. The Worker's own 503 (`misconfigured()` in
 itself. The realtime route answers before the app; its refusals have no body.
 `cire/api/tests/app.test.ts` checks one response of each kind.
 
-`createApp` returns `AnyElysia`. Nothing reads its route types, and the chain's
-inferred type names DTOs that the route modules do not export, which
-`declaration` (on in `shared/typescript-config/base.json`) refuses with TS4058.
+`createApp` returns `AnyElysia`. Nothing reads its route types, so
+`ReturnType<typeof createApp>` (in `worker-app.ts` and the tests) carries none
+of them.
 
 Two type limits apply to the chain:
 
@@ -338,9 +338,43 @@ the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
-| `@cire/api` | The Worker: Workers types only, `lib` ES2023. Leaves out `src/local.ts` and `src/db/setup.ts`, the two files that only run under Bun | Adds `bun-types`; includes the tests and those two files |
+| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
 | `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
+
+### Declaration output is off in cire-api
+
+`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`
+over `shared/typescript-config/base.json`, and `tests/tsconfig.json` inherits
+it. Nothing imports cire-api's types, and no config in the repository emits
+(`noEmit` is on in `base.json`), so `declaration` would only add declaration
+diagnostics. With it on, `bun check` prints the inferred Elysia type of every
+exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
+checking task a fixed 3 MB of stack, and in some task orders printing one of
+those types runs past it: Bun reports `ran out of stack in <file>. This is a
+bug in Bun: errors in this file may be missing.` and exits 1. Which file depends
+on how Bun's threads reach the types, so the name moves between runs
+(`upgrade.ts`, `vendor-portal.ts`, `organiser-settings.ts`, `rsvp.ts`), and a
+run with fewer threads hits it more often. Before turning `declaration` back
+on, give the exported route factories explicit return types.
+
+With `declaration` on, `bun check --no-script --threads=2` in `cire/api` ran
+out of stack in **6, 11 and 13 runs of 30** in three sets; with it off, in
+**0 of 30** in each of three sets. A file holding only
+`export const probe = createUpgradeRoutes(db, o, d)` runs out of stack on every
+run with it on, `--threads=1` included, and passes with it off, at 107 KB of
+stack.
+
+*Measured 2026-12-16 — Bun 1.4.5 on macOS arm64; the on runs with
+`--declaration=true --declarationMap=true` added, the off runs on the branch's
+config or with `--declaration=false --declarationMap=false`; `--timing` prints
+the stack figure*
+
+CI's Type Check job runs both of its steps through
+[`scripts/surface-out-of-stack.sh`](../../scripts/surface-out-of-stack.sh):
+when Bun does not finish a file, for running out of stack or for code nested
+too deeply, the step fails with Bun's line in an annotation and in the job
+summary.
 
 ### The guest site's packages
 
@@ -437,6 +471,7 @@ answer on portless hostnames rather than ports ([[devloop-urls]]).
 
 ```bash
 # Dev — cire API + guest + organiser, plus @osn/api (organiser sign-in needs the issuer)
+# and the billing Worker on local Stripe (https://billing.cire.localhost)
 bun run dev:cire
 bun run --cwd cire/invites dev       # guest site only    → https://invite.cire.localhost
 bun run --cwd cire/host dev          # organiser portal   → https://host.cire.localhost

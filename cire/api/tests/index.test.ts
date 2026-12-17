@@ -697,7 +697,7 @@ describe("upgrades need the platform webhook secret on the Worker", () => {
 });
 
 describe("D1 session routing at the entry points", () => {
-  function probeD1() {
+  function probeD1(refuse?: RegExp) {
     const constraints: string[] = [];
     const sessionQueries: string[][] = [];
     const bindingQueries: string[] = [];
@@ -718,6 +718,7 @@ describe("D1 session routing at the entry points", () => {
         const session = DB.withSession(constraint);
         return {
           prepare: (query: string) => {
+            if (refuse?.test(query) === true) throw new Error("D1_ERROR: storage reset");
             queries.push(query);
             const statement = session.prepare(query);
             return new Proxy(statement as object, {
@@ -1009,8 +1010,9 @@ describe("D1 session routing at the entry points", () => {
     extraEnv: Record<string, unknown> = {},
     onWaitUntil?: () => void,
     cron: string = DAILY_CRON,
+    refuse?: RegExp,
   ) => {
-    const probe = probeD1();
+    const probe = probeD1(refuse);
     const env = {
       ...BASE_ENV,
       DELETION_RECORDS: memoryDeletionRecordBucket(),
@@ -1091,6 +1093,8 @@ describe("D1 session routing at the entry points", () => {
         "cire.rsvp_changes.sweepExpired",
         "cire.session.sweepExpired",
         "cire.sheets.reconcileOrphans",
+        "cire.upgrade.reportRefundsWaiting",
+        "cire.upgrade.reportTiersStillHeld",
       ].toSorted(),
     );
   }, 30_000);
@@ -1107,8 +1111,8 @@ describe("D1 session routing at the entry points", () => {
 
   it("gives each scheduled sweep its own session", async () => {
     const { pending, probe } = await runCron();
-    expect(pending).toHaveLength(11);
-    expect(probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
+    expect(pending).toHaveLength(13);
+    expect(probe.constraints).toEqual(Array.from({ length: 13 }, () => D1_SESSION_CONSTRAINT));
     expect(probe.bindingQueries).toEqual([]);
   }, 30_000);
 
@@ -1123,13 +1127,59 @@ describe("D1 session routing at the entry points", () => {
       );
 
     const withKey = await runCron({ STRIPE_SECRET_KEY: "sk_test_cron" });
-    expect(withKey.pending).toHaveLength(12);
+    expect(withKey.pending).toHaveLength(14);
     expect(reads(withKey.probe)).toHaveLength(1);
 
     const without = await runCron();
-    expect(without.pending).toHaveLength(11);
+    expect(without.pending).toHaveLength(13);
     expect(reads(without.probe)).toHaveLength(0);
   }, 60_000);
+
+  it("counts the refunds waiting for a person every day, with no Stripe key of Cire's own", async () => {
+    const at = Math.floor(Date.now() / 1000);
+    await DB.prepare(
+      `INSERT INTO platform_refunds
+         (id, purchase_id, entitlement, reason, status, created_at, updated_at, billing_shape)
+       VALUES ('rfd_cron_waiting', 'upg_cron_waiting', 'gold', 'already_held', 'refund_failed', ?, ?, 'billing_worker')`,
+    )
+      .bind(at, at)
+      .run();
+    try {
+      const logs = await captureLogs(() => runCron({ STRIPE_SECRET_KEY: undefined }));
+      expect(logs).toContain("upgrade refunds waiting for a person");
+    } finally {
+      await DB.prepare("DELETE FROM platform_refunds WHERE id = 'rfd_cron_waiting'").run();
+    }
+  });
+
+  it("counts the refunded upgrades that still hold their tier every day, with no Stripe key either", async () => {
+    await DB.exec(
+      "INSERT INTO weddings (id, slug, display_name, tier, tier_source, created_at, updated_at) VALUES ('wed_cron_held', 'cron-held', 'Held', 'gold', 'purchase', 1, 1)",
+    );
+    await DB.exec(
+      "INSERT INTO wedding_upgrade_purchases (id, wedding_id, entitlement, status, created_by_osn_profile_id, created_at, updated_at) VALUES ('upg_cron_held', 'wed_cron_held', 'gold', 'refunded', 'usr_cron', 1, 1)",
+    );
+    await DB.exec(
+      "INSERT INTO platform_sales VALUES ('sal_cron_held', 'upg_cron_held', 'gold', 7900, 'AUD', 1)",
+    );
+    try {
+      const logs = await captureLogs(() => runCron({ STRIPE_SECRET_KEY: undefined }));
+      expect(logs).toContain("refunded upgrades still hold their tier");
+    } finally {
+      await DB.exec("DELETE FROM platform_sales WHERE id = 'sal_cron_held'");
+      await DB.exec("DELETE FROM wedding_upgrade_purchases WHERE id = 'upg_cron_held'");
+      await DB.exec("DELETE FROM weddings WHERE id = 'wed_cron_held'");
+    }
+  });
+
+  it.each([
+    ["count of waiting refunds", /^select count\(\*\).* from "platform_refunds"/],
+    ["count of refunded upgrades that hold their tier", /^select count\(\*\).*"tier_source"/],
+  ])("logs a %s that failed, at error", async (count, read) => {
+    const logs = await captureLogs(() => runCron({}, undefined, DAILY_CRON, read));
+    expect(logs).toContain("ERROR");
+    expect(logs).toContain(`scheduled ${count} failed`);
+  });
 
   it("runs the hand-back alone on its own trigger, where Stripe OAuth is set up", async () => {
     const { pending, probe } = await runCron(
@@ -1184,7 +1234,7 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       stopped = await runCron({ DELETION_RECORDS: bucket });
     });
-    expect(stopped!.pending).toHaveLength(11);
+    expect(stopped!.pending).toHaveLength(13);
     expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
     expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(stopped!.probe)).toHaveLength(0);
@@ -1278,7 +1328,7 @@ describe("D1 session routing at the entry points", () => {
         put: () => Promise.resolve(),
       };
       const { pending, probe } = await runCron({ SHEETS: sheets });
-      expect(pending).toHaveLength(11);
+      expect(pending).toHaveLength(13);
       const reconcile = probe.sessionQueries.filter((queries) =>
         queries.some((q) => q.startsWith("WITH listed(r2_key)")),
       );
@@ -1340,8 +1390,8 @@ describe("D1 session routing at the entry points", () => {
     const logs = await captureLogs(async () => {
       off = await runCron({ SHEETS: bucket, ASSETS: bucket, CIRE_R2_RECONCILE_DISABLED: "true" });
     });
-    expect(off?.pending).toHaveLength(9);
-    expect(off?.probe.constraints).toEqual(Array.from({ length: 9 }, () => D1_SESSION_CONSTRAINT));
+    expect(off?.pending).toHaveLength(11);
+    expect(off?.probe.constraints).toEqual(Array.from({ length: 11 }, () => D1_SESSION_CONSTRAINT));
     expect(listed).toBe(0);
     expect(logs).toContain("r2 reconcile disabled by CIRE_R2_RECONCILE_DISABLED");
 
@@ -1350,7 +1400,7 @@ describe("D1 session routing at the entry points", () => {
       ASSETS: bucket,
       CIRE_R2_RECONCILE_DISABLED: "false",
     });
-    expect(on.pending).toHaveLength(11);
+    expect(on.pending).toHaveLength(13);
     expect(listed).toBe(2);
   }, 30_000);
 
@@ -1379,7 +1429,7 @@ describe("D1 session routing at the entry points", () => {
       const { pending } = await runCron({ CIRE_R2_RECONCILE_DISABLED: "true", ...opsMail }, () =>
         events.push("handoff"),
       );
-      expect(pending).toHaveLength(9);
+      expect(pending).toHaveLength(11);
       expect(resend.sent).toEqual([
         expect.objectContaining({
           to: ["ops@example.test"],
@@ -1711,12 +1761,12 @@ describe("D1 session routing at the entry points", () => {
     const arc = { CIRE_API_ARC_PRIVATE_KEY: jwk, CIRE_API_ARC_KEY_ID: "kid_test" };
 
     const full = await runCron({ ...mail, ...arc });
-    expect(full.pending).toHaveLength(12);
-    expect(full.probe.constraints).toEqual(Array.from({ length: 12 }, () => D1_SESSION_CONSTRAINT));
+    expect(full.pending).toHaveLength(14);
+    expect(full.probe.constraints).toEqual(Array.from({ length: 14 }, () => D1_SESSION_CONSTRAINT));
     expect(full.probe.bindingQueries).toEqual([]);
 
-    expect((await runCron(mail)).pending).toHaveLength(11);
-    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(11);
+    expect((await runCron(mail)).pending).toHaveLength(13);
+    expect((await runCron({ ...arc, OSN_API_URL: mail.OSN_API_URL })).pending).toHaveLength(13);
   }, 30_000);
 
   const osnArc = async () => ({
@@ -1816,7 +1866,7 @@ describe("D1 session routing at the entry points", () => {
           WEB_ORIGIN: "http://localhost:4321",
         });
       });
-      expect(result?.pending).toHaveLength(11);
+      expect(result?.pending).toHaveLength(13);
       expect(logs).toContain("scheduled rsvp digest skipped: WEB_ORIGIN misconfigured");
     },
     30_000,
@@ -1842,8 +1892,8 @@ describe("D1 session routing at the entry points", () => {
           () => sink.log(handedOff),
         );
       });
-      expect(result?.pending).toHaveLength(11);
-      expect(logs.split(handedOff).length - 1).toBe(11);
+      expect(result?.pending).toHaveLength(13);
+      expect(logs.split(handedOff).length - 1).toBe(13);
       expect(logs.indexOf("email disabled: Resend misconfigured")).toBeGreaterThan(
         logs.lastIndexOf(handedOff),
       );
@@ -1905,6 +1955,423 @@ describe("D1 session routing at the entry points", () => {
       expect(logs).not.toContain("localhost:4008");
     },
   );
+
+  describe("the purchase-change queue", () => {
+    type QueueHandler = NonNullable<typeof handler.queue>;
+
+    const purchases = (
+      statusOf: (reference: string) => string,
+      productId = "wedding_gold",
+    ): Partial<BillingBinding> => ({
+      purchaseStatus: async ({ reference }) =>
+        ({
+          ok: true,
+          reference,
+          productId,
+          status: statusOf(reference),
+          acknowledgedStatus: null,
+          currency: "AUD",
+          amountTotal: 7900,
+          amountTax: null,
+          amountRefundedByPerson: 0,
+          expiresAt: 0,
+        }) as unknown as Awaited<ReturnType<BillingBinding["purchaseStatus"]>>,
+      completePurchase: async () => ({ ok: true, status: "completed" }),
+      refundPurchase: async () => ({ ok: true, status: "refunding" }),
+      acknowledgePurchase: async ({ status }) => ({ ok: true, status, acknowledged: true }),
+    });
+
+    async function runQueue(
+      bodies: readonly unknown[],
+      env: Record<string, unknown>,
+      tracing: object = {},
+    ) {
+      const probe = probeD1();
+      const outcomes = bodies.map(() => "left");
+      let retriedAll = false;
+      const batch = {
+        queue: "billing-events-cire-dev",
+        messages: bodies.map((body, index) => ({
+          id: `msg_${index}`,
+          body,
+          attempts: 1,
+          timestamp: new Date(),
+          ack: () => {
+            outcomes[index] = "acked";
+          },
+          retry: () => {
+            outcomes[index] = "retried";
+          },
+        })),
+        ackAll: () => {
+          throw new Error("each message is acked on its own");
+        },
+        retryAll: () => {
+          retriedAll = true;
+        },
+      } as unknown as Parameters<QueueHandler>[0];
+      const logs = await captureLogs(() =>
+        Promise.resolve(
+          handler.queue!(
+            batch,
+            { ...BASE_ENV, DB: probe.binding, ...env } as unknown as Parameters<QueueHandler>[1],
+            { ...ctx, tracing: { ...ctx.tracing, ...tracing } } as unknown as ExecutionContext,
+          ),
+        ),
+      );
+      const statements = probe.sessionQueries
+        .flat()
+        .filter((entry) => !entry.startsWith("bind:") && !entry.startsWith("batch:"));
+      return { probe, outcomes, logs, statements, retriedAll: () => retriedAll };
+    }
+
+    const queued = (outcome: string) =>
+      counterValue(CIRE_METRICS.upgradeQueueMessages, { outcome });
+
+    async function seedUpgrade(
+      id: string,
+      given: {
+        readonly tier?: "ivory" | "gold";
+        readonly deleted?: boolean;
+        readonly status?: string;
+        readonly refund?: string;
+      } = {},
+    ) {
+      const now = new Date();
+      const db = createD1Db(DB);
+      await db.insert(weddings).values({
+        id: `wed_${id}`,
+        slug: id.replaceAll("_", "-"),
+        displayName: "Queue",
+        tier: given.tier ?? "ivory",
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: given.deleted === true ? now : null,
+      });
+      await db
+        .insert(weddingHosts)
+        .values([ownerSeat(`wed_${id}`, `usr_${id}_a`), ownerSeat(`wed_${id}`, `usr_${id}_b`)]);
+      await DB.prepare(
+        `INSERT INTO wedding_upgrade_purchases
+           (id, wedding_id, entitlement, from_tier, status, checkout_session_id,
+            created_by_osn_profile_id, created_at, updated_at, billing_shape)
+         VALUES (?, ?, 'gold', 'ivory', ?, ?, 'usr_queue', 1, 1, 'billing_worker')`,
+      )
+        .bind(`upg_${id}`, `wed_${id}`, given.status ?? "pending", `cs_${id}`)
+        .run();
+      if (given.refund !== undefined) {
+        await DB.prepare(
+          `INSERT INTO platform_refunds
+             (id, purchase_id, entitlement, amount_minor, currency, reason, status, created_at,
+              updated_at, billing_shape)
+           VALUES (?, ?, 'gold', 7900, 'AUD', 'already_held', ?, 1, 1, 'billing_worker')`,
+        )
+          .bind(`rfd_${id}`, `upg_${id}`, given.refund)
+          .run();
+      }
+      return { reference: `upg_${id}`, status: "paid" };
+    }
+
+    const rowStatus = async (id: string) =>
+      (
+        await DB.prepare("SELECT status FROM wedding_upgrade_purchases WHERE id = ?")
+          .bind(`upg_${id}`)
+          .first<{ status: string }>()
+      )?.status;
+
+    const isRecordsRead = (query: string | undefined) =>
+      query?.startsWith("select") === true && query.includes("from (select 1)");
+
+    it("settles each message, and acks it", async () => {
+      const { binding } = fakeBillingBinding(purchases(() => "paid"));
+      const before = await queued("settled");
+      const run = await runQueue([await seedUpgrade("q_one"), await seedUpgrade("q_two")], {
+        BILLING: binding,
+      });
+      expect(run.outcomes).toEqual(["acked", "acked"]);
+      expect(await rowStatus("q_one")).toBe("succeeded");
+      expect(await rowStatus("q_two")).toBe("succeeded");
+      expect(run.probe.bindingQueries).toEqual([]);
+      expect(await queued("settled")).toBe(before + 2);
+    });
+
+    it("reads Cire's records from the primary every round, so each look sees every commit before it", async () => {
+      const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+      const bodies = [await seedUpgrade("q_look_1"), await seedUpgrade("q_look_2")];
+      const run = await runQueue(bodies, { BILLING: binding });
+      expect(run.logs).toContain("upgrade settle found records it cannot place");
+      const looks = run.probe.sessionQueries.filter((queries) => queries.some(isRecordsRead));
+      expect(looks).toHaveLength(4);
+      expect(looks.every(([first]) => isRecordsRead(first))).toBe(true);
+      expect(looks.flat().filter(isRecordsRead)).toHaveLength(4);
+      expect(new Set(run.probe.constraints)).toEqual(new Set([D1_SESSION_CONSTRAINT]));
+    });
+
+    it("opens a span for each settle and for each call to the Worker, in the run's trace", async () => {
+      const { binding } = fakeBillingBinding(purchases(() => "paid"));
+      const opened: string[] = [];
+      await runQueue(
+        [await seedUpgrade("q_traced")],
+        { BILLING: binding },
+        {
+          startSpan: (name: string) => {
+            opened.push(name);
+            return new StubSpan();
+          },
+        },
+      );
+      expect(opened).toContain("cire.upgrade.queue.settle");
+      expect(opened).toContain("cire.billing.purchaseStatus");
+      expect(opened).toContain("cire.billing.completePurchase");
+    });
+
+    it("acks a message it cannot read, asking nobody about it", async () => {
+      const { binding, calls } = fakeBillingBinding();
+      const bodies = [
+        null,
+        "upg_q",
+        {},
+        { reference: 7 },
+        { reference: "" },
+        { reference: "a b" },
+        { reference: "a".repeat(129) },
+      ];
+      const before = await queued("malformed");
+      const run = await runQueue(bodies, { BILLING: binding });
+      expect(run.outcomes).toEqual(bodies.map(() => "acked"));
+      expect(calls).toEqual([]);
+      expect(run.statements).toEqual([]);
+      expect(run.logs).toContain("ERROR");
+      expect(run.logs).toContain("a purchase change could not be read");
+      expect(await queued("malformed")).toBe(before + bodies.length);
+    });
+
+    it("retries a message whose settle failed, and still settles the one after it", async () => {
+      const { binding } = fakeBillingBinding({
+        ...purchases(() => "paid"),
+        completePurchase: async ({ reference }) =>
+          reference === "upg_q_down"
+            ? { ok: false, error: "unavailable" }
+            : { ok: true, status: "completed" },
+      });
+      const before = await queued("retried");
+      const run = await runQueue([await seedUpgrade("q_down"), await seedUpgrade("q_up")], {
+        BILLING: binding,
+      });
+      expect(run.outcomes).toEqual(["retried", "acked"]);
+      expect(await rowStatus("q_up")).toBe("succeeded");
+      expect(await queued("retried")).toBe(before + 1);
+    });
+
+    it.each(["DB", "BILLING"])("hands the whole batch back without %s, at error", async (name) => {
+      const { binding, calls } = fakeBillingBinding(purchases(() => "paid"));
+      const run = await runQueue([{ reference: "upg_q_unbound", status: "paid" }], {
+        BILLING: binding,
+        [name]: undefined,
+      });
+      expect(run.retriedAll()).toBe(true);
+      expect(run.outcomes).toEqual(["left"]);
+      expect(calls).toEqual([]);
+      expect(run.logs).toContain("ERROR");
+      expect(run.logs).toContain(name);
+    });
+
+    const stubMail = (refused?: number) => {
+      const subjects: string[] = [];
+      const spy = spyOn(globalThis, "fetch").mockImplementation(((
+        input: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const body = JSON.parse(String(init?.body)) as { profileIds?: string[]; subject?: string };
+        if (url === "https://osn.example.test/internal/accounts/emails") {
+          const ids = (Object.values(body).find(Array.isArray) ?? []) as string[];
+          return Promise.resolve(
+            Response.json({
+              emails: ids.map((id) => ({ profile_id: id, email: `${id}@example.test` })),
+            }),
+          );
+        }
+        if (url.startsWith("https://api.resend.com/")) {
+          if (refused !== undefined)
+            return Promise.resolve(new Response("{}", { status: refused }));
+          for (const one of [body].flat()) subjects.push(String(one.subject));
+          return Promise.resolve(Response.json({ id: "email_test", data: [{ id: "email_test" }] }));
+        }
+        return Promise.reject(new Error(`unexpected fetch ${url}`));
+      }) as typeof fetch);
+      return { subjects, restore: () => spy.mockRestore() };
+    };
+
+    const four = (path: string, given: Parameters<typeof seedUpgrade>[1]) =>
+      Promise.all([1, 2, 3, 4].map((n) => seedUpgrade(`q_${path}_${n}`, given)));
+
+    it("builds the owners' address lookup once a batch, and only for a refund", async () => {
+      const lookup = spyOn(osnBridge, "createOrganiserEmailLookupFromEnv");
+      const mail = stubMail();
+      try {
+        const env = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+        const sold = fakeBillingBinding(purchases(() => "paid"));
+        await runQueue(await four("lazy_sale", {}), { BILLING: sold.binding, ...env });
+        expect(lookup).not.toHaveBeenCalled();
+
+        const back = fakeBillingBinding(purchases(() => "refunded"));
+        const refunding = { status: "refunding", refund: "refunding" };
+        await runQueue(await four("lazy_back", refunding), { BILLING: back.binding, ...env });
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(mail.subjects).toHaveLength(8);
+      } finally {
+        mail.restore();
+        lookup.mockRestore();
+      }
+    });
+
+    it("leaves the owners unmarked when it has no key to look them up with", async () => {
+      const mail = stubMail();
+      try {
+        const { binding } = fakeBillingBinding(purchases(() => "refunded"));
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue([await seedUpgrade("q_unmailed", refunding)], {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+        });
+        expect(run.outcomes).toEqual(["acked"]);
+        expect(mail.subjects).toEqual([]);
+        const record = DB.prepare(
+          "SELECT status, owners_notified_at FROM platform_refunds WHERE purchase_id = 'upg_q_unmailed'",
+        );
+        expect(await record.first<Record<string, unknown>>()).toEqual({
+          status: "auto_refunded",
+          owners_notified_at: null,
+        });
+      } finally {
+        mail.restore();
+      }
+    });
+
+    const D1_QUERIES = 50;
+    const WORKER_INVOCATIONS = 32;
+
+    const cost = (
+      run: Awaited<ReturnType<typeof runQueue>>,
+      calls: ReturnType<typeof fakeBillingBinding>["calls"],
+    ) => {
+      const invocations = 1 + calls.length;
+      expect(run.statements.length).toBeLessThanOrEqual(D1_QUERIES);
+      expect(invocations).toBeLessThanOrEqual(WORKER_INVOCATIONS);
+      return { statements: run.statements.length, invocations };
+    };
+
+    it.each([
+      ["grant", "paid", {}, 16, 9],
+      ["claim", "paid", { tier: "gold" }, 16, 13],
+      ["refunded", "refunded", { status: "refunding", refund: "refunding" }, 28, 9],
+      ["refund_failed", "refund_failed", { status: "refunding", refund: "refunding" }, 12, 9],
+      ["by_person", "refunded_by_person", { status: "refunding", refund: "refunding" }, 16, 9],
+      ["expired", "expired", {}, 8, 5],
+    ] as const)("settles four messages that each %s inside both limits", async (...given) => {
+      const [path, status, seeded, statements, invocations] = given;
+      const mail = stubMail();
+      try {
+        const { binding, calls } = fakeBillingBinding(purchases(() => status));
+        const run = await runQueue(await four(`n_${path}`, seeded), {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+          ...(await osnArc()),
+        });
+        expect(run.outcomes).toEqual(["acked", "acked", "acked", "acked"]);
+        expect(cost(run, calls)).toEqual({ statements, invocations });
+      } finally {
+        mail.restore();
+      }
+    });
+
+    it.each([
+      ["grant", "paid", {}],
+      ["hand refund", "refunded_by_person", { status: "refunding", refund: "refunding" }],
+    ] as const)(
+      "stays inside both limits when no write of any %s lands in three rounds",
+      async (path, status, seeded) => {
+        const { binding, calls } = fakeBillingBinding(purchases(() => status));
+        const bodies = await four(`n_stuck_${status}`, seeded);
+        await DB.exec(
+          "CREATE TRIGGER hold_rows BEFORE UPDATE ON wedding_upgrade_purchases BEGIN SELECT RAISE(IGNORE); END",
+        );
+        await DB.exec(
+          "CREATE TRIGGER hold_refunds BEFORE UPDATE ON platform_refunds BEGIN SELECT RAISE(IGNORE); END",
+        );
+        try {
+          const run = await runQueue(bodies, { BILLING: binding });
+          expect(run.outcomes, path).toEqual(["retried", "retried", "retried", "retried"]);
+          expect(cost(run, calls)).toEqual({ statements: 48, invocations: 13 });
+        } finally {
+          await DB.exec("DROP TRIGGER hold_rows");
+          await DB.exec("DROP TRIGGER hold_refunds");
+        }
+      },
+    );
+
+    const flipping = (first: "refunded" | "refund_failed", acknowledgedAt: number) => {
+      const reads = new Map<string, number>();
+      const other = first === "refunded" ? "refund_failed" : "refunded";
+      const reply = purchases((reference) => {
+        const read = (reads.get(reference) ?? 0) + 1;
+        reads.set(reference, read);
+        return read % 2 === 1 ? first : other;
+      });
+      return fakeBillingBinding({
+        ...reply,
+        acknowledgePurchase: async ({ reference, status }) => ({
+          ok: true,
+          status,
+          acknowledged: (reads.get(reference) ?? 0) >= acknowledgedAt,
+        }),
+      });
+    };
+
+    it.each([
+      [
+        "every acknowledgement is overtaken",
+        "refused",
+        "refunded",
+        4,
+        "retried",
+        { statements: 36, invocations: 25 },
+      ],
+      [
+        "the refund lands in the last round, and the mail is left",
+        "last",
+        "refunded",
+        3,
+        "retried",
+        { statements: 36, invocations: 25 },
+      ],
+      [
+        "the refund lands in the second round, and the mail is refused",
+        "second",
+        "refund_failed",
+        2,
+        "acked",
+        { statements: 44, invocations: 17 },
+      ],
+    ] as const)("stays inside both limits when %s", async (...given) => {
+      const [, path, first, acknowledgedAt, outcome, expected] = given;
+      const mail = stubMail(422);
+      try {
+        const { binding, calls } = flipping(first, acknowledgedAt);
+        const refunding = { status: "refunding", refund: "refunding" };
+        const run = await runQueue(await four(`n_flip_${path}`, refunding), {
+          BILLING: binding,
+          RESEND_API_KEY: "re_test",
+          ...(await osnArc()),
+        });
+        expect(run.outcomes).toEqual([outcome, outcome, outcome, outcome]);
+        expect(cost(run, calls)).toEqual(expected);
+      } finally {
+        mail.restore();
+      }
+    });
+  });
 });
 
 describe("CSP report site labels from WEB_ORIGIN", () => {

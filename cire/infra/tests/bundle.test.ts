@@ -138,6 +138,7 @@ export default {
         cancelUrl: RETURN,
       }),
       forget: await env.BILLING.forget("not a ref"),
+      products: await env.BILLING.products(),
       purchase: await env.BILLING.purchase({
         reference: "upg_1",
         product: "wedding_gold",
@@ -268,6 +269,7 @@ describe("the billing Worker's bundle", () => {
       check: { ok: false, error: "invalid_ref" },
       checkout: { ok: false, error: "currency_refused" },
       forget: { ok: false, error: "invalid_ref" },
+      products: { ok: false, error: "purchase_disabled" },
       purchase: { ok: false, error: "purchase_disabled" },
       purchaseStatus: { ok: false, error: "purchase_not_found" },
       completePurchase: { ok: false, error: "purchase_not_found" },

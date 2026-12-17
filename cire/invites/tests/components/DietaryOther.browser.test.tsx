@@ -113,7 +113,7 @@ describe("the Anything else field", () => {
         status: "attending",
         dietary: "no onion or garlic",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
     ]);
     await new Promise(requestAnimationFrame);

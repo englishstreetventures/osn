@@ -70,6 +70,21 @@ export interface BillingQueues {
     readonly maxRetries: number;
     readonly maxWaitTimeMs: number;
   };
+  /**
+   * How cire-api reads the purchase changes: a batch small enough that its
+   * settles stay inside two limits on one run, 50 D1 queries on Workers Free
+   * and 32 Worker invocations on every plan, the run and each call to the
+   * billing Worker counting as one. At worst a message costs 12 queries and 6
+   * calls, so four come to 48 and 25. A failed message is tried again after
+   * `retryDelay` seconds. A message out of retries is dropped, since the
+   * billing Worker sends the change again.
+   */
+  readonly eventsConsumer: {
+    readonly batchSize: number;
+    readonly maxRetries: number;
+    readonly retryDelay: number;
+    readonly maxWaitTimeMs: number;
+  };
 }
 
 /** cire-api's Worker input apart from the values only the stack holds: resources and secrets. */
@@ -142,6 +157,7 @@ const DEV_BILLING_QUEUES: BillingQueues = {
   billingEvents: { name: "billing-events-cire-dev" },
   billingTick: { name: "billing-tick-dev" },
   tickConsumer: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
+  eventsConsumer: { batchSize: 4, maxRetries: 5, retryDelay: 60, maxWaitTimeMs: 5000 },
 };
 
 function devBillingVars(hosts: StageHosts, sells: boolean) {

@@ -321,7 +321,7 @@ describe("EventSheet", () => {
               status: "declined",
               dietary: "",
               dietaryPresets: [],
-              dietaryConsentCurrent: false,
+              consentCurrent: false,
             },
           ]}
           apiUrl="https://api.test"
