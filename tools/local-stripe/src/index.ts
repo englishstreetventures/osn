@@ -85,7 +85,13 @@ export interface LocalStripeOptions {
   readonly prices: readonly LocalPrice[];
   /** The webhook endpoint's signing secret; every event is signed under it. */
   readonly webhookSecret: string;
-  /** Hands one signed event to the webhook and answers its HTTP status; a throw counts as no answer. */
+  /**
+   * Hands one signed event to the webhook and answers its HTTP status; a throw
+   * counts as no answer. The events an API request or the clock sets off reach
+   * it one at a time, in the order they were made, each once the one before has
+   * had its first attempts. It must not await {@link LocalStripe.idle}, which
+   * waits for the event in hand.
+   */
   readonly deliver: (body: string, signature: string) => Promise<number>;
   /** Epoch milliseconds; `Date.now` when unset. */
   readonly now?: () => number;
@@ -384,7 +390,8 @@ function readSaved(text: string): SavedState {
  * with the answers Stripe gives, and its events signed as Stripe signs them.
  * Makes no network call. Ids come from counters. Sessions expire, trials end
  * and periods renew by `now`, when a call or {@link LocalStripe.sweep} finds
- * them past their time.
+ * them past their time. The events those set off go out one at a time, in the
+ * order it made them; an admin call sends its own as it goes.
  */
 export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
   const now = options.now ?? Date.now;
@@ -410,6 +417,7 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
   const cancels = new Set<() => void>();
   let seq = saved?.seq ?? 0;
   let closed = false;
+  let queued: Promise<unknown> = Promise.resolve();
   let written = loaded;
 
   const nextId = (prefix: string) => `${prefix}_local_${tag}${++seq}`;
@@ -525,7 +533,9 @@ export function createLocalStripe(options: LocalStripeOptions): LocalStripe {
 
   const sendLater = (type: string, object: EventObject) => {
     const snapshot = structuredClone(object);
-    track(sleep(0).then(() => send(type, snapshot)));
+    const next = queued.then(() => sleep(0)).then(() => send(type, snapshot));
+    queued = next.catch(() => undefined);
+    track(next);
   };
 
   const amountOf = (priceId: string, currency: string) => {
