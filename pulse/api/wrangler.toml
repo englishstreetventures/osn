@@ -14,7 +14,12 @@ compatibility_date = "2025-03-01"
 # `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
 # date reaches 2026-12-01. No test holds this file to a stack: no stack deploys
 # pulse-api.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "temporal", "enable_weak_ref"]
+compatibility_flags = [
+  "nodejs_compat",
+  "nodejs_compat_populate_process_env",
+  "temporal",
+  "enable_weak_ref",
+]
 
 # No top-level binding on purpose: the `local` environment runs on bun:sqlite via
 # `bun run dev` (src/local.ts), not on Workers. The D1-backed environments are
