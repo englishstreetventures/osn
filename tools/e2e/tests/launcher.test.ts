@@ -34,6 +34,18 @@ describe("clockReaches", () => {
     expect(nodeFailures.some((f) => f.startsWith("node: Date() is"))).toBe(true);
     expect(nodeFailures.some((f) => f.startsWith("node: Date.now() is"))).toBe(false);
   });
+
+  test("sees a Bun clock that moves Date but not Temporal.Now", () => {
+    const env = baseEnv(process.env, Date.now());
+    env["BUN_OPTIONS"] =
+      `--preload ${resolve(import.meta.dirname, "support/temporal-out-of-reach.mjs")}`;
+    const bunFailures = clockReaches(env).filter((f) => f.startsWith("bun:"));
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.instant() is"))).toBe(true);
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.zonedDateTimeISO() is"))).toBe(
+      true,
+    );
+    expect(bunFailures.some((f) => f.startsWith("bun: Date.now() is"))).toBe(false);
+  });
 });
 
 describe("pulseKeysRegistered", () => {

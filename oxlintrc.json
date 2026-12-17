@@ -562,8 +562,14 @@
       }
     },
     {
-      // Only @shared/temporal's source reads the global `Temporal`.
-      "files": ["shared/temporal/src/**"],
+      // Only @shared/temporal's source reads the global `Temporal`, and the
+      // E2E suite's clock, which shifts it in every API it preloads into,
+      // with the test module that checks the clock's probe sees a miss.
+      "files": [
+        "shared/temporal/src/**",
+        "tools/e2e/src/clock.mjs",
+        "tools/e2e/tests/support/temporal-out-of-reach.mjs"
+      ],
       "rules": {
         "no-restricted-globals": "off",
         "no-restricted-properties": "off"

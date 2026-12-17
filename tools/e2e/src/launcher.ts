@@ -50,9 +50,13 @@ const say = (line: string): void => {
 
 const CLOCK_PROBE = [
   "const d = new Date();",
+  "const T = globalThis.Temporal;",
   "process.stdout.write(JSON.stringify({",
   "now: Date.now(), constructed: d.getTime(), called: Date.parse(Date()),",
-  "isDate: d instanceof Date, explicit: new Date(0).getTime() }));",
+  "isDate: d instanceof Date, explicit: new Date(0).getTime(),",
+  "temporal: T === undefined ? null : { instantClass: typeof T.Instant === 'function',",
+  "instant: T.Now.instant().epochMilliseconds,",
+  "zoned: T.Now.zonedDateTimeISO('UTC').epochMilliseconds } }));",
 ].join(" ");
 
 interface ClockReport {
@@ -61,6 +65,11 @@ interface ClockReport {
   readonly called: number;
   readonly isDate: boolean;
   readonly explicit: number;
+  readonly temporal: {
+    readonly instantClass: boolean;
+    readonly instant: number;
+    readonly zoned: number;
+  } | null;
 }
 
 const onSuiteClock = (ms: number): boolean => ms >= CLOCK_T0 - 1000 && ms < CLOCK_T0 + 60_000;
@@ -68,8 +77,10 @@ const onSuiteClock = (ms: number): boolean => ms >= CLOCK_T0 - 1000 && ms < CLOC
 /**
  * Runs the probe the way the stack runs its children — Bun with the API flags,
  * Node with the children's `NODE_OPTIONS` — and names every trap that did not
- * hold. A clock that fails to load otherwise shows up only as a closed RSVP or
- * a "start time is in the past", and only once the real date moves on.
+ * hold, `Temporal.Now` included. Bun must have `Temporal`; Node 24 has none,
+ * and the polyfill there reads the shifted `Date.now()`. A clock that fails to
+ * load otherwise shows up only as a closed RSVP or a "start time is in the
+ * past", and only once the real date moves on.
  */
 export function clockReaches(env: Record<string, string>): string[] {
   const failures: string[] = [];
@@ -92,6 +103,18 @@ export function clockReaches(env: Record<string, string>): string[] {
     if (!onSuiteClock(report.called)) failures.push(`${runtime}: Date() is ${report.called}`);
     if (!report.isDate) failures.push(`${runtime}: new Date() is not instanceof Date`);
     if (report.explicit !== 0) failures.push(`${runtime}: new Date(0) is ${report.explicit}`);
+    const { temporal } = report;
+    if (temporal === null) {
+      if (runtime === "bun") failures.push("bun: Temporal is missing");
+      continue;
+    }
+    if (!temporal.instantClass) failures.push(`${runtime}: Temporal.Instant is missing`);
+    if (!onSuiteClock(temporal.instant)) {
+      failures.push(`${runtime}: Temporal.Now.instant() is ${temporal.instant}`);
+    }
+    if (!onSuiteClock(temporal.zoned)) {
+      failures.push(`${runtime}: Temporal.Now.zonedDateTimeISO() is ${temporal.zoned}`);
+    }
   }
   return failures;
 }
