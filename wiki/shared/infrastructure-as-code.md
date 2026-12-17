@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Infrastructure as code (Alchemy)
@@ -207,7 +207,7 @@ One GitHub `dev` Environment **variable**, `DEV_DOMAIN`, names a zone in the dev
 
 `parseDevDomain()` refuses a value that is not a bare lower-case domain of two or more labels, a production zone (`cireweddings.com`, `musubi.social`, `pulse.events`) or a name under one, and `workers.dev` or `pages.dev` or a name under either: their hosts take the shape `<script>.<subdomain>.workers.dev`, which this layout cannot use. `readDevDomain()` refuses an unset or empty `DEV_DOMAIN`. One gap follows from one zone: cire and musubi dev hosts are same-site with each other, while in production they are cross-site, so a defect that depends on them being cross-site does not show on dev.
 
-The stacks call `stageHosts()` for every var and domain that names a host. The workflow reaches the same values through the `dev-hosts` command (`bun run --cwd shared/infra dev-hosts -- --stage dev`), which writes each host's origin as a step output (`<key>_origin`, the key in snake case: `cire_api_origin`, `musubi_social_origin`, …), plus `oidc_redirect_uri`, `stripe_webhook_url` and `stripe_platform_webhook_url`, and appends them to the run summary. It exits 2, writing nothing, when `DEV_DOMAIN` is missing or refused. `shared/infra/tests/workflow-hosts.test.ts` checks that every `steps.hosts.outputs.<key>` any workflow reads is one `dev-hosts` writes, from a `hosts` step earlier in the same job.
+The stacks call `stageHosts()` for every var and domain that names a host. The workflow reaches the same values through the `dev-hosts` command (`bun run --cwd shared/infra dev-hosts -- --stage dev`), which writes each host's origin as a step output (`<key>_origin`, the key in snake case: `cire_api_origin`, `musubi_social_origin`, …), plus `oidc_redirect_uri` and `stripe_webhook_url`, and appends them to the run summary. It exits 2, writing nothing, when `DEV_DOMAIN` is missing or refused. `shared/infra/tests/workflow-hosts.test.ts` checks that every `steps.hosts.outputs.<key>` any workflow reads is one `dev-hosts` writes, from a `hosts` step earlier in the same job.
 
 ### Migrations
 

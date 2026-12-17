@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Dev environment (cire + OSN identity)
@@ -526,8 +526,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      optionally `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
      same way, cire-api's alone; [[production-deploy#5.13 The guest link key 🔑]]),
      `STRIPE_SECRET_KEY` (a
-     test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`,
-     `STRIPE_PLATFORM_WEBHOOK_SECRET`. The musubi stack job's `cire_seed` step
+     test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`.
+     The musubi stack job's `cire_seed` step
      reads the first three too, to derive the OIDC client's hash and the ARC
      public key for osn-api's seed; the step that deploys the musubi stack holds
      none of them ([[infrastructure-as-code#Seeds and the ARC registration]]).
@@ -587,13 +587,10 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    with no rollback, unless Access answers with its sign-in. A failed check
    leaves no dev record, so the dev gate holds that surface's production
    releases.
-6. **Stripe, test mode.** Two webhook endpoints, `https://api.cire.<D>/api/stripe/webhook`
-   and `https://api.cire.<D>/api/stripe/platform-webhook` (each stack run's
-   summary prints both as `stripe_webhook_url` and `stripe_platform_webhook_url`);
-   their signing secrets go in `STRIPE_WEBHOOK_SECRET` and
-   `STRIPE_PLATFORM_WEBHOOK_SECRET`. The platform endpoint settles only the
-   upgrades cire sold before the billing Worker, and needs no Price.
-   [[stripe-webhooks]] A third endpoint,
+6. **Stripe, test mode.** One webhook endpoint for gifts,
+   `https://api.cire.<D>/api/stripe/webhook`, scoped to connected accounts
+   (each stack run's summary prints it as `stripe_webhook_url`); its signing
+   secret goes in `STRIPE_WEBHOOK_SECRET` ([[stripe-webhooks]]). A second endpoint,
    `https://billing.cire.<D>/webhook`, on the Stripe account
    `BILLING_STRIPE_SECRET_KEY` belongs to, takes the events
    [[billing#Wiring a consumer]] lists; its signing secret goes in
