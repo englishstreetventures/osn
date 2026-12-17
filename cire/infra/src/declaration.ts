@@ -72,9 +72,12 @@ export interface BillingQueues {
   };
   /**
    * How cire-api reads the purchase changes: a batch small enough that its
-   * settles stay inside one run's 50 D1 queries on Workers Free, and a failed
-   * message tried again after `retryDelay` seconds. A message out of retries is
-   * dropped, since the billing Worker sends the change again.
+   * settles stay inside two limits on one run, 50 D1 queries on Workers Free
+   * and 32 Worker invocations on every plan, the run and each call to the
+   * billing Worker counting as one. At worst a message costs 12 queries and 6
+   * calls, so four come to 48 and 25. A failed message is tried again after
+   * `retryDelay` seconds. A message out of retries is dropped, since the
+   * billing Worker sends the change again.
    */
   readonly eventsConsumer: {
     readonly batchSize: number;
