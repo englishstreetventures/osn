@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Clock, Effect, Fiber, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +57,7 @@ const finished = (fiber: Fiber.Fiber<unknown, unknown>) =>
 describe("publish", () => {
   it("hands the hub for the topic a signal and the subjects to evict and revoke", async () => {
     const { hub, publishes } = fakeHub({});
-    const before = Date.now();
+    const before = Temporal.Now.instant().epochMilliseconds;
 
     await Effect.runPromise(
       publish(hub, TOPIC, "members-changed", {

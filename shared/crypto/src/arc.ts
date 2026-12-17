@@ -1,5 +1,6 @@
 import { serviceAccounts, serviceAccountKeys } from "@osn/db";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, gt, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { jwtVerify, type JWTVerifyOptions } from "jose";
@@ -168,7 +169,7 @@ export const resolvePublicKey = (
   tokenScopes?: string[],
 ): Effect.Effect<CryptoKey, ArcTokenError, Db> =>
   Effect.gen(function* () {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
     const pkKey = pkCacheKey(issuer, kid);
     const cached = publicKeyCache.get(pkKey);
@@ -351,13 +352,13 @@ export async function getOrCreateArcToken(
   validateTtl(ttl);
 
   const key = cacheKey(claims.kid, claims.iss, claims.aud, claims.scope, ttl);
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
   maybeSweepExpiredTokens();
 
   const cached = tokenCache.get(key);
   if (cached && cached.expiresAt - CACHE_REISSUE_BUFFER_SECONDS > now) {
-    tokenLastAccess.set(key, Date.now());
+    tokenLastAccess.set(key, Temporal.Now.instant().epochMilliseconds);
     metricArcTokenCacheHit(claims.iss);
     return cached.token;
   }
@@ -381,7 +382,7 @@ export async function getOrCreateArcToken(
   }
 
   tokenCache.set(key, { token, expiresAt: now + ttl });
-  tokenLastAccess.set(key, Date.now());
+  tokenLastAccess.set(key, Temporal.Now.instant().epochMilliseconds);
   return token;
 }
 
@@ -398,7 +399,7 @@ let _lastEvictionMs = 0;
 const EVICTION_DEBOUNCE_MS = 30_000;
 
 function maybeSweepExpiredTokens(): void {
-  const nowMs = Date.now();
+  const nowMs = Temporal.Now.instant().epochMilliseconds;
   if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;
   _lastEvictionMs = nowMs;
   const now = Math.floor(nowMs / 1000);
@@ -416,8 +417,8 @@ function maybeSweepExpiredTokens(): void {
  * Exported for testing and explicit cache management.
  */
 export function evictExpiredTokens(): void {
-  _lastEvictionMs = Date.now();
-  const now = Math.floor(Date.now() / 1000);
+  _lastEvictionMs = Temporal.Now.instant().epochMilliseconds;
+  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
   for (const [key, entry] of tokenCache) {
     if (entry.expiresAt <= now) {
       tokenCache.delete(key);

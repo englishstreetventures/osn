@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import {
@@ -220,12 +221,20 @@ const renderPayloads = (
             }).pipe(
               Effect.tap(() =>
                 Effect.sync(() =>
-                  metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "ok"),
+                  metricEmailRenderDuration(
+                    (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                    input.template,
+                    "ok",
+                  ),
                 ),
               ),
               Effect.tapError(() =>
                 Effect.sync(() =>
-                  metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "error"),
+                  metricEmailRenderDuration(
+                    (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                    input.template,
+                    "error",
+                  ),
                 ),
               ),
               Effect.tapError(() =>
@@ -331,7 +340,7 @@ const sendBatch = (
 ): Effect.Effect<void, EmailError> =>
   Effect.gen(function* () {
     if (inputs.length === 0) return;
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     const payloads = yield* renderPayloads(config, inputs, started);
 
     for (let offset = 0; offset < payloads.length; offset += RESEND_BATCH_LIMIT) {
@@ -340,7 +349,11 @@ const sendBatch = (
       const record = (outcome: BatchOutcome) => {
         for (const input of chunkInputs) {
           metricEmailSendAttempt(input.template, outcome);
-          metricEmailSendDuration((Date.now() - started) / 1000, input.template, outcome);
+          metricEmailSendDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            outcome,
+          );
         }
       };
       const response = yield* postChunk(config, batchUrl, inputs[offset]!.template, chunk, record);
@@ -398,12 +411,16 @@ const sendKeyedBatch = (
       return yield* Effect.fail(new EmailError({ reason: "dispatch_failed" }));
     }
     if (inputs.length === 0) return { accepted: 0, refused: 0, refusedIndexes: [] };
-    const started = Date.now();
+    const started = Temporal.Now.instant().epochMilliseconds;
     const payloads = yield* renderPayloads(config, inputs, started);
     const record = (outcome: BatchOutcome, which: readonly SendEmailInput[] = inputs) => {
       for (const input of which) {
         metricEmailSendAttempt(input.template, outcome);
-        metricEmailSendDuration((Date.now() - started) / 1000, input.template, outcome);
+        metricEmailSendDuration(
+          (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+          input.template,
+          outcome,
+        );
       }
     };
     const response = yield* postChunk(config, batchUrl, inputs[0]!.template, payloads, record, {
@@ -443,7 +460,7 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
       Effect.suspend(() => {
         let status: number | undefined;
         return Effect.gen(function* () {
-          const started = Date.now();
+          const started = Temporal.Now.instant().epochMilliseconds;
 
           const rendered = yield* Effect.try({
             try: () => renderTemplate(input.template, input.data),
@@ -452,12 +469,20 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
             Effect.withSpan("email.render", { attributes: { template: input.template } }),
             Effect.tap(() =>
               Effect.sync(() =>
-                metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "ok"),
+                metricEmailRenderDuration(
+                  (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                  input.template,
+                  "ok",
+                ),
               ),
             ),
             Effect.tapError(() =>
               Effect.sync(() =>
-                metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "error"),
+                metricEmailRenderDuration(
+                  (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                  input.template,
+                  "error",
+                ),
               ),
             ),
             Effect.tapError(() =>
@@ -511,7 +536,11 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
 
           if (response.status === 429) {
             metricEmailSendAttempt(input.template, "rate_limited");
-            metricEmailSendDuration((Date.now() - started) / 1000, input.template, "rate_limited");
+            metricEmailSendDuration(
+              (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+              input.template,
+              "rate_limited",
+            );
             const refusal = yield* refusalOf(response);
             yield* logDispatchFailure({
               template: input.template,
@@ -524,7 +553,11 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
 
           if (!response.ok) {
             metricEmailSendAttempt(input.template, "failed");
-            metricEmailSendDuration((Date.now() - started) / 1000, input.template, "failed");
+            metricEmailSendDuration(
+              (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+              input.template,
+              "failed",
+            );
             const refusal = yield* refusalOf(response);
             yield* logDispatchFailure({
               template: input.template,
@@ -536,7 +569,11 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
           }
 
           metricEmailSendAttempt(input.template, "sent");
-          metricEmailSendDuration((Date.now() - started) / 1000, input.template, "sent");
+          metricEmailSendDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            "sent",
+          );
         }).pipe(
           Effect.onInterrupt(() => logDispatchInterrupted(input.template, status)),
           Effect.withSpan("email.send", { attributes: { template: input.template } }),

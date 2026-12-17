@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { DurableObject } from "cloudflare:workers";
 
 import { CLOSE_CODES, parseTopic, PING, PING_INTERVAL_MS, PONG, type Signal } from "../protocol";
@@ -94,7 +95,7 @@ export class TopicHub extends DurableObject<unknown> {
     const server = pair[1];
     const tag = subjectTag(subject);
     this.ctx.acceptWebSocket(server, [tag]);
-    server.serializeAttachment({ acceptedAt: Date.now() });
+    server.serializeAttachment({ acceptedAt: Temporal.Now.instant().epochMilliseconds });
 
     let capacity: HubCapacity | undefined;
     let subjectSockets = this.open(tag);
@@ -130,7 +131,7 @@ export class TopicHub extends DurableObject<unknown> {
    */
   publish(signal: Signal, targets: CloseTargets = {}): number {
     const frame = JSON.stringify(signal);
-    const expiredBefore = Date.now() - this.limits.maxSocketAgeMs;
+    const expiredBefore = Temporal.Now.instant().epochMilliseconds - this.limits.maxSocketAgeMs;
     const evict = new Set(targets.evict);
     const revoke = new Set(targets.revoke);
     let reached = 0;
@@ -188,7 +189,7 @@ export class TopicHub extends DurableObject<unknown> {
   }
 
   private closeStale(keep: WebSocket): number {
-    const staleBefore = Date.now() - this.limits.staleAfterMs;
+    const staleBefore = Temporal.Now.instant().epochMilliseconds - this.limits.staleAfterMs;
     let left = 0;
     for (const ws of this.open()) {
       if (ws !== keep && this.lastSeen(ws) < staleBefore) {

@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+
 import { timingSafeEqualString } from "./timing-safe";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -240,14 +242,14 @@ export async function deriveTotpCode(secret: Uint8Array, counter: number): Promi
 export async function verifyTotpCode(opts: {
   secret: Uint8Array;
   code: string;
-  at?: Date;
+  at?: Temporal.Instant;
   window?: number;
 }): Promise<{ step: number } | null> {
-  const { secret, code, at = new Date(), window = TOTP_DEFAULT_WINDOW } = opts;
+  const { secret, code, at = Temporal.Now.instant(), window = TOTP_DEFAULT_WINDOW } = opts;
 
   if (!SIX_ASCII_DIGITS.test(code)) return null;
 
-  const counter = Math.floor(at.getTime() / 1000 / TOTP_STEP_SECONDS);
+  const counter = Math.floor(at.epochMilliseconds / 1000 / TOTP_STEP_SECONDS);
   if (!Number.isSafeInteger(counter) || counter < 0) return null;
 
   const span = Number.isFinite(window)

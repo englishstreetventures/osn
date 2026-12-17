@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Data } from "effect";
 import { SignJWT, exportJWK, importJWK, calculateJwkThumbprint } from "jose";
 
@@ -179,7 +180,7 @@ export async function signArcToken(
   const scopes = normaliseScopes(claims.scope);
   validateScopeFormat(scopes);
 
-  const issuedAt = Math.floor(Date.now() / 1000);
+  const issuedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
   return new SignJWT({ scope: scopes.join(",") })
     .setProtectedHeader({ alg: ARC_ALG, kid: claims.kid })

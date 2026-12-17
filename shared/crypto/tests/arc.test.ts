@@ -1,6 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import { serviceAccounts, serviceAccountKeys } from "@osn/db";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -433,6 +434,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "test-key-1";
 
@@ -489,6 +491,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "limited-key-1";
 
@@ -529,6 +532,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "revoked-key-1";
 
@@ -550,7 +554,7 @@ describe("resolvePublicKey", () => {
             publicKeyJwk: jwk,
             registeredAt: now,
             expiresAt: null,
-            revokedAt: Math.floor(Date.now() / 1000) - 60,
+            revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
@@ -566,6 +570,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "expired-key-1";
 
@@ -586,7 +591,7 @@ describe("resolvePublicKey", () => {
             serviceId: "expired-svc",
             publicKeyJwk: jwk,
             registeredAt: now,
-            expiresAt: Math.floor(Date.now() / 1000) - 60,
+            expiresAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
             revokedAt: null,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
@@ -603,6 +608,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "cache-hit-scope-key";
 
@@ -643,6 +649,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "evict-cache-key";
 
@@ -676,7 +683,7 @@ describe("resolvePublicKey", () => {
         try: () =>
           db
             .update(serviceAccountKeys)
-            .set({ revokedAt: Math.floor(Date.now() / 1000) })
+            .set({ revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) })
             .where(eq(serviceAccountKeys.keyId, keyId)),
         catch: (e) => new ArcTokenError({ message: "revoke failed", cause: e }),
       });
@@ -696,6 +703,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "shared-kid";
 
@@ -743,6 +751,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const kp = await generateArcKeyPair();
     const jwk = await exportKeyToJwk(kp.publicKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
 
     await run(
@@ -916,6 +925,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const layer = createTestLayer();
     const privateJwk = await exportKeyToJwk(privateKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
     await Effect.runPromise(
       Effect.gen(function* () {

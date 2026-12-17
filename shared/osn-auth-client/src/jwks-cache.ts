@@ -1,4 +1,5 @@
 import { importPublicKeyFromJwk } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const NEGATIVE_TTL_MS = 30 * 1000;
@@ -60,7 +61,7 @@ function recordNegative(ck: string): void {
     const oldest = negativeCache.keys().next().value;
     if (oldest !== undefined) negativeCache.delete(oldest);
   }
-  negativeCache.set(ck, Date.now());
+  negativeCache.set(ck, Temporal.Now.instant().epochMilliseconds);
 }
 
 function cacheKey(kid: string, jwksUrl: string): string {
@@ -141,10 +142,10 @@ function storeInCache(
   ck: string,
   key: CryptoKey,
   ttlMs: number = JWKS_CACHE_TTL_MS,
-  fetchedAt: number = Date.now(),
+  fetchedAt: number = Temporal.Now.instant().epochMilliseconds,
 ): void {
   if (cache.size >= CACHE_MAX_SIZE) evictLru();
-  const now = Date.now();
+  const now = Temporal.Now.instant().epochMilliseconds;
   cache.set(ck, { key, fetchedAt, ttlMs });
   lastAccess.set(ck, now);
   negativeCache.delete(ck);
@@ -153,7 +154,7 @@ function storeInCache(
 function isNegativelyCached(ck: string): boolean {
   const at = negativeCache.get(ck);
   if (at === undefined) return false;
-  if (Date.now() - at < NEGATIVE_TTL_MS) return true;
+  if (Temporal.Now.instant().epochMilliseconds - at < NEGATIVE_TTL_MS) return true;
   negativeCache.delete(ck);
   return false;
 }
@@ -176,7 +177,7 @@ export async function resolvePublicKeyForKid(
   lookup?: KeyLookup,
 ): Promise<CryptoKey | null> {
   const ck = cacheKey(kid, jwksUrl);
-  const now = Date.now();
+  const now = Temporal.Now.instant().epochMilliseconds;
   const cached = cache.get(ck);
   if (cached && now - cached.fetchedAt < cached.ttlMs) {
     lastAccess.set(ck, now);
@@ -185,7 +186,7 @@ export async function resolvePublicKeyForKid(
 
   if (isNegativelyCached(ck)) return null;
 
-  const startedAt = Date.now();
+  const startedAt = Temporal.Now.instant().epochMilliseconds;
   const key = await fetchPublicKey(kid, jwksUrl, lookup);
   if (key) storeInCache(ck, key, lookup?.ttlMs, lookup ? startedAt : undefined);
   return key;
@@ -204,7 +205,7 @@ export async function refreshPublicKeyForKid(
   jwksUrl: string,
 ): Promise<CryptoKey | null> {
   const ck = cacheKey(kid, jwksUrl);
-  const now = Date.now();
+  const now = Temporal.Now.instant().epochMilliseconds;
 
   const last = lastForcedRefresh.get(ck);
   if (last !== undefined && now - last < FORCED_REFRESH_COOLDOWN_MS) {
