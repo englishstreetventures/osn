@@ -48,6 +48,26 @@ export const ms = window.Date.now();
   "optional-now.ts": `
 export const ms = Date?.now();
 `,
+  "self-now.ts": `
+export const ms = self.Date.now();
+`,
+  "self-new.ts": `
+export const now = new self.Date();
+`,
+  "destructured-now.ts": `
+const { now } = Date;
+export const ms = now();
+`,
+  "destructured-renamed-parse.ts": `
+export let read: (text: string) => number;
+({ parse: read } = globalThis.Date);
+`,
+  "default-parameter-now.ts": `
+export const ms = ({ now } = Date) => now();
+`,
+  "reflect-construct.ts": `
+export const now = Reflect.construct(Date, []);
+`,
   "date-type.ts": `
 export let at: Date | undefined;
 export const isDate = (value: unknown): value is Date => value instanceof Date;
@@ -62,6 +82,15 @@ export const made = new (class Date {})();
 `,
   "other-now.ts": `
 export const ms = performance.now();
+`,
+  "local-self.ts": `
+const self = { Date: { now: () => 0 } };
+export const ms = self.Date.now();
+`,
+  "other-destructured.ts": `
+const { prototype } = Date;
+export const proto = prototype;
+export const made = Reflect.construct(Map, []);
 `,
 } as const;
 
@@ -111,18 +140,31 @@ describe("house/no-date", () => {
       "date-now.ts",
       "date-parse.ts",
       "date-utc.ts",
+      "default-parameter-now.ts",
+      "destructured-now.ts",
+      "destructured-renamed-parse.ts",
       "global-this-new.ts",
       "global-this-now.ts",
       "new-date-from.ts",
       "new-date.ts",
       "optional-now.ts",
+      "reflect-construct.ts",
+      "self-new.ts",
+      "self-now.ts",
       "window-now.ts",
     ]);
   });
 
-  it("leaves the Date type, instanceof, instance methods and a local binding named Date alone", () => {
+  it("leaves the Date type, instanceof, instance methods and local bindings named Date or self alone", () => {
     const reported = new Set(diagnostics.map(fileOf));
-    for (const name of ["date-type.ts", "instance-method.ts", "local-binding.ts", "other-now.ts"]) {
+    for (const name of [
+      "date-type.ts",
+      "instance-method.ts",
+      "local-binding.ts",
+      "local-self.ts",
+      "other-destructured.ts",
+      "other-now.ts",
+    ]) {
       expect(reported.has(name)).toBe(false);
     }
   });

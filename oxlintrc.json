@@ -46,6 +46,11 @@
         "object": "window",
         "property": "Temporal",
         "message": "import { Temporal } from '@shared/temporal'"
+      },
+      {
+        "object": "self",
+        "property": "Temporal",
+        "message": "import { Temporal } from '@shared/temporal'"
       }
     ],
     // Effect.ts `_tag` discriminants and `_`-prefixed intentionally-unused

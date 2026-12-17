@@ -146,11 +146,11 @@ _Unverified — no end-to-end flow runs Temporal code in a browser yet._
 
 Three rules hold this, all at `error` ([[house-lint-rules]]):
 
-| Rule                                                | Refuses                                                                                                | Where                                   |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal` and `window.Temporal`                                                | everywhere but `shared/temporal/src/**` |
-| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis` and `window` | every path not on the off-list          |
-| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                  | every path not on the off-list          |
+| Rule                                                | Refuses                                                                                                                                                                                                    | Where                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal`, `window.Temporal` and `self.Temporal`                                                                                                                                   | everywhere but `shared/temporal/src/**` |
+| `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
+| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | every path not on the off-list          |
 
 The off-list is one `overrides` entry in `oxlintrc.json` that names every path still calling `Date`: each package not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets both rules from its first commit. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
 

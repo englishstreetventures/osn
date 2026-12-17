@@ -18,6 +18,7 @@ const probes = {
   bare: { path: probeAt("bare"), source: "export const now = Temporal.Now.instant();\n" },
   globalThis: { path: probeAt("global-this"), source: "export const T = globalThis.Temporal;\n" },
   window: { path: probeAt("window"), source: "export const T = window.Temporal;\n" },
+  self: { path: probeAt("self"), source: "export const T = self.Temporal;\n" },
   imported: {
     path: probeAt("imported"),
     source:
@@ -63,13 +64,10 @@ describe("the global Temporal is refused outside @shared/temporal", () => {
     expect(`${found[0]?.message} ${found[0]?.help ?? ""}`).toContain("@shared/temporal");
   });
 
-  it("refuses globalThis.Temporal and window.Temporal", () => {
-    expect(inFile(probes.globalThis.path).map((d) => d.code)).toEqual([
-      "eslint(no-restricted-properties)",
-    ]);
-    expect(inFile(probes.window.path).map((d) => d.code)).toEqual([
-      "eslint(no-restricted-properties)",
-    ]);
+  it("refuses globalThis.Temporal, window.Temporal and self.Temporal", () => {
+    for (const probe of [probes.globalThis, probes.window, probes.self]) {
+      expect(inFile(probe.path).map((d) => d.code)).toEqual(["eslint(no-restricted-properties)"]);
+    }
   });
 
   it("accepts Temporal imported from @shared/temporal", () => {
