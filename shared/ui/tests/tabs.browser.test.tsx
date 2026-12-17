@@ -1,10 +1,11 @@
 import { render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Modal } from "../src/ui/modal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../src/ui/tabs";
+import { emulateMedia } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
 
@@ -159,5 +160,31 @@ describe("Tabs inside a Modal", () => {
     expect(getComputedStyle(on).backgroundColor).toBe(accentRgb);
     expect(off.hasAttribute("data-selected")).toBe(false);
     expect(getComputedStyle(off).backgroundColor).not.toBe(accentRgb);
+  });
+
+  describe("in a contrast theme", () => {
+    afterEach(() => emulateMedia({ forcedColors: "none" }));
+
+    it("still marks the chosen tab, with an underline the others lack", async () => {
+      await emulateMedia({ forcedColors: "active" });
+      mount();
+
+      expect(matchMedia("(forced-colors: active)").matches).toBe(true);
+      expect(getComputedStyle(tabNamed("Going")).textDecorationLine).toBe("underline");
+      expect(getComputedStyle(tabNamed("Maybe")).textDecorationLine).toBe("none");
+    });
+  });
+
+  it("rings a panel that takes focus from the keyboard", async () => {
+    mount({ panels: true });
+
+    const panel = await vi.waitFor(() => screen.getByRole("tabpanel"));
+    tabNamed("Going").focus();
+    await userEvent.keyboard("{Tab}");
+
+    expect(document.activeElement).toBe(panel);
+    const style = getComputedStyle(panel);
+    expect(style.outlineStyle).toBe("solid");
+    expect(style.outlineWidth).toBe("2px");
   });
 });

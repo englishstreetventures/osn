@@ -86,6 +86,7 @@ const TabsTrigger: Component<{
       TABS_TRIGGER_SIZE[props.size ?? "md"],
       "base:text-ui-ink-secondary base:hover:bg-ui-surface-sunk",
       "base:data-[selected]:bg-ui-accent base:data-[selected]:text-ui-on-accent",
+      "base:forced-colors:data-[selected]:underline base:forced-colors:data-[selected]:underline-offset-4",
       props.class,
     )}
   >
@@ -99,7 +100,11 @@ const TabsContent: Component<{ value: string; class?: string; children?: JSX.Ele
 ) => (
   <SdkTabsPanel
     value={props.value}
-    class={clsx("base:mt-2 base:focus-visible:outline-none", props.class)}
+    class={clsx(
+      "base:mt-2 base:rounded-ui-md",
+      "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus",
+      props.class,
+    )}
   >
     {props.children}
   </SdkTabsPanel>
