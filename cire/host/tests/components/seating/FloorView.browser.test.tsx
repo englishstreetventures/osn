@@ -413,7 +413,12 @@ describe("the floor plan in Chromium", () => {
       const floor = cssColour(floorSvg().querySelector("[data-room]")!, "fill");
       const chair = (state: string) => floorSvg().querySelector(`[data-chair="${state}"]`)!;
       const ring = (state: string) => cssColour(chair(state).querySelector("circle")!, "stroke");
-      for (const state of ["none", "empty"]) {
+      for (const state of ["none", "empty", "attending"]) {
+        const circle = getComputedStyle(chair(state).querySelector("circle")!);
+        if (circle.stroke === "none" || parseFloat(circle.strokeWidth) < 1) {
+          failures.push({ name, state, stroke: circle.stroke, width: circle.strokeWidth });
+          continue;
+        }
         const ratio = contrastRatio(ring(state), floor)!;
         if (ratio < WCAG_UI_MIN) failures.push({ name, state, ratio });
       }

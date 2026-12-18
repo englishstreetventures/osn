@@ -48,7 +48,7 @@ const GLYPH_OF = {
 /** Each chair state's paint. Strokes are drawn at screen width, whatever the scale. */
 export const CHAIR_PAINT = {
   empty: { class: "fill-transparent stroke-brand-ink", stroke: 1.5, dash: "3 2.5" },
-  attending: { class: "fill-brand stroke-none", stroke: 0, dash: undefined },
+  attending: { class: "fill-brand stroke-brand-ink", stroke: 1, dash: undefined },
   none: {
     class: "fill-[color-mix(in_oklch,var(--brand)_30%,var(--surface))] stroke-text",
     stroke: 1.5,
