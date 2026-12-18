@@ -70,11 +70,12 @@
 # Then +469 B for the link-preview tags on the invitation and gift pages (englishstreetventures/osn#1855):
 # main at 56fa4a6d3 measured 244745 B on this machine and the branch 245214 B. The preview image is a
 # static file, so it adds nothing. Rounded up to the next 100 B, as above.
-# cire/invites is then raised by 154 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18):
-# @shared/rp-auth reads its clock through it, and the Worker takes its workerd module, which carries no polyfill. Its
-# base, 33cb7706a, measured 244705 B on this machine, and the branch 244859 B. Rounded up to the next 100 B, as above.
-# The guest site's browser JS, which this guard does not measure, grows 189 B, from 308500 B to 308689 B.
-cire/invites   worker  244900   # measured 244859
+# cire/invites is then raised for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
+# reads its clock through it, and the Worker takes its workerd module, which carries no polyfill. The branch,
+# rebased on main at eb03b61ef, measured 245679 B in a worktree whose path is longer than main's: the server
+# bundle embeds the checkout path, so the figure moves with it. Rounded up to the next 100 B, as above. The guest
+# site's browser JS, which this guard does not measure, grows 189 B, from 308500 B to 308689 B.
+cire/invites   worker  245700   # measured 245679
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -162,8 +163,8 @@ cire/invites   worker  244900   # measured 244859
 # measured total.
 # cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
 # and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
-# Its base, 33cb7706a, measured 579865 B on this machine. The threshold is the measured total.
-cire/host      static  579938   # measured 579938
+# Rebased on main at eb03b61ef, the branch measured 580158 B on this machine. The threshold is the measured total.
+cire/host      static  580158   # measured 580158
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
