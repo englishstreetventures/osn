@@ -344,7 +344,8 @@ read is `Cache-Control: no-store`.
   seats a guest with none, and the seat after. Every seat takes a chair: the
   one named in `seat`, refused 409 `chair_taken` when another guest holds it
   and `seat_out_of_range` past capacity, or, with none named, the chair the
-  guest already holds at that table, else the lowest free one. A guest seated
+  guest already holds at that table, else the lowest free one, found from one
+  read of the chairs held at that table. A guest seated
   at a table with no chair is given one by seating them there again. Each write carries every rule in
   its own WHERE — the table is this plan's, it has room, the household is
   active; a new seat also needs the guest invited to the plan's event, which a
@@ -355,7 +356,10 @@ read is `Cache-Control: no-store`.
   plan check and a `DELETE … RETURNING`. No write touches another plan.
 - **A capacity change** renumbers the table's chairs (`renumber` in
   `cire/api/src/services/seating-chairs.ts`); a rename alone, or the same
-  capacity, writes no chair. More chairs are added at the end, or on a long
+  capacity, writes no chair. A save that names a capacity reads the table and
+  its chairs in one batch that also renames it if the capacity is unchanged,
+  and reads the chairs only if it changed, so a rename from the portal, which
+  always sends both, is one round trip. More chairs are added at the end, or on a long
   table to its shorter side; fewer remove free chairs first, highest first
   (a long table's from its longer side), then the chairs are numbered again
   from 0 in order. A capacity below the guests seated sends some back to Not
@@ -366,7 +370,7 @@ read is `Cache-Control: no-store`.
   checked from one snapshot: a guarded UPDATE of the table that checks its
   capacity, kind, `seats_a` and every chair are as read, stamping a fresh
   `renumber_token`, then the unseats and the chair moves, each run only where
-  that stamp landed. A table changed in between writes nothing and answers 409
+  that stamp landed; a statement with nobody to unseat or move is not sent. A table changed in between writes nothing and answers 409
   `seating_changed`, so of two changes read from the same table one lands.
 - **Reorder** is one statement: each table of the plan reads its new place
   from one bound JSON object keyed by id, and only a table whose place changed
