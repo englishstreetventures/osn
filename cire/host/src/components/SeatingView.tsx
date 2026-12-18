@@ -14,7 +14,7 @@ import {
   maybeTransformStyle,
   SortableProvider,
 } from "@shared/sortable";
-import { Chip, type ChipTone } from "@shared/ui/ui/chip";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +36,8 @@ import {
   createUniqueId,
   flush,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
   untrack,
@@ -54,7 +56,7 @@ import {
   nextPlanName,
   planReview,
   refusalMessage,
-  type RsvpBadge,
+  RSVP_BADGE_TONE,
   rsvpBadge,
   type SeatingChart,
   type SeatingGuest,
@@ -71,18 +73,14 @@ import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
+import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
+
+const FloorView = lazy(() => import("./seating/FloorView"));
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
 const NOT_SEATED = "not-seated";
-
-const BADGE_TONE = {
-  Declined: "danger",
-  "Invite withdrawn": "danger",
-  Maybe: "accent",
-  "No reply": "neutral",
-} as const satisfies Record<RsvpBadge, ChipTone>;
 
 interface SeatingViewProps {
   weddingId: string;
@@ -91,6 +89,8 @@ interface SeatingViewProps {
   canEdit: boolean;
   /** Owner: may download the venue file. */
   canManage: boolean;
+  /** The list of tables and their guests, or the plan drawn as a room. */
+  view?: "list" | "floor";
 }
 
 /**
@@ -108,6 +108,10 @@ interface SeatingViewProps {
  * cannot scroll the page mid-gesture. Every change is said in the status line, which is also the
  * live region. Tables are re-ordered in "Arrange tables", a uniform list where
  * the sortable package's keyboard path applies as it does everywhere else.
+ *
+ * The floor view draws the same plan as a room, read-only, beside the same
+ * "Not seated" column: the list's add-table form, "Arrange tables" and table
+ * cards give way to it. Printing prints the list either way.
  *
  * State is the view's own: it is dropped with the view, so it holds a wedding's
  * guest names only while the chart is on screen.
@@ -194,6 +198,8 @@ export default function SeatingView(props: SeatingViewProps) {
     return byTable;
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
+
+  const floor = () => props.view === "floor";
 
   const summary = createMemo(() => {
     const guests = chart()?.guests ?? [];
@@ -850,7 +856,7 @@ export default function SeatingView(props: SeatingViewProps) {
         <Show when={chart()}>
           {(current) => (
             <>
-              <Show when={props.canEdit}>
+              <Show when={props.canEdit && !floor()}>
                 <form class={FIELD_BAR_CLASS} onSubmit={addTable}>
                   <Field label="Table name">
                     {(field) => (
@@ -932,40 +938,58 @@ export default function SeatingView(props: SeatingViewProps) {
                     canEdit={props.canEdit}
                     onSeat={seat}
                   />
-                  <div class="flex flex-col gap-4">
+                  <div class="flex min-w-0 flex-col gap-4">
                     <Show
                       when={tables().length > 0}
                       fallback={
                         <EmptyState
                           title="No tables yet"
                           description={
-                            props.canEdit
-                              ? "Add a table, then drag guests onto it or choose their table from their menu."
-                              : "Nobody has set out tables for this event yet."
+                            !props.canEdit
+                              ? "Nobody has set out tables for this event yet."
+                              : floor()
+                                ? "Add tables in List, and they show here in the room."
+                                : "Add a table, then drag guests onto it or choose their table from their menu."
                           }
                         />
                       }
                     >
-                      <For each={tableIds()}>
-                        {(id) => (
-                          <Show when={tableRow(id)()} keyed>
-                            {(table) => (
-                              <Place
-                                id={table.id}
-                                title={table.name}
-                                table={table}
-                                guests={guestsAt().get(table.id) ?? []}
-                                tables={tables()}
-                                seatedCount={seatedCount}
-                                canEdit={props.canEdit}
-                                onSeat={seat}
-                                onSave={(patch) => saveTable(table, patch)}
-                                onDelete={() => void deleteTable(table)}
-                              />
-                            )}
-                          </Show>
-                        )}
-                      </For>
+                      <Show when={floor()}>
+                        <Loading fallback={<PanelLoading />}>
+                          <FloorView
+                            planKey={`${current().event.id}:${current().planId ?? ""}`}
+                            planName={shownPlan()?.name ?? current().event.name}
+                            room={
+                              shownPlan()?.room ?? { ratio: "3:2", widthCm: null, lengthCm: null }
+                            }
+                            tables={tables()}
+                            guestsAt={guestsAt()}
+                            features={current().features}
+                          />
+                        </Loading>
+                      </Show>
+                      <Show when={!floor()}>
+                        <For each={tableIds()}>
+                          {(id) => (
+                            <Show when={tableRow(id)()} keyed>
+                              {(table) => (
+                                <Place
+                                  id={table.id}
+                                  title={table.name}
+                                  table={table}
+                                  guests={guestsAt().get(table.id) ?? []}
+                                  tables={tables()}
+                                  seatedCount={seatedCount}
+                                  canEdit={props.canEdit}
+                                  onSeat={seat}
+                                  onSave={(patch) => saveTable(table, patch)}
+                                  onDelete={() => void deleteTable(table)}
+                                />
+                              )}
+                            </Show>
+                          )}
+                        </For>
+                      </Show>
                     </Show>
                   </div>
                 </div>
@@ -1235,7 +1259,7 @@ function GuestRow(props: {
       </Show>
       <Show when={badge()}>
         {(word) => (
-          <Chip variant="outline" tone={BADGE_TONE[word()]} data-rsvp-badge>
+          <Chip variant="outline" tone={RSVP_BADGE_TONE[word()]} data-rsvp-badge>
             {word()}
           </Chip>
         )}

@@ -1,0 +1,552 @@
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
+
+import "../../../src/styles/global.css";
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+vi.mock("../../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/api")>()),
+  apiUrl: (path: string) => `https://api.test${path}`,
+  isAuthExpired: () => false,
+  redirectToLogin: () => {},
+}));
+
+import FloorView from "../../../src/components/seating/FloorView";
+import SeatingView from "../../../src/components/SeatingView";
+import { __resetEventsCache, setCachedEvents } from "../../../src/lib/events-store";
+import {
+  byChair,
+  type SeatingChart,
+  type SeatingFeature,
+  type SeatingGuest,
+  type SeatingRoom,
+  type SeatingTable,
+} from "../../../src/lib/seating-api";
+import {
+  chairPositions,
+  HEIGHT_CAP_PX,
+  HEIGHT_CAP_SHARE,
+  LABEL_MIN_PX,
+  MIN_PX_PER_M,
+  SEAT_R_CM,
+} from "../../../src/lib/seating-floor";
+import { over } from "../../test-support/painted";
+
+const ARTIFACTS = "../../../.vitest/attachments/seating";
+const THEMES = ["light", "dark"] as const;
+
+beforeAll(() => {
+  const style = document.createElement("style");
+  style.textContent = "*, *::before, *::after { transition: none !important; }";
+  document.head.append(style);
+});
+
+afterEach(async () => {
+  cleanup();
+  authFetch.mockReset();
+  __resetEventsCache();
+  delete document.documentElement.dataset.theme;
+  await commands.emulateMedia({ media: null, colorScheme: "no-preference" });
+});
+
+const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
+  id,
+  name: id,
+  capacity: 8,
+  sortOrder: 0,
+  kind: "round",
+  xCm: null,
+  yCm: null,
+  rotation: 0,
+  seatsA: null,
+  ...over,
+});
+
+const guest = (id: string, firstName: string, over: Partial<SeatingGuest> = {}): SeatingGuest => ({
+  id,
+  firstName,
+  lastName: "Alpha",
+  rsvp: "attending",
+  withdrawn: false,
+  tableId: null,
+  seat: null,
+  ...over,
+});
+
+const RATIO: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
+
+const TABLES: SeatingTable[] = [
+  table("Table 1", { sortOrder: 0 }),
+  table("Long", { sortOrder: 1, kind: "long", capacity: 10, xCm: 2000, yCm: 900, rotation: 90 }),
+  table("Top table", { sortOrder: 2, kind: "top", capacity: 6, xCm: 1400, yCm: 300 }),
+];
+
+const GUESTS: SeatingGuest[] = [
+  guest("g_ada", "Ada", { tableId: "Table 1", seat: 0 }),
+  guest("g_bo", "Bo", { tableId: "Table 1", seat: 1, rsvp: "declined" }),
+  guest("g_cy", "Cy", { tableId: "Table 1", seat: 2, rsvp: "maybe" }),
+  guest("g_dot", "Dorothea-Margaret", { tableId: "Table 1", seat: 3, rsvp: null }),
+  guest("g_eve", "Evangeline-Rosamund", { tableId: "Table 1", seat: 4, withdrawn: true }),
+  guest("g_fay", "Fay", { tableId: "Table 1", seat: 5 }),
+  guest("g_gil", "Gilberto", { tableId: "Table 1", seat: 6 }),
+  guest("g_hal", "Halvard", { tableId: "Table 1", seat: 7 }),
+  ...["Ines", "Jules", "Kasimir", "Lorelei", "Maximilian", "Noor", "Octavia", "Pim"].map(
+    (name, seat) => guest(`g_long_${seat}`, name, { tableId: "Long", seat }),
+  ),
+  ...["Quill", "Rafferty", "Sol", "Tamsin"].map((name, seat) =>
+    guest(`g_top_${seat}`, name, { tableId: "Top table", seat }),
+  ),
+];
+
+const DANCE: SeatingFeature = {
+  id: "f_dance",
+  kind: "dance",
+  name: "Dance floor",
+  xCm: 1400,
+  yCm: 1100,
+  rotation: 0,
+  widthCm: 500,
+  lengthCm: 400,
+};
+
+function guestsAt(guests: readonly SeatingGuest[]) {
+  const at = new Map<string, SeatingGuest[]>();
+  for (const g of guests) {
+    if (!g.tableId) continue;
+    at.set(g.tableId, [...(at.get(g.tableId) ?? []), g]);
+  }
+  for (const [key, list] of at) at.set(key, byChair(list));
+  return at;
+}
+
+function renderFloor(
+  opts: {
+    room?: SeatingRoom;
+    tables?: SeatingTable[];
+    guests?: SeatingGuest[];
+    features?: SeatingFeature[];
+  } = {},
+) {
+  return render(() => (
+    <div class="bg-bg text-text @container/panel min-h-screen p-4">
+      <FloorView
+        planKey="e:p"
+        planName="Plan 1"
+        room={opts.room ?? RATIO}
+        tables={opts.tables ?? TABLES}
+        guestsAt={guestsAt(opts.guests ?? GUESTS)}
+        features={opts.features ?? [DANCE]}
+      />
+    </div>
+  ));
+}
+
+async function theme(name: (typeof THEMES)[number]) {
+  document.documentElement.dataset.theme = name;
+  await commands.emulateMedia({ colorScheme: name });
+}
+
+const floorSvg = () => screen.getByRole("group", { name: "Floor plan, Plan 1" });
+const tableButton = (name: string) =>
+  screen.getByRole("button", { name: new RegExp(`^${name},`) }) as unknown as SVGGElement;
+const frame = () => document.querySelector<HTMLElement>("[data-floor-frame]")!;
+const centreOf = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+const overlap = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+async function pick(name: string) {
+  tableButton(name).focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("heading", { name });
+}
+
+type Rgb = readonly [number, number, number];
+const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+function rgbOf(color: string): Rgb {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const d = ctx.getImageData(0, 0, 1, 1).data;
+  return [d[0]!, d[1]!, d[2]!];
+}
+
+async function shot(element?: Element) {
+  const taken: unknown = await page.screenshot({ element, save: false, base64: true });
+  const image = new Image();
+  image.src = `data:image/png;base64,${typeof taken === "string" ? taken : (taken as { base64: string }).base64}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, image.width, image.height).data;
+  const at = (x: number, y: number): Rgb => {
+    const i = (y * image.width + x) * 4;
+    return [data[i]!, data[i + 1]!, data[i + 2]!];
+  };
+  return { width: image.width, height: image.height, at };
+}
+
+type Pixels = Awaited<ReturnType<typeof shot>>;
+
+function crossing(values: number[], fromEnd: boolean): number {
+  const order = fromEnd ? values.map((_, i) => values.length - 1 - i) : values.map((_, i) => i);
+  for (let k = 1; k < order.length; k += 1) {
+    const a = values[order[k - 1]!]!;
+    const b = values[order[k]!]!;
+    if (a < 0.5 && b >= 0.5) {
+      const t = (0.5 - a) / (b - a);
+      const at = order[k - 1]! + (fromEnd ? -t : t);
+      return at + 0.5;
+    }
+  }
+  return Number.NaN;
+}
+
+function discCentre(img: Pixels, ground: Rgb, fill: Rgb): { x: number; y: number } {
+  const weight = (rgb: Rgb) => Math.min(1, distance(rgb, ground) / distance(fill, ground));
+  const mids = (count: number, line: (k: number) => number[]) => {
+    const found: number[] = [];
+    for (let k = Math.round(count / 3); k < Math.round((2 * count) / 3); k += 1) {
+      const values = line(k);
+      found.push((crossing(values, false) + crossing(values, true)) / 2);
+    }
+    return found.reduce((a, b) => a + b, 0) / found.length;
+  };
+  return {
+    x: mids(img.height, (j) => Array.from({ length: img.width }, (_, i) => weight(img.at(i, j)))),
+    y: mids(img.width, (i) => Array.from({ length: img.height }, (_, j) => weight(img.at(i, j)))),
+  };
+}
+
+const cssColour = (el: Element, property: "fill" | "stroke" | "color") =>
+  over(getComputedStyle(el)[property], "rgb(255, 255, 255)");
+
+describe("the floor plan in Chromium", () => {
+  it("puts every chair where the geometry says, round, long turned 90° and top", async () => {
+    await page.viewport(1280, 900);
+    renderFloor();
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const off: object[] = [];
+    for (const t of TABLES) {
+      const group = tableButton(t.name);
+      const ctm = group.getScreenCTM()!;
+      const expected = chairPositions(t);
+      const drawn = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+      expect(drawn).toHaveLength(t.capacity);
+      drawn.forEach((circle, i) => {
+        const want = new DOMPoint(expected[i]!.x, expected[i]!.y).matrixTransform(ctm);
+        const got = centreOf(circle);
+        const dx = Math.round((got.x - want.x) * 10) / 10;
+        const dy = Math.round((got.y - want.y) * 10) / 10;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) off.push({ table: t.name, i, dx, dy });
+      });
+    }
+    expect(off).toEqual([]);
+  });
+
+  it("draws the plan at desktop width, dark, with a table chosen", async () => {
+    await page.viewport(1280, 900);
+    await theme("dark");
+    renderFloor();
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    await pick("Table 1");
+    expect(tableButton("Table 1").getAttribute("aria-pressed")).toBe("true");
+    await page.screenshot({ path: `${ARTIFACTS}/floor-desktop-dark.png` });
+  });
+
+  it("at 390px keeps chairs at least 18px, names apart, and the sideways scroll in its own box", async () => {
+    await page.viewport(390, 844);
+    await theme("light");
+    renderFloor();
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const scale = Number(floorSvg().getAttribute("data-scale"));
+    expect(scale * 100).toBeGreaterThanOrEqual(MIN_PX_PER_M - 1e-9);
+
+    for (const circle of floorSvg().querySelectorAll("[data-chair] > circle")) {
+      const box = circle.getBoundingClientRect();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(2 * SEAT_R_CM * 0.3 - 0.01);
+    }
+
+    expect(frame().scrollWidth).toBeGreaterThan(frame().clientWidth);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+    const clashes: string[] = [];
+    for (const t of TABLES) {
+      await pick(t.name);
+      const labels = [...floorSvg().querySelectorAll("[data-name-label]")];
+      expect(labels.length).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(
+          Number(getComputedStyle(label).fontSize.replace("px", "")) * scale,
+        ).toBeGreaterThanOrEqual(LABEL_MIN_PX - 0.01);
+      }
+      const boxes = labels.map((label) => label.getBoundingClientRect());
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b, j) => {
+          if (overlap(a, b))
+            clashes.push(
+              `${t.name}: ${labels[i]!.textContent} / ${labels[i + 1 + j]!.textContent}`,
+            );
+        }),
+      );
+    }
+    expect(clashes).toEqual([]);
+
+    await pick("Table 1");
+    frame().scrollLeft = 0;
+    await page.screenshot({ path: `${ARTIFACTS}/floor-phone-light.png` });
+  });
+
+  it("keeps a 4 × 120 m room inside the height cap, scrolling in its box", async () => {
+    await page.viewport(1280, 900);
+    renderFloor({
+      room: { ratio: "3:2", widthCm: 400, lengthCm: 12000 },
+      tables: [table("Table 1", { xCm: 200, yCm: 600 })],
+      features: [],
+    });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const cap = Math.min(HEIGHT_CAP_SHARE * window.innerHeight, HEIGHT_CAP_PX);
+    expect(frame().getBoundingClientRect().height).toBeLessThanOrEqual(cap + 0.5);
+    expect(frame().scrollHeight).toBeGreaterThan(frame().clientHeight);
+    expect(screen.getByText("4 m × 120 m room")).toBeTruthy();
+  });
+
+  it("paints the focus ring 2px wide outside a selection drawn wider than the body's edge, both themes", async () => {
+    await page.viewport(1280, 900);
+    const solo = [table("Solo", { capacity: 6, xCm: 1400, yCm: 900 })];
+    for (const name of THEMES) {
+      await theme(name);
+      renderFloor({ tables: solo, guests: [], features: [] });
+      await waitFor(() => expect(floorSvg()).toBeTruthy());
+      const group = tableButton("Solo");
+      const [ring, body] = [...group.querySelectorAll(":scope > circle")];
+      const room = floorSvg().querySelector("[data-room]")!;
+      const ground = rgbOf(getComputedStyle(room).fill);
+      const focus = rgbOf(getComputedStyle(ring!).stroke);
+
+      const rowAt = async () => {
+        const img = await shot();
+        const { y } = centreOf(group);
+        const row = Math.round(y);
+        const left = Math.floor(ring!.getBoundingClientRect().left) - 4;
+        const right = Math.round(centreOf(group).x);
+        const runs: Array<{ ink: Rgb; from: number; width: number }> = [];
+        return { img, row, left, right, runs };
+      };
+
+      const coverage = (
+        img: Pixels,
+        row: number,
+        from: number,
+        to: number,
+        ink: Rgb,
+        base: Rgb,
+      ) => {
+        let sum = 0;
+        for (let x = from; x < to; x += 1) {
+          const rgb = img.at(x, row);
+          const w = 1 - distance(rgb, ink) / distance(base, ink);
+          sum += Math.max(0, Math.min(1, w));
+        }
+        return sum;
+      };
+
+      group.focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(group.getAttribute("aria-pressed")).toBe("true"));
+      expect(getComputedStyle(ring!).visibility).toBe("visible");
+      const pressed = await rowAt();
+      const ringBox = ring!.getBoundingClientRect();
+      const bodyBox = body!.getBoundingClientRect();
+      const ringWidth = coverage(
+        pressed.img,
+        pressed.row,
+        pressed.left,
+        Math.ceil(ringBox.left) + 4,
+        focus,
+        ground,
+      );
+      expect([name, Math.round(ringWidth * 2) / 2]).toEqual([name, 2]);
+      expect(bodyBox.left - ringBox.right).toBeLessThan(0);
+      expect(bodyBox.left - ringBox.left).toBeGreaterThan(2);
+
+      const gold = rgbOf(getComputedStyle(body!).stroke);
+      const raised = rgbOf(getComputedStyle(body!).fill);
+      const edge = Math.round(bodyBox.left);
+      const selectedWidth =
+        coverage(pressed.img, pressed.row, edge - 3, edge, gold, ground) +
+        coverage(pressed.img, pressed.row, edge, edge + 3, gold, raised);
+
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(group.getAttribute("aria-pressed")).toBe("false"));
+      const plain = await rowAt();
+      const border = rgbOf(getComputedStyle(body!).stroke);
+      const plainWidth =
+        coverage(plain.img, plain.row, edge - 3, edge, border, ground) +
+        coverage(plain.img, plain.row, edge, edge + 3, border, raised);
+      expect([name, selectedWidth > plainWidth + 0.5]).toEqual([name, true]);
+      expect(getComputedStyle(body!).strokeWidth).toBe("1px");
+      cleanup();
+    }
+  });
+
+  it("holds the chair marks to their contrast in both themes", async () => {
+    await page.viewport(1280, 900);
+    const failures: object[] = [];
+    for (const name of THEMES) {
+      await theme(name);
+      renderFloor();
+      await waitFor(() => expect(floorSvg()).toBeTruthy());
+      const floor = cssColour(floorSvg().querySelector("[data-room]")!, "fill");
+      const chair = (state: string) => floorSvg().querySelector(`[data-chair="${state}"]`)!;
+      const ring = (state: string) => cssColour(chair(state).querySelector("circle")!, "stroke");
+      for (const state of ["none", "empty"]) {
+        const ratio = contrastRatio(ring(state), floor)!;
+        if (ratio < WCAG_UI_MIN) failures.push({ name, state, ratio });
+      }
+      for (const state of ["maybe", "declined", "withdrawn"]) {
+        const fill = cssColour(chair(state).querySelector("circle")!, "fill");
+        const glyph = cssColour(chair(state).querySelector("[data-glyph]")!, "color");
+        const ratio = contrastRatio(glyph, fill)!;
+        if (ratio < WCAG_TEXT_MIN) failures.push({ name, state, ratio });
+      }
+      cleanup();
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("keeps each glyph upright and centred in its chair on a table turned 90°", async () => {
+    await page.viewport(1280, 900);
+    await theme("dark");
+    const turned = table("Turned", { capacity: 6, xCm: 300, yCm: 200, rotation: 90 });
+    renderFloor({
+      room: { ratio: "3:2", widthCm: 600, lengthCm: 400 },
+      tables: [turned],
+      guests: [
+        guest("g_m", "May", { tableId: "Turned", seat: 0, rsvp: "maybe" }),
+        guest("g_d", "Dee", { tableId: "Turned", seat: 1, rsvp: "declined" }),
+        guest("g_w", "Wyn", { tableId: "Turned", seat: 2, withdrawn: true }),
+      ],
+      features: [],
+    });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const off: object[] = [];
+    const ground = rgbOf(getComputedStyle(floorSvg().querySelector("[data-room]")!).fill);
+    const floorShot = await shot(floorSvg());
+    const svgBox = floorSvg().getBoundingClientRect();
+    const origin = { x: Math.floor(svgBox.left), y: Math.floor(svgBox.top) };
+    for (const mark of floorSvg().querySelectorAll<SVGGElement>("[data-chair]")) {
+      const glyph = mark.querySelector<SVGGElement>("[data-glyph]");
+      if (!glyph) continue;
+      const m = glyph.getScreenCTM()!;
+      expect([mark.dataset.chair, Math.abs(m.b) < 1e-6, Math.abs(m.c) < 1e-6, m.a > 0]).toEqual([
+        mark.dataset.chair,
+        true,
+        true,
+        true,
+      ]);
+      const circle = mark.querySelector("circle")!;
+      const fill = rgbOf(getComputedStyle(circle).fill);
+      const box = circle.getBoundingClientRect();
+      const x0 = Math.floor(box.left) - origin.x - 2;
+      const y0 = Math.floor(box.top) - origin.y - 2;
+      const img: Pixels = {
+        width: Math.ceil(box.right) - Math.floor(box.left) + 4,
+        height: Math.ceil(box.bottom) - Math.floor(box.top) + 4,
+        at: (x, y) => floorShot.at(x0 + x, y0 + y),
+      };
+      const middle = discCentre(img, ground, fill);
+      const inner = (box.width / 2) * 0.8;
+      let ink = { sum: 0, x: 0, y: 0 };
+      for (let j = 0; j < img.height; j += 1) {
+        for (let i = 0; i < img.width; i += 1) {
+          if (Math.hypot(i + 0.5 - middle.x, j + 0.5 - middle.y) > inner) continue;
+          const d = distance(img.at(i, j), fill);
+          if (d <= 30) continue;
+          ink = { sum: ink.sum + d, x: ink.x + d * (i + 0.5), y: ink.y + d * (j + 0.5) };
+        }
+      }
+      const dx = Math.round((ink.x / ink.sum - middle.x) * 100) / 100;
+      const dy = Math.round((ink.y / ink.sum - middle.y) * 100) / 100;
+      if (!(Math.abs(dx) <= 0.3 && Math.abs(dy) <= 0.3))
+        off.push({ chair: mark.dataset.chair, dx, dy });
+    }
+    expect(off).toEqual([]);
+  });
+
+  it("lists a real room's spacing problems under the floor", async () => {
+    await page.viewport(1280, 900);
+    await theme("light");
+    renderFloor({
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
+      tables: [
+        table("Long", { kind: "long", capacity: 8, seatsA: 4, xCm: 400, yCm: 300 }),
+        table("Table 2", { sortOrder: 1, capacity: 6, xCm: 400, yCm: 550 }),
+        table("Top table", { sortOrder: 2, kind: "top", capacity: 6, xCm: 600, yCm: 80 }),
+      ],
+      guests: [guest("g_a", "Ada", { tableId: "Long", seat: 0 })],
+      features: [{ ...DANCE, xCm: 900, yCm: 550, widthCm: 400, lengthCm: 300 }],
+    });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const problems = document.querySelector("[data-spacing-problems]")!;
+    expect(problems.querySelector("h3")!.textContent).toMatch(/^\d+ spacing problems?$/);
+    expect(screen.getByText("12 m × 8 m room")).toBeTruthy();
+    await page.screenshot({ path: `${ARTIFACTS}/floor-real-size-flags.png` });
+  });
+
+  it("scrolls no page sideways when the seating view shows the floor at 390px", async () => {
+    await page.viewport(390, 844);
+    setCachedEvents("wed_1", [
+      {
+        id: "e_rec",
+        name: "Reception",
+        slug: "reception",
+        sortOrder: 0,
+        startAt: "2027-03-01T18:00",
+        endAt: "",
+        timezone: "UTC",
+        address: null,
+        description: "",
+        dressCodeDescription: null,
+        dressCodePalette: null,
+        pinterestUrl: null,
+        mapsUrl: null,
+        imageUrl: null,
+        imageCrop: null,
+      },
+    ]);
+    const chart: SeatingChart = {
+      event: { id: "e_rec", name: "Reception" },
+      plans: [{ id: "p1", name: "Plan 1", selected: true, room: RATIO }],
+      planId: "p1",
+      tables: TABLES,
+      guests: GUESTS,
+      features: [DANCE],
+    };
+    authFetch.mockImplementation(async () => new Response(JSON.stringify(chart), { status: 200 }));
+    render(() => (
+      <div class="bg-bg text-text @container/panel min-h-screen p-4">
+        <SeatingView
+          weddingId="wed_1"
+          weddingSlug="w"
+          canEdit={true}
+          canManage={true}
+          view="floor"
+        />
+      </div>
+    ));
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Not seated" })).toBeTruthy();
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  });
+});

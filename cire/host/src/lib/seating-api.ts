@@ -1,3 +1,5 @@
+import type { ChipTone } from "@shared/ui/ui/chip";
+
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -385,6 +387,14 @@ export const guestName = (guest: SeatingGuest): string =>
  * move before the chart goes to the venue.
  */
 export type RsvpBadge = "Invite withdrawn" | "Declined" | "Maybe" | "No reply";
+
+/** The tone of each reply's chip, on the list and the floor alike. */
+export const RSVP_BADGE_TONE = {
+  Declined: "danger",
+  "Invite withdrawn": "danger",
+  Maybe: "accent",
+  "No reply": "neutral",
+} as const satisfies Record<RsvpBadge, ChipTone>;
 
 export function rsvpBadge(guest: SeatingGuest): RsvpBadge | null {
   if (guest.withdrawn) return "Invite withdrawn";
