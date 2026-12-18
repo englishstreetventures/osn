@@ -2487,16 +2487,24 @@ list sheet.
   2px `--focus` stroke that does not scale, shown on `focus-visible` only: the
   SVG form of §4's ring, since an outline on an SVG group draws nothing
   reliable.
-- **Chairs.** Each state is a shape as well as a colour:
+- **Chairs.** Each state is a shape as well as a colour: no two states share
+  their fill (solid or hollow), their ring (solid or dashed) and their glyph,
+  so a chair never reads by colour alone. Every chair has a ring, and its
+  ring or its fill reads 3:1 on the floor.
   - Empty: a hollow 1.5px dashed `--brand-ink` ring (dashes 3, gaps 2.5).
   - Attending: solid `--brand` with a 1px solid `--brand-ink` ring, no glyph
     (the owner's choice, 2026-12-18: "Add a solid brand-ink ring"). The fill
     alone reads 2.03:1 on the dark floor; the ring carries the chair's edge,
     and being solid it cannot be taken for the dashed empty chair.
-  - No reply: 30% `--brand` mixed into `--surface`, with a 1.5px `--text` ring.
+  - No reply: a hollow circle with a 1.5px solid `--text` ring, no glyph: the
+    shape of `StatusMark`'s no-reply mark (the owner's choice, 2026-12-18:
+    "Hollow ring"). Hollow, it cannot be taken for the filled attending chair;
+    solid, not for the dashed empty one.
   - Maybe: `--status-maybe` with a 1px `--status-maybe-ink` ring and a `?`.
-  - Declined: `--status-no` with an `x`. Invite withdrawn: `--status-no` with
-    the ban glyph.
+  - Declined: `--status-no` with a 1px `--status-no-ink` ring and an `x`.
+    Invite withdrawn: the same, with the ban glyph. The fill reads 2.04:1 on
+    the dark floor, so the ring carries the edge there; in light the ring
+    reads 1.41:1 and the 4.77:1 fill carries it.
   - Glyphs stay upright on a turned table, and the question mark is centred
     by its ink, as `StatusMark`'s is.
 - **First names.** On hover or selection, each chair's first name, cut at 16

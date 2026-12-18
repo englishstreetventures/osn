@@ -49,18 +49,22 @@ const GLYPH_OF = {
 export const CHAIR_PAINT = {
   empty: { class: "fill-transparent stroke-brand-ink", stroke: 1.5, dash: "3 2.5" },
   attending: { class: "fill-brand stroke-brand-ink", stroke: 1, dash: undefined },
-  none: {
-    class: "fill-[color-mix(in_oklch,var(--brand)_30%,var(--surface))] stroke-text",
-    stroke: 1.5,
-    dash: undefined,
-  },
+  none: { class: "fill-transparent stroke-text", stroke: 1.5, dash: undefined },
   maybe: {
     class: "fill-status-maybe stroke-status-maybe-ink text-status-maybe-ink",
     stroke: 1,
     dash: undefined,
   },
-  declined: { class: "fill-status-no stroke-none text-status-no-ink", stroke: 0, dash: undefined },
-  withdrawn: { class: "fill-status-no stroke-none text-status-no-ink", stroke: 0, dash: undefined },
+  declined: {
+    class: "fill-status-no stroke-status-no-ink text-status-no-ink",
+    stroke: 1,
+    dash: undefined,
+  },
+  withdrawn: {
+    class: "fill-status-no stroke-status-no-ink text-status-no-ink",
+    stroke: 1,
+    dash: undefined,
+  },
 } as const satisfies Record<
   ChairState,
   { class: string; stroke: number; dash: string | undefined }
