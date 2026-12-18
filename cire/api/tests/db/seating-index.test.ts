@@ -245,19 +245,34 @@ describe("seating statements reach their rows by an index", () => {
     expect(seatingScans(db, seen)).toEqual([]);
   });
 
-  it("for the reads inside the chair and layout triggers, which EXPLAIN does not enter", () => {
+  it("for the reads inside the chair, layout, room and feature triggers, which EXPLAIN does not enter", () => {
     const db = seeded();
-    const bodies = [
-      "SELECT 1 FROM seating_assignments seat_other WHERE seat_other.table_id = ? AND seat_other.seat = ? AND seat_other.guest_id <> ?",
-      "SELECT seat_moved_to.capacity FROM seating_tables seat_moved_to WHERE seat_moved_to.id = ?",
-      "UPDATE seating_assignments SET seat = NULL WHERE table_id = ? AND guest_id = ?",
-      "SELECT 1 FROM seating_plans seat_feature_plan WHERE seat_feature_plan.id = ? AND seat_feature_plan.wedding_id = ?",
-    ];
-    expect(
-      seatingScans(
-        db,
-        bodies.map((sql) => ({ sql, params: [] })),
-      ),
-    ).toEqual([]);
+    const triggers = db.$client
+      .query<{ name: string; sql: string }, []>(
+        `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN (
+           'seating_plans_room_known', 'seating_plans_room_known_update',
+           'seating_tables_layout_known', 'seating_tables_layout_known_update',
+           'seating_features_plan_of_wedding', 'seating_features_plan_of_wedding_update',
+           'seating_assignments_one_per_chair', 'seating_assignments_one_per_chair_update',
+           'seating_assignments_move_drops_chair')`,
+      )
+      .all();
+    expect(triggers).toHaveLength(9);
+    const bound = (sql: string) =>
+      sql.replaceAll(/\b(?:NEW|OLD)\.`?\w+`?/g, "?").replaceAll(/RAISE\(ABORT, '[^']*'\)/g, "1");
+    const statements = triggers.flatMap(({ sql }) => {
+      const [head = "", rest = ""] = sql.split(/\bBEGIN\b/);
+      const when = /\bWHEN\b([\s\S]*)$/.exec(head)?.[1];
+      const body = rest.replace(/\bEND;?\s*$/, "");
+      return [
+        ...(when ? [`SELECT 1 WHERE ${when}`] : []),
+        ...body
+          .split(";")
+          .map((statement) => statement.trim())
+          .filter(Boolean),
+      ].map((statement) => ({ sql: bound(statement), params: [] }));
+    });
+    expect(statements.length).toBeGreaterThanOrEqual(9);
+    expect(seatingScans(db, statements)).toEqual([]);
   });
 });

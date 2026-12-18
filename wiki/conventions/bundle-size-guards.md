@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 245214 B | 245300 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions and the link-preview tags — see below)* |
-| cire/host | static | 579865 B | 579865 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone — see below)* |
+| cire/host | static | 580978 B | 580978 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then raised for chairs on the seating chart — see below)* |
 | cire/vendor | static | 191295 B | 191295 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -1100,6 +1100,19 @@ cire/host build`, which ends with `../../scripts/guard-bundle-size.sh .`, on
 in CI's Build & Test job on `db8c42810`, the branch's base, run 43994079271. The
 chunk figures are `gzip -9` per file from the same build, and the first-load
 comparison is the same build at `f1782495d`, before the split.*
+
+### `cire/host` raised for chairs on the seating chart
+
+The seating chart gives each seated guest a chair (englishstreetventures/osn#2906):
+each row and the print sheet show "Seat N", a guest's menu offers "Give a
+chair", and saving a lower capacity names the guests it would send back and
+asks first. The total grows by 911 B, from 580067 B to 580978 B across 107
+files, and the threshold is that total. The base was already 202 B over the
+579865 B line, for work that reached `main` after that line was set.
+
+*Measured 2026-12-18 — `bunx --bun astro build` in `cire/host`, then
+`scripts/guard-bundle-size.sh cire/host`, at `eb03b61ef` in a separate worktree
+after `bun install --frozen-lockfile`, and on `feat/cire-seating-floor-view`.*
 
 ### `cire/invites` re-baselined after the zod override
 

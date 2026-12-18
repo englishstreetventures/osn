@@ -31,6 +31,7 @@ import {
   runOfShowItems,
   seatingAssignments,
   seatingCopyBudget,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
   taskAssignees,
@@ -6900,8 +6901,38 @@ describe("seating over real D1 (Miniflare)", () => {
     async () => {
       await table("stb_a1", EVENT_A, 8);
       await table("stb_a2", EVENT_A, 4);
+      await db
+        .update(seatingTables)
+        .set({ kind: "long", seatsA: 2, xCm: 300, yCm: 400, rotation: 90 })
+        .where(eq(seatingTables.id, "stb_a2"));
+      await db
+        .update(seatingPlans)
+        .set({ roomRatio: "16:9", roomWidthCm: 1600, roomLengthCm: 900 })
+        .where(eq(seatingPlans.id, PLAN_A));
+      const now = new Date();
+      await db.insert(seatingFeatures).values({
+        id: "sft_d1",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        planId: PLAN_A,
+        kind: "stage",
+        name: "Stage",
+        xCm: 800,
+        yCm: 100,
+        widthCm: 600,
+        lengthCm: 200,
+        createdAt: now,
+        updatedAt: now,
+      });
       await run(seat(PLAN_A, GUEST_1, "stb_a1"));
-      await run(seat(PLAN_A, GUEST_2, "stb_a2"));
+      await run(
+        seatingService.seat({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          planId: PLAN_A,
+          guestId: GUEST_2,
+          tableId: "stb_a2",
+          seat: 3,
+        }),
+      );
       const copy = await run(
         seatingService.createPlan({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -6915,7 +6946,7 @@ describe("seating over real D1 (Miniflare)", () => {
         await db
           .select({ weddingId: seatingCopyBudget.weddingId, copied: seatingCopyBudget.copied })
           .from(seatingCopyBudget),
-      ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, copied: 4 }]);
+      ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, copied: 5 }]);
       await run(
         seatingService.createPlan({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -6925,7 +6956,7 @@ describe("seating over real D1 (Miniflare)", () => {
         }),
       );
       expect(await db.select({ copied: seatingCopyBudget.copied }).from(seatingCopyBudget)).toEqual(
-        [{ copied: 8 }],
+        [{ copied: 10 }],
       );
       await db.delete(seatingPlans).where(eq(seatingPlans.name, "Copy 2"));
       const read = await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A, copy.id));
@@ -6935,9 +6966,24 @@ describe("seating over real D1 (Miniflare)", () => {
       ]);
       expect(read.tables.map((t) => t.id)).not.toContain("stb_a1");
       const at = new Map(read.tables.map((t) => [t.id, t.name]));
-      expect(read.guests.map((g) => [g.id, at.get(g.tableId ?? "")])).toEqual([
-        [GUEST_1, "stb_a1"],
-        [GUEST_2, "stb_a2"],
+      expect(read.guests.map((g) => [g.id, at.get(g.tableId ?? ""), g.seat])).toEqual([
+        [GUEST_1, "stb_a1", 0],
+        [GUEST_2, "stb_a2", 3],
+      ]);
+      expect(read.plans.find((p) => p.id === copy.id)?.room).toEqual({
+        ratio: "16:9",
+        widthCm: 1600,
+        lengthCm: 900,
+      });
+      expect(read.tables[1]).toMatchObject({
+        kind: "long",
+        seatsA: 2,
+        xCm: 300,
+        yCm: 400,
+        rotation: 90,
+      });
+      expect(read.features.map((f) => [f.kind, f.name, f.id === "sft_d1"])).toEqual([
+        ["stage", "Stage", false],
       ]);
       expect(
         (await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A))).guests.map((g) => [
@@ -6951,7 +6997,7 @@ describe("seating over real D1 (Miniflare)", () => {
 
       const counts = async () =>
         Promise.all(
-          [seatingPlans, seatingTables, seatingAssignments].map(
+          [seatingPlans, seatingTables, seatingAssignments, seatingFeatures].map(
             async (t) => (await db.select({ n: count() }).from(t))[0]?.n,
           ),
         );

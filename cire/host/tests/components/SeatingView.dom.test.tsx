@@ -2103,6 +2103,10 @@ describe("SeatingView — chairs", () => {
     await screen.findByText("Ada Alpha seated at Table 2.");
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(table("Table 2")).queryByText(/^Seat /)).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a chair" }));
+    await screen.findByText("Bo Alpha stays at Table 1 with no chair.");
+    expect(within(table("Table 1")).queryByText(/^Seat /)).toBeNull();
   });
 
   it("renumbers the chairs a lower capacity keeps, and lists two guests it sends back as a sentence does", async () => {
@@ -2144,12 +2148,55 @@ describe("SeatingView — chairs", () => {
     expect(confirm).toHaveBeenCalledWith(
       "Lower Table 2 to 1? Cy Charlie and Dot Delta go back to Not seated.",
     );
-    expect(within(table("Table 2")).getByText("Seat 1")).toBeTruthy();
+    const ada = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    expect(within(ada).getByText("Seat 1")).toBeTruthy();
     expect(within(table("Table 2")).queryByText("Seat 3")).toBeNull();
     expect(within(pool()).getByText("Cy Charlie")).toBeTruthy();
     expect(within(pool()).getByText("Dot Delta")).toBeTruthy();
     expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
     expect(within(table("Table 1")).getByText("Gwen Gone")).toBeTruthy();
+  });
+
+  it("moves the guest before the answer comes back, then shows the chair it gives", async () => {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fakeApi({ hold: { url: /guests\/g_ada$/, until } });
+    await renderView();
+    await choose("Seat Ada Alpha", /^Table 2/);
+    expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
+    expect(within(pool()).queryByText("Ada Alpha")).toBeNull();
+    release();
+    await screen.findByText("Ada Alpha seated at Table 2.");
+    const ada = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    expect(within(ada).getByText(/^Seat \d+$/)).toBeTruthy();
+  });
+
+  it("asks nothing and reloads when a lower capacity would send back a guest the chart does not show", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    const api = fakeApi({
+      refuse: {
+        method: "PATCH",
+        status: 409,
+        error: "capacity_below_seated",
+        url: /\/tables\/t1$/,
+        extra: { wouldUnseat: ["g_bo", "g_new"] },
+      },
+    });
+    await renderView();
+    const reads = () => api.calls.filter((c) => c.method === "GET").length;
+    const before = reads();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Table 1 changed while you were saving. The chart is up to date again; try once more.",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(reads()).toBeGreaterThan(before);
+    expect(api.writes().filter((c) => c.method === "PATCH")).toHaveLength(1);
   });
 
   it("keeps every chair through a rename, which moves none", async () => {

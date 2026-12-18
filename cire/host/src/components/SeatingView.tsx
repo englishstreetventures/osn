@@ -236,8 +236,10 @@ export default function SeatingView(props: SeatingViewProps) {
       patchGuest(guest.id, tableId, answer.seat);
       haptic("commit");
       say(
-        sameTable && to && answer.seat !== null
-          ? `${name} has seat ${answer.seat + 1} at ${to.name}.`
+        sameTable && to
+          ? answer.seat === null
+            ? `${name} stays at ${to.name} with no chair.`
+            : `${name} has seat ${answer.seat + 1} at ${to.name}.`
           : seatAnnouncement(name, to, from),
       );
     } catch (err) {
@@ -481,6 +483,9 @@ export default function SeatingView(props: SeatingViewProps) {
         const wouldUnseat = err instanceof SeatingRequestError ? err.wouldUnseat : null;
         if (wouldUnseat === null) throw err;
         const going = named(wouldUnseat);
+        if (going.length !== wouldUnseat.length) {
+          throw new SeatingRequestError(409, "seating_changed");
+        }
         const ok = window.confirm(
           `Lower ${table.name} to ${patch.capacity}? ${nameList(going.map(guestName))} ${going.length === 1 ? "goes" : "go"} back to Not seated.`,
         );

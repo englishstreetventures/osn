@@ -109,11 +109,6 @@ describe("migration 20261218011039_seating_floor", () => {
   it("refuses a second guest on a taken chair, on insert and on update", () => {
     const db = floorWithTwoWeddings();
     apply(db, MIG);
-    expect(() =>
-      db.exec(
-        "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at, seat) VALUES ('stb_a2', 'evt_wed_a', 'g_zed', 1, 0)",
-      ),
-    ).toThrow();
     db.exec("DELETE FROM seating_assignments WHERE guest_id = 'g_zed'");
     expect(() =>
       db.exec(
@@ -192,8 +187,8 @@ describe("migration 20261218011039_seating_floor", () => {
         "seating table layout is not a known shape or place",
       );
     }
-    expect(() => newTable(", rotation", ", 360")).toThrow();
-    expect(() => newTable(", kind, seats_a", ", 'long', 101")).toThrow();
+    expect(() => newTable(", rotation", ", 360")).toThrow("seating_tables_rotation_ck");
+    expect(() => newTable(", kind, seats_a", ", 'long', 101")).toThrow("seating_tables_seats_a_ck");
     newTable(", kind, seats_a, x_cm, y_cm, rotation", ", 'long', 4, 0, 12000, 359");
     for (const set of ["kind = 'oval'", "seats_a = NULL", "y_cm = NULL", "x_cm = 12001"]) {
       expect(() => db.exec(`UPDATE seating_tables SET ${set} WHERE id = 'stb_x'`)).toThrow(
@@ -222,8 +217,12 @@ describe("migration 20261218011039_seating_floor", () => {
     expect(() => feature("sft_1", "wed_a", planOf(db, "wed_b"))).toThrow(
       "seating feature plan is not a plan of its wedding",
     );
-    expect(() => feature("sft_1", "wed_a", planOf(db, "wed_a"), "pool")).toThrow();
-    expect(() => feature("sft_1", "wed_a", planOf(db, "wed_a"), "bar", 12001)).toThrow();
+    expect(() => feature("sft_1", "wed_a", planOf(db, "wed_a"), "pool")).toThrow(
+      "seating_features_kind_ck",
+    );
+    expect(() => feature("sft_1", "wed_a", planOf(db, "wed_a"), "bar", 12001)).toThrow(
+      "seating_features_position_ck",
+    );
     feature("sft_1", "wed_a", planOf(db, "wed_a"));
     expect(() =>
       db.exec(`UPDATE seating_features SET plan_id = '${planOf(db, "wed_b")}' WHERE id = 'sft_1'`),

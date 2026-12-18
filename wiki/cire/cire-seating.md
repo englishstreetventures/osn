@@ -470,8 +470,11 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   at it asks first, naming who goes ("Lower Table 1 to 6? Arlo and Bea go back
   to Not seated."), then saves with them named and says who went; a withdrawn
   guest unseated this way leaves the chart. A table changed by someone else
-  during the save reloads the chart and says so. Against an API before chairs
-  the view shows no chairs and still seats guests (`readChart`).
+  during the save reloads the chart and says so; so does a lower capacity that
+  would send back a guest the chart on screen does not show, without asking. Against an API before chairs
+  the view shows no chairs and still seats guests (`readChart`); every seated
+  guest's menu then offers **Give a chair**, and the status line says the
+  guest stays at the table with no chair.
 - **A status line** says and shows every seat, move, refusal, table change and
   plan change. It is the live region.
 - **Badges** in words: Declined, Maybe, No reply, Invite withdrawn.

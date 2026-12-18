@@ -9,7 +9,6 @@ import {
   type SeatingGuest,
   SeatingRequestError,
   seatingApi,
-  unseatedMessage,
 } from "../../src/lib/seating-api";
 
 const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -193,12 +192,6 @@ describe("chairs as the portal words them", () => {
     expect(nameList(["Ada"])).toBe("Ada");
     expect(nameList(["Ada", "Bo"])).toBe("Ada and Bo");
     expect(nameList(["Ada", "Bo", "Cy"])).toBe("Ada, Bo and Cy");
-  });
-
-  it("names a withdrawn guest sent back as such", () => {
-    expect(unseatedMessage([guest("Ada"), guest("Gwen", { withdrawn: true })])).toBe(
-      "Ada Alpha and Gwen Alpha (invite withdrawn) went back to Not seated.",
-    );
   });
 
   it("labels a chair from 1, and nothing for a guest with no chair or no table", () => {
