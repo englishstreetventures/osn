@@ -208,6 +208,9 @@ export const createInternalDeletionReplayRoutes = (
             operatorList: answer.operatorList,
             holdsList: answer.holdsList,
             sweepsStopped: answer.sweepsStopped,
+            sessionsEnded: answer.sessionsEnded,
+            householdSessionsEnded: answer.householdSessionsEnded,
+            accountEmailsCleared: answer.accountEmailsCleared,
           })),
           Effect.catchTag("ReplayWindowTooLarge", (error) =>
             Effect.logError("deletion replay window too large").pipe(

@@ -3,8 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, setDefaultTimeou
 import {
   emailSuppressions,
   families,
+  guestAccountLinks,
   guests,
   organiserSessions,
+  sessions,
   weddingHosts,
   weddingReplayHolds,
   weddings,
@@ -35,7 +37,7 @@ import {
   CIRE_REPLAY_DRY_COST,
   CIRE_REPLAY_STATEMENT_BUDGET,
 } from "../../src/services/deletion-replay";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { ownerSeat } from "../test-helpers/wedding";
 
@@ -43,8 +45,9 @@ setDefaultTimeout(30_000);
 
 const SECRET = "deletion-replay-d1-".repeat(3);
 const PATH = "https://api.example.com/internal/deletion-records/replay";
-const HOOK_STATEMENTS = 3;
-const CALL_LIMIT = CIRE_REPLAY_STATEMENT_BUDGET + HOOK_STATEMENTS;
+const HOLD_STATEMENTS = 3;
+const SIGN_OUT_STATEMENTS = 2 + 3;
+const CALL_LIMIT = CIRE_REPLAY_STATEMENT_BUDGET + HOLD_STATEMENTS + SIGN_OUT_STATEMENTS;
 
 const S = 1_000;
 const MIN = 60 * S;
@@ -214,6 +217,8 @@ beforeEach(async () => {
   for (const table of [
     "wedding_replay_holds",
     "organiser_sessions",
+    "sessions",
+    "guest_account_links",
     "email_suppressions",
     "guests",
     "families",
@@ -391,7 +396,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       },
     });
     expect(dry.statements).toBeGreaterThan(0);
-    expect(CALL_LIMIT).toBe(43);
+    expect(CALL_LIMIT).toBe(48);
     expect(dry.statements).toBeLessThanOrEqual(CALL_LIMIT);
     expect(await rowsBesideHolds()).toEqual(before);
     expect(await db.select().from(weddingReplayHolds)).toEqual([]);
@@ -409,6 +414,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       operatorList: 2,
       holdsList: true,
       sweepsStopped: true,
+      sessionsEnded: 2,
+      householdSessionsEnded: 0,
+      accountEmailsCleared: 0,
       counts: {
         account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
         wedding_deleted: { applied: 2, unchanged: 0, refused: 0, needs_operator: 0 },
@@ -422,11 +430,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     expect(await seatsOf(W_SHARED)).toEqual([Q]);
     expect(await seatsOf(W_KEPT)).toEqual([P]);
     expect(await deletedAtOf(W_KEPT)).toBeNull();
-    const sessions = await db
-      .select({ p: organiserSessions.osnProfileId })
-      .from(organiserSessions)
-      .orderBy(asc(organiserSessions.osnProfileId));
-    expect(sessions).toEqual([{ p: BYSTANDER }]);
+    expect(await db.select().from(organiserSessions)).toEqual([]);
     const list = JSON.parse(
       (await (await bucket.get(operatorListKey(since, run)))?.text()) ?? "null",
     );
@@ -472,8 +476,9 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     expect(await bucket.get(HOLDS_LIST_KEY)).not.toBeNull();
 
     const bystanderRows = (dump: string) =>
-      Object.values(JSON.parse(dump) as Record<string, unknown[]>)
-        .flat()
+      Object.entries(JSON.parse(dump) as Record<string, unknown[]>)
+        .filter(([table]) => table !== "organiser_sessions")
+        .flatMap(([, rows]) => rows)
         .filter((row) => JSON.stringify(row).includes("bystander"));
     expect(bystanderRows(JSON.stringify(await rowsBesideHolds()))).toEqual(
       bystanderRows(bystanderBefore),
@@ -501,8 +506,192 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     }
   });
 
+  it("replays an account's unsubscribe beside an erasure and a delete that fill the call, and signs everyone out, inside the call's statements", async () => {
+    const since = Date.now() - 2 * HOUR;
+    const restoredAt = since + HOUR;
+    const run = since + 90 * MIN;
+    const at = (minutes: number): number => since + minutes * MIN;
+    const W_UNSUB = "wed_unsub_seed9";
+    const G_LINKED = "gst_linked_seed9";
+    const G_OTHER = "gst_other_seed9";
+    const ACC_UNSUB = "acc_unsub_seed9";
+    const ACCT = "acct.seed9@example.test";
+
+    await db.insert(weddings).values(
+      [W_SOLE, W_SHARED, W_UNSUB, W_DELETED[0]!].map((id) => ({
+        id,
+        slug: `slug-${id}`,
+        displayName: `Wedding ${id}`,
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    await db
+      .insert(weddingHosts)
+      .values([
+        ownerSeat(W_SOLE, P, SEEDED),
+        ownerSeat(W_SHARED, P, SEEDED),
+        ownerSeat(W_SHARED, Q, SEEDED),
+        ownerSeat(W_UNSUB, Q, SEEDED),
+        ownerSeat(W_DELETED[0]!, Q, SEEDED),
+      ]);
+    for (const guestId of [G_LINKED, G_OTHER]) {
+      // oxlint-disable-next-line no-await-in-loop -- family before its guest
+      await db.insert(families).values({
+        id: `fam_${guestId}`,
+        weddingId: W_UNSUB,
+        publicId: `CODE-${guestId.toUpperCase()}`,
+        familyName: "Family",
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- family before its guest
+      await db.insert(guests).values({
+        id: guestId,
+        familyId: `fam_${guestId}`,
+        firstName: "Ada",
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+        email: G_ADDRESS,
+        emailSource: "organiser_attested",
+        emailHash: await hashGuestEmail(W_UNSUB, G_ADDRESS),
+        emailConsentAt: SEEDED,
+        emailConsentVersion: "organiser-email-2026-10-21",
+      });
+    }
+    await db.insert(guestAccountLinks).values(
+      [
+        { guestId: G_LINKED, account: ACC_UNSUB, email: ACCT },
+        { guestId: G_OTHER, account: "acc_other_seed9", email: "other.seed9@example.test" },
+      ].map(({ guestId, account, email }) => ({
+        id: `gal_${guestId}`,
+        guestId,
+        familyId: `fam_${guestId}`,
+        weddingId: W_UNSUB,
+        osnAccountId: account,
+        osnProfileId: `usr_${account}`,
+        accountEmail: email,
+        emailNoticeVersion: "account-email-2026-12-15",
+        linkedAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    await db.insert(sessions).values({
+      id: "ses_seed9",
+      familyId: `fam_${G_LINKED}`,
+      token: "tok_ses_seed9",
+      expiresAt: new Date(Date.now() + DAY),
+      createdAt: SEEDED,
+    });
+    await db.insert(organiserSessions).values(
+      [P, BYSTANDER].map((profile) => ({
+        id: `oss_${profile}`,
+        token: `tok_${profile}`,
+        osnProfileId: profile,
+        osnSub: "sub",
+        expiresAt: new Date(Date.now() + DAY),
+        createdAt: SEEDED,
+      })),
+    );
+
+    await writeRecords([
+      {
+        v: 1,
+        kind: "account_erased",
+        at: at(5),
+        accountId: ACCOUNT,
+        profileIds: [P],
+        outcome: outcome({
+          deletedWeddings: [W_SOLE],
+          removedSeats: [W_SOLE, W_SHARED].map((weddingId) => ({ weddingId, profileId: P })),
+          cleanUp: "done",
+          finished: true,
+        }),
+      },
+      { v: 1, kind: "wedding_deleted", at: at(10), weddingId: W_DELETED[0]!, profileId: Q },
+      {
+        v: 1,
+        kind: "guest_unsubscribed",
+        at: at(20),
+        weddingId: W_UNSUB,
+        mailbox: mailboxKey(await hashGuestEmail(W_UNSUB, ACCT)),
+        osnAccountId: ACC_UNSUB,
+      },
+    ]);
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+    expect(
+      REPLAY_ERASURE_COST.deleteWeddings +
+        REPLAY_ERASURE_COST.removeSeats +
+        CIRE_REPLAY_COST.holdDeleted +
+        REPLAY_ERASURE_COST.cleanUp.account +
+        REPLAY_ERASURE_COST.clearDeleters +
+        REPLAY_ERASURE_COST.endSessions +
+        CIRE_REPLAY_COST.wedding +
+        CIRE_REPLAY_COST.unsubscribe,
+    ).toBe(CIRE_REPLAY_STATEMENT_BUDGET);
+
+    const body = { since, restoredAt, run, dryRun: true };
+    const before = await rowsBesideHolds();
+    const dry = await replay(body);
+    expect(dry.status).toBe(200);
+    expect(dry.body).toMatchObject({
+      done: true,
+      sessionsEnded: 2,
+      householdSessionsEnded: 1,
+      accountEmailsCleared: 2,
+      counts: { guest_unsubscribed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 } },
+    });
+    expect(dry.statements).toBeLessThanOrEqual(CALL_LIMIT);
+    expect(await rowsBesideHolds()).toEqual(before);
+
+    const live = await replay({ ...body, dryRun: false });
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({
+      done: true,
+      cursor: null,
+      sessionsEnded: 2,
+      householdSessionsEnded: 1,
+      accountEmailsCleared: 1,
+      counts: {
+        account_erased: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+        wedding_deleted: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+        guest_unsubscribed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+      },
+    });
+    expect(live.statements).toBeGreaterThan(CIRE_REPLAY_STATEMENT_BUDGET);
+    expect(live.statements).toBeLessThanOrEqual(CALL_LIMIT);
+
+    expect(await db.select().from(organiserSessions)).toEqual([]);
+    expect(await db.select().from(sessions)).toEqual([]);
+    expect(
+      await db
+        .select({
+          id: guestAccountLinks.id,
+          email: guestAccountLinks.accountEmail,
+          stopped: guestAccountLinks.mailStoppedAt,
+        })
+        .from(guestAccountLinks)
+        .orderBy(asc(guestAccountLinks.id)),
+    ).toEqual([
+      { id: `gal_${G_LINKED}`, email: null, stopped: new Date(Math.floor(at(20) / S) * S) },
+      { id: `gal_${G_OTHER}`, email: null, stopped: null },
+    ]);
+    const marks = await db
+      .select({ hash: emailSuppressions.emailHash, guestId: emailSuppressions.guestId })
+      .from(emailSuppressions)
+      .where(eq(emailSuppressions.weddingId, W_UNSUB));
+    expect(marks.map((m) => `${m.hash.split(":")[0]} ${m.guestId ?? "-"}`).toSorted()).toEqual(
+      [
+        `link ${G_LINKED}`,
+        `seat ${G_LINKED}`,
+        `seat -`,
+        `${mailboxKey(await hashGuestEmail(W_UNSUB, ACCT))} -`,
+      ].toSorted(),
+    );
+  });
+
   it("reads a window at the cap and stops inside the call's statements", async () => {
-    expect(CALL_LIMIT).toBe(43);
+    expect(CALL_LIMIT).toBe(48);
     const since = Date.now() - 5 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 2 * HOUR;
