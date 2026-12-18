@@ -50,6 +50,7 @@ import {
   chairLabel,
   copyName,
   guestName,
+  nameList,
   nextPlanName,
   planReview,
   refusalMessage,
@@ -187,9 +188,7 @@ export default function SeatingView(props: SeatingViewProps) {
       if (list) list.push(guest);
       else byTable.set(key, [guest]);
     }
-    for (const [key, list] of byTable) {
-      if (key !== NOT_SEATED) byTable.set(key, byChair(list));
-    }
+    for (const [key, list] of byTable) byTable.set(key, byChair(list));
     return byTable;
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
@@ -215,7 +214,7 @@ export default function SeatingView(props: SeatingViewProps) {
   async function seat(guest: SeatingGuest, tableId: string | null, giveChair = false) {
     const id = eventId();
     const sameTable = guest.tableId === tableId;
-    if (!id || (sameTable && !(giveChair && tableId !== null && guest.seat === null))) return;
+    if (!id || (sameTable && !giveChair)) return;
     const from = guest.tableId;
     const fromSeat = guest.seat;
     const to = tableId === null ? null : (tableById().get(tableId) ?? null);
@@ -474,25 +473,17 @@ export default function SeatingView(props: SeatingViewProps) {
     const named = (ids: readonly string[]) =>
       ids.flatMap((guestId) => guestsById.get(guestId) ?? []);
     const write = (unseat?: readonly string[]) =>
-      seatingApi.updateTable(
-        authFetch,
-        props.weddingId,
-        table.id,
-        unseat === undefined ? patch : { ...patch, unseat },
-      );
+      seatingApi.updateTable(authFetch, props.weddingId, table.id, { ...patch, unseat });
     try {
       let update: TableUpdate;
       try {
         update = await write();
       } catch (err) {
-        const wouldUnseat =
-          err instanceof SeatingRequestError && err.code === "capacity_below_seated"
-            ? err.wouldUnseat
-            : null;
-        if (wouldUnseat === null || wouldUnseat.length === 0) throw err;
-        const going = named(wouldUnseat).map((g) => guestName(g));
+        const wouldUnseat = err instanceof SeatingRequestError ? err.wouldUnseat : null;
+        if (wouldUnseat === null) throw err;
+        const going = named(wouldUnseat);
         const ok = window.confirm(
-          `Lower ${table.name} to ${patch.capacity}? ${going.join(", ")} ${going.length === 1 ? "goes" : "go"} back to Not seated.`,
+          `Lower ${table.name} to ${patch.capacity}? ${nameList(going.map(guestName))} ${going.length === 1 ? "goes" : "go"} back to Not seated.`,
         );
         if (!ok) return false;
         update = await write(wouldUnseat);
@@ -509,8 +500,8 @@ export default function SeatingView(props: SeatingViewProps) {
       haptic("reject");
       const code = err instanceof SeatingRequestError ? err.code : null;
       if (code === "seating_changed") {
-        const id = eventId();
-        if (id) await load(id);
+        const where = scope(eventId()!);
+        await load(where.eventId, where.planId);
         say(
           `${table.name} changed while you were saving. The chart is up to date again; try once more.`,
         );

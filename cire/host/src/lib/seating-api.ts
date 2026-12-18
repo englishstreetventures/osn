@@ -255,21 +255,19 @@ export const seatingApi = {
       body: JSON.stringify({ planId }),
     }),
 
-  /** Seat a guest at a table, at chair `seat` or, without one, at the
-   *  chair they hold there or its lowest free one. The answer's `seat` is
-   *  `null` from an API before chairs. */
+  /** Seat a guest at a table, at the chair they hold there or its lowest
+   *  free one. The answer's `seat` is `null` from an API before chairs. */
   seat: async (
     authFetch: AuthFetch,
     weddingId: string,
     where: PlanScope,
     guestId: string,
     tableId: string | null,
-    seat?: number,
   ): Promise<{ guestId: string; tableId: string | null; seat: number | null }> => {
     const answer = await send<{ guestId: string; tableId: string | null; seat?: number | null }>(
       authFetch,
       seatingPath(weddingId, `${scopePath(where)}/guests/${enc(guestId)}`),
-      { method: "PUT", body: JSON.stringify(seat === undefined ? { tableId } : { tableId, seat }) },
+      { method: "PUT", body: JSON.stringify({ tableId }) },
     );
     return { ...answer, seat: answer.seat ?? null };
   },
@@ -403,16 +401,16 @@ export function seatAnnouncement(
 
 /** Who a capacity change sent back to Not seated, as the status line says
  *  it; a withdrawn guest is named as such, since the chart drops them. */
-export function unseatedMessage(guests: readonly SeatingGuest[]): string {
-  const names = guests.map((guest) =>
-    guest.withdrawn ? `${guestName(guest)} (invite withdrawn)` : guestName(guest),
-  );
-  const list =
-    names.length <= 1
-      ? (names[0] ?? "")
-      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${list} went back to Not seated.`;
-}
+export const unseatedMessage = (guests: readonly SeatingGuest[]): string =>
+  `${nameList(
+    guests.map((guest) =>
+      guest.withdrawn ? `${guestName(guest)} (invite withdrawn)` : guestName(guest),
+    ),
+  )} went back to Not seated.`;
+
+/** Names as a sentence lists them: "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+export const nameList = (names: readonly string[]): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** The chair a guest's row and the print sheet show, from 1, or `null`. */
 export const chairLabel = (guest: SeatingGuest): string | null =>
@@ -439,9 +437,6 @@ export function refusalMessage(
   }
   if (code === "household_withdrawn") {
     return `${name}'s invitation was withdrawn, so they cannot be seated.`;
-  }
-  if (code === "chair_taken" && tableName) {
-    return `That chair at ${tableName} is taken, so ${name} was not moved.`;
   }
   return `Could not change where ${name} sits. Refresh to see the chart as saved.`;
 }

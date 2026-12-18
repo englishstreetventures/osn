@@ -2030,22 +2030,26 @@ describe("SeatingView — chairs", () => {
     await nextTask();
     expect(api.writes()).toHaveLength(1);
     expect(within(table("Table 1")).getByText("Gwen Gone")).toBeTruthy();
+    expect(screen.getByLabelText("Seats at Table 1")).toBeTruthy();
   });
 
-  it("reloads the chart when the table changed under a save, and says so", async () => {
+  it("reloads the plan on screen when the table changed under a save, and says so", async () => {
     const api = fakeApi({
-      refuse: { method: "PATCH", status: 409, error: "seating_changed", url: /\/tables\/t1$/ },
+      refuse: { method: "PATCH", status: 409, error: "seating_changed", url: /\/tables\/t1_/ },
     });
     await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await screen.findByText(/made from Plan 1/);
     fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
     fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(
       "Table 1 changed while you were saving. The chart is up to date again; try once more.",
     );
+    expect(screen.getByLabelText("Seats at Table 1")).toBeTruthy();
     expect(
-      api.calls.filter((c) => c.method === "GET" && /seating\/events/.test(c.url)),
-    ).toHaveLength(2);
+      api.calls.filter((c) => c.method === "GET" && /seating\/events/.test(c.url)).at(-1)?.url,
+    ).toBe(`${API}/seating/events/e_rec?plan=p_new_1`);
   });
 
   it("gives a chair to a guest at a table with none, from the guest's menu", async () => {
@@ -2056,6 +2060,11 @@ describe("SeatingView — chairs", () => {
     });
     await renderView();
     expect(within(table("Table 1")).queryByText("Seat 1")).toBeNull();
+    fireEvent(window, new Event("beforeprint"));
+    expect(
+      [...document.body.querySelectorAll("[data-print-sheet] li")].map((li) => li.textContent),
+    ).toEqual(["Seat 2 · Gwen Gone (invite withdrawn)", "Bo Alpha (declined)"]);
+    fireEvent(window, new Event("afterprint"));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Give a chair" }));
     await screen.findByText("Bo Alpha has seat 1 at Table 1.");
@@ -2094,5 +2103,122 @@ describe("SeatingView — chairs", () => {
     await screen.findByText("Ada Alpha seated at Table 2.");
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(table("Table 2")).queryByText(/^Seat /)).toBeNull();
+  });
+
+  it("renumbers the chairs a lower capacity keeps, and lists two guests it sends back as a sentence does", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    fakeApi({
+      edit: (state) => {
+        const at = (id: string, chair: number) =>
+          Object.assign(
+            state.e_rec!.guests.find((g) => g.id === id)!,
+            {
+              tableId: "t2",
+              seat: chair,
+            },
+          );
+        at("g_ada", 2);
+        at("g_cy", 0);
+        at("g_dot", 1);
+      },
+      refuse: {
+        method: "PATCH",
+        status: 409,
+        error: "capacity_below_seated",
+        url: /\/tables\/t2$/,
+        extra: { wouldUnseat: ["g_cy", "g_dot"] },
+      },
+    });
+    await renderView();
+    const names = () =>
+      within(table("Table 2"))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent?.match(/[A-Z][a-z]+ [A-Z][a-z]+/)?.[0]);
+    expect(names()).toEqual(["Cy Charlie", "Dot Delta", "Ada Alpha"]);
+    expect(within(table("Table 2")).getByText("Seat 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 2" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 2"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Table 2 saved. Cy Charlie and Dot Delta went back to Not seated.");
+    expect(confirm).toHaveBeenCalledWith(
+      "Lower Table 2 to 1? Cy Charlie and Dot Delta go back to Not seated.",
+    );
+    expect(within(table("Table 2")).getByText("Seat 1")).toBeTruthy();
+    expect(within(table("Table 2")).queryByText("Seat 3")).toBeNull();
+    expect(within(pool()).getByText("Cy Charlie")).toBeTruthy();
+    expect(within(pool()).getByText("Dot Delta")).toBeTruthy();
+    expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
+    expect(within(table("Table 1")).getByText("Gwen Gone")).toBeTruthy();
+  });
+
+  it("keeps every chair through a rename, which moves none", async () => {
+    fakeApi();
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Name of Table 1"), { target: { value: "Top table" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Top table saved.");
+    expect(within(table("Top table")).getByText("Seat 1")).toBeTruthy();
+    expect(within(table("Top table")).getByText("Seat 2")).toBeTruthy();
+  });
+
+  it.each([
+    ["a guest with a chair", "Move Bo Alpha", () => {}],
+    [
+      "a withdrawn guest with none",
+      "Move Gwen Gone",
+      (state: Record<string, SeatingChart>) => {
+        state.e_rec!.guests.find((g) => g.id === "g_gwen")!.seat = null;
+      },
+    ],
+    ["a guest not seated", "Seat Ada Alpha", () => {}],
+  ])("offers no chair to %s", async (_who, trigger, edit) => {
+    fakeApi({ edit });
+    await renderView();
+    fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0 });
+    await screen.findByRole("menuitemradio", { name: "Not seated" });
+    expect(screen.queryByRole("menuitem", { name: "Give a chair" })).toBeNull();
+  });
+
+  it("sends nothing for a guest with no chair dropped on the table they sit at", async () => {
+    const api = fakeApi({
+      edit: (state) => {
+        state.e_rec!.guests.find((g) => g.id === "g_bo")!.seat = null;
+      },
+    });
+    await renderView();
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const atTable = this.getAttribute("data-table-id") === "t1";
+      const left = atTable ? 200 : 0;
+      const width = atTable ? 150 : 40;
+      return {
+        left,
+        right: left + width,
+        top: 0,
+        bottom: 150,
+        width,
+        height: 150,
+        x: left,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+    const handle = screen.getByText("Bo Alpha").closest("li")!.querySelector("[data-drag-handle]")!;
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    for (const [x, y] of [
+      [30, 30],
+      [250, 50],
+    ] as const) {
+      fireEvent(
+        document,
+        new PointerEvent("pointermove", { pointerId: 1, clientX: x, clientY: y }),
+      );
+    }
+    fireEvent(document, new PointerEvent("pointerup", { pointerId: 1, clientX: 250, clientY: 50 }));
+    await nextTask();
+    expect(api.writes()).toEqual([]);
   });
 });
