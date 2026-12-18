@@ -88,7 +88,7 @@ generateArcKeyPair()                                           // → CryptoKeyP
 exportKeyToJwk(key)                                            // → JSON string (for DB storage)
 importKeyFromJwk(jwk)                                          // → CryptoKey
 createArcToken(privateKey, { iss, aud, scope, kid }, ttl?)              // → signed JWT string; kid in header
-verifyArcToken(token, publicKey, expectedAud, scope | undefined, expectedIssuer)  // → ArcTokenPayload or throws
+verifyArcToken(token, publicKey, expectedAud, scope | undefined, expectedIssuer)  // returns ArcTokenPayload or throws
 resolvePublicKey(kid, issuer, tokenScopes?)                            // → Effect<CryptoKey, ArcTokenError, Db>
 getOrCreateArcToken(privateKey, { iss, aud, scope, kid }, ttl?)         // → cached JWT (cache key: kid:iss:aud:canonical(scope):ttl)
 clearTokenCache() / clearPublicKeyCache()                      // → for testing / key rotation
@@ -492,7 +492,7 @@ Revocation is immediate *in the process that performs it* (it calls `evictPublic
 
 ## Issuer binding
 
-`verifyArcToken` takes a required `expectedIssuer`, and jose always enforces that the signed `iss` claim equals it. An empty `expectedIssuer` throws `ArcTokenError` before the token is read, so no caller can turn the check off. The OSN ARC middleware (`requireArc`) passes the issuer it resolved the key for (`peeked.iss`), so the signed `iss` is **cryptographically** bound to the `kid`→issuer DB mapping, not just checked via the DB lookup. A token whose signed `iss` differs from the service its `kid` is registered under is rejected at verification.
+`verifyArcToken` takes a required `expectedIssuer`, and jose always enforces that the signed `iss` claim equals it. An empty `expectedIssuer` throws `ArcTokenError` before the token is read, so no caller can turn the check off. The OSN ARC middleware (`requireArc`) passes the issuer it resolved the key for (`peeked.iss`), so the signed `iss` is **cryptographically** bound to the DB mapping from `kid` to issuer, not just checked via the DB lookup. A token whose signed `iss` differs from the service its `kid` is registered under is rejected at verification.
 
 Zap's D1-backed key registry (`zap/api/src/lib/arc-middleware.ts`, persisted in `zap/db`'s `service_accounts` / `service_account_keys` tables with a bounded per-isolate LRU cache) also passes the registered issuer as `expectedIssuer`, with an explicit `payload.iss !== entry.issuer` check as well. osn-api's tokens to an app are pinned to `iss: "osn-api"` by `verifyOsnArcToken` ([[#osn-api as issuer — published outbound keys]]).
 
