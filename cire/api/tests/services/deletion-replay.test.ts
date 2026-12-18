@@ -730,7 +730,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
     ]);
   });
 
-  it("guest_email_removed leaves an address the guest gave after the removal, a removal in the minute before the restore point included, and sends the guest to the operator refused, live or dry", async () => {
+  it("guest_email_removed leaves an address the guest gave from the second after the removal, a removal in the minute before the restore point included, and sends the guest to the operator refused, live or dry", async () => {
     const givenAt = async (
       db: TestDb,
       guestId: string,
@@ -753,14 +753,14 @@ describe("each kind replays its live call on the rows restored to before it", ()
     await seedGuest(db, "w_gst_new", "gst_new", "old@example.test", "guest");
     await seedGuest(db, "w_gst_put", "gst_put", "old@example.test", "guest");
     await givenAt(db, "gst_old", "restored@example.test", "guest", at(10) - S);
-    await givenAt(db, "gst_new", "given-later@example.test", "guest", SINCE_MS - 10 * S);
+    await givenAt(db, "gst_new", "given-later@example.test", "guest", SINCE_MS - 30 * S);
     await givenAt(db, "gst_put", "put-back@example.test", "organiser_attested", UNTIL_MS + MIN);
     await unsubscribed(db, "w_gst_new", "gst_new", "given-later@example.test");
     seedBystander(db);
     const bystander = bystanderRows(db);
     const later = db.select().from(guests).where(eq(guests.id, "gst_new")).get();
     const { bucket, keys } = await bucketWith([
-      emailRemoved("w_gst_new", "gst_new", SINCE_MS - 30 * S),
+      emailRemoved("w_gst_new", "gst_new", SINCE_MS - 30 * S - 500),
       emailRemoved("w_gst_old", "gst_old", at(10)),
       emailRemoved("w_gst_put", "gst_put", at(30)),
     ]);
@@ -3453,6 +3453,12 @@ describe("what leaves the process", () => {
           erasure("account_erased", at(10), outcome({ unsettledWeddings: ["w_fail"] })),
           erasure("account_erased", at(20), outcome({ deletedWeddings: ["w_fail"] })),
         ],
+      },
+      {
+        step: "account",
+        dryRun: true,
+        pattern: /^select count\(\*\) from "organiser_sessions"/,
+        records: [erasure("cire_data_erased", at(10), outcome({}))],
       },
       {
         step: "seats_left",
