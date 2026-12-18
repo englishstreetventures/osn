@@ -27,7 +27,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
-import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Clock, Data, Effect } from "effect";
 
@@ -137,8 +137,9 @@ export const CIRE_REPLAY_COST = {
 /**
  * What a dry call charges a subject: the reads it sends. A wedding and a guest
  * each read their row once, and an unsubscribe its wedding's; an account reads
- * once for each stage it has, and places no hold. No subject reads the
- * sessions it would end: the run's sign-out ends every one before it.
+ * once for each stage it has, and places no hold. An account's sessions stage
+ * reads only its profiles' revoke marks (`osr_`): the run's sign-out ends
+ * every other session first, and a dry run cannot see a sign-in made later.
  */
 export const CIRE_REPLAY_DRY_COST = {
   wedding: 1,
@@ -462,6 +463,7 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
       cleanUp !== null,
       finishedProfiles.length > 0 || cleanUp !== null,
       linkProfiles !== null,
+      sessionProfiles.length > 0,
     ].filter(Boolean).length;
 
   return {
@@ -519,6 +521,30 @@ interface AccountRun {
 
 const NO_STAGE: ReplayStage<number> = { statements: [], answer: () => 0 };
 
+const sessionKind = sql`substr(${organiserSessions.id}, 1, 4)`;
+
+const revokeMarksOf = (profileIds: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const [row] = yield* Effect.tryPromise({
+      try: () =>
+        Promise.resolve(
+          db
+            .select({ n: count() })
+            .from(organiserSessions)
+            .where(
+              and(
+                inArray(organiserSessions.osnProfileId, jsonEachIn(profileIds)),
+                eq(sessionKind, "osr_"),
+              ),
+            )
+            .all(),
+        ),
+      catch: () => new CireReplayDbError({ step: "account" }),
+    });
+    return Number(row?.n ?? 0);
+  });
+
 const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
   Effect.gen(function* () {
     const dryRun = true;
@@ -555,6 +581,7 @@ const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
       });
       changed += links.removedLinks + links.clearedReplies;
     }
+    if (plan.sessionProfiles.length > 0) changed += yield* revokeMarksOf(plan.sessionProfiles);
     return { changed, wouldLeaveNoOwner: seats.wouldLeaveNoOwner, left, deletersKept };
   });
 
@@ -937,7 +964,7 @@ const signOutQuery = <A>(query: () => A | Promise<A>) =>
     catch: () => new CireReplayDbError({ step: "sign_out" }),
   });
 
-const signIns = ne(sql`substr(${organiserSessions.id}, 1, 4)`, "osr_");
+const signIns = ne(sessionKind, "osr_");
 
 const signOut = (dryRun: boolean, clearAddresses: boolean) =>
   Effect.gen(function* () {

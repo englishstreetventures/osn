@@ -2862,7 +2862,7 @@ describe("a run", () => {
     },
   );
 
-  it("a dry call counts a record applied when one stage alone would change a row, as the live call does", async () => {
+  it("a dry call counts a record applied when one stage alone would change a row, a revoke mark the sign-out keeps included, as the live call does", async () => {
     const cases = [
       {
         records: [erasure("organiser_data_removed", at(10), outcome({ removedSeats: seatOf(P) }))],
@@ -2877,6 +2877,22 @@ describe("a run", () => {
         seed: (db: TestDb) => {
           wedding(db, "w_by", new Date(SINCE_MS - DAY), P);
           seat(db, "w_by", Q, "owner");
+        },
+      },
+      {
+        records: [erasure("cire_data_erased", at(10), outcome({}))],
+        seed: (db: TestDb) => {
+          signedIn(db, P);
+          db.insert(organiserSessions)
+            .values({
+              id: `osr_${P}`,
+              token: `osr_${P} req`,
+              osnProfileId: P,
+              osnSub: "",
+              expiresAt: new Date(NOW_MS + MIN),
+              createdAt: new Date(UNTIL_MS - MIN),
+            })
+            .run();
         },
       },
     ];
@@ -2984,7 +3000,7 @@ describe("a run", () => {
         records: [record, deleted("w_first", Q, at(40)), deleted("w_second", Q, at(50))],
       };
     };
-    const accountReads = 4 * CIRE_REPLAY_DRY_COST.accountStage;
+    const accountReads = 5 * CIRE_REPLAY_DRY_COST.accountStage;
     const dryCharged = accountReads + 2 * CIRE_REPLAY_DRY_COST.wedding;
 
     const { db, records } = await seed();
