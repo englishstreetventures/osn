@@ -14,8 +14,9 @@ const HEADER = `-- 0001_initial.sql — the cire D1 BASELINE.
 --
 -- This one file creates the whole schema. It builds exactly what the chain in
 -- ../migrations-archive/long-lived/ builds when replayed in name order (the
--- previous baseline, then every migration after it), object for object and
--- byte for byte; cire/api/tests/db/ddl-lockstep.test.ts holds it to that.
+-- baseline dev and production recorded, then every migration after it),
+-- object for object and byte for byte;
+-- cire/api/tests/db/ddl-lockstep.test.ts holds it to that.
 --
 -- WHY ONE FILE: D1 bills a from-zero build per schema statement. This file
 -- spends one CREATE per table, index and trigger.
@@ -23,7 +24,7 @@ const HEADER = `-- 0001_initial.sql — the cire D1 BASELINE.
 --
 -- WHO RUNS IT: a new database only — a local one, through
 -- \`bun run --cwd cire/db db:migrate:local\`, or an investigation stage's.
--- Dev and production never do: their ledgers recorded the previous baseline
+-- Dev and production never do: their ledgers recorded long-lived/0001_initial.sql
 -- under this name, so the cire stack hands them the long-lived chain instead
 -- (CIRE_DB_LONG_LIVED_MIGRATIONS, cire/infra/src/declaration.ts).
 --

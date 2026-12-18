@@ -1088,8 +1088,8 @@ The handle field's own lines in `Register` and `CreateProfileForm` ("@x is
 taken", the format rule, "Couldn't check availability") come from
 `@shared/ui`'s `UsernameInput`, which draws them as plain `ui-danger` text
 with no mark. They differ from the `Notice` lines beside them in that one
-respect; `UsernameInput` is shared with `cire/host`, so it keeps its own
-look.
+respect; `UsernameInput` is shared with Musubi's deletion flow, so it keeps its
+own look.
 
 **A failed load.** A list or status a settings view reads — `PasskeysView`,
 `TotpView`, `SessionsView`, `RecoveryCodesView` — that fails to load shows
