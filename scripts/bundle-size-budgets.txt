@@ -164,7 +164,10 @@ cire/invites   worker  245700   # measured 245679
 # cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
 # and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
 # Rebased on main at eb03b61ef, the branch measured 580158 B on this machine. The threshold is the measured total.
-cire/host      static  580158   # measured 580158
+# cire/host is then raised by 1191 B for chairs on the seating chart (englishstreetventures/osn#2906, 2026-12-18): each
+# seated guest's chair on screen and on the print sheet, the menu's "Give a seat", and the question before a lower
+# capacity sends guests back. Its base, a7bf19ac6, measured 580158 B on this machine. The threshold is the measured total.
+cire/host      static  581349   # measured 581349
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

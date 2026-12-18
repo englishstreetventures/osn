@@ -32,26 +32,58 @@ function chart(): SeatingChart {
     rsvp: "attending" as const,
     withdrawn: false,
     tableId: null,
+    seat: null,
     ...over,
   });
   return {
     event: { id: "e_rec", name: "Reception" },
     plans: [
-      { id: "p1", name: "Plan 1", selected: true },
-      { id: "p2", name: "Garden layout", selected: false },
+      {
+        id: "p1",
+        name: "Plan 1",
+        selected: true,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      },
+      {
+        id: "p2",
+        name: "Garden layout",
+        selected: false,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      },
     ],
     planId: "p1",
     tables: [
-      { id: "t1", name: "Table 1", capacity: 8, sortOrder: 0 },
-      { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
+      {
+        id: "t1",
+        name: "Table 1",
+        capacity: 8,
+        sortOrder: 0,
+        kind: "round",
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
+      },
+      {
+        id: "t2",
+        name: "Table 2",
+        capacity: 8,
+        sortOrder: 1,
+        kind: "round",
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
+      },
     ],
     guests: [
       guest("g_ada", "Ada", "Alpha"),
-      guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1" }),
+      guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1", seat: 0 }),
       guest("g_cy", "Cy", "Charlie", { rsvp: "maybe" }),
-      guest("g_dot", "Dot", "Delta", { rsvp: null, tableId: "t1" }),
-      guest("g_eve", "Eve", "Echo", { tableId: "t2" }),
+      guest("g_dot", "Dot", "Delta", { rsvp: null, tableId: "t1", seat: 1 }),
+      guest("g_eve", "Eve", "Echo", { tableId: "t2", seat: 0 }),
     ],
+    features: [],
   };
 }
 
@@ -239,6 +271,43 @@ describe("SeatingView in Chromium", () => {
     await page.screenshot({ path: `${ARTIFACTS}/chart-phone-light.png` });
   });
 
+  it("keeps a long name readable beside a three-figure seat and the withdrawn chip on a phone, with no sideways scroll", async () => {
+    await page.viewport(390, 844);
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const res = await served(url, init);
+      if ((init.method ?? "GET") !== "GET") return res;
+      const body = (await res.json()) as SeatingChart;
+      return new Response(
+        JSON.stringify({
+          ...body,
+          tables: body.tables.map((t) => (t.id === "t1" ? { ...t, capacity: 100 } : t)),
+          guests: [
+            ...body.guests,
+            {
+              id: "g_long",
+              firstName: "Bartholomewmaximilianalexandercharleston",
+              lastName: "",
+              rsvp: "attending",
+              withdrawn: true,
+              tableId: "t1",
+              seat: 99,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    await renderChart();
+    const label = await screen.findByText("Seat 100");
+    const row = label.closest("li")!;
+    const name = within(row).getByText("Bartholomewmaximilianalexandercharleston");
+    expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+    expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${ARTIFACTS}/chart-phone-long-row.png` });
+  });
+
   it("offers a plan not in use for use or deletion, on a phone, without a horizontal scroll", async () => {
     await page.viewport(390, 844);
     await commands.emulateMedia({ colorScheme: "dark" });
@@ -332,9 +401,39 @@ describe("SeatingView in Chromium", () => {
       if ((init.method ?? "GET") !== "GET") return served(url, init);
       const full = chart();
       full.tables = [
-        { id: "t1", name: "Table 1", capacity: 2, sortOrder: 0 },
-        { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
-        { id: "t3", name: "Table 3", capacity: 1, sortOrder: 2 },
+        {
+          id: "t1",
+          name: "Table 1",
+          capacity: 2,
+          sortOrder: 0,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+        {
+          id: "t2",
+          name: "Table 2",
+          capacity: 8,
+          sortOrder: 1,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+        {
+          id: "t3",
+          name: "Table 3",
+          capacity: 1,
+          sortOrder: 2,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
       ];
       full.guests = full.guests.map((g) => (g.id === "g_cy" ? { ...g, tableId: "t3" } : g));
       return new Response(JSON.stringify(full), { status: 200 });
@@ -561,7 +660,10 @@ describe("SeatingView in Chromium", () => {
     }
     expect(sheet.textContent).toContain("Reception");
     expect(sheet.textContent).toContain("Table 1");
-    expect(sheet.textContent).toContain("Bo Alpha (declined)");
+    expect(sheet.textContent).toContain("Seat 1 · Bo Alpha (declined)");
+    for (const list of sheet.querySelectorAll("ol")) {
+      expect(getComputedStyle(list).listStyleType).toBe("none");
+    }
     expect(sheet.textContent).toContain("Eve Echo");
     expect(getComputedStyle(sheet).color).toBe("rgb(0, 0, 0)");
     await page.screenshot({ path: `${ARTIFACTS}/print.png` });

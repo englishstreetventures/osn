@@ -1344,7 +1344,10 @@ does not support, and the screen rule names `body > [data-print-sheet]`, never
 the bare attribute, which `<html>` also carries. Paper is black ink on white in
 the working face whatever the screen theme is — the one place the portal writes
 literal colours rather than tokens, since a ramp means nothing on paper. Each
-table is kept whole on a page where it fits. `SeatingView.browser.test.tsx`
+guest is listed under their table in chair order as "Seat 2 · Name", the
+chair from 1, a guest with no chair last and unnumbered; the list itself
+draws no numbers. Each table is kept
+whole on a page where it fits. `SeatingView.browser.test.tsx`
 checks it under print media.
 
 ### The rail, collapsed
@@ -2421,7 +2424,10 @@ it.
 ### Names and meta lines
 
 A guest's name is one line: it ends in an ellipsis, never breaks mid-word, and
-never shares its line with a badge. Under it, a muted meta line at
+never shares its line with a badge. The seating chart's guest row is the one
+exception: a dense row, it keeps the name, the "Seat 3" chair label in muted
+`text-ui-xs`, the reply chip and Move on one line, and wraps them under a name
+that would fall below 8rem (`min-w-32`), so nothing scrolls sideways at 390px. Under it, a muted meta line at
 `text-ui-xs` holds what else there is — whose plus-one they are, what changed,
 who answered, how — each piece whole, the line itself cut short at its end
 (Luma's name and meta line; Airbnb's dot-separated meta).

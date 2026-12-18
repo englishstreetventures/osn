@@ -4,11 +4,21 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type RsvpStatus = "attending" | "declined" | "maybe";
 
+/** The kinds of table a plan holds. */
+export type SeatingTableKind = "round" | "long" | "top";
+
 export interface SeatingTable {
   id: string;
   name: string;
   capacity: number;
   sortOrder: number;
+  kind: SeatingTableKind;
+  /** The table's centre from the room's top-left, or `null` before it is placed. */
+  xCm: number | null;
+  yCm: number | null;
+  rotation: number;
+  /** Chairs on side A of a long table; `null` for any other kind. */
+  seatsA: number | null;
 }
 
 export interface SeatingGuest {
@@ -21,6 +31,17 @@ export interface SeatingGuest {
    *  only while they still hold a seat, and refuses to seat or move them. */
   withdrawn: boolean;
   tableId: string | null;
+  /** Their chair at that table, from 0, or `null` when they hold none. */
+  seat: number | null;
+}
+
+/** The room a plan is laid out in. */
+export interface SeatingRoom {
+  /** Width to length, as `"3:2"`. */
+  ratio: string;
+  /** The real size in centimetres, both or neither. */
+  widthCm: number | null;
+  lengthCm: number | null;
 }
 
 /** One version of an event's chart. */
@@ -29,6 +50,19 @@ export interface SeatingPlan {
   name: string;
   /** The event's plan in use: the one the venue file prints. */
   selected: boolean;
+  room: SeatingRoom;
+}
+
+/** A room feature: a dance floor, a stage, a bar or doors. */
+export interface SeatingFeature {
+  id: string;
+  kind: "dance" | "stage" | "bar" | "doors";
+  name: string;
+  xCm: number;
+  yCm: number;
+  rotation: number;
+  widthCm: number;
+  lengthCm: number;
 }
 
 export interface SeatingChart {
@@ -40,29 +74,83 @@ export interface SeatingChart {
   planId: string | null;
   tables: SeatingTable[];
   guests: SeatingGuest[];
+  features: SeatingFeature[];
 }
+
+/** A table as an API before chairs sends it: no kind, place or sides. */
+export type SeatingTableWire = Pick<SeatingTable, "id" | "name" | "capacity" | "sortOrder"> &
+  Partial<SeatingTable>;
+type SeatingGuestWire = Omit<SeatingGuest, "seat"> & { seat?: number | null };
+type SeatingPlanWire = Omit<SeatingPlan, "room"> & { room?: SeatingRoom };
 
 /** `GET …/seating/events/:eventId` as the API answers it. An API from before
- *  plans sends neither `plans` nor `planId`, and the portal can serve against
- *  it while a release deploys or after one rolls back. */
-export type SeatingChartWire = Omit<SeatingChart, "plans" | "planId"> & {
-  plans?: SeatingPlan[];
+ *  plans sends neither `plans` nor `planId`, one from before chairs no room,
+ *  table layout, chair or features, and the portal can serve against either
+ *  while a release deploys or after one rolls back. */
+export type SeatingChartWire = Omit<
+  SeatingChart,
+  "plans" | "planId" | "tables" | "guests" | "features"
+> & {
+  plans?: SeatingPlanWire[];
   planId?: string | null;
+  tables: SeatingTableWire[];
+  guests: SeatingGuestWire[];
+  features?: SeatingFeature[];
 };
 
-/** A chart as the portal keeps it, from either shape: one from an API before
- *  plans reads as an event with no plan, its tables and seats as sent. Read
- *  until englishstreetventures/osn#1658 lands; no API that sends the old shape
- *  can serve after it. */
+const DEFAULT_ROOM: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
+
+const readPlan = (plan: SeatingPlanWire): SeatingPlan => ({
+  ...plan,
+  room: plan.room ?? DEFAULT_ROOM,
+});
+
+/** A table from either API: one from before chairs reads as a round table
+ *  not placed yet. */
+export const readTable = (table: SeatingTableWire): SeatingTable => ({
+  ...table,
+  kind: table.kind ?? "round",
+  xCm: table.xCm ?? null,
+  yCm: table.yCm ?? null,
+  rotation: table.rotation ?? 0,
+  seatsA: table.seatsA ?? null,
+});
+
+/** A chart as the portal keeps it, from any shape: one from an API before
+ *  plans reads as an event with no plan, its tables and seats as sent; one
+ *  from before chairs as round tables not placed, in a 3:2 room with no
+ *  features, every guest with no chair. Read until
+ *  englishstreetventures/osn#1658 lands; no API that sends the old shape can
+ *  serve after it. */
 export function readChart(chart: SeatingChartWire): SeatingChart {
-  return { ...chart, plans: chart.plans ?? [], planId: chart.planId ?? null };
+  return {
+    ...chart,
+    plans: (chart.plans ?? []).map(readPlan),
+    planId: chart.planId ?? null,
+    tables: chart.tables.map(readTable),
+    guests: chart.guests.map((guest) => ({ ...guest, seat: guest.seat ?? null })),
+    features: chart.features ?? [],
+  };
 }
 
-/** A refused or failed request: the status, and the reason the API named. */
+/** What a table write answers: the table, and, when its capacity changed,
+ *  every chair at it and who went back to Not seated. `seats` is `null`
+ *  when the API sent none: an API before chairs, or a write that moved no
+ *  chair. */
+export interface TableUpdate {
+  table: SeatingTable;
+  seats: Array<{ guestId: string; seat: number }> | null;
+  unseated: string[];
+}
+
+/** A refused or failed request: the status, the reason the API named, and,
+ *  on a capacity refusal, who the lower capacity would send back to Not
+ *  seated (`null` from an API before chairs, which never unseats). */
 export class SeatingRequestError extends Error {
   constructor(
     public status: number,
     public code: string | null,
+    public wouldUnseat: string[] | null = null,
   ) {
     super(code ?? `http_${status}`);
     this.name = "SeatingRequestError";
@@ -94,8 +182,18 @@ async function send<T>(authFetch: AuthFetch, url: string, init: RequestInit = {}
   });
   if (res.status === 401) redirectToLogin();
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-    throw new SeatingRequestError(res.status, typeof body?.error === "string" ? body.error : null);
+    const body = (await res.json().catch(() => null)) as {
+      error?: unknown;
+      wouldUnseat?: unknown;
+    } | null;
+    const wouldUnseat = Array.isArray(body?.wouldUnseat)
+      ? body.wouldUnseat.filter((id): id is string => typeof id === "string")
+      : null;
+    throw new SeatingRequestError(
+      res.status,
+      typeof body?.error === "string" ? body.error : null,
+      wouldUnseat,
+    );
   }
   return (await res.json()) as T;
 }
@@ -116,26 +214,39 @@ export const seatingApi = {
     ),
 
   /** A new plan at the event: blank, or a copy of `copyFrom`. */
-  createPlan: (
+  createPlan: async (
     authFetch: AuthFetch,
     weddingId: string,
     eventId: string,
     body: { name: string; copyFrom?: string },
-  ) =>
-    send<{ plan: SeatingPlan }>(
+  ): Promise<{ plan: SeatingPlan }> => {
+    const { plan } = await send<{ plan: SeatingPlanWire }>(
       authFetch,
       seatingPath(weddingId, `/events/${enc(eventId)}/plans`),
       {
         method: "POST",
         body: JSON.stringify(body),
       },
-    ),
+    );
+    return { plan: readPlan(plan) };
+  },
 
-  renamePlan: (authFetch: AuthFetch, weddingId: string, planId: string, name: string) =>
-    send<{ plan: SeatingPlan }>(authFetch, seatingPath(weddingId, `/plans/${enc(planId)}`), {
-      method: "PATCH",
-      body: JSON.stringify({ name }),
-    }),
+  renamePlan: async (
+    authFetch: AuthFetch,
+    weddingId: string,
+    planId: string,
+    name: string,
+  ): Promise<{ plan: SeatingPlan }> => {
+    const { plan } = await send<{ plan: SeatingPlanWire }>(
+      authFetch,
+      seatingPath(weddingId, `/plans/${enc(planId)}`),
+      {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      },
+    );
+    return { plan: readPlan(plan) };
+  },
 
   deletePlan: (authFetch: AuthFetch, weddingId: string, planId: string) =>
     send<{ ok: true }>(authFetch, seatingPath(weddingId, `/plans/${enc(planId)}`), {
@@ -149,42 +260,64 @@ export const seatingApi = {
       body: JSON.stringify({ planId }),
     }),
 
-  seat: (
+  /** Seat a guest at a table, at the chair they hold there or its lowest
+   *  free one. The answer's `seat` is `null` from an API before chairs. */
+  seat: async (
     authFetch: AuthFetch,
     weddingId: string,
     where: PlanScope,
     guestId: string,
     tableId: string | null,
-  ) =>
-    send<{ guestId: string; tableId: string | null }>(
+  ): Promise<{ guestId: string; tableId: string | null; seat: number | null }> => {
+    const answer = await send<{ guestId: string; tableId: string | null; seat?: number | null }>(
       authFetch,
       seatingPath(weddingId, `${scopePath(where)}/guests/${enc(guestId)}`),
       { method: "PUT", body: JSON.stringify({ tableId }) },
-    ),
+    );
+    return { ...answer, seat: answer.seat ?? null };
+  },
 
   /** A table in the plan; at the event's own address, in its plan in use,
    *  which the API makes when the event has none. */
-  createTable: (
+  createTable: async (
     authFetch: AuthFetch,
     weddingId: string,
     where: PlanScope,
     body: { name: string; capacity: number },
-  ) =>
-    send<{ table: SeatingTable }>(authFetch, seatingPath(weddingId, `${scopePath(where)}/tables`), {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  ): Promise<{ table: SeatingTable }> => {
+    const { table } = await send<{ table: SeatingTableWire }>(
+      authFetch,
+      seatingPath(weddingId, `${scopePath(where)}/tables`),
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    return { table: readTable(table) };
+  },
 
-  updateTable: (
+  /** Rename a table or change its capacity. A capacity below the guests at
+   *  it is refused, naming who would go, unless `unseat` names exactly them. */
+  updateTable: async (
     authFetch: AuthFetch,
     weddingId: string,
     tableId: string,
-    patch: { name?: string; capacity?: number },
-  ) =>
-    send<{ table: SeatingTable }>(authFetch, seatingPath(weddingId, `/tables/${enc(tableId)}`), {
+    patch: { name?: string; capacity?: number; unseat?: readonly string[] },
+  ): Promise<TableUpdate> => {
+    const answer = await send<{
+      table: SeatingTableWire;
+      seats?: Array<{ guestId: string; seat: number }>;
+      unseated?: string[];
+    }>(authFetch, seatingPath(weddingId, `/tables/${enc(tableId)}`), {
       method: "PATCH",
       body: JSON.stringify(patch),
-    }),
+    });
+    return {
+      table: readTable(answer.table),
+      seats: answer.seats ?? null,
+      unseated: answer.unseated ?? [],
+    };
+  },
 
   deleteTable: (authFetch: AuthFetch, weddingId: string, tableId: string) =>
     send<{ ok: true }>(authFetch, seatingPath(weddingId, `/tables/${enc(tableId)}`), {
@@ -270,6 +403,56 @@ export function seatAnnouncement(
   if (to === null) return `${name} is no longer seated.`;
   return from === null ? `${name} seated at ${to.name}.` : `${name} moved to ${to.name}.`;
 }
+
+const unseatWords = (guests: readonly SeatingGuest[], asking: boolean): string => {
+  const back = guests.filter((guest) => !guest.withdrawn).map(guestName);
+  const gone = guests.filter((guest) => guest.withdrawn).map(guestName);
+  const one = (names: readonly string[], single: string, plural: string) =>
+    names.length === 1 ? single : plural;
+  return [
+    back.length === 0
+      ? ""
+      : `${nameList(back)} ${asking ? one(back, "goes", "go") : "went"} back to Not seated.`,
+    gone.length === 0
+      ? ""
+      : `${nameList(gone)} ${asking ? "will no longer be" : one(gone, "is no longer", "are no longer")} seated: ${one(gone, "invite", "invites")} withdrawn.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
+/** Who a capacity change sent back to Not seated, as the status line says
+ *  it; a withdrawn guest leaves the chart, so is said to be no longer seated. */
+export const unseatedMessage = (guests: readonly SeatingGuest[]): string =>
+  unseatWords(guests, false);
+
+/** The question asked before a lower capacity sends guests back. */
+export const lowerQuestion = (
+  tableName: string,
+  capacity: number,
+  guests: readonly SeatingGuest[],
+): string => `Lower ${tableName} to ${capacity}? ${unseatWords(guests, true)}`;
+
+/** Names as a sentence lists them: "Ada", "Ada and Bo", "Ada, Bo and Cy";
+ *  past six, the first five and how many others. */
+export const nameList = (names: readonly string[]): string => {
+  if (names.length > 6) return `${names.slice(0, 5).join(", ")} and ${names.length - 5} others`;
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
+
+/** The chair a guest's row and the print sheet show, from 1, or `null`. */
+export const chairLabel = (guest: SeatingGuest): string | null =>
+  guest.tableId !== null && guest.seat !== null ? `Seat ${guest.seat + 1}` : null;
+
+/** Guests at a table in chair order, a guest with no chair last, each group
+ *  otherwise in the order given. */
+export const byChair = (guests: readonly SeatingGuest[]): SeatingGuest[] =>
+  guests.toSorted((a, b) => {
+    if (a.seat === b.seat) return 0;
+    if (a.seat === null) return 1;
+    if (b.seat === null) return -1;
+    return a.seat - b.seat;
+  });
 
 /** What a refused seat change says. */
 export function refusalMessage(

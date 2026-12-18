@@ -639,14 +639,16 @@ INSERT OR IGNORE INTO guest_events (guest_id, event_id) VALUES
   ('b0000000-0000-4000-8000-000000000006', '9f7a2c14-1b3d-4e5f-8a01-000000000005');
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Seating chart (2 plans, 3 tables, 6 seats) — the Reception
+-- Seating chart (2 plans, 3 tables, 6 seats, 1 features) — the Reception
 -- ────────────────────────────────────────────────────────────────────────────
 
 -- After the invitations: a seat's foreign key names its guest's invitation
 -- to the event, and its table's event and plan. Every row names its plan.
--- Tables and seats find their plan by query, never by the seed's id alone:
--- the plan a database holds may not be the seed's, and a table naming a plan
--- of another event aborts the import, OR IGNORE or not.
+-- Tables, seats and features find their plan by query, never by the seed's
+-- id alone: the plan a database holds may not be the seed's, and a row naming
+-- a plan of another event aborts the import, OR IGNORE or not. Seats go in
+-- with no chair; the last statement gives each the lowest free one, so a
+-- chart testers rearranged never trips the one-guest-a-chair guard.
 INSERT OR IGNORE INTO seating_plans (
   id, wedding_id, event_id, name,
   selected, created_at, updated_at
@@ -662,7 +664,7 @@ INSERT OR IGNORE INTO seating_plans (
 
 INSERT OR IGNORE INTO seating_tables (
   id, wedding_id, event_id, plan_id, name,
-  capacity, sort_order, created_at, updated_at
+  capacity, sort_order, kind, seats_a, x_cm, y_cm, created_at, updated_at
 ) VALUES
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000001', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -670,7 +672,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Table 1', 8, 0, unixepoch(), unixepoch()
+    'Table 1', 8, 0, 'round', NULL,
+    600, 933, unixepoch(), unixepoch()
   ),
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000002', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -678,7 +681,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Table 2', 10, 1, unixepoch(), unixepoch()
+    'Table 2', 10, 1, 'round', NULL,
+    2200, 933, unixepoch(), unixepoch()
   ),
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000003', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -686,7 +690,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000002' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Long table', 20, 0, unixepoch(), unixepoch()
+    'Long table', 20, 0, 'long', 10,
+    NULL, NULL, unixepoch(), unixepoch()
   );
 
 INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES
@@ -696,6 +701,49 @@ INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id
   ('stb_c1d2e3f4-0000-4000-8000-000000000003', (SELECT plan_id FROM seating_tables WHERE id = 'stb_c1d2e3f4-0000-4000-8000-000000000003'), '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'b0000000-0000-4000-8000-000000000001', unixepoch()),
   ('stb_c1d2e3f4-0000-4000-8000-000000000003', (SELECT plan_id FROM seating_tables WHERE id = 'stb_c1d2e3f4-0000-4000-8000-000000000003'), '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'b0000000-0000-4000-8000-000000000002', unixepoch()),
   ('stb_c1d2e3f4-0000-4000-8000-000000000003', (SELECT plan_id FROM seating_tables WHERE id = 'stb_c1d2e3f4-0000-4000-8000-000000000003'), '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'b0000000-0000-4000-8000-000000000006', unixepoch());
+
+INSERT OR IGNORE INTO seating_features (
+  id, wedding_id, plan_id, kind, name, x_cm, y_cm, width_cm, length_cm, created_at, updated_at
+) VALUES
+  (
+    'sft_c1d2e3f4-0000-4000-8000-000000000001', 'wed_bootstrap',
+    COALESCE(
+      (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
+      (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
+    ),
+    'dance', 'Dance floor', 1400, 933, 600, 600,
+    unixepoch(), unixepoch()
+  );
+
+WITH RECURSIVE chair(table_id, n, capacity) AS (
+  SELECT id, 0, capacity FROM seating_tables
+  WHERE wedding_id = 'wed_bootstrap' AND capacity > 0
+  UNION ALL
+  SELECT table_id, n + 1, capacity FROM chair WHERE n + 1 < capacity
+), free_chair AS (
+  SELECT chair.table_id, chair.n,
+    row_number() OVER (PARTITION BY chair.table_id ORDER BY chair.n) AS rank
+  FROM chair
+  WHERE NOT EXISTS (
+    SELECT 1 FROM seating_assignments AS held
+    WHERE held.table_id = chair.table_id AND held.seat = chair.n
+  )
+), waiting AS (
+  SELECT waiting_row.plan_id, waiting_row.guest_id, waiting_row.table_id,
+    row_number() OVER (PARTITION BY waiting_row.table_id ORDER BY waiting_row.guest_id) AS rank
+  FROM seating_assignments AS waiting_row
+  JOIN seating_tables AS waiting_table ON waiting_table.id = waiting_row.table_id
+  WHERE waiting_table.wedding_id = 'wed_bootstrap' AND waiting_row.seat IS NULL
+), pick AS (
+  SELECT waiting.plan_id, waiting.guest_id, free_chair.n
+  FROM waiting
+  JOIN free_chair ON free_chair.table_id = waiting.table_id AND free_chair.rank = waiting.rank
+)
+UPDATE seating_assignments SET seat = pick.n
+FROM pick
+WHERE seating_assignments.plan_id = pick.plan_id
+  AND seating_assignments.guest_id = pick.guest_id
+  AND seating_assignments.seat IS NULL;
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- Replies (10) — the canonical families
