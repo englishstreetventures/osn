@@ -2917,21 +2917,31 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       })
       .run();
   });
-  db.insert(schema.seatingFeatures)
-    .values({
+  const hallFeatures = [
+    {
       id: "sft_e2e_seating_hall_dance",
-      weddingId,
-      planId: hallId,
       kind: "dance",
       name: "Dance floor",
       xCm: 900,
       yCm: 560,
       widthCm: 400,
       lengthCm: 300,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
+    },
+    {
+      id: "sft_e2e_seating_hall_doors",
+      kind: "doors",
+      name: "Doors",
+      xCm: 600,
+      yCm: 790,
+      widthCm: 180,
+      lengthCm: 20,
+    },
+  ] as const;
+  hallFeatures.forEach((feature) => {
+    db.insert(schema.seatingFeatures)
+      .values({ ...feature, weddingId, planId: hallId, createdAt: now, updatedAt: now })
+      .run();
+  });
   db.insert(schema.weddingInviteCustomisations)
     .values({
       weddingId,

@@ -489,8 +489,9 @@ export const CIRE_ORGANISER = {
     party: { id: "evt_e2e_seating_party", name: "After party", table: "Front row" },
     /**
      * The reception's second plan, not in use: a real 12 × 8 m room with a
-     * long table, a round one 60 cm behind it, a top table and a dance floor,
-     * every one at a stored place, so the floor shows one spacing problem.
+     * long table, a round one 60 cm behind it, a top table, a 4 × 3 m dance
+     * floor level with the round table, and doors on the far wall, every one
+     * at a stored place, so the floor shows one spacing problem.
      */
     hall: {
       plan: "Hall",
@@ -498,6 +499,8 @@ export const CIRE_ORGANISER = {
       long: "Long table",
       round: "Table 3",
       top: "Top table",
+      dance: "Dance floor",
+      doors: "Doors",
       problem: "Under 1 m to walk between Long table and Table 3",
     },
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
