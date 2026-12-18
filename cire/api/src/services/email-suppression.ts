@@ -484,17 +484,18 @@ interface Unsubscribe {
 }
 
 /**
- * True for a `guests` row whose address a replay after a restore takes as the
- * restored rows': any but one the guest gave themselves in or after the second
- * the restore finished (`finished`), which is the guest's own later choice. An
- * address the hosts gave is taken whenever they gave it: no column dates it.
+ * True for a `guests` row whose address a replay after a restore takes as one
+ * the record it applies found: any but one the guest gave themselves at or
+ * after `keepFrom`, the second after the record, which is the guest's own
+ * later choice. An address the hosts gave is taken whenever they gave it: no
+ * column dates it.
  */
-export const restoredAddress = (finished: Date): SQL =>
+export const restoredAddress = (keepFrom: Date): SQL =>
   or(
     isNull(guests.emailSource),
     ne(guests.emailSource, "guest"),
     isNull(guests.emailConsentAt),
-    lt(guests.emailConsentAt, finished),
+    lt(guests.emailConsentAt, keepFrom),
   )!;
 
 /** What one {@link unsubscribeStatements} batch did, read from its answers. */
@@ -540,7 +541,7 @@ export interface UnsubscribeBatch {
  * so {@link UnsubscribeAnswer.changed} counts only what a repeat does not do.
  *
  * `replay`, for a replay of the unsubscribe after a restore, leaves what was
- * done in or after the second the restore finished (`finished`): a seat's
+ * done at or after `keepFrom`, the second after the unsubscribe: a seat's
  * address its guest gave then ({@link restoredAddress}), and a link made then,
  * which only its guest can have made.
  */
@@ -548,7 +549,7 @@ export function unsubscribeStatements(
   db: Db,
   { weddingId, mailboxes, spellings, osnAccountId }: Unsubscribe,
   now: Date,
-  replay?: { readonly finished: Date },
+  replay?: { readonly keepFrom: Date },
 ): UnsubscribeBatch {
   const ofWedding = inArray(
     guests.familyId,
@@ -557,11 +558,11 @@ export function unsubscribeStatements(
   const held = and(
     inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])),
     ofWedding,
-    replay === undefined ? undefined : restoredAddress(replay.finished),
+    replay === undefined ? undefined : restoredAddress(replay.keepFrom),
   );
   const linksOfWedding = and(
     eq(guestAccountLinks.weddingId, weddingId),
-    replay === undefined ? undefined : lt(guestAccountLinks.linkedAt, replay.finished),
+    replay === undefined ? undefined : lt(guestAccountLinks.linkedAt, replay.keepFrom),
   );
   const keptSpelling = and(
     linksOfWedding,
