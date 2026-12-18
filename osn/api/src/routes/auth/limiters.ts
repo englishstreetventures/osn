@@ -1,24 +1,26 @@
 import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
+import type { Temporal } from "@shared/temporal";
 
+import { duration } from "../../lib/clock";
 import {
   EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX,
-  EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW_MS,
+  EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW,
   LINK_RESENDS_PER_MAILBOX_MAX,
-  LINK_RESENDS_PER_MAILBOX_WINDOW_MS,
+  LINK_RESENDS_PER_MAILBOX_WINDOW,
   PROFILE_SWITCH_MAX,
-  PROFILE_SWITCH_WINDOW_MS,
+  PROFILE_SWITCH_WINDOW,
   RECOVERY_RESENDS_PER_ACCOUNT_MAX,
-  RECOVERY_RESENDS_PER_ACCOUNT_WINDOW_MS,
+  RECOVERY_RESENDS_PER_ACCOUNT_WINDOW,
   RECOVERY_LINKS_PER_ACCOUNT_CEILING,
-  RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+  RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW,
   RECOVERY_LINKS_PER_ADDRESS_MAX,
-  RECOVERY_LINKS_PER_ADDRESS_WINDOW_MS,
+  RECOVERY_LINKS_PER_ADDRESS_WINDOW,
   REGISTRATION_FIRST_LINKS_MAX,
-  REGISTRATION_FIRST_LINKS_WINDOW_MS,
+  REGISTRATION_FIRST_LINKS_WINDOW,
   REGISTRATION_SENDS_PER_ADDRESS_MAX,
-  REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS,
+  REGISTRATION_SENDS_PER_ADDRESS_WINDOW,
   STEP_UP_LINKS_PER_ACCOUNT_CEILING,
-  STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+  STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW,
 } from "../../services/auth/constants";
 
 /**
@@ -185,17 +187,17 @@ export type AuthRateLimiters = Readonly<{
   oidcClientDisable: RateLimiterBackend;
 }>;
 
-export const MINUTE_MS = 60_000;
-export const HOUR_MS = 3_600_000;
-export const DAY_MS = 86_400_000;
+export const MINUTE = duration({ minutes: 1 });
+export const HOUR = duration({ hours: 1 });
+export const DAY = duration({ hours: 24 });
 
 /**
  * One limiter's budget: at most `maxRequests` hits in a fixed window of
- * `windowMs` that starts at the first hit.
+ * `window` that starts at the first hit.
  */
 export interface RateLimitBudget {
   readonly maxRequests: number;
-  readonly windowMs: number;
+  readonly window: Temporal.Duration;
 }
 
 /**
@@ -217,74 +219,74 @@ export interface AuthRateLimitBudget extends RateLimitBudget {
  * and 10 on endpoints that check a code or an assertion.
  */
 export const AUTH_RATE_LIMITS = {
-  registerBegin: { ns: "register_begin", maxRequests: 5, windowMs: MINUTE_MS },
-  registerStatus: { ns: "register_status", maxRequests: 60, windowMs: MINUTE_MS },
-  registerResend: { ns: "register_resend", maxRequests: 5, windowMs: MINUTE_MS },
+  registerBegin: { ns: "register_begin", maxRequests: 5, window: MINUTE },
+  registerStatus: { ns: "register_status", maxRequests: 60, window: MINUTE },
+  registerResend: { ns: "register_resend", maxRequests: 5, window: MINUTE },
   emailVerificationNonce: {
     ns: "email_verification_nonce",
     maxRequests: 30,
-    windowMs: MINUTE_MS,
+    window: MINUTE,
   },
-  emailLinkConfirm: { ns: "email_link_confirm", maxRequests: 10, windowMs: MINUTE_MS },
-  emailLinkCandidates: { ns: "email_link_candidates", maxRequests: 20, windowMs: MINUTE_MS },
-  handleCheck: { ns: "handle_check", maxRequests: 30, windowMs: MINUTE_MS },
-  tokenRefresh: { ns: "token_refresh", maxRequests: 60, windowMs: MINUTE_MS },
-  logout: { ns: "logout", maxRequests: 30, windowMs: MINUTE_MS },
-  passkeyLoginBegin: { ns: "passkey_login_begin", maxRequests: 60, windowMs: MINUTE_MS },
-  passkeyLoginComplete: { ns: "passkey_login_complete", maxRequests: 20, windowMs: MINUTE_MS },
-  passkeyRegisterBegin: { ns: "passkey_register_begin", maxRequests: 10, windowMs: MINUTE_MS },
+  emailLinkConfirm: { ns: "email_link_confirm", maxRequests: 10, window: MINUTE },
+  emailLinkCandidates: { ns: "email_link_candidates", maxRequests: 20, window: MINUTE },
+  handleCheck: { ns: "handle_check", maxRequests: 30, window: MINUTE },
+  tokenRefresh: { ns: "token_refresh", maxRequests: 60, window: MINUTE },
+  logout: { ns: "logout", maxRequests: 30, window: MINUTE },
+  passkeyLoginBegin: { ns: "passkey_login_begin", maxRequests: 60, window: MINUTE },
+  passkeyLoginComplete: { ns: "passkey_login_complete", maxRequests: 20, window: MINUTE },
+  passkeyRegisterBegin: { ns: "passkey_register_begin", maxRequests: 10, window: MINUTE },
   passkeyRegisterComplete: {
     ns: "passkey_register_complete",
     maxRequests: 10,
-    windowMs: MINUTE_MS,
+    window: MINUTE,
   },
-  profileSwitch: { ns: "profile_switch", maxRequests: 10, windowMs: MINUTE_MS },
-  profileList: { ns: "profile_list", maxRequests: 10, windowMs: MINUTE_MS },
-  recoveryGenerate: { ns: "recovery_generate", maxRequests: 10, windowMs: HOUR_MS },
-  recoveryStatus: { ns: "recovery_status", maxRequests: 30, windowMs: MINUTE_MS },
-  recoveryComplete: { ns: "recovery_complete", maxRequests: 5, windowMs: HOUR_MS },
-  recoveryEmailBegin: { ns: "recovery_email_begin", maxRequests: 5, windowMs: HOUR_MS },
-  recoveryEmailStatus: { ns: "recovery_email_status", maxRequests: 60, windowMs: MINUTE_MS },
-  recoveryEmailResend: { ns: "recovery_email_resend", maxRequests: 5, windowMs: MINUTE_MS },
-  recoveryTotpComplete: { ns: "recovery_totp_complete", maxRequests: 10, windowMs: MINUTE_MS },
-  recoveryDisown: { ns: "recovery_disown", maxRequests: 10, windowMs: MINUTE_MS },
-  recoveryEnd: { ns: "recovery_end", maxRequests: 10, windowMs: MINUTE_MS },
-  stepUpPasskeyBegin: { ns: "step_up_passkey_begin", maxRequests: 10, windowMs: MINUTE_MS },
-  stepUpPasskeyComplete: { ns: "step_up_passkey_complete", maxRequests: 10, windowMs: MINUTE_MS },
-  stepUpEmailBegin: { ns: "step_up_email_begin", maxRequests: 5, windowMs: MINUTE_MS },
-  stepUpEmailStatus: { ns: "step_up_email_status", maxRequests: 60, windowMs: MINUTE_MS },
-  stepUpEmailResend: { ns: "step_up_email_resend", maxRequests: 5, windowMs: MINUTE_MS },
-  stepUpTotpComplete: { ns: "step_up_totp_complete", maxRequests: 10, windowMs: MINUTE_MS },
-  stepUpRequestRead: { ns: "step_up_request_read", maxRequests: 30, windowMs: MINUTE_MS },
-  stepUpRequestConfirm: { ns: "step_up_request_confirm", maxRequests: 10, windowMs: MINUTE_MS },
-  totpEnrollBegin: { ns: "totp_enroll_begin", maxRequests: 5, windowMs: MINUTE_MS },
-  totpEnrollComplete: { ns: "totp_enroll_complete", maxRequests: 10, windowMs: MINUTE_MS },
-  totpDisable: { ns: "totp_disable", maxRequests: 10, windowMs: MINUTE_MS },
-  totpStatus: { ns: "totp_status", maxRequests: 30, windowMs: MINUTE_MS },
-  sessionList: { ns: "session_list", maxRequests: 30, windowMs: MINUTE_MS },
-  sessionRevoke: { ns: "session_revoke", maxRequests: 10, windowMs: MINUTE_MS },
-  emailChangeBegin: { ns: "email_change_begin", maxRequests: 3, windowMs: HOUR_MS },
-  emailChangeStatus: { ns: "email_change_status", maxRequests: 60, windowMs: MINUTE_MS },
-  emailChangeResend: { ns: "email_change_resend", maxRequests: 5, windowMs: MINUTE_MS },
-  emailChangeComplete: { ns: "email_change_complete", maxRequests: 10, windowMs: MINUTE_MS },
-  securityEventList: { ns: "security_event_list", maxRequests: 30, windowMs: MINUTE_MS },
-  securityEventAck: { ns: "security_event_ack", maxRequests: 10, windowMs: MINUTE_MS },
-  passkeyList: { ns: "passkey_list", maxRequests: 30, windowMs: MINUTE_MS },
-  passkeyRename: { ns: "passkey_rename", maxRequests: 20, windowMs: MINUTE_MS },
-  passkeyDelete: { ns: "passkey_delete", maxRequests: 10, windowMs: MINUTE_MS },
-  crossDeviceBegin: { ns: "cross_device_begin", maxRequests: 5, windowMs: MINUTE_MS },
-  crossDevicePoll: { ns: "cross_device_poll", maxRequests: 60, windowMs: MINUTE_MS },
-  crossDeviceApprove: { ns: "cross_device_approve", maxRequests: 10, windowMs: MINUTE_MS },
-  crossDeviceReject: { ns: "cross_device_reject", maxRequests: 10, windowMs: MINUTE_MS },
-  oidcAuthorize: { ns: "oidc_authorize", maxRequests: 20, windowMs: MINUTE_MS },
-  oidcAuthorizeContext: { ns: "oidc_authorize_context", maxRequests: 60, windowMs: MINUTE_MS },
-  oidcAuthorizeDecision: { ns: "oidc_authorize_decision", maxRequests: 10, windowMs: MINUTE_MS },
-  oidcToken: { ns: "oidc_token", maxRequests: 60, windowMs: MINUTE_MS },
-  oidcConnectionsList: { ns: "oidc_connections_list", maxRequests: 30, windowMs: MINUTE_MS },
-  oidcConnectionsRevoke: { ns: "oidc_connections_revoke", maxRequests: 10, windowMs: MINUTE_MS },
-  oidcClientCreate: { ns: "oidc_client_create", maxRequests: 5, windowMs: HOUR_MS },
-  oidcClientList: { ns: "oidc_client_list", maxRequests: 30, windowMs: MINUTE_MS },
-  oidcClientDisable: { ns: "oidc_client_disable", maxRequests: 10, windowMs: MINUTE_MS },
+  profileSwitch: { ns: "profile_switch", maxRequests: 10, window: MINUTE },
+  profileList: { ns: "profile_list", maxRequests: 10, window: MINUTE },
+  recoveryGenerate: { ns: "recovery_generate", maxRequests: 10, window: HOUR },
+  recoveryStatus: { ns: "recovery_status", maxRequests: 30, window: MINUTE },
+  recoveryComplete: { ns: "recovery_complete", maxRequests: 5, window: HOUR },
+  recoveryEmailBegin: { ns: "recovery_email_begin", maxRequests: 5, window: HOUR },
+  recoveryEmailStatus: { ns: "recovery_email_status", maxRequests: 60, window: MINUTE },
+  recoveryEmailResend: { ns: "recovery_email_resend", maxRequests: 5, window: MINUTE },
+  recoveryTotpComplete: { ns: "recovery_totp_complete", maxRequests: 10, window: MINUTE },
+  recoveryDisown: { ns: "recovery_disown", maxRequests: 10, window: MINUTE },
+  recoveryEnd: { ns: "recovery_end", maxRequests: 10, window: MINUTE },
+  stepUpPasskeyBegin: { ns: "step_up_passkey_begin", maxRequests: 10, window: MINUTE },
+  stepUpPasskeyComplete: { ns: "step_up_passkey_complete", maxRequests: 10, window: MINUTE },
+  stepUpEmailBegin: { ns: "step_up_email_begin", maxRequests: 5, window: MINUTE },
+  stepUpEmailStatus: { ns: "step_up_email_status", maxRequests: 60, window: MINUTE },
+  stepUpEmailResend: { ns: "step_up_email_resend", maxRequests: 5, window: MINUTE },
+  stepUpTotpComplete: { ns: "step_up_totp_complete", maxRequests: 10, window: MINUTE },
+  stepUpRequestRead: { ns: "step_up_request_read", maxRequests: 30, window: MINUTE },
+  stepUpRequestConfirm: { ns: "step_up_request_confirm", maxRequests: 10, window: MINUTE },
+  totpEnrollBegin: { ns: "totp_enroll_begin", maxRequests: 5, window: MINUTE },
+  totpEnrollComplete: { ns: "totp_enroll_complete", maxRequests: 10, window: MINUTE },
+  totpDisable: { ns: "totp_disable", maxRequests: 10, window: MINUTE },
+  totpStatus: { ns: "totp_status", maxRequests: 30, window: MINUTE },
+  sessionList: { ns: "session_list", maxRequests: 30, window: MINUTE },
+  sessionRevoke: { ns: "session_revoke", maxRequests: 10, window: MINUTE },
+  emailChangeBegin: { ns: "email_change_begin", maxRequests: 3, window: HOUR },
+  emailChangeStatus: { ns: "email_change_status", maxRequests: 60, window: MINUTE },
+  emailChangeResend: { ns: "email_change_resend", maxRequests: 5, window: MINUTE },
+  emailChangeComplete: { ns: "email_change_complete", maxRequests: 10, window: MINUTE },
+  securityEventList: { ns: "security_event_list", maxRequests: 30, window: MINUTE },
+  securityEventAck: { ns: "security_event_ack", maxRequests: 10, window: MINUTE },
+  passkeyList: { ns: "passkey_list", maxRequests: 30, window: MINUTE },
+  passkeyRename: { ns: "passkey_rename", maxRequests: 20, window: MINUTE },
+  passkeyDelete: { ns: "passkey_delete", maxRequests: 10, window: MINUTE },
+  crossDeviceBegin: { ns: "cross_device_begin", maxRequests: 5, window: MINUTE },
+  crossDevicePoll: { ns: "cross_device_poll", maxRequests: 60, window: MINUTE },
+  crossDeviceApprove: { ns: "cross_device_approve", maxRequests: 10, window: MINUTE },
+  crossDeviceReject: { ns: "cross_device_reject", maxRequests: 10, window: MINUTE },
+  oidcAuthorize: { ns: "oidc_authorize", maxRequests: 20, window: MINUTE },
+  oidcAuthorizeContext: { ns: "oidc_authorize_context", maxRequests: 60, window: MINUTE },
+  oidcAuthorizeDecision: { ns: "oidc_authorize_decision", maxRequests: 10, window: MINUTE },
+  oidcToken: { ns: "oidc_token", maxRequests: 60, window: MINUTE },
+  oidcConnectionsList: { ns: "oidc_connections_list", maxRequests: 30, window: MINUTE },
+  oidcConnectionsRevoke: { ns: "oidc_connections_revoke", maxRequests: 10, window: MINUTE },
+  oidcClientCreate: { ns: "oidc_client_create", maxRequests: 5, window: HOUR },
+  oidcClientList: { ns: "oidc_client_list", maxRequests: 30, window: MINUTE },
+  oidcClientDisable: { ns: "oidc_client_disable", maxRequests: 10, window: MINUTE },
 } as const satisfies { readonly [K in keyof AuthRateLimiters]: AuthRateLimitBudget };
 
 /** The name every auth limiter's coordination store takes: `auth.<ns>`. */
@@ -304,73 +306,73 @@ export interface NamedRateLimitBudget extends RateLimitBudget {
  * as {@link AUTH_RATE_LIMITS}.
  */
 export const OSN_RATE_LIMITS = {
-  graphWrite: { store: "graph.write", maxRequests: 60, windowMs: MINUTE_MS },
-  orgWrite: { store: "org.write", maxRequests: 60, windowMs: MINUTE_MS },
-  orgInvite: { store: "org.invite", maxRequests: 20, windowMs: MINUTE_MS },
-  orgInviteEmail: { store: "org.invite_email", maxRequests: 100, windowMs: DAY_MS },
-  recommendationSuggest: { store: "recs.read", maxRequests: 20, windowMs: MINUTE_MS },
-  recommendationSearch: { store: "recs.search", maxRequests: 60, windowMs: MINUTE_MS },
-  profileCreate: { store: "profile.create", maxRequests: 5, windowMs: MINUTE_MS },
-  profileDelete: { store: "profile.delete", maxRequests: 5, windowMs: MINUTE_MS },
-  profileSetDefault: { store: "profile.set_default", maxRequests: 10, windowMs: MINUTE_MS },
-  profileUpdate: { store: "profile.update", maxRequests: 10, windowMs: MINUTE_MS },
-  healthCoordination: { store: "health.coordination", maxRequests: 10, windowMs: MINUTE_MS },
-  accountExport: { store: "account.export", maxRequests: 1, windowMs: DAY_MS },
-  accountExportIp: { store: "account.export_ip", maxRequests: 30, windowMs: MINUTE_MS },
-  arcJwksIp: { store: "arc.jwks_ip", maxRequests: 30, windowMs: MINUTE_MS },
-  arcJwksIpHour: { store: "arc.jwks_ip_hour", maxRequests: 60, windowMs: HOUR_MS },
-  accountDelete: { store: "account.delete", maxRequests: 5, windowMs: HOUR_MS },
-  accountRestore: { store: "account.restore", maxRequests: 10, windowMs: HOUR_MS },
+  graphWrite: { store: "graph.write", maxRequests: 60, window: MINUTE },
+  orgWrite: { store: "org.write", maxRequests: 60, window: MINUTE },
+  orgInvite: { store: "org.invite", maxRequests: 20, window: MINUTE },
+  orgInviteEmail: { store: "org.invite_email", maxRequests: 100, window: DAY },
+  recommendationSuggest: { store: "recs.read", maxRequests: 20, window: MINUTE },
+  recommendationSearch: { store: "recs.search", maxRequests: 60, window: MINUTE },
+  profileCreate: { store: "profile.create", maxRequests: 5, window: MINUTE },
+  profileDelete: { store: "profile.delete", maxRequests: 5, window: MINUTE },
+  profileSetDefault: { store: "profile.set_default", maxRequests: 10, window: MINUTE },
+  profileUpdate: { store: "profile.update", maxRequests: 10, window: MINUTE },
+  healthCoordination: { store: "health.coordination", maxRequests: 10, window: MINUTE },
+  accountExport: { store: "account.export", maxRequests: 1, window: DAY },
+  accountExportIp: { store: "account.export_ip", maxRequests: 30, window: MINUTE },
+  arcJwksIp: { store: "arc.jwks_ip", maxRequests: 30, window: MINUTE },
+  arcJwksIpHour: { store: "arc.jwks_ip_hour", maxRequests: 60, window: HOUR },
+  accountDelete: { store: "account.delete", maxRequests: 5, window: HOUR },
+  accountRestore: { store: "account.restore", maxRequests: 10, window: HOUR },
   accountDeletionStatus: {
     store: "account.deletion_status",
     maxRequests: 30,
-    windowMs: MINUTE_MS,
+    window: MINUTE,
   },
-  accountDataLink: { store: "account.data_link", maxRequests: 3, windowMs: DAY_MS },
+  accountDataLink: { store: "account.data_link", maxRequests: 3, window: DAY },
   profileSwitchCap: {
     store: "auth.profile_switch_cap",
     maxRequests: PROFILE_SWITCH_MAX,
-    windowMs: PROFILE_SWITCH_WINDOW_MS,
+    window: PROFILE_SWITCH_WINDOW,
   },
   emailChangeBeginCap: {
     store: "auth.email_change_begin_cap",
     maxRequests: EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX,
-    windowMs: EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW_MS,
+    window: EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW,
   },
   recoveryLinkAddressCap: {
     store: "auth.recovery_link_address_cap",
     maxRequests: RECOVERY_LINKS_PER_ADDRESS_MAX,
-    windowMs: RECOVERY_LINKS_PER_ADDRESS_WINDOW_MS,
+    window: RECOVERY_LINKS_PER_ADDRESS_WINDOW,
   },
   recoveryResendCap: {
     store: "auth.recovery_resend_cap",
     maxRequests: RECOVERY_RESENDS_PER_ACCOUNT_MAX,
-    windowMs: RECOVERY_RESENDS_PER_ACCOUNT_WINDOW_MS,
+    window: RECOVERY_RESENDS_PER_ACCOUNT_WINDOW,
   },
   recoveryLinkCeiling: {
     store: "auth.recovery_link_ceiling",
     maxRequests: RECOVERY_LINKS_PER_ACCOUNT_CEILING,
-    windowMs: RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+    window: RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW,
   },
   registrationSendCap: {
     store: "auth.registration_send_cap",
     maxRequests: REGISTRATION_SENDS_PER_ADDRESS_MAX,
-    windowMs: REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS,
+    window: REGISTRATION_SENDS_PER_ADDRESS_WINDOW,
   },
   registrationFirstLinkCap: {
     store: "auth.registration_first_link_cap",
     maxRequests: REGISTRATION_FIRST_LINKS_MAX,
-    windowMs: REGISTRATION_FIRST_LINKS_WINDOW_MS,
+    window: REGISTRATION_FIRST_LINKS_WINDOW,
   },
   stepUpLinkCeiling: {
     store: "auth.step_up_link_ceiling",
     maxRequests: STEP_UP_LINKS_PER_ACCOUNT_CEILING,
-    windowMs: STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS,
+    window: STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW,
   },
   linkResendCap: {
     store: "auth.link_resend_cap",
     maxRequests: LINK_RESENDS_PER_MAILBOX_MAX,
-    windowMs: LINK_RESENDS_PER_MAILBOX_WINDOW_MS,
+    window: LINK_RESENDS_PER_MAILBOX_WINDOW,
   },
 } as const satisfies Readonly<Record<string, NamedRateLimitBudget>>;
 
@@ -379,7 +381,10 @@ export type OsnLimiterStoreName = (typeof OSN_RATE_LIMITS)[keyof typeof OSN_RATE
 
 /** An in-memory fixed-window limiter with `budget`. Single process only. */
 export const memoryLimiter = (budget: RateLimitBudget): RateLimiterBackend =>
-  createRateLimiter({ maxRequests: budget.maxRequests, windowMs: budget.windowMs });
+  createRateLimiter({
+    maxRequests: budget.maxRequests,
+    windowMs: budget.window.total("milliseconds"),
+  });
 
 /**
  * The in-memory bundle: one limiter per endpoint, budgets from

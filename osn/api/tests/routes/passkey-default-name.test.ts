@@ -3,6 +3,7 @@ import { Db } from "@osn/db/service";
 import { Effect } from "effect";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { now, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -104,7 +105,7 @@ describe("a new passkey's default name", () => {
             publicKey: "AAAA",
             counter: 0,
             transports,
-            createdAt: new Date(),
+            createdAt: toDbDate(now()),
             label: null,
             lastUsedAt: null,
             aaguid: null,

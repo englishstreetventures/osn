@@ -1,4 +1,5 @@
 import { Checkbox, type ChoiceBox } from "@shared/ui/ui/checkbox";
+import type { ControlFill } from "@shared/ui/ui/control";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
@@ -83,10 +84,47 @@ interface UsernameArgs extends StoryArgs {
   invalidMessage: string;
 }
 
+const INK_GROUNDS = [
+  { name: "chapel · light", ground: "oklch(94.5% 0.014 85)", ink: "oklch(28% 0.018 70)" },
+  { name: "jewel · dark", ground: "oklch(19.5% 0.045 305)", ink: "oklch(95.5% 0.014 85)" },
+  { name: "garden · coloured", ground: "oklch(93.5% 0.021 25)", ink: "oklch(30% 0.052 350)" },
+] as const;
+
+const USERNAME_FRAMES = [
+  { name: "ground · rounded", fill: "ground", style: {} },
+  { name: "ground · pill", fill: "ground", style: { "--ui-radius-field": "9999px" } },
+  {
+    name: "ink · rounded",
+    fill: "ink",
+    style: {
+      background: INK_GROUNDS[2].ground,
+      color: INK_GROUNDS[2].ink,
+      "--ui-ink": INK_GROUNDS[2].ink,
+      "--ui-ink-secondary": "oklch(51.59% 0.0415 1.9)",
+    },
+  },
+  {
+    name: "ink · pill",
+    fill: "ink",
+    style: {
+      background: INK_GROUNDS[1].ground,
+      color: INK_GROUNDS[1].ink,
+      "--ui-ink": INK_GROUNDS[1].ink,
+      "--ui-ink-secondary": "oklch(69.66% 0.0245 37.4)",
+      "--ui-radius-field": "9999px",
+    },
+  },
+] as const satisfies readonly { name: string; fill: ControlFill; style: JSX.CSSProperties }[];
+
 /**
- * Every availability state the handle field can be in. `status` is the
- * caller's to drive — the component does no checking of its own — so the
- * control here stands in for a debounced lookup.
+ * The handle field with its "@" inside the box: empty above, the "@" in the
+ * placeholder's colour, and filled below, the "@" in the text's colour and
+ * reading as one word with the handle. Each frame is one fill and one corner:
+ * the ground and ink fills, each at the default field corner and with
+ * `--ui-radius-field` mapped to a pill. Type into the empty one to watch the
+ * "@" turn; press the "@" to focus the field. `status` is the caller's to
+ * drive — the component does no checking of its own — so the control here
+ * stands in for a debounced lookup, on the filled field.
  */
 export const Username: Story<UsernameArgs> = {
   args: { status: "available", invalidMessage: "Letters, numbers and underscores only." },
@@ -96,19 +134,36 @@ export const Username: Story<UsernameArgs> = {
       options: ["idle", "checking", "available", "taken", "invalid", "error"],
     },
   },
-  render: (args) => {
-    const [value, setValue] = createSignal("ada");
-    return (
-      <div class="max-w-sm">
-        <UsernameInput
-          value={value()}
-          onInput={setValue}
-          status={args.status}
-          invalidMessage={args.invalidMessage}
-        />
-      </div>
-    );
-  },
+  render: (args) => (
+    <div class="flex flex-wrap items-start gap-6">
+      {USERNAME_FRAMES.map((frame) => {
+        const [empty, setEmpty] = createSignal("");
+        const [filled, setFilled] = createSignal("flora212");
+        return (
+          <div
+            class="rounded-ui-lg flex min-w-0 flex-1 basis-64 flex-col gap-3 p-5"
+            style={frame.style}
+          >
+            <span class="text-meta tracking-wide uppercase">{frame.name}</span>
+            <UsernameInput
+              fill={frame.fill}
+              aria-label={`Handle, empty, ${frame.name}`}
+              value={empty()}
+              onInput={setEmpty}
+            />
+            <UsernameInput
+              fill={frame.fill}
+              aria-label={`Handle, filled, ${frame.name}`}
+              value={filled()}
+              onInput={setFilled}
+              status={args.status}
+              invalidMessage={args.invalidMessage}
+            />
+          </div>
+        );
+      })}
+    </div>
+  ),
 };
 
 interface OtpArgs extends StoryArgs {
@@ -398,12 +453,6 @@ export const ControlSizes = () => (
     ))}
   </div>
 );
-
-const INK_GROUNDS = [
-  { name: "chapel · light", ground: "oklch(94.5% 0.014 85)", ink: "oklch(28% 0.018 70)" },
-  { name: "jewel · dark", ground: "oklch(19.5% 0.045 305)", ink: "oklch(95.5% 0.014 85)" },
-  { name: "garden · coloured", ground: "oklch(93.5% 0.021 25)", ink: "oklch(30% 0.052 350)" },
-] as const;
 
 /**
  * `fill="ink"`: the edge and fill drawn from the text colour at 55% and 4.5%, so

@@ -1,11 +1,13 @@
 import { it, expect, describe } from "@effect/vitest";
 import { rotatedSessions, sessions, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, lte } from "drizzle-orm";
 import { Effect, Fiber, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../../src/lib/clock";
 import { ROTATION_RACE_MESSAGE, sessionStatusUnknown } from "../../../src/lib/grant-failure";
 import * as metrics from "../../../src/metrics";
 import { createAuthService } from "../../../src/services/auth";
@@ -13,8 +15,8 @@ import {
   RECOVERY_TOKEN_AUDIENCE,
   ROTATED_SESSION_SWEEP_CHUNK,
   ROTATED_SESSION_SWEEP_MAX_CHUNKS,
-  ROTATED_SESSION_SWEEP_PAUSE_MS,
-  ROTATION_GRACE_MS,
+  ROTATED_SESSION_SWEEP_PAUSE,
+  ROTATION_GRACE,
 } from "../../../src/services/auth/constants";
 import { hashSessionToken } from "../../../src/services/auth/helpers";
 import { runRotatedSessionSweep } from "../../../src/services/auth/tokens";
@@ -53,7 +55,7 @@ const addProfile = (accountId: string, handle: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const id = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const ts = new Date();
+    const ts = toDbDate(now());
     yield* Effect.promise(() =>
       db.insert(users).values({
         id,
@@ -178,7 +180,7 @@ describe("refreshTokens: the profile a grant names", () => {
       return Effect.gen(function* () {
         const { profile, refreshToken } = yield* signIn("replaced@example.com", "replaced");
         sqlite.run("UPDATE sessions SET replaced_at = ? WHERE id = ?", [
-          Math.floor(Date.now() / 1000),
+          toEpochSeconds(now()),
           hashSessionToken(refreshToken),
         ]);
 
@@ -280,7 +282,7 @@ describe("refreshTokens: the rotation record", () => {
       const [before] = yield* Effect.promise(() =>
         db.select().from(sessions).where(eq(sessions.accountId, profile.accountId)),
       );
-      const startedAt = Date.now();
+      const startedAt = now().epochMilliseconds;
 
       yield* auth.refreshTokens(refreshToken);
 
@@ -308,7 +310,7 @@ describe("refreshTokens: the rotation record", () => {
             familyId: "sfam_other",
             accountId: profile.accountId,
             rotatedAt: 0,
-            expiresAt: Date.now() + 60_000,
+            expiresAt: now().epochMilliseconds + 60_000,
           }),
         );
 
@@ -346,7 +348,7 @@ describe("refreshTokens: the rotation record", () => {
           familyId: "sfam_other",
           accountId: profile.accountId,
           rotatedAt: 0,
-          expiresAt: Date.now() + 60_000,
+          expiresAt: now().epochMilliseconds + 60_000,
         }),
       );
       sqlite.run(
@@ -460,7 +462,9 @@ describe("refreshTokens: a replayed rotated-out token", () => {
       const t1 = (yield* auth.refreshTokens(t0)).refreshToken;
       const t2 = (yield* auth.refreshTokens(t1)).refreshToken;
       yield* Effect.promise(() =>
-        db.update(rotatedSessions).set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 }),
+        db
+          .update(rotatedSessions)
+          .set({ rotatedAt: now().subtract(ROTATION_GRACE).epochMilliseconds - 1 }),
       );
 
       const error = yield* Effect.flip(auth.refreshTokens(t0));
@@ -477,6 +481,38 @@ describe("refreshTokens: a replayed rotated-out token", () => {
       expect(revoked).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(layer));
   });
+
+  for (const [elapsed, revokes] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it.effect(
+      `${revokes ? "revokes" : "keeps"} the family when replayed ${elapsed} ms after its rotation`,
+      () => {
+        const { layer, db } = createTestLayerWithSqlite();
+        const revoked = vi.spyOn(metrics, "metricSessionFamilyRevoked");
+        const race = vi.spyOn(metrics, "metricSessionRotationRace");
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_789);
+          const { refreshToken: t0 } = yield* signIn(
+            `grace${elapsed}@example.com`,
+            `grace${elapsed}`,
+          );
+          const t1 = (yield* auth.refreshTokens(t0)).refreshToken;
+          yield* Effect.promise(() =>
+            db.update(rotatedSessions).set({ rotatedAt: now().epochMilliseconds - elapsed }),
+          );
+
+          yield* Effect.flip(auth.refreshTokens(t0));
+
+          expect(revoked).toHaveBeenCalledTimes(revokes ? 1 : 0);
+          expect(race).toHaveBeenCalledTimes(revokes ? 0 : 1);
+          const live = yield* Effect.result(auth.verifyRefreshToken(t1));
+          expect(live._tag).toBe(revokes ? "Failure" : "Success");
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
 
   it.effect("revokes only its own family", () => {
     const { layer, db } = createTestLayerWithSqlite();
@@ -530,7 +566,9 @@ describe("refreshTokens: a replayed rotated-out token", () => {
       )).refreshToken;
       const u1 = (yield* auth.refreshTokens(u0)).refreshToken;
       yield* Effect.promise(() =>
-        db.update(rotatedSessions).set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 }),
+        db
+          .update(rotatedSessions)
+          .set({ rotatedAt: now().subtract(ROTATION_GRACE).epochMilliseconds - 1 }),
       );
 
       yield* Effect.flip(auth.refreshTokens(t0));
@@ -553,7 +591,7 @@ describe("refreshTokens: a replayed rotated-out token", () => {
       const { refreshToken: t0 } = yield* signIn("expired-rec@example.com", "expiredrec");
       const t1 = (yield* auth.refreshTokens(t0)).refreshToken;
       yield* Effect.promise(() =>
-        db.update(rotatedSessions).set({ rotatedAt: 0, expiresAt: Date.now() - 1 }),
+        db.update(rotatedSessions).set({ rotatedAt: 0, expiresAt: now().epochMilliseconds - 1 }),
       );
 
       const error = yield* Effect.flip(auth.refreshTokens(t0));
@@ -636,7 +674,9 @@ describe("runRotatedSessionSweep", () => {
       seed(sqlite, profile.accountId, "edge_", 1, nowMs);
       seed(sqlite, profile.accountId, "live_", 2, nowMs + 1);
 
-      const result = yield* runRotatedSessionSweep({ nowMs });
+      const result = yield* runRotatedSessionSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+      });
 
       expect(result.deleted).toBe(4);
       const left = yield* Effect.promise(() => db.select().from(rotatedSessions));
@@ -669,7 +709,7 @@ describe("runRotatedSessionSweep", () => {
     Effect.gen(function* () {
       let finished = false;
       const fiber = yield* Effect.forkChild(
-        runRotatedSessionSweep({ nowMs }).pipe(
+        runRotatedSessionSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               finished = true;
@@ -684,7 +724,7 @@ describe("runRotatedSessionSweep", () => {
         yield* settle;
         if (finished) break;
         seen = rowsLeft(sqlite);
-        yield* TestClock.adjust(ROTATED_SESSION_SWEEP_PAUSE_MS - 1);
+        yield* TestClock.adjust(ROTATED_SESSION_SWEEP_PAUSE.total("milliseconds") - 1);
         yield* settle;
         expect(rowsLeft(sqlite)).toBe(seen);
         expect(finished).toBe(false);
@@ -741,7 +781,7 @@ describe("runRotatedSessionSweep", () => {
         [
           "rotated_sessions",
           2 * ROTATED_SESSION_SWEEP_CHUNK + 1,
-          (2 * ROTATED_SESSION_SWEEP_PAUSE_MS) / 1000,
+          (2 * ROTATED_SESSION_SWEEP_PAUSE.total("milliseconds")) / 1000,
         ],
       ]);
     }).pipe(Effect.provide(layer));
@@ -762,10 +802,44 @@ describe("runRotatedSessionSweep", () => {
       expect(exit).toMatchObject({ _tag: "Failure" });
       expect(JSON.stringify(exit)).toContain("DatabaseError");
       expect(recorded.mock.calls).toEqual([
-        ["rotated_sessions", ROTATED_SESSION_SWEEP_CHUNK, ROTATED_SESSION_SWEEP_PAUSE_MS / 1000],
+        [
+          "rotated_sessions",
+          ROTATED_SESSION_SWEEP_CHUNK,
+          ROTATED_SESSION_SWEEP_PAUSE.total("milliseconds") / 1000,
+        ],
       ]);
     }).pipe(Effect.provide(layer));
   });
+});
+
+describe("verifyRefreshToken: last_used_at", () => {
+  it.effect(
+    "writes it once a minute has passed since the stored value, and not a second sooner",
+    () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      const lastUsedOf = (id: string) =>
+        (
+          sqlite.query("SELECT last_used_at AS at FROM sessions WHERE id = ?").get(id) as {
+            at: number;
+          }
+        ).at;
+      return Effect.gen(function* () {
+        const start = 1_767_225_600_000;
+        vi.setSystemTime(start);
+        const { refreshToken } = yield* signIn("last-used@example.com", "lastused");
+        const id = hashSessionToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 59_000);
+        yield* auth.verifyRefreshToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 60_000);
+        yield* auth.verifyRefreshToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000 + 60);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
 
 describe("verifyRefreshToken: an expired session's delete", () => {

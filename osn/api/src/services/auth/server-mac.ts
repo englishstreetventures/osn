@@ -1,6 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { clientNetwork } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
+
+import { now as clockNow } from "../../lib/clock";
 
 const PROBE_KEY_LABEL = "osn-api probe key\0";
 const CHALLENGE_LABEL = "osn-api discoverable passkey challenge\0";
@@ -29,7 +32,7 @@ const CHALLENGE_BYTES = NONCE_BYTES + EXPIRY_BYTES + MAC_BYTES;
 
 /** What opening a discoverable challenge found. */
 type OpenedChallenge =
-  | { readonly ok: true; readonly nonce: string; readonly expiresAt: number }
+  | { readonly ok: true; readonly nonce: string; readonly expiresAt: Temporal.Instant }
   | { readonly ok: false; readonly reason: "malformed" | "forged" | "expired" };
 
 export interface ServerMac {
@@ -45,12 +48,12 @@ export interface ServerMac {
    */
   probeKey(normalisedIdentifier: string): string;
   /**
-   * A discoverable passkey challenge good until `expiresAt` (epoch ms): 16
-   * random bytes, the expiry, and a MAC over both. The bytes are the WebAuthn
+   * A discoverable passkey challenge good until `expiresAt`: 16 random
+   * bytes, the expiry in epoch milliseconds, and a MAC over both. The bytes are the WebAuthn
    * challenge itself, so the browser signs them and sends them back in
    * `clientDataJSON`; nothing is stored until the challenge is used.
    */
-  mintChallenge(expiresAt: number): Uint8Array<ArrayBuffer>;
+  mintChallenge(expiresAt: Temporal.Instant): Uint8Array<ArrayBuffer>;
   /**
    * The nonce and expiry of a challenge this secret minted, from its
    * base64url form. Refuses anything of the wrong length (`malformed`), any
@@ -58,7 +61,7 @@ export interface ServerMac {
    * challenge past its expiry (`expired`). A challenge opens as often as it
    * is presented: single use is the caller's, by claiming the nonce.
    */
-  openChallenge(challenge: string, now?: number): OpenedChallenge;
+  openChallenge(challenge: string, now?: Temporal.Instant): OpenedChallenge;
   /**
    * The `count` two-digit numbers (`10`–`99`, distinct, ascending) an emailed
    * link's confirm page offers for `requestId`. Derived, never stored: the
@@ -89,15 +92,15 @@ export interface ServerMac {
    */
   typedPairing(requestId: string): string;
   /**
-   * A browser Email Verification API nonce secret good until `expiresAt`
-   * (epoch ms), base64url: 16 random bytes, the expiry, and a MAC over both,
+   * A browser Email Verification API nonce secret good until `expiresAt`,
+   * base64url: 16 random bytes, the expiry in epoch milliseconds, and a MAC over both,
    * under a label of its own, so it never opens as a passkey challenge nor a
    * challenge as it. The sign-up tab keeps it; the form's nonce is its
    * SHA-256. Nothing is stored until it is used.
    */
-  mintEmailVerificationNonce(expiresAt: number): string;
+  mintEmailVerificationNonce(expiresAt: Temporal.Instant): string;
   /** {@link openChallenge}'s checks, for a nonce secret this secret minted. */
-  openEmailVerificationNonce(secret: string, now?: number): OpenedChallenge;
+  openEmailVerificationNonce(secret: string, now?: Temporal.Instant): OpenedChallenge;
 }
 
 export function createServerMac(secret: string | undefined): ServerMac {
@@ -109,10 +112,13 @@ export function createServerMac(secret: string | undefined): ServerMac {
       new Uint8Array(mac(label).update(signed).digest());
   const challengeMac = macUnder(CHALLENGE_LABEL);
   const nonceMac = macUnder(EMAIL_VERIFICATION_NONCE_LABEL);
-  const mint = (sign: (signed: Uint8Array) => Uint8Array, expiresAt: number) => {
+  const mint = (sign: (signed: Uint8Array) => Uint8Array, expiresAt: Temporal.Instant) => {
     const bytes = new Uint8Array(CHALLENGE_BYTES);
     crypto.getRandomValues(bytes.subarray(0, NONCE_BYTES));
-    new DataView(bytes.buffer).setBigUint64(NONCE_BYTES, BigInt(Math.max(0, expiresAt)));
+    new DataView(bytes.buffer).setBigUint64(
+      NONCE_BYTES,
+      BigInt(Math.max(0, expiresAt.epochMilliseconds)),
+    );
     const signed = bytes.subarray(0, NONCE_BYTES + EXPIRY_BYTES);
     bytes.set(sign(signed), NONCE_BYTES + EXPIRY_BYTES);
     return bytes;
@@ -120,15 +126,17 @@ export function createServerMac(secret: string | undefined): ServerMac {
   const open = (
     sign: (signed: Uint8Array) => Uint8Array,
     encoded: string,
-    now: number,
+    now: Temporal.Instant,
   ): OpenedChallenge => {
     const bytes = new Uint8Array(Buffer.from(encoded, "base64url"));
     if (bytes.length !== CHALLENGE_BYTES) return { ok: false, reason: "malformed" };
     const signed = bytes.subarray(0, NONCE_BYTES + EXPIRY_BYTES);
     const presented = bytes.subarray(NONCE_BYTES + EXPIRY_BYTES);
     if (!timingSafeEqual(presented, sign(signed))) return { ok: false, reason: "forged" };
-    const expiresAt = Number(new DataView(bytes.buffer).getBigUint64(NONCE_BYTES));
-    if (expiresAt <= now) return { ok: false, reason: "expired" };
+    const expiresAt = Temporal.Instant.fromEpochMilliseconds(
+      Number(new DataView(bytes.buffer).getBigUint64(NONCE_BYTES)),
+    );
+    if (Temporal.Instant.compare(expiresAt, now) <= 0) return { ok: false, reason: "expired" };
     const nonce = Array.from(bytes.subarray(0, NONCE_BYTES), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("");
@@ -144,7 +152,7 @@ export function createServerMac(secret: string | undefined): ServerMac {
     mintEmailVerificationNonce(expiresAt) {
       return Buffer.from(mint(nonceMac, expiresAt)).toString("base64url");
     },
-    openEmailVerificationNonce(encoded, now = Date.now()) {
+    openEmailVerificationNonce(encoded, now = clockNow()) {
       return open(nonceMac, encoded, now);
     },
     pairingCandidates(requestId, count) {
@@ -174,7 +182,7 @@ export function createServerMac(secret: string | undefined): ServerMac {
       const network = clientNetwork(clientIp);
       return `rsk_${mac(RECOVERY_SEND_KEY_LABEL).update(`${accountId}\0${network}`).digest("hex").slice(0, 16)}`;
     },
-    openChallenge(challenge, now = Date.now()) {
+    openChallenge(challenge, now = clockNow()) {
       return open(challengeMac, challenge, now);
     },
   };

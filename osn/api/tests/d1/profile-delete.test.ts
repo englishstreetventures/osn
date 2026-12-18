@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -54,8 +55,8 @@ async function account(...handles: string[]) {
     id: accountId,
     email: `${handles[0]}@example.com`,
     passkeyUserId: crypto.randomUUID(),
-    createdAt: new Date(1_000),
-    updatedAt: new Date(1_000),
+    createdAt: toDbDate(fromEpochSeconds(1)),
+    updatedAt: toDbDate(fromEpochSeconds(1)),
   });
   const ids: string[] = [];
   for (const [i, handle] of handles.entries()) {
@@ -67,8 +68,8 @@ async function account(...handles: string[]) {
       displayName: null,
       avatarUrl: null,
       isDefault: i === 0,
-      createdAt: new Date((i + 1) * 1_000),
-      updatedAt: new Date((i + 1) * 1_000),
+      createdAt: toDbDate(fromEpochSeconds(i + 1)),
+      updatedAt: toDbDate(fromEpochSeconds(i + 1)),
     });
     ids.push(id);
   }

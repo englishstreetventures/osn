@@ -3,20 +3,25 @@ import { Db, type DbService } from "@osn/db/service";
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
 import { arcKidMacSecret, mintArcKid, type ArcKidSecrets } from "@shared/crypto/arc-kid";
 import { commitBatch } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, count, desc, gt, gte, lt, sql } from "drizzle-orm";
 import { Cause, Data, Effect } from "effect";
 
+import { duration, now as clockNow, toEpochSeconds } from "./clock";
+
 const OSN_ARC_ISSUER = "osn-api";
 
-const KEY_TTL_SECONDS = 4 * 3_600;
-const KEY_ROTATION_BUFFER_SECONDS = 2 * 3_600;
+const KEY_TTL = duration({ hours: 4 });
+const KEY_ROTATION_BUFFER = duration({ hours: 2 });
 
 /** A key's life: no kid osn-api mints expires further ahead than this. */
-export const OUTBOUND_KEY_LIFE_SECONDS = KEY_TTL_SECONDS;
+export const OUTBOUND_KEY_LIFE = KEY_TTL;
 
-const EXPIRED_KEY_GRACE_SECONDS = 86_400;
+const EXPIRED_KEY_GRACE = duration({ hours: 24 });
 
-const BACKGROUND_RETRY_MS = 60_000;
+const BACKGROUND_RETRY = duration({ seconds: 60 });
+
+const BACKGROUND_RETRY_MS = BACKGROUND_RETRY.total("milliseconds");
 
 const FAILURE_REASON_MAX = 200;
 
@@ -29,9 +34,9 @@ const FAILURE_REASON_MAX = 200;
  */
 export const PUBLISHED_OUTBOUND_KEYS_BOUND = 1_000;
 
-const SERVED_CHECK_REUSE_MS = 30_000;
+const SERVED_CHECK_REUSE = duration({ seconds: 30 });
 
-const BOUND_WARNING_INTERVAL_MS = 60_000;
+const BOUND_WARNING_INTERVAL = duration({ seconds: 60 });
 
 /**
  * What signing needs from the deployment: `OSN_ARC_KID_SECRET`, which keys
@@ -72,44 +77,53 @@ interface OutboundKey {
   readonly privateKey: CryptoKey;
   readonly publicKeyJwk: string;
   readonly keyId: string;
-  readonly expiresAt: number;
+  readonly expiresAt: Temporal.Instant;
 }
 
 interface KeyState {
   readonly key: Promise<OutboundKey>;
-  readonly expiresAt: number;
+  readonly expiresAt: Temporal.Instant;
+  readonly rotateAtSec: number;
   publishing: Promise<PublishedOutboundKey> | null;
-  servedAt: number;
+  servedAt: Temporal.Instant;
   checking: Promise<boolean> | null;
 }
 
 let state: KeyState | null = null;
 
-let backgroundRetryAt = 0;
+let backgroundRetryAtMs = 0;
 
-let boundWarnedAt = 0;
+let boundWarnedAt = Temporal.Instant.fromEpochMilliseconds(0);
 
 let resetGeneration = 0;
 
-const nowSeconds = (): number => Math.floor(Date.now() / 1_000);
-
-function mint(config: OutboundArcConfig): KeyState {
-  const expiresAt = nowSeconds() + KEY_TTL_SECONDS;
+function mint(config: OutboundArcConfig, at: Temporal.Instant = clockNow()): KeyState {
+  const expiresAt = at.add(KEY_TTL);
   const key = (async (): Promise<OutboundKey> => {
-    const [pair, keyId] = await Promise.all([generateArcKeyPair(), mintArcKid(config, expiresAt)]);
+    const [pair, keyId] = await Promise.all([
+      generateArcKeyPair(),
+      mintArcKid(config, toEpochSeconds(expiresAt)),
+    ]);
     const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
     return { privateKey: pair.privateKey, publicKeyJwk, keyId, expiresAt };
   })();
-  const minted: KeyState = { key, expiresAt, publishing: null, servedAt: 0, checking: null };
+  const minted: KeyState = {
+    key,
+    expiresAt,
+    rotateAtSec: toEpochSeconds(expiresAt.subtract(KEY_ROTATION_BUFFER)),
+    publishing: null,
+    servedAt: Temporal.Instant.fromEpochMilliseconds(0),
+    checking: null,
+  };
   key.catch(() => {
     if (state === minted) state = null;
   });
   return minted;
 }
 
-function currentState(config: OutboundArcConfig): KeyState {
-  if (!state || nowSeconds() >= state.expiresAt - KEY_ROTATION_BUFFER_SECONDS) {
-    state = mint(config);
+function currentState(config: OutboundArcConfig, at: Temporal.Instant = clockNow()): KeyState {
+  if (!state || toEpochSeconds(at) >= state.rotateAtSec) {
+    state = mint(config, at);
   }
   return state;
 }
@@ -119,18 +133,18 @@ async function writePublicHalf(
   current: KeyState,
 ): Promise<PublishedOutboundKey> {
   const key = await current.key;
-  const now = nowSeconds();
+  const now = clockNow();
   await commitBatch(db, [
     db
       .delete(arcOutboundKeys)
-      .where(lt(arcOutboundKeys.expiresAt, now - EXPIRED_KEY_GRACE_SECONDS)),
+      .where(lt(arcOutboundKeys.expiresAt, toEpochSeconds(now.subtract(EXPIRED_KEY_GRACE)))),
     db
       .insert(arcOutboundKeys)
       .values({
         keyId: key.keyId,
         publicKeyJwk: key.publicKeyJwk,
-        createdAt: now,
-        expiresAt: key.expiresAt,
+        createdAt: toEpochSeconds(now),
+        expiresAt: toEpochSeconds(key.expiresAt),
       })
       .onConflictDoNothing({ target: arcOutboundKeys.keyId }),
   ]);
@@ -171,7 +185,9 @@ const publishState = (
 
 const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPublishError, Db> =>
   Effect.gen(function* () {
-    if (Date.now() - current.servedAt < SERVED_CHECK_REUSE_MS) return true;
+    if (Temporal.Instant.compare(clockNow(), current.servedAt.add(SERVED_CHECK_REUSE)) < 0) {
+      return true;
+    }
     const { db } = yield* Db;
     let checking = current.checking;
     if (checking === null) {
@@ -180,7 +196,7 @@ const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPubli
         const ranked = db
           .select({ one: sql`1` })
           .from(arcOutboundKeys)
-          .where(gte(arcOutboundKeys.expiresAt, current.expiresAt))
+          .where(gte(arcOutboundKeys.expiresAt, toEpochSeconds(current.expiresAt)))
           .limit(PUBLISHED_OUTBOUND_KEYS_BOUND + 1)
           .as("ranked");
         const [row] = await db
@@ -192,7 +208,7 @@ const stillServed = (current: KeyState): Effect.Effect<boolean, OutboundKeyPubli
           })
           .from(ranked);
         const served = (row?.keys ?? 0) <= PUBLISHED_OUTBOUND_KEYS_BOUND && row?.own === 1;
-        if (served) current.servedAt = Date.now();
+        if (served) current.servedAt = clockNow();
         return served;
       })();
       const settle = (): void => {
@@ -278,12 +294,15 @@ export function publishOutboundKeyInBackground(
   config: OutboundArcConfig,
   run: (effect: Effect.Effect<void, never, Db>) => Promise<void>,
 ): Promise<void> | null {
-  if (Date.now() < backgroundRetryAt) return null;
-  const current = currentState(config);
+  const at = clockNow();
+  if (at.epochMilliseconds < backgroundRetryAtMs) return null;
+  const current = currentState(config, at);
   if (current.publishing !== null) return null;
   const generation = resetGeneration;
   const pause = (): void => {
-    if (generation === resetGeneration) backgroundRetryAt = Date.now() + BACKGROUND_RETRY_MS;
+    if (generation === resetGeneration) {
+      backgroundRetryAtMs = clockNow().epochMilliseconds + BACKGROUND_RETRY_MS;
+    }
   };
   return run(
     publishState(config, current).pipe(
@@ -441,8 +460,12 @@ function publicMembers(stored: string): { kty: string; crv: string; x: string; y
 
 const warnAboutBound = (live: number): Effect.Effect<void> => {
   const near = live >= PUBLISHED_OUTBOUND_KEYS_BOUND / 2;
-  if (!near || Date.now() - boundWarnedAt < BOUND_WARNING_INTERVAL_MS) return Effect.void;
-  boundWarnedAt = Date.now();
+  if (!near) return Effect.void;
+  const at = clockNow();
+  if (Temporal.Instant.compare(at, boundWarnedAt.add(BOUND_WARNING_INTERVAL)) < 0) {
+    return Effect.void;
+  }
+  boundWarnedAt = at;
   return live > PUBLISHED_OUTBOUND_KEYS_BOUND
     ? Effect.logWarning(
         "osn.arc published outbound keys passed the read bound; the oldest are left out",
@@ -471,7 +494,7 @@ export const publishedOutboundKeys: Effect.Effect<
       db
         .select({ keyId: arcOutboundKeys.keyId, publicKeyJwk: arcOutboundKeys.publicKeyJwk })
         .from(arcOutboundKeys)
-        .where(gt(arcOutboundKeys.expiresAt, nowSeconds()))
+        .where(gt(arcOutboundKeys.expiresAt, toEpochSeconds(clockNow())))
         .orderBy(desc(arcOutboundKeys.expiresAt))
         .limit(PUBLISHED_OUTBOUND_KEYS_BOUND + 1),
     catch: (cause) => new OutboundKeyReadError({ cause }),
@@ -509,7 +532,7 @@ export const publishedOutboundKeyById = (
           .limit(2),
       catch: (cause) => new OutboundKeyReadError({ cause }),
     });
-    const now = nowSeconds();
+    const now = toEpochSeconds(clockNow());
     for (const row of rows) {
       if (row.expiresAt <= now) continue;
       if (row.keyId !== id && !row.keyId.startsWith(`${id}.`)) continue;
@@ -523,7 +546,7 @@ export const publishedOutboundKeyById = (
 /** Clears the isolate's key and the pauses, so each test starts as a fresh isolate does. */
 export function _resetOutboundKeyForTests(): void {
   state = null;
-  backgroundRetryAt = 0;
-  boundWarnedAt = 0;
+  backgroundRetryAtMs = 0;
+  boundWarnedAt = Temporal.Instant.fromEpochMilliseconds(0);
   resetGeneration++;
 }

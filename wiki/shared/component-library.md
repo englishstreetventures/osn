@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Component Library (Zaidan)
@@ -92,7 +92,7 @@ shared/ui/src/
     ├── checkbox.tsx        ← Checkbox — a box ticked to say yes, saved with a form (native)
     ├── choice.ts           ← the boxes, the row rule and the note slot Checkbox, RadioGroupItem and Switch share
     ├── chip.tsx            ← Chip
-    ├── control.ts          ← controlClass, sizes, fills, faces, heights — the box Input, Textarea and Select share
+    ├── control.ts          ← controlClass, sizes, fills, faces, heights — the box Input, Textarea and Select share; controlBoxClass and controlInnerClass, the same box around a bare input
     ├── copy-glyph.tsx      ← CopyGlyph — the mark that leads every copy action's words
     ├── dialog.tsx          ← Dialog, DialogContent, … (UI SDK)
     ├── dropdown-menu.tsx   ← DropdownMenu, its items, checkbox, radio and link rows, DropdownMenuHandle (UI SDK)
@@ -126,7 +126,7 @@ shared/ui/src/
     ├── textarea.tsx        ← Textarea
     ├── tooltip.tsx         ← Tooltip — a label that explains itself on hover and keyboard focus (UI SDK)
     ├── tooltip-classes.ts  ← tooltipLabelClass, Tooltip's label, which cire's TipNote draws too — no UI SDK
-    └── username-input.tsx  ← UsernameInput ("@" prefix + availability status)
+    └── username-input.tsx  ← UsernameInput ("@" inside the box + availability status)
 
 shared/ui/vendor/
 └── thinking-orbs/          ← the orb's drawing engine, upstream source kept byte for byte (see §Orb)
@@ -1755,6 +1755,10 @@ Thin wrappers that apply consistent base styling and accept a `class` prop for p
 | `face` (`Input`) | `text` (default), `code`, `claim`, `amount` | `code`: mono with wide tracking, for an identifier. `claim`: an invitation's code, centred capitals at `tracking-ui-wider`, 1rem at every width, 16px sides, with the browser's spelling help off and a phone's keyboard in capitals. `amount`: centred |
 
 `controlClass` picks one padding, one type size and at most one letter-spacing for each size, face and fill, because two zero-specificity `base:` classes on one property are decided by the stylesheet's order. With no fill, every string it returns for `sm` and `md` is the one it returned before the fills existed, and `tests/ui/control.dom.test.tsx` pins them with the rendered classes of `Input` and `Textarea`.
+
+**A box around a bare input.** A field that draws something inside its edge beside the input, as `UsernameInput` draws its "@", puts the box on a wrapper: `controlBoxClass(size, class, face, fill)` gives it the height `Input` takes (`CONTROL_HEIGHT`) and the fill, edge, `field` corner, sides, type and letter-spacing `controlClass` gives at the same arguments, as a flex row, and `controlInnerClass(fill, face)` gives the `<input>` inside no edge, fill, padding or outline, the box's full height and font, the fill's placeholder colour and the face's classes. The box reads its states off the input with `has-[…]`: the ground fill's ring on `:focus-visible` (with an outline in a forced-colours theme, which drops the ring's shadow), the ink fill's accent edge on any focus and its outline on `:focus-visible`, the danger edge on `aria-invalid="true"`, which wins over the accent edge, and the dimming on `:disabled`. The fill's body, placeholder colour, edge and fade are the parts `controlClass` uses; the states are written again as `has-[…]` classes, and `tests/username-input.browser.test.tsx` compares each with a plain `Input`'s. `tests/ui/control.dom.test.tsx` pins every `controlClass` string and rendered `Input` class in a snapshot. `:has()` arrives in Firefox 121, above the floor's Firefox 114 ([[frontend-patterns#Supported browsers]]), so the input draws the house focus outline itself under `@supports not selector(:has(*))`; there the box shows no danger edge or dimming, the "@" stays in the text colour, and the error line under the field still shows.
+
+**`UsernameInput`** draws its "@" inside that box, right against the typed text, so `@flora212` reads as one word on a rounded field and on a pill alike: the corner is the surface's `--ui-radius-field`. The "@" is `aria-hidden` and never in the value. It takes the fill's placeholder colour while the input is `:placeholder-shown` (the component passes a one-space placeholder when the caller passes none) and the text colour otherwise, fading over `--ui-dur-fast` (cire's `--dur-fast` where it has one) on `--ui-ease-out`, with no fade under reduced motion. A value set before mount shows the text colour at once, and one the browser fills in turns it too. A press on the box outside the input focuses the input without blurring it, the caret at the start from the "@" and at the end from the far side. `class`, `size`, `fill` and `face` reach the box; every other prop, the caller's `ref` included, lands on the `<input>`. `tests/username-input.browser.test.tsx` measures both colours on both fills against a plain `Input`'s, the "@" against the input's left edge and centred with it at each size, the focus ring, the danger and accent edges, the height at each size, the corner at the default token and a pill, a 40-character handle in a 200px field, and the press. `@cire/ui`'s `UsernameInput` draws the same box and "@" from the same two helpers for the host portal's add-host combobox; it takes raw input props instead of a controlled `value` and `status` ([`cire/ui/README.md`](../../cire/ui/README.md)), and its `tests/username-input.browser.test.tsx` measures both "@" colours and the danger edge on both fills and both of cire's ramps, then the fade, focus ring, 34px `form` height, 14px corner and the press.
 
 `Select` draws its own chevron: the browser's arrow is off (`appearance: none`) and a 10×6 chevron in the secondary ink sits 12px in from the right on the wide boxes and 10px on the narrow ones, with right padding that keeps a long value clear of it; the select has no top or bottom padding, so the engine centres the value. The select and the chevron share the one cell of a grid, so the caller's `class` (with `classList`, `style` and `hidden`) lands on that box: it places, sizes and shows the field — `w-40`, `w-auto`, `h-8.5` — and cannot restyle it. Every other prop goes on the `<select>`. `tests/control.browser.test.tsx` measures the heights under a 2em line, the touch switch, the ink edge at 3:1 over three guest palettes, the chevron's inset and a content-sized select in a squeezed row.
 

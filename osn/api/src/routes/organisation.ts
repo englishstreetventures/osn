@@ -6,6 +6,7 @@ import { Cause, Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
 import { forkBackground } from "../lib/background";
+import { fromEpochSeconds } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { makeSafeError } from "../lib/safe-error";
 import { metricOrgInviteEmailSkipped, safeErrorSummary } from "../metrics";
@@ -91,7 +92,7 @@ function myInviteProjection(invite: MyInvite) {
   return {
     kind: invite.kind,
     role: invite.role,
-    expiresAt: new Date(invite.expiresAt * 1_000).toISOString(),
+    expiresAt: fromEpochSeconds(invite.expiresAt).toString({ smallestUnit: "millisecond" }),
     organisation: invite.organisation,
     inviter: invite.inviter,
   };
@@ -101,7 +102,7 @@ function inviteListingProjection(invite: OrganisationInviteListing) {
   return {
     kind: invite.kind,
     role: invite.role,
-    expiresAt: new Date(invite.expiresAt * 1_000).toISOString(),
+    expiresAt: fromEpochSeconds(invite.expiresAt).toString({ smallestUnit: "millisecond" }),
     createdAt: invite.createdAt.toISOString(),
     invitee: invite.invitee,
     inviterHandle: invite.inviterHandle,
@@ -497,7 +498,11 @@ export function createOrganisationRoutes(
             set.status = 409;
             return { error: "not_declinable" };
           }
-          return { declineUntil: new Date(status.declineUntil * 1_000).toISOString() };
+          return {
+            declineUntil: fromEpochSeconds(status.declineUntil).toString({
+              smallestUnit: "millisecond",
+            }),
+          };
         } catch (e) {
           set.status = 500;
           return { error: safeError(e) };

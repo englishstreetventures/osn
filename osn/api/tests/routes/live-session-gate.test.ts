@@ -14,11 +14,13 @@ import { applySchema } from "@osn/db/testing";
 import { base32Decode, deriveTotpCode } from "@shared/crypto/totp";
 import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { makeLogEmailLive } from "@shared/email";
+import type { Temporal } from "@shared/temporal";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import type { LiveSessionGateEndpoint } from "../../src/metrics";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { settledHandle } from "../helpers/background";
@@ -84,8 +86,7 @@ const { createAuthRoutes } = await import("../helpers/routes");
 
 type AuthConfig = Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const capOf = (n: number) => createInMemoryAccountCap(n, DAY_MS);
+const capOf = (n: number) => createInMemoryAccountCap(n, duration({ hours: 24 }));
 
 let config: AuthConfig;
 beforeAll(async () => {
@@ -223,7 +224,7 @@ async function enrolTotp(h: Harness, profile: Profile, accessToken: string): Pro
   expect(begun.status).toBe(200);
   const { totpSecret } = (await begun.json()) as { totpSecret: string };
   const secret = base32Decode(totpSecret);
-  const nowStep = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+  const nowStep = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
   const confirmed = await post(h, "/totp/enroll/complete", {
     token: accessToken,
     body: { code: await deriveTotpCode(secret, nowStep) },
@@ -534,7 +535,7 @@ describe("what counts as a live session", () => {
     const code = await enrolTotp(h, profile, s.accessToken);
     await h.db
       .update(sessions)
-      .set({ expiresAt: Math.floor(Date.now() / 1000) - 1 })
+      .set({ expiresAt: toEpochSeconds(now()) - 1 })
       .where(eq(sessions.accountId, profile.accountId));
 
     expect(
@@ -937,7 +938,7 @@ describe("a logged-out session's access token, minting a session or a factor", (
     const { totpSecret } = (await begun.json()) as { totpSecret: string };
     const code = await deriveTotpCode(
       base32Decode(totpSecret),
-      Math.floor(Date.now() / 1000 / STEP_SECONDS),
+      Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
     );
     await logOut(h, ended.refreshToken);
 
@@ -1041,7 +1042,7 @@ describe("a logged-out session's access token, at the routes that enrol or regis
 
     const code = await deriveTotpCode(
       base32Decode(totpSecret),
-      Math.floor(Date.now() / 1000 / STEP_SECONDS),
+      Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
     );
     expect(
       await answerOf(
@@ -1144,7 +1145,7 @@ const GATED: readonly GatedCall[] = [
           mintStepUpToken(h.auth, profile.accountId, "passkey", "cire_app_delete", {
             id: "pk_aaaaaaaaaaaa",
             provenance: "webauthn",
-            createdAt: Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60,
+            createdAt: toEpochSeconds(now()) - 30 * 24 * 60 * 60,
           }),
         ),
       },
@@ -1256,7 +1257,7 @@ const GATED: readonly GatedCall[] = [
       const { totpSecret } = (await begun.json()) as { totpSecret: string };
       const code = await deriveTotpCode(
         base32Decode(totpSecret),
-        Math.floor(Date.now() / 1000 / STEP_SECONDS),
+        Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
       );
       return { path: "/totp/enroll/complete", body: { code }, ok: 200 };
     },
@@ -1347,7 +1348,7 @@ const GATED: readonly GatedCall[] = [
         id,
         accountId: profile.accountId,
         kind: "passkey_registered",
-        createdAt: Math.floor(Date.now() / 1000),
+        createdAt: toEpochSeconds(now()),
       });
       return {
         path: `/account/security-events/${id}/ack`,
@@ -1439,7 +1440,7 @@ const GATED: readonly GatedCall[] = [
         clientId: client.clientId,
         profileId: profile.id,
         scope: "openid",
-        grantedAt: Math.floor(Date.now() / 1000),
+        grantedAt: toEpochSeconds(now()),
       });
       return { method: "DELETE", path: `/oidc/connections/${client.clientId}`, ok: 200 };
     },
@@ -1701,9 +1702,9 @@ function recordingJtiGuard() {
   return {
     claimed,
     stepUpJtiStore: {
-      consume: (jti: string, ttlMs: number) => {
+      consume: (jti: string, ttl: Temporal.Duration) => {
         claimed.push(jti);
-        return store.consume(jti, ttlMs);
+        return store.consume(jti, ttl);
       },
     },
   };

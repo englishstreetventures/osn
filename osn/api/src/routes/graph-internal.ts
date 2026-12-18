@@ -21,6 +21,7 @@ import { Elysia, t } from "elysia";
 
 import { requireArc } from "../lib/arc-middleware";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { now, toDbDate, toEpochSeconds } from "../lib/clock";
 import { errorClasses } from "../lib/error-classes";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { makeSafeError } from "../lib/safe-error";
@@ -73,13 +74,13 @@ const renewServiceScopes = (
 ): Effect.Effect<ScopeRenewal, Error, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = new Date();
-    const nowSecs = Math.floor(now.getTime() / 1000);
+    const at = now();
+    const nowSecs = toEpochSeconds(at);
     const renewed = yield* Effect.tryPromise({
       try: () =>
         db
           .update(serviceAccounts)
-          .set({ allowedScopes: scopes.join(","), updatedAt: now })
+          .set({ allowedScopes: scopes.join(","), updatedAt: toDbDate(at) })
           .where(
             and(
               eq(serviceAccounts.serviceId, serviceId),
@@ -283,7 +284,7 @@ export function createInternalGraphRoutes(
             return { error: "Invalid public key JWK" };
           }
           try {
-            const now = new Date();
+            const ts = toDbDate(now());
             const readKey = () =>
               run(
                 Effect.gen(function* () {
@@ -324,12 +325,12 @@ export function createInternalGraphRoutes(
                       .values({
                         serviceId: body.serviceId,
                         allowedScopes: body.allowedScopes,
-                        createdAt: now,
-                        updatedAt: now,
+                        createdAt: ts,
+                        updatedAt: ts,
                       })
                       .onConflictDoUpdate({
                         target: serviceAccounts.serviceId,
-                        set: { allowedScopes: body.allowedScopes, updatedAt: now },
+                        set: { allowedScopes: body.allowedScopes, updatedAt: ts },
                       }),
                   catch: (cause) => new Error("DB error upserting service_accounts", { cause }),
                 });
@@ -341,7 +342,7 @@ export function createInternalGraphRoutes(
                         keyId: body.keyId,
                         serviceId: body.serviceId,
                         publicKeyJwk: body.publicKeyJwk,
-                        registeredAt: now,
+                        registeredAt: ts,
                         expiresAt: body.expiresAt ?? null,
                         revokedAt: null,
                       })
@@ -385,7 +386,7 @@ export function createInternalGraphRoutes(
           );
           if (refused) return refused;
           try {
-            const nowSecs = Math.floor(Date.now() / 1000);
+            const nowSecs = toEpochSeconds(now());
             const outcome = await run(
               Effect.gen(function* () {
                 const { db } = yield* Db;

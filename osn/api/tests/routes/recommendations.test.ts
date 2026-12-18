@@ -1,7 +1,9 @@
 import type { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createGraphRoutes } from "../../src/routes/graph";
 import { createRecommendationRoutes } from "../../src/routes/recommendations";
@@ -91,18 +93,19 @@ describe("recommendations routes", () => {
 
   it("GET /recommendations/connections returns a generatedAt timestamp", async () => {
     const alice = await registerAndGetToken("a@e.com", "alice");
-    const before = new Date();
+    const before = now();
     const res = await recsApp.handle(
       new Request("http://localhost/recommendations/connections", {
         headers: { Authorization: `Bearer ${alice.token}` },
       }),
     );
-    const after = new Date();
+    const after = now();
     expect(res.status).toBe(200);
     const json = (await res.json()) as { generatedAt: string };
-    const generatedAt = new Date(json.generatedAt);
-    expect(generatedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
-    expect(generatedAt.getTime()).toBeLessThanOrEqual(after.getTime());
+    expect(json.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const generatedAt = Temporal.Instant.from(json.generatedAt);
+    expect(Temporal.Instant.compare(generatedAt, before)).toBeGreaterThanOrEqual(0);
+    expect(Temporal.Instant.compare(generatedAt, after)).toBeLessThanOrEqual(0);
   });
 
   it("returns FOF suggestions with mutual counts", async () => {

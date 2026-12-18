@@ -1,10 +1,12 @@
 import { emailChanges, handleHolds, organisationInvites, securityEvents } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { Clock, Effect } from "effect";
 
+import { now, toEpochSeconds } from "../lib/clock";
 import { metricRetentionSweep, type RetentionTable } from "../metrics";
 import { DatabaseError } from "./auth/errors";
 
@@ -123,21 +125,22 @@ export const runRetentionSweep = (
     return { deleted };
   }).pipe(Effect.withSpan(sweep.span));
 
-const nowSeconds = (nowMs: number | undefined): number => Math.floor((nowMs ?? Date.now()) / 1000);
-
 /**
  * Deletes `security_events` rows once {@link SECURITY_EVENT_RETENTION_SECONDS}
  * old (`created_at <= now − 365 days`), over `security_events_created_at_idx`.
  */
 export const runSecurityEventSweep = (
-  opts: { nowMs?: number } = {},
+  opts: { now?: Temporal.Instant } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.suspend(() =>
     runRetentionSweep({
       table: "security_events",
       chunk: expiredChunk(
         securityEvents,
-        lte(securityEvents.createdAt, nowSeconds(opts.nowMs) - SECURITY_EVENT_RETENTION_SECONDS),
+        lte(
+          securityEvents.createdAt,
+          toEpochSeconds(opts.now ?? now()) - SECURITY_EVENT_RETENTION_SECONDS,
+        ),
       ),
       maxChunks: RETENTION_SWEEP_MAX_CHUNKS,
       span: "retention.sweep.security_events",
@@ -152,14 +155,17 @@ export const runSecurityEventSweep = (
  * 7 days, so the sweep never changes what it counts.
  */
 export const runEmailChangeSweep = (
-  opts: { nowMs?: number } = {},
+  opts: { now?: Temporal.Instant } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.suspend(() =>
     runRetentionSweep({
       table: "email_changes",
       chunk: expiredChunk(
         emailChanges,
-        lte(emailChanges.completedAt, nowSeconds(opts.nowMs) - EMAIL_CHANGE_RETENTION_SECONDS),
+        lte(
+          emailChanges.completedAt,
+          toEpochSeconds(opts.now ?? now()) - EMAIL_CHANGE_RETENTION_SECONDS,
+        ),
       ),
       maxChunks: RETENTION_SWEEP_MAX_CHUNKS,
       span: "retention.sweep.email_changes",
@@ -175,12 +181,15 @@ export const runEmailChangeSweep = (
  * matches: the sweep never touches it.
  */
 export const runHandleHoldSweep = (
-  opts: { nowMs?: number } = {},
+  opts: { now?: Temporal.Instant } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.suspend(() =>
     runRetentionSweep({
       table: "handle_holds",
-      chunk: expiredChunk(handleHolds, lte(handleHolds.releaseAt, nowSeconds(opts.nowMs))),
+      chunk: expiredChunk(
+        handleHolds,
+        lte(handleHolds.releaseAt, toEpochSeconds(opts.now ?? now())),
+      ),
       maxChunks: RETENTION_SWEEP_MAX_CHUNKS,
       span: "retention.sweep.handle_holds",
       fullChunkWarning: "retention.sweep.handle_holds ended on a full chunk",
@@ -195,14 +204,14 @@ export const runHandleHoldSweep = (
  * Workers Free's 50, and anything left goes on the next run.
  */
 export const runOrganisationInviteSweep = (
-  opts: { nowMs?: number } = {},
+  opts: { now?: Temporal.Instant } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.suspend(() =>
     runRetentionSweep({
       table: "organisation_invites",
       chunk: expiredChunk(
         organisationInvites,
-        lte(organisationInvites.expiresAt, nowSeconds(opts.nowMs)),
+        lte(organisationInvites.expiresAt, toEpochSeconds(opts.now ?? now())),
       ),
       maxChunks: 1,
       span: "retention.sweep.organisation_invites",

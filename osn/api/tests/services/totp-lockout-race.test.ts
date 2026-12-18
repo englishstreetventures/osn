@@ -5,6 +5,7 @@ import { makeLogEmailLive } from "@shared/email";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import * as metrics from "../../src/metrics";
 import { createAuthService } from "../../src/services/auth";
@@ -95,7 +96,7 @@ describe("a burst of TOTP attempts compares at most the threshold's worth of cod
         const token = yield* mintStepUpToken(auth, profile.accountId, "passkey", "totp_enroll");
         const { totpSecret } = yield* auth.beginTotpEnrollment(profile.accountId, token);
         const secret = base32Decode(totpSecret);
-        const step = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+        const step = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
         const enrolCode = yield* Effect.promise(() => deriveTotpCode(secret, step));
         yield* auth.completeTotpEnrollment(profile.accountId, enrolCode, "Test phone");
         const right = yield* Effect.promise(() => deriveTotpCode(secret, step + 1));

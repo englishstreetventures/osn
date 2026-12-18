@@ -9,16 +9,18 @@ import { deletionJobs, rotatedSessions, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 import { decodeJwt } from "jose";
 import { Miniflare } from "miniflare";
 
 import { handler } from "../../src/index";
+import { now as clockNow } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { requestErasure, runHardDeleteSweep } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { registerWithPasskey } from "../helpers/passkey-row";
@@ -98,7 +100,7 @@ describe("rotation records on D1", () => {
       familyId: "sfam_other",
       accountId: profile.accountId,
       rotatedAt: 0,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: clockNow().epochMilliseconds + 60_000,
     });
 
     const error = await failure(auth.refreshTokens(refreshToken));
@@ -115,7 +117,7 @@ describe("rotation records on D1", () => {
     const t1 = (await run(auth.refreshTokens(t0))).refreshToken;
     await db
       .update(rotatedSessions)
-      .set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 })
+      .set({ rotatedAt: clockNow().subtract(ROTATION_GRACE).epochMilliseconds - 1 })
       .where(eq(rotatedSessions.accountId, profile.accountId));
 
     const error = await failure(auth.refreshTokens(t0));
@@ -130,7 +132,7 @@ describe("rotation records on D1", () => {
 describe("the 6-hourly cron on D1", () => {
   it("deletes expired rotation records and keeps live ones", async () => {
     const { profile } = await signIn("d1-sweep@example.com", "d1sweep");
-    const now = Date.now();
+    const now = clockNow().epochMilliseconds;
     await db.insert(rotatedSessions).values([
       {
         tokenHash: "d1_dead_1",
@@ -174,7 +176,7 @@ describe("the 6-hourly cron on D1", () => {
 
   it("deletes no more chunks a run than OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS allows", async () => {
     const { profile } = await signIn("d1-sweep-cap@example.com", "d1sweepcap");
-    const now = Date.now();
+    const now = clockNow().epochMilliseconds;
     await d1
       .prepare(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 510)
@@ -293,7 +295,7 @@ describe("the caller's device on D1", () => {
     await run(auth.refreshTokens(refreshToken));
     await db
       .update(rotatedSessions)
-      .set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 })
+      .set({ rotatedAt: clockNow().subtract(ROTATION_GRACE).epochMilliseconds - 1 })
       .where(eq(rotatedSessions.accountId, profile.accountId));
 
     const { sessions: listed } = await run(
@@ -309,7 +311,7 @@ describe("the caller's device on D1", () => {
     const next = await run(auth.refreshTokens(refreshToken));
     await db
       .update(rotatedSessions)
-      .set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 })
+      .set({ rotatedAt: clockNow().subtract(ROTATION_GRACE).epochMilliseconds - 1 })
       .where(eq(rotatedSessions.accountId, profile.accountId));
     const warnings: string[] = [];
     const logged = Logger.layer([
@@ -333,7 +335,7 @@ describe("the caller's device on D1", () => {
     await run(auth.revokeAccountSession(profile.accountId, handleOf(next.refreshToken), null));
     await db
       .update(rotatedSessions)
-      .set({ rotatedAt: Date.now() - ROTATION_GRACE_MS - 1 })
+      .set({ rotatedAt: clockNow().subtract(ROTATION_GRACE).epochMilliseconds - 1 })
       .where(eq(rotatedSessions.accountId, profile.accountId));
     const infos: string[] = [];
     const logged = Logger.layer([
@@ -428,7 +430,7 @@ describe("account erasure on D1", () => {
       familyId: "sfam_revoked",
       accountId: profile.accountId,
       rotatedAt: 0,
-      expiresAt: Date.now() + 3_600_000,
+      expiresAt: clockNow().epochMilliseconds + 3_600_000,
     });
 
     await run(
@@ -467,7 +469,9 @@ describe("account erasure on D1", () => {
       cancelSessionId: null,
     });
 
-    const result = await run(runHardDeleteSweep({ nowMs: 5_000_000 }));
+    const result = await run(
+      runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(5_000_000) }),
+    );
 
     expect(result.purged).toBe(1);
     expect(await recordsOf(profile.accountId)).toEqual([]);

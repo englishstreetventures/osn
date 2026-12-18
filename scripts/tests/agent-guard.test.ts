@@ -9,6 +9,7 @@ const MAIN_WT = "/r/osn-main";
 interface World {
   readonly files?: Readonly<Record<string, string>>;
   readonly branches?: Readonly<Record<string, string>>;
+  readonly dirty?: Readonly<Record<string, { tracked?: boolean; untracked?: boolean }>>;
 }
 
 function io(world: World = {}): GuardIo {
@@ -38,7 +39,18 @@ function io(world: World = {}): GuardIo {
     read: (path) => files[path] ?? null,
     exists: (path) =>
       path in files || Object.keys(files).some((file) => file.startsWith(`${path}/`)),
-    commonDir: (dir) => (inside(dir, ROOT) || inside(dir, MAIN_WT) ? "/r/osn.git" : null),
+    commonDir: (dir) =>
+      inside(dir, ROOT) || inside(dir, MAIN_WT) || inside(dir, "/r/osn-other")
+        ? "/r/osn.git"
+        : null,
+    changes: (dir, untracked) => {
+      const root = [...Object.keys(branches), ...Object.keys(world.dirty ?? {})]
+        .filter((r) => inside(dir, r))
+        .toSorted((a, b) => b.length - a.length)[0];
+      if (root === undefined) return null;
+      const state = world.dirty?.[root];
+      return state?.tracked === true || (untracked && state?.untracked === true);
+    },
   };
 }
 
@@ -118,6 +130,37 @@ describe("4-5. main", () => {
       expect(refused(bash(`git push origin ${ref}`))).toBe(true);
     }
     expect(refused(bash("git push -u origin main"))).toBe(true);
+  });
+
+  test("a push of every branch, a mirror or a glob refspec is refused", () => {
+    for (const command of [
+      "git push --all",
+      "git push --all origin",
+      "git push origin --all",
+      "git push --branches origin",
+      "git push --mirror origin",
+      "git push origin 'refs/heads/*:refs/heads/*'",
+      "git push origin 'refs/heads/*'",
+      "git push origin '+refs/heads/feat/*:refs/heads/*'",
+    ]) {
+      expect(`${command}: ${refused(bash(command))}`).toBe(`${command}: true`);
+    }
+    expect(refused(bash("git push --tags origin"))).toBe(false);
+  });
+
+  test("a push whose config or destination can still reach main is refused", () => {
+    for (const command of [
+      "git push origin HEAD:heads/main",
+      "git -c push.default=upstream push",
+      "git -c push.default=tracking push origin",
+      "git -c push.default=matching push",
+      "git -c remote.origin.push=HEAD:main push",
+      "git -c remote.origin.push=HEAD:main push origin",
+    ]) {
+      expect(`${command}: ${refused(bash(command))}`).toBe(`${command}: true`);
+    }
+    expect(refused(bash("git -c push.default=upstream push origin feat/x"))).toBe(false);
+    expect(refused(bash("git -c push.default=current push"))).toBe(false);
   });
 
   test("13. feature pushes and branch changes pass", () => {
@@ -241,6 +284,41 @@ describe("7. GitHub MCP writes", () => {
       refused(mcp("create_pull_request", { body: "Closes englishstreetventures/osn-tracker#3" })),
     ).toBe(false);
   });
+
+  const fileWrites = ["push_files", "create_or_update_file", "delete_file"];
+  const prefixes = ["mcp__github__", "mcp__plugin_github_github__"];
+  const write = (name: string, branch?: string) =>
+    call(name, {
+      owner: "englishstreetventures",
+      repo: "osn",
+      path: "a.md",
+      content: "x",
+      message: "m",
+      ...(branch === undefined ? {} : { branch }),
+    });
+
+  test("a file write to main, or to no named branch, is refused under either prefix", () => {
+    for (const prefix of prefixes) {
+      for (const tool of fileWrites) {
+        for (const branch of ["main", "refs/heads/main", "", undefined]) {
+          const decision = decide(write(`${prefix}${tool}`, branch), io(), ROOT);
+          expect(`${prefix}${tool} ${branch}: ${decision ?? "passed"}`).toContain("`main`");
+        }
+      }
+    }
+  });
+
+  test("a file write to a feature branch, or to the tracker, passes", () => {
+    for (const prefix of prefixes) {
+      for (const tool of fileWrites) {
+        expect(refused(write(`${prefix}${tool}`, "feat/x"))).toBe(false);
+        expect(refused(write(`${prefix}${tool}`, "mainline"))).toBe(false);
+        expect(
+          refused(call(`${prefix}${tool}`, { owner: "o", repo: "osn-tracker", branch: "main" })),
+        ).toBe(false);
+      }
+    }
+  });
 });
 
 describe("8. test location", () => {
@@ -275,6 +353,44 @@ describe("9. Agent", () => {
     expect(refused(agent("general-purpose"))).toBe(false);
     expect(refused(agent("reviewer"))).toBe(false);
     expect(refused(agent("fork"))).toBe(false);
+  });
+});
+
+describe("10b. wrappers", () => {
+  test("a command run through a wrapper or by full path is judged like the bare command", () => {
+    const commands = [
+      "env gh pr merge 1 --admin",
+      "env -u X FOO=1 gh pr merge 1 --admin",
+      "command gh pr merge 1 --admin",
+      "exec gh pr merge 1 --admin",
+      "nohup bun run clean",
+      "time git push origin main",
+      "/opt/homebrew/bin/gh pr merge 1 --admin",
+      "command git push origin HEAD:main",
+      "/usr/bin/git push origin main",
+      "bash -c 'gh pr merge 1 --admin'",
+      'sh -lc "git push origin main"',
+      "zsh -c 'bun run clean'",
+      "eval 'git push origin main'",
+      "echo 1 | xargs gh pr merge --admin",
+      "xargs -n 1 -I {} gh pr merge {} --admin",
+    ];
+    expect(commands.map((command) => `${command}: ${refused(bash(command))}`)).toEqual(
+      commands.map((command) => `${command}: true`),
+    );
+  });
+
+  test("a wrapper around an allowed command passes", () => {
+    for (const command of [
+      "env FOO=1 ls",
+      "command -v gh",
+      "bash -c 'git push origin feat/x'",
+      "bash scripts/x.sh main",
+      "nohup bun run dev",
+    ]) {
+      expect(`${command}: ${refused(bash(command))}`).toBe(`${command}: false`);
+    }
+    expect(refused(bash("env git commit -m x", MAIN_WT))).toBe(true);
   });
 });
 
@@ -423,6 +539,381 @@ describe("18c. what counts as --local", () => {
   ];
   test.each(allowed)("lets through %s", (command) => {
     expect(refused(bash(command))).toBe(false);
+  });
+});
+
+describe("19. discarding uncommitted work", () => {
+  const tracked: World = { dirty: { [FEATURE]: { tracked: true } } };
+  const untracked: World = { dirty: { [FEATURE]: { untracked: true } } };
+  const other = "/r/osn-other";
+  const otherDirty: World = {
+    branches: { [other]: "feat/y" },
+    dirty: { [other]: { tracked: true } },
+  };
+
+  test("reset --hard on tracked changes is refused", () => {
+    expect(refused(bash("git reset --hard"), tracked)).toBe(true);
+    expect(refused(bash("git reset --hard origin/main"), tracked)).toBe(true);
+    expect(refused(bash("git reset -q --hard HEAD~1"), tracked)).toBe(true);
+  });
+
+  test("reset --hard on a clean tree, or with only untracked files, passes", () => {
+    expect(refused(bash("git reset --hard abc123"))).toBe(false);
+    expect(refused(bash("git reset --hard"), untracked)).toBe(false);
+  });
+
+  test("git -C reads the named worktree, not the cwd", () => {
+    expect(refused(bash(`git -C ${other} reset --hard`), otherDirty)).toBe(true);
+    expect(refused(bash(`git -C ${other} reset --hard`), tracked)).toBe(false);
+    expect(refused(bash(`cd ${other} && git reset --hard`), otherDirty)).toBe(true);
+  });
+
+  test("resets that keep the work tree pass", () => {
+    for (const command of [
+      "git reset",
+      "git reset --soft HEAD~1",
+      "git reset --mixed",
+      "git reset --keep HEAD~1",
+      "git reset HEAD a.ts",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(false);
+    }
+  });
+
+  test("clean -f with untracked files is refused; with none, or a dry run, it passes", () => {
+    expect(refused(bash("git clean -f"), untracked)).toBe(true);
+    expect(refused(bash("git clean -fd"), untracked)).toBe(true);
+    expect(refused(bash("git clean --force -d"), untracked)).toBe(true);
+    expect(refused(bash("git clean -fd"))).toBe(false);
+    expect(refused(bash("git -c clean.requireForce=false clean -d"), untracked)).toBe(true);
+    expect(refused(bash("git clean -i"), untracked)).toBe(true);
+    expect(refused(bash("git clean -nd"), untracked)).toBe(false);
+    expect(refused(bash("git clean --dry-run -d"), untracked)).toBe(false);
+  });
+
+  test("clean -x or -X is refused whatever the tree holds", () => {
+    for (const command of [
+      "git clean -fdx",
+      "git clean -x -f",
+      "git clean -fX",
+      "git clean -fdxn",
+      "git -C /r/osn clean -xdf",
+    ]) {
+      expect(refused(bash(command))).toBe(true);
+    }
+  });
+
+  test("whole-tree checkout and restore on changes are refused", () => {
+    for (const command of [
+      "git checkout .",
+      "git checkout -- .",
+      "git restore .",
+      "git restore --worktree .",
+      "git restore -SW .",
+      "git checkout HEAD -- .",
+      "git restore :/",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(true);
+    }
+  });
+
+  test("path-named checkout and restore, and unstaging, pass", () => {
+    for (const command of [
+      "git checkout -- a.ts",
+      "git checkout HEAD -- src/a.ts",
+      "git restore a.ts",
+      "git restore --staged .",
+      "git restore -S .",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(false);
+    }
+  });
+
+  test("forced branch changes on changes are refused; a plain switch passes", () => {
+    for (const command of [
+      "git checkout -f main",
+      "git checkout --force feat/y",
+      "git switch --discard-changes feat/y",
+      "git switch -f feat/y",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(true);
+    }
+    expect(refused(bash("git checkout feat/y"), tracked)).toBe(false);
+    expect(refused(bash("git switch -c feat/z"), tracked)).toBe(false);
+    expect(refused(bash("git checkout -f main"))).toBe(false);
+  });
+
+  test("worktree remove --force reads the worktree it removes", () => {
+    expect(refused(bash(`git worktree remove --force ${other}`), otherDirty)).toBe(true);
+    expect(refused(bash(`git worktree remove -f ${other}`), otherDirty)).toBe(true);
+    expect(refused(bash(`git worktree remove --force ${other}`), tracked)).toBe(false);
+    expect(refused(bash(`git worktree remove ${other}`), otherDirty)).toBe(false);
+  });
+
+  test("a worktree of another repository is never read", () => {
+    const foreign: World = {
+      branches: { "/tmp/foreign": "x" },
+      dirty: { "/tmp/foreign": { tracked: true, untracked: true } },
+    };
+    expect(refused(bash("git -C /tmp/foreign reset --hard"), foreign)).toBe(false);
+    expect(refused(bash("git -C /tmp/foreign clean -fd"), foreign)).toBe(false);
+    expect(refused(bash("git worktree remove --force /tmp/foreign"), foreign)).toBe(false);
+  });
+
+  test("a tree git cannot read passes", () => {
+    expect(refused(bash("git -C /nowhere reset --hard"))).toBe(false);
+    expect(refused(bash("cd $DIR && git reset --hard"), tracked)).toBe(false);
+  });
+
+  test("stash drop passes", () => {
+    expect(refused(bash("git stash drop stash@{0}"), tracked)).toBe(false);
+  });
+
+  test("a git command that discards nothing reads no git state", () => {
+    const calls: string[] = [];
+    const base = io(tracked);
+    const counting: GuardIo = {
+      ...base,
+      commonDir: (dir) => {
+        calls.push(`commonDir ${dir}`);
+        return base.commonDir(dir);
+      },
+      changes: (dir, withUntracked) => {
+        calls.push(`changes ${dir}`);
+        return base.changes(dir, withUntracked);
+      },
+    };
+    for (const command of [
+      "git status",
+      "git log --oneline -5",
+      "git diff HEAD",
+      "git add -A && git commit -m x && git push -u origin feat/x",
+      "git checkout feat/y",
+      "git reset --soft HEAD~1",
+      "git restore --staged .",
+      "git clean -n",
+      "git worktree remove /r/osn-other",
+    ]) {
+      expect(decide(bash(command), counting, ROOT)).toBeNull();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a discard reads the project's repository once", () => {
+    const calls: string[] = [];
+    const base = io(untracked);
+    const counting: GuardIo = {
+      ...base,
+      commonDir: (dir) => {
+        calls.push(dir);
+        return base.commonDir(dir);
+      },
+    };
+    const command = "git reset --hard && git checkout . && git clean -n && git clean -f";
+    expect(decide(bash(command, other), counting, ROOT)).toBeNull();
+    expect(calls.filter((dir) => dir === ROOT)).toHaveLength(1);
+    expect(calls.filter((dir) => dir === other)).toHaveLength(3);
+  });
+});
+
+describe("20. merging past the ruleset", () => {
+  test("an admin merge, a PUT to the merge endpoint and the mergePullRequest mutation are refused", () => {
+    for (const command of [
+      "gh pr merge 12 --admin --squash",
+      "gh pr merge --admin",
+      "FOO=1 gh pr merge 12 --squash --admin --repo englishstreetventures/osn",
+      "gh api -X PUT repos/englishstreetventures/osn/pulls/12/merge -f merge_method=squash",
+      "gh api --method PUT /repos/englishstreetventures/osn/pulls/12/merge",
+      "gh pr merge 12 --admin=true",
+      "gh api -XPUT repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api --method=put repos/englishstreetventures/osn/pulls/12/merge?x=1",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge -f merge_method=squash",
+      "gh api -H 'Accept: x' repos/englishstreetventures/osn/pulls/12/merge/ -X POST",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge -fmerge_method=squash",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge --raw-field=merge_method=squash",
+      "gh api -X=PUT repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -iXPUT repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET repos/x/y/pulls/12/merge -X PUT",
+      "gh api -f -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -H -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api --input -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -iH -XGET -f a=b repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET -f merge_method=squash repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -H 'X-HTTP-Method-Override: PUT' repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET repos/englishstreetventures/osn/pulls/12/merge repos/englishstreetventures/osn/pulls/13/merge",
+      "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    ]) {
+      expect(refused(bash(command))).toBe(true);
+    }
+  });
+
+  const each = (commands: readonly string[], world?: World) =>
+    commands.map((command) => `${command}: ${refused(bash(command), world)}`);
+  const all = (commands: readonly string[], verdict: boolean) =>
+    commands.map((command) => `${command}: ${verdict}`);
+
+  test("an admin merge is refused whatever flags come before merge", () => {
+    const commands = [
+      "gh pr -R englishstreetventures/osn merge 12 --admin",
+      "gh pr --repo englishstreetventures/osn merge 12 --squash --admin",
+      "gh pr --repo=englishstreetventures/osn merge 12 --admin",
+      "gh pr -Renglishstreetventures/osn merge 12 --admin",
+    ];
+    expect(each(commands)).toEqual(all(commands, true));
+  });
+
+  test("any gh api call naming pulls/<n>/merge is refused, a read included", () => {
+    const commands = [
+      "gh api repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api --method=get repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -i --silent repos/englishstreetventures/osn/pulls/12/merge --jq .merged",
+      'gh api -X PUT "repos/englishstreetventures/osn/pulls/$PR/merge"',
+      "gh api -X PUT repos/englishstreetventures/osn/pulls/{pull_number}/merge",
+    ];
+    expect(each(commands)).toEqual(all(commands, true));
+  });
+
+  test("merging a branch or writing a ref through the REST API is refused", () => {
+    const commands = [
+      "gh api repos/englishstreetventures/osn/merges -f base=main -f head=feat/x",
+      "gh api -X POST /repos/englishstreetventures/osn/merges --input body.json",
+      "gh api -X PATCH repos/englishstreetventures/osn/git/refs/heads/main -f sha=abc -F force=true",
+      "gh api --method DELETE repos/englishstreetventures/osn/git/refs/heads/main",
+      "gh api repos/englishstreetventures/osn/git/refs -f ref=refs/heads/main -f sha=abc",
+      "gh api -X PATCH repos/englishstreetventures/osn/git/refs/heads/feat/x -f sha=abc",
+    ];
+    expect(each(commands)).toEqual(all(commands, true));
+  });
+
+  test("a contents write to main, or to the default branch, is refused", () => {
+    const commands = [
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md -f message=m -f content=eA== -f branch=main",
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md -f message=m -fbranch=refs/heads/main",
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md --raw-field=branch=main -f message=m",
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md -f message=m -f content=eA==",
+      "gh api -X DELETE repos/englishstreetventures/osn/contents/a.md -f message=m -f sha=abc",
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md --input body.json",
+    ];
+    expect(each(commands)).toEqual(all(commands, true));
+  });
+
+  test("a ref or branch mutation through GraphQL is refused in any field form", () => {
+    const commands = [
+      "gh api graphql -fquery='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+      "gh api graphql --raw-field=query='mutation { mergePullRequest(input: {}) { x } }'",
+      "gh api graphql -Fquery='mutation { mergePullRequest(input: {}) { x } }'",
+      "gh api graphql --field query='mutation { mergeBranch(input: {}) { x } }'",
+      "gh api graphql -f query='mutation { updateRef(input: {}) { x } }'",
+      "gh api graphql -f query='mutation { updateRefs(input: {}) { x } }'",
+      "gh api graphql -f query='mutation { deleteRef(input: {}) { x } }'",
+      "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { x } }'",
+      "gh api graphql -F query=@q.graphql",
+      "gh api graphql -Fquery=@q.graphql",
+      "gh api graphql --field=query=@q.graphql",
+      "gh api graphql --input q.json",
+      "gh api graphql --input=q.json",
+      "gh api graphql --input - <<'EOF'\n{}\nEOF",
+      "gh api /graphql -f query='mutation { mergePullRequest(input: {}) { x } }'",
+      "gh api https://api.github.com/graphql -f query='mutation { mergeBranch(input: {}) { x } }'",
+      "gh api --method POST graphql -f query='mutation { deleteRef(input: {}) { x } }'",
+      'gh api graphql -f query="$(cat q.graphql)"',
+      'gh api graphql -f query="$Q"',
+      "gh api /graphql -F query=@q.graphql",
+      "gh api https://api.github.com/graphql --input q.json",
+      'gh api /api/graphql -f query="$Q"',
+      "gh api repos/o/r/issues -f q='mutation { updateRef(input: {}) { x } }'",
+    ];
+    expect(
+      each(commands, { files: { [`${ROOT}/q.graphql`]: "query { viewer { login } }" } }),
+    ).toEqual(all(commands, true));
+  });
+
+  test("switching the ruleset or the default branch off is refused", () => {
+    const commands = [
+      "gh api -X DELETE repos/englishstreetventures/osn/rulesets/13921406",
+      "gh api -X PUT repos/englishstreetventures/osn/rulesets/13921406 --input r.json",
+      "gh api -X PATCH orgs/englishstreetventures/rulesets/1 -f enforcement=disabled",
+      "gh api -X DELETE repos/englishstreetventures/osn/branches/main/protection",
+      "gh api repos/englishstreetventures/osn/branches/main/rename -f new_name=old",
+      "gh api -X PATCH repos/englishstreetventures/osn -f default_branch=feat/x",
+      "gh repo edit --default-branch feat/x",
+      "gh repo edit englishstreetventures/osn --default-branch=feat/x",
+    ];
+    expect(each(commands)).toEqual(all(commands, true));
+  });
+
+  test("queueing with --auto, reads of refs and state, and enabling auto-merge pass", () => {
+    const commands = [
+      "gh pr merge 12 --squash --auto",
+      "gh pr merge 12 --admin=false --auto --squash",
+      "gh pr -R englishstreetventures/osn view 12 --json mergedAt,state",
+      "gh pr view 12 --json mergeStateStatus",
+      "gh api repos/englishstreetventures/osn/git/ref/heads/main --jq .object.sha",
+      "gh api repos/englishstreetventures/osn/git/refs/heads/feat/x",
+      "gh api -X GET repos/englishstreetventures/osn/git/refs/heads/feat/x --jq .object.sha",
+      "gh api repos/englishstreetventures/osn/contents/.github/ISSUE_TEMPLATE --jq '.[].name'",
+      "gh api -X PUT repos/englishstreetventures/osn/contents/a.md -f message=m -f branch=feat/x",
+      "gh api repos/englishstreetventures/osn-tracker/contents/.github/ISSUE_TEMPLATE/f.yml -X PUT -f message=m -f content=eA==",
+      "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+      'gh api graphql -f query=\'{ repository(owner: "o", name: "r") { ref(qualifiedName: "main") { name } } }\'',
+      "gh api graphql -F n=$PR -f query='query($n: Int!) { viewer { login } }'",
+      "gh api -X GET repos/englishstreetventures/osn/contents/a.md -f ref=feat/x",
+      "gh api repos/englishstreetventures/osn/rulesets/13921406",
+      "gh api repos/englishstreetventures/osn/branches/main/protection",
+      "gh repo edit --description x",
+      "gh api repos/englishstreetventures/osn/pulls/12 --jq '.merged'",
+    ];
+    expect(each(commands)).toEqual(all(commands, false));
+  });
+});
+
+describe("21. bun run clean", () => {
+  test("it runs git clean -fdX, so it is refused", () => {
+    expect(refused(bash("bun run clean"))).toBe(true);
+    expect(refused(bash("cd osn/api && bun run clean"))).toBe(true);
+  });
+
+  test("every spelling that reaches the clean script is refused", () => {
+    const commands = [
+      "bun clean",
+      "bun run --cwd . clean",
+      "bun run --cwd=osn/api clean",
+      "bun --cwd=. run clean",
+      "bun --cwd . run clean",
+      "bun run clean -- --dry-run",
+      "bun --bun run clean",
+      "bun run --silent clean",
+      "bun --filter '*' clean",
+      "bun run -F @osn/api clean",
+      `bun --cwd ${ROOT} clean`,
+      "npm run clean",
+      "npm --prefix . run clean",
+      "npm run-script clean",
+      "pnpm clean",
+      "pnpm run clean",
+      "pnpm -C . clean",
+      "yarn clean",
+      "yarn run clean",
+    ];
+    expect(commands.map((command) => `${command}: ${refused(bash(command))}`)).toEqual(
+      commands.map((command) => `${command}: true`),
+    );
+  });
+
+  test("a bare install reached through bun's flags is refused", () => {
+    expect(refused(bash("bun --cwd osn/api install"))).toBe(true);
+    expect(refused(bash("bun --cwd=osn/api i"))).toBe(true);
+  });
+
+  test("other scripts and a clean outside this repository pass", () => {
+    expect(refused(bash("bun run clean:dist"))).toBe(false);
+    expect(refused(bash("bun run clean", "/tmp/scratch"))).toBe(false);
+    expect(refused(bash("bun --cwd /tmp/scratch run clean"))).toBe(false);
+    expect(refused(bash("bun run build -- clean"))).toBe(false);
+    expect(refused(bash("bun test clean"))).toBe(false);
+    expect(refused(bash("npm run build"))).toBe(false);
+    expect(refused(bash("pnpm install clean"))).toBe(false);
   });
 });
 

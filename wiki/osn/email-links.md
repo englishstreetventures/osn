@@ -197,7 +197,7 @@ before it mails, reads, replaces or spends anything
   `swap` naming the entry it read, to `claimed`, which fixes the account and
   profile ids (for recovery, also the id of its `account_recovered` row) and
   holds the request for that poll for five seconds
-  (`EMAIL_LINK_CLAIM_HOLD_MS`). Of two polls at once one claims it and the
+  (`EMAIL_LINK_CLAIM_HOLD`). Of two polls at once one claims it and the
   other answers `expired`, as does any poll that finds the request held. The
   claiming poll finishes the flow — sign-up inserts the account and profile;
   recovery commits the wipe, the audit row and the cooldown — issues the

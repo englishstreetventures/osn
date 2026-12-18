@@ -167,7 +167,12 @@ cire/invites   worker  245700   # measured 245679
 # cire/host is then raised by 1191 B for chairs on the seating chart (englishstreetventures/osn#2906, 2026-12-18): each
 # seated guest's chair on screen and on the print sheet, the menu's "Give a seat", and the question before a lower
 # capacity sends guests back. Its base, a7bf19ac6, measured 580158 B on this machine. The threshold is the measured total.
-cire/host      static  581349   # measured 581349
+# cire/host is then raised by 1219 B for the "@" inside the handle field (englishstreetventures/osn#2914,
+# 2026-12-18): @shared/ui's UsernameInput (englishstreetventures/osn#2916) changed control.ts, which every Input in
+# cire/host imports, after the line above was measured on a7bf19ac6 (608 B), and @cire/ui's UsernameInput takes the
+# same box (609 B). Merged with main at 7dff2eb82, the branch measured 582568 B on this machine. The threshold is the
+# measured total.
+cire/host      static  582568   # measured 582568
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

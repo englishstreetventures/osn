@@ -7,10 +7,12 @@ import {
   organisations,
 } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, type Result } from "effect";
 import { beforeAll } from "vitest";
 
+import { now, toEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as accountErasure from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
@@ -34,7 +36,7 @@ beforeAll(async () => {
   profiles = createProfileService(auth);
 });
 
-const nowSec = () => Math.floor(Date.now() / 1_000);
+const nowSec = () => toEpochSeconds(now());
 
 const register = (handle: string) => auth.registerProfile(`${handle}@example.com`, handle);
 
@@ -624,7 +626,7 @@ describe("listing invites", () => {
       yield* Effect.promise(() =>
         db
           .update(organisationInvites)
-          .set({ createdAt: new Date(Date.now() - 60_000) })
+          .set({ createdAt: toDbDate(now().subtract({ minutes: 1 })) })
           .where(eq(organisationInvites.organisationId, older.id)),
       );
       yield* org.inviteMember(orgId, alice.id, bob.id, "admin");
@@ -779,7 +781,9 @@ describe("a pending invite stands only while its sender could still send it", ()
       yield* org.inviteMember(otherId, alice.id, carol.id, "member");
       yield* readyForHardDelete(bob.accountId);
       yield* readyForHardDelete(carol.accountId);
-      const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      const result = yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
       expect(result.purged).toBe(2);
       expect(yield* pairs).toEqual([pair(alice, eve, orgId)]);
     }).pipe(Effect.provide(createTestLayer())),
@@ -1033,7 +1037,9 @@ describe("handing an organisation over", () => {
       yield* joinOrg(org, orgId, alice.id, carol.id, "member");
       yield* org.offerOwnership(orgId, alice.id, carol.id);
       yield* readyForHardDelete(alice.accountId);
-      yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
       expect(yield* refusal(org.acceptInvite(orgId, carol.id))).toEqual({
         tag: "NotFoundError",
         message: "Invite not found",

@@ -1,10 +1,12 @@
+import type { Temporal } from "@shared/temporal";
 import { describe, expect, it, vi } from "vitest";
 
+import { now } from "../../../src/lib/clock";
 import type { CoordinationStores } from "../../../src/lib/coordination";
 import { createDurableCoordination } from "../../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../../src/lib/coordination/memory";
 import {
-  RECOVERY_LOCKOUT_MS,
+  RECOVERY_LOCKOUT,
   RECOVERY_LOCKOUT_THRESHOLD,
   type RecoveryLockoutStore,
 } from "../../../src/lib/recovery-lockout-store";
@@ -15,9 +17,9 @@ import {
   type RateLimitBudget,
 } from "../../../src/routes/auth/limiters";
 import {
-  REGISTRATION_LINK_LOCKOUT_MS,
+  REGISTRATION_LINK_LOCKOUT,
   REGISTRATION_LINK_LOCKOUT_THRESHOLD,
-  TOTP_LOCKOUT_MS,
+  TOTP_LOCKOUT,
   TOTP_LOCKOUT_THRESHOLD,
 } from "../../../src/services/auth/constants";
 import { createFakeNamespace } from "../../helpers/coordination-namespace";
@@ -81,12 +83,12 @@ type LockoutField = {
   [K in keyof CoordinationStores]: CoordinationStores[K] extends RecoveryLockoutStore ? K : never;
 }[keyof CoordinationStores];
 
-const LOCKOUTS: Record<LockoutField, readonly [threshold: number, lockoutMs: number]> = {
-  recoveryLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT_MS],
-  recoveryOtpLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT_MS],
-  totpLockoutStore: [TOTP_LOCKOUT_THRESHOLD, TOTP_LOCKOUT_MS],
-  registrationLinkLockoutStore: [REGISTRATION_LINK_LOCKOUT_THRESHOLD, REGISTRATION_LINK_LOCKOUT_MS],
-  stepUpLinkLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT_MS],
+const LOCKOUTS: Record<LockoutField, readonly [threshold: number, lockout: Temporal.Duration]> = {
+  recoveryLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT],
+  recoveryOtpLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT],
+  totpLockoutStore: [TOTP_LOCKOUT_THRESHOLD, TOTP_LOCKOUT],
+  registrationLinkLockoutStore: [REGISTRATION_LINK_LOCKOUT_THRESHOLD, REGISTRATION_LINK_LOCKOUT],
+  stepUpLinkLockoutStore: [RECOVERY_LOCKOUT_THRESHOLD, RECOVERY_LOCKOUT],
 };
 
 const builders = {
@@ -114,8 +116,8 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
       const count = slots(build()).length;
       for (let i = 0; i < count; i++) {
         const slot = slots(build())[i]!;
-        const { maxRequests, windowMs } = slot.budget;
-        const start = Date.now();
+        const { maxRequests, window } = slot.budget;
+        const start = now().epochMilliseconds;
         for (let hit = 0; hit < maxRequests; hit++) {
           // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
           expect(await slot.check("key-1"), `${slot.label} hit ${hit + 1}`).toBe(true);
@@ -123,10 +125,10 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
         // eslint-disable-next-line no-await-in-loop -- one slot at a time
         expect(await slot.check("key-1"), `${slot.label} over budget`).toBe(false);
 
-        vi.setSystemTime(start + windowMs - 1);
+        vi.setSystemTime(start + window.total("milliseconds") - 1);
         // eslint-disable-next-line no-await-in-loop -- one slot at a time
         expect(await slot.check("key-1"), `${slot.label} at the end of its window`).toBe(false);
-        vi.setSystemTime(start + windowMs + 1);
+        vi.setSystemTime(start + window.total("milliseconds") + 1);
         // eslint-disable-next-line no-await-in-loop -- one slot at a time
         expect(await slot.check("key-1"), `${slot.label} after its window`).toBe(true);
       }
@@ -138,23 +140,23 @@ describe.each(Object.entries(builders))("%s bundle", (_name, build) => {
   it("holds each lockout for its whole window, then opens", async () => {
     const lockouts = Object.entries(LOCKOUTS) as [
       LockoutField,
-      readonly [threshold: number, lockoutMs: number],
+      readonly [threshold: number, lockout: Temporal.Duration],
     ][];
     vi.useFakeTimers();
     try {
-      for (const [name, [threshold, lockoutMs]] of lockouts) {
+      for (const [name, [threshold, lockout]] of lockouts) {
         const store = build()[name];
-        const start = Date.now();
+        const start = now().epochMilliseconds;
         for (let i = 0; i < threshold; i++) {
           // eslint-disable-next-line no-await-in-loop -- failures count in order
           await store.recordFailure("acc_1");
         }
-        vi.setSystemTime(start + lockoutMs - 1);
+        vi.setSystemTime(start + lockout.total("milliseconds") - 1);
         // eslint-disable-next-line no-await-in-loop -- one store at a time
         expect(await store.status("acc_1"), `${name} at the end of its window`).toMatchObject({
           status: "locked",
         });
-        vi.setSystemTime(start + lockoutMs + 1);
+        vi.setSystemTime(start + lockout.total("milliseconds") + 1);
         // eslint-disable-next-line no-await-in-loop -- one store at a time
         expect(await store.status("acc_1"), `${name} after its window`).toEqual({
           status: "open",

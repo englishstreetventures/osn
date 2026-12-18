@@ -185,6 +185,45 @@ describe("passkey sign-in: two assertions verified against one counter", () => {
   });
 });
 
+describe("passkey sign-in: last_used_at", () => {
+  it.live(
+    "writes it once a minute has passed since the stored value, and not a second sooner",
+    () => {
+      const h = harness();
+      const signIn = (handle: string, credentialId: string) =>
+        Effect.gen(function* () {
+          yield* auth.beginPasskeyLogin(handle);
+          yield* auth.completePasskeyLoginDirect({
+            identifier: handle,
+            assertion: assertion(credentialId),
+          });
+        });
+      const lastUsedOf = (credentialId: string) =>
+        Effect.promise(() =>
+          h.db
+            .select({ at: passkeys.lastUsedAt })
+            .from(passkeys)
+            .where(eq(passkeys.credentialId, credentialId)),
+        ).pipe(Effect.map((rows) => rows[0]!.at));
+      return Effect.gen(function* () {
+        const start = 1_767_225_600_000;
+        vi.setSystemTime(start);
+        const { profile, credentialId } = yield* withPasskey(h, "pklastused", 0);
+        yield* signIn(profile.handle, credentialId);
+        expect(yield* lastUsedOf(credentialId)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 59_000);
+        yield* signIn(profile.handle, credentialId);
+        expect(yield* lastUsedOf(credentialId)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 60_000);
+        yield* signIn(profile.handle, credentialId);
+        expect(yield* lastUsedOf(credentialId)).toBe(start / 1000 + 60);
+      }).pipe(Effect.provide(h.layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+    },
+  );
+});
+
 describe("passkey step-up: two assertions verified against one counter", () => {
   it.live("the one that writes second is refused, and no step-up token is issued", () => {
     const h = harness();

@@ -6,12 +6,13 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Logger } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { ROTATION_RACE_MESSAGE } from "../../src/lib/grant-failure";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
 import * as accountErasure from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { sessionHandleFromHash } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import {
@@ -84,7 +85,7 @@ describe("listAccountSessions", () => {
           profile.handle,
           profile.displayName,
         )).refreshToken;
-        const signedIn = Math.floor(Date.now() / 1000) - 3 * 86_400;
+        const signedIn = toEpochSeconds(now()) - 3 * 86_400;
         sqlite
           .query("UPDATE sessions SET authenticated_at = ?, created_at = ? WHERE account_id = ?")
           .run(signedIn, signedIn, profile.accountId);
@@ -114,7 +115,7 @@ describe("listAccountSessions", () => {
           profile.handle,
           profile.displayName,
         );
-        const written = Math.floor(Date.now() / 1000) - 86_400;
+        const written = toEpochSeconds(now()) - 86_400;
         sqlite
           .query("UPDATE sessions SET authenticated_at = NULL, created_at = ? WHERE account_id = ?")
           .run(written, profile.accountId);
@@ -145,7 +146,7 @@ describe("listAccountSessions", () => {
         yield* open("Live phone");
         sqlite
           .query("UPDATE sessions SET expires_at = ? WHERE id = ?")
-          .run(Math.floor(Date.now() / 1000) - 1, auth.hashSessionToken(lapsed));
+          .run(toEpochSeconds(now()) - 1, auth.hashSessionToken(lapsed));
 
         const { sessions } = yield* auth.listAccountSessions(profile.accountId, null);
 
@@ -215,7 +216,7 @@ describe("listAccountSessions", () => {
         yield* auth.refreshTokens(me);
         sqlite
           .query("UPDATE rotated_sessions SET rotated_at = ?")
-          .run(Date.now() - ROTATION_GRACE_MS - 1);
+          .run(now().subtract(ROTATION_GRACE).epochMilliseconds - 1);
 
         const { sessions } = yield* auth.listAccountSessions(
           profile.accountId,
@@ -227,6 +228,46 @@ describe("listAccountSessions", () => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  for (const [elapsed, flagged] of [
+    [ROTATION_GRACE.total("milliseconds"), false],
+    [ROTATION_GRACE.total("milliseconds") - 1, true],
+  ] as const) {
+    it.effect(
+      `a cookie rotated past ${elapsed} ms ago ${flagged ? "flags" : "flags no"} session`,
+      () =>
+        Effect.gen(function* () {
+          const { layer, sqlite } = createTestLayerWithSqlite();
+          return yield* Effect.gen(function* () {
+            vi.setSystemTime(1_767_225_600_789);
+            const profile = yield* registerWithPasskey(
+              auth,
+              `list-edge${elapsed}@example.com`,
+              `listedge${elapsed}`,
+            );
+            const me = (yield* auth.issueTokens(
+              profile.id,
+              profile.accountId,
+              profile.email,
+              profile.handle,
+              profile.displayName,
+            )).refreshToken;
+            yield* auth.refreshTokens(me);
+            sqlite
+              .query("UPDATE rotated_sessions SET rotated_at = ?")
+              .run(now().epochMilliseconds - elapsed);
+
+            const { sessions } = yield* auth.listAccountSessions(
+              profile.accountId,
+              auth.hashSessionToken(me),
+            );
+
+            expect(sessions).toHaveLength(1);
+            expect(sessions.some((s) => s.isCurrent)).toBe(flagged);
+          }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+        }),
+    );
+  }
 
   it.effect("a cookie rotated past within the grace window flags the live session", () =>
     Effect.gen(function* () {
@@ -873,7 +914,7 @@ describe("logout and revoke follow the caller's device across its own refresh", 
       const refreshed = yield* auth.refreshTokens(me);
       sqlite
         .query("UPDATE rotated_sessions SET expires_at = ? WHERE token_hash = ?")
-        .run(Date.now() - 1, auth.hashSessionToken(me));
+        .run(now().epochMilliseconds - 1, auth.hashSessionToken(me));
 
       yield* auth.invalidateSession(me);
 
@@ -925,10 +966,10 @@ describe("logout of a rotated-out token", () => {
       const current = (yield* auth.refreshTokens(old)).refreshToken;
       return { profile, old, current, familyId };
     });
-    const ageRecords = () =>
+    const ageRecords = (elapsedMs = ROTATION_GRACE.total("milliseconds") + 1) =>
       sqlite
         .query("UPDATE rotated_sessions SET rotated_at = ?")
-        .run(Date.now() - ROTATION_GRACE_MS - 1);
+        .run(now().epochMilliseconds - elapsedMs);
     const records = (accountId: string) =>
       (
         sqlite
@@ -983,6 +1024,31 @@ describe("logout of a rotated-out token", () => {
       }
     }).pipe(Effect.provide(db.layer), Effect.provide(log.layer));
   });
+
+  for (const [elapsed, counted] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it.effect(
+      `${elapsed} ms after its rotation ${counted ? "counts" : "counts no"} reuse, and ends the family`,
+      () => {
+        vi.setSystemTime(1_767_225_600_789);
+        const db = refreshedOnce(`lo_edge${elapsed}`);
+        const reuse = vi.spyOn(metrics, "metricSessionReuseDetected");
+        const revoked = vi.spyOn(metrics, "metricSessionFamilyRevoked");
+        return Effect.gen(function* () {
+          const { old, current } = yield* db.setUp;
+          db.ageRecords(elapsed);
+
+          yield* auth.invalidateSession(old);
+
+          expect(reuse).toHaveBeenCalledTimes(counted ? 1 : 0);
+          expect(revoked).toHaveBeenCalledTimes(counted ? 1 : 0);
+          expect(yield* dead(current)).toBe(true);
+        }).pipe(Effect.provide(db.layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      },
+    );
+  }
 
   it.effect("sent with a sign-in, counts reuse once and says the sign-in found it", () => {
     const db = refreshedOnce("si_reuse");
@@ -1160,7 +1226,12 @@ describe("logout of a rotated-out token", () => {
         .query(
           "INSERT INTO rotated_sessions (token_hash, family_id, account_id, rotated_at, expires_at) VALUES (?, ?, ?, 0, ?)",
         )
-        .run(auth.hashSessionToken(current), familyId, profile.accountId, Date.now() + 60_000);
+        .run(
+          auth.hashSessionToken(current),
+          familyId,
+          profile.accountId,
+          now().epochMilliseconds + 60_000,
+        );
       db.ageRecords();
 
       yield* auth.invalidateSession(current);

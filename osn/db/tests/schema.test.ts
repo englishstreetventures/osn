@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 
 import * as schema from "../src/schema";
 import { applySchema } from "../src/testing";
+import { nowDate } from "./helpers/clock";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
@@ -15,7 +16,7 @@ function createTestDb() {
 describe("accounts schema", () => {
   it("enforces unique email constraint", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values({
       id: "acc_a",
       email: "dup@example.com",
@@ -42,7 +43,7 @@ describe("accounts schema", () => {
 describe("users schema", () => {
   it("enforces unique handle constraint", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values({
       id: "acc_h1",
       email: "h1@example.com",
@@ -85,7 +86,7 @@ describe("users schema", () => {
 describe("passkeys schema", () => {
   it("enforces unique credentialId constraint", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values({
       id: "acc_cred",
       email: "cred@example.com",
@@ -120,7 +121,7 @@ describe("passkeys schema", () => {
 describe("service_accounts schema", () => {
   it("enforces primary key uniqueness on service_id", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     const base = { allowedScopes: "graph:read", createdAt: now, updatedAt: now };
     await db.insert(schema.serviceAccounts).values({ serviceId: "svc-a", ...base });
     await expect(
@@ -133,7 +134,7 @@ describe("service_accounts schema", () => {
 
 describe("service_account_keys schema", () => {
   async function insertServiceAccount(db: ReturnType<typeof createTestDb>, serviceId: string) {
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.serviceAccounts).values({
       serviceId,
       allowedScopes: "graph:read",
@@ -145,7 +146,7 @@ describe("service_account_keys schema", () => {
   it("enforces primary key uniqueness on key_id", async () => {
     const db = createTestDb();
     await insertServiceAccount(db, "svc-pk");
-    const now = new Date();
+    const now = nowDate();
     const base = { serviceId: "svc-pk", publicKeyJwk: "{}", registeredAt: now };
     await db.insert(schema.serviceAccountKeys).values({ keyId: "dup-key", ...base });
     await expect(
@@ -172,7 +173,7 @@ describe("handle_holds schema", () => {
 
   it("refuses a hold with both an account and a release", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values({
       id: "acc_hold",
       email: "hold@example.com",

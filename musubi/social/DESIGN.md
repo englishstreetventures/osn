@@ -523,7 +523,10 @@ behind an emailed link's Resend as it waits (below). The app draws no
 (`App.css`): Tailwind's `transition-colors` with `outline-color` left out, the
 same utility each cire app defines. Never `transition-colors` or
 `transition-all` on anything that takes focus: both fade the outline, so the
-focus mark arrives late. A loading placeholder is `@shared/ui`'s `Skeleton`
+focus mark arrives late. `@shared/ui`'s `UsernameInput` fades its "@" from
+the placeholder ink to the text ink as the first character lands, and back
+when the field empties, over `--ui-dur-fast` on `--ui-ease-out`; under reduced
+motion it turns at once. A loading placeholder is `@shared/ui`'s `Skeleton`
 (§Empty states and failed loads), which pulses in opacity and stands still
 under reduced motion. What replaces it arrives at once, with no fade, and so
 do an error line and a step that replaces another (a sign-in step, the
@@ -1710,9 +1713,11 @@ default look (the control step, 14px, at 500, full ink, the words as written)
   (`osn/auth-ui/DESIGN.md` §4).
 
 A field that asks for a handle is `@shared/ui`'s `UsernameInput` in the
-`Field`: an `aria-hidden` "@" in the secondary ink, at the row's own size,
-8px ahead of `Input`. One part draws every handle field, so the "@" cannot
-drift between them.
+`Field`: an `aria-hidden` "@" inside the field's box at its left padding,
+right against the typed text, in the placeholder's secondary ink while the
+field is empty and the text ink once it holds a character (a colour fade,
+§Motion). One part draws every handle field, so the "@" cannot drift between
+them.
 
 Uses in the app: the create-organisation dialog (Handle, with its hint; Name;
 Description) and the edit dialog (Name, Description); the deletion flow's

@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { fromEpochSeconds, now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { hardDeleteAccount } from "../../src/services/account-erasure";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -76,8 +77,8 @@ interface Seen {
 }
 
 async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
-  const now = Math.floor(Date.now() / 1_000);
-  const at = new Date(now * 1_000);
+  const now = toEpochSeconds(clockNow());
+  const at = toDbDate(fromEpochSeconds(now));
   const held = new Set<string>([billingRef(ISSUER, BYSTANDER)]);
   const forgets: string[] = [];
   const answers: Array<"Cleared" | "Kept"> = [];
@@ -161,7 +162,7 @@ async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
             organisationId: orgId,
             profileId: `usr_${m.profile}`,
             role: m.rank.$ === "Admin" ? "admin" : "member",
-            createdAt: new Date((now - 1_000 + i) * 1_000),
+            createdAt: toDbDate(fromEpochSeconds(now - 1_000 + i)),
           }),
         );
       }
@@ -208,7 +209,7 @@ async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
             );
             yield* hardDeleteAccount(
               { accountId: `acc_${GONE}`, purgeStartedAt: now, choices },
-              now,
+              fromEpochSeconds(now),
             );
             break;
           }
@@ -218,7 +219,7 @@ async function throughCode({ members, events, kept }: Trace): Promise<Seen> {
           case "Drain":
             answers.length = 0;
             answers.push(e.said.$);
-            yield* drainOrganisationBilling(billing, { nowSec: now });
+            yield* drainOrganisationBilling(billing, { now: fromEpochSeconds(now) });
             break;
         }
         states.push({

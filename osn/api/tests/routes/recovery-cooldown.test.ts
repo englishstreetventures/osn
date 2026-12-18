@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import {
   MAX_PASSKEYS_PER_ACCOUNT,
   RECOVERY_ENROLMENT_PASSKEY_CEILING,
@@ -58,7 +59,7 @@ vi.mock("@simplewebauthn/server", async (importOriginal) => {
 });
 
 const { createAuthService } = await import("../../src/services/auth");
-const { RECOVERY_COOLDOWN_MS, RECOVERY_DISOWN_TTL_MS } =
+const { RECOVERY_COOLDOWN, RECOVERY_DISOWN_TTL } =
   await import("../../src/services/auth/constants");
 const { createDefaultCeremonyStores } = await import("../../src/services/auth/stores");
 const { makeTestAuthConfig } = await import("../helpers/auth-config");
@@ -251,7 +252,7 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
       Effect.promise(() =>
         h.db
           .update(passkeys)
-          .set({ createdAt: new Date(Date.now() - RECOVERY_COOLDOWN_MS - 60_000) })
+          .set({ createdAt: toDbDate(now().subtract(RECOVERY_COOLDOWN).subtract({ minutes: 1 })) })
           .where(eq(passkeys.id, fresh.id)),
       ),
     );
@@ -259,7 +260,11 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
       Effect.promise(() =>
         h.db
           .update(accounts)
-          .set({ lastRecoveredAt: Math.floor((Date.now() - RECOVERY_COOLDOWN_MS - 60_000) / 1000) })
+          .set({
+            lastRecoveredAt: toEpochSeconds(
+              now().subtract(RECOVERY_COOLDOWN).subtract({ minutes: 1 }),
+            ),
+          })
           .where(eq(accounts.id, profile.accountId)),
       ),
     );
@@ -288,7 +293,7 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
       Effect.promise(() =>
         h.db
           .update(accounts)
-          .set({ lastRecoveredAt: Math.floor(Date.now() / 1000) })
+          .set({ lastRecoveredAt: toEpochSeconds(now()) })
           .where(eq(accounts.id, profile.accountId)),
       ),
     );
@@ -303,7 +308,11 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
       Effect.promise(() =>
         h.db
           .update(accounts)
-          .set({ lastRecoveredAt: Math.floor((Date.now() - RECOVERY_COOLDOWN_MS - 60_000) / 1000) })
+          .set({
+            lastRecoveredAt: toEpochSeconds(
+              now().subtract(RECOVERY_COOLDOWN).subtract({ minutes: 1 }),
+            ),
+          })
           .where(eq(accounts.id, profile.accountId)),
       ),
     );
@@ -521,7 +530,7 @@ describe("POST /recovery/disown", () => {
         ...stores,
         recoveryDisownTokens: {
           ...lagging,
-          set: (key, value, ttlMs) => lagging.set(key, value, ttlMs * 2),
+          set: (key, value, ttl) => lagging.set(key, value, ttl.add(ttl)),
         },
       },
     });
@@ -529,7 +538,7 @@ describe("POST /recovery/disown", () => {
     const mark = disownOutcomes.length;
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     try {
-      vi.setSystemTime(Date.now() + RECOVERY_DISOWN_TTL_MS + 60_000);
+      vi.setSystemTime(now().add(RECOVERY_DISOWN_TTL).add({ minutes: 1 }).epochMilliseconds);
       const expired = await post(h3.app, "/recovery/disown", { token: late.token });
       expect(expired.status).toBe(202);
     } finally {
@@ -616,7 +625,7 @@ describe("POST /recovery/disown", () => {
           publicKey: "AAAA",
           counter: 0,
           transports: null,
-          createdAt: new Date(secondRecoveryAt * 1000),
+          createdAt: toDbDate(fromEpochSeconds(secondRecoveryAt)),
           label: null,
           lastUsedAt: null,
           aaguid: null,
@@ -874,7 +883,11 @@ describe("the provenance gate through the routes", () => {
       Effect.promise(() =>
         h.db
           .update(accounts)
-          .set({ lastRecoveredAt: Math.floor((Date.now() - RECOVERY_COOLDOWN_MS - 60_000) / 1000) })
+          .set({
+            lastRecoveredAt: toEpochSeconds(
+              now().subtract(RECOVERY_COOLDOWN).subtract({ minutes: 1 }),
+            ),
+          })
           .where(eq(accounts.id, acct.profile.accountId)),
       ),
     );
@@ -1028,14 +1041,14 @@ describe("the passkey ceiling, over the real recovery routes", () => {
             publicKey: "AQIDBA==",
             counter: 0,
             transports: null,
-            createdAt: new Date(),
+            createdAt: toDbDate(now()),
             label: null,
             provenanceAmr: "webauthn",
             lastUsedAt: null,
             aaguid: null,
             backupEligible: false,
             backupState: false,
-            updatedAt: Math.floor(Date.now() / 1000),
+            updatedAt: toEpochSeconds(now()),
           }),
         ),
       );
@@ -1112,14 +1125,14 @@ describe("the passkey ceiling, over the real recovery routes", () => {
           publicKey: "AQIDBA==",
           counter: 0,
           transports: null,
-          createdAt: new Date(Date.now() - RECOVERY_COOLDOWN_MS - 60 * 60 * 1000),
+          createdAt: toDbDate(now().subtract(RECOVERY_COOLDOWN).subtract({ hours: 1 })),
           label: null,
           provenanceAmr: "recovery",
           lastUsedAt: null,
           aaguid: null,
           backupEligible: false,
           backupState: false,
-          updatedAt: Math.floor(Date.now() / 1000),
+          updatedAt: toEpochSeconds(now()),
         }),
       ),
     );

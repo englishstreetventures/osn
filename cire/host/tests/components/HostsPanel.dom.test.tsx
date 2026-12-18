@@ -95,12 +95,14 @@ describe("HostsPanel", () => {
     );
   });
 
-  it("shows a fixed @ ahead of the add-host box and strips one a paste drops into the value", async () => {
+  it("shows a fixed @ in the add-host box and strips one a paste drops into the value", async () => {
     authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
 
-    expect(screen.getByText("@")).toBeTruthy();
+    const box = handleInput().closest('[class*="rounded-ui-field"]');
+    expect(box).not.toBeNull();
+    expect(box!.contains(screen.getByText("@"))).toBe(true);
     typeHandle("@bob");
     expect((handleInput() as HTMLInputElement).value).toBe("bob");
   });
