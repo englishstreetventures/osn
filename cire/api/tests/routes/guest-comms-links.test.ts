@@ -1738,6 +1738,101 @@ describe("guest comms links", () => {
       expect(accountsOf(other)).toEqual(["acc_x", null]);
     });
 
+    it("DR4b a repeat a second or more later moves every time it wrote on, changes nothing else and records nothing", async () => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = await build({ records });
+      insertGuestAccountLink(db, {
+        guestId: "gst_x",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: ACCOUNT_ADDRESS,
+      });
+      const back = new Date(Math.floor((Date.now() - HOUR_MS) / 1_000) * 1_000);
+      const moveBack = () => {
+        db.update(emailSuppressions).set({ createdAt: back }).run();
+        db.update(guestAccountLinks)
+          .set({ mailStoppedAt: back })
+          .where(eq(guestAccountLinks.guestId, "gst_x"))
+          .run();
+      };
+      const rowTimes = async (address?: string) => {
+        const only =
+          address === undefined ? undefined : mailboxKey(await hashGuestEmail(W, address));
+        return db
+          .select({ hash: emailSuppressions.emailHash, at: emailSuppressions.createdAt })
+          .from(emailSuppressions)
+          .all()
+          .filter((row) => only === undefined || row.hash === only)
+          .map((row) => row.at.getTime());
+      };
+      const stoppedAt = () =>
+        db
+          .select({ at: guestAccountLinks.mailStoppedAt })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.guestId, "gst_x"))
+          .get()
+          ?.at?.getTime();
+      const post = async (t: string) =>
+        expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+
+      await post(await accountToken("unsubscribe"));
+      expect(
+        db
+          .select({ hash: emailSuppressions.emailHash })
+          .from(emailSuppressions)
+          .all()
+          .map((row) => (row.hash.includes(":") ? row.hash.slice(0, 5) : "mailbox"))
+          .toSorted(),
+      ).toEqual(["link:", "mailbox", "seat:"]);
+      moveBack();
+      await post(await accountToken("unsubscribe"));
+      expect(records.records()).toHaveLength(1);
+      const accountRows = await rowTimes();
+      expect(accountRows).toHaveLength(3);
+      for (const at of [...accountRows, stoppedAt()]) expect(at).toBeGreaterThan(back.getTime());
+
+      await post(await token("unsubscribe"));
+      expect(records.records()).toHaveLength(2);
+      moveBack();
+      await post(await token("unsubscribe"));
+      expect(records.records()).toHaveLength(2);
+      const addressRows = await rowTimes(ADDRESS);
+      expect(addressRows).toHaveLength(2);
+      for (const at of addressRows) expect(at).toBeGreaterThan(back.getTime());
+
+      const service = await build();
+      insertGuestAccountLink(service.db, {
+        guestId: "gst_x",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: ACCOUNT_ADDRESS,
+      });
+      const unsubscribe = (target: GuestLinkTarget, at: Date) =>
+        Effect.runPromise(
+          guestCommsService
+            .unsubscribe(target, at)
+            .pipe(Effect.provideService(DbService, service.db)),
+        );
+      const first = new Date(NOW.getTime() + HOUR_MS);
+      const aMinuteOn = new Date(first.getTime() + 60_000);
+      const ofAccount = {
+        weddingId: W,
+        guestId: "gst_x",
+        emailHash: await hashGuestEmail(W, ACCOUNT_ADDRESS),
+        osnAccountId: "acc_x",
+        sentAt: NOW,
+      };
+      const ofAddress = {
+        ...ofAccount,
+        emailHash: await hashGuestEmail(W, ADDRESS),
+        osnAccountId: null,
+      };
+      expect((await unsubscribe(ofAccount, first)).changed).toBeGreaterThan(0);
+      expect(await unsubscribe(ofAccount, aMinuteOn)).toEqual({ result: "stopped", changed: 0 });
+      expect((await unsubscribe(ofAddress, first)).changed).toBeGreaterThan(0);
+      expect(await unsubscribe(ofAddress, aMinuteOn)).toEqual({ result: "stopped", changed: 0 });
+    });
+
     it("DR5 an unsubscribe on a Worker with no record store goes ahead and records nothing", async () => {
       const { db, app } = await build();
       const res = await call(app, "POST", "unsubscribe", await token("unsubscribe"));
