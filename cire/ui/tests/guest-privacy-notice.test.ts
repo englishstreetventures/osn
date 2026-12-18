@@ -241,7 +241,7 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "when you confirm that you want the emails again. When you use a stop link we also keep that fingerprint, with the wedding and the time, in a separate store for 31 days, so that if we ever restore our database to an earlier point we can stop the emails again. It is deleted after those 31 days, whatever you do next.",
+        "when you confirm that you want the emails again. When you use a stop link we also keep that fingerprint, with the wedding, the time and, when the email went to your Musubi account, that account, in a separate store for 31 days, so that if we ever restore our database to an earlier point we can stop the emails again. It is deleted after those 31 days, whatever you do next.",
       ),
     );
     expect(body).toMatch(

@@ -495,7 +495,7 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     the removed address, not the address itself, so that we can recognise it and not email it
     again, and delete that with the rest of the wedding’s guest information, or, after a stop link,
     when you confirm that you want the emails again. When you use a stop link we also keep that
-    fingerprint, with the wedding and the time, in a separate store for 31 days, so that if we ever
+    fingerprint, with the wedding, the time and, when the email went to your Musubi account, that account, in a separate store for 31 days, so that if we ever
     restore our database to an earlier point we can stop the emails again. It is deleted after those
     31 days, whatever you do next. For an address you added and removed yourself,
     the fingerprint applies to you alone: your hosts are told if they add it back for you, and it
