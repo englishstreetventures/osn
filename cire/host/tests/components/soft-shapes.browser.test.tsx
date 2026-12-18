@@ -364,11 +364,14 @@ describe("the co-host form", () => {
         </div>
       ));
       const handle = await screen.findByRole("combobox", { name: "OSN handle" });
+      const handleBox = handle.closest('[class*="rounded-ui-field"]');
       await document.fonts.ready;
 
+      expect(handleBox).not.toBeNull();
+      expect(handleBox?.contains(handle)).toBe(true);
       expect(
         misfits(
-          { handle },
+          { handle: handleBox ?? handle },
           { "Add host": screen.getByRole("button", { name: /^Add (host|as owner)$/ }) },
         ),
       ).toEqual([]);
