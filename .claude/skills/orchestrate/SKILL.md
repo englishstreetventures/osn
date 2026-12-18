@@ -30,8 +30,8 @@ session records look like afterwards. A bare repo has no checked-out branch, so
 Claude Code stamps every record of a session started there with
 `gitBranch: "HEAD"` — an anonymous bucket that no card and no report can name.
 From `main/` the same records read `main`, which is a label you can measure and
-subtract. 64% of this repository's recorded token spend currently sits in that
-anonymous `HEAD` pool, and moving the orchestrator is most of the fix.
+subtract. An orchestrator started at the root puts its own spend, and that of
+every subagent dispatched without a `TASK-BRANCH:` line, in that anonymous pool.
 
 Anywhere else — the remote environment, a container, or inside a *task*
 worktree — **stop** and say: "orchestrate needs the local bare repo so it can
@@ -294,8 +294,7 @@ gets followed to the letter. Every dispatch carries:
   hand-off, Step 4's fix subagents, Step 5's shepherd, and every re-dispatch.
   A subagent's `gitBranch` is the *orchestrator session's*, captured once at
   session start and inherited, so without this line its spend is attributed to
-  `main` and lands on no card. It is 85.8% of subagent spend today. The
-  collector reads the marker back out of this prompt
+  `main` and lands on no card. The collector reads the marker back out of this prompt
   (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`); a subagent that
   dispatches further work does not need to repeat it, because a child with no
   marker inherits its parent's. A Workflow script that starts agents puts the
@@ -566,13 +565,13 @@ tell them from the tree.
 
 1. `git -C <worktree> status --porcelain` and `git log --oneline <base>..HEAD`.
    Committed work is salvage; an uncommitted tree is a draft with no author.
-2. Read the partial diff yourself. Decide one of three things and write the
-   decision into `ORCHESTRATE.md`: finish it yourself, re-dispatch with a brief
-   that names what is already done, or set the work aside with `git stash push -u -m <task>` and start the task over (drop that stash entry, found by its tag, once the restarted task merges).
+2. Read the partial diff yourself. Decide one of two things and write the
+   decision into `ORCHESTRATE.md`: re-dispatch with a brief that names what is
+   already done, or set the work aside with `git stash push -u -m <task>` and start the task over (drop that stash entry, found by its tag, once the restarted task merges).
    A task dropped for good gets `next-batch` §Claim step 5, which puts the card back where it was.
-3. Re-dispatching wins only when the remaining work is large and separable. Below
-   roughly a file's worth, finishing it yourself is cheaper than writing a brief
-   that describes someone else's half-finished tree.
+3. You do not finish it yourself, however small the rest is: the orchestrator
+   writes no task's code. When the partial tree is hard to describe in a brief,
+   set it aside and start the task over.
 4. A limit that resets on a clock is a wait, not a failure. Park the task in
    `ORCHESTRATE.md` with `next:` filled in and pick up a task that touches no file
    this one touches. Once it resets, resume the stage rather than restart it:

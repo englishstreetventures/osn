@@ -166,7 +166,8 @@ Eight things these skills do that an agent here must not follow:
   write `var(--ease-out)`, which only cire defines; elsewhere the token is
   `--ui-ease-out`, and an undefined one silently stops the transition.
 
-**Not used here:** `write-swift`, because no Swift lives in this repository, and
+**Not used here:** `write-swift`, because the Swift under `osn/ios`, `pulse/ios` and
+`shared/swift` is not a surface this skill maps, and
 `pick-ui-library`, which runs only when the owner calls it by name and proposes
 dependencies. `animate` and `gestures` tell you to read its `SKILL.md` by path;
 do not: name the need in your report and leave the library to the owner. `break-ui` and `review-animations` belong to `review-design`, which

@@ -4,7 +4,7 @@ Reference for `prep-pr`'s final step.
 
 ### Register the stack
 
-A correct base gives a correct diff. It does **not** make GitHub render a stack — that is a separate object, and skipping this step is why stacks used to get built by hand in the web UI.
+A correct base gives a correct diff. It does **not** make GitHub render a stack — that is a separate object, and this step creates it.
 
 Only when `$BASE` is not `main`, i.e. this PR sits on top of another:
 
