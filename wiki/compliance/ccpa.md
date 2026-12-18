@@ -10,7 +10,7 @@ related:
 last-reviewed: 2026-12-18
 ---
 
-# CCPA / CPRA
+# CCPA / CPRA + State Privacy Laws
 
 The CCPA + CPRA apply to OSN once we hit any of the thresholds:
 

@@ -379,7 +379,8 @@ worked out in `src/lab/three.tsx`:
 `tools/` by path (`tools/lab`, `tools/oxlint/house`) rather than globbing
 `tools/*`. The glob would sweep in `tools/oxlint/anti-slop`, which is vendored
 upstream source with no package.json of its own.
-`scripts/validate-changesets.sh` scans `tools/` alongside the product directories
-so a changeset naming `@tools/lab` validates; `fmt` and `fmt:check` list the two
+`scripts/validate-changesets.sh` reads the root `workspaces` entries, so a
+changeset naming `@tools/lab` validates and one naming the unlisted
+`@tools/bend` fails; `fmt` and `fmt:check` list the two
 workspace paths explicitly, for the same reason, so the vendored tree is never
 reformatted.

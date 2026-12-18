@@ -41,6 +41,11 @@ workspace_manifests() {
   shopt -u nullglob
 }
 
+if [ -f package.json ] && jq -e '(.workspaces | if type == "array" then . else (.packages // []) end) | any(.[]; startswith("!"))' package.json >/dev/null; then
+  echo "❌ package.json workspaces holds a '!' exclusion, which this script cannot expand."
+  exit 1
+fi
+
 manifests=()
 while IFS= read -r m; do manifests+=("$m"); done < <(workspace_manifests)
 

@@ -24,11 +24,7 @@ make_fixture() {
   printf '{ "name": "@osn/api" }\n' > "$root/osn/api/package.json"
 }
 
-# Fixture under musubi/, the newest top-level workspace directory. The
-# validator finds workspace names by walking a hardcoded list of directories,
-# so a directory missing from that list makes every package under it look
-# unknown. Nothing else in this file would notice: each other fixture lives
-# under a directory that has been in the list since before it was written.
+# Fixture under musubi/, resolved through the `musubi/*` glob.
 make_musubi_fixture() {
   local root="$1"
   mkdir -p "$root/musubi/social" "$root/.changeset"
@@ -60,7 +56,7 @@ run_case() {
   fi
 }
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d)" || { echo "mktemp failed"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 
 # Valid package reference → pass.
@@ -116,16 +112,11 @@ make_mixed_fixture "$g"
 printf -- '---\n"@cire/api": minor\n---\nsummary\n' > "$g/.changeset/change.md"
 run_case "all-ignored changeset passes" "$g" 0
 
-# A package under musubi/ is recognised. This is the regression guard for the
-# directory list itself: drop `musubi` from the validator's `find` and this is
-# the only case in the file that fails.
+# A package under musubi/ is recognised through the `musubi/*` glob.
 mu="$tmp/musubi"
 make_musubi_fixture "$mu"
 printf -- '---\n"@musubi/social": minor\n---\nsummary\n' > "$mu/.changeset/change.md"
 run_case "a package under musubi/ is a known workspace name" "$mu" 0
-
-# A package.json under tools/ that no workspaces glob lists (like tools/bend)
-# is not a workspace, so a changeset naming it fails.
 nw="$tmp/nonworkspace"
 make_fixture "$nw"
 mkdir -p "$nw/tools/bend" "$nw/tools/lab"
@@ -133,14 +124,26 @@ printf '{ "name": "@tools/bend", "version": "1.0.0" }\n' > "$nw/tools/bend/packa
 printf '{ "name": "@tools/lab", "version": "1.0.0" }\n' > "$nw/tools/lab/package.json"
 printf -- '---\n"@tools/bend": patch\n---\nsummary\n' > "$nw/.changeset/change.md"
 run_case "a package.json outside the workspaces globs fails" "$nw" 1
-
-# A package named by an explicit (non-glob) workspaces entry passes.
 wl="$tmp/listed"
 make_fixture "$wl"
 mkdir -p "$wl/tools/lab"
 printf '{ "name": "@tools/lab", "version": "1.0.0" }\n' > "$wl/tools/lab/package.json"
 printf -- '---\n"@tools/lab": patch\n---\nsummary\n' > "$wl/.changeset/change.md"
 run_case "an explicitly listed workspace passes" "$wl" 0
+
+# A '!' exclusion in workspaces cannot be expanded, so the validator refuses.
+ng="$tmp/negated"
+make_fixture "$ng"
+printf '{ "name": "fixture", "workspaces": ["osn/*", "!osn/api"] }\n' > "$ng/package.json"
+printf -- '---\n"@osn/api": patch\n---\nsummary\n' > "$ng/.changeset/change.md"
+run_case "a negated workspaces entry fails" "$ng" 1
+
+# The object form of workspaces ({ "packages": [...] }) is read too.
+ob="$tmp/objectform"
+make_fixture "$ob"
+printf '{ "name": "fixture", "workspaces": { "packages": ["osn/*"] } }\n' > "$ob/package.json"
+printf -- '---\n"@osn/api": patch\n---\nsummary\n' > "$ob/.changeset/change.md"
+run_case "object-form workspaces passes" "$ob" 0
 
 echo
 echo "passed: $pass, failed: $fail"
