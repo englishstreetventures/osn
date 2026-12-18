@@ -2068,7 +2068,8 @@ const deletionRecordWrites = createCounter<{
   result: DeletionRecordWriteResult;
 }>({
   name: CIRE_METRICS.deletionRecordWrites,
-  description: "Records of erasure requests and withdrawals written to the deletion-record bucket",
+  description:
+    "Records of erasure requests, withdrawals and guests' unsubscribes written to the deletion-record bucket",
   unit: "{record}",
 });
 

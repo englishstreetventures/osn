@@ -21,6 +21,16 @@ export interface PurgeStopOptions {
 }
 
 /**
+ * Whether `sweep/stop` stands in the deletion-record bucket, as the purge reads
+ * it: stopped where the bucket fails or does not answer within the timeout,
+ * and on a deployed tier with no bucket bound. Guest-comms sends read it too.
+ */
+export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<SweepStopState> =>
+  options.bucket === undefined && options.deployed
+    ? Effect.succeed<SweepStopState>({ stopped: true, ageDays: null })
+    : sweepStopState(options.bucket, options.nowMs, options.timeoutMs);
+
+/**
  * Run `purge` unless the stop stands, or the bucket fails or does not answer
  * within the timeout. A stopped purge does not run, and one line says why, with
  * counts only:
@@ -36,11 +46,7 @@ export const purgeUnlessStopped = <E, R>(
   purge: Effect.Effect<void, E, R>,
   options: PurgeStopOptions,
 ): Effect.Effect<void, E, R> => {
-  const state =
-    options.bucket === undefined && options.deployed
-      ? Effect.succeed<SweepStopState>({ stopped: true, ageDays: null })
-      : sweepStopState(options.bucket, options.nowMs, options.timeoutMs);
-  return state.pipe(
+  return restoreStopState(options).pipe(
     Effect.flatMap((stop) =>
       !stop.stopped
         ? purge

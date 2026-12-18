@@ -1358,7 +1358,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       { hash: seatStopKey(typedHash), guestId: seats[0], reason: "account_stopped" as const },
     ];
     for (let i = 0; i < 2; i += 1) {
-      expect(await run(guestCommsService.unsubscribe(target, now))).toBe("stopped");
+      expect((await run(guestCommsService.unsubscribe(target, now))).result).toBe("stopped");
       expect(await rows()).toEqual(stopped);
     }
     const left = await db
@@ -1454,7 +1454,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     }
 
     for (let i = 0; i < 2; i += 1) {
-      expect(await run(unsubscribe)).toBe("stopped");
+      expect((await run(unsubscribe)).result).toBe("stopped");
       expect(await state()).toEqual({
         address: null,
         link: { email: null, at: now },
@@ -7641,6 +7641,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
               privacyNoticeUrl: "https://invite.example.test/privacy",
             },
             now: COMMS_NOW,
+            restoreStop: { bucket: undefined, deployed: false },
           },
         )
         .pipe(Effect.provideService(DbService, handle), Effect.provide(layer)),
