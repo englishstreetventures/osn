@@ -867,8 +867,8 @@ panel is left out (`*:not(.ui-modal)`): under reduced motion `Modal` keeps its
 own fade, on its usual times, with no rise or sink, the owner's choice on #2804
 (2026-12-15). A view
 transition is the exception: the switch reaches none of its pseudo-elements, so
-the script that starts one checks `matchMedia` itself (the theme cross-fade,
-below, and the Gilded wave above).
+the script that starts one checks `matchMedia` itself (the theme cross-fade and
+the seating switch, below, and the Gilded wave above).
 
 Two hooks carry the design law of §1, both from `@cire/ui` and shared with the
 vendor portal:
@@ -921,7 +921,9 @@ is a new child of the box, so each arrives at once: the builder's own steps and
 Content's sections, which show their cards by `hidden`; the re-mint panel the
 owner sees on Codes, which mounts inside the builder's column; a `Suspense`
 nested inside a view (the two editors in `EditWorkspace`, the builder in its
-column); and the controls a view lends the view bar. Under
+column); and the controls a view lends the view bar. Seating's List and Floor
+are one view that stays mounted, so the fade never runs between them; they
+swap through the view transition below (§4, Two views of one module). Under
 `prefers-reduced-motion: reduce` the view arrives at once: the transition is
 declared only under `no-preference`, because the kill switch's
 0.01ms still paints a starting style's opacity 0 for a frame or more. An engine
@@ -1273,6 +1275,42 @@ theme at once under reduced motion and with no `startViewTransition`;
 theme row starts no fade. `cire/vendor`'s `tests/styles/tokens.test.ts` fails
 if the two portals' rules differ, or if the guest or marketing site carries
 them.
+
+**Two views of one module swap through a view transition when they share
+parts** (the owner's rule, 2026-12-18, on the seating floor view,
+englishstreetventures/osn#2906: "If there's any same components then we
+should do view transitions"). Seating's List and Floor are the first pair: the
+switch runs inside `document.startViewTransition` (`lib/seating-swap.ts`), and
+each part both views show — the event picker, the plan picker, the summary,
+the status line, Needs review and the Not seated column — carries a
+`view-transition-name` of its own (`cire-seating-*`), so it holds its place, or
+slides to its new one when the add-table form above it comes or goes. What
+differs, the table cards or the room, cross-fades in the root picture. A part
+moves on `--dur-base` with `--ease-in-out`, something moving between two
+places; the two pictures fade on `--dur-base` with `--ease-out`, the curve a
+view arrives on (above), so the whole switch takes 150ms at a desk and 200ms on
+touch and ends with its fade. The view bar and the phone's tab bar are named
+too: their old picture is dropped and the live one shows at once, lifted above
+every moving part, so the tab glass glides as it always does and no part
+slides over a bar.
+
+The names and the timing rules sit under `:root.cire-seating-swap`, which the
+script sets only while its own switch runs, in a stylesheet the seating chunk
+loads (`components/seating/seating-swap.css`), so the theme cross-fade and the
+Gilded wave never meet them, and their rules never meet the switch's. The
+floor's chunk is loaded before the switch starts, so the new picture is the
+room, never the loading row; a switch asked for while one runs skips it, and
+the view asked for last is the one that lands. A press made during the switch
+lands on `<html>` and does nothing; the host presses again once it ends.
+Under reduced motion, and where the browser has no `startViewTransition`, the
+switch lands at once: the timing sits inside `no-preference`, and the script
+checks `matchMedia` and starts no transition.
+`tests/components/seating/SeatingPage.browser.test.tsx` reads each name while
+the switch runs and `none` outside it, the timing of every group and picture,
+the Not seated column sliding while the event picker holds, the bars' live
+picture on top, the room in the new picture, two quick switches, reduced motion
+and a browser with no `startViewTransition`; `tests/lib/seating-swap.dom.test.ts`
+holds the class to the switch's life.
 
 **Focus.** One ring for the whole dashboard: 2px solid `--focus`, 2px offset,
 never animated, never removed — the shell is keyboard-driven. It deliberately
@@ -2421,6 +2459,80 @@ border: at 1px a red edge on either ground was the poorest contrast on the page.
 The circle alone (`StatusDot`, 14px) stands for its word on a chip that names
 it.
 
+The seating floor plan draws chair marks of its own, not `StatusMark`: a chair
+is drawn in the room's centimetres, attending is the plain brand chair, and
+only the other replies are marked (§7, The floor plan). Its
+glyphs come from the same path data as `StatusMark`'s (`lib/reply-glyph-paths.ts`),
+so the two cannot drift.
+
+### The floor plan
+
+Seating's Floor view draws the plan in use as a room, read-only, beside the
+same Not seated column as List (`components/seating/`). It replaces List's
+add-table form, Arrange tables and table cards; the event picker, plan picker,
+summary, status line and Needs review stay above it, and Print still prints the
+list sheet.
+
+- **Room.** A `--surface-sunk` fill with a 2px `--border-strong` edge, drawn at
+  screen width whatever the scale. The floor fits the panel's width and is
+  capped at `min(70svh, 720px)` tall; it never drops below 30px a metre, and
+  past that it scrolls both ways in its own box, never the page sideways.
+- **Room line.** Muted, above the room: "3 : 2 room · not to scale", or
+  "12 m × 8 m room" when the plan has real sizes.
+- **Tables.** A `--surface-raised` top with a 1px `--border-strong` edge; the
+  selected table's edge is 2px `--gold-ink`, a shape cue as well as a colour.
+  The name is upright on a turned table, semibold, cut at 12 characters with an
+  ellipsis.
+- **Focus ring.** The table's outline, chairs included, grown 3px, drawn as a
+  2px `--focus` stroke that does not scale, shown on `focus-visible` only: the
+  SVG form of §4's ring, since an outline on an SVG group draws nothing
+  reliable.
+- **Chairs.** Each state is a shape as well as a colour:
+  - Empty: a hollow 1.5px dashed `--brand-ink` ring (dashes 3, gaps 2.5).
+  - Attending: solid `--brand` with a 1px solid `--brand-ink` ring, no glyph
+    (the owner's choice, 2026-12-18: "Add a solid brand-ink ring"). The fill
+    alone reads 2.03:1 on the dark floor; the ring carries the chair's edge,
+    and being solid it cannot be taken for the dashed empty chair.
+  - No reply: 30% `--brand` mixed into `--surface`, with a 1.5px `--text` ring.
+  - Maybe: `--status-maybe` with a 1px `--status-maybe-ink` ring and a `?`.
+  - Declined: `--status-no` with an `x`. Invite withdrawn: `--status-no` with
+    the ban glyph.
+  - Glyphs stay upright on a turned table, and the question mark is centred
+    by its ink, as `StatusMark`'s is.
+- **First names.** On hover or selection, each chair's first name, cut at 16
+  characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
+  drawn after every table, so a neighbour never covers them.
+- **Features.** Dance floor, stage, bar and doors are muted labels in
+  uppercase with 0.08em tracking; the dance floor has a 60cm parquet and doors
+  a swing arc.
+- **Chair key.** Under the room, naming only the chair states present.
+- **Spacing problems.** A count line, then a warn `Notice` at `sm` listing them
+  in words, at most 20 lines, then "and N more". No outlines on the floor until
+  Arrange mode (the owner's choice).
+- **FloorPanel.** Under the floor, the selected table's card: its name and
+  "n of m seated", then a row per chair: "Seat n", then the guest's full name
+  and, unless they are attending, their reply as an outline chip, or "Empty
+  chair" in `--text-muted`. Guests at the table with no chair follow under "At
+  the table, no chair yet". The panel is where the floor's names, seats and
+  replies are words.
+- **Motion.** Nothing on the floor moves: selection, the names and the panel
+  arrive at once. The List ↔ Floor switch follows §4's view transition rule.
+
+Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
+`src/styles/global.css`; `tests/components/seating/FloorView.browser.test.tsx`
+holds every ring at 3:1 on the floor and every glyph at 4.5:1 on its chair, in
+both themes:
+
+| Pair                                                  | Dark  | Light |
+| ----------------------------------------------------- | ----- | ----- |
+| Empty chair ring, `--brand-ink` on `--surface-sunk`   | 10.95 | 6.86  |
+| Attending ring, `--brand-ink` on `--surface-sunk`     | 10.95 | 6.86  |
+| No-reply ring, `--text` on `--surface-sunk`           | 16.88 | 9.86  |
+| Maybe glyph, `--status-maybe-ink` on `--status-maybe` | 6.66  | 5.86  |
+| Declined glyph, `--status-no-ink` on `--status-no`    | 8.33  | 6.71  |
+| Selection, `--gold-ink` on `--surface-sunk`           | 12.07 | 4.70  |
+| Focus, `--focus` on `--surface-sunk`                  | 8.83  | 6.32  |
+
 ### Names and meta lines
 
 A guest's name is one line: it ends in an ellipsis, never breaks mid-word, and
@@ -2621,7 +2733,7 @@ sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
 drawn.
 
 **The view bar.** One compact bar per module that has sub-tabs (Events,
-Vendors, Registry, Guests, Invite, Settings), between the title and the panel,
+Vendors, Registry, Guests, Seating, Invite, Settings), between the title and the panel,
 outside the panel's animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open

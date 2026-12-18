@@ -431,7 +431,11 @@ The module bar holds two views, **List** (`#/w/<id>/seating`) and **Floor**
 `SeatingView` stays mounted across both and takes the view from the route, so
 the event and plan on screen hold when the view changes. The floor's code,
 `components/seating/`, is its own chunk, fetched with `SeatingView` when
-Floor is chosen or the bar senses the intent to choose it.
+Floor is chosen or the bar senses the intent to choose it. The two views swap
+through a view transition: the parts both show keep their place and the rest
+cross-fades (`cire/host/DESIGN.md` §4, Two views of one module swap through a
+view transition). Every control in the view clears the stuck view bar when it
+takes focus.
 
 - **Plans.** Under the event picker, a plan picker names every plan, the one
   in use marked "(in use)", and a line says whether the plan on screen is the
@@ -576,6 +580,8 @@ Floor is chosen or the bar senses the intent to choose it.
 | The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail | `cire/host/tests/lib/seating-floor.test.ts` |
 | The floor's marks, table names, selection by click, Enter and Space, Escape, a plan change, a chart from an API before chairs, the caps on problems listed | `cire/host/tests/components/seating/FloorView.dom.test.tsx` |
 | The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
+| The module in the real shell: the List ↔ Floor view transition (names, timing, the bars on top, two quick switches, reduced motion, no API), and focus clearing the stuck bar in both views | `cire/host/tests/components/seating/SeatingPage.browser.test.tsx` |
+| The switch's class on `<html>`: on before the transition starts, off when the last one ends | `cire/host/tests/lib/seating-swap.dom.test.ts` |
 
 The flow writes its checks, requests and trace to `e2e-artifacts/`; the browser
 tier writes the screenshots a reviewer checks, to
