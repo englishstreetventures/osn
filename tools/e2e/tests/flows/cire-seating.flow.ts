@@ -1587,6 +1587,16 @@ test("cire-seating", async ({ page, flow, context }) => {
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
     const [long, round, top] = [await at(hall.long), await at(hall.round), await at(hall.top)];
+    const drawnAs = async (name: string) =>
+      (await plan.getByRole("img", { name, exact: true }).locator(":scope > rect").boundingBox())!;
+    const dance = await drawnAs(hall.dance);
+    const doors = await drawnAs(hall.doors);
+    const doorsWord = (await plan
+      .getByRole("img", { name: hall.doors, exact: true })
+      .locator("text")
+      .boundingBox())!;
+    const danceRatio = dance.width / dance.height;
+    const walls = (await plan.locator("[data-room]").boundingBox())!;
     const problems = page.locator("[data-spacing-problems]");
     const heading = (await problems.getByRole("heading").textContent()) ?? "";
     const lines = await problems.locator("li").allTextContents();
@@ -1606,6 +1616,17 @@ test("cire-seating", async ({ page, flow, context }) => {
         round.y > long.y ? "below it" : "above it",
         top.x > long.x && top.y < long.y ? "the top table above and to the right" : "elsewhere",
       ],
+      features: [
+        dance.x > round.x && Math.abs(dance.y + dance.height / 2 - round.y) < 1
+          ? "the dance floor right of the round table, level with it"
+          : "the dance floor elsewhere",
+        Math.abs(danceRatio / (4 / 3) - 1) < 0.02 ? "4 wide to 3 long" : `${danceRatio} wide to 1`,
+        Math.abs(doors.y + doors.height - (walls.y + walls.height)) < 1 &&
+        Math.abs((doors.x + doors.width / 2 - walls.x) / walls.width - 0.5) < 0.01
+          ? "the doors on the far wall, halfway along"
+          : "the doors elsewhere",
+        doorsWord.y >= doors.y + doors.height ? "named below the door" : "named over the door",
+      ],
       heading,
       lines,
       room,
@@ -1619,6 +1640,16 @@ test("cire-seating", async ({ page, flow, context }) => {
       "the top table above and to the right",
     ].join(" | "),
     real.order.join(" | "),
+  );
+  flow.check(
+    "each feature is drawn at its stored place and size",
+    [
+      "the dance floor right of the round table, level with it",
+      "4 wide to 3 long",
+      "the doors on the far wall, halfway along",
+      "named below the door",
+    ].join(" | "),
+    real.features.join(" | "),
   );
   flow.check(`the plan picker names ${hall.plan}`, hall.plan, real.picked);
   flow.check("a real room is named by its size", hall.room, real.room);
@@ -1781,6 +1812,18 @@ test("cire-seating", async ({ page, flow, context }) => {
     "the blank plan drawn without a read lists the guests the API serves",
     reread,
     blank.drawn,
+  );
+  const emptyFloor = await flow.step(`see ${BLANK} on the floor, with no tables`, async () => {
+    await page.getByRole("tab", { name: "Floor" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    const main = page.locator("[data-seating-part='main']");
+    await expect(main.getByText("No tables yet")).toBeVisible();
+    return (await main.locator("p").allTextContents()).join(" | ");
+  });
+  flow.check(
+    "an empty floor sends the organiser to List to add tables",
+    "No tables yet | Add tables in List, and they show here in the room.",
+    emptyFloor,
   );
 
   const locked = CIRE_ORGANISER.seatingLocked;
