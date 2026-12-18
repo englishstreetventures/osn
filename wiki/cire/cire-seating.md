@@ -371,7 +371,8 @@ read is `Cache-Control: no-store`.
   capacity, kind, `seats_a` and every chair are as read, stamping a fresh
   `renumber_token`, then the unseats and the chair moves, each run only where
   that stamp landed; a statement with nobody to unseat or move is not sent. A table changed in between writes nothing and answers 409
-  `seating_changed`, so of two changes read from the same table one lands.
+  `seating_changed`, so of two changes read from the same table one lands; a
+  table deleted in between answers 404 `table_not_found`.
 - **Reorder** is one statement: each table of the plan reads its new place
   from one bound JSON object keyed by id, and only a table whose place changed
   is written, so a keyboard step writes the two tables it swaps and the order

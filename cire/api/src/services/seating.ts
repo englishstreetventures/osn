@@ -1191,6 +1191,10 @@ export const seatingService = {
       ];
       const table = updated[0];
       if (!table) {
+        const [still] = yield* dbQuery(() =>
+          db.select({ id: seatingTables.id }).from(seatingTables).where(ofWedding).all(),
+        );
+        if (!still) return yield* Effect.fail(new SeatingTableNotFound());
         metricSeatingWriteRefused("seating_changed");
         return yield* Effect.fail(new SeatingChanged());
       }

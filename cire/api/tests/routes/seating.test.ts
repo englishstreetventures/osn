@@ -2732,4 +2732,93 @@ describe("seating — chairs", () => {
     expect([chair.status, await errorOf(chair)]).toEqual([404, "table_not_found"]);
     expect(before()).toEqual(was);
   });
+
+  const beforeRenumber = (db: TestDb, sql: string) => {
+    const client = db.$client;
+    const prepare = client.query.bind(client);
+    const state = { injected: false };
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (text: string) => {
+        if (!state.injected && /^update "seating_tables" set "capacity"/i.test(text)) {
+          state.injected = true;
+          prepare(sql).run();
+        }
+        return prepare(text);
+      },
+    });
+    return state;
+  };
+
+  it("refuses a lower capacity when a guest left the table after it was read, and unseats nobody", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const [guest, seat] of [
+      ["g_ada", 0],
+      ["g_bo", 1],
+      ["g_m0", 2],
+      ["g_m1", 3],
+    ] as const) {
+      await seatAt(app, guest, one.id, seat);
+    }
+    const state = beforeRenumber(
+      db,
+      `DELETE FROM seating_assignments WHERE guest_id = 'g_ada' AND table_id = '${one.id}'`,
+    );
+    const before = tableRow(db, one.id);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 3,
+      unseat: ["g_m1"],
+    });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toEqual(before);
+    expect(chairsAt(db, one.id)).toEqual({ g_bo: 1, g_m0: 2, g_m1: 3 });
+  });
+
+  it("refuses a Renumber when a long table's sides changed after it was read", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Long", 6);
+    makeLong(db, one.id, 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    const state = beforeRenumber(
+      db,
+      `UPDATE seating_tables SET seats_a = 2 WHERE id = '${one.id}'`,
+    );
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 8 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toMatchObject({ capacity: 6, seatsA: 2 });
+  });
+
+  it("moves no chair from a stale read when the Renumber is refused", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    await seatAt(app, "g_m0", one.id, 3);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1, g_m0: 3 });
+    const state = beforeRenumber(
+      db,
+      `UPDATE seating_assignments SET seat = 2 WHERE guest_id = 'g_bo' AND table_id = '${one.id}'`,
+    );
+    const before = tableRow(db, one.id);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 3 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toEqual(before);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 2, g_m0: 3 });
+  });
+
+  it("answers 404 when the table is deleted between the read and the Renumber", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    const state = beforeRenumber(db, `DELETE FROM seating_tables WHERE id = '${one.id}'`);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 6 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([404, "table_not_found"]);
+  });
 });
