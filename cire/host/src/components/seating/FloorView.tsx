@@ -26,7 +26,7 @@ import {
 } from "../../lib/seating-floor";
 import FloorFeature from "./FloorFeature";
 import FloorPanel from "./FloorPanel";
-import FloorTable, { ChairMark, type ChairState, chairState } from "./FloorTable";
+import FloorTable, { ChairMark, type ChairState, chairState, FloorNames } from "./FloorTable";
 
 interface FloorViewProps {
   /** Changes with the event or the plan on screen; a change clears the selection. */
@@ -166,6 +166,11 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const scale = createMemo(() => floorScale(width(), cap(), drawing().box));
 
   const guestsOf = (id: string) => props.guestsAt.get(id) ?? NOBODY;
+  const placeOf = (id: string) =>
+    drawing().layout.at.get(id) ?? { x: drawing().room.w / 2, y: drawing().room.h / 2 };
+  const named = createMemo(() =>
+    props.tables.filter((table) => table.id === selected() || table.id === hovered()),
+  );
   const selectedTable = createMemo(() => {
     const id = selected();
     return id === null ? null : (props.tables.find((t) => t.id === id) ?? null);
@@ -202,7 +207,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   return (
     <div class="flex min-w-0 flex-col gap-4" onKeyDown={onKeyDown} data-floor>
       <div class={cardClass({ padding: "sm" })}>
-        <p class="font-body text-text-muted text-ui-sm" data-numeric data-room-line>
+        <p class="font-body text-text-muted text-ui-sm" data-room-line>
           {roomLine()}
         </p>
         <div
@@ -242,21 +247,25 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                     {(table) => (
                       <FloorTable
                         table={table}
-                        at={
-                          drawing().layout.at.get(table.id) ?? {
-                            x: drawing().room.w / 2,
-                            y: drawing().room.h / 2,
-                          }
-                        }
+                        at={placeOf(table.id)}
                         guests={guestsOf(table.id)}
                         scale={pxPerCm()}
                         selected={selected() === table.id}
-                        showNames={selected() === table.id || hovered() === table.id}
                         font={font}
                         onToggle={() => toggle(table.id)}
                         onHover={(on) =>
                           setHovered((now) => (on ? table.id : now === table.id ? null : now))
                         }
+                      />
+                    )}
+                  </For>
+                  <For each={named()}>
+                    {(table) => (
+                      <FloorNames
+                        table={table}
+                        at={placeOf(table.id)}
+                        guests={guestsOf(table.id)}
+                        font={font}
                       />
                     )}
                   </For>
@@ -283,12 +292,12 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
           </ul>
         </Show>
         <Show when={unplaced() > 0}>
-          <p class="font-body text-text-muted text-ui-sm" data-numeric data-unplaced-line>
+          <p class="font-body text-text-muted text-ui-sm" data-unplaced-line>
             {`${unplaced()} ${plural(unplaced(), "table is", "tables are")} not placed yet: shown where ${plural(unplaced(), "it fits", "they fit")}. List shows every table and who sits at it.`}
           </p>
         </Show>
         <Show when={noSpot() > 0}>
-          <p class="font-body text-text-muted text-ui-sm" data-numeric data-no-spot-line>
+          <p class="font-body text-text-muted text-ui-sm" data-no-spot-line>
             {`${noSpot()} ${plural(noSpot(), "table has", "tables have")} no clear spot: shown in the middle.`}
           </p>
         </Show>
