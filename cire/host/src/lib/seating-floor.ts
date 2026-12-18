@@ -320,6 +320,9 @@ export interface Layout {
   noSpot: string[];
   /** The most places tried for any one table. */
   evaluated: number;
+  /** The places tried for each table auto-layout placed, 0 for one it did
+   *  not search for. */
+  tries: Map<string, number>;
 }
 
 function gridStep(room: Room): number {
@@ -372,6 +375,7 @@ export function autoLayout(
 
   const step = gridStep(room);
   const failed: Array<{ w: number; h: number }> = [];
+  const tries = new Map<string, number>();
   let evaluated = 0;
   for (const table of ordered) {
     if (placed(table)) continue;
@@ -399,6 +403,7 @@ export function autoLayout(
       }
     }
     evaluated = Math.max(evaluated, tried);
+    tries.set(table.id, tried);
     if (spot) {
       at.set(table.id, spot);
     } else {
@@ -407,7 +412,7 @@ export function autoLayout(
       at.set(table.id, { x: Math.round(room.w / 2), y: Math.round(room.h / 2) });
     }
   }
-  return { at, auto, noSpot, evaluated };
+  return { at, auto, noSpot, evaluated, tries };
 }
 
 /** What a spacing problem is. */
@@ -466,6 +471,7 @@ export function spacingFlags(
   const walkways = room.real
     ? items.map((item) => footprint(item.local, item.at, WALKWAY_HALF_CM))
     : [];
+  const reach = (room.real ? walkways : outlines).map(bbox);
   items.forEach((a, i) => {
     const box = bbox(outlines[i]!);
     if (
@@ -480,6 +486,7 @@ export function spacingFlags(
     for (let j = i + 1; j < items.length; j += 1) {
       const b = items[j]!;
       if (!a.table && !b.table && (a.doors || b.doors)) continue;
+      if (!boxesMeet(reach[i]!, reach[j]!)) continue;
       if (overlaps(outlines[i]!, outlines[j]!)) {
         flags.push({
           ids: [a.id, b.id],
