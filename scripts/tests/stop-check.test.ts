@@ -13,12 +13,15 @@ import {
 const ROOT = "/r/osn";
 const MAIN_WT = "/r/osn-main";
 const SIBLING = "/r/osn-sibling";
+const TRANSCRIPT = "/t/s1.jsonl";
+const AGENT_TRANSCRIPT = "/t/s1/subagents/agent-a1.jsonl";
 
 interface World {
   readonly branches?: Readonly<Record<string, string | null>>;
   readonly fingerprint?: string | null;
   readonly state?: StopState | null;
   readonly failures?: Readonly<Record<string, readonly string[]>>;
+  readonly notes?: Readonly<Record<string, readonly string[]>>;
   readonly transcripts?: Readonly<Record<string, string>>;
 }
 
@@ -26,6 +29,8 @@ interface Run {
   readonly io: StopIo;
   readonly written: Map<string, StopState>;
   readonly checked: string[];
+  readonly calls: string[];
+  readonly given: (readonly string[] | undefined)[];
 }
 
 const assistantEdit = (name: string, file_path: string) =>
@@ -37,6 +42,8 @@ const assistantEdit = (name: string, file_path: string) =>
 function world(w: World = {}): Run {
   const written = new Map<string, StopState>();
   const checked: string[] = [];
+  const calls: string[] = [];
+  const given: (readonly string[] | undefined)[] = [];
   const branches: Record<string, string | null> = {
     [ROOT]: "feat/x",
     [MAIN_WT]: "main",
@@ -50,19 +57,35 @@ function world(w: World = {}): Run {
   return {
     written,
     checked,
+    calls,
+    given,
     io: {
-      toplevel: rootOf,
-      ours: (root) => root.startsWith("/r/osn"),
-      transcript: (path) => w.transcripts?.[path] ?? "",
-      branch: (root) => branches[root] ?? null,
-      fingerprint: (root) => (w.fingerprint === undefined ? `fp:${root}` : w.fingerprint),
-      readState: (key) => written.get(key) ?? w.state ?? null,
-      writeState: (key, state) => {
-        written.set(key, state);
+      toplevel: (dir) => {
+        calls.push(`toplevel ${dir}`);
+        return rootOf(dir);
       },
-      runChecks: (root) => {
+      ours: (root) => {
+        calls.push(`ours ${root}`);
+        return root.startsWith("/r/osn");
+      },
+      transcript: (path) => w.transcripts?.[path] ?? "",
+      branch: (root) => {
+        calls.push(`branch ${root}`);
+        return branches[root] ?? null;
+      },
+      fingerprint: (root) => {
+        const hash = w.fingerprint === undefined ? `fp:${root}` : w.fingerprint;
+        return hash === null ? null : { hash, untracked: [`${root}/u.ts`] };
+      },
+      stateDir: (transcript) => !transcript.startsWith("/gone/"),
+      readState: (transcript) => written.get(transcript) ?? w.state ?? null,
+      writeState: (transcript, state) => {
+        written.set(transcript, state);
+      },
+      runChecks: (root, untracked) => {
         checked.push(root);
-        return w.failures?.[root] ?? [];
+        given.push(untracked);
+        return { failures: w.failures?.[root] ?? [], notes: w.notes?.[root] ?? [] };
       },
     },
   };
@@ -72,16 +95,37 @@ const stop = (extra: Record<string, unknown> = {}) => ({
   hook_event_name: "Stop",
   session_id: "s1",
   cwd: ROOT,
+  transcript_path: TRANSCRIPT,
   stop_hook_active: false,
   ...extra,
 });
 
+const subagent = (agent_type: string | undefined, extra: Record<string, unknown> = {}) =>
+  stop({
+    hook_event_name: "SubagentStop",
+    agent_type,
+    agent_id: "a1",
+    agent_transcript_path: AGENT_TRANSCRIPT,
+    ...extra,
+  });
+
 const failing = { [ROOT]: ["lint: a.ts:1 bad"] };
 
 describe("hook: when it lets the stop through without checking", () => {
-  test("1. input that is not an object, or lacks cwd or session_id", () => {
+  test("1. input that is not an object, or lacks cwd or a transcript path", () => {
     const run = world({ failures: failing });
-    for (const input of [null, "text", 3, {}, { cwd: ROOT }, { session_id: "s1" }]) {
+    for (const input of [
+      null,
+      "text",
+      3,
+      {},
+      { cwd: ROOT },
+      { transcript_path: TRANSCRIPT },
+      stop({ transcript_path: undefined }),
+      stop({ transcript_path: "relative.jsonl" }),
+      stop({ transcript_path: "/gone/s1.jsonl" }),
+      subagent("implementer", { agent_transcript_path: undefined }),
+    ]) {
       expect(decideStop(input, run.io)).toEqual({});
     }
     expect(run.checked).toEqual([]);
@@ -104,8 +148,7 @@ describe("hook: when it lets the stop through without checking", () => {
   test("4. a subagent that writes no code", () => {
     for (const agent_type of ["reviewer", "explorer", "attacker", "shepherd", undefined]) {
       const run = world({ failures: failing });
-      const input = stop({ hook_event_name: "SubagentStop", agent_type, agent_id: "a1" });
-      expect(decideStop(input, run.io)).toEqual({});
+      expect(decideStop(subagent(agent_type), run.io)).toEqual({});
       expect(run.checked).toEqual([]);
     }
   });
@@ -119,11 +162,6 @@ describe("hook: when it lets the stop through without checking", () => {
     expect(run.checked).toEqual([]);
   });
 
-  test("10. an unreadable fingerprint", () => {
-    const run = world({ fingerprint: null, failures: failing });
-    expect(decideStop(stop(), run.io)).toEqual({});
-  });
-
   test("11. a main session waiting on background tasks", () => {
     const run = world({ failures: failing });
     expect(decideStop(stop({ background_tasks: [{ id: "t1" }] }), run.io)).toEqual({});
@@ -131,35 +169,78 @@ describe("hook: when it lets the stop through without checking", () => {
   });
 });
 
+describe("hook: an unreadable fingerprint", () => {
+  test("10. the checks still run, and a failure blocks", () => {
+    const run = world({ fingerprint: null, failures: failing });
+    expect(decideStop(stop(), run.io).block).toContain("lint: a.ts:1 bad");
+    expect(run.checked).toEqual([ROOT]);
+  });
+
+  test("10b. a saved state never matches a tree it could not fingerprint", () => {
+    const run = world({
+      fingerprint: null,
+      state: { fingerprint: "", streak: 0, blocked: false },
+      failures: failing,
+    });
+    expect(decideStop(stop(), run.io).block).toBeDefined();
+    expect(run.written.get(TRANSCRIPT)?.fingerprint).toBe("");
+  });
+});
+
 describe("hook: which worktrees it checks", () => {
   test("12. a session in main that edited a sibling worktree checks that worktree", () => {
     const run = world({
       failures: { [SIBLING]: ["lint: x"] },
-      transcripts: { "/t/s1.jsonl": assistantEdit("Edit", `${SIBLING}/src/a.ts`) },
+      transcripts: { [TRANSCRIPT]: assistantEdit("Edit", `${SIBLING}/src/a.ts`) },
     });
-    const verdict = decideStop(stop({ cwd: MAIN_WT, transcript_path: "/t/s1.jsonl" }), run.io);
+    const verdict = decideStop(stop({ cwd: MAIN_WT }), run.io);
     expect(run.checked).toEqual([SIBLING]);
     expect(verdict.block).toContain("lint: x");
+  });
+
+  test("12b. two failing worktrees: each failure names its worktree", () => {
+    const run = world({
+      failures: { [ROOT]: ["lint: a"], [SIBLING]: ["lint: b"] },
+      transcripts: { [TRANSCRIPT]: assistantEdit("Edit", `${SIBLING}/src/a.ts`) },
+    });
+    const verdict = decideStop(stop(), run.io);
+    expect(verdict.block).toContain(`${ROOT}: lint: a`);
+    expect(verdict.block).toContain(`${SIBLING}: lint: b`);
   });
 
   test("13. a subagent's own transcript names its worktree", () => {
     const run = world({
       failures: { [SIBLING]: ["lint: x"] },
       transcripts: {
-        "/t/s1.jsonl": assistantEdit("Edit", `${ROOT}/a.ts`),
-        "/t/a1.jsonl": assistantEdit("Write", `${SIBLING}/b.ts`),
+        [TRANSCRIPT]: assistantEdit("Edit", `${ROOT}/a.ts`),
+        [AGENT_TRANSCRIPT]: assistantEdit("Write", `${SIBLING}/b.ts`),
       },
     });
-    const input = stop({
-      hook_event_name: "SubagentStop",
-      agent_type: "implementer",
-      agent_id: "a1",
-      cwd: MAIN_WT,
-      transcript_path: "/t/s1.jsonl",
-      agent_transcript_path: "/t/a1.jsonl",
-    });
-    expect(decideStop(input, run.io).block).toBeDefined();
+    expect(decideStop(subagent("implementer", { cwd: MAIN_WT }), run.io).block).toBeDefined();
     expect(run.checked).toEqual([SIBLING]);
+  });
+
+  test("each directory is resolved once, and a rejected worktree is judged once", () => {
+    const edits = [
+      ...Array.from({ length: 10 }, (_, k) => assistantEdit("Edit", `${ROOT}/src/f${k}.ts`)),
+      ...Array.from({ length: 5 }, (_, k) => assistantEdit("Edit", `${MAIN_WT}/d${k}/a.md`)),
+      ...Array.from({ length: 3 }, (_, k) => assistantEdit("Edit", `/tmp/x/f${k}.ts`)),
+    ];
+    const run = world({ transcripts: { [TRANSCRIPT]: edits.join("\n") } });
+    decideStop(stop(), run.io);
+    const count = (call: string) => run.calls.filter((made) => made === call).length;
+    expect(count(`toplevel ${ROOT}/src`)).toBe(1);
+    expect(count("toplevel /tmp/x")).toBe(1);
+    expect(count(`ours ${MAIN_WT}`)).toBe(1);
+    expect(count(`branch ${MAIN_WT}`)).toBe(1);
+    expect(count(`ours ${ROOT}`)).toBe(1);
+    expect(run.calls.filter((made) => made.startsWith("toplevel "))).toHaveLength(8);
+  });
+
+  test("the untracked list the fingerprint read is handed to the checks", () => {
+    const run = world({ failures: failing });
+    decideStop(stop(), run.io);
+    expect(run.given).toEqual([[`${ROOT}/u.ts`]]);
   });
 });
 
@@ -168,24 +249,29 @@ describe("hook: other repositories", () => {
     const run = world({
       branches: { "/tmp/foreign": "feat/z" },
       failures: { "/tmp/foreign": ["lint: x"] },
-      transcripts: { "/t/s1.jsonl": assistantEdit("Edit", "/tmp/foreign/a.ts") },
+      transcripts: { [TRANSCRIPT]: assistantEdit("Edit", "/tmp/foreign/a.ts") },
     });
-    expect(
-      decideStop(stop({ cwd: "/tmp/foreign", transcript_path: "/t/s1.jsonl" }), run.io),
-    ).toEqual({});
+    expect(decideStop(stop({ cwd: "/tmp/foreign" }), run.io)).toEqual({});
     expect(run.checked).toEqual([]);
   });
 });
 
 describe("hook: checking", () => {
-  test("6. passing checks let the stop through and save the fingerprint", () => {
+  test("6. passing checks let the stop through and save the fingerprint beside the transcript", () => {
     const run = world({ state: { fingerprint: "old", streak: 2, blocked: true } });
     expect(decideStop(stop({ stop_hook_active: true }), run.io)).toEqual({});
-    expect(run.written.get("s1")).toEqual({
+    expect(run.written.get(TRANSCRIPT)).toEqual({
       fingerprint: `${ROOT}=fp:${ROOT}`,
       streak: 0,
       blocked: false,
     });
+  });
+
+  test("6b. a note with no failure lets the stop through and says why", () => {
+    const run = world({ notes: { [ROOT]: ["no refs/remotes/origin/main"] } });
+    const verdict = decideStop(stop(), run.io);
+    expect(verdict.block).toBeUndefined();
+    expect(verdict.systemMessage).toContain("no refs/remotes/origin/main");
   });
 
   test("7. a failure on an ordinary stop blocks with every failure", () => {
@@ -193,7 +279,7 @@ describe("hook: checking", () => {
     const verdict = decideStop(stop(), run.io);
     expect(verdict.block).toContain("lint: a.ts:1 bad");
     expect(verdict.block).toContain("locked tests: 1 line");
-    expect(run.written.get("s1")).toEqual({
+    expect(run.written.get(TRANSCRIPT)).toEqual({
       fingerprint: `${ROOT}=fp:${ROOT}`,
       streak: 1,
       blocked: true,
@@ -206,7 +292,7 @@ describe("hook: checking", () => {
       failures: failing,
     });
     expect(decideStop(stop({ stop_hook_active: true }), run.io).block).toBeDefined();
-    expect(run.written.get("s1")?.streak).toBe(3);
+    expect(run.written.get(TRANSCRIPT)?.streak).toBe(3);
   });
 
   test("8b. a continuation another hook forced does not count", () => {
@@ -215,7 +301,7 @@ describe("hook: checking", () => {
       failures: failing,
     });
     expect(decideStop(stop({ stop_hook_active: true }), run.io).block).toBeDefined();
-    expect(run.written.get("s1")?.streak).toBe(1);
+    expect(run.written.get(TRANSCRIPT)?.streak).toBe(1);
   });
 
   test("9. after three retries in a row it gives up; an ordinary stop resets the count", () => {
@@ -232,16 +318,14 @@ describe("hook: checking", () => {
       failures: failing,
     });
     expect(decideStop(stop({ stop_hook_active: false }), fresh.io).block).toBeDefined();
-    expect(fresh.written.get("s1")?.streak).toBe(1);
+    expect(fresh.written.get(TRANSCRIPT)?.streak).toBe(1);
   });
 
-  test("a code-writing subagent is checked under its own key", () => {
+  test("a code-writing subagent keeps its state beside its own transcript", () => {
     for (const agent_type of ["implementer", "mechanic", "designer", "design-mechanic"]) {
       const run = world({ failures: failing });
-      const input = stop({ hook_event_name: "SubagentStop", agent_type, agent_id: "a1" });
-      expect(decideStop(input, run.io).block).toBeDefined();
-      expect(run.written.has("s1.a1")).toBe(true);
-      expect(run.written.has("s1")).toBe(false);
+      expect(decideStop(subagent(agent_type), run.io).block).toBeDefined();
+      expect([...run.written.keys()]).toEqual([AGENT_TRANSCRIPT]);
     }
   });
 });
@@ -269,6 +353,31 @@ describe("edited paths from a transcript", () => {
       assistantEdit("Edit", "/r/osn/a.ts"),
     ].join("\n");
     expect(editedPaths(lines)).toEqual(["/r/osn/a.ts", "/r/osn/b.ts", "/r/osn/c.ipynb"]);
+  });
+
+  test("reads MultiEdit paths", () => {
+    const multi = JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            name: "MultiEdit",
+            input: { file_path: "/r/osn-sibling/m.ts", edits: [{ old_string: "a" }] },
+          },
+        ],
+      },
+    });
+    expect(editedPaths(multi)).toEqual(["/r/osn-sibling/m.ts"]);
+  });
+
+  test("a first line cut off by the tail read is skipped", () => {
+    const whole = assistantEdit("Edit", "/r/osn/cut.ts");
+    const tail = [
+      whole.slice(whole.indexOf("tool_use") - 3),
+      assistantEdit("Write", "/r/osn/b.ts"),
+    ];
+    expect(editedPaths(tail.join("\n"))).toEqual(["/r/osn/b.ts"]);
   });
 });
 
@@ -324,12 +433,25 @@ describe("locked tests", () => {
     });
   });
 
+  test("blank lines between the lock line and its list are skipped", () => {
+    const text = [
+      "Locked tests: 1d56ef631",
+      "",
+      "- `a.test.ts`",
+      "",
+      "- `b.test.ts`",
+      "",
+      "Next",
+    ].join("\n");
+    expect(lockedTests(text)).toEqual({ sha: "1d56ef631", paths: ["a.test.ts", "b.test.ts"] });
+  });
+
   test("no lock line means nothing is locked", () => {
     expect(lockedTests("## Locked tests\n\n- `a.ts`\n")).toBeNull();
     expect(lockedTests("")).toBeNull();
   });
 
-  test("a removed or changed assertion counts; added lines, imports and reflowed code do not", () => {
+  test("a removed, changed or reflowed assertion counts; added lines, imports and reflowed code do not", () => {
     const added = ["--- a/x", "+++ b/x", "@@ -1,2 +1,3 @@", "+  expect(b).toBe(2);"].join("\n");
     const imports = [
       "--- a/x",
@@ -348,6 +470,17 @@ describe("locked tests", () => {
       '-test("rejects", () => {',
       '-  it.each(rows)("x", () => {})',
     ].join("\n");
+    const reflowed = [
+      "--- a/x",
+      "+++ b/x",
+      "-  expect(total).toBe(computeTheTotalOfEverything(items));",
+      "+  expect(total).toBe(",
+      "+    computeTheTotalOfEverything(items),",
+      "+  );",
+    ].join("\n");
+    expect(removedLines(reflowed)).toEqual([
+      "-  expect(total).toBe(computeTheTotalOfEverything(items));",
+    ]);
     expect(removedLines(added)).toEqual([]);
     expect(removedLines(imports)).toEqual([]);
     expect(removedLines(changed)).toEqual([

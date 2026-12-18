@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
-import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { dirname, isAbsolute, join } from "node:path";
 
 /** What the hook remembers between stops, per session and subagent. */
 export interface StopState {
@@ -9,6 +9,18 @@ export interface StopState {
   readonly streak: number;
   /** Whether this hook blocked the last stop it saw. */
   readonly blocked: boolean;
+}
+
+/** A worktree's content hash, and the untracked files it read on the way. */
+export interface Fingerprint {
+  readonly hash: string;
+  readonly untracked: readonly string[];
+}
+
+/** What the checks found: failures block a stop, notes only inform. */
+export interface CheckResult {
+  readonly failures: readonly string[];
+  readonly notes: readonly string[];
 }
 
 /** Everything the hook reads from outside its input, so tests can stand it in. */
@@ -19,12 +31,15 @@ export interface StopIo {
   /** The end of a transcript file, or an empty string. */
   readonly transcript: (path: string) => string;
   readonly branch: (root: string) => string | null;
-  /** A hash of HEAD, the diff against it, every untracked file, NEW-FEAT.md and whether `node_modules` exists, or null. */
-  readonly fingerprint: (root: string) => string | null;
-  readonly readState: (key: string) => StopState | null;
-  readonly writeState: (key: string, state: StopState) => void;
-  /** Runs every check and returns one line per failure, none when all pass. */
-  readonly runChecks: (root: string) => readonly string[];
+  /** A hash of HEAD, the changed and untracked files' contents, deleted paths, NEW-FEAT.md and whether `node_modules` exists; null when git cannot list them. */
+  readonly fingerprint: (root: string) => Fingerprint | null;
+  /** Whether the directory beside the transcript can hold its state. */
+  readonly stateDir: (transcript: string) => boolean;
+  /** The state kept beside a transcript, or null when there is none or it cannot be read. */
+  readonly readState: (transcript: string) => StopState | null;
+  readonly writeState: (transcript: string, state: StopState) => void;
+  /** Runs every check; `untracked`, when given, saves listing the worktree again. */
+  readonly runChecks: (root: string, untracked?: readonly string[]) => CheckResult;
 }
 
 /** What the hook tells Claude Code: block with a reason, a note, or nothing. */
@@ -91,66 +106,75 @@ export function editedPaths(jsonl: string): string[] {
   return [...paths];
 }
 
+function worktreesToCheck(dirs: ReadonlySet<string>, io: StopIo): string[] {
+  const verdicts = new Map<string, boolean>();
+  for (const dir of dirs) {
+    const root = io.toplevel(dir);
+    if (root === null || verdicts.has(root)) continue;
+    const branch = io.ours(root) ? io.branch(root) : null;
+    verdicts.set(root, branch !== null && branch !== "main");
+  }
+  return [...verdicts]
+    .filter(([, checked]) => checked)
+    .map(([root]) => root)
+    .toSorted();
+}
+
 /** Decides one Stop or SubagentStop event. */
 export function decideStop(raw: unknown, io: StopIo): StopVerdict {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
   const input = new Map(Object.entries(raw));
   const cwd = text(input.get("cwd"));
-  const session = text(input.get("session_id"));
-  if (cwd === null || session === null) return {};
-  let key = session;
   let transcript = text(input.get("transcript_path"));
   if (input.get("hook_event_name") === "SubagentStop") {
     const agent = text(input.get("agent_type"));
     if (agent === null || !CODE_WRITERS.has(agent)) return {};
-    key = `${session}.${text(input.get("agent_id")) ?? agent}`;
     transcript = text(input.get("agent_transcript_path"));
   } else {
     const background = input.get("background_tasks");
     if (Array.isArray(background) && background.length > 0) return {};
   }
+  if (cwd === null || transcript === null || !isAbsolute(transcript)) return {};
+  if (!io.stateDir(transcript)) return {};
 
-  const dirs = [
-    cwd,
-    ...(transcript === null ? [] : editedPaths(io.transcript(transcript)).map(dirname)),
-  ];
-  const roots = new Set<string>();
-  for (const dir of dirs) {
-    const root = io.toplevel(dir);
-    if (root === null || roots.has(root) || !io.ours(root)) continue;
-    const branch = io.branch(root);
-    if (branch !== null && branch !== "main") roots.add(root);
-  }
-  if (roots.size === 0) return {};
-  const ordered = [...roots].toSorted();
+  const dirs = new Set([cwd, ...editedPaths(io.transcript(transcript)).map(dirname)]);
+  const ordered = worktreesToCheck(dirs, io);
+  if (ordered.length === 0) return {};
   const prints = ordered.map((root) => io.fingerprint(root));
-  if (prints.some((print) => print === null)) return {};
-  const fingerprint = ordered.map((root, k) => `${root}=${prints[k]}`).join("\n");
+  const combined = prints.every((print) => print !== null)
+    ? ordered.map((root, k) => `${root}=${prints[k]?.hash}`).join("\n")
+    : "";
 
-  const saved = io.readState(key);
+  const saved = io.readState(transcript);
   const retry = input.get("stop_hook_active") === true && saved?.blocked === true;
   const streak = retry ? (saved?.streak ?? 0) : 0;
-  if (saved?.fingerprint === fingerprint) {
-    io.writeState(key, { fingerprint, streak, blocked: false });
+  if (combined !== "" && saved?.fingerprint === combined) {
+    io.writeState(transcript, { fingerprint: combined, streak, blocked: false });
     return {};
   }
 
-  const failures = ordered.flatMap((root) =>
-    io.runChecks(root).map((failure) => (ordered.length > 1 ? `${root}: ${failure}` : failure)),
+  const named = (root: string, line: string) => (ordered.length > 1 ? `${root}: ${line}` : line);
+  const results = ordered.map((root, k) => io.runChecks(root, prints[k]?.untracked));
+  const failures = results.flatMap((result, k) =>
+    result.failures.map((line) => named(ordered[k] ?? "", line)),
   );
+  const notes = results.flatMap((result, k) =>
+    result.notes.map((line) => named(ordered[k] ?? "", line)),
+  );
+  const noted = notes.length === 0 ? "" : `\n\nNotes:\n${notes.join("\n")}`;
   if (failures.length === 0) {
-    io.writeState(key, { fingerprint, streak: 0, blocked: false });
-    return {};
+    io.writeState(transcript, { fingerprint: combined, streak: 0, blocked: false });
+    return notes.length === 0 ? {} : { systemMessage: `stop-check: ${notes.join("\n")}` };
   }
   if (streak >= MAX_RETRIES) {
-    io.writeState(key, { fingerprint, streak, blocked: false });
+    io.writeState(transcript, { fingerprint: combined, streak, blocked: false });
     return {
-      systemMessage: `stop-check gave up after ${MAX_RETRIES} retries in a row; these still fail and CI will refuse them:\n${failures.join("\n")}`,
+      systemMessage: `stop-check gave up after ${MAX_RETRIES} retries in a row; these still fail and CI will refuse them:\n${failures.join("\n")}${noted}`,
     };
   }
-  io.writeState(key, { fingerprint, streak: streak + 1, blocked: true });
+  io.writeState(transcript, { fingerprint: combined, streak: streak + 1, blocked: true });
   return {
-    block: `stop-check: the branch's checks fail. Fix these before stopping, or say why they cannot pass yet:\n${failures.join("\n")}`,
+    block: `stop-check: the branch's checks fail. Fix these before stopping, or say why they cannot pass yet:\n${failures.join("\n")}${noted}`,
   };
 }
 
@@ -174,6 +198,7 @@ export function lockedTests(plan: string): { sha: string; paths: string[] } | nu
   const sha = (lines[at] ?? "").slice("Locked tests: ".length).trim();
   const paths: string[] = [];
   for (const line of lines.slice(at + 1)) {
+    if (line.trim() === "") continue;
     const match = /^- `([^`]+)`\s*$/.exec(line);
     if (match === null) break;
     paths.push(match[1] ?? "");
@@ -194,23 +219,32 @@ interface Ran {
 }
 
 function run(cwd: string, command: string, args: readonly string[], timeout = 240_000): Ran {
-  const result = process
-    .getBuiltinModule("node:child_process")
-    .spawnSync(command, [...args], { cwd, encoding: "utf8", timeout, maxBuffer: 32 * 1024 * 1024 });
+  const result = process.getBuiltinModule("node:child_process").spawnSync(command, [...args], {
+    cwd,
+    encoding: "utf8",
+    timeout,
+    maxBuffer: 32 * 1024 * 1024,
+  });
   return { status: result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
 function git(dir: string, args: readonly string[]): string | null {
-  const result = run(dir, "git", ["-C", dir, ...args], 10_000);
+  const result = run(dir, "git", ["--no-optional-locks", "-C", dir, ...args], 10_000);
   return result.status === 0 ? result.out.replace(/\n$/, "") : null;
 }
 
+const nulList = (out: string): string[] => out.split("\0").filter((p) => p !== "");
+
 const tail = (out: string, lines = 40) => out.trim().split("\n").slice(-lines).join("\n");
 
-function changedFiles(root: string, base: string): string[] {
-  const tracked = git(root, ["diff", "--name-only", "--diff-filter=d", base]) ?? "";
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
-  return [...new Set([...tracked.split("\n"), ...untracked.split("\n")])].filter((p) => p !== "");
+const untrackedFiles = (root: string): string[] | null => {
+  const out = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  return out === null ? null : nulList(out);
+};
+
+function changedFiles(root: string, base: string, untracked: readonly string[]): string[] {
+  const tracked = nulList(git(root, ["diff", "--name-only", "-z", "--diff-filter=d", base]) ?? "");
+  return [...new Set([...tracked, ...untracked])];
 }
 
 function checkLockedTests(root: string): string[] {
@@ -222,29 +256,61 @@ function checkLockedTests(root: string): string[] {
     return [];
   }
   const lock = lockedTests(plan);
-  if (lock === null || lock.paths.length === 0) return [];
+  if (lock === null) return [];
+  if (lock.paths.length === 0) {
+    return [
+      `locked tests: the \`Locked tests: ${lock.sha}\` line in NEW-FEAT.md lists no paths, so it locks nothing`,
+    ];
+  }
   if (git(root, ["cat-file", "-e", `${lock.sha}^{commit}`]) === null) {
     return [`locked tests: ${lock.sha} in NEW-FEAT.md is not a commit in this repository`];
   }
+  const listed = git(root, ["ls-tree", "-r", "-z", "--name-only", lock.sha, "--", ...lock.paths]);
+  if (listed === null) return [`locked tests: git ls-tree on ${lock.sha} failed`];
+  const present = nulList(listed);
+  const missing = lock.paths.filter(
+    (path) => !present.some((file) => file === path || file.startsWith(`${path}/`)),
+  );
+  const failures =
+    missing.length === 0
+      ? []
+      : [`locked tests: not in ${lock.sha}, so they lock nothing: ${missing.join(", ")}`];
   const diff = git(root, ["diff", "--no-ext-diff", "--unified=0", lock.sha, "--", ...lock.paths]);
-  if (diff === null) return [`locked tests: git diff against ${lock.sha} failed`];
+  if (diff === null) return [...failures, `locked tests: git diff against ${lock.sha} failed`];
   const removed = removedLines(diff);
   return removed.length === 0
-    ? []
+    ? failures
     : [
+        ...failures,
         `locked tests: ${removed.length} assertion line(s) removed or changed since ${lock.sha}; locked tests only grow (wiki/conventions/testing-patterns.md §Locked tests):\n${removed.slice(0, 20).join("\n")}`,
       ];
 }
 
-/** Runs oxlint on changed files and the locked-tests check on the worktree at `root`; one entry per failure. */
-export function runChecks(root: string): string[] {
-  const base = git(root, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
-  if (base === null) return [];
-  const fs = process.getBuiltinModule("node:fs");
-  const plan = planChecks(changedFiles(root, base), (path) => fs.existsSync(join(root, path)));
+/** Runs the locked-tests check and oxlint on changed files in the worktree at `root`. */
+export function runChecks(root: string, untracked?: readonly string[]): CheckResult {
   const failures = checkLockedTests(root);
+  const base = git(root, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
+  if (base === null) {
+    return {
+      failures,
+      notes: [
+        "no merge base with refs/remotes/origin/main, so lint did not run; `git fetch origin main` and stop again",
+      ],
+    };
+  }
+  const fs = process.getBuiltinModule("node:fs");
+  const listed = untracked ?? untrackedFiles(root) ?? [];
+  const plan = planChecks(changedFiles(root, base, listed), (path) =>
+    fs.existsSync(join(root, path)),
+  );
   if (plan.missingInstall) {
-    return [...failures, "install: no node_modules; run `bun install --frozen-lockfile`"];
+    return {
+      failures: [
+        ...failures,
+        "install: no node_modules. Read what this branch runs first (review-pr Step 2, when another author wrote it), then run `bun install --frozen-lockfile`",
+      ],
+      notes: [],
+    };
   }
   if (plan.lint.length > 0) {
     const vendored = run(root, "bash", ["scripts/verify-vendored.sh", "tools/oxlint/anti-slop"]);
@@ -252,29 +318,115 @@ export function runChecks(root: string): string[] {
       failures.push(`lint: vendored plugin check failed\n${tail(vendored.out)}`);
     else {
       const files = plan.lint.filter((path) => fs.existsSync(join(root, path)));
-      const lint = run(root, "bunx", ["--bun", "oxlint", "-c", "oxlintrc.json", ...files]);
+      const lint = run(root, "bunx", ["--bun", "oxlint", "-c", "oxlintrc.json", "--", ...files]);
       if (lint.status !== 0 && !lint.out.includes("No files found to lint")) {
         failures.push(`lint:\n${tail(lint.out)}`);
       }
     }
   }
-  return failures;
+  return { failures, notes: [] };
 }
 
-function stateFile(key: string): string {
-  const dir = join(process.env.TMPDIR ?? "/tmp", "claude-stop-check");
-  return join(dir, `${key.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
-}
+const stateFile = (transcript: string): string => `${transcript}.stop-check.json`;
 
 const commonDir = (dir: string): string | null =>
   git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
 
+const projectCommon = (() => {
+  let common: string | null | undefined;
+  return (): string | null => {
+    if (common === undefined) {
+      const project = process.env.CLAUDE_PROJECT_DIR;
+      common = project === undefined || project === "" ? null : commonDir(project);
+    }
+    return common;
+  };
+})();
+
+function contentId(path: string): string {
+  const fs = process.getBuiltinModule("node:fs");
+  try {
+    const stat = fs.lstatSync(path);
+    if (stat.isSymbolicLink()) return `link ${fs.readlinkSync(path)}`;
+    if (!stat.isFile()) return stat.isDirectory() ? `dir ${stat.mtimeMs}` : `other ${stat.mtimeMs}`;
+    const hash = createHash("sha256");
+    const buffer = Buffer.alloc(1024 * 1024);
+    const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+      for (;;) {
+        const read = fs.readSync(fd, buffer, 0, buffer.length, null);
+        if (read === 0) break;
+        hash.update(buffer.subarray(0, read));
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    return hash.digest("hex");
+  } catch {
+    return "unreadable";
+  }
+}
+
+function fingerprint(root: string): Fingerprint | null {
+  const head = git(root, ["rev-parse", "HEAD"]);
+  const status = git(root, ["diff", "--name-status", "--no-renames", "-z", "HEAD"]);
+  const untracked = untrackedFiles(root);
+  if (head === null || status === null || untracked === null) return null;
+  const entries = nulList(status);
+  const changed: string[] = [];
+  for (let k = 0; k + 1 < entries.length; k += 2) {
+    if (entries[k] !== "D") changed.push(entries[k + 1] ?? "");
+  }
+  const hashed = [...changed, ...untracked];
+  const objects = hashed.map((path) => contentId(join(root, path))).join("\n");
+  const fs = process.getBuiltinModule("node:fs");
+  let plan = "";
+  try {
+    plan = fs.readFileSync(join(root, "NEW-FEAT.md"), "utf8");
+  } catch {}
+  const installed = fs.existsSync(join(root, "node_modules"));
+  const hash = createHash("sha256")
+    .update(`${head}\n${installed}\n${plan}\n${status}\n${hashed.join("\0")}\n${objects}\n`)
+    .digest("hex");
+  return { hash, untracked };
+}
+
+function readState(transcript: string): StopState | null {
+  const fs = process.getBuiltinModule("node:fs");
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(stateFile(transcript), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const raw: unknown = JSON.parse(fs.readFileSync(fd, "utf8"));
+    if (raw === null || typeof raw !== "object") return null;
+    const state = new Map(Object.entries(raw));
+    const print = state.get("fingerprint");
+    const streak = state.get("streak");
+    return typeof print === "string" && typeof streak === "number"
+      ? { fingerprint: print, streak, blocked: state.get("blocked") === true }
+      : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function writeState(transcript: string, state: StopState): void {
+  const fs = process.getBuiltinModule("node:fs");
+  const file = stateFile(transcript);
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(state), { flag: "wx", mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 export const realIo: StopIo = {
   toplevel: (dir) => git(dir, ["rev-parse", "--show-toplevel"]),
   ours: (root) => {
-    const project = process.env.CLAUDE_PROJECT_DIR;
-    if (project === undefined || project === "") return false;
-    const mine = commonDir(project);
+    const mine = projectCommon();
     return mine !== null && commonDir(root) === mine;
   },
   transcript: (path) => {
@@ -295,50 +447,18 @@ export const realIo: StopIo = {
     const name = git(root, ["branch", "--show-current"]);
     return name === "" ? null : name;
   },
-  fingerprint: (root) => {
-    const head = git(root, ["rev-parse", "HEAD"]);
-    const diff = git(root, ["diff", "--no-ext-diff", "HEAD"]);
-    const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]);
-    if (head === null || diff === null || untracked === null) return null;
+  fingerprint,
+  stateDir: (transcript) => {
     const fs = process.getBuiltinModule("node:fs");
-    let plan = "";
     try {
-      plan = fs.readFileSync(join(root, "NEW-FEAT.md"), "utf8");
-    } catch {}
-    const installed = fs.existsSync(join(root, "node_modules"));
-    const hash = createHash("sha256").update(`${head}\n${installed}\n${plan}\n${diff}\n`);
-    const paths = untracked.split("\n").filter((p) => p !== "");
-    if (paths.length > 0) {
-      const objects = run(root, "git", ["-C", root, "hash-object", "--", ...paths], 10_000);
-      if (objects.status !== 0) return null;
-      hash.update(`${untracked}\n${objects.out}`);
-    }
-    return hash.digest("hex");
-  },
-  readState: (key) => {
-    try {
-      const raw: unknown = JSON.parse(
-        process.getBuiltinModule("node:fs").readFileSync(stateFile(key), "utf8"),
-      );
-      if (raw === null || typeof raw !== "object") return null;
-      const state = new Map(Object.entries(raw));
-      const fingerprint = state.get("fingerprint");
-      const streak = state.get("streak");
-      return typeof fingerprint === "string" && typeof streak === "number"
-        ? { fingerprint, streak, blocked: state.get("blocked") === true }
-        : null;
+      fs.accessSync(dirname(transcript), fs.constants.W_OK);
+      return true;
     } catch {
-      return null;
+      return false;
     }
   },
-  writeState: (key, state) => {
-    try {
-      const fs = process.getBuiltinModule("node:fs");
-      const file = stateFile(key);
-      fs.mkdirSync(join(file, ".."), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(state));
-    } catch {}
-  },
+  readState,
+  writeState,
   runChecks,
 };
 
@@ -350,10 +470,10 @@ async function main(): Promise<void> {
       process.stderr.write("stop-check: not inside a git worktree\n");
       process.exit(1);
     }
-    const failures = runChecks(root);
-    process.stdout.write(
-      failures.length === 0 ? "stop-check: all checks pass\n" : `${failures.join("\n\n")}\n`,
-    );
+    const { failures, notes } = runChecks(root);
+    const lines = [...failures, ...notes.map((note) => `note: ${note}`)];
+    if (failures.length === 0) lines.unshift("stop-check: all checks pass");
+    process.stdout.write(`${lines.join("\n\n")}\n`);
     process.exit(failures.length === 0 ? 0 : 1);
   }
   try {
