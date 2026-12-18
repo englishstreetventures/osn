@@ -39,43 +39,99 @@ export type ControlFill = "ground" | "ink";
  */
 export type ControlFace = "text" | "code" | "claim" | "amount";
 
-const GROUND_HEAD =
-  "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink " +
-  "base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary";
+const EDGE = "base:rounded-ui-field base:border";
+
+const INK_FADE =
+  "base:transition-[color,background-color,border-color] " +
+  "base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))]";
+
+const SHUT =
+  "base:has-[input[aria-invalid=true]]:border-ui-danger " +
+  "base:has-[input:disabled]:cursor-not-allowed base:has-[input:disabled]:opacity-50";
+
+const GROUND_BODY =
+  "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground";
+
+const GROUND_PLACEHOLDER = "base:placeholder:text-ui-ink-secondary";
+
+const GROUND_HEAD = `${GROUND_BODY} ${GROUND_PLACEHOLDER}`;
 
 const GROUND_TAIL =
-  "base:rounded-ui-field base:border " +
+  `${EDGE} ` +
   "base:focus-visible:ring-ui-focus base:focus-visible:outline-none " +
   "base:focus-visible:ring-2 base:focus-visible:ring-offset-2 " +
   "base:aria-[invalid=true]:border-ui-danger " +
   "base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
-const INK_HEAD =
-  "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink " +
+const GROUND_BOX =
+  `${EDGE} ` +
+  "base:has-[input:focus-visible]:ring-ui-focus " +
+  "base:has-[input:focus-visible]:ring-2 base:has-[input:focus-visible]:ring-offset-2 " +
+  SHUT;
+
+const INK_BODY = "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink";
+
+const INK_PLACEHOLDER =
   "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]";
 
+const INK_HEAD = `${INK_BODY} ${INK_PLACEHOLDER}`;
+
 const INK_TAIL =
-  "base:rounded-ui-field base:border " +
+  `${EDGE} ` +
   "base:focus:border-ui-accent " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
-  "base:transition-[color,background-color,border-color] " +
-  "base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-[var(--ease-out,var(--ui-ease-out))] " +
+  `${INK_FADE} ` +
   "base:aria-[invalid=true]:border-ui-danger " +
   "base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
+const INK_BOX =
+  `${EDGE} ` +
+  "base:has-[input:focus]:border-ui-accent " +
+  "base:has-[input:focus-visible]:outline-2 base:has-[input:focus-visible]:outline-offset-2 " +
+  "base:has-[input:focus-visible]:outline-ui-focus " +
+  `${INK_FADE} ${SHUT}`;
+
+interface FillParts {
+  readonly head: string;
+  readonly tail: string;
+  readonly body: string;
+  readonly placeholder: string;
+  readonly box: string;
+}
+
 const CONTROL_FILL = {
-  ground: [GROUND_HEAD, GROUND_TAIL],
-  ink: [INK_HEAD, INK_TAIL],
-} satisfies Readonly<Record<ControlFill, readonly [string, string]>>;
+  ground: {
+    head: GROUND_HEAD,
+    tail: GROUND_TAIL,
+    body: GROUND_BODY,
+    placeholder: GROUND_PLACEHOLDER,
+    box: GROUND_BOX,
+  },
+  ink: {
+    head: INK_HEAD,
+    tail: INK_TAIL,
+    body: INK_BODY,
+    placeholder: INK_PLACEHOLDER,
+    box: INK_BOX,
+  },
+} satisfies Readonly<Record<ControlFill, FillParts>>;
 
 const TYPE_FLOOR = "base:text-base base:sm:text-ui-base";
 
-const CONTROL_PAD = {
-  sm: "base:px-2 base:py-1",
-  md: "base:px-3 base:py-2",
+const CONTROL_SIDES = {
+  sm: "base:px-2",
+  md: "base:px-3",
   form: "base:px-3",
   "form-compact": "base:px-2",
   touch: "base:px-3",
+} satisfies Readonly<Record<ControlSize, string>>;
+
+const CONTROL_PAD = {
+  sm: `${CONTROL_SIDES.sm} base:py-1`,
+  md: `${CONTROL_SIDES.md} base:py-2`,
+  form: CONTROL_SIDES.form,
+  "form-compact": CONTROL_SIDES["form-compact"],
+  touch: CONTROL_SIDES.touch,
 } satisfies Readonly<Record<ControlSize, string>>;
 
 const CONTROL_TYPE = {
@@ -128,6 +184,34 @@ export function isWideBox(size: ControlSize): boolean {
   return size !== "sm" && size !== "form-compact";
 }
 
+interface Parts {
+  readonly fill: FillParts;
+  readonly face: FaceParts;
+  readonly size: ControlSize;
+  readonly type: string;
+  readonly tracking: string;
+}
+
+function partsOf(
+  size: ControlSize | undefined,
+  face: ControlFace | undefined,
+  fill: ControlFill | undefined,
+): Parts {
+  const s = size ?? "md";
+  const f: FaceParts = CONTROL_FACE[face ?? "text"];
+  const ink = fill === "ink";
+  return {
+    fill: CONTROL_FILL[fill ?? "ground"],
+    face: f,
+    size: s,
+    type: f.type ?? (ink ? TYPE_FLOOR : CONTROL_TYPE[s]),
+    tracking: f.tracking ?? (ink ? "base:tracking-ui-normal" : ""),
+  };
+}
+
+const joined = (...classes: readonly (string | undefined)[]) =>
+  classes.filter((c) => c !== undefined && c !== "").join(" ");
+
 /**
  * The control's classes from its parts. `pad` replaces the size's own padding
  * (`Select` and `Textarea` pass theirs); `width: false` leaves out `w-full`
@@ -140,15 +224,11 @@ export function composeControl(
   pad?: string,
   width = true,
 ): string {
-  const s = size ?? "md";
-  const f: FaceParts = CONTROL_FACE[face ?? "text"];
-  const ink = fill === "ink";
-  const [head, tail] = CONTROL_FILL[fill ?? "ground"];
-  const type = f.type ?? (ink ? TYPE_FLOOR : CONTROL_TYPE[s]);
-  const tracking = f.tracking ?? (ink ? "base:tracking-ui-normal" : "");
-  const parts = [f.face, tracking].filter((part) => part !== "").join(" ");
+  const p = partsOf(size, face, fill);
+  const { head, tail } = p.fill;
   const box = width ? `${head} base:w-full ${tail}` : `${head} ${tail}`;
-  return `${box} ${f.pad ?? pad ?? CONTROL_PAD[s]} ${type} ${parts}`;
+  const parts = [p.face.face, p.tracking].filter((part) => part !== "").join(" ");
+  return `${box} ${p.face.pad ?? pad ?? CONTROL_PAD[p.size]} ${p.type} ${parts}`;
 }
 
 /**
@@ -165,4 +245,55 @@ export function controlClass(
   fill?: ControlFill,
 ): string {
   return `${composeControl(size, face, fill)}${extra ? ` ${extra}` : ""}`;
+}
+
+/**
+ * The box for a wrapper that holds one bare `<input>` beside something drawn in
+ * the field, as `UsernameInput` holds its "@": the fill, edge, `field` corner,
+ * height, type and letter-spacing `controlClass` gives at the same size, face
+ * and fill, as a flex row centred on its cross axis. It takes the size's sides
+ * only, since its height is fixed and the input fills it.
+ *
+ * Focus, invalid and disabled are read off the input inside with `has-[…]`: the
+ * ground fill's ring on `:focus-visible`; the ink fill's accent edge on any
+ * focus and its outline on `:focus-visible`; the danger edge on
+ * `aria-invalid="true"`; dimmed on `:disabled`. No placeholder colour, which is
+ * the input's ({@link controlInnerClass}), and no face classes, which set the
+ * value inside it. The caller's string goes last, as in {@link controlClass}.
+ */
+export function controlBoxClass(
+  size: ControlSize | undefined,
+  extra: string | undefined,
+  face?: ControlFace,
+  fill?: ControlFill,
+): string {
+  const p = partsOf(size, face, fill);
+  return joined(
+    "base:flex base:items-center",
+    CONTROL_HEIGHT[p.size],
+    p.fill.body,
+    "base:w-full",
+    p.fill.box,
+    p.face.pad ?? CONTROL_SIDES[p.size],
+    p.type,
+    p.tracking,
+    extra,
+  );
+}
+
+/**
+ * The bare `<input>` inside a {@link controlBoxClass} box: no edge, fill,
+ * padding or outline of its own, the box's full height and whatever width the
+ * row leaves, its font, letter-spacing and colour taken from the box. It keeps
+ * the fill's placeholder colour and the face's classes, which act on the value
+ * and the placeholder inside it.
+ */
+export function controlInnerClass(fill?: ControlFill, face?: ControlFace): string {
+  return joined(
+    "base:h-full base:min-w-0 base:flex-1 base:border-0 base:bg-transparent base:p-0 base:outline-none",
+    "base:[font:inherit] base:[letter-spacing:inherit] base:text-inherit",
+    "base:disabled:cursor-not-allowed",
+    CONTROL_FILL[fill ?? "ground"].placeholder,
+    CONTROL_FACE[face ?? "text"].face,
+  );
 }

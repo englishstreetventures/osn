@@ -2,7 +2,9 @@ import { render } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 
 import {
+  controlBoxClass,
   controlClass,
+  controlInnerClass,
   type ControlFace,
   type ControlFill,
   type ControlSize,
@@ -240,6 +242,24 @@ describe("one class per property", () => {
   });
 });
 
+describe("every size, face and fill", () => {
+  it("returns the strings controlClass and Input returned before the box helper", () => {
+    const strings: Record<string, string> = {};
+    for (const size of [undefined, ...SIZES])
+      for (const face of [undefined, ...FACES])
+        for (const fill of [undefined, ...FILLS]) {
+          const key = `${size ?? "-"} ${face ?? "-"} ${fill ?? "-"}`;
+          strings[`controlClass ${key}`] = controlClass(size, "w-40", face, fill);
+          const { container, unmount } = render(() => (
+            <Input size={size} face={face} fill={fill} />
+          ));
+          strings[`Input ${key}`] = container.firstElementChild!.className;
+          unmount();
+        }
+    expect(strings).toMatchSnapshot();
+  });
+});
+
 describe("the ink fill", () => {
   it("keeps the 16px floor below 640px and the base step above, at every size, but for the claim face", () => {
     for (const size of SIZES) {
@@ -265,5 +285,53 @@ describe("the ink fill", () => {
     expect(c).not.toContain("base:sm:text-ui-base");
     expect(c).toContain("base:tracking-ui-wider");
     expect(c).not.toContain("base:tracking-ui-normal");
+  });
+});
+
+describe("the box around an input", () => {
+  it("carries the corner, height and sides, and draws focus from the input inside", () => {
+    const c = controlBoxClass("md", undefined).split(" ");
+    expect(c).toEqual(
+      expect.arrayContaining([
+        "base:rounded-ui-field",
+        "base:h-9",
+        "base:px-3",
+        "base:has-[input:focus-visible]:ring-2",
+      ]),
+    );
+    expect(c.filter((x) => x.startsWith("base:focus-visible:"))).toEqual([]);
+    expect(c.filter((x) => x.startsWith("base:py-"))).toEqual([]);
+    expect(c.filter((x) => x.includes("placeholder:"))).toEqual([]);
+  });
+
+  it("turns the ink edge to the accent on any focus and to the danger when the input is invalid", () => {
+    const c = controlBoxClass("md", undefined, undefined, "ink").split(" ");
+    expect(c).toEqual(
+      expect.arrayContaining([
+        "base:border-ui-ink/55",
+        "base:has-[input:focus]:border-ui-accent",
+        "base:has-[input[aria-invalid=true]]:border-ui-danger",
+      ]),
+    );
+  });
+
+  it("never sets padding, type size or letter-spacing twice, and never top or bottom padding", () => {
+    for (const size of SIZES)
+      for (const face of FACES)
+        for (const fill of FILLS) {
+          const c = controlBoxClass(size, undefined, face, fill);
+          const where = `${size} ${face} ${fill}`;
+          expectOnePerProperty(c, where);
+          expect([where, setting(c, /^py-/)]).toEqual([where, []]);
+        }
+  });
+});
+
+describe("the input inside the box", () => {
+  it("takes the fill's placeholder colour", () => {
+    expect(controlInnerClass().split(" ")).toContain("base:placeholder:text-ui-ink-secondary");
+    expect(controlInnerClass("ink").split(" ")).toContain(
+      "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]",
+    );
   });
 });
