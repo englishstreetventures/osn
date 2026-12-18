@@ -388,9 +388,10 @@ function NameLabel(props: {
     }
     const way = screen();
     const anchor = way.x > 0.35 ? "start" : way.x < -0.35 ? "end" : "middle";
-    const lift = anchor === "middle" ? way.y * props.size * 0.7 : 0;
+    const across = anchor === "middle" ? way.x * out : Math.sign(way.x) * out;
+    const down = way.y * out + (anchor === "middle" ? way.y * props.size * 0.7 : 0);
     return {
-      transform: `translate(${x()} ${y()}) rotate(${-props.turn}) translate(0 ${lift})`,
+      transform: `translate(${props.chair.x} ${props.chair.y}) rotate(${-props.turn}) translate(${across} ${down})`,
       anchor,
     };
   };

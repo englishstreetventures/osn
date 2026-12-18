@@ -252,6 +252,17 @@ function inBody(t: SeatingTable, group: SVGGraphicsElement, point: DOMPoint): bo
   return Math.abs(local.x) <= body.w / 2 + 0.01 && Math.abs(local.y) <= body.h / 2 + 0.01;
 }
 
+function circleMeetsBox(c: { x: number; y: number; r: number }, box: DOMRect): boolean {
+  const nx = Math.max(box.left, Math.min(c.x, box.right));
+  const ny = Math.max(box.top, Math.min(c.y, box.bottom));
+  return Math.hypot(nx - c.x, ny - c.y) < c.r;
+}
+
+const discOf = (circle: Element) => {
+  const r = circle.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
+};
+
 describe("the floor plan in Chromium", () => {
   it("puts every chair where the geometry says, round, long turned 90° and top", async () => {
     await page.viewport(1280, 900);
@@ -271,19 +282,34 @@ describe("the floor plan in Chromium", () => {
         const dy = Math.round((got.y - want.y) * 10) / 10;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) off.push({ table: t.name, i, dx, dy });
       });
+      const body = tableBody(t);
+      const corners = body.round
+        ? [
+            [-body.r, -body.r],
+            [body.r, body.r],
+          ]
+        : [
+            [-body.w / 2, -body.h / 2],
+            [body.w / 2, -body.h / 2],
+            [body.w / 2, body.h / 2],
+            [-body.w / 2, body.h / 2],
+          ];
+      const onScreen = corners.map(([x, y]) => new DOMPoint(x, y).matrixTransform(ctm));
+      const want = {
+        left: Math.min(...onScreen.map((p) => p.x)),
+        top: Math.min(...onScreen.map((p) => p.y)),
+        right: Math.max(...onScreen.map((p) => p.x)),
+        bottom: Math.max(...onScreen.map((p) => p.y)),
+      };
+      const got = topOf(group).getBoundingClientRect();
+      for (const side of ["left", "top", "right", "bottom"] as const) {
+        const d = Math.round((got[side] - want[side]) * 10) / 10;
+        if (Math.abs(d) > 0.5) off.push({ table: t.name, top: side, d });
+      }
     }
     expect(off).toEqual([]);
   });
 
-  it("draws the plan at desktop width, dark, with a table chosen", async () => {
-    await page.viewport(1280, 900);
-    await theme("dark");
-    renderFloor();
-    await waitFor(() => expect(floorSvg()).toBeTruthy());
-    await pick("Table 1");
-    expect(tableButton("Table 1").getAttribute("aria-pressed")).toBe("true");
-    await page.screenshot({ path: `${ARTIFACTS}/floor-desktop-dark.png` });
-  });
   for (const viewport of [
     { name: "1280", width: 1280, height: 900 },
     { name: "390", width: 390, height: 844 },
@@ -338,7 +364,7 @@ describe("the floor plan in Chromium", () => {
     });
   }
 
-  it("at 390px keeps chairs at least 18px, names apart, and the sideways scroll in its own box", async () => {
+  it("at 390px keeps chairs at least 18px, names apart and outside their chairs, and the sideways scroll in its own box", async () => {
     await page.viewport(390, 844);
     await theme("light");
     renderFloor();
@@ -355,6 +381,7 @@ describe("the floor plan in Chromium", () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
     const clashes: string[] = [];
+    const misplaced: string[] = [];
     for (const t of TABLES) {
       await pick(t.name);
       const labels = [...floorSvg().querySelectorAll("[data-name-label]")];
@@ -365,6 +392,28 @@ describe("the floor plan in Chromium", () => {
         ).toBeGreaterThanOrEqual(LABEL_MIN_PX - 0.01);
       }
       const boxes = labels.map((label) => label.getBoundingClientRect());
+      const group = tableButton(t.name);
+      const top = topOf(group);
+      const topBox = top.getBoundingClientRect();
+      const centre = centreOf(top);
+      const seated = [...group.querySelectorAll<SVGGElement>(":scope > [data-chair]")]
+        .filter((chair) => chair.dataset.chair !== "empty")
+        .map((chair) => discOf(chair.querySelector("circle")!));
+      expect(seated).toHaveLength(labels.length);
+      boxes.forEach((box, i) => {
+        const word = `${t.name}: ${labels[i]!.textContent}`;
+        if (seated.some((disc) => circleMeetsBox(disc, box)))
+          misplaced.push(`${word} over a chair`);
+        const overTop =
+          top.tagName === "circle" ? circleMeetsBox(discOf(top), box) : overlap(box, topBox);
+        if (overTop) misplaced.push(`${word} over the top`);
+        const labelOut = Math.hypot(
+          box.left + box.width / 2 - centre.x,
+          box.top + box.height / 2 - centre.y,
+        );
+        const chairOut = Math.hypot(seated[i]!.x - centre.x, seated[i]!.y - centre.y);
+        if (labelOut <= chairOut) misplaced.push(`${word} on the table's side of its chair`);
+      });
       boxes.forEach((a, i) =>
         boxes.slice(i + 1).forEach((b, j) => {
           if (overlap(a, b))
@@ -375,6 +424,7 @@ describe("the floor plan in Chromium", () => {
       );
     }
     expect(clashes).toEqual([]);
+    expect(misplaced).toEqual([]);
 
     await pick("Table 1");
     frame().scrollLeft = 0;
@@ -505,6 +555,31 @@ describe("the floor plan in Chromium", () => {
     }
   });
 
+  it("draws a turned long table's focus ring round every one of its chairs", async () => {
+    await page.viewport(1280, 900);
+    const long = table("Long", { kind: "long", capacity: 8, xCm: 1400, yCm: 900, rotation: 90 });
+    renderFloor({ tables: [long], guests: [], features: [] });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const group = tableButton("Long");
+    group.focus();
+    await userEvent.keyboard("{Enter}");
+    const ring = group.querySelector(":scope > rect")!;
+    expect(getComputedStyle(ring).visibility).toBe("visible");
+    const outer = ring.getBoundingClientRect();
+    const chairs = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+    const cut = chairs
+      .map((circle) => circle.getBoundingClientRect())
+      .filter(
+        (box) =>
+          box.left < outer.left ||
+          box.top < outer.top ||
+          box.right > outer.right ||
+          box.bottom > outer.bottom,
+      );
+    expect(chairs).toHaveLength(8);
+    expect(cut).toEqual([]);
+  });
+
   it("gives every chair state a shape cue and an edge at 3:1, in both themes", async () => {
     await page.viewport(1280, 900);
     const failures: object[] = [];
@@ -539,6 +614,10 @@ describe("the floor plan in Chromium", () => {
         const glyph = cssColour(chair(state).querySelector("[data-glyph]")!, "color");
         const ratio = contrastRatio(glyph, fill)!;
         if (ratio < WCAG_TEXT_MIN) failures.push({ name, state, ratio });
+      }
+      if (name === "dark") {
+        await pick("Table 1");
+        await page.screenshot({ path: `${ARTIFACTS}/floor-desktop-dark.png` });
       }
       cleanup();
     }
