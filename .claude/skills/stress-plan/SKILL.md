@@ -92,7 +92,9 @@ finds missing. Each is cheap to add now and expensive to discover later:
 The **`attacker`** agent (`.claude/agents/attacker.md`). A fresh context
 reading cold is the point: it does not inherit your reasoning
 and cannot agree with you out of habit. Never continue your own session for
-this, and never dispatch the agent that wrote the plan.
+this, and never dispatch the agent that wrote the plan. If the Agent tool
+rejects `attacker`, the session predates the definition: start a new session
+(`pick-agent` §A session older than the definition).
 
 The prompt, adapted to the plan's path:
 
