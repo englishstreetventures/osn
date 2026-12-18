@@ -1,7 +1,9 @@
+import { CONTROL_HEIGHT } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import "@testing-library/jest-dom/vitest";
 import type { JSX } from "@solidjs/web";
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Button, {
@@ -727,12 +729,121 @@ describe("UsernameInput", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("puts the caller's class on the row of @ and box, not on the box", () => {
-    const { getByRole } = render(() => <UsernameInput class="w-40" />);
+  it("puts the caller's class on the box that holds the @ and the input", () => {
+    const { getByRole, getByText } = render(() => <UsernameInput class="w-40" />);
     const input = getByRole("textbox");
-    const row = input.closest("div");
-    expect(row?.classList.contains("w-40")).toBe(true);
-    expect(input.classList.contains("w-40")).toBe(false);
+    const box = input.parentElement!;
+    expect([
+      box.classList.contains("w-40"),
+      box.classList.contains("base:rounded-ui-field"),
+      box.contains(getByText("@")),
+      input.classList.contains("w-40"),
+    ]).toEqual([true, true, true, false]);
+  });
+
+  it("the @ is hidden from assistive tech and not in the value", () => {
+    const typed: string[] = [];
+    const { getByRole, getByText } = render(() => (
+      <UsernameInput onInput={(e) => typed.push(e.currentTarget.value)} />
+    ));
+    const input = getByRole("textbox") as HTMLInputElement;
+    expect(getByText("@")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.input(input, { target: { value: "alice" } });
+    expect([input.value, typed]).toEqual(["alice", ["alice"]]);
+  });
+
+  it("combobox attributes and handlers reach the input", () => {
+    const keys: string[] = [];
+    const [active, setActive] = createSignal("o1");
+    const { getByRole } = render(() => (
+      <UsernameInput
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="l"
+        aria-autocomplete="list"
+        aria-activedescendant={active()}
+        onKeyDown={(e) => keys.push(e.key)}
+      />
+    ));
+    const combobox = getByRole("combobox");
+    expect(combobox.tagName).toBe("INPUT");
+    expect([
+      combobox.getAttribute("aria-expanded"),
+      combobox.getAttribute("aria-controls"),
+      combobox.getAttribute("aria-autocomplete"),
+      combobox.getAttribute("aria-activedescendant"),
+    ]).toEqual(["true", "l", "list", "o1"]);
+    setActive("o2");
+    flush();
+    expect(combobox.getAttribute("aria-activedescendant")).toBe("o2");
+    fireEvent.keyDown(combobox, { key: "ArrowDown" });
+    expect(keys).toEqual(["ArrowDown"]);
+  });
+
+  it("a caller's ref receives the input", () => {
+    let got: HTMLInputElement | undefined;
+    const { getByRole } = render(() => (
+      <UsernameInput ref={(el: HTMLInputElement) => (got = el)} />
+    ));
+    expect(got).toBe(getByRole("textbox"));
+  });
+
+  it("pressing the @ focuses the input and fires the caller's onFocus once; not when disabled", () => {
+    const focused: string[] = [];
+    const { getAllByRole, getAllByText } = render(() => (
+      <>
+        <UsernameInput aria-label="open" onFocus={() => focused.push("open")} />
+        <UsernameInput aria-label="shut" disabled onFocus={() => focused.push("shut")} />
+      </>
+    ));
+    const [open, shut] = getAllByRole("textbox");
+    const [openAt, shutAt] = getAllByText("@");
+    expect(fireEvent.mouseDown(openAt!)).toBe(false);
+    expect(document.activeElement).toBe(open);
+    fireEvent.mouseDown(shutAt!);
+    expect(document.activeElement).not.toBe(shut);
+    expect(focused).toEqual(["open"]);
+  });
+
+  it("leaves a press on the input itself, and any but the main button, to the browser", () => {
+    const { getByRole, getByText } = render(() => <UsernameInput />);
+    const input = getByRole("textbox");
+    expect(fireEvent.mouseDown(input)).toBe(true);
+    expect(fireEvent.mouseDown(getByText("@"), { button: 2 })).toBe(true);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("placeholder defaults to one space, the caller's wins", () => {
+    const { getByRole } = render(() => (
+      <>
+        <UsernameInput aria-label="none" />
+        <UsernameInput aria-label="own" placeholder="alice" />
+        <UsernameInput aria-label="empty" placeholder="" />
+      </>
+    ));
+    const placeholder = (name: string) =>
+      getByRole("textbox", { name }).getAttribute("placeholder");
+    expect([placeholder("none"), placeholder("own"), placeholder("empty")]).toEqual([
+      " ",
+      "alice",
+      " ",
+    ]);
+  });
+
+  it("size reaches the box, not the input", () => {
+    const { getByRole } = render(() => <UsernameInput size="form" />);
+    const input = getByRole("textbox");
+    const height = CONTROL_HEIGHT.form;
+    expect([
+      input.parentElement!.classList.contains(height),
+      input.classList.contains(height),
+    ]).toEqual([true, false]);
+  });
+
+  it("the face's markup lands on the input", () => {
+    const { getByRole } = render(() => <UsernameInput face="claim" />);
+    expect(getByRole("textbox")).toHaveAttribute("autocapitalize", "characters");
   });
 });
 
