@@ -333,7 +333,21 @@ describe("dashboard-route", () => {
       expect(isSubOf("guests", "codes")).toBe(false);
       expect(isSubOf("invite", "codes")).toBe(true);
       expect(isSubOf("overview", "index")).toBe(true);
-      expect(isSubOf("seating", "index")).toBe(true);
+      expect(isSubOf("seating", "list")).toBe(true);
+      expect(isSubOf("seating", "floor")).toBe(true);
+      expect(isSubOf("seating", "index")).toBe(false);
+    });
+
+    it("opens Seating on List, keeps Floor in the address, and reads the old index as List", () => {
+      expect(parseRoute("#/w/wed_1/seating").sub).toBe("list");
+      expect(parseRoute("#/w/wed_1/seating/floor").sub).toBe("floor");
+      expect(parseRoute("#/w/wed_1/seating/index").sub).toBe("list");
+      expect(
+        serializeRoute({ view: "weddings", weddingId: "wed_1", module: "seating", sub: "list" }),
+      ).toBe("#/w/wed_1/seating");
+      expect(
+        serializeRoute({ view: "weddings", weddingId: "wed_1", module: "seating", sub: "floor" }),
+      ).toBe("#/w/wed_1/seating/floor");
     });
   });
 });
