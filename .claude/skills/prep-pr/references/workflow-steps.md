@@ -1,6 +1,6 @@
 # The steps that need a repository, a network, or a person
 
-These four live here to keep `SKILL.md` short. Each is a real part of preparing
+These three live here to keep `SKILL.md` short. Each is a real part of preparing
 a pull request, and none can run with no network, no package manager or nobody
 to answer a question.
 

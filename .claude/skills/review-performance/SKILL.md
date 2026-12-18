@@ -203,8 +203,8 @@ Ten more sections live in `references/checklists.md`: **Loops and batching**,
 **Indexes**, **Unbounded reads**, **Effect runtime**, **Client fetches**,
 **SolidJS reactivity**, **Bundle and loading**, **Layout and event handlers**,
 **Build and deploy** and **Changesets**. They are there to keep this page
-short, not because they matter less — open the file whenever Step 1 routes to one of them, and work
-it exactly as you would a section on this page.
+short, not because they matter less — open the file whenever Step 1 routes to
+one of them, and work it exactly as you would a section on this page.
 
 Two are worth carrying in your head. **A build step that fails and still exits
 `0` ships a broken artefact**, and the layers that swallow it are a provider

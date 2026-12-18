@@ -240,9 +240,10 @@ The same ordering catches Step 5's `comment-delta.ts`, which reads the commit
 range too and reports a stale figure until the work is committed.
 
 `validate-changesets.sh` is the authority and needs no network and no install —
-shell and `jq`. It fails on the mistake CI catches: a package name that is in
-no workspace. Your own reading of the frontmatter is the
-cross-check, not the verdict.
+shell and `jq`. It fails on a package name that is in no workspace, and on a
+changeset mixing a version-less package with a versioned one; every package
+carries a version, so the first is the one to expect. Your own reading of the
+frontmatter is the cross-check, not the verdict.
 
 **A name that does not match a `package.json` `name` field fails CI** at
 `changeset version` with "package not in workspace" — `osn-api` where the
@@ -303,7 +304,7 @@ On `trivial`, run the gates inline instead: Step 2's changeset check, and the wi
 
 The verdict still caps either tier: `trivial` runs no agent, and `trivial-tests` only the `review-tests` agent; no lens the verdict does not call for is added. On either tier, the end-to-end suite runs locally only when the branch adds or changes a flow, and then only each changed flow, once (`bun run --cwd tools/e2e e2e <flow>`); `review-tests` says what to read in its `results.json`. Not `bun run test:e2e:repro`, which runs the whole suite twice; the daily `E2E determinism` job runs that. CI's `E2E` job runs the suite on every pull request, so a local run for any other change repeats it; the same holds for a whole package suite the diff does not touch. The suite's ports are fixed for the whole machine, so while another worktree's run holds them, wait; never stop it (`wiki/conventions/testing-patterns.md` §What one run does).
 
-Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
+Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer`, the session predates the definition: start a new session (`pick-agent` §A session older than the definition). Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
 
 **On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. Settle Step 5's question about unrelated changes before dispatching: a split decided after the lenses start wastes them.
 
@@ -339,7 +340,7 @@ for f in $(git diff --name-only "$FORK" -- 'package.json' '*/package.json'); do
 done
 ```
 
-**Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that may edit this branch writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
+**Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
 ---
 
@@ -471,12 +472,12 @@ Re-rating it afterwards to make it deferrable is the failure mode this rule
 exists to prevent — the same contamination as re-rating an issue's complexity
 once its token cost is on screen.
 
-Make the fixes as Step 4 writes the tests: yourself when this session may edit
-the branch and a fix is a handful of edits; otherwise dispatched, `mechanic`
-when the finding spells out the fix and `implementer` when it needs a design,
-one code-writing agent in the worktree at a time. A fix that adds an export or
-a route writes its tests in the same change. Then commit (Step 3), re-run the gates the fixes touched —
-Step 4's build and tests, not its review agent — and go to Step 7. **The
+Make the fixes as Step 4 writes the tests: yourself when this session owns the
+branch, is not an orchestrator, and a fix is a handful of edits; otherwise
+dispatched, `mechanic` when the finding spells out the fix and `implementer`
+when it needs a design, one code-writing agent in the worktree at a time. A fix
+that adds an export or a route writes its tests in the same change. Then commit
+(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The
 reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix
 round, a rebase or a merge of `main`. Only a later commit that changes code
 gets a delta review, of that commit alone. Tell the user what you are fixing and where; ask only about a finding

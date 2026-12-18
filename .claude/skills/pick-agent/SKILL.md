@@ -67,10 +67,10 @@ sent from an `implementer` therefore runs at the implementer's settings because
 of who sent it, not because anyone chose them, and it carries none of the
 definition's rules — `reviewer`'s ban on changing the checkout, for one.
 
-Review, plan-attack and whole-task work always go to their definition. `prep-pr`
-reviews are where a `general-purpose` dispatch most often slips in;
-`analyse-sessions` gives the current split. `general-purpose` is right only for one-off research, a probe of
-the harness, or a skill's own eval run — work no definition describes.
+Review, plan-attack and whole-task work always go to their definition;
+`analyse-sessions` shows where `general-purpose` dispatches still happen.
+`general-purpose` is right only for one-off research, a probe of the harness,
+or a skill's own eval run — work no definition describes.
 
 A plugin skill's dispatch template is not a licence either.
 `superpowers:subagent-driven-development` hard-codes `general-purpose` and picks
@@ -88,9 +88,11 @@ before a definition existed rejects its name. Dispatch the definition on the
 same tier instead — `implementer` for `designer`, `mechanic` for
 `design-mechanic` — with everything below the chosen definition's frontmatter
 pasted into the brief. It carries the rules but runs at the stand-in's
-settings; say so in your sentence. `reviewer` and `attacker` have no stand-in:
-their tool grant holds no `Edit`, which is why reviewers may share a worktree,
-and no other definition keeps that limit. Start a new session instead.
+settings; say so in your sentence. `reviewer` and `attacker` have no stand-in.
+Reviewers may share a worktree because their definitions grant no `Edit` and
+forbid changing the checkout; a stand-in pasted from another definition keeps
+the rule but not the tool limit, and the read-only `explorer` and `shepherd`
+cannot run a review skill. Start a new session instead.
 
 ## Pass no `model` and no `effort`
 

@@ -37,7 +37,7 @@ The classes below are split out of `SKILL.md`, which keeps only the two checked 
 
 - New production-touching code path that logs an admin action (operator querying / modifying user data) without writing an `admin_actions` audit row (planned in `wiki/compliance/access-control.md`). All operator data access must be attributable, logged, and reviewable.
 - New service that does not carry the `@shared/observability/elysia` plugin (RED metrics, request ID, `/health`, `/ready`, redacted logs) — CC4 monitoring + CC7 system operations.
-- New third-party dependency added without a documented decision (changeset note acceptable). Surfaces SCA / supply-chain risk; `bun audit --audit-level=high` runs in the pre-push hook (`lefthook.yml`) and daily on `main` (`.github/workflows/main-audit.yml`).
+- New third-party dependency added without a documented decision (changeset note acceptable). Surfaces SCA / supply-chain risk; `bun audit --audit-level=high` runs in the pre-push hook (`lefthook.yml`), which a push can skip, and daily on `main` after merge (`.github/workflows/main-audit.yml`). No pull-request check runs it, so a new dependency is reviewed here.
 - Changes to GitHub branch protection, codeowners, required status checks, or CI hooks — change-management evidence (CC8). Flag and require named reviewer.
 - Changes to access mechanisms — new role, new bearer-token type, new step-up gate, new ARC scope, new admin endpoint — without a corresponding update to `wiki/compliance/access-control.md` or the planned quarterly matrix.
 - Changes to backup, restore, or DR-relevant code (database connection pooling, batch jobs, sweepers) — A1 availability evidence; flag for [[backup-dr]] cross-reference.

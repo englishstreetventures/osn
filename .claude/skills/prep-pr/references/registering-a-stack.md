@@ -18,4 +18,4 @@ gh stack checkout <stack-number>                         # confirm — number th
 
 If the extension is missing and cannot be installed (a remote environment with no network), say so and stop there. The base chain is already correct, so the diffs and merge order hold; the stack can be registered later from any machine.
 
-Merge order and rebase rules are in `[[wiki/conventions/stacked-prs]]`.
+Merge order and rebase rules are in `wiki/conventions/stacked-prs.md`.

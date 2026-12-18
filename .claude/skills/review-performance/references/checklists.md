@@ -1,9 +1,8 @@
 # The rest of the performance checklist
 
 The sections here are kept out of `SKILL.md` to keep it short. They are not
-less important — an unbounded read on a hot
-path is the worst thing in this file — they are simply not what a diff in this
-repo usually contains.
+less important — an unbounded read on a hot path is the worst thing in this
+file — they are simply not what a diff in this repo usually contains.
 
 **Open this file when Step 1's routing table sends you here.** Work the section
 it names one bullet at a time, exactly as you would a section in `SKILL.md`:
