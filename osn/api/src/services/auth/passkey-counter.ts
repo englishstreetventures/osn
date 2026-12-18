@@ -1,10 +1,12 @@
 import { type NewPasskey, type Passkey, passkeys } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, lt } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { PASSKEY_LAST_USED_COALESCE_MS } from "./constants";
+import { fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
+import { PASSKEY_LAST_USED_COALESCE } from "./constants";
 import { DatabaseError } from "./errors";
 
 /**
@@ -18,7 +20,7 @@ import { DatabaseError } from "./errors";
  * deleted since it was read — and the caller refuses the assertion.
  *
  * `last_used_at` is coalesced, as sessions' is: written only once
- * `PASSKEY_LAST_USED_COALESCE_MS` has passed since the value `pk` carries.
+ * `PASSKEY_LAST_USED_COALESCE` has passed since the value `pk` carries.
  */
 export const recordAssertion = (
   pk: Pick<Passkey, "id" | "lastUsedAt">,
@@ -26,12 +28,18 @@ export const recordAssertion = (
 ): Effect.Effect<boolean, DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowMs = Date.now();
-    const nowSec = Math.floor(nowMs / 1000);
+    const at = now();
+    const nowSec = toEpochSeconds(at);
     const updates: Partial<Pick<NewPasskey, "counter" | "lastUsedAt" | "updatedAt">> = {
       counter: newCounter,
     };
-    if (!pk.lastUsedAt || nowMs - pk.lastUsedAt * 1000 >= PASSKEY_LAST_USED_COALESCE_MS) {
+    if (
+      !pk.lastUsedAt ||
+      Temporal.Instant.compare(
+        at,
+        fromEpochSeconds(pk.lastUsedAt).add(PASSKEY_LAST_USED_COALESCE),
+      ) >= 0
+    ) {
       updates["lastUsedAt"] = nowSec;
       updates["updatedAt"] = nowSec;
     }

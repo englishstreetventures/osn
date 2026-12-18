@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-18
 ---
 # Seating chart
 
@@ -46,9 +46,15 @@ others reference is rebuilt.
 | `event_id` | `text` NOT NULL | |
 | `name` | `text` NOT NULL | 1–80 characters, trimmed |
 | `selected` | `integer` NOT NULL | boolean, default 0; the plan in use |
+| `room_ratio` | `text` NOT NULL | default `'3:2'`; one of 1:1, 4:3, 3:2, 16:9, 2:1 |
+| `room_width_cm`, `room_length_cm` | `integer` | the room's real size, both or neither; NULL is a ratio room, nominally 28 m wide |
 | `created_at`, `updated_at` | `integer` NOT NULL | |
 
 - **`(event_id, wedding_id)` → `events(id, wedding_id)` ON DELETE CASCADE.**
+- **The room is a known size**, by the triggers `seating_plans_room_known` (on
+  INSERT) and `seating_plans_room_known_update`, which abort with "seating room
+  is not a known size": a ratio from the list, and a real size of 100–12,000 cm
+  a side, both set or neither.
 - **`seating_plans_event_id_uniq (event_id, id)`** — the probe an event delete
   cascades through, and the index an event's plans are read by.
 - **`seating_plans_one_selected_per_event (event_id) WHERE selected = 1`** — at
@@ -69,6 +75,11 @@ others reference is rebuilt.
 | `name` | `text` NOT NULL | 1–80 characters, trimmed |
 | `capacity` | `integer` NOT NULL | 1–100; the API refuses a seat past it |
 | `sort_order` | `integer` NOT NULL | default 0; order of the plan's tables |
+| `kind` | `text` NOT NULL | default `'round'`; `round`, `long` or `top` (the top table) |
+| `x_cm`, `y_cm` | `integer` | the table's centre from the room's top-left, 0–12,000; both or neither, NULL is not placed yet |
+| `rotation` | `integer` NOT NULL | default 0; degrees, `seating_tables_rotation_ck` 0–359 |
+| `seats_a` | `integer` | chairs on side A of a long table, `seating_tables_seats_a_ck` 0–100; NULL for any other kind. Readers clamp it to the capacity |
+| `renumber_token` | `text` | the last chair-count change's nonce, which gates the rest of its batch; never read by the portal |
 | `created_at`, `updated_at` | `integer` NOT NULL | |
 
 - **`(event_id, wedding_id)` → `events(id, wedding_id)` ON DELETE CASCADE.** A
@@ -92,6 +103,13 @@ others reference is rebuilt.
   or `wedding_id`), which abort with "seating table plan is not a plan of its
   event". A column added by ADD COLUMN cannot carry the composite foreign key
   that would say it.
+- **A table's layout is a known shape and place**, by the triggers
+  `seating_tables_layout_known` and `seating_tables_layout_known_update` (on
+  an UPDATE of `kind`, `seats_a`, `x_cm` or `y_cm`), which abort with "seating
+  table layout is not a known shape or place": an unknown kind, a long table
+  with no `seats_a`, a position with one coordinate set, or one outside
+  0–12,000. A long table's sides are `seats_a` and `capacity − seats_a`;
+  chairs 0 to `seats_a − 1` are side A.
 - **`seating_tables_event_id_uniq (event_id, id)`** — the parent key of the
   seats' `(table_id, event_id)` foreign key, and the probe an event delete
   cascades through.
@@ -109,9 +127,20 @@ others reference is rebuilt.
 | `plan_id` | `text` | the table's plan, repeated |
 | `event_id` | `text` NOT NULL | the table's event, repeated |
 | `guest_id` | `text` NOT NULL | |
+| `seat` | `integer` | the guest's chair at the table, from 0; `seating_assignments_seat_ck` ≥ 0. NULL is seated with no chair: a row written by the Worker before chairs, or one past capacity when the chairs migration ran |
 | `created_at` | `integer` NOT NULL | |
 
 - **PK `(table_id, guest_id)`.**
+- **One guest a chair**, by the triggers `seating_assignments_one_per_chair`
+  (after INSERT) and `seating_assignments_one_per_chair_update` (after an
+  UPDATE of `seat`), which abort with "seating chair is taken" when another row
+  at the table holds the same chair. A trigger and not a unique index, because
+  a Renumber moves chairs in a batch whose order a unique index would refuse.
+- **A move drops a chair it cannot keep**: `seating_assignments_move_drops_chair`
+  (after an UPDATE of `table_id`) sets `seat` to NULL when the chair carried
+  over is taken or past the new table's capacity. The API always names the
+  chair; the trigger is for the Worker before chairs, which moves a row and
+  leaves `seat` as it was.
 - **Unique `(plan_id, guest_id)` — a guest sits at no more than one table per
   plan**, and a plan is one event's. The database refuses a second seat
   whatever writes it: `UNIQUE constraint failed: seating_assignments.plan_id,
@@ -132,11 +161,34 @@ others reference is rebuilt.
   foreign key with a NULL column is not checked, so the trigger's UPDATE is
   what the composite key and the unique index check.
 
+### `seating_features`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `text` PK | `sft_<uuid>`; `sft_` and 32 hex digits when a copy mints it |
+| `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
+| `plan_id` | `text` NOT NULL | references `seating_plans(id)`, ON DELETE CASCADE |
+| `kind` | `text` NOT NULL | `dance`, `stage`, `bar` or `doors` (`seating_features_kind_ck`) |
+| `name` | `text` NOT NULL | 1–80 characters |
+| `x_cm`, `y_cm` | `integer` NOT NULL | the centre, 0–12,000 |
+| `rotation` | `integer` NOT NULL | default 0; 0–359 |
+| `width_cm`, `length_cm` | `integer` NOT NULL | 50–12,000 |
+| `created_at`, `updated_at` | `integer` NOT NULL | |
+
+- A room's dance floor, stage, bar or doors, drawn on the floor view. A leaf:
+  nothing refers to it, so its rules are CHECKs.
+- **A feature's plan is a plan of its wedding**, by the triggers
+  `seating_features_plan_of_wedding` and `_update`, which abort with "seating
+  feature plan is not a plan of its wedding".
+- `seating_features_plan_idx (plan_id)` is the read and the plan-delete
+  cascade; `seating_features_wedding_idx (wedding_id)` the wedding purge's.
+- Holds no guest. A copy copies a plan's features with its tables.
+
 ### `seating_copy_budget`
 
 | Column | Type | Notes |
 |---|---|---|
-| `wedding_id` | `text` NOT NULL | → `weddings(id)` ON DELETE CASCADE |
+| `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
 | `day` | `text` NOT NULL | `YYYY-MM-DD`, UTC |
 | `copied` | `integer` NOT NULL | default 0; tables and seats copied that day |
 
@@ -146,7 +198,7 @@ others reference is rebuilt.
 - Holds no name and no guest: one count per wedding per day. A copy deletes
   every earlier day's rows, any wedding's, in its own batch.
 
-No index on any of the three chart tables leads with `wedding_id`, and none on
+No index on any of the chart tables but `seating_features` leads with `wedding_id`, and none on
 the seats with `guest_id`. Every statement reaches a plan by its `id` or its event, a
 table by its `id`, its plan or its event, and a seat by its table, its plan or
 its event, scoping to a wedding through `events`.
@@ -215,19 +267,21 @@ to each other's routes.
 | PUT | `/seating/events/:eventId/selected-plan` `{planId}` | `weddingEditor` + Gold |
 | POST | `/seating/events/:eventId/tables` `{name, capacity}` | `weddingEditor` + Gold |
 | PATCH | `/seating/events/:eventId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold |
-| PUT | `/seating/events/:eventId/guests/:guestId` `{tableId \| null}` | `weddingEditor` + Gold |
+| PUT | `/seating/events/:eventId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold |
 | PATCH | `/seating/plans/:planId` `{name}` | `weddingEditor` + Gold |
 | DELETE | `/seating/plans/:planId` | `weddingEditor` + Gold + the plan limiter |
 | POST | `/seating/plans/:planId/tables` `{name, capacity}` | `weddingEditor` + Gold |
 | PATCH | `/seating/plans/:planId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold |
-| PUT | `/seating/plans/:planId/guests/:guestId` `{tableId \| null}` | `weddingEditor` + Gold |
-| PATCH | `/seating/tables/:tableId` `{name?, capacity?}` | `weddingEditor` + Gold |
+| PUT | `/seating/plans/:planId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold |
+| PATCH | `/seating/tables/:tableId` `{name?, capacity?, unseat?}` | `weddingEditor` + Gold |
 | DELETE | `/seating/tables/:tableId` | `weddingEditor` + Gold |
 | GET | `/seating.csv[?plans=all]` | `weddingOwner` + the shared export limiter; no tier gate |
 
 Refusals: 404 `event_not_found`, `plan_not_found`, `table_not_found`,
 `guest_not_found`; 409 `plan_limit`, `copy_budget`, `plan_selected`,
-`table_full`, `table_limit`, `capacity_below_seated`, `household_withdrawn`;
+`table_full`, `table_limit`, `capacity_below_seated` (with `wouldUnseat`, the
+guest ids a lower capacity would send back to Not seated), `household_withdrawn`,
+`chair_taken`, `seat_out_of_range`, `seating_changed`;
 429 past the plan limiter; 400 for a malformed body or `plan` query. The chart
 read is `Cache-Control: no-store`.
 
@@ -256,9 +310,12 @@ read is `Cache-Control: no-store`.
   nobody (a cleared seat is a no-op, a table is not found).
 
 - **The chart** is one round trip: the event (id and name), its plans (the one
-  in use first, then oldest first), the plan's tables, and its guests (name,
-  reply, withdrawn, seat in that plan — what the screen and the print sheet
-  show, and no more) as four SELECTs in one batch, the guests capped at 1,000
+  in use first, then oldest first, each with its room), the plan's tables
+  (with kind, place, rotation and `seatsA`), its features, and its guests
+  (name, reply, withdrawn, table and chair in that plan — what the screen and
+  the print sheet show, and no more) as five SELECTs in one batch. A chair a
+  second guest holds, or one past capacity, reads as no chair; an event with no plan
+  has no features. The guests are capped at 1,000
   (`MAX_CHART_GUESTS`; the tier cap keeps every real event under it). The plan
   is the one named by `plan`, or the plan in use; an event with no plan yet
   answers `planId: null`, no tables, and every guest unseated. A `plan` of
@@ -266,10 +323,12 @@ read is `Cache-Control: no-store`.
 - **A new plan** is one `INSERT … SELECT` from the event: it is this wedding's,
   it has room for another plan, and the plan is made in use when the event has
   none. **A copy** reads the source's table ids, mints new ones, and writes in
-  one batch, one transaction on D1: the plan, its tables (name, capacity, and
-  their place in the source's order, ties broken by creation and then id)
-  through one bound JSON map of old id to new, its seats through the same map,
-  and the day's count of rows copied. The plan's INSERT also checks that the
+  one batch, one transaction on D1: the plan with the source's room, its tables
+  (name, capacity, kind, place, rotation, `seats_a`, and their place in the
+  source's order, ties broken by creation and then id) through one bound JSON
+  map of old id to new, its seats with their chairs through the same map, its
+  features, and the day's count of rows copied (features count against the
+  ceiling too). The plan's INSERT also checks that the
   source's tables and seats fit under the daily copy ceiling, and the tables,
   seats and count are written only where the new plan exists, so a copy
   refused for the cap, the ceiling or an unknown source writes nothing; a
@@ -282,7 +341,12 @@ read is `Cache-Control: no-store`.
   cascade.
 - **A seat or a move** is one batch, one transaction on D1: a conditional
   UPDATE that moves an existing seat in the plan, a conditional INSERT that
-  seats a guest with none, and the seat after. Each write carries every rule in
+  seats a guest with none, and the seat after. Every seat takes a chair: the
+  one named in `seat`, refused 409 `chair_taken` when another guest holds it
+  and `seat_out_of_range` past capacity, or, with none named, the chair the
+  guest already holds at that table, else the lowest free one, found from one
+  read of the chairs held at that table. A guest seated
+  at a table with no chair is given one by seating them there again. Each write carries every rule in
   its own WHERE — the table is this plan's, it has room, the household is
   active; a new seat also needs the guest invited to the plan's event, which a
   guest already seated in the plan is — so a refused move changes nothing and
@@ -290,6 +354,25 @@ read is `Cache-Control: no-store`.
   cannot both land. The writes' `RETURNING` rows say whether it was
   a seat or a move; only a refusal reads again, to say why. An unseat is the
   plan check and a `DELETE … RETURNING`. No write touches another plan.
+- **A capacity change** renumbers the table's chairs (`renumber` in
+  `cire/api/src/services/seating-chairs.ts`); a rename alone, or the same
+  capacity, writes no chair. A save that names a capacity reads the table and
+  its chairs in one batch that also renames it if the capacity is unchanged,
+  and reads the chairs only if it changed, so a rename from the portal, which
+  always sends both, is one round trip. More chairs are added at the end, or on a long
+  table to its shorter side; fewer remove free chairs first, highest first
+  (a long table's from its longer side), then the chairs are numbered again
+  from 0 in order. A capacity below the guests seated sends some back to Not
+  seated: chairless guests first, then the highest chairs. The first request
+  is refused 409 `capacity_below_seated` with `wouldUnseat`; the same change
+  with `unseat` naming exactly those guests lands. The answer carries every
+  chair at the table and who was unseated. The write is one batch read and
+  checked from one snapshot: a guarded UPDATE of the table that checks its
+  capacity, kind, `seats_a` and every chair are as read, stamping a fresh
+  `renumber_token`, then the unseats and the chair moves, each run only where
+  that stamp landed; a statement with nobody to unseat or move is not sent. A table changed in between writes nothing and answers 409
+  `seating_changed`, so of two changes read from the same table one lands; a
+  table deleted in between answers 404 `table_not_found`.
 - **Reorder** is one statement: each table of the plan reads its new place
   from one bound JSON object keyed by id, and only a table whose place changed
   is written, so a keyboard step writes the two tables it swaps and the order
@@ -298,8 +381,10 @@ read is `Cache-Control: no-store`.
 - **`seating.csv`** lives with the other CSV exports in
   `createOrganiserExportRoutes`: every guest seated in each event's plan in
   use, by event, table, household and guest order, a plus-one straight after
-  the guest who brought them, columns `Event, Table, Capacity, Guest,
-  Household, RSVP, Meal, Dietary, Dietary Notes`. **Meal** is the guest's dish
+  the guest who brought them, columns `Event, Table, Seat, Capacity,
+  Guest, Household, RSVP, Meal, Dietary, Dietary Notes`, in chair order at
+  each table, a guest with no chair last. **Seat** is the chair from 1, blank
+  for a guest with none. **Meal** is the guest's dish
   at an event that asks one, blank unless they are attending; the two dietary
   columns are blank without a consent record and for a guest who declined
   ([[cire-rsvp-questions#The files]]). All three are blank for a household whose
@@ -307,8 +392,8 @@ read is `Cache-Control: no-store`.
   `?plans=all` it is every plan instead (`allPlansCsv`, the same file as the
   whole-wedding archive's `seating-plans.csv`): a row for each seat and one for
   each table nobody sits at, every event's plan in use first and then every
-  other plan, with `Plan` and `In Use` columns after `Event` and none of the
-  meal and dietary columns, saved as
+  other plan, with `Plan` and `In Use` columns after `Event`, the same `Seat`
+  column, and none of the meal and dietary columns, saved as
   `cire-seating-plans-<slug>.csv`. It is the file the locked card offers, so a
   wedding below Gold takes back every plan and its layout. Either is capped at
   4,000 rows (`MAX_SEATING_EXPORT_ROWS`), read as one past the ceiling and
@@ -384,6 +469,17 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   opens the menu as the trigger's click, before and after its first use.
   *Unverified — whether Safari and Firefox send the click the hand-over
   swallows; only Chromium is tested.*
+- **Chairs.** Each seated guest's row shows their chair, "Seat 3", and a
+  table lists its guests in chair order. A guest seated with no chair gets
+  **Give a seat** in their menu. Lowering a table's capacity below the guests
+  at it asks first, naming who goes ("Lower Table 1 to 6? Arlo and Bea go back
+  to Not seated."), then saves with them named and says who went; a withdrawn
+  guest unseated this way leaves the chart. A table changed by someone else
+  during the save reloads the chart and says so; so does a lower capacity that
+  would send back a guest the chart on screen does not show, without asking. Against an API before chairs
+  the view shows no chairs and still seats guests (`readChart`); every seated
+  guest's menu then offers **Give a seat**, and the status line says the
+  guest stays at the table with no seat.
 - **A status line** says and shows every seat, move, refusal, table change and
   plan change. It is the live region.
 - **Badges** in words: Declined, Maybe, No reply, Invite withdrawn.
@@ -394,7 +490,7 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   up through `sameButOrder`, so a re-order moves a card rather than rebuilding
   it, and a rename form left open stays open.
 - **Print** renders a sheet of the plan on screen, titled with the event and
-  the plan's name, into `<body>` and marks `<html>` from `beforeprint` to
+  the plan's name, each guest under their table as "Seat 2 · Name", into `<body>` and marks `<html>` from `beforeprint` to
   `afterprint`, so no hidden copy of the chart is kept current on screen; the
   stylesheet then prints the sheet alone (`cire/host/DESIGN.md` §Print sheet).
   The Print button and the browser's own print both fire the pair.
@@ -421,11 +517,14 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 - Counters (`cire/api/src/metrics.ts`, never an id): `cire.seating.plan.write`
   {`action`: create, duplicate, rename, select, remove — `create` also counts
   the plan a first table at an event makes};
-  `cire.seating.table.write` {`action`: create, update, remove, reorder};
-  `cire.seating.seat.write` {`action`: seat, move, unseat};
+  `cire.seating.table.write` {`action`: create, update, remove, reorder,
+  renumber};
+  `cire.seating.seat.write` {`action`: seat, move, unseat, chair — `chair` is
+  a new chair at the same table, and a Renumber counts one `unseat` for each
+  guest it unseats};
   `cire.seating.write.refused` {`reason`: table_full, table_limit,
   capacity_below_seated, household_withdrawn, plan_limit, plan_selected,
-  copy_budget}.
+  copy_budget, chair_taken, seat_out_of_range, seating_changed}.
 - A request defect logs `seating request failed` with the wedding id and the
   operation, never a guest, plan or table name.
 
@@ -437,6 +536,8 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 | Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan limiter, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
 | The same rules, the copy (with its day's count), select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
+| The chairs migration: backfill in chart order, past capacity left with none, the Worker before it replayed, the value and chair triggers, features | `cire/api/tests/db/migration-20261218011039.test.ts` |
+| The dev seed's chairs over a chart testers changed, and its chair statement on real D1 | `cire/db/tests/seed/seed-applies.test.ts`, `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | No full scan of any seating table | `cire/api/tests/db/seating-index.test.ts` |
 | The CSV ceiling | `cire/api/tests/services/seating-export.test.ts` |
 | Import warning across plans and explicit deletes | `cire/api/tests/services/import-seating.test.ts` |

@@ -4,8 +4,8 @@
   "tasks": {
     // The `package` and `unit-dom` projects read only this package's files;
     // the `repo` project (vitest.config.ts) also reads the two osn-api files
-    // that hold the link lockout's numbers, so only it reruns when those
-    // change.
+    // that hold the link lockout's numbers, and the clock module they build
+    // them with, so only it reruns when those change.
     "test": {
       "dependsOn": ["^build", "test:repo"]
     },
@@ -14,7 +14,8 @@
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "$TURBO_ROOT$/osn/api/src/services/auth/constants.ts",
-        "$TURBO_ROOT$/osn/api/src/lib/recovery-lockout-store.ts"
+        "$TURBO_ROOT$/osn/api/src/lib/recovery-lockout-store.ts",
+        "$TURBO_ROOT$/osn/api/src/lib/clock.ts"
       ]
     }
   }

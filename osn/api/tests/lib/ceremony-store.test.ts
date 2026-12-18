@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { CEREMONY_STORE_MAX, createInMemoryCeremonyStore } from "../../src/lib/ceremony-store";
+import { now, duration } from "../../src/lib/clock";
 import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 
@@ -13,14 +14,14 @@ interface Entry {
 const entry = (challenge: string, attempts = 0): Entry => ({
   challenge,
   attempts,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: now().epochMilliseconds + 60_000,
 });
 
 describe("createInMemoryCeremonyStore", () => {
   it("get returns null for unknown / deleted keys", async () => {
     const store = createInMemoryCeremonyStore<Entry>("reg_challenge");
     expect(await store.get("ghost")).toBe(null);
-    await store.set("k", entry("c"), 60_000);
+    await store.set("k", entry("c"), duration({ minutes: 1 }));
     await store.delete("k");
     expect(await store.get("k")).toBe(null);
   });
@@ -29,12 +30,12 @@ describe("createInMemoryCeremonyStore", () => {
     const store = createInMemoryCeremonyStore<Entry>("login_challenge");
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date(1_000_000));
-      await store.set("k", entry("c"), 1_000);
+      vi.setSystemTime(1_000_000);
+      await store.set("k", entry("c"), duration({ seconds: 1 }));
       expect(await store.get("k")).toMatchObject({ challenge: "c" });
-      vi.setSystemTime(new Date(1_000_000 + 1_000));
+      vi.setSystemTime(1_000_000 + 1_000);
       expect(await store.get("k")).toBe(null);
-      vi.setSystemTime(new Date(1_000_000 + 2_000));
+      vi.setSystemTime(1_000_000 + 2_000);
       expect(await store.get("k")).toBe(null);
     } finally {
       vi.useRealTimers();
@@ -46,15 +47,15 @@ describe("createInMemoryCeremonyStore", () => {
     const store = createInMemoryCeremonyStore<Entry>("login_challenge", { onEntryDelta });
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date(1_000_000));
-      await store.set("stale", entry("s"), 1_000);
+      vi.setSystemTime(1_000_000);
+      await store.set("stale", entry("s"), duration({ seconds: 1 }));
 
-      vi.setSystemTime(new Date(1_000_000 + 5_000));
-      await store.set("fresh1", entry("f1"), 60_000);
+      vi.setSystemTime(1_000_000 + 5_000);
+      await store.set("fresh1", entry("f1"), duration({ minutes: 1 }));
       expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "login_challenge");
 
-      vi.setSystemTime(new Date(1_000_000 + 40_000));
-      await store.set("fresh2", entry("f2"), 60_000);
+      vi.setSystemTime(1_000_000 + 40_000);
+      await store.set("fresh2", entry("f2"), duration({ minutes: 1 }));
       expect(onEntryDelta).toHaveBeenCalledWith(-1, "login_challenge");
       expect(await store.get("stale")).toBe(null);
       expect(await store.get("fresh1")).not.toBe(null);
@@ -63,11 +64,31 @@ describe("createInMemoryCeremonyStore", () => {
     }
   });
 
+  it("sweeps on the set exactly the debounce window after the last sweep, and not a millisecond before", async () => {
+    const onEntryDelta = vi.fn();
+    const store = createInMemoryCeremonyStore<Entry>("login_challenge", { onEntryDelta });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    try {
+      vi.setSystemTime(1_000_000);
+      await store.set("stale", entry("s"), duration({ seconds: 1 }));
+
+      vi.setSystemTime(1_000_000 + 29_999);
+      await store.set("fresh1", entry("f1"), duration({ minutes: 1 }));
+      expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "login_challenge");
+
+      vi.setSystemTime(1_000_000 + 30_000);
+      await store.set("fresh2", entry("f2"), duration({ minutes: 1 }));
+      expect(onEntryDelta).toHaveBeenCalledWith(-1, "login_challenge");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("carries an updated attempts counter across set/get (attempts carry-over)", async () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
-    await store.set("k", entry("c", 0), 60_000);
+    await store.set("k", entry("c", 0), duration({ minutes: 1 }));
     const first = (await store.get("k"))!;
-    await store.set("k", { ...first, attempts: first.attempts + 1 }, 60_000);
+    await store.set("k", { ...first, attempts: first.attempts + 1 }, duration({ minutes: 1 }));
     expect((await store.get("k"))!.attempts).toBe(1);
   });
 
@@ -75,7 +96,7 @@ describe("createInMemoryCeremonyStore", () => {
     const store = createInMemoryCeremonyStore<Entry>("cross_device");
     for (let i = 0; i < CEREMONY_STORE_MAX + 5; i++) {
       // eslint-disable-next-line no-await-in-loop -- sequential insert
-      await store.set(`k${i}`, entry(`c${i}`), 60_000);
+      await store.set(`k${i}`, entry(`c${i}`), duration({ minutes: 1 }));
     }
     expect(await store.get("k0")).toBe(null);
     expect(await store.get(`k${CEREMONY_STORE_MAX + 4}`)).not.toBe(null);
@@ -86,21 +107,21 @@ describe("createInMemoryCeremonyStore", () => {
     const store = createInMemoryCeremonyStore<Entry>("cross_device", { onEntryDelta });
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date(1_000_000));
+      vi.setSystemTime(1_000_000);
       const shortIndices = new Set([100, 5_000, 9_000]);
       for (let i = 0; i < CEREMONY_STORE_MAX + 1; i++) {
         if (shortIndices.has(i)) {
           // eslint-disable-next-line no-await-in-loop -- sequential insert
-          await store.set(`short-${i}`, entry(`s${i}`), 1_000);
+          await store.set(`short-${i}`, entry(`s${i}`), duration({ seconds: 1 }));
         } else {
           // eslint-disable-next-line no-await-in-loop -- sequential insert
-          await store.set(`live-${i}`, entry(`l${i}`), 600_000);
+          await store.set(`live-${i}`, entry(`l${i}`), duration({ minutes: 10 }));
         }
       }
       expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "cross_device");
 
-      vi.setSystemTime(new Date(1_000_000 + 5_000));
-      await store.set("extra", entry("x"), 600_000);
+      vi.setSystemTime(1_000_000 + 5_000);
+      await store.set("extra", entry("x"), duration({ minutes: 10 }));
 
       const evictions = onEntryDelta.mock.calls.filter(
         ([delta, ns]) => delta === -1 && ns === "cross_device",
@@ -121,7 +142,7 @@ describe("createInMemoryCeremonyStore", () => {
     const onOp = vi.fn();
     const onEntryDelta = vi.fn();
     const store = createInMemoryCeremonyStore<Entry>("reg_challenge", { onOp, onEntryDelta });
-    await store.set("k", entry("c"), 60_000);
+    await store.set("k", entry("c"), duration({ minutes: 1 }));
     await store.get("k");
     await store.delete("k");
     expect(onOp).toHaveBeenCalledWith("set", "reg_challenge");
@@ -142,7 +163,7 @@ describe("createInMemoryCeremonyStore", () => {
 describe("CeremonyStore.consume — first consumer wins", () => {
   it("memory: exactly one of two racing claims wins", async () => {
     const store = createInMemoryCeremonyStore<Entry>("recovery_disown");
-    await store.set("k", entry("c"), 60_000);
+    await store.set("k", entry("c"), duration({ minutes: 1 }));
     const results = await Promise.all([store.consume("k"), store.consume("k")]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(await store.get("k")).toBe(null);
@@ -155,7 +176,7 @@ describe("CeremonyStore.consume — first consumer wins", () => {
 
   it("memory: an expired entry is removed but wins nothing", async () => {
     const store = createInMemoryCeremonyStore<Entry>("recovery_disown");
-    await store.set("k", entry("c"), 1);
+    await store.set("k", entry("c"), duration({ milliseconds: 1 }));
     vi.useFakeTimers();
     try {
       vi.advanceTimersByTime(50);
@@ -171,7 +192,7 @@ describe("CeremonyStore.guess and take", () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
     expect(await store.guess("ghost")).toEqual({ value: null, n: 0 });
     expect(await store.get("ghost")).toBe(null);
-    await store.set("k", entry("c"), 1);
+    await store.set("k", entry("c"), duration({ milliseconds: 1 }));
     vi.useFakeTimers();
     try {
       vi.advanceTimersByTime(50);
@@ -183,7 +204,7 @@ describe("CeremonyStore.guess and take", () => {
 
   it("counts each guess on the entry and answers the value with the count", async () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
-    await store.set("k", entry("c"), 60_000);
+    await store.set("k", entry("c"), duration({ minutes: 1 }));
     const results = await Promise.all([store.guess("k"), store.guess("k"), store.guess("k")]);
     expect(results.map((r) => r.n).toSorted()).toEqual([1, 2, 3]);
     expect(results.every((r) => r.value?.challenge === "c")).toBe(true);
@@ -191,24 +212,24 @@ describe("CeremonyStore.guess and take", () => {
 
   it("set restarts the count; delete and consume clear it with the entry", async () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
-    await store.set("k", entry("first"), 60_000);
+    await store.set("k", entry("first"), duration({ minutes: 1 }));
     await store.guess("k");
     await store.guess("k");
-    await store.set("k", entry("second"), 60_000);
+    await store.set("k", entry("second"), duration({ minutes: 1 }));
     expect(await store.guess("k")).toMatchObject({ value: { challenge: "second" }, n: 1 });
 
     await store.delete("k");
-    await store.set("k", entry("third"), 60_000);
+    await store.set("k", entry("third"), duration({ minutes: 1 }));
     expect((await store.guess("k")).n).toBe(1);
 
     expect(await store.consume("k")).toBe(true);
-    await store.set("k", entry("fourth"), 60_000);
+    await store.set("k", entry("fourth"), duration({ minutes: 1 }));
     expect((await store.guess("k")).n).toBe(1);
   });
 
   it("take answers the live value once and removes it", async () => {
     const store = createInMemoryCeremonyStore<Entry>("login_challenge");
-    await store.set("k", entry("c"), 60_000);
+    await store.set("k", entry("c"), duration({ minutes: 1 }));
     const results = await Promise.all([store.take("k"), store.take("k")]);
     expect(results.filter((r) => r?.challenge === "c")).toHaveLength(1);
     expect(results.filter((r) => r === null)).toHaveLength(1);
@@ -218,7 +239,7 @@ describe("CeremonyStore.guess and take", () => {
 
   it("take answers null for an expired entry", async () => {
     const store = createInMemoryCeremonyStore<Entry>("login_challenge");
-    await store.set("k", entry("c"), 1);
+    await store.set("k", entry("c"), duration({ milliseconds: 1 }));
     vi.useFakeTimers();
     try {
       vi.advanceTimersByTime(50);
@@ -239,33 +260,35 @@ describe.each([
   it("from null writes where nothing is live, and keeps a live entry and its count", async () => {
     const store = build();
     const first = entry("first");
-    expect(await store.swap("k", null, first, 60_000)).toBe(true);
+    expect(await store.swap("k", null, first, duration({ minutes: 1 }))).toBe(true);
     expect(await store.get("k")).toEqual(first);
     await store.guess("k");
-    expect(await store.swap("k", null, entry("second"), 60_000)).toBe(false);
+    expect(await store.swap("k", null, entry("second"), duration({ minutes: 1 }))).toBe(false);
     expect(await store.guess("k")).toEqual({ value: first, n: 2 });
   });
 
   it("from a value get answered replaces only that value, and restarts the count", async () => {
     const store = build();
-    await store.set("k", entry("pending"), 60_000);
+    await store.set("k", entry("pending"), duration({ minutes: 1 }));
     await store.guess("k");
     const read = await store.get("k");
     const decided = entry("decided");
-    expect(await store.swap("k", entry("other"), decided, 60_000)).toBe(false);
-    expect(await store.swap("k", read, decided, 60_000)).toBe(true);
+    expect(await store.swap("k", entry("other"), decided, duration({ minutes: 1 }))).toBe(false);
+    expect(await store.swap("k", read, decided, duration({ minutes: 1 }))).toBe(true);
     expect(await store.guess("k")).toEqual({ value: decided, n: 1 });
-    expect(await store.swap("k", read, entry("late"), 60_000)).toBe(false);
-    expect(await store.swap("absent", read, decided, 60_000)).toBe(false);
+    expect(await store.swap("k", read, entry("late"), duration({ minutes: 1 }))).toBe(false);
+    expect(await store.swap("absent", read, decided, duration({ minutes: 1 }))).toBe(false);
     expect(await store.get("absent")).toBeNull();
   });
 
   it("lets exactly one of several swaps from one value win", async () => {
     const store = build();
-    await store.set("k", entry("pending"), 60_000);
+    await store.set("k", entry("pending"), duration({ minutes: 1 }));
     const read = await store.get("k");
     const results = await Promise.all(
-      Array.from({ length: 5 }, (_, i) => store.swap("k", read, entry(`decided-${i}`), 60_000)),
+      Array.from({ length: 5 }, (_, i) =>
+        store.swap("k", read, entry(`decided-${i}`), duration({ minutes: 1 })),
+      ),
     );
     expect(results.filter(Boolean)).toHaveLength(1);
   });
@@ -281,10 +304,10 @@ describe.each([
 ] as const)("CeremonyStore.delete and consume with the value read (%s)", (_backend, build) => {
   it("consume leaves a value written since, with its count, and wins nothing", async () => {
     const store = build();
-    await store.set("k", entry("guessed"), 60_000);
+    await store.set("k", entry("guessed"), duration({ minutes: 1 }));
     const { value: read } = await store.guess("k");
     const fresh = entry("fresh");
-    await store.set("k", fresh, 60_000);
+    await store.set("k", fresh, duration({ minutes: 1 }));
     await store.guess("k");
     expect(await store.consume("k", read!)).toBe(false);
     expect(await store.guess("k")).toEqual({ value: fresh, n: 2 });
@@ -292,7 +315,7 @@ describe.each([
 
   it("consume removes the value it read, and wins", async () => {
     const store = build();
-    await store.set("k", entry("guessed"), 60_000);
+    await store.set("k", entry("guessed"), duration({ minutes: 1 }));
     const { value: read } = await store.guess("k");
     expect(await store.consume("k", read!)).toBe(true);
     expect(await store.guess("k")).toEqual({ value: null, n: 0 });
@@ -301,10 +324,10 @@ describe.each([
 
   it("leaves a value written since, with its count", async () => {
     const store = build();
-    await store.set("k", entry("completed"), 60_000);
+    await store.set("k", entry("completed"), duration({ minutes: 1 }));
     const { value: read } = await store.guess("k");
     const fresh = entry("fresh");
-    await store.set("k", fresh, 60_000);
+    await store.set("k", fresh, duration({ minutes: 1 }));
     await store.guess("k");
     await store.delete("k", read!);
     expect(await store.guess("k")).toEqual({ value: fresh, n: 2 });
@@ -312,7 +335,7 @@ describe.each([
 
   it("removes the value it read, with its count", async () => {
     const store = build();
-    await store.set("k", entry("completed"), 60_000);
+    await store.set("k", entry("completed"), duration({ minutes: 1 }));
     const { value: read } = await store.guess("k");
     await store.delete("k", read!);
     expect(await store.guess("k")).toEqual({ value: null, n: 0 });

@@ -19,10 +19,12 @@ import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
 import { makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { fromEpochSeconds, now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import {
   type ErasureChoices,
@@ -73,7 +75,7 @@ const newId = (prefix: string) => `${prefix}${crypto.randomUUID().replace(/-/g, 
 async function person(handle: string) {
   const accountId = newId("acc_");
   const profileId = newId("usr_");
-  const now = new Date();
+  const now = toDbDate(clockNow());
   await db.insert(accounts).values({
     id: accountId,
     email: `${handle}@example.com`,
@@ -103,8 +105,8 @@ async function organisation(ownerId: string, handle: string, members: ReadonlyAr
     handle,
     name: `Org ${handle}`,
     ownerId,
-    createdAt: new Date(1_000),
-    updatedAt: new Date(1_000),
+    createdAt: toDbDate(fromEpochSeconds(1)),
+    updatedAt: toDbDate(fromEpochSeconds(1)),
   });
   for (const m of [{ profileId: ownerId, role: "admin" as const, joined: 1 }, ...members]) {
     await db.insert(organisationMembers).values({
@@ -112,7 +114,7 @@ async function organisation(ownerId: string, handle: string, members: ReadonlyAr
       organisationId: orgId,
       profileId: m.profileId,
       role: m.role,
-      createdAt: new Date(m.joined * 1_000),
+      createdAt: toDbDate(fromEpochSeconds(m.joined)),
     });
   }
   return orgId;
@@ -135,7 +137,7 @@ async function purge(accountId: string, choices?: ErasureChoices) {
   await run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest, choices }));
   await everyAppDone(accountId);
   const [job] = await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId));
-  return run(hardDeleteAccount(job!, HARD_DELETE_AT));
+  return run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
 }
 
 async function orgState(orgId: string) {
@@ -203,7 +205,7 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
     await everyAppDone(accountId);
     const [job] = await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId));
 
-    const result = await run(hardDeleteAccount(job!, HARD_DELETE_AT));
+    const result = await run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
 
     expect(result.deleted).toBe(true);
     expect(await accountGone(accountId)).toBe(true);
@@ -223,14 +225,14 @@ describe("an account enrolled in an app, hard-deleted on D1", () => {
 describe("an account with its sign-in credentials, hard-deleted on D1", () => {
   it("is deleted with its passkey, recovery code and authenticator", async () => {
     const { accountId } = await person("credentialed");
-    const now = Math.floor(Date.now() / 1_000);
+    const now = toEpochSeconds(clockNow());
     await db.insert(passkeys).values({
       id: newId("pk_"),
       accountId,
       credentialId: crypto.randomUUID(),
       publicKey: "stub",
       counter: 0,
-      createdAt: new Date(),
+      createdAt: toDbDate(clockNow()),
     });
     await db.insert(recoveryCodes).values({
       id: newId("rec_"),
@@ -397,7 +399,7 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
         invitedBy,
         kind: "member",
         role: "member",
-        createdAt: new Date(),
+        createdAt: toDbDate(clockNow()),
         expiresAt: HARD_DELETE_AT * 2,
       });
     await invite(deleted, bob.profileId, owner.profileId);
@@ -409,7 +411,7 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
       .from(deletionJobs)
       .where(eq(deletionJobs.accountId, owner.accountId));
 
-    const result = await run(hardDeleteAccount(job!, HARD_DELETE_AT));
+    const result = await run(hardDeleteAccount(job!, fromEpochSeconds(HARD_DELETE_AT)));
 
     expect(result.orgsDeleted).toBe(1);
     expect(await accountGone(owner.accountId)).toBe(true);
@@ -507,7 +509,9 @@ describe("the hard delete waits for every app, on D1", () => {
     ["cire alone still pending", "waitcire", 1_700_000_000, 1_700_000_001, null],
   ])("erases nothing while a job has %s", async (_label, handle, pulse, zap, cire) => {
     const { accountId, profileId, job } = await withMarks(handle, pulse, zap, cire);
-    expect((await run(hardDeleteAccount(job, HARD_DELETE_AT))).deleted).toBe(false);
+    expect((await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT)))).deleted).toBe(
+      false,
+    );
     expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(1);
     expect(await db.select().from(users).where(eq(users.id, profileId))).toHaveLength(1);
   });
@@ -526,7 +530,9 @@ describe("the hard delete waits for every app, on D1", () => {
         .where(eq(deletionJobs.accountId, accountId));
       const claimed = { ...job, purgeStartedAt: HARD_DELETE_AT - 60 };
       const outcome = await Effect.runPromise(
-        Effect.result(hardDeleteAccount(claimed, HARD_DELETE_AT).pipe(Effect.provide(layer))),
+        Effect.result(
+          hardDeleteAccount(claimed, fromEpochSeconds(HARD_DELETE_AT)).pipe(Effect.provide(layer)),
+        ),
       );
       expect(outcome._tag).toBe("Failure");
       expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(1);
@@ -539,7 +545,9 @@ describe("the hard delete waits for every app, on D1", () => {
 
   it("erases the account once every app's mark reads done", async () => {
     const { accountId, job } = await withMarks("bothdone", 1_700_000_000, 1_700_000_001);
-    expect((await run(hardDeleteAccount(job, HARD_DELETE_AT))).deleted).toBe(true);
+    expect((await run(hardDeleteAccount(job, fromEpochSeconds(HARD_DELETE_AT)))).deleted).toBe(
+      true,
+    );
     expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(0);
     expect(
       await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
@@ -561,7 +569,7 @@ describe("the hard delete's notices, on D1", () => {
     const email = makeLogEmailLive();
     await Effect.runPromise(
       runHardDeleteSweep({
-        nowMs: HARD_DELETE_AT * 1_000,
+        now: Temporal.Instant.fromEpochMilliseconds(HARD_DELETE_AT * 1_000),
         notices: { appUrl: "https://app.example.test", instanceName: "Acme" },
       }).pipe(Effect.provide(Layer.merge(layer, email.layer))),
     );
@@ -584,7 +592,7 @@ describe("a decline of an organisation received by succession, on D1", () => {
   const received = async (orgId: string) => {
     await db
       .update(organisations)
-      .set({ ownerInheritedAt: Math.floor(Date.now() / 1_000) })
+      .set({ ownerInheritedAt: toEpochSeconds(clockNow()) })
       .where(eq(organisations.id, orgId));
   };
 

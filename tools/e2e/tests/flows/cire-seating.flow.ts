@@ -532,7 +532,7 @@ function plansInDb(): Record<string, { selected: number; seats: string }> {
        FROM (
          SELECT p.name, p.selected,
                 coalesce((SELECT group_concat(seat, ',') FROM (
-                  SELECT a.guest_id || '@' || t.name AS seat
+                  SELECT a.guest_id || '@' || t.name || '#' || coalesce(a.seat, '-') AS seat
                     FROM seating_assignments a JOIN seating_tables t ON t.id = a.table_id
                    WHERE a.plan_id = p.id ORDER BY seat)), '') AS seats
            FROM seating_plans p WHERE p.event_id = ?
@@ -542,22 +542,23 @@ function plansInDb(): Record<string, { selected: number; seats: string }> {
   return JSON.parse(row?.plans ?? "{}") as Record<string, { selected: number; seats: string }>;
 }
 
-const seats = (...pairs: Array<[string, string]>) =>
-  pairs
-    .map(([guestId, table]) => `${guestId}@${table}`)
+const seats = (...rows: Array<[string, string, number | null]>) =>
+  rows
+    .map(([guestId, table, chair]) => `${guestId}@${table}#${chair ?? "-"}`)
     .toSorted()
     .join(",");
 
 const ORIGINAL = seats(
-  [ada.guestId, tables.one],
-  [bo.guestId, tables.one],
-  [cy.guestId, tables.two],
+  [ada.guestId, tables.one, 0],
+  [bo.guestId, tables.one, 1],
+  [cy.guestId, tables.two, 0],
 );
 const CHANGED = seats(
-  [ada.guestId, tables.one],
-  [bo.guestId, tables.one],
-  [cy.guestId, tables.one],
+  [ada.guestId, tables.one, 0],
+  [bo.guestId, tables.one, 1],
+  [cy.guestId, tables.one, 2],
 );
+const LOWERED = seats([ada.guestId, tables.one, 0], [bo.guestId, tables.one, 1]);
 
 const holdsFocus = (target: Locator) => target.evaluate((el) => el === document.activeElement);
 
@@ -1186,10 +1187,10 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check(
     "the archive's venue file seats the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending,Slow-roast lamb,,`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending,No choice,,`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,Slow-roast lamb,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.two},1,4,${cy.name},Charlie,Attending,No choice,,`,
     ].join("\n"),
     text("seating.csv").split("\r\n").join("\n"),
   );
@@ -1329,16 +1330,25 @@ test("cire-seating", async ({ page, flow, context }) => {
     `${ada.guestId}@${party.table}`,
     partyPlans()[0]?.seats ?? "missing",
   );
+  flow.check(
+    `${ada.name}'s row names the chair she took`,
+    "Seat 1",
+    (await page
+      .getByRole("region", { name: party.table })
+      .locator("li", { hasText: ada.name })
+      .locator("[data-chair]")
+      .textContent()) ?? "none",
+  );
 
   const before = await flow.step("download the venue file", () => venueFile(page));
   flow.check(
     "the venue file prints each event's plan in use",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Attending,,,`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending,,,`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply,,,`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Attending,,,`,
+      `Reception,${tables.two},1,4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},1,4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     before,
   );
@@ -1531,11 +1541,11 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check(
     "the venue file prints each event's plan in use, the copy at the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
-      `Reception,${tables.one},4,${cy.name},Charlie,Attending,,,`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply,,,`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.one},3,4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},1,4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     after,
   );
@@ -1559,6 +1569,48 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check("only the plan in use remains", COPY, Object.keys(plansInDb()).join(","));
   flow.check(`${COPY} still in use`, 1, plansInDb()[COPY]?.selected ?? -1);
   flow.check(`${COPY}'s seats as they were`, CHANGED, plansInDb()[COPY]?.seats ?? "missing");
+
+  const lowered = await flow.step(`lower ${tables.one} to 2 seats in ${COPY}`, async () => {
+    const asked: string[] = [];
+    const onDialog = (dialog: { message(): string }) => asked.push(dialog.message());
+    page.on("dialog", onDialog);
+    await page.getByRole("button", { name: `Edit ${tables.one}` }).click();
+    await page.getByLabel(`Seats at ${tables.one}`).fill("2");
+    const statuses: number[] = [];
+    const onResponse = (r: {
+      request(): { method(): string };
+      url(): string;
+      status(): number;
+    }) => {
+      if (r.request().method() === "PATCH" && r.url().includes("/seating/tables/")) {
+        statuses.push(r.status());
+      }
+    };
+    page.on("response", onResponse);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByText(`${tables.one} saved. ${cy.name} went back to Not seated.`),
+    ).toBeVisible();
+    page.off("dialog", onDialog);
+    page.off("response", onResponse);
+    return {
+      asked: asked.join(" | "),
+      statuses: statuses.join(","),
+      unseated: await notSeated(page),
+    };
+  });
+  flow.check(
+    "a lower capacity asks first, naming who goes",
+    `Lower ${tables.one} to 2? ${cy.name} goes back to Not seated.`,
+    lowered.asked,
+  );
+  flow.check("refused once, then saved with the guest named", "409,200", lowered.statuses);
+  flow.check(`${cy.name} is listed as not seated`, true, lowered.unseated.includes(cy.name));
+  flow.check(
+    `${COPY} keeps the first two chairs and drops ${cy.name}'s seat`,
+    LOWERED,
+    plansInDb()[COPY]?.seats ?? "missing",
+  );
 
   const BLANK = "Plan 2";
   const blank = await flow.step("start a blank plan", async () => {

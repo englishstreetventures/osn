@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../src/app";
 import { buildAppDeps } from "../../src/build-deps";
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import { createArcJwksRoutes as createArcJwksRoutesRaw } from "../../src/routes/arc-jwks";
-import { memoryLimiter, MINUTE_MS, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
+import { memoryLimiter, MINUTE, OSN_RATE_LIMITS } from "../../src/routes/auth/limiters";
 import {
   createCapturingTestLayer,
   createTestLayer,
@@ -24,7 +25,7 @@ afterEach(() => {
 describe("GET /.well-known/arc-jwks.json", () => {
   it("lists unexpired keys with kid, alg and use, never a private member or a row that is no EC key, and is never cached", async () => {
     const { layer, db } = createTestLayerWithSqlite();
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     const jwk = JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy", d: "secret" });
     await db.insert(arcOutboundKeys).values([
       { keyId: "live", publicKeyJwk: jwk, createdAt: now, expiresAt: now + 3600 },
@@ -65,7 +66,7 @@ describe("GET /.well-known/arc-jwks.json", () => {
         }
       ).keys;
     expect(await get()).toEqual([]);
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     await db.insert(arcOutboundKeys).values({
       keyId: "new",
       publicKeyJwk: JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy" }),
@@ -104,7 +105,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
   it("never refuses the apps' pattern: a cold start, a fetch every five minutes, a fan-out wave", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = limited(layer);
-    const start = Date.now();
+    const start = clockNow().epochMilliseconds;
     vi.setSystemTime(start);
     const statuses: number[] = [];
     const burst = async (count: number) => {
@@ -115,7 +116,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
     };
     await burst(8);
     for (let minute = 5; minute <= 55; minute += 5) {
-      vi.setSystemTime(start + minute * MINUTE_MS);
+      vi.setSystemTime(start + minute * MINUTE.total("milliseconds"));
       // eslint-disable-next-line no-await-in-loop -- one fetch at a time
       await burst(minute === 30 ? 9 : 1);
     }
@@ -126,7 +127,7 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
   it("refuses the request past 30 in a minute without reading a key, and serves another address", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const app = limited(layer);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       expect((await get(app, "203.0.113.7")).status).toBe(200);
@@ -142,9 +143,9 @@ describe("GET /.well-known/arc-jwks.json — the caller's budgets", () => {
   it("refuses the request past 60 in an hour, though no minute passed 30", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = limited(layer);
-    const start = Date.now();
+    const start = clockNow().epochMilliseconds;
     vi.setSystemTime(start);
-    const minute = MINUTE_MS + 1_000;
+    const minute = MINUTE.total("milliseconds") + 1_000;
     for (let m = 0; m < 3; m++) {
       vi.setSystemTime(start + m * minute);
       for (let i = 0; i < 20; i++) {
@@ -195,7 +196,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("serves an app after another tenant's Worker spent the shared address's budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     const stranger = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "stranger.example" };
     await spend(routes, stranger);
     expect(await get(routes, stranger)).toBe(429);
@@ -207,7 +208,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("refuses the apps past their own minute budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     const apps = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "cire.example" };
     await spend(routes, apps);
     expect(await get(routes, apps)).toBe(429);
@@ -216,7 +217,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
   it("budgets a direct caller naming an app's zone by its own address", async () => {
     const { layer } = createTestLayerWithSqlite();
     const routes = app(layer);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     const direct = { "cf-connecting-ip": "203.0.113.20", "cf-worker": "cire.example" };
     await spend(routes, direct);
     expect(await get(routes, direct)).toBe(429);
@@ -238,7 +239,7 @@ describe("GET /.well-known/arc-jwks.json — the apps' own budget", () => {
       { trustCloudflare: true },
       ["cire-api.tenant.workers.dev"],
     );
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     const platform = { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "workers.dev" };
     await spend(routes, platform);
     expect(await get(routes, platform)).toBe(429);
@@ -282,7 +283,7 @@ describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () =
   it("counts every address in one IPv6 /64 against one budget", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = routes(layer);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": `2001:db8:1:2::${(i + 1).toString(16)}` });
@@ -295,7 +296,7 @@ describe("GET /.well-known/arc-jwks.json — counting and seeing refusals", () =
     const { layer } = createTestLayerWithSqlite();
     const lines: Line[] = [];
     const app = routes(layer, lines);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     const direct = { "cf-connecting-ip": "203.0.113.30" };
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests + 2; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
@@ -371,7 +372,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
   it("takes a zone as an app's only on a label boundary, and reads the header loosely", async () => {
     const { layer } = createTestLayerWithSqlite();
     const app = build(layer, ["api.cire.example", "zap.example"]);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     await spendWorkerAddress(app);
     const from = (zone: string) =>
       status(app, { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": zone });
@@ -389,7 +390,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       minute: memoryLimiter(OSN_RATE_LIMITS.arcJwksIp),
       hour: hour.limiter,
     });
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests + 10; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": "203.0.113.40" });
@@ -404,9 +405,9 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       minute: memoryLimiter(OSN_RATE_LIMITS.arcJwksIp),
       hour: hour.limiter,
     });
-    const start = Date.now();
+    const start = clockNow().epochMilliseconds;
     vi.setSystemTime(start);
-    const minute = MINUTE_MS + 1_000;
+    const minute = MINUTE.total("milliseconds") + 1_000;
     const caller = { "cf-connecting-ip": "203.0.113.41" };
     for (let m = 0; m < 3; m++) {
       vi.setSystemTime(start + m * minute);
@@ -415,21 +416,25 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
         await status(app, caller);
       }
     }
-    vi.setSystemTime(start + 3 * minute);
+    const refusedAt = start + 3 * minute;
+    vi.setSystemTime(refusedAt);
     expect(await status(app, caller)).toBe(429);
     const asked = hour.counter.checks;
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked);
-    vi.setSystemTime(start + 4 * minute);
+    vi.setSystemTime(refusedAt + 59_999);
+    expect(await status(app, caller)).toBe(429);
+    expect(hour.counter.checks).toBe(asked);
+    vi.setSystemTime(refusedAt + 60_000);
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked + 1);
   });
 
-  it("logs each lane's first refusal in a minute, and again once the minute has passed", async () => {
+  it("logs each lane's first refusal in a minute, and again from exactly a minute after it", async () => {
     const { layer } = createTestLayerWithSqlite();
     const lines: { message: unknown }[] = [];
     const app = build(layer, ["api.cire.example"], undefined, lines);
-    const start = Date.now();
+    const start = clockNow().epochMilliseconds;
     vi.setSystemTime(start);
     const refusals = () =>
       lines.filter((line) => JSON.stringify(line.message).includes("refused a caller"));
@@ -442,7 +447,10 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       await status(app, direct);
     }
     await vi.waitFor(() => expect(refusals()).toHaveLength(2));
-    vi.setSystemTime(start + MINUTE_MS + 1_000);
+    vi.setSystemTime(start + 59_999);
+    expect(await status(app, direct)).toBe(429);
+    expect(refusals()).toHaveLength(2);
+    vi.setSystemTime(start + 60_000);
     for (let i = 0; i <= OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, direct);
@@ -462,7 +470,7 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       },
     );
     const app = createApp(built.deps);
-    vi.setSystemTime(Date.now());
+    vi.setSystemTime(clockNow().epochMilliseconds);
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, { "cf-connecting-ip": WORKER_ADDRESS, "cf-worker": "stranger.example" });

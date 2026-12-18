@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # DSAR Runbook
@@ -152,7 +152,8 @@ owners, each with an `owner` seat. Two consequences:
   soft-deleted wedding as every organiser read does: an owner restores it
   first. Erasure reaches the `families` / `guests` / `rsvps` /
   `rsvp_answers` / `rsvp_household_answers` / `rsvp_questions` /
-  `seating_plans` / `seating_tables` / `seating_assignments` / `imports` rows
+  `seating_plans` / `seating_tables` / `seating_assignments` /
+  `seating_features` / `imports` rows
   under the weddings they own, and the R2 `cire-sheets` CSVs. On a
   wedding with another owner, erasing one owner removes their seat and leaves
   the wedding to the others. **A wedding never exists without an owner**

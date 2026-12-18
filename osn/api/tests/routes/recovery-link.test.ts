@@ -10,6 +10,7 @@ import { Effect, Layer } from "effect";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
+import { now } from "../../src/lib/clock";
 import {
   createInMemoryRecoveryLockoutStore,
   type LockoutReading,
@@ -150,7 +151,7 @@ describe("an address with no account answers as one with", () => {
       expect(body.requestId).toMatch(/^recovery_[a-f0-9]{12}$/);
       expect(body.claimSecret).toMatch(/^[a-f0-9]{64}$/);
       expect(body.pairingCode).toMatch(/^[0-9]{2}$/);
-      expect(body.expiresAt).toBeGreaterThan(Date.now() / 1000 + 9 * 60);
+      expect(body.expiresAt).toBeGreaterThan(now().epochMilliseconds / 1000 + 9 * 60);
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect(res.headers.getSetCookie()).toEqual([]);
     }
@@ -194,9 +195,9 @@ describe("an address with no account answers as one with", () => {
     };
 
     const atStart = await answers();
-    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 5 * MINUTE);
     const midway = await answers();
-    vi.setSystemTime(Date.now() + 6 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 6 * MINUTE);
     const after = await answers();
 
     expect(atStart.nobody).toEqual(atStart.known);
@@ -544,7 +545,7 @@ describe("only the tab holding the claim secret gets a session", () => {
     const h = harness();
     await h.seed("rl-old@example.com", "rlold");
     const r = await begun(h, "rl-old@example.com", 1);
-    vi.setSystemTime(Date.now() + 11 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 11 * MINUTE);
 
     const confirmed = await confirm(h, r.requestId, r.link.linkSecret, r.pairingCode, 1);
     expect(await confirmed.json()).toEqual({ status: "expired" });
@@ -848,9 +849,9 @@ describe("a request its reader ended", () => {
       };
     };
 
-    vi.setSystemTime(Date.now() + MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + MINUTE);
     const soon = await answers(60);
-    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 10 * MINUTE);
     const after = await answers(61);
 
     expect(soon.known).toEqual(soon.nobody);

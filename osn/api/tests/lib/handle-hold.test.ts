@@ -2,10 +2,12 @@ import { it, expect, describe } from "@effect/vitest";
 import { deletionJobs, handleHolds } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { type EmailService, makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { hardDeleteAccount, requestErasure } from "../../src/services/account-erasure";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
@@ -27,7 +29,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => toEpochSeconds(now());
 
 describe("makeHeldHandleDigest", () => {
   it("gives every factory the same digest when no pepper is set", () => {
@@ -183,7 +185,7 @@ describe.each(SITES)("a held handle at $site", ({ attempt, taken, free }) => {
 
   it.effect("is admitted from the second of its release", () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(new Date("2030-06-01T10:00:00.000Z"));
+    vi.setSystemTime(Temporal.Instant.from("2030-06-01T10:00:00.000Z").epochMilliseconds);
     const sites = makeSites();
     return Effect.gen(function* () {
       yield* holdHandle("someone", { accountId: null, releaseAt: nowSec() });
@@ -192,12 +194,12 @@ describe.each(SITES)("a held handle at $site", ({ attempt, taken, free }) => {
   });
 });
 
-const SOFT_DELETED_AT = new Date("2030-06-01T10:00:00.000Z");
-const HARD_DELETED_AT = Math.floor(Date.parse("2030-06-08T10:01:00.000Z") / 1000);
+const SOFT_DELETED_AT = Temporal.Instant.from("2030-06-01T10:00:00.000Z");
+const HARD_DELETED_AT = Temporal.Instant.from("2030-06-08T10:01:00.000Z");
 
 const erasedHolder = (sites: Sites) =>
   Effect.gen(function* () {
-    vi.setSystemTime(SOFT_DELETED_AT);
+    vi.setSystemTime(SOFT_DELETED_AT.epochMilliseconds);
     const holder = yield* sites.registration.registerProfile("holder@example.com", "someone");
     yield* requestErasure({
       accountId: holder.accountId,
@@ -212,7 +214,10 @@ const erasedHolder = (sites: Sites) =>
     expect((yield* hardDeleteAccount(job!, HARD_DELETED_AT)).deleted).toBe(true);
     const holds = yield* Effect.promise(() => db.select().from(handleHolds));
     expect(holds).toEqual([
-      expect.objectContaining({ accountId: null, releaseAt: HARD_DELETED_AT + 30 * 86_400 }),
+      expect.objectContaining({
+        accountId: null,
+        releaseAt: toEpochSeconds(HARD_DELETED_AT) + 30 * 86_400,
+      }),
     ]);
     return holds[0]!.releaseAt!;
   });

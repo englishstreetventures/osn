@@ -9,6 +9,7 @@ import {
   rsvps,
   seatingAssignments,
   seatingCopyBudget,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
   weddingHosts,
@@ -243,6 +244,11 @@ interface TableDto {
   name: string;
   capacity: number;
   sortOrder: number;
+  kind: string;
+  xCm: number | null;
+  yCm: number | null;
+  rotation: number;
+  seatsA: number | null;
 }
 interface GuestDto {
   id: string;
@@ -251,11 +257,23 @@ interface GuestDto {
   rsvp: string | null;
   withdrawn: boolean;
   tableId: string | null;
+  seat: number | null;
 }
 interface PlanDto {
   id: string;
   name: string;
   selected: boolean;
+  room: { ratio: string; widthCm: number | null; lengthCm: number | null };
+}
+interface FeatureDto {
+  id: string;
+  kind: string;
+  name: string;
+  xCm: number;
+  yCm: number;
+  rotation: number;
+  widthCm: number;
+  lengthCm: number;
 }
 interface ChartDto {
   event: { id: string; name: string };
@@ -263,6 +281,7 @@ interface ChartDto {
   planId: string | null;
   tables: TableDto[];
   guests: GuestDto[];
+  features: FeatureDto[];
 }
 
 async function createTable(
@@ -672,7 +691,15 @@ describe("seating — tables", () => {
     }
     expect(db.select().from(seatingTables).all()).toEqual([]);
     const table = await createTable(app, REC, "Table 1");
-    for (const body of [{ capacity: 0 }, { name: "" }, { capacity: "8" }]) {
+    for (const body of [
+      { capacity: 0 },
+      { name: "" },
+      { capacity: "8" },
+      { capacity: 1, unseat: "g_ada" },
+      { capacity: 1, unseat: [1, 2] },
+      { capacity: 1, unseat: ["g_ada'--"] },
+      { capacity: 1, unseat: Array.from({ length: 101 }, (_, i) => `g_${i}`) },
+    ]) {
       const res = await req(app, "PATCH", tablePath(table.id), EDITOR, body);
       expect({ body, status: res.status }).toEqual({ body, status: 400 });
     }
@@ -796,9 +823,9 @@ describe("seating — seats", () => {
 
     const seat = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: one.id });
     expect(seat.status).toBe(200);
-    expect(await jsonBody(seat)).toEqual({ guestId: "g_ada", tableId: one.id });
+    expect(await jsonBody(seat)).toEqual({ guestId: "g_ada", tableId: one.id, seat: 0 });
     const move = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: two.id });
-    expect(await jsonBody(move)).toEqual({ guestId: "g_ada", tableId: two.id });
+    expect(await jsonBody(move)).toEqual({ guestId: "g_ada", tableId: two.id, seat: 0 });
     expect(seatsOf(db, REC)).toEqual([{ tableId: two.id, guestId: "g_ada" }]);
 
     const cer = await createTable(app, CER, "Ceremony row");
@@ -806,10 +833,10 @@ describe("seating — seats", () => {
     expect(seatsOf(db, CER)).toEqual([{ tableId: cer.id, guestId: "g_ada" }]);
 
     const unseat = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
-    expect(await jsonBody(unseat)).toEqual({ guestId: "g_ada", tableId: null });
+    expect(await jsonBody(unseat)).toEqual({ guestId: "g_ada", tableId: null, seat: null });
     expect(seatsOf(db, REC)).toEqual([]);
     const again = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null });
-    expect(await jsonBody(again)).toEqual({ guestId: "g_ada", tableId: null });
+    expect(await jsonBody(again)).toEqual({ guestId: "g_ada", tableId: null, seat: null });
   });
 
   it("counts each seat, move and unseat once, a refusal by its reason, and a no-op not at all", async () => {
@@ -955,7 +982,7 @@ describe("seating — seats", () => {
       { tableId: big.id, guestId: "g_bo" },
     ]);
     const same = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: small.id });
-    expect(await jsonBody(same)).toEqual({ guestId: "g_ada", tableId: small.id });
+    expect(await jsonBody(same)).toEqual({ guestId: "g_ada", tableId: small.id, seat: 0 });
   });
 
   it("refuses guests the chart does not hold, and writes nothing", async () => {
@@ -1036,6 +1063,7 @@ describe("seating — the chart", () => {
       "id",
       "lastName",
       "rsvp",
+      "seat",
       "tableId",
       "withdrawn",
     ]);
@@ -1168,7 +1196,23 @@ describe("seating — plans", () => {
       plans: rowsIn(db, seatingPlans),
       tables: rowsIn(db, seatingTables),
       seats: rowsIn(db, seatingAssignments),
+      features: rowsIn(db, seatingFeatures),
     });
+    db.insert(seatingFeatures)
+      .values({
+        id: "sft_budget",
+        weddingId: W,
+        planId: PLAN[REC]!,
+        kind: "dance",
+        name: "Dance floor",
+        xCm: 500,
+        yCm: 500,
+        widthCm: 400,
+        lengthCm: 400,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .run();
     const before = counts();
     const refused = await req(app, "POST", plansPath(REC), EDITOR, {
       name: "Past it",
@@ -1330,7 +1374,12 @@ describe("seating — plans", () => {
 
     const renamed = await req(app, "PATCH", planPath(copy.id), EDITOR, { name: "Garden" });
     expect(await jsonBody(renamed)).toEqual({
-      plan: { id: copy.id, name: "Garden", selected: false },
+      plan: {
+        id: copy.id,
+        name: "Garden",
+        selected: false,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      },
     });
     expect(plansIn(db, REC).find((p) => p.id === PLAN[REC])).toEqual(selectedBefore);
 
@@ -1371,10 +1420,10 @@ describe("seating — plans", () => {
     ]);
     const file = await req(app, "GET", `${base}/seating.csv`, OWNER);
     expect((await file.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      "Reception,Table 1,4,Bo,Alpha,Declined,,,",
-      "Reception,Table 2,6,Gwen,Gone,Invite withdrawn,,,",
-      "Reception,Garden,8,Ada,Alpha,Attending,,,",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Reception,Table 1,2,4,Bo,Alpha,Declined,,,",
+      "Reception,Table 2,1,6,Gwen,Gone,Invite withdrawn,,,",
+      "Reception,Garden,1,8,Ada,Alpha,Attending,,,",
     ]);
 
     expect((await req(app, "PUT", selectPath(REC), EDITOR, { planId: copy.id })).status).toBe(200);
@@ -1595,7 +1644,7 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     const two = ((await added.json()) as { table: TableDto }).table;
     expect(
       await jsonBody(await req(app, "PUT", eventSeat(REC, "g_ada"), EDITOR, { tableId: two.id })),
-    ).toEqual({ guestId: "g_ada", tableId: two.id });
+    ).toEqual({ guestId: "g_ada", tableId: two.id, seat: 0 });
     expect(
       (
         await req(app, "PATCH", `${eventTables(REC)}/reorder`, EDITOR, {
@@ -1612,7 +1661,7 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     expect(await errorOf(wrong)).toBe("table_not_found");
     expect(
       await jsonBody(await req(app, "PUT", eventSeat(REC, "g_ada"), EDITOR, { tableId: null })),
-    ).toEqual({ guestId: "g_ada", tableId: null });
+    ).toEqual({ guestId: "g_ada", tableId: null, seat: null });
     expect(plansIn(db, REC).find((p) => p.id === PLAN[REC])?.seats).toEqual([]);
   });
 
@@ -1638,7 +1687,7 @@ describe("seating — the event's plan in use, at the event's own addresses", ()
     expect(plansIn(db, OTHER_EVENT).map((p) => p.tables)).toEqual([[]]);
     expect(
       await jsonBody(await req(app, "PUT", eventSeat(PARTY, "g_ada"), EDITOR, { tableId: null })),
-    ).toEqual({ guestId: "g_ada", tableId: null });
+    ).toEqual({ guestId: "g_ada", tableId: null, seat: null });
     const noTable = await req(app, "PUT", eventSeat(PARTY, "g_ada"), EDITOR, { tableId: "stb_x" });
     expect(noTable.status).toBe(404);
     expect(await errorOf(noTable)).toBe("table_not_found");
@@ -1779,16 +1828,16 @@ describe("seating — the venue file", () => {
     expect(res.headers.get("content-disposition")).toContain("cire-seating-");
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      "Ceremony,Front row,4,Cy,Charlie,Maybe,,,",
-      "Reception,Table 1,8,Bo,Alpha,Declined,,,",
-      "Reception,Table 1,8,Gwen,Gone,Invite withdrawn,,,",
-      "Reception,Table 2,10,Ada,Alpha,Attending,,,",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Ceremony,Front row,1,4,Cy,Charlie,Maybe,,,",
+      "Reception,Table 1,1,8,Bo,Alpha,Declined,,,",
+      "Reception,Table 1,2,8,Gwen,Gone,Invite withdrawn,,,",
+      "Reception,Table 2,1,10,Ada,Alpha,Attending,,,",
     ]);
     const theirs = await req(app, "GET", "/api/organiser/weddings/wed_other/seating.csv", STRANGER);
     expect((await theirs.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      "Other reception,Their table,8,Xeno,Xeno,No reply,,,",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Other reception,Their table,1,8,Xeno,Xeno,No reply,,,",
     ]);
   });
 
@@ -1819,7 +1868,7 @@ describe("seating — the venue file", () => {
       })
       .run();
     const file = await (await req(app, "GET", `${base}/seating.csv`, OWNER)).text();
-    expect(file).toBe("Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes");
+    expect(file).toBe("Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes");
   });
 
   it("prints every plan, the plans in use first, to an owner below Gold asking for all of them", async () => {
@@ -1845,20 +1894,20 @@ describe("seating — the venue file", () => {
     expect(all.status).toBe(200);
     expect(all.headers.get("content-disposition")).toContain("cire-seating-plans-cire-wedding.csv");
     expect((await all.text()).split("\r\n")).toEqual([
-      "Event,Plan,In Use,Table,Capacity,Guest,Household,RSVP",
-      "Ceremony,Plan 1,Yes,Front row,4,Cy,Charlie,No reply",
-      "Reception,Garden,Yes,Table 1,8,Ada,Alpha,Attending",
-      "Reception,Garden,Yes,Lawn,6,Bo,Alpha,Declined",
-      "Ceremony,Aisle,No,Front row,4,Ada,Alpha,No reply",
-      "Ceremony,Aisle,No,Front row,4,Cy,Charlie,No reply",
-      "Reception,Plan 1,No,Table 1,8,Ada,Alpha,Attending",
+      "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
+      "Ceremony,Plan 1,Yes,Front row,1,4,Cy,Charlie,No reply",
+      "Reception,Garden,Yes,Table 1,1,8,Ada,Alpha,Attending",
+      "Reception,Garden,Yes,Lawn,1,6,Bo,Alpha,Declined",
+      "Ceremony,Aisle,No,Front row,1,4,Cy,Charlie,No reply",
+      "Ceremony,Aisle,No,Front row,2,4,Ada,Alpha,No reply",
+      "Reception,Plan 1,No,Table 1,1,8,Ada,Alpha,Attending",
     ]);
     const venue = await req(app, "GET", `${base}/seating.csv?plans=selected`, OWNER);
     expect((await venue.text()).split("\r\n")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      "Ceremony,Front row,4,Cy,Charlie,No reply,,,",
-      "Reception,Table 1,8,Ada,Alpha,Attending,,,",
-      "Reception,Lawn,6,Bo,Alpha,Declined,,,",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Ceremony,Front row,1,4,Cy,Charlie,No reply,,,",
+      "Reception,Table 1,1,8,Ada,Alpha,Attending,,,",
+      "Reception,Lawn,1,6,Bo,Alpha,Declined,,,",
     ]);
     expect((await req(app, "GET", `${base}/seating.csv?plans=all`, EDITOR)).status).toBe(403);
   });
@@ -1967,5 +2016,809 @@ describe("seating — what each answer says, and what a failure hides", () => {
     const file = await req(app, "GET", `${base}/seating.csv`, OWNER);
     expect(file.status).toBe(500);
     expect(await jsonBody(file)).toEqual({ error: "Internal error" });
+  });
+});
+
+const MANY = Array.from({ length: 8 }, (_, i) => `g_m${i}`);
+
+function invite(db: TestDb, ...guestIds: string[]) {
+  const now = new Date();
+  db.insert(families)
+    .values({
+      id: "fam_m",
+      weddingId: W,
+      publicId: "CODE-fam_m",
+      familyName: "Mu",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing()
+    .run();
+  for (const [sortOrder, id] of guestIds.entries()) {
+    db.insert(guests)
+      .values({
+        id,
+        familyId: "fam_m",
+        firstName: id,
+        lastName: "",
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(guestEvents).values({ guestId: id, eventId: REC }).run();
+  }
+}
+
+const chairsAt = (db: TestDb, tableId: string) =>
+  Object.fromEntries(
+    db
+      .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
+      .from(seatingAssignments)
+      .where(eq(seatingAssignments.tableId, tableId))
+      .all()
+      .toSorted((a, b) => a.guestId.localeCompare(b.guestId))
+      .map((row) => [row.guestId, row.seat]),
+  );
+
+function sitRaw(db: TestDb, tableId: string, guestId: string, seat: number | null) {
+  db.insert(seatingAssignments)
+    .values({ tableId, planId: PLAN[REC]!, eventId: REC, guestId, createdAt: new Date(), seat })
+    .run();
+}
+
+const makeLong = (db: TestDb, tableId: string, seatsA: number) =>
+  db.update(seatingTables).set({ kind: "long", seatsA }).where(eq(seatingTables.id, tableId)).run();
+
+const tableRow = (db: TestDb, tableId: string) =>
+  db.select().from(seatingTables).where(eq(seatingTables.id, tableId)).get()!;
+
+async function seatAt(app: App, guestId: string, tableId: string | null, seat?: number) {
+  return req(
+    app,
+    "PUT",
+    seatPath(REC, guestId),
+    EDITOR,
+    seat === undefined ? { tableId } : { tableId, seat },
+  );
+}
+
+describe("seating — chairs", () => {
+  it("refuses a chair another guest holds, and the guest keeps the chair they had", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    expect(await jsonBody(await seatAt(app, "g_ada", one.id, 2))).toEqual({
+      guestId: "g_ada",
+      tableId: one.id,
+      seat: 2,
+    });
+    const unseated = await seatAt(app, "g_bo", one.id, 2);
+    expect([unseated.status, await errorOf(unseated)]).toEqual([409, "chair_taken"]);
+    expect(chairsAt(db, two.id)).toEqual({});
+    await seatAt(app, "g_bo", two.id);
+    const moving = await seatAt(app, "g_bo", one.id, 2);
+    expect([moving.status, await errorOf(moving)]).toEqual([409, "chair_taken"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 2 });
+    expect(chairsAt(db, two.id)).toEqual({ g_bo: 0 });
+    await seatAt(app, "g_bo", one.id, 3);
+    const chair = await seatAt(app, "g_bo", one.id, 2);
+    expect(await errorOf(chair)).toBe("chair_taken");
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 2, g_bo: 3 });
+  });
+
+  it("refuses a chair at or past the capacity", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const seat of [4, 99]) {
+      const res = await seatAt(app, "g_ada", one.id, seat);
+      expect(res.status).toBe(409);
+      expect(await errorOf(res)).toBe("seat_out_of_range");
+    }
+    expect(chairsAt(db, one.id)).toEqual({});
+  });
+
+  it("refuses a negative, fractional or too-large chair, a chair with no table, and a null chair", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const body of [
+      { tableId: one.id, seat: -1 },
+      { tableId: one.id, seat: 1.5 },
+      { tableId: one.id, seat: 100 },
+      { tableId: one.id, seat: "2" },
+      { tableId: one.id, seat: null },
+      { tableId: null, seat: 0 },
+    ]) {
+      const res = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    expect(chairsAt(db, one.id)).toEqual({});
+  });
+
+  it("gives the lowest free chair, past chairs held with no chair and ones past the capacity", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 6);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 2);
+    sitRaw(db, one.id, "g_m0", null);
+    sitRaw(db, one.id, "g_m1", 9);
+    expect(await jsonBody(await seatAt(app, "g_m2", one.id))).toEqual({
+      guestId: "g_m2",
+      tableId: one.id,
+      seat: 1,
+    });
+    await seatAt(app, "g_m3", one.id);
+    expect(chairsAt(db, one.id)).toEqual({
+      g_ada: 0,
+      g_bo: 2,
+      g_m0: null,
+      g_m1: 9,
+      g_m2: 1,
+      g_m3: 3,
+    });
+    expect(await errorOf(await seatAt(app, "g_m4", one.id))).toBe("table_full");
+    const read = await chart(app, REC);
+    const seatOf = (id: string) => read.guests.find((g) => g.id === id)?.seat;
+    expect([seatOf("g_m0"), seatOf("g_m1"), seatOf("g_m3")]).toEqual([null, null, 3]);
+  });
+
+  it("keeps a guest's chair when they are seated at their own table again, and gives one to a guest with none", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 3);
+    await seatAt(app, "g_ada", one.id, 1);
+    sitRaw(db, one.id, "g_m0", null);
+    sitRaw(db, one.id, "g_m1", 7);
+    expect(await jsonBody(await seatAt(app, "g_ada", one.id))).toEqual({
+      guestId: "g_ada",
+      tableId: one.id,
+      seat: 1,
+    });
+    expect(await jsonBody(await seatAt(app, "g_m0", one.id))).toEqual({
+      guestId: "g_m0",
+      tableId: one.id,
+      seat: 0,
+    });
+    expect(await jsonBody(await seatAt(app, "g_m1", one.id))).toEqual({
+      guestId: "g_m1",
+      tableId: one.id,
+      seat: 2,
+    });
+    expect(await jsonBody(await seatAt(app, "g_ada", one.id, 1))).toEqual({
+      guestId: "g_ada",
+      tableId: one.id,
+      seat: 1,
+    });
+  });
+
+  it("counts a change of chair at the same table, and each chair refusal by its reason", async () => {
+    const { app } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const count = async () => ({
+      chair: await counterValue(CIRE_METRICS.seatingSeatWrite, { action: "chair" }),
+      taken: await counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "chair_taken" }),
+      range: await counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "seat_out_of_range" }),
+    });
+    const before = await count();
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_ada", one.id, 1);
+    await seatAt(app, "g_ada", one.id, 4);
+    const after = await count();
+    expect({
+      chair: after.chair - before.chair,
+      taken: after.taken - before.taken,
+      range: after.range - before.range,
+    }).toEqual({ chair: 1, taken: 1, range: 1 });
+  });
+
+  it("lowers a capacity by its free chairs, highest first, keeping the guests' order across a gap", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 6);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 4);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 3 });
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({
+      table: { id: one.id, capacity: 3, seatsA: null, kind: "round" },
+      seats: [
+        { guestId: "g_ada", seat: 0 },
+        { guestId: "g_bo", seat: 2 },
+      ],
+      unseated: [],
+    });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 2 });
+  });
+
+  it("asks before it unseats anyone, names who would go, and unseats exactly them on the retry", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const [guest, seat] of [
+      ["g_ada", 0],
+      ["g_bo", 1],
+      ["g_m0", 2],
+      ["g_m1", 3],
+    ] as const) {
+      await seatAt(app, guest, one.id, seat);
+    }
+    const asked = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 2 });
+    expect(asked.status).toBe(409);
+    expect(await jsonBody(asked)).toEqual({
+      error: "capacity_below_seated",
+      wouldUnseat: ["g_m1", "g_m0"],
+    });
+    expect(tableRow(db, one.id).capacity).toBe(4);
+    const wrong = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 2,
+      unseat: ["g_m1", "g_ada"],
+    });
+    expect(wrong.status).toBe(409);
+    expect(await errorOf(wrong)).toBe("seating_changed");
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1, g_m0: 2, g_m1: 3 });
+
+    const done = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 2,
+      unseat: ["g_m0", "g_m1"],
+    });
+    expect(done.status).toBe(200);
+    expect(await jsonBody(done)).toMatchObject({
+      table: { capacity: 2 },
+      seats: [
+        { guestId: "g_ada", seat: 0 },
+        { guestId: "g_bo", seat: 1 },
+      ],
+      unseated: ["g_m1", "g_m0"],
+    });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1 });
+  });
+
+  it("unseats guests with no chair before any guest with one, and gives the rest chairs", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 3);
+    sitRaw(db, one.id, "g_m0", null);
+    sitRaw(db, one.id, "g_m1", 7);
+    const asked = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 3 });
+    expect(await jsonBody(asked)).toEqual({
+      error: "capacity_below_seated",
+      wouldUnseat: ["g_m1"],
+    });
+    const done = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 3,
+      unseat: ["g_m1"],
+    });
+    expect(done.status).toBe(200);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 2, g_m0: 1 });
+    const rows = Object.keys(chairsAt(db, one.id)).length;
+    expect(rows).toBeLessThanOrEqual(tableRow(db, one.id).capacity);
+  });
+
+  it("adds a chair beside a guest held past the old capacity without the database refusing", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    sitRaw(db, one.id, "g_m0", 3);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 4 });
+    expect(res.status).toBe(200);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_m0: 1 });
+  });
+
+  it("refuses a capacity change whose table changed after it was read, and writes nothing", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const [guest, seat] of [
+      ["g_ada", 0],
+      ["g_bo", 2],
+      ["g_m0", 3],
+    ] as const) {
+      await seatAt(app, guest, one.id, seat);
+    }
+    const client = db.$client;
+    const prepare = client.query.bind(client);
+    let injected = false;
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (sql: string) => {
+        if (!injected && /^update "seating_tables" set "capacity"/i.test(sql)) {
+          injected = true;
+          prepare(
+            `UPDATE seating_assignments SET seat = 1 WHERE guest_id = 'g_m0' AND table_id = '${one.id}'`,
+          ).run();
+        }
+        return prepare(sql);
+      },
+    });
+    const before = tableRow(db, one.id);
+    const changed = () =>
+      counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "seating_changed" });
+    const changedBefore = await changed();
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 6 });
+    expect(injected).toBe(true);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("seating_changed");
+    expect(await changed()).toBe(changedBefore + 1);
+    expect(tableRow(db, one.id)).toEqual(before);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 2, g_m0: 1 });
+  });
+
+  it("refuses a drop below the guests with no unseat list, and runs nothing for an unchanged capacity", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 2);
+    await seatAt(app, "g_ada", one.id);
+    await seatAt(app, "g_bo", one.id);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 1 });
+    expect(await errorOf(res)).toBe("capacity_below_seated");
+    expect(tableRow(db, one.id)).toMatchObject({ capacity: 2, renumberToken: null });
+    const renamed = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      name: "Top",
+      capacity: 2,
+    });
+    expect(renamed.status).toBe(200);
+    expect(tableRow(db, one.id)).toMatchObject({ name: "Top", capacity: 2, renumberToken: null });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1 });
+  });
+
+  it("keeps a long table's guests on their side when a Worker before chairs lowers its capacity", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Long", 6);
+    makeLong(db, one.id, 3);
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_bo", one.id, 4);
+    await seatAt(app, "g_m0", one.id, 5);
+    db.$client.query(`UPDATE seating_tables SET capacity = 4 WHERE id = '${one.id}'`).run();
+    const read = await chart(app, REC);
+    expect(read.tables[0]).toMatchObject({ kind: "long", capacity: 4, seatsA: 3 });
+    expect(
+      ["g_ada", "g_bo", "g_m0"].map((id) => read.guests.find((g) => g.id === id)?.seat),
+    ).toEqual([3, null, null]);
+    db.$client.query(`UPDATE seating_tables SET capacity = 2 WHERE id = '${one.id}'`).run();
+    expect((await chart(app, REC)).tables[0]?.seatsA).toBe(2);
+  });
+
+  it("adds a long table's chairs to its shorter side, and no guest crosses the table", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Long", 4);
+    makeLong(db, one.id, 2);
+    await seatAt(app, "g_ada", one.id, 2);
+    await seatAt(app, "g_bo", one.id, 3);
+    const five = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 5 });
+    expect(await jsonBody(five)).toMatchObject({ table: { seatsA: 3 } });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 3, g_bo: 4 });
+    await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 6 });
+    expect(tableRow(db, one.id)).toMatchObject({ capacity: 6, seatsA: 3 });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 3, g_bo: 4 });
+  });
+
+  it("takes a long table's free chairs from the side that has them, down to none on that side", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Long", 6);
+    makeLong(db, one.id, 3);
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_bo", one.id, 4);
+    await seatAt(app, "g_m0", one.id, 5);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 3 });
+    expect(res.status).toBe(200);
+    expect(tableRow(db, one.id)).toMatchObject({ capacity: 3, seatsA: 0 });
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1, g_m0: 2 });
+  });
+
+  it("counts a capacity change as a renumber, and each guest it unseats once", async () => {
+    const { app } = setup();
+    const one = await createTable(app, REC, "Table 1", 2);
+    await seatAt(app, "g_ada", one.id);
+    await seatAt(app, "g_bo", one.id);
+    const count = async () => ({
+      renumber: await counterValue(CIRE_METRICS.seatingTableWrite, { action: "renumber" }),
+      unseat: await counterValue(CIRE_METRICS.seatingSeatWrite, { action: "unseat" }),
+      changed: await counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "seating_changed" }),
+    });
+    const before = await count();
+    await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 4 });
+    await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 1, unseat: ["g_ada"] });
+    await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 1, unseat: ["g_bo"] });
+    const after = await count();
+    expect({
+      renumber: after.renumber - before.renumber,
+      unseat: after.unseat - before.unseat,
+      changed: after.changed - before.changed,
+    }).toEqual({ renumber: 2, unseat: 1, changed: 1 });
+  });
+
+  it("reads the room, the tables' layout, each chair and the plan's features", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 2);
+    db.update(seatingPlans)
+      .set({ roomRatio: "16:9", roomWidthCm: 2400, roomLengthCm: 1350 })
+      .where(eq(seatingPlans.id, PLAN[REC]!))
+      .run();
+    db.update(seatingTables)
+      .set({ xCm: 500, yCm: 600, rotation: 90 })
+      .where(eq(seatingTables.id, one.id))
+      .run();
+    const now = new Date();
+    db.insert(seatingFeatures)
+      .values({
+        id: "sft_dance",
+        weddingId: W,
+        planId: PLAN[REC]!,
+        kind: "dance",
+        name: "Dance floor",
+        xCm: 1200,
+        yCm: 700,
+        rotation: 0,
+        widthCm: 500,
+        lengthCm: 400,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const read = await chart(app, REC);
+    expect(read.plans.find((p) => p.id === PLAN[REC])?.room).toEqual({
+      ratio: "16:9",
+      widthCm: 2400,
+      lengthCm: 1350,
+    });
+    expect(read.tables[0]).toEqual({
+      id: one.id,
+      name: "Table 1",
+      capacity: 4,
+      sortOrder: 0,
+      kind: "round",
+      xCm: 500,
+      yCm: 600,
+      rotation: 90,
+      seatsA: null,
+    });
+    expect(read.guests.find((g) => g.id === "g_ada")?.seat).toBe(2);
+    expect(read.features).toEqual([
+      {
+        id: "sft_dance",
+        kind: "dance",
+        name: "Dance floor",
+        xCm: 1200,
+        yCm: 700,
+        rotation: 0,
+        widthCm: 500,
+        lengthCm: 400,
+      },
+    ]);
+  });
+
+  it("copies chairs, shapes, places, the room and its features, and counts the features against the day's copies", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Long", 4);
+    makeLong(db, one.id, 1);
+    db.update(seatingTables)
+      .set({ xCm: 300, yCm: 400, rotation: 45 })
+      .where(eq(seatingTables.id, one.id))
+      .run();
+    db.update(seatingPlans)
+      .set({ roomRatio: "2:1", roomWidthCm: 3000, roomLengthCm: 1500 })
+      .where(eq(seatingPlans.id, PLAN[REC]!))
+      .run();
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_bo", one.id, 1);
+    const now = new Date();
+    db.insert(seatingFeatures)
+      .values({
+        id: "sft_bar",
+        weddingId: W,
+        planId: PLAN[REC]!,
+        kind: "bar",
+        name: "Bar",
+        xCm: 100,
+        yCm: 100,
+        rotation: 0,
+        widthCm: 300,
+        lengthCm: 100,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const copy = await createPlan(app, REC, "Copy", PLAN[REC]);
+    const read = await chart(app, REC, EDITOR, copy.id);
+    expect(read.plans.find((p) => p.id === copy.id)?.room).toEqual({
+      ratio: "2:1",
+      widthCm: 3000,
+      lengthCm: 1500,
+    });
+    expect(read.tables[0]).toMatchObject({
+      kind: "long",
+      seatsA: 1,
+      xCm: 300,
+      yCm: 400,
+      rotation: 45,
+    });
+    expect(read.tables[0]?.id).not.toBe(one.id);
+    expect(["g_ada", "g_bo"].map((id) => read.guests.find((g) => g.id === id)?.seat)).toEqual([
+      3, 1,
+    ]);
+    expect(read.features).toEqual([
+      expect.objectContaining({ kind: "bar", name: "Bar", xCm: 100, widthCm: 300 }),
+    ]);
+    expect(read.features[0]?.id).not.toBe("sft_bar");
+    expect(
+      db.select().from(seatingCopyBudget).where(eq(seatingCopyBudget.weddingId, W)).get()?.copied,
+    ).toBe(4);
+    const blank = await createPlan(app, REC, "Blank");
+    expect(
+      (await chart(app, REC, EDITOR, blank.id)).plans.find((p) => p.id === blank.id)?.room,
+    ).toEqual({
+      ratio: "3:2",
+      widthCm: null,
+      lengthCm: null,
+    });
+  });
+
+  it("prints each chair from 1 in the venue file, in chair order, and none the portal hides", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 3);
+    await seatAt(app, "g_bo", one.id, 1);
+    let file = await (await req(app, "GET", `${base}/seating.csv`, OWNER)).text();
+    expect(file.split("\r\n").filter((line) => line.startsWith("Reception"))).toEqual([
+      "Reception,Table 1,2,4,Bo,Alpha,Declined,,,",
+      "Reception,Table 1,4,4,Ada,Alpha,Attending,,,",
+    ]);
+    db.update(seatingAssignments)
+      .set({ seat: 4 })
+      .where(eq(seatingAssignments.guestId, "g_bo"))
+      .run();
+    file = await (await req(app, "GET", `${base}/seating.csv`, OWNER)).text();
+    expect(file.split("\r\n").filter((line) => line.startsWith("Reception"))).toEqual([
+      "Reception,Table 1,4,4,Ada,Alpha,Attending,,,",
+      "Reception,Table 1,,4,Bo,Alpha,Declined,,,",
+    ]);
+  });
+
+  it("refuses a taken or out-of-range chair at the event's own address too", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 2);
+    const atEvent = (guestId: string, seat: number) =>
+      req(app, "PUT", `${base}/seating/events/${REC}/guests/${guestId}`, EDITOR, {
+        tableId: one.id,
+        seat,
+      });
+    expect((await atEvent("g_ada", 1)).status).toBe(200);
+    const taken = await atEvent("g_bo", 1);
+    expect([taken.status, await errorOf(taken)]).toEqual([409, "chair_taken"]);
+    const past = await atEvent("g_bo", 2);
+    expect([past.status, await errorOf(past)]).toEqual([409, "seat_out_of_range"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 1 });
+  });
+
+  it("reads each table's chairs apart, so the same chair at two tables shows for both guests", async () => {
+    const { app } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", two.id, 0);
+    const read = await chart(app, REC);
+    expect(read.guests.filter((g) => g.tableId !== null).map((g) => [g.id, g.seat])).toEqual(
+      expect.arrayContaining([
+        ["g_ada", 0],
+        ["g_bo", 0],
+      ]),
+    );
+  });
+
+  it("answers a rename, or a save at the same capacity, with the table and moves no chair", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 3);
+    const updates = () => counterValue(CIRE_METRICS.seatingTableWrite, { action: "update" });
+    const before = await updates();
+    const old = new Date("2020-01-01T00:00:00Z");
+    for (const [name, patch] of [
+      ["Top", { name: "Top" }],
+      ["Head", { name: "Head", capacity: 4 }],
+    ] as const) {
+      db.update(seatingTables).set({ updatedAt: old }).where(eq(seatingTables.id, one.id)).run();
+      const res = await req(app, "PATCH", tablePath(one.id), EDITOR, patch);
+      expect(tableRow(db, one.id).updatedAt.getTime()).toBeGreaterThan(old.getTime());
+      expect(res.status).toBe(200);
+      const body = (await jsonBody(res)) as unknown as { table: TableDto };
+      expect([body.table.id, body.table.name, body.table.capacity]).toEqual([one.id, name, 4]);
+    }
+    expect(await updates()).toBe(before + 2);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 3 });
+  });
+
+  it("answers 404 for a capacity change to a table it cannot find", async () => {
+    const { app } = setup();
+    const res = await req(app, "PATCH", tablePath("stb_missing"), EDITOR, { capacity: 3 });
+    expect([res.status, await errorOf(res)]).toEqual([404, "table_not_found"]);
+  });
+
+  it("refuses an unseat list that names a guest the change would keep, and writes nothing", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 1,
+      unseat: ["g_bo", "g_ada"],
+    });
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1 });
+    expect(tableRow(db, one.id).capacity).toBe(3);
+  });
+
+  it("leaves the chair blank in the every-plan file for a table nobody sits at and a guest with none", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await createTable(app, REC, "Empty", 2);
+    await seatAt(app, "g_ada", one.id, 2);
+    await seatAt(app, "g_bo", one.id, 0);
+    db.update(seatingAssignments)
+      .set({ seat: null })
+      .where(eq(seatingAssignments.guestId, "g_bo"))
+      .run();
+    const file = await (await req(app, "GET", `${base}/seating.csv?plans=all`, OWNER)).text();
+    const rows = file.split("\r\n").filter((line) => line.startsWith("Reception"));
+    expect(rows.map((line) => line.split(",").slice(3, 7))).toEqual([
+      ["Table 1", "3", "4", "Ada"],
+      ["Table 1", "", "4", "Bo"],
+      ["Empty", "", "2", ""],
+    ]);
+  });
+
+  it("refuses an unseat list when the change unseats nobody, and writes nothing", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 2,
+      unseat: ["g_ada"],
+    });
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id).capacity).toBe(3);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0 });
+  });
+
+  it("refuses a chair to a guest with none at a table every chair of which is held", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 2);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    sitRaw(db, one.id, "g_m0", null);
+    const res = await seatAt(app, "g_m0", one.id);
+    expect([res.status, await errorOf(res)]).toEqual([409, "table_full"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1, g_m0: null });
+  });
+
+  it("reads no features for an event with no plan", async () => {
+    const { app } = setup();
+    const read = await chart(app, PARTY);
+    expect([read.planId, read.features]).toEqual([null, []]);
+  });
+
+  it("keeps a capacity change and a named chair to the caller's own wedding", async () => {
+    const { app, db } = setup();
+    const theirs = await seatTheirGuest(app);
+    const before = () => ({
+      table: db.select().from(seatingTables).where(eq(seatingTables.id, theirs.id)).get(),
+      seats: db
+        .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
+        .from(seatingAssignments)
+        .where(eq(seatingAssignments.tableId, theirs.id))
+        .all(),
+    });
+    const was = before();
+    expect(was.seats).toEqual([{ guestId: "g_xeno", seat: 0 }]);
+    const lower = await req(app, "PATCH", tablePath(theirs.id), EDITOR, {
+      capacity: 1,
+      unseat: ["g_xeno"],
+    });
+    expect([lower.status, await errorOf(lower)]).toEqual([404, "table_not_found"]);
+    const raise = await req(app, "PATCH", tablePath(theirs.id), EDITOR, { capacity: 12 });
+    expect([raise.status, await errorOf(raise)]).toEqual([404, "table_not_found"]);
+    const chair = await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, {
+      tableId: theirs.id,
+      seat: 0,
+    });
+    expect([chair.status, await errorOf(chair)]).toEqual([404, "table_not_found"]);
+    expect(before()).toEqual(was);
+  });
+
+  const beforeRenumber = (db: TestDb, sql: string) => {
+    const client = db.$client;
+    const prepare = client.query.bind(client);
+    const state = { injected: false };
+    Object.defineProperty(client, "query", {
+      configurable: true,
+      value: (text: string) => {
+        if (!state.injected && /^update "seating_tables" set "capacity"/i.test(text)) {
+          state.injected = true;
+          prepare(sql).run();
+        }
+        return prepare(text);
+      },
+    });
+    return state;
+  };
+
+  it("refuses a lower capacity when a guest left the table after it was read, and unseats nobody", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    for (const [guest, seat] of [
+      ["g_ada", 0],
+      ["g_bo", 1],
+      ["g_m0", 2],
+      ["g_m1", 3],
+    ] as const) {
+      await seatAt(app, guest, one.id, seat);
+    }
+    const state = beforeRenumber(
+      db,
+      `DELETE FROM seating_assignments WHERE guest_id = 'g_ada' AND table_id = '${one.id}'`,
+    );
+    const before = tableRow(db, one.id);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 3,
+      unseat: ["g_m1"],
+    });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toEqual(before);
+    expect(chairsAt(db, one.id)).toEqual({ g_bo: 1, g_m0: 2, g_m1: 3 });
+  });
+
+  it("refuses a Renumber when a long table's sides changed after it was read", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Long", 6);
+    makeLong(db, one.id, 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    const state = beforeRenumber(
+      db,
+      `UPDATE seating_tables SET seats_a = 2 WHERE id = '${one.id}'`,
+    );
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 8 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toMatchObject({ capacity: 6, seatsA: 2 });
+  });
+
+  it("moves no chair from a stale read when the Renumber is refused", async () => {
+    const { app, db } = setup();
+    invite(db, ...MANY);
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    await seatAt(app, "g_m0", one.id, 3);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1, g_m0: 3 });
+    const state = beforeRenumber(
+      db,
+      `UPDATE seating_assignments SET seat = 2 WHERE guest_id = 'g_bo' AND table_id = '${one.id}'`,
+    );
+    const before = tableRow(db, one.id);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 3 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(tableRow(db, one.id)).toEqual(before);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 2, g_m0: 3 });
+  });
+
+  it("answers 404 when the table is deleted between the read and the Renumber", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    const state = beforeRenumber(db, `DELETE FROM seating_tables WHERE id = '${one.id}'`);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, { capacity: 6 });
+    expect(state.injected).toBe(true);
+    expect([res.status, await errorOf(res)]).toEqual([404, "table_not_found"]);
   });
 });

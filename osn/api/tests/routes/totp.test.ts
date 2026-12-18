@@ -2,6 +2,7 @@ import { base32Decode, deriveTotpCode } from "@shared/crypto/totp";
 import { Effect } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -119,7 +120,7 @@ describe("the enrol → confirm → status round trip", () => {
 
     const code = await deriveTotpCode(
       base32Decode(begun.totpSecret),
-      Math.floor(Date.now() / 1000 / STEP_SECONDS),
+      Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
     );
 
     const completed = await app.handle(
@@ -294,7 +295,7 @@ describe("POST /step-up/totp/complete", () => {
       )
     ).json()) as { totpSecret: string };
     const secret = base32Decode(begun.totpSecret);
-    const nowStep = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+    const nowStep = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
 
     await app.handle(
       json("/totp/enroll/complete", {

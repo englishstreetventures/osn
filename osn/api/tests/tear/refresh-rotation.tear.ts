@@ -15,7 +15,7 @@ import {
   generateEphemeralTotpEncryptionKey,
 } from "../../src/lib/totp-secret-crypto";
 import { createAuthService } from "../../src/services/auth";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { registerWithPasskey } from "../helpers/passkey-row";
 import { gateDb, PLANTED_BUGS, slotContext, type PlantedBug } from "./gated-db";
@@ -277,7 +277,7 @@ export default test<Action | ReturnType<typeof env.advance>, State, { auth: type
     if (
       !fam.ended &&
       presented.rotatedAtMs !== null &&
-      now - presented.rotatedAtMs >= ROTATION_GRACE_MS
+      now - presented.rotatedAtMs >= ROTATION_GRACE.total("milliseconds")
     ) {
       fam.ended = true;
       fam.live = null;

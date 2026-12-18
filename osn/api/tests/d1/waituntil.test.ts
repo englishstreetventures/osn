@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { Miniflare } from "miniflare";
 
+import { now } from "../../src/lib/clock";
+
 const WORK_MS = 250;
 
 const DEADLINE_MS = 2_000;
@@ -14,11 +16,11 @@ async function call(path: string): Promise<Record<string, unknown>> {
 }
 
 async function sendCompletesWithin(deadlineMs: number): Promise<boolean> {
-  const end = Date.now() + deadlineMs;
+  const end = now().epochMilliseconds + deadlineMs;
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each read follows the last
     if ((await call("/state"))["sendCompleted"] === true) return true;
-    if (Date.now() > end) return false;
+    if (now().epochMilliseconds > end) return false;
     // eslint-disable-next-line no-await-in-loop -- the work runs in workerd, beyond any test clock
     await new Promise((r) => setTimeout(r, 10));
   }

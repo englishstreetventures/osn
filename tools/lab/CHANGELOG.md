@@ -1,5 +1,12 @@
 # @tools/lab
 
+## 0.4.17
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/auth-ui@7.8.12
+
 ## 0.4.16
 
 ### Patch Changes

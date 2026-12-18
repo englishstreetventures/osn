@@ -19,10 +19,12 @@ import {
   users,
 } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Fiber, Layer, Logger } from "effect";
 import { afterAll, afterEach, vi } from "vitest";
 
+import { fromEpochSeconds, now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
 import * as accountErasure from "../../src/services/account-erasure";
@@ -46,7 +48,7 @@ const seedAccountAndProfile = (
     const { db } = yield* Db;
     const accountId = "acc_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const profileId = "usr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     yield* Effect.promise(() =>
       db.insert(accounts).values({
         id: accountId,
@@ -77,7 +79,7 @@ const seedCredentials = (
 ): Effect.Effect<{ aliveSessionId: string; aliveFamilyId: string }, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const now = Math.floor(Date.now() / 1_000);
+    const now = toEpochSeconds(clockNow());
     yield* Effect.promise(() =>
       db.insert(passkeys).values({
         id: "pk_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12),
@@ -85,7 +87,7 @@ const seedCredentials = (
         credentialId: crypto.randomUUID(),
         publicKey: "stub",
         counter: 0,
-        createdAt: new Date(),
+        createdAt: toDbDate(clockNow()),
       }),
     );
     yield* Effect.promise(() =>
@@ -144,7 +146,7 @@ const seedRotated = (
         familyId,
         accountId,
         rotatedAt: 0,
-        expiresAt: Date.now() + 86_400_000,
+        expiresAt: clockNow().epochMilliseconds + 86_400_000,
       }),
     );
   });
@@ -219,7 +221,7 @@ describe("account-erasure: requestErasure", () => {
         });
 
         expect(result.newlyScheduled).toBe(true);
-        expect(result.scheduledFor).toBeGreaterThan(Math.floor(Date.now() / 1_000));
+        expect(result.scheduledFor).toBeGreaterThan(toEpochSeconds(clockNow()));
 
         const { db } = yield* Db;
         const acct = yield* Effect.promise(() =>
@@ -288,8 +290,8 @@ describe("account-erasure: requestErasure", () => {
           displayName: null,
           avatarUrl: "https://cdn.example.com/a.png",
           isDefault: false,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: toDbDate(clockNow()),
+          updatedAt: toDbDate(clockNow()),
         }),
       );
 
@@ -347,7 +349,7 @@ describe("account-erasure: requestErasure", () => {
         db.insert(handleHolds).values({
           handle: digest("alice"),
           accountId: null,
-          releaseAt: Math.floor(Date.now() / 1_000) - 60,
+          releaseAt: toEpochSeconds(clockNow()) - 60,
           createdAt: 1_000,
         }),
       );
@@ -399,7 +401,7 @@ describe("account-erasure: requestErasure", () => {
         const { accountId } = yield* seedAccountAndProfile("renewed@example.com", "renewed");
         const { aliveSessionId, aliveFamilyId } = yield* seedCredentials(accountId);
         const { db } = yield* Db;
-        const now = Math.floor(Date.now() / 1_000);
+        const now = toEpochSeconds(clockNow());
         const renewedId = "sha_" + crypto.randomUUID().replace(/-/g, "");
         yield* Effect.promise(() =>
           db.insert(sessions).values({
@@ -707,8 +709,8 @@ describe("account-erasure: cancelErasure", () => {
           displayName,
           avatarUrl: null,
           isDefault: false,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: toDbDate(clockNow()),
+          updatedAt: toDbDate(clockNow()),
         }),
       );
       return id;
@@ -794,8 +796,8 @@ describe("account-erasure: cancelErasure", () => {
             handle: "alicetwo",
             name: "Two Org",
             ownerId: other.profileId,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: toDbDate(clockNow()),
+            updatedAt: toDbDate(clockNow()),
           }),
         );
 
@@ -932,7 +934,7 @@ describe("account-erasure: getDeletionStatus", () => {
       const status = yield* accountErasure.getDeletionStatus(accountId);
       expect(status.scheduled).toBe(true);
       if (status.scheduled) {
-        expect(status.scheduledFor).toBeGreaterThan(Math.floor(Date.now() / 1_000));
+        expect(status.scheduledFor).toBeGreaterThan(toEpochSeconds(clockNow()));
       }
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -959,7 +961,9 @@ describe("account-erasure: hard-delete sweeper", () => {
         db.update(accounts).set({ deletedAt: 1_000 }).where(eq(accounts.id, accountId)),
       );
 
-      const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      const result = yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
       expect(result.purged).toBe(1);
 
       const remainingAcc = yield* Effect.promise(() =>
@@ -993,7 +997,9 @@ describe("account-erasure: hard-delete sweeper", () => {
           cancelSessionId: null,
         }),
       );
-      const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      const result = yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
       expect(result.purged).toBe(0);
       const remaining = yield* Effect.promise(() =>
         db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
@@ -1027,7 +1033,9 @@ describe("account-erasure: hard-delete sweeper", () => {
           cancelSessionId: null,
         }),
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
       const acct = yield* Effect.promise(() =>
         db.select().from(accounts).where(eq(accounts.id, accountId)),
       );
@@ -1060,7 +1068,9 @@ describe("account-erasure: hard-delete sweeper", () => {
         }),
       );
 
-      const result = yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      const result = yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
 
       expect(result.purged).toBe(1);
       const acct = yield* Effect.promise(() =>
@@ -1114,7 +1124,9 @@ describe("account-erasure: hard-delete sweeper", () => {
           cancelSessionId: null,
         }),
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
 
       const remainingConsents = yield* Effect.promise(() =>
         db.select().from(oauthConsents).where(eq(oauthConsents.accountId, accountId)),
@@ -1157,7 +1169,9 @@ describe("account-erasure: hard-delete sweeper", () => {
           cancelSessionId: null,
         }),
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
 
       const rows = yield* Effect.promise(() =>
         db.select().from(oauthClients).where(eq(oauthClients.clientId, "cid_owned_by_erased")),
@@ -1196,7 +1210,9 @@ describe("account-erasure: hard-delete sweeper", () => {
           cancelSessionId: null,
         }),
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+      });
 
       const rows = yield* Effect.promise(() =>
         db.select().from(oauthClients).where(eq(oauthClients.clientId, "cid_disabled_by_owner")),
@@ -1220,8 +1236,8 @@ describe("account-erasure: owned organisations at hard delete", () => {
           handle,
           name: `Org ${handle}`,
           ownerId,
-          createdAt: new Date(1_000),
-          updatedAt: new Date(1_000),
+          createdAt: toDbDate(fromEpochSeconds(1)),
+          updatedAt: toDbDate(fromEpochSeconds(1)),
         }),
       );
       for (const m of [{ profileId: ownerId, role: "admin" as const, joined: 1 }, ...members]) {
@@ -1231,7 +1247,7 @@ describe("account-erasure: owned organisations at hard delete", () => {
             organisationId: orgId,
             profileId: m.profileId,
             role: m.role,
-            createdAt: new Date(m.joined * 1_000),
+            createdAt: toDbDate(fromEpochSeconds(m.joined)),
           }),
         );
       }
@@ -1250,8 +1266,8 @@ describe("account-erasure: owned organisations at hard delete", () => {
           displayName: null,
           avatarUrl: null,
           isDefault: false,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: toDbDate(clockNow()),
+          updatedAt: toDbDate(clockNow()),
         }),
       );
       return id;
@@ -1296,7 +1312,10 @@ describe("account-erasure: owned organisations at hard delete", () => {
       const [job] = yield* Effect.promise(() =>
         db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
       );
-      const result = yield* accountErasure.hardDeleteAccount(job!, job!.hardDeleteAt);
+      const result = yield* accountErasure.hardDeleteAccount(
+        job!,
+        fromEpochSeconds(job!.hardDeleteAt),
+      );
       expect(yield* credentialCounts(accountId)).toEqual({
         passkeys: 0,
         recoveryCodes: 0,
@@ -1490,7 +1509,10 @@ describe("account-erasure: owned organisations at hard delete", () => {
         db.select().from(deletionJobs).where(eq(deletionJobs.accountId, alice.accountId)),
       );
 
-      const result = yield* accountErasure.hardDeleteAccount(job!, job!.hardDeleteAt);
+      const result = yield* accountErasure.hardDeleteAccount(
+        job!,
+        fromEpochSeconds(job!.hardDeleteAt),
+      );
 
       expect(result.transfers).toEqual([{ orgId, ownerProfileId: bob.profileId }]);
       expect((yield* orgState(orgId)).ownerId).toBe(bob.profileId);
@@ -1567,7 +1589,9 @@ describe("account-erasure: owned organisations at hard delete", () => {
         db.select().from(deletionJobs).where(eq(deletionJobs.accountId, alice.accountId)),
       );
 
-      yield* accountErasure.runHardDeleteSweep({ nowMs: (job!.hardDeleteAt + 1) * 1_000 });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds((job!.hardDeleteAt + 1) * 1_000),
+      });
 
       expect(organisation.mock.calls.toSorted()).toEqual([
         ["deleted", 1],
@@ -1626,7 +1650,11 @@ describe("account-erasure: hard-delete sweep isolation", () => {
         const fine = yield* seedAccountAndProfile("fine@example.com", "fine");
         yield* dueJob(fine.accountId, 3_000);
 
-        expect(yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 })).toEqual({
+        expect(
+          yield* accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+          }),
+        ).toEqual({
           purged: 1,
         });
 
@@ -1656,7 +1684,10 @@ describe("account-erasure: hard-delete sweep isolation", () => {
         yield* dueJob(later.accountId, 4_000);
 
         expect(
-          yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000, batchSize: 1 }),
+          yield* accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+            batchSize: 1,
+          }),
         ).toEqual({ purged: 1 });
         expect(yield* accountExists(later.accountId)).toBe(false);
         expect(yield* accountExists(broken.accountId)).toBe(true);
@@ -1679,7 +1710,11 @@ describe("account-erasure: hard-delete sweep isolation", () => {
         const fine = yield* seedAccountAndProfile("fine@example.com", "fine");
         yield* dueJob(fine.accountId, 3_000);
 
-        expect(yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 })).toEqual({
+        expect(
+          yield* accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+          }),
+        ).toEqual({
           purged: 0,
         });
 
@@ -1715,7 +1750,11 @@ describe("account-erasure: hard-delete sweep isolation", () => {
       const fine = yield* seedAccountAndProfile("fine@example.com", "fine");
       yield* dueJob(fine.accountId, 3_000);
 
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs: 5_000_000 })).toEqual({
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(5_000_000),
+        }),
+      ).toEqual({
         purged: 1,
       });
 
@@ -1749,7 +1788,7 @@ describe("account-erasure: the fan-out sweep waits for the grace window", () => 
         }),
       );
       const result = yield* accountErasure.runFanOutRetrySweep({
-        nowMs,
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         config: NO_DELETION_APPS,
       });
       expect(result.retried).toBe(0);
@@ -1884,7 +1923,10 @@ describe("account-erasure: a cancel and a purge", () => {
         Effect.result(accountErasure.cancelErasure(accountId)),
       );
       yield* Effect.promise(() => remove.reached);
-      yield* accountErasure.runFanOutRetrySweep({ nowMs: pastWindowMs, config });
+      yield* accountErasure.runFanOutRetrySweep({
+        now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
+        config,
+      });
       expect(purgesOf(accountId)).toBe(3);
       remove.release();
 
@@ -1905,7 +1947,10 @@ describe("account-erasure: a cancel and a purge", () => {
 
       const claim = h.hold(/^update "deletion_jobs" set "purge_started_at"/);
       const sweep = yield* Effect.forkChild(
-        accountErasure.runFanOutRetrySweep({ nowMs: pastWindowMs, config }),
+        accountErasure.runFanOutRetrySweep({
+          now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
+          config,
+        }),
       );
       yield* Effect.promise(() => claim.reached);
       expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
@@ -1928,7 +1973,11 @@ describe("account-erasure: a cancel and a purge", () => {
         Effect.result(accountErasure.cancelErasure(accountId)),
       );
       yield* Effect.promise(() => remove.reached);
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs: pastWindowMs })).toEqual({
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
+        }),
+      ).toEqual({
         purged: 1,
       });
       remove.release();
@@ -1951,7 +2000,9 @@ describe("account-erasure: a cancel and a purge", () => {
 
         const claim = h.hold(/^update "deletion_jobs" set "purge_started_at"/);
         const sweep = yield* Effect.forkChild(
-          accountErasure.runHardDeleteSweep({ nowMs: pastWindowMs }),
+          accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs),
+          }),
         );
         yield* Effect.promise(() => claim.reached);
         expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
@@ -2089,7 +2140,7 @@ describe("account-erasure: a cancel and a purge", () => {
     Effect.acquireUseRelease(
       Effect.sync(() => {
         vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-        vi.setSystemTime(new Date("2026-11-15T00:00:00Z"));
+        vi.setSystemTime(Temporal.Instant.from("2026-11-15T00:00:00Z").epochMilliseconds);
       }),
       () => effect,
       () => Effect.sync(() => vi.useRealTimers()),
@@ -2157,8 +2208,8 @@ describe("account-erasure: successor candidates", () => {
           handle: "manyheirs",
           name: "Many heirs",
           ownerId: owner.profileId,
-          createdAt: new Date(1_000),
-          updatedAt: new Date(1_000),
+          createdAt: toDbDate(fromEpochSeconds(1)),
+          updatedAt: toDbDate(fromEpochSeconds(1)),
         }),
       );
       const member = (profileId: string, role: "admin" | "member", joined: number) =>
@@ -2168,7 +2219,7 @@ describe("account-erasure: successor candidates", () => {
             organisationId: orgId,
             profileId,
             role,
-            createdAt: new Date(joined * 1_000),
+            createdAt: toDbDate(fromEpochSeconds(joined)),
           }),
         );
       yield* member(owner.profileId, "admin", 1);
@@ -2363,7 +2414,7 @@ describe("account-erasure: a soft delete that meets a cancel", () => {
           cancel: null,
           heldHandleDigest: digest,
         });
-        const now = Math.floor(Date.now() / 1_000);
+        const now = toEpochSeconds(clockNow());
         const device = { sessionId: "sha_device", familyId: "sfam_device" };
         yield* Effect.promise(() =>
           db.insert(sessions).values([
@@ -2532,7 +2583,7 @@ describe("account-erasure: a soft delete that meets another write", () => {
           ),
         );
         yield* Effect.promise(() => insert.reached);
-        const now = new Date();
+        const now = toDbDate(clockNow());
         yield* Effect.promise(() =>
           db.insert(users).values({
             id: "usr_late00000000",

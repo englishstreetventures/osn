@@ -164,11 +164,15 @@ cire/invites   worker  245700   # measured 245679
 # cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
 # and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
 # Rebased on main at eb03b61ef, the branch measured 580158 B on this machine. The threshold is the measured total.
-# cire/host is then raised by 1217 B for the "@" inside the handle field (englishstreetventures/osn#2914,
-# 2026-12-18). Main at 06290d0ce measured 580766 B, 608 B over the line above after @shared/ui's UsernameInput
-# (englishstreetventures/osn#2916) changed control.ts, which every Input in cire/host imports; @cire/ui's
-# UsernameInput taking the same box adds 609 B. The threshold is the measured total.
-cire/host      static  581375   # measured 581375
+# cire/host is then raised by 1191 B for chairs on the seating chart (englishstreetventures/osn#2906, 2026-12-18): each
+# seated guest's chair on screen and on the print sheet, the menu's "Give a seat", and the question before a lower
+# capacity sends guests back. Its base, a7bf19ac6, measured 580158 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 1219 B for the "@" inside the handle field (englishstreetventures/osn#2914,
+# 2026-12-18): @shared/ui's UsernameInput (englishstreetventures/osn#2916) changed control.ts, which every Input in
+# cire/host imports, after the line above was measured on a7bf19ac6 (608 B), and @cire/ui's UsernameInput takes the
+# same box (609 B). Merged with main at 7dff2eb82, the branch measured 582568 B on this machine. The threshold is the
+# measured total.
+cire/host      static  582568   # measured 582568
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

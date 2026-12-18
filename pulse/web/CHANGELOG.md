@@ -1,5 +1,11 @@
 # @osn/pulse
 
+## 0.26.10
+
+### Patch Changes
+
+- @pulse/api@0.31.7
+
 ## 0.26.9
 
 ### Patch Changes

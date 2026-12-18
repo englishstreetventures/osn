@@ -8,6 +8,7 @@ import {
   DEV_OWNER_SEAT_ID,
   faqs,
   hosts,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
   seats,
@@ -145,6 +146,109 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
       .all(gone);
     expect(restored).toEqual(
       seats.filter((s) => s.tableId === gone).map(() => ({ plan_id: backfilled!.id })),
+    );
+  });
+});
+
+type Chair = { table_id: string; guest_id: string; seat: number | null; capacity: number };
+const chairsOf = (db: Database) =>
+  db
+    .query<Chair, []>(
+      `SELECT a.table_id, a.guest_id, a.seat, t.capacity FROM seating_assignments a
+       JOIN seating_tables t ON t.id = a.table_id ORDER BY a.table_id, a.seat, a.guest_id`,
+    )
+    .all();
+
+function expectOneGuestAChair(chairs: readonly Chair[]): void {
+  const taken = chairs.filter((c) => c.seat !== null).map((c) => `${c.table_id}:${c.seat}`);
+  expect(new Set(taken).size).toBe(taken.length);
+  for (const c of chairs) {
+    if (c.seat !== null) expect(c.seat).toBeLessThan(c.capacity);
+  }
+}
+
+describe("dev-seed.sql's seating floor", () => {
+  it("gives every seeded guest a chair, the long table its split and plan 1 its dance floor", () => {
+    const db = seededDatabase();
+    const chairs = chairsOf(db);
+    expect(chairs).toHaveLength(seats.length);
+    expect(chairs.every((c) => c.seat !== null)).toBe(true);
+    expectOneGuestAChair(chairs);
+    const long = seatingTables.find((t) => t.kind === "long")!;
+    expect(
+      db
+        .query<{ kind: string; seats_a: number | null }, [string]>(
+          "SELECT kind, seats_a FROM seating_tables WHERE id = ?",
+        )
+        .get(long.id),
+    ).toEqual({ kind: "long", seats_a: Math.ceil(long.capacity / 2) });
+    expect(
+      db
+        .query<{ id: string; plan_id: string }, []>("SELECT id, plan_id FROM seating_features")
+        .all(),
+    ).toEqual(seatingFeatures.map((f) => ({ id: f.id, plan_id: f.planId })));
+  });
+
+  it("applies over a chart testers changed before the floor, leaving each chair one guest", () => {
+    const FLOOR = "20261218011039_seating_floor.sql";
+    const files = listMigrations(fileURLToPath(MIGRATIONS));
+    const cut = files.indexOf(FLOOR);
+    expect(cut, `${FLOOR} is not in the chain`).toBeGreaterThan(0);
+    const db = new Database(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, files.slice(0, cut));
+    const lines = readFileSync(SEED, "utf8").split("\n");
+    const title = lines.findIndex((line) => line.startsWith("-- Seating chart"));
+    const next = lines.findIndex((line, i) => i > title + 1 && line.startsWith("-- ────"));
+    db.exec([...lines.slice(0, title - 1), ...lines.slice(next)].join("\n"));
+    const inUse = seatingPlans.find((plan) => plan.selected)!;
+    const [first, second] = seatingTables.filter((t) => t.planId === inUse.id);
+    const [ada, bo, eli] = [...new Set(seats.map((seat) => seat.guestId))];
+    const now = Math.floor(Date.now() / 1000);
+    db.query(
+      `INSERT INTO seating_plans (id, wedding_id, event_id, name, selected, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    ).run(inUse.id, BOOTSTRAP_WEDDING_ID, inUse.eventId, inUse.name, now, now);
+    for (const [t, capacity] of [
+      [first!, 1],
+      [second!, second!.capacity],
+    ] as const) {
+      db.query(
+        `INSERT INTO seating_tables (id, wedding_id, event_id, plan_id, name, capacity, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        t.id,
+        BOOTSTRAP_WEDDING_ID,
+        t.eventId,
+        inUse.id,
+        t.name,
+        capacity,
+        t.sortOrder,
+        now,
+        now,
+      );
+    }
+    for (const [tableId, guestId] of [
+      [first!.id, ada!],
+      [first!.id, bo!],
+      [first!.id, eli!],
+    ] as const) {
+      db.query(
+        "INSERT INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(tableId, inUse.id, inUse.eventId, guestId, now);
+    }
+    migrate(db, files.slice(cut));
+
+    db.exec(readFileSync(SEED, "utf8"));
+
+    const chairs = chairsOf(db);
+    expectOneGuestAChair(chairs);
+    const atFirst = chairs.filter((c) => c.table_id === first!.id);
+    expect(atFirst).toHaveLength(3);
+    expect(atFirst.filter((c) => c.seat !== null)).toHaveLength(1);
+    const long = seatingTables.find((t) => t.kind === "long")!;
+    expect(chairs.filter((c) => c.table_id === long.id).map((c) => c.seat)).toEqual(
+      seats.filter((seat) => seat.tableId === long.id).map((_, n) => n),
     );
   });
 });

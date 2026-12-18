@@ -6,10 +6,12 @@ import {
   EmailService,
   type SendEmailInput,
 } from "@shared/email";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
 
+import { fromEpochSeconds, toDbDate, toEpochSeconds } from "../lib/clock";
 import { metricChangeNoticeBatch, metricChangeNoticeEmails } from "../metrics";
 
 /** The most addresses one call sends: one provider batch. */
@@ -61,8 +63,8 @@ export interface ChangeNoticeBatchRequest {
   readonly limit: number;
   /** Send an `unconfirmed` batch again under a new key: some in it may get the notice twice. */
   readonly resendUnconfirmed: boolean;
-  /** Unix seconds. */
-  readonly now: number;
+  /** When the call runs. */
+  readonly now: Temporal.Instant;
   /** How long the provider call may take before its outcome counts as unknown. */
   readonly timeout: Duration.Input;
   /** A fresh idempotency key. */
@@ -81,7 +83,7 @@ const query = <A>(run: () => Promise<A>): Effect.Effect<A, ChangeNoticeDbError> 
 export const CHANGE_NOTICE_AUDIENCE_MARGIN_SECONDS = 60;
 
 const audienceCutoff = (startedAt: number) =>
-  new Date((startedAt - CHANGE_NOTICE_AUDIENCE_MARGIN_SECONDS) * 1_000);
+  toDbDate(fromEpochSeconds(startedAt - CHANGE_NOTICE_AUDIENCE_MARGIN_SECONDS));
 
 const inAudience = (startedAt: number) =>
   and(lte(accounts.createdAt, audienceCutoff(startedAt)), isNull(accounts.processingRestrictedAt));
@@ -104,16 +106,17 @@ const CLEAR_PENDING = {
 /** Counts for a dry run. Reads only; writes nothing and sends nothing. */
 export const changeNoticeCounts = (
   noticeId: string,
-  now: number,
+  at: Temporal.Instant,
 ): Effect.Effect<ChangeNoticeCounts, ChangeNoticeDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
+    const nowSec = toEpochSeconds(at);
     const [row] = yield* query(() =>
       db.select().from(changeNoticeRuns).where(eq(changeNoticeRuns.noticeId, noticeId)).limit(1),
     );
     const finished = row?.finishedAt !== null && row?.finishedAt !== undefined;
     const cursor = row?.cursor ?? null;
-    const startedAt = row?.startedAt ?? now;
+    const startedAt = row?.startedAt ?? nowSec;
     const passed = cursor === null ? sql`0` : sql`${accounts.id} <= ${cursor}`;
     const [counts] = yield* query(() =>
       db
@@ -132,7 +135,7 @@ export const changeNoticeCounts = (
     );
     const stale =
       row?.pendingKey != null &&
-      now - (row.pendingSince ?? now) > CHANGE_NOTICE_KEY_STALE_SECONDS &&
+      nowSec - (row.pendingSince ?? nowSec) > CHANGE_NOTICE_KEY_STALE_SECONDS &&
       (row.pendingAttempts ?? 0) > (row.pendingRefused ?? 0);
     const unconfirmed =
       row?.pendingKey != null && (row.pendingState === "unconfirmed" || stale)
@@ -198,7 +201,8 @@ export const sendChangeNoticeBatch = (
   request: ChangeNoticeBatchRequest,
 ): Effect.Effect<ChangeNoticeBatchOutcome, ChangeNoticeDbError, Db | EmailService> =>
   Effect.gen(function* () {
-    const { noticeId, now, limit } = request;
+    const { noticeId, limit } = request;
+    const nowSec = toEpochSeconds(request.now);
     const { db } = yield* Db;
     const mailer = yield* EmailService;
     const send = mailer.sendKeyedBatch;
@@ -208,7 +212,7 @@ export const sendChangeNoticeBatch = (
     const [row] = yield* query(() =>
       db
         .insert(changeNoticeRuns)
-        .values({ noticeId, startedAt: now })
+        .values({ noticeId, startedAt: nowSec })
         .onConflictDoUpdate({
           target: changeNoticeRuns.noticeId,
           set: { noticeId: sql`excluded.notice_id` },
@@ -231,7 +235,7 @@ export const sendChangeNoticeBatch = (
       count = row.pendingCount ?? 0;
       if (count > limit) return { kind: "pending_exceeds_limit", count } as const;
       const stale =
-        now - (row.pendingSince ?? now) > CHANGE_NOTICE_KEY_STALE_SECONDS &&
+        nowSec - (row.pendingSince ?? nowSec) > CHANGE_NOTICE_KEY_STALE_SECONDS &&
         (row.pendingAttempts ?? 0) > (row.pendingRefused ?? 0);
       if (row.pendingState === "unconfirmed" || stale) {
         if (row.pendingState !== "unconfirmed" && !request.resendUnconfirmed) {
@@ -257,7 +261,7 @@ export const sendChangeNoticeBatch = (
             .update(changeNoticeRuns)
             .set({
               pendingKey: fresh,
-              pendingSince: now,
+              pendingSince: nowSec,
               pendingAttempts: 1,
               pendingRefused: 0,
               pendingState: "open",
@@ -327,7 +331,7 @@ export const sendChangeNoticeBatch = (
         const done = yield* query(() =>
           db
             .update(changeNoticeRuns)
-            .set({ finishedAt: now, cursor: null })
+            .set({ finishedAt: nowSec, cursor: null })
             .where(
               and(
                 ofNotice,
@@ -359,7 +363,7 @@ export const sendChangeNoticeBatch = (
             pendingKey: key,
             pendingLast: last,
             pendingCount: count,
-            pendingSince: now,
+            pendingSince: nowSec,
             pendingAttempts: 1,
             pendingRefused: 0,
             pendingState: "open",

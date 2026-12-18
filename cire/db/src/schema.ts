@@ -1383,6 +1383,12 @@ export const seatingPlans = sqliteTable(
     eventId: text("event_id").notNull(),
     name: text("name").notNull(),
     selected: integer("selected", { mode: "boolean" }).notNull().default(false),
+    /** The room's shape, width to length; a trigger holds it to
+     *  {@link SEATING_ROOM_RATIOS}. */
+    roomRatio: text("room_ratio").notNull().default("3:2"),
+    /** The room's real size, both or neither, 400–12,000 cm. */
+    roomWidthCm: integer("room_width_cm"),
+    roomLengthCm: integer("room_length_cm"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -1408,6 +1414,19 @@ export const seatingTables = sqliteTable(
     name: text("name").notNull(),
     capacity: integer("capacity").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** A trigger holds it to {@link SEATING_TABLE_KINDS}. */
+    kind: text("kind").notNull().default("round"),
+    /** The table's centre from the room's top-left, both or neither; `null`
+     *  is not placed yet. */
+    xCm: integer("x_cm"),
+    yCm: integer("y_cm"),
+    rotation: integer("rotation").notNull().default(0),
+    /** Chairs on side A of a long table; every long table stores it. Readers
+     *  clamp it to the capacity. */
+    seatsA: integer("seats_a"),
+    /** The last chair-count change's request id: its later statements run
+     *  only where its first wrote this. */
+    renumberToken: text("renumber_token"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -1418,6 +1437,8 @@ export const seatingTables = sqliteTable(
     }).onDelete("cascade"),
     uniqueIndex("seating_tables_event_id_uniq").on(t.eventId, t.id),
     uniqueIndex("seating_tables_plan_id_uniq").on(t.planId, t.id),
+    check("seating_tables_rotation_ck", sql`rotation BETWEEN 0 AND 359`),
+    check("seating_tables_seats_a_ck", sql`seats_a IS NULL OR seats_a BETWEEN 0 AND 100`),
   ],
 );
 
@@ -1429,6 +1450,9 @@ export const seatingAssignments = sqliteTable(
     eventId: text("event_id").notNull(),
     guestId: text("guest_id").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    /** The guest's chair, from 0, clockwise. `null`, or a chair at or past the
+     *  table's capacity, is at the table with no chair yet. */
+    seat: integer("seat"),
   },
   (t) => [
     primaryKey({ columns: [t.tableId, t.guestId] }),
@@ -1446,6 +1470,52 @@ export const seatingAssignments = sqliteTable(
     }).onDelete("cascade"),
     uniqueIndex("seating_assignments_plan_guest_uniq").on(t.planId, t.guestId),
     index("seating_assignments_event_guest_idx").on(t.eventId, t.guestId),
+    check("seating_assignments_seat_ck", sql`seat IS NULL OR seat >= 0`),
+  ],
+);
+
+/** The room shapes a plan may take, width to length. */
+export const SEATING_ROOM_RATIOS = ["1:1", "4:3", "3:2", "16:9", "2:1"] as const;
+/** The table shapes a plan may hold: round, long and top. */
+export const SEATING_TABLE_KINDS = ["round", "long", "top"] as const;
+/** The room features a plan may hold. */
+export const SEATING_FEATURE_KINDS = ["dance", "stage", "bar", "doors"] as const;
+
+/** A room feature of a plan's floor: a dance floor, a stage, a bar or doors. */
+export const seatingFeatures = sqliteTable(
+  "seating_features",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => seatingPlans.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    xCm: integer("x_cm").notNull(),
+    yCm: integer("y_cm").notNull(),
+    rotation: integer("rotation").notNull().default(0),
+    widthCm: integer("width_cm").notNull(),
+    lengthCm: integer("length_cm").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("seating_features_plan_idx").on(t.planId),
+    index("seating_features_wedding_idx").on(t.weddingId),
+    check("seating_features_kind_ck", sql`kind in ('dance','stage','bar','doors')`),
+    check("seating_features_name_ck", sql`length(name) BETWEEN 1 AND 80`),
+    check(
+      "seating_features_position_ck",
+      sql`x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000`,
+    ),
+    check("seating_features_rotation_ck", sql`rotation BETWEEN 0 AND 359`),
+    check(
+      "seating_features_size_ck",
+      sql`width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000`,
+    ),
   ],
 );
 

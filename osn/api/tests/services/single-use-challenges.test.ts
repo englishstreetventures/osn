@@ -42,6 +42,8 @@ const { createTestLayer } = await import("../helpers/db");
 
 import type { CoordinationNamespace, CoordinationOp, CoordinationStub } from "@shared/coordination";
 
+import { now, duration } from "../../src/lib/clock";
+
 let base: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -304,9 +306,11 @@ describe("discoverable passkey challenge", () => {
 
       const opened = createServerMac(PEPPER).openChallenge(challengeId!);
       if (!opened.ok) throw new Error("the minted challenge does not open");
-      vi.setSystemTime(opened.expiresAt + 59_000);
+      vi.setSystemTime(opened.expiresAt.add({ seconds: 59 }).epochMilliseconds);
       try {
-        expect(yield* Effect.promise(() => claims.claim(opened.nonce, 1_000))).toBe(false);
+        expect(
+          yield* Effect.promise(() => claims.claim(opened.nonce, duration({ seconds: 1 }))),
+        ).toBe(false);
       } finally {
         vi.useRealTimers();
       }
@@ -330,9 +334,9 @@ describe("discoverable passkey challenge", () => {
     const { auth } = harness();
     return Effect.gen(function* () {
       const { credentialId, userId } = yield* accountWithPasskey(auth, "discexpired");
-      const expired = Buffer.from(createServerMac(PEPPER).mintChallenge(Date.now() - 1)).toString(
-        "base64url",
-      );
+      const expired = Buffer.from(
+        createServerMac(PEPPER).mintChallenge(now().subtract({ milliseconds: 1 })),
+      ).toString("base64url");
       const assertion = discoverableAssertion(credentialId, expired, userId);
       expect(yield* refusal(auth, expired, assertion)).toBe("Challenge expired or not found");
     }).pipe(Effect.provide(createTestLayer()));
@@ -343,7 +347,7 @@ describe("discoverable passkey challenge", () => {
     return Effect.gen(function* () {
       const { credentialId, userId } = yield* accountWithPasskey(auth, "discother");
       const foreign = Buffer.from(
-        createServerMac("q".repeat(32)).mintChallenge(Date.now() + 60_000),
+        createServerMac("q".repeat(32)).mintChallenge(now().add({ minutes: 1 })),
       ).toString("base64url");
       const assertion = discoverableAssertion(credentialId, foreign, userId);
       expect(yield* refusal(auth, foreign, assertion)).toBe("Challenge expired or not found");

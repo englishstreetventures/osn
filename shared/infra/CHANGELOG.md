@@ -1,5 +1,11 @@
 # @shared/infra
 
+## 0.20.2
+
+### Patch Changes
+
+- f0ef9f2: The cire D1 squash test applies the dev seed to databases that hold every migration after the baseline, since the seed fills the columns those migrations add.
+
 ## 0.20.1
 
 ### Patch Changes

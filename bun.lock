@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.78.1",
+      "version": "0.79.0",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -91,7 +91,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.50.3",
+      "version": "0.51.0",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
@@ -132,7 +132,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.66.25",
+      "version": "0.67.0",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -179,7 +179,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.10.2",
+      "version": "0.10.3",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -374,7 +374,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.12.6",
+      "version": "0.12.7",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -460,6 +460,7 @@
         "@shared/observability": "workspace:*",
         "@shared/openapi-tools": "workspace:*",
         "@shared/rate-limit": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/turnstile": "workspace:*",
         "@simplewebauthn/server": "^14.0.3",
         "drizzle-orm": "1.0.0-rc.6",
@@ -597,7 +598,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.2.9",
+      "version": "0.2.10",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -811,7 +812,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.20.1",
+      "version": "0.20.2",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -1042,7 +1043,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.3.4",
+      "version": "0.3.5",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1086,7 +1087,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.4.4",
+      "version": "0.4.5",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",
@@ -1232,7 +1233,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.5.9",
+      "version": "0.5.10",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",

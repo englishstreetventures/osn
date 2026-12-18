@@ -1,3 +1,7 @@
+import { Temporal } from "@shared/temporal";
+
+import { duration, now } from "./clock";
+
 /**
  * Per-account recovery-code failed-attempt lockout.
  *
@@ -6,7 +10,7 @@
  * victim's identifier can grind the 64-bit code space at whatever rate the
  * per-IP limiter allows across a botnet. This store adds a per-account ceiling:
  * after `THRESHOLD` (5) failed attempts the account is locked for
- * `LOCKOUT_MS` (15 min), regardless of which IP the guesses came from.
+ * `RECOVERY_LOCKOUT` (15 min), regardless of which IP the guesses came from.
  *
  * Crucial design point: the counter is keyed on the RESOLVED `accountId`, never
  * the caller-supplied identifier. Keying on the identifier would let an attacker
@@ -39,7 +43,7 @@
  */
 
 export const RECOVERY_LOCKOUT_THRESHOLD = 5;
-export const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000;
+export const RECOVERY_LOCKOUT = duration({ minutes: 15 });
 
 export type RecoveryLockoutBackend = "memory" | "durable_object";
 
@@ -77,12 +81,12 @@ export interface RecoveryLockoutStore {
 
 interface RecoveryLockoutConfig {
   threshold?: number;
-  lockoutMs?: number;
+  lockout?: Temporal.Duration;
 }
 
 interface MemoryBucket {
   count: number;
-  resetAt: number;
+  resetAt: Temporal.Instant;
 }
 
 /** In-memory lockout store — single-process dev/test. It cannot fail. */
@@ -90,13 +94,13 @@ export function createInMemoryRecoveryLockoutStore(
   config: RecoveryLockoutConfig = {},
 ): RecoveryLockoutStore {
   const threshold = config.threshold ?? RECOVERY_LOCKOUT_THRESHOLD;
-  const lockoutMs = config.lockoutMs ?? RECOVERY_LOCKOUT_MS;
+  const lockout = config.lockout ?? RECOVERY_LOCKOUT;
   const buckets = new Map<string, MemoryBucket>();
 
   const live = (accountId: string): MemoryBucket | null => {
     const bucket = buckets.get(accountId);
     if (!bucket) return null;
-    if (Date.now() >= bucket.resetAt) {
+    if (Temporal.Instant.compare(now(), bucket.resetAt) >= 0) {
       buckets.delete(accountId);
       return null;
     }
@@ -112,7 +116,7 @@ export function createInMemoryRecoveryLockoutStore(
     async recordFailure(accountId) {
       const bucket = live(accountId);
       if (!bucket) {
-        buckets.set(accountId, { count: 1, resetAt: Date.now() + lockoutMs });
+        buckets.set(accountId, { count: 1, resetAt: now().add(lockout) });
         return 1;
       }
       bucket.count += 1;

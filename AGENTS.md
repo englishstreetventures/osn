@@ -4,21 +4,7 @@ The entry point for coding agents. It holds what every session needs; the rest i
 
 ## The project
 
-OSN is a modular social platform: people own their identity and social graph, and apps opt in or out on their own. The monorepo is split by domain:
-
-| Dir | Prefix | What lives here |
-|---|---|---|
-| `osn/` | `@osn/*` | **OSN, the system**: the headless identity core (auth, graph, orgs, OIDC provider, SDK) and `@osn/auth-ui` |
-| `musubi/` | `@musubi/*` | **Musubi, our implementation** of it: the identity and social app, and its marketing site |
-| `pulse/` | `@pulse/*` | Events: app, API, DB, marketing site |
-| `zap/` | `@zap/*` | Messaging: API and DB, no client yet |
-| `cire/` | `@cire/*` | Wedding invites: guest site, organiser portal, vendor portal, marketing site, API, DB, `@cire/ui` |
-| `shared/` | `@shared/*` | Libraries every product uses: UI primitives, design tokens, crypto, email, observability, rate limiting, auth client, subscription billing |
-| `tools/` | `@tools/*` | Local-only developer tooling, never shipped: the E2E suite, house lint rules, session metrics, the mutation-test runner, the component lab |
-
-Which name a new package takes is in `wiki/shared/osn-and-musubi.md`; the full tree is in `wiki/shared/monorepo-structure.md`.
-
-**Stack:** Bun, TypeScript, Elysia, Effect v4 (backend only), Drizzle, `bun:sqlite` locally and Cloudflare D1 when deployed, SolidJS, Astro, Turborepo, oxlint, Bun's formatter (`bun fmt`), Vitest.
+OSN is a modular social platform: people own their identity and social graph, and apps opt in or out on their own. Each top-level folder is a domain whose packages share its prefix (`cire/` holds `@cire/*`): `osn/` is **OSN, the system** (the headless identity core), `musubi/` is **Musubi, our app built on it**, `pulse/` is events, `zap/` is messaging (no client yet), `cire/` is wedding invites, `shared/` holds libraries every product uses, and `tools/` holds developer tooling that never ships. Which name a new package takes is in `wiki/shared/osn-and-musubi.md`; the full tree and each package's stack are in `wiki/shared/monorepo-structure.md`.
 
 **Deployed** on Cloudflare: identity on `musubi.social` (the `osn-api` Worker on `id.musubi.social`), cire on `cireweddings.com`. A merge to `main` deploys the dev tier at once, through the Alchemy stacks into its own Cloudflare account, on hosts under the `dev` Environment's `DEV_DOMAIN`; production ships in releases (`production-release.yml`, daily and by hand), every Worker through its product's Alchemy stack, and each release waits for two approvals of the `production` GitHub Environment: the stacks' plan, then the deploy. See `wiki/shared/dev-environment.md`.
 
@@ -60,7 +46,7 @@ Work is tracked in GitHub Issues, never the wiki.
 - **Comments.** `landmines-style/no-comments` runs at `error`: code keeps only directives, licence headers, TSDoc on exports, and single-line `// WARNING:` and `// DEFER:` comments. Reasons go in the pull request. See `wiki/conventions/code-comments.md`.
 - **Production data.** No agent reads a production database: not `wrangler d1 execute … --env production`, not a dashboard query, not a read-only `SELECT`. A change whose safety depends on what production rows hold makes itself safe in code, in this order: tolerate the old shape; let the migration guard itself (a CHECK or a normalising step); or add a release-time check that runs under the `production` Environment approval and prints counts only, never rows (CI logs here are public). A `**Do not merge until**` line never asks for a production read. Dev databases may be read.
 - **Deploy prep is agent work.** Run local `db:push` and set GitHub Environment secrets and variables (`dev`, `production`) yourself rather than listing them as owner actions. The `production` deploy approval stays the owner's.
-- **Guard hook.** In Claude Code, a `PreToolUse` hook runs main's copy of `scripts/agent-guard.ts` and refuses the commonest slips against this file's rules — a bare `bun install`, a heredoc in `$(…)`, a commit or push on `main`, a tracker finding ID in public text, a test under `src/`, a `wrangler d1 execute` or `migrations apply` that is not local or dev, an `Agent` call with no `subagent_type` — naming the fix. It catches slips; it is not enforcement, and every rule here still holds without it. A refusal means change the command, never work around the guard. See `wiki/conventions/agent-tooling.md` §The guard hook.
+- **Guard hook.** In Claude Code, a `PreToolUse` hook runs main's copy of `scripts/agent-guard.ts` and refuses the commonest slips against this file's rules — a bare `bun install`, a heredoc in `$(…)`, a commit or push on `main` or a write to it through the GitHub MCP tools, a tracker finding ID in public text, a test under `src/`, a `wrangler d1 execute` or `migrations apply` that is not local or dev, an `Agent` call with no `subagent_type`, a whole-tree discard (`reset --hard`, `clean`, `checkout .`) of uncommitted work, `git clean -x` or `bun run clean`, a merge that bypasses the `main` ruleset — naming the fix. It catches slips; it is not enforcement, and every rule here still holds without it. A refusal means change the command, never work around the guard. See `wiki/conventions/agent-tooling.md` §The guard hook.
 - **Deferrals** get an issue, and the code carries one line: `// DEFER: bounded until englishstreetventures/osn#412 lands.` A settled choice takes no comment; its reason goes in the pull request.
 - **Instruction files state the present.** This file, a `SKILL.md` or a wiki page says what to do now, never how it came to be; `git log` holds that. A reason that stops a mistake stays.
 - **Bend.** Rules proved in Bend live beside the code they are about, one law set to a topic folder: `<workspace>/laws/<topic>/`, with its own `LAWS.bend` and `PROOF.bend` (`bun run --cwd tools/bend sets` lists them, each with a wiki page linked from `wiki/index.md`; `wiki/osn/account-deletion-laws.md` says how a set is laid out). A law that spans two services lives with the one that runs the flow and imports the other's model; the toolchain every set shares is `tools/bend/`. When writing or changing a `.bend` file:
@@ -70,6 +56,7 @@ Work is tracked in GitHub Issues, never the wiki.
   - parallelize the code wherever a parallel call fits: independent calls of about the same size.
 
   Never run `bend` bare, and never `bend update`: run it through `tools/bend/bend.sh`, which runs only the build `bend.env` pins and sets `BEND_NO_TELEMETRY=1`. Without that variable, Bend asks bend-lang.com for its latest version once a day. Nothing a build reads may name a law set (oxlint, and `scripts/tests/law-set-references.test.ts` for `.astro`, globs and config): it ships in nothing.
+- **Stop check.** A `Stop` and `SubagentStop` hook runs main's copy of `scripts/stop-check.ts` when a session or a code-writing subagent stops after changing a branch: oxlint on changed files and the locked tests (`wiki/conventions/testing-patterns.md` §Locked tests). A failure sends the agent back to fix it, at most three times in a row. Run the same checks by hand with `bun scripts/stop-check.ts --check .`, outside the sandbox. See `wiki/conventions/agent-tooling.md` §The Stop check.
 - **House lint rules** (`house/*` in `tools/oxlint/house`) and why they exist: `wiki/conventions/house-lint-rules.md`. Agent skills, evals and vendored trees: `wiki/conventions/agent-tooling.md`.
 - Lefthook formats and lints staged files on commit, runs the advisory secret scan on staged content, proves every Bend law set when a `.bend` file is staged, and type-checks on push. CI's `Secret scan` job is the gate.
 

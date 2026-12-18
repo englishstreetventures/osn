@@ -18,6 +18,7 @@ import { Elysia, t } from "elysia";
 
 import { resolveAccessTokenPrincipal, resolveAccountWindowPrincipal } from "../lib/auth-derive";
 import { forkBackground } from "../lib/background";
+import { now, toEpochSeconds } from "../lib/clock";
 import type { CookieSessionConfig } from "../lib/cookie-session";
 import { instrumentDeletionRecords, neverBlocking } from "../lib/deletion-records";
 import { largeBodyJson } from "../lib/large-body-json";
@@ -312,7 +313,7 @@ export function createAccountErasureRoutes(
           Effect.flatMap((profileIds) =>
             previewDeletionApps(deletionApps, {
               profileIds,
-              deletesAt: Math.floor(Date.now() / 1_000) + accountErasure.DELETION_WINDOW_SECONDS,
+              deletesAt: toEpochSeconds(now().add(accountErasure.DELETION_WINDOW)),
             }),
           ),
         ),

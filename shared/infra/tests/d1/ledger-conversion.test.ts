@@ -1355,7 +1355,7 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       }
     });
 
-    test("S5 production, dev and a new database hold one schema; the dev seed fills dev's and a new one's alike", async () => {
+    test("S5 production, dev and a new database hold one schema at the squash", async () => {
       const atProduction = await productionBeforeTheSquash(
         production(SQUASH()),
         "squash-schema",
@@ -1369,22 +1369,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         record(target, at("schemaObjects"), schema.length);
         expect(await schemaOf(atDev.DB)).toEqual(schema);
         expect(await schemaOf(atProduction.DB)).toEqual(schema);
-
-        const seed = wrangler.unstable_splitSqlQuery(readFileSync(DEV_SEED, "utf8"));
-        const counts: Record<string, unknown>[] = [];
-        for (const DB of [atDev.DB, atFresh.DB]) {
-          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
-          await DB.batch(seed.map((statement) => DB.prepare(statement)));
-          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
-          const { counts: each } = await snapshot(DB);
-          counts.push(
-            Object.fromEntries(
-              Object.entries(each).filter(([name]) => name !== "__alchemy_migrations"),
-            ),
-          );
-        }
-        record(target, at("seededRowCounts"), counts[1]);
-        expect(counts[0]).toEqual(counts[1]);
       } finally {
         await atProduction.local.dispose();
         await atDev.local.dispose();
@@ -1453,7 +1437,7 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       }
     });
 
-    test("S8 dev and a new database take the same later migrations, and all three hold one schema", async () => {
+    test("S8 dev and a new database take the same later migrations, all three hold one schema, and the dev seed fills dev's and a new one's alike", async () => {
       const atSquash = production(SQUASH());
       const atProduction = await productionBeforeTheSquash(
         atSquash,
@@ -1494,6 +1478,22 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         record(target, at("schemaObjectsAfterTheSquash"), schema.length);
         expect(await schemaOf(atDev.DB)).toEqual(schema);
         expect(await schemaOf(atProduction.DB)).toEqual(schema);
+
+        const seed = wrangler.unstable_splitSqlQuery(readFileSync(DEV_SEED, "utf8"));
+        const counts: Record<string, unknown>[] = [];
+        for (const DB of [atDev.DB, atFresh.DB]) {
+          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
+          await DB.batch(seed.map((statement) => DB.prepare(statement)));
+          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
+          const { counts: each } = await snapshot(DB);
+          counts.push(
+            Object.fromEntries(
+              Object.entries(each).filter(([name]) => name !== "__alchemy_migrations"),
+            ),
+          );
+        }
+        record(target, at("seededRowCounts"), counts[1]);
+        expect(counts[0]).toEqual(counts[1]);
       } finally {
         await atProduction.local.dispose();
         await atDev.local.dispose();

@@ -2,16 +2,18 @@ import { accounts, securityEvents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { type EmailTemplateData, EmailService, type SendEmailInput } from "@shared/email";
 import type { SecurityEventKind } from "@shared/observability/metrics";
+import type { Temporal } from "@shared/temporal";
 import { and, desc, eq, gt, isNull, lte, ne, or } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { canBatch } from "../../lib/batch";
+import { fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
 import {
   metricSecurityEventAcknowledged,
   metricSecurityEventNotified,
   metricSecurityEventNotifyDuration,
 } from "../../metrics";
-import { EMAIL_CHANGE_ACK_HOLD_SECONDS } from "./constants";
+import { EMAIL_CHANGE_ACK_HOLD } from "./constants";
 import type { AuthContext } from "./context";
 import { AuthError, DatabaseError, EmailChangeHeldError } from "./errors";
 import type { StepUpModule } from "./step-up";
@@ -32,10 +34,10 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
   const { config, recoveryGenerateAllowedAmr } = ctx;
   const { verifyStepUpToken } = stepUp;
 
-  const outsideHold = (nowSec: number) =>
+  const outsideHold = (at: Temporal.Instant) =>
     or(
       ne(securityEvents.kind, "email_changed"),
-      lte(securityEvents.createdAt, nowSec - EMAIL_CHANGE_ACK_HOLD_SECONDS),
+      lte(securityEvents.createdAt, toEpochSeconds(at.subtract(EMAIL_CHANGE_ACK_HOLD))),
     );
 
   const listUnacknowledgedSecurityEvents = (
@@ -43,7 +45,7 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
   ): Effect.Effect<{ events: SecurityEventSummary[] }, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
       const projection = {
         id: securityEvents.id,
         kind: securityEvents.kind,
@@ -68,7 +70,7 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
           and(
             unacknowledged,
             eq(securityEvents.kind, "email_changed"),
-            gt(securityEvents.createdAt, nowSec - EMAIL_CHANGE_ACK_HOLD_SECONDS),
+            gt(securityEvents.createdAt, toEpochSeconds(at.subtract(EMAIL_CHANGE_ACK_HOLD))),
           ),
         )
         .limit(50);
@@ -112,18 +114,18 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
         return { acknowledged: false };
       }
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
       const changed = yield* Effect.tryPromise({
         try: () =>
           db
             .update(securityEvents)
-            .set({ acknowledgedAt: nowSec })
+            .set({ acknowledgedAt: toEpochSeconds(at) })
             .where(
               and(
                 eq(securityEvents.id, eventId),
                 eq(securityEvents.accountId, accountId),
                 isNull(securityEvents.acknowledgedAt),
-                outsideHold(nowSec),
+                outsideHold(at),
               ),
             )
             .returning({ kind: securityEvents.kind }),
@@ -146,8 +148,10 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
               .limit(1),
           catch: (cause) => new DatabaseError({ cause }),
         });
-        const holdEndsAt = row ? row.createdAt + EMAIL_CHANGE_ACK_HOLD_SECONDS : 0;
-        if (row?.kind === "email_changed" && holdEndsAt > nowSec) {
+        const holdEndsAt = row
+          ? toEpochSeconds(fromEpochSeconds(row.createdAt).add(EMAIL_CHANGE_ACK_HOLD))
+          : 0;
+        if (row?.kind === "email_changed" && holdEndsAt > toEpochSeconds(at)) {
           return yield* Effect.fail(new EmailChangeHeldError({ holdEndsAt }));
         }
         return { acknowledged: false };
@@ -169,17 +173,17 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
       );
 
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
       const acked = yield* Effect.tryPromise({
         try: () =>
           db
             .update(securityEvents)
-            .set({ acknowledgedAt: nowSec })
+            .set({ acknowledgedAt: toEpochSeconds(at) })
             .where(
               and(
                 eq(securityEvents.accountId, accountId),
                 isNull(securityEvents.acknowledgedAt),
-                outsideHold(nowSec),
+                outsideHold(at),
               ),
             )
             .returning({ kind: securityEvents.kind }),
@@ -199,7 +203,7 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
   ): Effect.Effect<void, AuthError, EmailService> =>
     Effect.gen(function* () {
       const email = yield* EmailService;
-      const start = Date.now();
+      const startMs = now().epochMilliseconds;
       const input = {
         template,
         to: recipient,
@@ -209,13 +213,13 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
         Effect.mapError(() => new AuthError({ message: "notify_dispatch_failed" })),
         Effect.tap(() =>
           Effect.sync(() => {
-            metricSecurityEventNotifyDuration((Date.now() - start) / 1000, "ok");
+            metricSecurityEventNotifyDuration((now().epochMilliseconds - startMs) / 1000, "ok");
             metricSecurityEventNotified(kind, "sent");
           }),
         ),
         Effect.tapError(() =>
           Effect.sync(() => {
-            metricSecurityEventNotifyDuration((Date.now() - start) / 1000, "error");
+            metricSecurityEventNotifyDuration((now().epochMilliseconds - startMs) / 1000, "error");
             metricSecurityEventNotified(kind, "failed");
           }),
         ),

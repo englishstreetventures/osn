@@ -10,6 +10,7 @@ import { Db, type DbService } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { rowsChanged } from "@shared/db-utils";
 import type { SecurityInvalidationTrigger } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   desc,
@@ -31,6 +32,7 @@ import {
 import { Effect } from "effect";
 
 import { canBatch } from "../../lib/batch";
+import { now, toEpochSeconds } from "../../lib/clock";
 import {
   metricSessionFamilyRevoked,
   metricSessionReuseDetected,
@@ -39,7 +41,7 @@ import {
   withSessionOp,
 } from "../../metrics";
 import { accountHasJobPredatingRestoreRecord } from "../deletion-job-shape";
-import { MAX_SESSIONS_PER_ACCOUNT, ROTATION_GRACE_MS } from "./constants";
+import { MAX_SESSIONS_PER_ACCOUNT, ROTATION_GRACE } from "./constants";
 import { AuthError, DatabaseError } from "./errors";
 import { deriveSessionBinding, hashSessionToken, sessionHandleFromHash } from "./helpers";
 import type { SessionSummary } from "./types";
@@ -56,7 +58,12 @@ type CallerSessionResolution =
 const liveFamilyOf = (db: DbService["db"], sessionHash: string) =>
   db.select({ familyId: sessions.familyId }).from(sessions).where(eq(sessions.id, sessionHash));
 
-const familyOf = (db: DbService["db"], sessionHash: string, nowMs: number, withinGrace = false) =>
+const familyOf = (
+  db: DbService["db"],
+  sessionHash: string,
+  at: Temporal.Instant,
+  withinGrace = false,
+) =>
   db
     .select({ familyId: sessions.familyId })
     .from(sessions)
@@ -68,8 +75,10 @@ const familyOf = (db: DbService["db"], sessionHash: string, nowMs: number, withi
         .where(
           and(
             eq(rotatedSessions.tokenHash, sessionHash),
-            gt(rotatedSessions.expiresAt, nowMs),
-            withinGrace ? gt(rotatedSessions.rotatedAt, nowMs - ROTATION_GRACE_MS) : undefined,
+            gt(rotatedSessions.expiresAt, at.epochMilliseconds),
+            withinGrace
+              ? gt(rotatedSessions.rotatedAt, at.subtract(ROTATION_GRACE).epochMilliseconds)
+              : undefined,
           ),
         ),
     );
@@ -132,7 +141,7 @@ export const ordinarySessionAllowed = (
     ),
   )!;
 
-const rotatedOutPastGrace = (db: DbService["db"], sessionHash: string, nowMs: number) =>
+const rotatedOutPastGrace = (db: DbService["db"], sessionHash: string, at: Temporal.Instant) =>
   exists(
     db
       .select({ one: sql`1` })
@@ -140,8 +149,8 @@ const rotatedOutPastGrace = (db: DbService["db"], sessionHash: string, nowMs: nu
       .where(
         and(
           eq(rotatedSessions.tokenHash, sessionHash),
-          gt(rotatedSessions.expiresAt, nowMs),
-          lte(rotatedSessions.rotatedAt, nowMs - ROTATION_GRACE_MS),
+          gt(rotatedSessions.expiresAt, at.epochMilliseconds),
+          lte(rotatedSessions.rotatedAt, at.subtract(ROTATION_GRACE).epochMilliseconds),
         ),
       ),
   );
@@ -168,7 +177,7 @@ export function createSessionsModule() {
     Effect.gen(function* () {
       const sessionId = hashSessionToken(sessionToken);
       const { db } = yield* Db;
-      const nowMs = Date.now();
+      const nowAt = now();
       const sparesLegacyCancelHandle = at === "sign-in";
       const rotatedOut = db
         .select({
@@ -180,7 +189,7 @@ export function createSessionsModule() {
         .where(
           and(
             eq(rotatedSessions.tokenHash, sessionId),
-            gt(rotatedSessions.expiresAt, nowMs),
+            gt(rotatedSessions.expiresAt, nowAt.epochMilliseconds),
             notExists(
               db
                 .select({ one: sql`1` })
@@ -194,11 +203,11 @@ export function createSessionsModule() {
         .delete(sessions)
         .where(
           and(
-            inArray(sessions.familyId, familyOf(db, sessionId, nowMs)),
+            inArray(sessions.familyId, familyOf(db, sessionId, nowAt)),
             sparesLegacyCancelHandle
               ? or(
                   not(accountHasJobPredatingRestoreRecord(db, sessions.accountId)),
-                  rotatedOutPastGrace(db, sessionId, nowMs),
+                  rotatedOutPastGrace(db, sessionId, nowAt),
                 )
               : undefined,
           ),
@@ -207,15 +216,13 @@ export function createSessionsModule() {
         .update(sessions)
         .set({
           replacedAt:
-            sql<number>`coalesce(${sessions.replacedAt}, ${Math.floor(nowMs / 1000)})`.mapWith(
-              Number,
-            ),
+            sql<number>`coalesce(${sessions.replacedAt}, ${toEpochSeconds(nowAt)})`.mapWith(Number),
         })
         .where(
           and(
-            inArray(sessions.familyId, familyOf(db, sessionId, nowMs)),
+            inArray(sessions.familyId, familyOf(db, sessionId, nowAt)),
             accountHasJobPredatingRestoreRecord(db, sessions.accountId),
-            not(rotatedOutPastGrace(db, sessionId, nowMs)),
+            not(rotatedOutPastGrace(db, sessionId, nowAt)),
           ),
         );
       const { record, removed } = yield* Effect.tryPromise({
@@ -237,7 +244,11 @@ export function createSessionsModule() {
         },
         catch: (cause) => new DatabaseError({ cause }),
       });
-      if (record === undefined || nowMs - record.rotatedAt < ROTATION_GRACE_MS) return;
+      if (record === undefined) return;
+      const graceEnds = Temporal.Instant.fromEpochMilliseconds(record.rotatedAt).add(
+        ROTATION_GRACE,
+      );
+      if (Temporal.Instant.compare(nowAt, graceEnds) < 0) return;
 
       if (removed > 0) {
         metricSessionFamilyRevoked();
@@ -283,7 +294,7 @@ export function createSessionsModule() {
   ): Effect.Effect<{ id: string; restricted: boolean }[], DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
@@ -346,7 +357,7 @@ export function createSessionsModule() {
       const { cookieSessionHash, sessionBinding } = caller;
       if (!cookieSessionHash && !sessionBinding) return null;
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
@@ -389,7 +400,7 @@ export function createSessionsModule() {
   ): Effect.Effect<{ ended: boolean; endedCookieSession: boolean }, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowMs = Date.now();
+      const at = now();
       const account = db
         .select({ accountId: users.accountId })
         .from(users)
@@ -419,7 +430,7 @@ export function createSessionsModule() {
                   and(inArray(sessions.accountId, account), isNotNull(sessions.restrictedUntil)),
                 ),
             ),
-            gt(rotatedSessions.expiresAt, nowMs),
+            gt(rotatedSessions.expiresAt, at.epochMilliseconds),
           ),
         )
         .orderBy(desc(rotatedSessions.rotatedAt))
@@ -432,7 +443,7 @@ export function createSessionsModule() {
               : ([await restrictedRows, await records] as const);
             return { candidates: [...rows, ...recs], cookieFamily: undefined };
           }
-          const cookieRead = familyOf(db, cookieSessionHash, nowMs).limit(1);
+          const cookieRead = familyOf(db, cookieSessionHash, at).limit(1);
           const [rows, recs, cookieRows] = canBatch(db)
             ? await db.batch([restrictedRows, records, cookieRead])
             : ([await restrictedRows, await records, await cookieRead] as const);
@@ -514,15 +525,12 @@ export function createSessionsModule() {
                   ? sql<boolean>`0`.mapWith(Boolean)
                   : inArray(
                       sessions.familyId,
-                      familyOf(db, currentSessionHash, Date.now(), true),
+                      familyOf(db, currentSessionHash, now(), true),
                     ).mapWith(Boolean),
             })
             .from(sessions)
             .where(
-              and(
-                eq(sessions.accountId, accountId),
-                gt(sessions.expiresAt, Math.floor(Date.now() / 1000)),
-              ),
+              and(eq(sessions.accountId, accountId), gt(sessions.expiresAt, toEpochSeconds(now()))),
             )
             .orderBy(desc(sessions.lastUsedAt))
             .limit(MAX_SESSIONS_PER_ACCOUNT),
@@ -575,7 +583,7 @@ export function createSessionsModule() {
           if (currentSessionHash === null) {
             return { callerFamily: undefined, removed: await removal };
           }
-          const callerRead = familyOf(db, currentSessionHash, Date.now()).limit(1);
+          const callerRead = familyOf(db, currentSessionHash, now()).limit(1);
           const [callerRows, removedRows] = canBatch(db)
             ? await db.batch([callerRead, removal])
             : ([await callerRead, await removal] as const);

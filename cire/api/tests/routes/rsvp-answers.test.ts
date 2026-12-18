@@ -576,12 +576,12 @@ describe("what the readers show", () => {
     ]);
     expect(await linesOf(app, "catering-totals.csv")).toEqual(TOTALS_CSV);
     expect(await linesOf(app, "seating.csv")).toEqual([
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
-      "Reception,Table 1,10,Ada A,Alpha,Attending,Lamb,Vegan; Nuts; Other,No onion",
-      "Reception,Table 1,10,Barney,Bare,Attending,No choice,,",
-      `Reception,Table 1,10,Nadia,${HIDDEN} declined,Declined,,,`,
-      `Reception,Table 1,10,May,${HIDDEN} declined,Maybe,,Nuts,`,
-      `Reception,Table 1,10,Gwen,${HIDDEN} withdrawn,Invite withdrawn,,,`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Reception,Table 1,,10,Ada A,Alpha,Attending,Lamb,Vegan; Nuts; Other,No onion",
+      "Reception,Table 1,,10,Barney,Bare,Attending,No choice,,",
+      `Reception,Table 1,,10,Nadia,${HIDDEN} declined,Declined,,,`,
+      `Reception,Table 1,,10,May,${HIDDEN} declined,Maybe,,Nuts,`,
+      `Reception,Table 1,,10,Gwen,${HIDDEN} withdrawn,Invite withdrawn,,,`,
     ]);
   });
 
@@ -843,7 +843,7 @@ describe("what the readers show", () => {
         "Reception,Table 1,Alpha,Ada A,No choice,Vegan; Nuts; Other,No onion",
       );
       expect((await linesOf(app, "seating.csv"))[1]).toBe(
-        "Reception,Table 1,10,Ada A,Alpha,Attending,No choice,Vegan; Nuts; Other,No onion",
+        "Reception,Table 1,,10,Ada A,Alpha,Attending,No choice,Vegan; Nuts; Other,No onion",
       );
       expect(await linesOf(app, "catering-totals.csv")).toContain("Reception,Confirmed,Lamb,1");
     }
@@ -890,7 +890,7 @@ describe("what the readers show", () => {
     );
     expect(await linesOf(app, "catering-totals.csv")).toContain(`Reception,Confirmed,${quoted},2`);
     expect(await linesOf(app, "seating.csv")).toContain(
-      `Reception,${quoted},10,Ada A,Alpha,Attending,${quoted},Vegan; Nuts; Other,${quoted}`,
+      `Reception,${quoted},,10,Ada A,Alpha,Attending,${quoted},Vegan; Nuts; Other,${quoted}`,
     );
   });
 });

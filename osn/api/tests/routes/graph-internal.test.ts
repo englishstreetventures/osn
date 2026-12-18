@@ -7,10 +7,12 @@ import {
   createArcToken,
   clearPublicKeyCache,
 } from "@shared/crypto";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from "vitest";
 
+import { now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { osnLoggerLayer } from "../../src/observability";
 import { createInternalGraphRoutes } from "../../src/routes/graph-internal";
 import { createAuthService } from "../../src/services/auth";
@@ -51,7 +53,7 @@ describe("internal graph routes (ARC-protected)", () => {
   ): Promise<{ token: string; keyPair: CryptoKeyPair; keyId: string }> {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     const keyId = crypto.randomUUID();
 
     await runWithLayer(
@@ -206,7 +208,7 @@ describe("internal graph routes (ARC-protected)", () => {
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {
-        vi.setSystemTime(Date.now() + 2_000);
+        vi.setSystemTime(clockNow().epochMilliseconds + 2_000);
         const res = await app.handle(
           new Request("http://localhost/graph/internal/either-blocked?profileA=a&profileB=b", {
             headers: { Authorization: `ARC ${expiredToken}` },
@@ -715,7 +717,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -839,7 +841,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -1038,7 +1040,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -1207,7 +1209,7 @@ describe("internal graph routes (ARC-protected)", () => {
               try: () =>
                 db
                   .update(accounts)
-                  .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                  .set({ deletedAt: toEpochSeconds(clockNow()) })
                   .where(eq(accounts.id, rows[0]!.accountId)),
               catch: (e) => e,
             });
@@ -1422,7 +1424,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -2093,8 +2095,8 @@ describe("internal graph routes (ARC-protected)", () => {
 
   describe("PUT /graph/internal/service-scopes/:serviceId", () => {
     const SECRET = "test-internal-secret";
-    const OLD = new Date(1_700_000_000_000);
-    const nowSecs = () => Math.floor(Date.now() / 1000);
+    const OLD = toDbDate(Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000));
+    const nowSecs = () => toEpochSeconds(clockNow());
 
     beforeEach(() => {
       app = createInternalGraphRoutes(layer, undefined, SECRET);

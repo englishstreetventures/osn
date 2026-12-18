@@ -1,3 +1,6 @@
+import { Temporal } from "@shared/temporal";
+
+import { duration, now } from "./clock";
 import type { CeremonyStoreName } from "./coordination/names";
 
 export type CeremonyStoreBackend = "memory" | "durable_object";
@@ -20,8 +23,8 @@ interface CeremonyStoreObserver {
 export interface CeremonyStore<V> {
   readonly backend: CeremonyStoreBackend;
   readonly namespace: CeremonyStoreName;
-  /** Store `value` under `key` with a `ttlMs` expiry. Overwrites any prior value. */
-  set(key: string, value: V, ttlMs: number): Promise<void>;
+  /** Store `value` under `key`, live for `ttl`. Overwrites any prior value. */
+  set(key: string, value: V, ttl: Temporal.Duration): Promise<void>;
   /** Fetch the live value for `key`, or `null` if absent/expired. */
   get(key: string): Promise<V | null>;
   /**
@@ -65,24 +68,24 @@ export interface CeremonyStore<V> {
    */
   take(key: string): Promise<V | null>;
   /**
-   * Replace the live value at `key` with `value` for `ttlMs` only if it is
+   * Replace the live value at `key` with `value` for `ttl` only if it is
    * `expected` — a value an earlier {@link get} answered, compared as JSON —
    * or, for `expected` `null`, only if nothing live is there. Answers whether
    * THIS call replaced it: of several swaps from one value at once, exactly
    * one wins. The guess count restarts, as on {@link set}. A swap that does
    * not match leaves a live entry as it was, value, count and expiry.
    */
-  swap(key: string, expected: V | null, value: V, ttlMs: number): Promise<boolean>;
+  swap(key: string, expected: V | null, value: V, ttl: Temporal.Duration): Promise<boolean>;
 }
 
 /** Hard ceiling on in-memory entries per store — belt to the TTL-sweep braces. */
 export const CEREMONY_STORE_MAX = 10_000;
 
-const SWEEP_DEBOUNCE_MS = 30_000;
+const SWEEP_DEBOUNCE = duration({ seconds: 30 });
 
 interface MemoryEntry<V> {
   value: V;
-  expiresAt: number;
+  expiresAt: Temporal.Instant;
   guesses: number;
 }
 
@@ -90,7 +93,7 @@ interface MemoryEntry<V> {
  * In-memory ceremony store — single-process dev/test. A `Map` with
  * amortised eviction: `get` lazily drops an expired
  * entry it touches, `set` triggers a debounced full TTL sweep (at most once
- * per {@link SWEEP_DEBOUNCE_MS}), and a FIFO drop enforced on every `set`
+ * per {@link SWEEP_DEBOUNCE}), and a FIFO drop enforced on every `set`
  * keeps the map hard-bounded under abuse even if every entry is still live.
  */
 export function createInMemoryCeremonyStore<V>(
@@ -98,12 +101,12 @@ export function createInMemoryCeremonyStore<V>(
   observer: CeremonyStoreObserver = {},
 ): CeremonyStore<V> {
   const entries = new Map<string, MemoryEntry<V>>();
-  let lastSweepMs = 0;
+  let lastSweep = Temporal.Instant.fromEpochMilliseconds(0);
 
   function sweepExpired(): void {
-    const nowMs = Date.now();
+    const at = now();
     for (const [k, entry] of entries) {
-      if (entry.expiresAt <= nowMs) {
+      if (Temporal.Instant.compare(entry.expiresAt, at) <= 0) {
         entries.delete(k);
         observer.onEntryDelta?.(-1, namespace);
       }
@@ -111,9 +114,9 @@ export function createInMemoryCeremonyStore<V>(
   }
 
   function maybeSweep(): void {
-    const nowMs = Date.now();
-    if (nowMs - lastSweepMs >= SWEEP_DEBOUNCE_MS) {
-      lastSweepMs = nowMs;
+    const at = now();
+    if (Temporal.Instant.compare(at, lastSweep.add(SWEEP_DEBOUNCE)) >= 0) {
+      lastSweep = at;
       sweepExpired();
     }
     if (entries.size > CEREMONY_STORE_MAX) {
@@ -130,7 +133,7 @@ export function createInMemoryCeremonyStore<V>(
   function live(key: string): MemoryEntry<V> | undefined {
     const entry = entries.get(key);
     if (!entry) return undefined;
-    if (entry.expiresAt <= Date.now()) {
+    if (Temporal.Instant.compare(entry.expiresAt, now()) <= 0) {
       entries.delete(key);
       observer.onEntryDelta?.(-1, namespace);
       return undefined;
@@ -152,10 +155,10 @@ export function createInMemoryCeremonyStore<V>(
   return {
     backend: "memory",
     namespace,
-    async set(key, value, ttlMs) {
+    async set(key, value, ttl) {
       maybeSweep();
       const existed = entries.has(key);
-      entries.set(key, { value, expiresAt: Date.now() + ttlMs, guesses: 0 });
+      entries.set(key, { value, expiresAt: now().add(ttl), guesses: 0 });
       observer.onOp?.("set", namespace);
       if (!existed) observer.onEntryDelta?.(1, namespace);
     },
@@ -184,14 +187,14 @@ export function createInMemoryCeremonyStore<V>(
       observer.onOp?.("take", namespace);
       return remove(key)?.value ?? null;
     },
-    async swap(key, expected, value, ttlMs) {
+    async swap(key, expected, value, ttl) {
       observer.onOp?.("swap", namespace);
       const entry = live(key);
       const current = entry === undefined ? null : JSON.stringify(entry.value);
       if (current !== (expected === null ? null : JSON.stringify(expected))) return false;
       maybeSweep();
       const existed = entries.has(key);
-      entries.set(key, { value, expiresAt: Date.now() + ttlMs, guesses: 0 });
+      entries.set(key, { value, expiresAt: now().add(ttl), guesses: 0 });
       if (!existed) observer.onEntryDelta?.(1, namespace);
       return true;
     },

@@ -13,7 +13,7 @@ Filed as `--type Bug`, `product:osn-core`, rated through `rate-complexity`, adde
 
 **Why** — `auth.issueRecoverySession(...)` stamps the session's deadline from the real clock. The test then switches to fake timers and reads `Date.now()` a few milliseconds later. When those milliseconds cross a whole-second boundary, the remaining lifetime in whole seconds is 29, not 30. Every unrelated pull request that hits it pays for a re-run.
 
-**Fix** — freeze the clock before issuing: `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(base)` before `issueRecoverySession`, then `vi.setSystemTime(base + (RECOVERY_SESSION_TTL_SEC - remaining) * 1000)` before `refreshTokens`. Check the neighbouring test for the same pattern.
+**Fix** — freeze the clock before issuing: `vi.useFakeTimers({ toFake: ["Date", "Temporal"] })` and `vi.setSystemTime(base)` before `issueRecoverySession`, then `vi.setSystemTime(base + RECOVERY_SESSION_TTL.total("milliseconds") - remaining * 1000)` before `refreshTokens`. Check the neighbouring test for the same pattern.
 
 **Done when** — the test reads the clock only under fake timers, and `bun run --cwd osn/api test:run -- -t "rotation late in the window"` passes 200 runs in a row.
 ```
