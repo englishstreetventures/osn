@@ -133,6 +133,46 @@ describe("deletion records: a guest's removal of their links", () => {
   });
 });
 
+describe("deletion records: a guest's unsubscribe", () => {
+  const MAILBOX = "0123456789abcdef".repeat(4);
+  const unsubscribed = (over: Record<string, unknown> = {}): DeletionRecord =>
+    ({
+      v: 1,
+      kind: "guest_unsubscribed",
+      at: 1_764_000_000_000,
+      weddingId: "wed_0123456789ab",
+      mailbox: MAILBOX,
+      osnAccountId: null,
+      ...over,
+    }) as DeletionRecord;
+
+  it("keeps the wedding, the mailbox's hash and the account, or none, by id", async () => {
+    const store = memoryDeletionRecordStore();
+    await Effect.runPromise(store.write(unsubscribed()));
+    await Effect.runPromise(store.write(unsubscribed({ osnAccountId: "acc_0123456789ab" })));
+    expect(store.records()).toEqual([
+      unsubscribed(),
+      unsubscribed({ osnAccountId: "acc_0123456789ab" }),
+    ]);
+  });
+
+  it.each([
+    ["a mailbox that is an address", { mailbox: "ann@example.com" }],
+    ["a mailbox in capitals", { mailbox: MAILBOX.toUpperCase() }],
+    ["a mailbox one character short", { mailbox: MAILBOX.slice(1) }],
+    ["a mailbox one character long", { mailbox: `${MAILBOX}0` }],
+    ["a mailbox that is an address's whole hash", { mailbox: `${MAILBOX}${MAILBOX}` }],
+    ["a mailbox with a character that is not hex", { mailbox: `${MAILBOX.slice(1)}g` }],
+    ["an account that is an address", { osnAccountId: "ann@example.com" }],
+    ["a missing account", { osnAccountId: undefined }],
+  ])("refuses %s, and keeps nothing", async (_name, over) => {
+    const store = memoryDeletionRecordStore();
+    const error = await failureOf(store.write(unsubscribed(over)));
+    expect(error).toBeInstanceOf(DeletionRecordRefused);
+    expect(store.records()).toEqual([]);
+  });
+});
+
 describe("deletion records: keys", () => {
   it("sort by time across a change in the number of digits", () => {
     const earlier = recordKey(erased({ at: 999_999_999_999 }));
@@ -215,6 +255,25 @@ describe("deletion records: a store that fails", () => {
         kept: 1,
       });
     }
+  });
+
+  it("a guest's unsubscribe whose put answered too late stays once it lands: the unsubscribe went ahead", async () => {
+    const { target, late, land } = lateBucket();
+    const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+    const failure = await failureOf(
+      store.write({
+        v: 1,
+        kind: "guest_unsubscribed",
+        at: 1_790_000_000_000,
+        weddingId: "wed_a",
+        mailbox: "a".repeat(64),
+        osnAccountId: null,
+      }),
+    );
+    expect(failure).toBeInstanceOf(DeletionRecordWriteError);
+    expect((failure as DeletionRecordWriteError).landing).toBeInstanceOf(Promise);
+    await land();
+    expect(target.objects.size).toBe(1);
   });
 
   it("a late withdrawal record stays when the withdrawal stands, and goes once it lands when the database refused it", async () => {
