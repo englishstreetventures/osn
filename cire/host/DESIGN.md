@@ -446,8 +446,12 @@ heights, chosen by what the field does (the owner's choice):
   editor's household name and cells, the registry's inline editor, the
   budget's payment fields and price per head, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
-  registry picture's shop link. `UsernameInput` hands its `size` to its inner
-  `Input`. The date picker's read-only box and the invite link's are a
+  registry picture's shop link. `UsernameInput` hands its `size` to its box,
+  which holds the "@" and the input, so a co-host's handle field takes a form
+  field's height, corner, edge and focus ring. The "@" sits inside the box,
+  right against the handle, in the placeholder's ink while the field is empty
+  and the text's once it holds a character, a colour fade on `--dur-fast` with
+  `--ease-out`; under reduced motion it turns at once. The date picker's read-only box and the invite link's are a
   `readOnly` `Input` at `form`, in full ink; the date picker's trigger takes
   `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
   focus are a form field's, and so is the colour picker's. The colour

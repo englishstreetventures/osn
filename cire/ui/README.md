@@ -36,11 +36,14 @@ changes at once.
 Four names here are also `@shared/ui` parts. `Button` and `Card` are the house
 style above.
 
-`UsernameInput` differs in its API rather than its styling: `@shared/ui`'s is
+`UsernameInput` differs in its API rather than its styling: both draw the "@"
+inside the field's box, muted until the person types. `@shared/ui`'s is
 controlled and renders its own debounced availability status, this one spreads
 raw input props because its single call site (`cire/host`'s add-host combobox)
 drives `aria-expanded`, `aria-activedescendant` and a suggestion list onto the
-box. The full argument is in `src/username-input.tsx`.
+input. `class`, `size`, `fill` and `face` reach the box; every other prop, the
+caller's `ref` included, lands on the `<input>`. The full argument is in
+`src/username-input.tsx`.
 
 `Skeleton` differs in its look: cire's paints `--ui-surface`, at full strength
 for a card or a row and at 60% for a field or a pill, with the corners of
