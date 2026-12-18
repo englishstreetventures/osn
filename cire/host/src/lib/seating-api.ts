@@ -100,6 +100,11 @@ export type SeatingChartWire = Omit<
 
 const DEFAULT_ROOM: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
 
+const readPlan = (plan: SeatingPlanWire): SeatingPlan => ({
+  ...plan,
+  room: plan.room ?? DEFAULT_ROOM,
+});
+
 /** A table from either API: one from before chairs reads as a round table
  *  not placed yet. */
 export const readTable = (table: SeatingTableWire): SeatingTable => ({
@@ -120,7 +125,7 @@ export const readTable = (table: SeatingTableWire): SeatingTable => ({
 export function readChart(chart: SeatingChartWire): SeatingChart {
   return {
     ...chart,
-    plans: (chart.plans ?? []).map((plan) => ({ ...plan, room: plan.room ?? DEFAULT_ROOM })),
+    plans: (chart.plans ?? []).map(readPlan),
     planId: chart.planId ?? null,
     tables: chart.tables.map(readTable),
     guests: chart.guests.map((guest) => ({ ...guest, seat: guest.seat ?? null })),
@@ -223,7 +228,7 @@ export const seatingApi = {
         body: JSON.stringify(body),
       },
     );
-    return { plan: { ...plan, room: plan.room ?? DEFAULT_ROOM } };
+    return { plan: readPlan(plan) };
   },
 
   renamePlan: async (
@@ -240,7 +245,7 @@ export const seatingApi = {
         body: JSON.stringify({ name }),
       },
     );
-    return { plan: { ...plan, room: plan.room ?? DEFAULT_ROOM } };
+    return { plan: readPlan(plan) };
   },
 
   deletePlan: (authFetch: AuthFetch, weddingId: string, planId: string) =>

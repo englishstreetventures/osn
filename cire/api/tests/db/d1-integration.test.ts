@@ -6740,9 +6740,9 @@ describe("seating over real D1 (Miniflare)", () => {
     ).toSorted((a, b) => a.guestId.localeCompare(b.guestId));
 
   it("gives the seed's chairless guests the lowest free chairs, as the generated seed SQL runs on D1", async () => {
-    const seed = readFileSync(join(import.meta.dir, "../../../db/seed/dev-seed.sql"), "utf8");
-    const start = seed.indexOf("WITH RECURSIVE chair");
-    const end = seed.indexOf("seat IS NULL;", start);
+    const seedSql = readFileSync(join(import.meta.dir, "../../../db/seed/dev-seed.sql"), "utf8");
+    const start = seedSql.indexOf("WITH RECURSIVE chair");
+    const end = seedSql.indexOf("seat IS NULL;", start);
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     await table("stb_seed", EVENT_A, 3);
@@ -6775,7 +6775,7 @@ describe("seating over real D1 (Miniflare)", () => {
         createdAt: now,
       },
     ]);
-    await d1.prepare(seed.slice(start, end + "seat IS NULL;".length)).run();
+    await d1.prepare(seedSql.slice(start, end + "seat IS NULL;".length)).run();
     expect(await chairsAt("stb_seed")).toEqual([
       { guestId: GUEST_1, seat: 1 },
       { guestId: GUEST_2, seat: 0 },

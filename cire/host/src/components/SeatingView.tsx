@@ -453,18 +453,17 @@ export default function SeatingView(props: SeatingViewProps) {
       const { table: saved, seats, unseated } = update;
       const chairs = new Map(seats?.map((row) => [row.guestId, row.seat]) ?? []);
       const gone = new Set(unseated);
+      const placed = (g: SeatingGuest): SeatingGuest => {
+        if (gone.has(g.id)) return { ...g, tableId: null, seat: null };
+        if (seats !== null && g.tableId === saved.id) {
+          return { ...g, seat: chairs.get(g.id) ?? null };
+        }
+        return g;
+      };
       return {
         ...now,
         tables: now.tables.map((t) => (t.id === saved.id ? saved : t)),
-        guests: now.guests
-          .filter((g) => !(gone.has(g.id) && g.withdrawn))
-          .map((g) => {
-            if (gone.has(g.id)) return { ...g, tableId: null, seat: null };
-            if (seats !== null && g.tableId === saved.id) {
-              return { ...g, seat: chairs.get(g.id) ?? null };
-            }
-            return g;
-          }),
+        guests: now.guests.filter((g) => !(gone.has(g.id) && g.withdrawn)).map(placed),
       };
     });
 

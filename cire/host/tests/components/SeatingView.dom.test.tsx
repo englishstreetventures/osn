@@ -2048,7 +2048,7 @@ describe("SeatingView — chairs", () => {
     );
     expect(screen.getByLabelText("Seats at Table 1")).toBeTruthy();
     expect(
-      api.calls.filter((c) => c.method === "GET" && /seating\/events/.test(c.url)).at(-1)?.url,
+      api.calls.findLast((c) => c.method === "GET" && /seating\/events/.test(c.url))?.url,
     ).toBe(`${API}/seating/events/e_rec?plan=p_new_1`);
   });
 
