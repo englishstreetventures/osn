@@ -18,6 +18,7 @@ import {
   floorBox,
   floorScale,
   footprint,
+  graphemes,
   HEIGHT_CAP_PX,
   HEIGHT_CAP_SHARE,
   LABEL_MIN_PX,
@@ -53,6 +54,15 @@ const LEGEND: ReadonlyArray<[ChairState, string]> = [
 const metres = (cm: number) => `${Number((cm / 100).toFixed(2))} m`;
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+let ruler: CanvasRenderingContext2D | null | undefined;
+
+function textWidth(text: string, sizeCm: number, family: string): number {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return graphemes(text).length * sizeCm * 0.6;
+  ruler.font = `600 ${sizeCm}px ${family}`;
+  return ruler.measureText(text).width;
+}
 
 function heightCap(box: HTMLElement): number {
   const max = Number.parseFloat(getComputedStyle(box).maxHeight);
@@ -166,6 +176,21 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
 
   const scale = createMemo(() => floorScale(width(), cap(), drawing().box, drawing().room));
 
+  const [typeset, setTypeset] = createSignal(0);
+  onSettled(() => {
+    const fonts = document.fonts as FontFaceSet | undefined;
+    if (!fonts) return;
+    const again = () => setTypeset((count) => count + 1);
+    fonts.addEventListener("loadingdone", again);
+    void fonts.ready.then(again);
+    return () => fonts.removeEventListener("loadingdone", again);
+  });
+  const family = createMemo(() => {
+    typeset();
+    return getComputedStyle(document.body).fontFamily;
+  });
+  const measure = (text: string, sizeCm: number) => textWidth(text, sizeCm, family());
+
   const guestsOf = (id: string) => props.guestsAt.get(id) ?? NOBODY;
   const placeOf = (id: string) =>
     drawing().layout.at.get(id) ?? { x: drawing().room.w / 2, y: drawing().room.h / 2 };
@@ -254,6 +279,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                         scale={pxPerCm()}
                         selected={selected() === table.id}
                         font={font}
+                        measure={measure}
                         onToggle={() => toggle(table.id)}
                         onHover={(on) =>
                           setHovered((now) => (on ? table.id : now === table.id ? null : now))

@@ -32,6 +32,7 @@ import {
   LABEL_MIN_PX,
   MIN_PX_PER_M,
   SEAT_R_CM,
+  tableBody,
 } from "../../../src/lib/seating-floor";
 import { over } from "../../test-support/painted";
 
@@ -242,6 +243,15 @@ function painted(colour: string): boolean {
   return ctx.getImageData(0, 0, 1, 1).data[3]! > 0;
 }
 
+const topOf = (group: Element) => group.querySelectorAll(":scope > rect, :scope > circle")[1]!;
+
+function inBody(t: SeatingTable, group: SVGGraphicsElement, point: DOMPoint): boolean {
+  const local = point.matrixTransform(group.getScreenCTM()!.inverse());
+  const body = tableBody(t);
+  if (body.round) return Math.hypot(local.x, local.y) <= body.r + 0.01;
+  return Math.abs(local.x) <= body.w / 2 + 0.01 && Math.abs(local.y) <= body.h / 2 + 0.01;
+}
+
 describe("the floor plan in Chromium", () => {
   it("puts every chair where the geometry says, round, long turned 90° and top", async () => {
     await page.viewport(1280, 900);
@@ -274,6 +284,59 @@ describe("the floor plan in Chromium", () => {
     expect(tableButton("Table 1").getAttribute("aria-pressed")).toBe("true");
     await page.screenshot({ path: `${ARTIFACTS}/floor-desktop-dark.png` });
   });
+  for (const viewport of [
+    { name: "1280", width: 1280, height: 900 },
+    { name: "390", width: 390, height: 844 },
+  ]) {
+    it(`keeps each table's name inside its top, on a halo of the top's colour, at ${viewport.name}`, async () => {
+      await page.viewport(viewport.width, viewport.height);
+      const named = [
+        table("Family table", { capacity: 4, xCm: 500, yCm: 500 }),
+        table("Garden party", {
+          sortOrder: 1,
+          kind: "long",
+          capacity: 8,
+          xCm: 1400,
+          yCm: 700,
+          rotation: 90,
+        }),
+        table("Head of hall", { sortOrder: 2, kind: "top", capacity: 6, xCm: 2000, yCm: 300 }),
+      ];
+      const outside: object[] = [];
+      for (const name of THEMES) {
+        await theme(name);
+        renderFloor({ tables: named, guests: [], features: [] });
+        await waitFor(() => expect(floorSvg()).toBeTruthy());
+        await document.fonts.ready;
+        for (const t of named) {
+          const group = tableButton(t.name) as unknown as SVGGraphicsElement;
+          const text = group.querySelector<SVGTextElement>("[data-table-name]");
+          expect([t.name, (text?.textContent ?? "").length > 0]).toEqual([t.name, true]);
+          const style = getComputedStyle(text!);
+          expect([t.name, rgbOf(style.stroke)]).toEqual([
+            t.name,
+            rgbOf(getComputedStyle(topOf(group)).fill),
+          ]);
+          const halo = parseFloat(style.strokeWidth) / 2;
+          const box = text!.getBBox();
+          const ctm = text!.getScreenCTM()!;
+          for (const [x, y] of [
+            [box.x - halo, box.y],
+            [box.x + box.width + halo, box.y],
+            [box.x + box.width + halo, box.y + box.height],
+            [box.x - halo, box.y + box.height],
+          ]) {
+            const corner = new DOMPoint(x, y).matrixTransform(ctm);
+            if (!inBody(t, group, corner)) {
+              outside.push({ name, table: t.name, shown: text!.textContent });
+            }
+          }
+        }
+        cleanup();
+      }
+      expect(outside).toEqual([]);
+    });
+  }
 
   it("at 390px keeps chairs at least 18px, names apart, and the sideways scroll in its own box", async () => {
     await page.viewport(390, 844);

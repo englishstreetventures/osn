@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { SeatingFeature, SeatingGuest, SeatingTable } from "../../src/lib/seating-api";
 import {
@@ -10,6 +10,7 @@ import {
   drawnLocal,
   END_OVERHANG_CM,
   featureLocal,
+  fitName,
   flagLines,
   floorBox,
   floorScale,
@@ -18,11 +19,13 @@ import {
   MAX_FLAG_LINES,
   MAX_LAYOUT_CANDIDATES,
   MIN_PX_PER_M,
+  nameRoom,
   NARROW_PANEL_PX,
   overlaps,
   parseRatio,
   roomSize,
   SEAT_R_CM,
+  shorten,
   spacingFlags,
   tableBody,
   tableLocal,
@@ -449,6 +452,79 @@ describe("G29 a ratio room on a laptop's panel", () => {
     const room = roomSize({ ratio: "3:2", widthCm: 4000, lengthCm: 2000 });
     const real = floorBox(room, []);
     expect(floorScale(640, 2000, real, room)! * 100).toBeCloseTo(MIN_PX_PER_M);
+  });
+});
+
+describe("G30 a cut by grapheme", () => {
+  const segmenter = Intl.Segmenter;
+  afterEach(() => {
+    Object.defineProperty(Intl, "Segmenter", {
+      value: segmenter,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  it("never splits an emoji, a joined family or a surrogate pair", () => {
+    expect(shorten("👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦", 2)).toBe("👨‍👩‍👧‍👦…");
+    expect(shorten("Ada 😀😀😀😀", 6)).toBe("Ada 😀…");
+    expect(shorten("Family 👨‍👩‍👧‍👦", 8)).toBe("Family 👨‍👩‍👧‍👦");
+  });
+
+  it("cuts by code point where the browser has no Intl.Segmenter", () => {
+    Reflect.deleteProperty(Intl, "Segmenter");
+    expect(shorten("Ada 😀😀😀😀", 6)).toBe("Ada 😀…");
+  });
+});
+
+describe("G31 the room a name has across a table's top", () => {
+  const body = { round: false as const, w: 200, h: 80 };
+  const band = 20;
+  const inside = (turn: number, half: number) => {
+    const angle = (-turn * Math.PI) / 180;
+    return [
+      [-half, -band / 2],
+      [half, -band / 2],
+      [half, band / 2],
+      [-half, band / 2],
+    ].every(([x, y]) => {
+      const lx = x! * Math.cos(angle) - y! * Math.sin(angle);
+      const ly = x! * Math.sin(angle) + y! * Math.cos(angle);
+      return Math.abs(lx) <= body.w / 2 + 1e-6 && Math.abs(ly) <= body.h / 2 + 1e-6;
+    });
+  };
+
+  it.each([0, 15, 30, 45, 90, 135, 200])(
+    "fits a band inside a top turned %i°, and no wider",
+    (turn) => {
+      const half = nameRoom(body, turn, band) / 2;
+      expect(half).toBeGreaterThan(0);
+      expect(inside(turn, half)).toBe(true);
+      expect(inside(turn, half + 1)).toBe(false);
+    },
+  );
+
+  it("fits a round top's chord, and nothing in a top narrower than the band", () => {
+    expect(nameRoom({ round: true, r: 60 }, 30, band)).toBeCloseTo(
+      2 * Math.sqrt(60 ** 2 - 10 ** 2),
+    );
+    expect(nameRoom({ round: false, w: 200, h: 18 }, 0, band)).toBe(0);
+    expect(nameRoom({ round: true, r: 9 }, 0, band)).toBe(0);
+  });
+});
+
+describe("G32 a name fitted to its room", () => {
+  const width = (text: string) => [...new Intl.Segmenter().segment(text)].length * 10;
+
+  it("keeps a name that fits, and cuts one that does not to the most that fits with an ellipsis", () => {
+    expect(fitName("Table 1", 70, width)).toBe("Table 1");
+    expect(fitName("Table 1", 69, width)).toBe("Table…");
+    expect(fitName("Table 1", 20, width)).toBe("T…");
+    expect(fitName("👨‍👩‍👧‍👦 Family", 30, width)).toBe("👨‍👩‍👧‍👦…");
+  });
+
+  it("draws nothing when not one character and the ellipsis fit", () => {
+    expect(fitName("Table 1", 19, width)).toBe("");
   });
 });
 

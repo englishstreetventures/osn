@@ -14,8 +14,11 @@ import {
   chairPositions,
   chairsOf,
   drawnLocal,
+  fitName,
   type Local,
+  nameRoom,
   SEAT_R_CM,
+  shorten,
   tableBody,
 } from "../../lib/seating-floor";
 
@@ -139,9 +142,6 @@ export function ChairMark(props: {
   );
 }
 
-const shorten = (text: string, most: number) =>
-  text.length > most ? `${text.slice(0, most - 1)}…` : text;
-
 const KIND_WORD = { round: "round", long: "long", top: "top table" } as const;
 
 const COUNT_WORDS: ReadonlyArray<[RsvpBadge, string]> = [
@@ -212,11 +212,16 @@ interface FloorTableProps {
   selected: boolean;
   /** A font size in centimetres, raised to the smallest the floor may draw. */
   font: (cm: number) => number;
+  /** How wide `text` is drawn in the table name's face at `sizeCm`, in centimetres. */
+  measure: (text: string, sizeCm: number) => number;
   onToggle: () => void;
   onHover: (on: boolean) => void;
 }
 
 const NAME_GAP_CM = 8;
+const TABLE_NAME_CM = 34;
+const HALO_EM = 0.28;
+const NAME_BAND_EM = 1.2;
 
 /**
  * One table on the floor: a button that selects it, its top and its chairs. A
@@ -230,6 +235,12 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
   const sitting = createMemo(() => chairsOf(props.table.capacity, props.guests));
   const turn = () => props.table.rotation;
   const ring = () => grown(drawnLocal(props.table), 3 / props.scale);
+  const nameSize = () => props.font(TABLE_NAME_CM);
+  const name = createMemo(() => {
+    const size = nameSize();
+    const room = nameRoom(body(), turn(), size * NAME_BAND_EM) - size * HALO_EM;
+    return fitName(props.table.name, room, (text) => props.measure(text, size));
+  });
 
   const onKeyDown: JSX.EventHandler<SVGGElement, KeyboardEvent> = (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -277,16 +288,23 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
           />
         )}
       </For>
-      <g transform={`rotate(${-turn()})`} class="pointer-events-none">
-        <text
-          class="fill-text font-body font-semibold"
-          text-anchor="middle"
-          dominant-baseline="central"
-          font-size={String(props.font(34))}
-        >
-          {shorten(props.table.name, 12)}
-        </text>
-      </g>
+      <Show when={name()}>
+        {(shown) => (
+          <g transform={`rotate(${-turn()})`} class="pointer-events-none">
+            <text
+              class="fill-text stroke-surface-raised font-body font-semibold [paint-order:stroke]"
+              text-anchor="middle"
+              dominant-baseline="central"
+              font-size={String(nameSize())}
+              stroke-width={nameSize() * HALO_EM}
+              stroke-linejoin="round"
+              data-table-name
+            >
+              {shown()}
+            </text>
+          </g>
+        )}
+      </Show>
     </g>
   );
 }
@@ -383,7 +401,7 @@ function NameLabel(props: {
         text-anchor={placement().anchor}
         dominant-baseline="central"
         font-size={String(props.size)}
-        stroke-width={props.size * 0.28}
+        stroke-width={props.size * HALO_EM}
         stroke-linejoin="round"
         data-name-label
       >

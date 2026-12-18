@@ -2,12 +2,10 @@ import type { JSX } from "@solidjs/web";
 import { createUniqueId, Show } from "solid-js";
 
 import type { SeatingFeature } from "../../lib/seating-api";
+import { shorten } from "../../lib/seating-floor";
 
 const PARQUET_CM = 60;
 const LABEL_GAP_CM = 30;
-
-const shorten = (text: string, most: number) =>
-  text.length > most ? `${text.slice(0, most - 1)}…` : text;
 
 /**
  * Something in the room that is not a table — a dance floor, a stage, a bar,
