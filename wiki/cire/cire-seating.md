@@ -577,7 +577,7 @@ takes focus.
 | Retention deletes seats without the cascade, keeps plans and tables | `cire/api/tests/services/retention.test.ts` |
 | The view's controls, plans, focus, review and both chart shapes against a fake API | `cire/host/tests/components/SeatingView.dom.test.tsx` |
 | Real pointer drag, print, phone layout, a plan not in use, screenshots | `cire/host/tests/components/SeatingView.browser.test.tsx` |
-| The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail | `cire/host/tests/lib/seating-floor.test.ts` |
+| The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail, then the cases a mutation run asked for | `cire/host/tests/lib/seating-floor.test.ts` |
 | The floor's marks, table names, selection by click, Enter and Space, Escape, a plan change, a chart from an API before chairs, the caps on problems listed | `cire/host/tests/components/seating/FloorView.dom.test.tsx` |
 | The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
 | The module in the real shell: the List ↔ Floor view transition (names, timing, the bars on top, two quick switches, reduced motion, no API), and focus clearing the stuck bar in both views | `cire/host/tests/components/seating/SeatingPage.browser.test.tsx` |
