@@ -69,6 +69,7 @@ import {
   unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
+import { swapSeatingView } from "../lib/seating-swap";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { DownloadButton } from "./CsvExportButton";
@@ -76,7 +77,11 @@ import { FilterSelect } from "./FilterField";
 import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 
+import "./seating/seating-swap.css";
+
 const FloorView = lazy(() => import("./seating/FloorView"));
+
+type SeatingViewName = "list" | "floor";
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
@@ -90,7 +95,7 @@ interface SeatingViewProps {
   /** Owner: may download the venue file. */
   canManage: boolean;
   /** The list of tables and their guests, or the plan drawn as a room. */
-  view?: "list" | "floor";
+  view?: SeatingViewName;
 }
 
 /**
@@ -199,7 +204,18 @@ export default function SeatingView(props: SeatingViewProps) {
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
 
-  const floor = () => props.view === "floor";
+  const asked = (): SeatingViewName => props.view ?? "list";
+  const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
+  const floor = () => shown() === "floor";
+  async function showView(next: SeatingViewName) {
+    await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
+    if (asked() !== next || shown() === next) return;
+    swapSeatingView(() => {
+      setShown(asked());
+      flush();
+    });
+  }
+  createEffect(asked, (next) => void showView(next));
 
   const summary = createMemo(() => {
     const guests = chart()?.guests ?? [];
@@ -657,7 +673,7 @@ export default function SeatingView(props: SeatingViewProps) {
           </Show>
         }
       >
-        <div class="flex flex-col gap-2">
+        <div data-seating-part="event" class="flex flex-col gap-2">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <Field label="Event">
               {(field) => (
@@ -703,7 +719,11 @@ export default function SeatingView(props: SeatingViewProps) {
 
         <Show when={chart()?.plans.length ? chart() : null}>
           {(current) => (
-            <section aria-label="Seating plans" class="flex flex-col gap-2">
+            <section
+              aria-label="Seating plans"
+              data-seating-part="plan"
+              class="flex flex-col gap-2"
+            >
               <Show
                 when={renaming()}
                 fallback={
@@ -829,17 +849,21 @@ export default function SeatingView(props: SeatingViewProps) {
               </p>
             }
           >
-            <p class="font-body text-text text-ui-sm" data-numeric>
+            <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
               {summary()}
             </p>
           </Show>
-          <output aria-live="polite" class="font-body text-gold-ink text-ui-sm block min-h-5">
+          <output
+            aria-live="polite"
+            data-seating-part="status"
+            class="font-body text-gold-ink text-ui-sm block min-h-5"
+          >
             {status()}
           </output>
         </div>
 
         <Show when={chart() && reviewCount() > 0}>
-          <Notice tone="warn">
+          <Notice tone="warn" data-seating-part="review">
             <section aria-labelledby="seating-review-heading" class="flex flex-col gap-1">
               <h3 id="seating-review-heading" class="font-medium">
                 {`Needs review: ${reviewCount()} ${reviewCount() === 1 ? "guest" : "guests"} in this plan`}
@@ -934,6 +958,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   <Place
                     id={NOT_SEATED}
                     title="Not seated"
+                    part="unseated"
                     class="self-start"
                     guests={guestsAt().get(NOT_SEATED) ?? []}
                     tables={tables()}
@@ -1060,6 +1085,7 @@ function Place(props: {
   onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
   onSave?: (patch: { name: string; capacity: number }) => Promise<boolean>;
   onDelete?: () => void;
+  part?: "unseated";
   class?: string;
 }) {
   const zone = createDroppable(props.id);
@@ -1086,6 +1112,7 @@ function Place(props: {
       aria-labelledby={editing() ? undefined : headingId}
       aria-label={editing() ? props.title : undefined}
       data-table-id={props.table?.id}
+      data-seating-part={props.part}
       data-over={zone.isOver() ? "true" : "false"}
       class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
     >
