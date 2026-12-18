@@ -39,7 +39,10 @@ function io(world: World = {}): GuardIo {
     read: (path) => files[path] ?? null,
     exists: (path) =>
       path in files || Object.keys(files).some((file) => file.startsWith(`${path}/`)),
-    commonDir: (dir) => (inside(dir, ROOT) || inside(dir, MAIN_WT) ? "/r/osn.git" : null),
+    commonDir: (dir) =>
+      inside(dir, ROOT) || inside(dir, MAIN_WT) || inside(dir, "/r/osn-other")
+        ? "/r/osn.git"
+        : null,
     changes: (dir, untracked) => {
       const root = [...Object.keys(branches), ...Object.keys(world.dirty ?? {})]
         .filter((r) => inside(dir, r))
@@ -478,6 +481,8 @@ describe("19. discarding uncommitted work", () => {
     expect(refused(bash("git clean -fd"), untracked)).toBe(true);
     expect(refused(bash("git clean --force -d"), untracked)).toBe(true);
     expect(refused(bash("git clean -fd"))).toBe(false);
+    expect(refused(bash("git -c clean.requireForce=false clean -d"), untracked)).toBe(true);
+    expect(refused(bash("git clean -i"), untracked)).toBe(true);
     expect(refused(bash("git clean -nd"), untracked)).toBe(false);
     expect(refused(bash("git clean --dry-run -d"), untracked)).toBe(false);
   });
@@ -539,6 +544,16 @@ describe("19. discarding uncommitted work", () => {
     expect(refused(bash(`git worktree remove -f ${other}`), otherDirty)).toBe(true);
     expect(refused(bash(`git worktree remove --force ${other}`), tracked)).toBe(false);
     expect(refused(bash(`git worktree remove ${other}`), otherDirty)).toBe(false);
+  });
+
+  test("a worktree of another repository is never read", () => {
+    const foreign: World = {
+      branches: { "/tmp/foreign": "x" },
+      dirty: { "/tmp/foreign": { tracked: true, untracked: true } },
+    };
+    expect(refused(bash("git -C /tmp/foreign reset --hard"), foreign)).toBe(false);
+    expect(refused(bash("git -C /tmp/foreign clean -fd"), foreign)).toBe(false);
+    expect(refused(bash("git worktree remove --force /tmp/foreign"), foreign)).toBe(false);
   });
 
   test("a tree git cannot read passes", () => {

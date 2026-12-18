@@ -412,6 +412,11 @@ function namesWholeTree(rest: readonly string[], valueFlags: readonly string[]):
 const discardReason = (command: string, dir: string) =>
   `\`git ${command}\` would discard uncommitted work in \`${dir}\`. Commit it, or \`git stash push -u -m <tag>\` first, or name the files to drop (\`git restore <file>\`) (wiki/conventions/agent-tooling.md §The guard hook).`;
 
+function ours(dir: string, ctx: Context): boolean {
+  const common = ctx.io.commonDir(dir);
+  return common !== null && common === ctx.io.commonDir(ctx.projectDir);
+}
+
 function discardRule(
   verb: string,
   rest: string[],
@@ -424,12 +429,13 @@ function discardRule(
     if (/[xX]/.test(letters)) {
       return "`git clean -x` deletes ignored files: `.env`, `.dev.vars`, `node_modules`, `NEW-FEAT.md`. Never run it; remove the files you mean by name (global CLAUDE.md, wiki/conventions/agent-tooling.md §The guard hook).";
     }
-    const force = letters.includes("f") || flags.includes("--force");
     const dry = letters.includes("n") || flags.includes("--dry-run");
-    if (!force || dry || dir === null) return null;
-    return ctx.io.changes(dir, true) === true ? discardReason("clean", dir) : null;
+    if (dry || dir === null) return null;
+    return ours(dir, ctx) && ctx.io.changes(dir, true) === true
+      ? discardReason("clean", dir)
+      : null;
   }
-  if (dir === null) return null;
+  if (dir === null || !ours(dir, ctx)) return null;
   const tracked = () => ctx.io.changes(dir, false) === true;
   if (verb === "reset") {
     return flags.includes("--hard") && tracked() ? discardReason("reset --hard", dir) : null;
@@ -458,7 +464,7 @@ function discardRule(
     const target = args.find((word) => !word.startsWith("-"));
     if (!forced || target === undefined) return null;
     const path = resolve(dir, target);
-    return ctx.io.changes(path, true) === true
+    return ours(path, ctx) && ctx.io.changes(path, true) === true
       ? discardReason(`worktree remove --force`, path)
       : null;
   }
@@ -838,6 +844,10 @@ export const realIo: GuardIo = {
   exists: (path) => fs().existsSync(path),
   changes: (dir, untracked) => {
     const status = git(dir, [
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.untrackedCache=false",
       "status",
       "--porcelain",
       untracked ? "--untracked-files=normal" : "--untracked-files=no",
