@@ -1116,6 +1116,29 @@ open menu survives a press mid-fade and the `click` still reaches `<html>`, that
 the listener goes when the fade ends, and that two quick choices or a resize
 mid-fade raise no rejection.
 
+### A named part paints over the page's bars while a view transition runs
+
+Each element with a `view-transition-name` becomes a group of its own, painted
+above the root picture, and no ancestor's clip or sibling's `z-index` reaches
+it. A part that sits under a sticky or fixed bar — a long column scrolled under
+the view bar, a list running under a phone's tab bar — paints over the bar
+until the transition ends. Name the bars too, and lift their groups above the
+others (`::view-transition-group(<bar>) { z-index: 1 }`). To keep a bar live,
+so a glide under way in it carries on, drop its old picture
+(`::view-transition-old(<bar>) { display: none }`) and leave the new one
+unanimated: the old picture is a still, and cross-fading it against the live
+one shows two copies of whatever moves. Give a name only while the transition
+runs, under a class on `<html>`, so another transition on the page never
+captures the part on its own. `cire/host`'s seating switch does all three
+(`cire/host/src/components/seating/seating-swap.css`, `cire/host/DESIGN.md`
+§4).
+
+A part a lazy chunk draws must be loaded before `startViewTransition` is
+called: the new picture is taken as soon as the update returns, so a chunk
+still in flight leaves its loading row in the picture. Load it first, then
+start the transition, and apply whichever state is asked for when the update
+runs rather than the one asked for when it was scheduled.
+
 ### A box grown to `auto` holds its clip only while it grows
 
 `interpolate-size: allow-keywords` lets `height` transition from `0` to
