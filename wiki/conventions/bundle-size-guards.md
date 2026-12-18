@@ -1376,7 +1376,8 @@ migrations. A budget tight enough to trip on one ordinary feature migration —
 14, the seating floor view 22 — would be raised on sight every few pull requests, which is the failure the
 second rule names. The headroom is not a doubling of the baseline because a
 squash needs no production step (`cire/db/README.md` §Squashing the chain): a
-tighter line costs one more squash, not a raise. The
+tighter line costs one more squash, until the schema's own object count nears
+it. The
 headroom is in the exact unit, so it holds wherever in the 22–27 band the
 constant really sits.
 
