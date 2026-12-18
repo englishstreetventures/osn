@@ -189,18 +189,25 @@ describe("FloorView", () => {
     expect(screen.queryByRole("heading", { name: "Table 1" })).toBeNull();
   });
 
-  it("shows first names on hover and selection, and the full chair list in words", () => {
+  it("shows first names on hover and selection, above every table, and the full chair list in words", () => {
     renderFloor();
     const one = tableNamed("Table 1");
-    expect(one.querySelector("[data-names]")).toBeNull();
+    const names = () => document.querySelector(`[data-names="${one.dataset.table}"]`);
+    expect(names()).toBeNull();
     fireEvent.pointerEnter(one);
     flush();
     expect(
-      [...one.querySelectorAll("[data-name-label]")].map((label) => label.textContent),
+      [...names()!.querySelectorAll("[data-name-label]")].map((label) => label.textContent),
     ).toEqual(["Ada", "Bo", "Cy", "Eve"]);
+    const tables = document.querySelectorAll("[data-table]");
+    expect(
+      tables[tables.length - 1]!.compareDocumentPosition(names()!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(names()!.getAttribute("transform")).toBe(one.getAttribute("transform"));
     fireEvent.pointerLeave(one);
     flush();
-    expect(one.querySelector("[data-names]")).toBeNull();
+    expect(names()).toBeNull();
 
     fireEvent.click(one);
     flush();
@@ -224,7 +231,9 @@ describe("FloorView", () => {
     const one = tableNamed("Table 1");
     fireEvent.click(one);
     flush();
-    expect(one.querySelector("[data-name-label]")!.textContent).toBe("Bartholomew-Max…");
+    expect(
+      document.querySelector(`[data-names="${one.dataset.table}"] [data-name-label]`)!.textContent,
+    ).toBe("Bartholomew-Max…");
   });
 
   it("clears the selection when the plan or event changes", () => {

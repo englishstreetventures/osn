@@ -52,7 +52,7 @@ afterEach(async () => {
   await commands.emulateMedia({ media: null, colorScheme: "no-preference" });
 });
 
-const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
+const table = (id: string, fields: Partial<SeatingTable> = {}): SeatingTable => ({
   id,
   name: id,
   capacity: 8,
@@ -62,10 +62,14 @@ const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
   yCm: null,
   rotation: 0,
   seatsA: null,
-  ...over,
+  ...fields,
 });
 
-const guest = (id: string, firstName: string, over: Partial<SeatingGuest> = {}): SeatingGuest => ({
+const guest = (
+  id: string,
+  firstName: string,
+  fields: Partial<SeatingGuest> = {},
+): SeatingGuest => ({
   id,
   firstName,
   lastName: "Alpha",
@@ -73,7 +77,7 @@ const guest = (id: string, firstName: string, over: Partial<SeatingGuest> = {}):
   withdrawn: false,
   tableId: null,
   seat: null,
-  ...over,
+  ...fields,
 });
 
 const RATIO: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };

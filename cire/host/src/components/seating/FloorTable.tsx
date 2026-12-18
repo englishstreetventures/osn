@@ -206,7 +206,6 @@ interface FloorTableProps {
   /** Pixels a centimetre. */
   scale: number;
   selected: boolean;
-  showNames: boolean;
   /** A font size in centimetres, raised to the smallest the floor may draw. */
   font: (cm: number) => number;
   onToggle: () => void;
@@ -216,9 +215,10 @@ interface FloorTableProps {
 const NAME_GAP_CM = 8;
 
 /**
- * One table on the floor: a button that selects it, its top, its chairs, and
- * on hover or selection its guests' first names. A table is the only thing on
- * the floor that takes focus; its ring goes round its chairs.
+ * One table on the floor: a button that selects it, its top and its chairs. A
+ * table is the only thing on the floor that takes focus; its ring goes round
+ * its chairs. Its guests' first names are `FloorNames`, drawn above every
+ * table.
  */
 export default function FloorTable(props: FloorTableProps): JSX.Element {
   const body = createMemo(() => tableBody(props.table));
@@ -272,25 +272,6 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
           />
         )}
       </For>
-      <Show when={props.showNames}>
-        <g class="pointer-events-none" data-names>
-          <For each={chairs()}>
-            {(chair, index) => (
-              <Show when={sitting()[index()]}>
-                {(guest) => (
-                  <NameLabel
-                    chair={chair}
-                    round={body().round}
-                    turn={turn()}
-                    size={props.font(24)}
-                    name={shorten(guest().firstName, 16)}
-                  />
-                )}
-              </Show>
-            )}
-          </For>
-        </g>
-      </Show>
       <g transform={`rotate(${-turn()})`} class="pointer-events-none">
         <text
           class="fill-text font-body font-semibold"
@@ -301,6 +282,47 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
           {shorten(props.table.name, 12)}
         </text>
       </g>
+    </g>
+  );
+}
+
+/**
+ * A table's guests' first names, each beside its chair, placed as the table
+ * is. Drawn after every table, so a neighbour's chairs never cover them; the
+ * table's own name says who sits there in words.
+ */
+export function FloorNames(props: {
+  table: SeatingTable;
+  at: { x: number; y: number };
+  guests: readonly SeatingGuest[];
+  font: (cm: number) => number;
+}): JSX.Element {
+  const round = createMemo(() => tableBody(props.table).round);
+  const chairs = createMemo(() => chairPositions(props.table));
+  const sitting = createMemo(() => chairsOf(props.table.capacity, props.guests));
+  const turn = () => props.table.rotation;
+  return (
+    <g
+      class="pointer-events-none"
+      aria-hidden="true"
+      data-names={props.table.id}
+      transform={`translate(${props.at.x} ${props.at.y}) rotate(${turn()})`}
+    >
+      <For each={chairs()}>
+        {(chair, index) => (
+          <Show when={sitting()[index()]}>
+            {(guest) => (
+              <NameLabel
+                chair={chair}
+                round={round()}
+                turn={turn()}
+                size={props.font(24)}
+                name={shorten(guest().firstName, 16)}
+              />
+            )}
+          </Show>
+        )}
+      </For>
     </g>
   );
 }
