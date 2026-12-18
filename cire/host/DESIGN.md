@@ -2521,7 +2521,11 @@ list sheet.
     by its ink, as `StatusMark`'s is.
 - **First names.** On hover or selection, each chair's first name, cut at 16
   characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
-  drawn after every table, so a neighbour never covers them.
+  drawn after every table, so a neighbour never covers them. A name beside a
+  round table's chair starts a full 8cm clear of the chair's side, so its box
+  never crosses its chair; one above or below it is centred on it. A
+  character is what reads as one: every cut on the floor (table, first and
+  feature names) keeps an emoji or a letter with its accents whole.
 - **Features.** Dance floor, stage, bar and doors are muted labels in
   uppercase at `tracking-ui-wider`; the dance floor has a 60cm parquet and
   doors a swing arc.

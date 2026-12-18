@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -106,6 +106,7 @@ const tableNamed = (name: string) => screen.getByRole("button", { name: new RegE
 const chairs = (name: string) => [
   ...tableNamed(name).querySelectorAll<SVGGElement>(":scope > [data-chair]"),
 ];
+const HINT = "Choose a table to see who sits where.";
 
 describe("FloorView", () => {
   it("draws nothing until its box has a width", () => {
@@ -163,11 +164,13 @@ describe("FloorView", () => {
     renderFloor();
     const one = tableNamed("Table 1");
     const two = tableNamed("Table 2");
+    expect(screen.getByText(HINT)).toBeTruthy();
 
     fireEvent.click(one);
     flush();
     expect(one.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("heading", { name: "Table 1" })).toBeTruthy();
+    expect(screen.queryByText(HINT)).toBeNull();
 
     fireEvent.keyDown(two, { key: "Enter" });
     flush();
@@ -187,6 +190,7 @@ describe("FloorView", () => {
     flush();
     expect(one.getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByRole("heading", { name: "Table 1" })).toBeNull();
+    expect(screen.getByText(HINT)).toBeTruthy();
   });
 
   it("shows first names on hover and selection, above every table, and the full chair list in words", () => {
@@ -224,6 +228,15 @@ describe("FloorView", () => {
     ]);
     expect(within(panel).getByText("5 of 4 seated")).toBeTruthy();
     expect(within(panel).getByText("At the table, no chair yet")).toBeTruthy();
+  });
+
+  it("leaves out the no-chair heading when every guest at the table has a chair", () => {
+    renderFloor({ guests: GUESTS.filter((g) => g.seat !== null) });
+    fireEvent.click(tableNamed("Table 1"));
+    flush();
+    const panel = document.querySelector<HTMLElement>("[data-floor-panel]")!;
+    expect(panel.querySelectorAll("li")).toHaveLength(4);
+    expect(within(panel).queryByText("At the table, no chair yet")).toBeNull();
   });
 
   it("cuts a long first name to 16 characters beside its chair", () => {
@@ -280,6 +293,14 @@ describe("FloorView", () => {
     );
     expect(screen.getByText("3 : 2 room · not to scale")).toBeTruthy();
     expect(document.querySelector("[data-spacing-problems]")).toBeNull();
+    expect(document.querySelector("[data-no-spot-line]")).toBeNull();
+  });
+
+  it("says one table not placed yet in the singular", () => {
+    renderFloor({ tables: [table("Table 1"), table("Table 2", { xCm: 2000, yCm: 1200 })] });
+    expect(document.querySelector("[data-unplaced-line]")!.textContent).toBe(
+      "1 table is not placed yet: shown where it fits. List shows every table and who sits at it.",
+    );
   });
 
   it("names features as pictures, and lists spacing problems, capped at twenty", async () => {
@@ -309,6 +330,14 @@ describe("FloorView", () => {
     expect(lines).toHaveLength(21);
     expect(lines[0]).toBe("T1 and T2: chairs collide");
     expect(lines[20]).toBe("and 233 more");
+
+    cleanup();
+    renderFloor({ tables: crowd.slice(0, 6), guests: [] });
+    const fewer = document.querySelector<HTMLElement>("[data-spacing-problems]")!;
+    expect(within(fewer).getByRole("heading").textContent).toBe("15 spacing problems");
+    const listed = [...fewer.querySelectorAll("li")].map((li) => li.textContent);
+    expect(listed).toHaveLength(15);
+    expect(listed.filter((line) => line?.endsWith("more"))).toEqual([]);
   });
 
   it("says when a table has no clear spot", () => {
@@ -321,6 +350,16 @@ describe("FloorView", () => {
       "1 table has no clear spot: shown in the middle.",
     );
     expect(document.querySelector("[data-unplaced-line]")).toBeNull();
+
+    cleanup();
+    renderFloor({
+      room: { ratio: "3:2", widthCm: 400, lengthCm: 400 },
+      tables: [table("Big", { capacity: 40 }), table("Bigger", { capacity: 50, sortOrder: 1 })],
+      guests: [],
+    });
+    expect(document.querySelector("[data-no-spot-line]")!.textContent).toBe(
+      "2 tables have no clear spot: shown in the middle.",
+    );
   });
 
   it("keys the chairs it shows", () => {
@@ -335,8 +374,8 @@ describe("FloorView", () => {
     ]);
   });
 
-  it("names a real room by its size", async () => {
+  it("names a real room by its size", () => {
     renderFloor({ room: { ratio: "3:2", widthCm: 1250, lengthCm: 800 } });
-    await waitFor(() => expect(screen.getByText("12.5 m × 8 m room")).toBeTruthy());
+    expect(screen.getByText("12.5 m × 8 m room")).toBeTruthy();
   });
 });
