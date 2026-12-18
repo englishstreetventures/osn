@@ -445,7 +445,7 @@ export function createTotpModule(
     Effect.gen(function* () {
       yield* checkTotpCode(minting.accountId, code, "step_up");
       const stepUpToken = yield* issueStepUpToken(minting, "totp", purpose);
-      return { stepUpToken, expiresIn: ctx.stepUpTokenTtl.total("seconds") };
+      return { stepUpToken, expiresIn: ctx.stepUpTokenTtlSec };
     }).pipe(withTotpOp("verify"));
 
   return {

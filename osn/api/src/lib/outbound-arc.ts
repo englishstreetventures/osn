@@ -21,6 +21,8 @@ const EXPIRED_KEY_GRACE = duration({ hours: 24 });
 
 const BACKGROUND_RETRY = duration({ seconds: 60 });
 
+const BACKGROUND_RETRY_MS = BACKGROUND_RETRY.total("milliseconds");
+
 const FAILURE_REASON_MAX = 200;
 
 /**
@@ -81,6 +83,7 @@ interface OutboundKey {
 interface KeyState {
   readonly key: Promise<OutboundKey>;
   readonly expiresAt: Temporal.Instant;
+  readonly rotateAtSec: number;
   publishing: Promise<PublishedOutboundKey> | null;
   servedAt: Temporal.Instant;
   checking: Promise<boolean> | null;
@@ -88,14 +91,14 @@ interface KeyState {
 
 let state: KeyState | null = null;
 
-let backgroundRetryAt = Temporal.Instant.fromEpochMilliseconds(0);
+let backgroundRetryAtMs = 0;
 
 let boundWarnedAt = Temporal.Instant.fromEpochMilliseconds(0);
 
 let resetGeneration = 0;
 
-function mint(config: OutboundArcConfig): KeyState {
-  const expiresAt = clockNow().add(KEY_TTL);
+function mint(config: OutboundArcConfig, at: Temporal.Instant = clockNow()): KeyState {
+  const expiresAt = at.add(KEY_TTL);
   const key = (async (): Promise<OutboundKey> => {
     const [pair, keyId] = await Promise.all([
       generateArcKeyPair(),
@@ -107,6 +110,7 @@ function mint(config: OutboundArcConfig): KeyState {
   const minted: KeyState = {
     key,
     expiresAt,
+    rotateAtSec: toEpochSeconds(expiresAt.subtract(KEY_ROTATION_BUFFER)),
     publishing: null,
     servedAt: Temporal.Instant.fromEpochMilliseconds(0),
     checking: null,
@@ -117,12 +121,9 @@ function mint(config: OutboundArcConfig): KeyState {
   return minted;
 }
 
-function currentState(config: OutboundArcConfig): KeyState {
-  if (
-    !state ||
-    toEpochSeconds(clockNow()) >= toEpochSeconds(state.expiresAt.subtract(KEY_ROTATION_BUFFER))
-  ) {
-    state = mint(config);
+function currentState(config: OutboundArcConfig, at: Temporal.Instant = clockNow()): KeyState {
+  if (!state || toEpochSeconds(at) >= state.rotateAtSec) {
+    state = mint(config, at);
   }
   return state;
 }
@@ -293,12 +294,15 @@ export function publishOutboundKeyInBackground(
   config: OutboundArcConfig,
   run: (effect: Effect.Effect<void, never, Db>) => Promise<void>,
 ): Promise<void> | null {
-  if (Temporal.Instant.compare(clockNow(), backgroundRetryAt) < 0) return null;
-  const current = currentState(config);
+  const at = clockNow();
+  if (at.epochMilliseconds < backgroundRetryAtMs) return null;
+  const current = currentState(config, at);
   if (current.publishing !== null) return null;
   const generation = resetGeneration;
   const pause = (): void => {
-    if (generation === resetGeneration) backgroundRetryAt = clockNow().add(BACKGROUND_RETRY);
+    if (generation === resetGeneration) {
+      backgroundRetryAtMs = clockNow().epochMilliseconds + BACKGROUND_RETRY_MS;
+    }
   };
   return run(
     publishState(config, current).pipe(
@@ -542,7 +546,7 @@ export const publishedOutboundKeyById = (
 /** Clears the isolate's key and the pauses, so each test starts as a fresh isolate does. */
 export function _resetOutboundKeyForTests(): void {
   state = null;
-  backgroundRetryAt = Temporal.Instant.fromEpochMilliseconds(0);
+  backgroundRetryAtMs = 0;
   boundWarnedAt = Temporal.Instant.fromEpochMilliseconds(0);
   resetGeneration++;
 }

@@ -17,7 +17,7 @@ export function createProfileSwitchModule(
   profiles: ProfilesModule,
   tokens: TokensModule,
 ) {
-  const { accessTokenTtl, profileSwitchCap } = ctx;
+  const { accessTokenTtlSec, profileSwitchCap } = ctx;
   const { findProfileById } = profiles;
   const { issueAccessToken } = tokens;
 
@@ -81,7 +81,7 @@ export function createProfileSwitchModule(
       );
       return {
         accessToken,
-        expiresIn: accessTokenTtl.total("seconds"),
+        expiresIn: accessTokenTtlSec,
         profile: toPublicProfile(profile, profile.email),
       };
     }).pipe(withProfileSwitch("switch"));

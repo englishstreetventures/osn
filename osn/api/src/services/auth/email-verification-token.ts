@@ -31,6 +31,8 @@ export const EMAIL_VERIFICATION_SKEW = duration({ minutes: 1 });
 /** The whole verification's time limit, lookups included. */
 export const EMAIL_VERIFICATION_BUDGET = duration({ seconds: 5 });
 const MAX_KEYS_TRIED = 10;
+const SKEW_MS = EMAIL_VERIFICATION_SKEW.total("milliseconds");
+const WINDOW_MS = EMAIL_VERIFICATION_WINDOW.total("milliseconds");
 
 /**
  * What the sign-up tab sends with its begin. Both keys are on the log
@@ -94,8 +96,8 @@ async function verifiesUnder(jws: string, jwk: JsonObject, alg: string): Promise
 const iatInRange = (iat: JsonValue | undefined, nowMs: number): boolean =>
   typeof iat === "number" &&
   Number.isFinite(iat) &&
-  iat * 1000 <= nowMs + EMAIL_VERIFICATION_SKEW.total("milliseconds") &&
-  iat * 1000 >= nowMs - EMAIL_VERIFICATION_WINDOW.total("milliseconds");
+  iat * 1000 <= nowMs + SKEW_MS &&
+  iat * 1000 >= nowMs - WINDOW_MS;
 
 const segment = (part: string | undefined): JsonObject | null => {
   if (!part) return null;
@@ -197,10 +199,7 @@ export async function checkEmailVerificationToken(args: CheckArgs): Promise<Chec
   const nowMs = now.epochMilliseconds;
   if (!iatInRange(claims.iat, nowMs) || !iatInRange(binding.iat, nowMs)) return refused("expired");
   if (claims.exp !== undefined) {
-    if (
-      typeof claims.exp !== "number" ||
-      claims.exp * 1000 <= nowMs - EMAIL_VERIFICATION_SKEW.total("milliseconds")
-    ) {
+    if (typeof claims.exp !== "number" || claims.exp * 1000 <= nowMs - SKEW_MS) {
       return refused("expired");
     }
   }

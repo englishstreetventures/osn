@@ -203,7 +203,7 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
   ): Effect.Effect<void, AuthError, EmailService> =>
     Effect.gen(function* () {
       const email = yield* EmailService;
-      const start = now();
+      const startMs = now().epochMilliseconds;
       const input = {
         template,
         to: recipient,
@@ -213,13 +213,13 @@ export function createSecurityEventsModule(ctx: AuthContext, stepUp: StepUpModul
         Effect.mapError(() => new AuthError({ message: "notify_dispatch_failed" })),
         Effect.tap(() =>
           Effect.sync(() => {
-            metricSecurityEventNotifyDuration(start.until(now()).total("seconds"), "ok");
+            metricSecurityEventNotifyDuration((now().epochMilliseconds - startMs) / 1000, "ok");
             metricSecurityEventNotified(kind, "sent");
           }),
         ),
         Effect.tapError(() =>
           Effect.sync(() => {
-            metricSecurityEventNotifyDuration(start.until(now()).total("seconds"), "error");
+            metricSecurityEventNotifyDuration((now().epochMilliseconds - startMs) / 1000, "error");
             metricSecurityEventNotified(kind, "failed");
           }),
         ),

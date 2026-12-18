@@ -3,6 +3,8 @@ import type { CookieSessionConfig } from "./cookie-session";
 
 const BINDING_COOKIE_MAX_AGE = duration({ minutes: 10 });
 
+const BINDING_COOKIE_MAX_AGE_SEC = BINDING_COOKIE_MAX_AGE.total("seconds");
+
 function bindingCookieName(requestId: string, config: CookieSessionConfig): string {
   return config.secure ? `__Host-osn_${requestId}` : `osn_${requestId}`;
 }
@@ -18,7 +20,7 @@ export function buildBindingCookie(
     "HttpOnly",
     "SameSite=Lax",
     "Path=/",
-    `Max-Age=${BINDING_COOKIE_MAX_AGE.total("seconds")}`,
+    `Max-Age=${BINDING_COOKIE_MAX_AGE_SEC}`,
   ];
   if (config.secure) parts.push("Secure");
   return parts.join("; ");

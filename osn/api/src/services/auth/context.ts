@@ -41,6 +41,8 @@ export function createAuthContext(config: AuthConfig) {
   const refreshTokenTtl = duration({ seconds: config.refreshTokenTtl ?? 2592000 });
   const otpTtl = duration({ seconds: config.otpTtl ?? 600 });
   const stepUpTokenTtl = duration({ seconds: config.stepUpTokenTtl ?? 300 });
+  const accessTokenTtlSec = accessTokenTtl.total("seconds");
+  const stepUpTokenTtlSec = stepUpTokenTtl.total("seconds");
   const recoveryGenerateAllowedAmr = new Set<string>(
     config.recoveryGenerateAllowedAmr ?? ["webauthn", "otp", "totp"],
   );
@@ -124,9 +126,11 @@ export function createAuthContext(config: AuthConfig) {
   return {
     config,
     accessTokenTtl,
+    accessTokenTtlSec,
     refreshTokenTtl,
     otpTtl,
     stepUpTokenTtl,
+    stepUpTokenTtlSec,
     recoveryGenerateAllowedAmr,
     passkeyDeleteAllowedAmr,
     passkeyRegisterAllowedAmr,

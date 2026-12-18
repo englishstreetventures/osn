@@ -21,7 +21,7 @@ import { Effect } from "effect";
 
 import { canBatch } from "../../lib/batch";
 import { bound } from "../../lib/bound";
-import { duration, fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
+import { fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
 import { ROTATION_RACE_MESSAGE } from "../../lib/grant-failure";
 import {
   metricSessionFamilyRevoked,
@@ -118,7 +118,8 @@ export const runRotatedSessionSweep = (
   );
 
 export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
-  const { config, accessTokenTtl, refreshTokenTtl, passkeyRegisterAllowedAmr } = ctx;
+  const { config, accessTokenTtlSec, refreshTokenTtl, passkeyRegisterAllowedAmr } = ctx;
+  const halfRefreshTtlSec = Math.floor(refreshTokenTtl.total("seconds") / 2);
   const { findAccountById, findDefaultProfile } = profiles;
 
   const audienceFor = (restricted: boolean, deletedAt: number | null): string =>
@@ -135,7 +136,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
     displayName: string | null,
     sessionBinding?: string | null,
     audience: string = ACCESS_TOKEN_AUDIENCE,
-    ttl: Temporal.Duration = accessTokenTtl,
+    ttlSec: number = accessTokenTtlSec,
   ) =>
     Effect.tryPromise({
       try: () => {
@@ -148,32 +149,21 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         };
         if (displayName !== null) payload["displayName"] = displayName;
         if (sessionBinding) payload["osn_sid"] = sessionBinding;
-        return signJwt(
-          payload,
-          config.jwtPrivateKey,
-          config.jwtKid,
-          ttl.total("seconds"),
-          config.issuerUrl,
-        );
+        return signJwt(payload, config.jwtPrivateKey, config.jwtKid, ttlSec, config.issuerUrl);
       },
       catch: (cause) => new AuthError({ message: String(cause) }),
     });
 
-  const sessionBoundTtl = (
+  const sessionBoundTtlSec = (
     restrictedUntil: Temporal.Instant | null,
     at: Temporal.Instant,
-  ): Temporal.Duration =>
+  ): number =>
     restrictedUntil === null
-      ? accessTokenTtl
-      : duration({
-          seconds: Math.max(
-            1,
-            Math.min(
-              accessTokenTtl.total("seconds"),
-              toEpochSeconds(restrictedUntil) - toEpochSeconds(at),
-            ),
-          ),
-        });
+      ? accessTokenTtlSec
+      : Math.max(
+          1,
+          Math.min(accessTokenTtlSec, toEpochSeconds(restrictedUntil) - toEpochSeconds(at)),
+        );
 
   const evictLeastRecentlyUsed = (
     accountId: string,
@@ -308,7 +298,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         session: {
           accessToken,
           refreshToken: sessionToken,
-          expiresIn: accessTokenTtl.total("seconds"),
+          expiresIn: accessTokenTtlSec,
         },
         profile,
       };
@@ -346,7 +336,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         displayName,
         deriveSessionBinding(sessionId, profileId),
         audienceFor(restricted, deletedAt),
-        sessionBoundTtl(restrictedUntil, at),
+        sessionBoundTtlSec(restrictedUntil, at),
       );
       const fam = familyId ?? genId("sfam_");
 
@@ -373,7 +363,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       return {
         accessToken,
         refreshToken: sessionToken,
-        expiresIn: sessionBoundTtl(restrictedUntil, at).total("seconds"),
+        expiresIn: sessionBoundTtlSec(restrictedUntil, at),
       };
     });
 
@@ -515,11 +505,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         );
       }
 
-      const halfTtl = Math.floor(refreshTokenTtl.total("seconds") / 2);
-      const shouldExtend = session.restrictedUntil === null && session.expiresAt - nowSec < halfTtl;
+      const shouldExtend =
+        session.restrictedUntil === null && session.expiresAt - nowSec < halfRefreshTtlSec;
       const lastUsed = fromEpochSeconds(session.lastUsedAt ?? session.createdAt);
       const shouldTouchLastUsed =
-        Temporal.Instant.compare(now(), lastUsed.add(LAST_USED_AT_COALESCE)) >= 0;
+        Temporal.Instant.compare(at, lastUsed.add(LAST_USED_AT_COALESCE)) >= 0;
 
       if (shouldExtend || shouldTouchLastUsed) {
         const updates: Record<string, number> = {};
@@ -683,7 +673,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         profile.displayName,
         deriveSessionBinding(newSessionId, profile.id),
         audienceFor(restrictedUntil !== null, profile.accountDeletedAt ?? null),
-        sessionBoundTtl(restrictedUntil, at),
+        sessionBoundTtlSec(restrictedUntil, at),
       );
 
       const { db } = yield* Db;
@@ -837,7 +827,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       return {
         accessToken,
         refreshToken: newSessionToken,
-        expiresIn: sessionBoundTtl(restrictedUntil, at).total("seconds"),
+        expiresIn: sessionBoundTtlSec(restrictedUntil, at),
       };
     }).pipe(withSessionRotation, withAuthTokenRefresh);
 

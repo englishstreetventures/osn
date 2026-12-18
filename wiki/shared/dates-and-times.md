@@ -77,6 +77,8 @@ A length's constant drops its unit from the name (`ROTATION_GRACE`, `RECOVERY_CO
 - **An `Instant` stays out of stored and compared values.** The durable coordination store serialises a value as JSON, where an `Instant` becomes an ISO string; a numeric expiry check against that string is always false, so the entry never expires. Store `.epochMilliseconds` (`osn/api/tests/lib/coordination/durable-ceremony-expiry.test.ts` holds this for a TOTP enrolment and a passkey challenge). A template literal or `===` on an `Instant` compares strings or object identity, not moments; use `.epochMilliseconds` or `Temporal.Instant.compare`.
 - **`osn/db` cannot import `osn/api`.** Its seed and its tests build a `Date` for drizzle with the directive (`osn/db/tests/helpers/clock.ts`).
 
+A length read on every request becomes its number once, where it is built, and the `Duration` stays beside it as the source: `MAX_AGE_SEC` next to `MAX_AGE` in `lib/cookie-session.ts`, and the access and step-up token lifetimes in seconds in `createAuthContext`. A timer subtracts two `now().epochMilliseconds` and divides, rather than building a `Duration` to read one number (`measureSeconds` in `metrics.ts`).
+
 ## Formatting
 
 Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.

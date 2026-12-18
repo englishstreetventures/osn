@@ -89,6 +89,8 @@ const ADDRESSES_HOUR_KEY = "addresses";
 
 const MAX_ASK_LIFE = OUTBOUND_KEY_LIFE.add({ seconds: 300 });
 
+const MAX_ASK_LIFE_SEC = MAX_ASK_LIFE.total("seconds");
+
 const NO_KID_SECRETS: ArcKidSecrets = { kidSecret: undefined };
 
 const SHARED_PLATFORM_ZONES: ReadonlySet<string> = new Set(["workers.dev", "pages.dev"]);
@@ -216,7 +218,7 @@ export function createArcJwksRoutes(
   ): Promise<PublishedArcKey | null | ArcJwksRefusal> => {
     if (minuteKey !== null && !(await admittedBy(limiters.minute, minuteKey))) return "minute";
     const now = toEpochSeconds(clockNow());
-    const id = readArcKeyAsk(ask, now, MAX_ASK_LIFE.total("seconds"));
+    const id = readArcKeyAsk(ask, now, MAX_ASK_LIFE_SEC);
     if (id === null) {
       metricArcJwksKeyLookup(lane, "refused");
       return null;

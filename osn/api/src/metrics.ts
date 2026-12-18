@@ -362,12 +362,11 @@ const measureSeconds =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = now();
+      const startMs = now().epochMilliseconds;
+      const seconds = () => (now().epochMilliseconds - startMs) / 1000;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration(start.until(now()).total("seconds"), "ok"))),
-        Effect.tapError(() =>
-          Effect.sync(() => onDuration(start.until(now()).total("seconds"), "error")),
-        ),
+        Effect.tap(() => Effect.sync(() => onDuration(seconds(), "ok"))),
+        Effect.tapError(() => Effect.sync(() => onDuration(seconds(), "error"))),
       );
     });
 

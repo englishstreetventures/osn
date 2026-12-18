@@ -240,6 +240,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     jtiStore,
     otpTtl,
     stepUpTokenTtl,
+    stepUpTokenTtlSec,
     recoveryGenerateAllowedAmr,
     passkeyDeleteAllowedAmr,
     passkeyRegisterAllowedAmr,
@@ -247,6 +248,9 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
     appDeleteAllowedAmr,
     crossDeviceApproveAllowedAmr,
   } = ctx;
+  const stepUpJtiHeld = stepUpTokenTtl
+    .add(duration({ seconds: JWT_CLOCK_TOLERANCE_S }))
+    .add(STEP_UP_CLAIM_MARGIN);
 
   const STEP_UP_AUDIENCE = "osn-step-up";
 
@@ -283,7 +287,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             claims,
             config.jwtPrivateKey,
             config.jwtKid,
-            stepUpTokenTtl.total("seconds"),
+            stepUpTokenTtlSec,
             config.issuerUrl,
           );
         },
@@ -508,13 +512,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       }
 
       const consumed = yield* Effect.tryPromise({
-        try: () =>
-          jtiStore.consume(
-            jti,
-            stepUpTokenTtl
-              .add(duration({ seconds: JWT_CLOCK_TOLERANCE_S }))
-              .add(STEP_UP_CLAIM_MARGIN),
-          ),
+        try: () => jtiStore.consume(jti, stepUpJtiHeld),
         catch: () => new AuthError({ message: "Step-up token could not be verified" }),
       });
       if (!consumed) {
@@ -631,7 +629,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             : "webauthn",
         createdAt: Math.floor(pk.createdAt.getTime() / 1000),
       });
-      return { stepUpToken, expiresIn: stepUpTokenTtl.total("seconds") };
+      return { stepUpToken, expiresIn: stepUpTokenTtlSec };
     }).pipe(withStepUp("complete"));
 
   const addressDigest = (address: string): string =>
@@ -780,7 +778,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       return {
         status: "complete",
         stepUpToken: minted,
-        expiresIn: stepUpTokenTtl.total("seconds"),
+        expiresIn: stepUpTokenTtlSec,
       } as const;
     }).pipe(withStepUp("complete"));
 

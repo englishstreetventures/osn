@@ -480,6 +480,8 @@ export const runExpiredAuthCodeSweep = (
 
 const CONSENT_WRITE_PASSES = 2;
 
+const ID_TOKEN_TTL_SEC = ID_TOKEN_TTL.total("seconds");
+
 export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
   const { config } = ctx;
   const { findDefaultProfile, findProfileById, findProfileByIdIncludingTombstoned } = profiles;
@@ -1014,7 +1016,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
                 claims,
                 config.jwtPrivateKey,
                 config.jwtKid,
-                ID_TOKEN_TTL.total("seconds"),
+                ID_TOKEN_TTL_SEC,
                 config.issuerUrl,
               ),
             catch: (cause) =>
@@ -1030,7 +1032,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
                 { sub, aud: client.clientId, scope: row.scope },
                 config.jwtPrivateKey,
                 config.jwtKid,
-                ID_TOKEN_TTL.total("seconds"),
+                ID_TOKEN_TTL_SEC,
                 config.issuerUrl,
                 "at+jwt",
               ),
@@ -1050,7 +1052,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           access_token: accessToken,
           id_token: idToken,
           token_type: "Bearer" as const,
-          expires_in: ID_TOKEN_TTL.total("seconds"),
+          expires_in: ID_TOKEN_TTL_SEC,
           scope: row.scope,
         },
         isFirstParty: client.isFirstParty,
