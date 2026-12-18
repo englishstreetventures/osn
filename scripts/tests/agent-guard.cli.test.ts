@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, symlinkSync, utimesSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { GITHUB_WRITE } from "../agent-guard";
+import { GITHUB_WRITE, realIo } from "../agent-guard";
 
 const REPO_ROOT = new URL("../..", import.meta.url).pathname;
 const GUARD = join(REPO_ROOT, "scripts/agent-guard.ts");
+const TEST_GIT = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
 
 interface Group {
   readonly matcher: string;
@@ -50,8 +51,7 @@ beforeAll(async () => {
   feature = join(base, "osn-feature");
   await mkdir(join(repo, "scripts"), { recursive: true });
   await mkdir(join(repo, "pkg/src"), { recursive: true });
-  const git = (...args: string[]) =>
-    sh(repo, ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const git = (...args: string[]) => sh(repo, ["git", ...TEST_GIT, ...args]);
   git("init", "-q", "-b", "main");
   await writeFile(join(repo, "README.md"), "x\n");
   git("add", ".");
@@ -225,6 +225,22 @@ describe("the hook command", () => {
     expect(denial(await run(write))).toContain("tests/");
   });
 
+  test("a discard is judged on the real worktree it would wipe", async () => {
+    const dir = join(base, "osn-discard");
+    sh(repo, ["git", "worktree", "add", "-q", "-b", "feat/discard", dir, "main"]);
+    expect(denial(await run(bash("git reset --hard", dir)))).toBeNull();
+    await writeFile(join(dir, "u.txt"), "u\n");
+    expect(denial(await run(bash("git reset --hard", dir)))).toBeNull();
+    expect(denial(await run(bash("git clean -fd", dir)))).toContain(
+      "would discard uncommitted work",
+    );
+    await writeFile(join(dir, "README.md"), "changed\n");
+    expect(denial(await run(bash(`git -C ${dir} reset --hard`)))).toContain(
+      "would discard uncommitted work",
+    );
+    expect(await readFile(join(dir, "README.md"), "utf8")).toBe("changed\n");
+  });
+
   test("17. bad input and unreadable files fail open", async () => {
     expect(denial(await run("not json"))).toBeNull();
     expect(denial(await run({ tool_name: "Bash", cwd: feature }))).toBeNull();
@@ -282,8 +298,7 @@ describe("the hook command", () => {
 
   test("a tag or a branch named origin/main does not replace main's copy", async () => {
     const marker = join(base, "shadow-ran");
-    const git = (...args: string[]) =>
-      sh(repo, ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+    const git = (...args: string[]) => sh(repo, ["git", ...TEST_GIT, ...args]);
     git("switch", "-q", "-c", "shadow");
     await writeFile(
       join(repo, "scripts/agent-guard.ts"),
@@ -385,5 +400,55 @@ describe("the matchers", () => {
     ]) {
       expect(`${tool}: ${matched(tool)}`).toBe(`${tool}: false`);
     }
+  });
+});
+
+describe("the real git reader", () => {
+  let dir = "";
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(base, "io-"));
+    sh(dir, ["git", "init", "-q", "-b", "feat/io"]);
+    await writeFile(join(dir, "a.txt"), "a\n");
+    sh(dir, ["git", ...TEST_GIT, "add", "a.txt"]);
+    sh(dir, ["git", ...TEST_GIT, "commit", "-q", "-m", "first"]);
+  });
+
+  test("a clean tree has no changes", () => {
+    expect(realIo.changes(dir, false)).toBe(false);
+    expect(realIo.changes(dir, true)).toBe(false);
+  });
+
+  test("an untracked file counts only when untracked files are asked for", async () => {
+    await writeFile(join(dir, "u.txt"), "u\n");
+    try {
+      expect(realIo.changes(dir, false)).toBe(false);
+      expect(realIo.changes(dir, true)).toBe(true);
+    } finally {
+      await rm(join(dir, "u.txt"));
+    }
+  });
+
+  test("an edited tracked file counts either way", async () => {
+    await writeFile(join(dir, "a.txt"), "b\n");
+    try {
+      expect(realIo.changes(dir, false)).toBe(true);
+      expect(realIo.changes(dir, true)).toBe(true);
+    } finally {
+      await writeFile(join(dir, "a.txt"), "a\n");
+    }
+  });
+
+  test("a directory git cannot read gives no answer", async () => {
+    expect(realIo.changes(await mkdtemp(join(base, "plain-")), false)).toBeNull();
+  });
+
+  test("reading never rewrites the index", () => {
+    const old = new Date("2020-01-01T00:00:00Z");
+    utimesSync(join(dir, "a.txt"), old, old);
+    const index = join(dir, ".git/index");
+    const before = readFileSync(index);
+    expect(realIo.changes(dir, false)).toBe(false);
+    expect(readFileSync(index).equals(before)).toBe(true);
   });
 });
