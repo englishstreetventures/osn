@@ -37,8 +37,7 @@ export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
   const maxEntries = config.maxEntries ?? 10_000;
   let lastSweep = Temporal.Now.instant().epochMilliseconds;
 
-  function sweep() {
-    const now = Temporal.Now.instant().epochMilliseconds;
+  function sweep(now: number) {
     if (store.size <= maxEntries && now - lastSweep < config.windowMs) return;
     lastSweep = now;
     for (const [key, entry] of store) {
@@ -47,8 +46,8 @@ export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
   }
 
   function check(key: string): boolean {
-    sweep();
     const now = Temporal.Now.instant().epochMilliseconds;
+    sweep(now);
     const entry = store.get(key);
     if (!entry || now - entry.windowStart > config.windowMs) {
       store.set(key, { count: 1, windowStart: now });

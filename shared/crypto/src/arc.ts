@@ -352,13 +352,14 @@ export async function getOrCreateArcToken(
   validateTtl(ttl);
 
   const key = cacheKey(claims.kid, claims.iss, claims.aud, claims.scope, ttl);
-  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+  const nowMs = Temporal.Now.instant().epochMilliseconds;
+  const now = Math.floor(nowMs / 1000);
 
-  maybeSweepExpiredTokens();
+  maybeSweepExpiredTokens(nowMs);
 
   const cached = tokenCache.get(key);
   if (cached && cached.expiresAt - CACHE_REISSUE_BUFFER_SECONDS > now) {
-    tokenLastAccess.set(key, Temporal.Now.instant().epochMilliseconds);
+    tokenLastAccess.set(key, nowMs);
     metricArcTokenCacheHit(claims.iss);
     return cached.token;
   }
@@ -398,9 +399,7 @@ export function clearTokenCache(): void {
 let _lastEvictionMs = 0;
 const EVICTION_DEBOUNCE_MS = 30_000;
 
-function maybeSweepExpiredTokens(): void {
-  const nowMs = Temporal.Now.instant().epochMilliseconds;
-  if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;
+function sweepExpiredTokens(nowMs: number): void {
   _lastEvictionMs = nowMs;
   const now = Math.floor(nowMs / 1000);
   for (const [key, entry] of tokenCache) {
@@ -411,20 +410,18 @@ function maybeSweepExpiredTokens(): void {
   }
 }
 
+function maybeSweepExpiredTokens(nowMs: number): void {
+  if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;
+  sweepExpiredTokens(nowMs);
+}
+
 /**
  * Evicts all expired entries from the token cache immediately (no debounce).
  * Also resets the debounce window so the next automatic sweep can run.
  * Exported for testing and explicit cache management.
  */
 export function evictExpiredTokens(): void {
-  _lastEvictionMs = Temporal.Now.instant().epochMilliseconds;
-  const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
-  for (const [key, entry] of tokenCache) {
-    if (entry.expiresAt <= now) {
-      tokenCache.delete(key);
-      tokenLastAccess.delete(key);
-    }
-  }
+  sweepExpiredTokens(Temporal.Now.instant().epochMilliseconds);
 }
 
 /** Exposed for testing — returns the current token cache size. */

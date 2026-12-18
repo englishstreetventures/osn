@@ -347,13 +347,10 @@ const sendBatch = (
       const chunk = payloads.slice(offset, offset + RESEND_BATCH_LIMIT);
       const chunkInputs = inputs.slice(offset, offset + RESEND_BATCH_LIMIT);
       const record = (outcome: BatchOutcome) => {
+        const seconds = (Temporal.Now.instant().epochMilliseconds - started) / 1000;
         for (const input of chunkInputs) {
           metricEmailSendAttempt(input.template, outcome);
-          metricEmailSendDuration(
-            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
-            input.template,
-            outcome,
-          );
+          metricEmailSendDuration(seconds, input.template, outcome);
         }
       };
       const response = yield* postChunk(config, batchUrl, inputs[offset]!.template, chunk, record);
@@ -414,13 +411,10 @@ const sendKeyedBatch = (
     const started = Temporal.Now.instant().epochMilliseconds;
     const payloads = yield* renderPayloads(config, inputs, started);
     const record = (outcome: BatchOutcome, which: readonly SendEmailInput[] = inputs) => {
+      const seconds = (Temporal.Now.instant().epochMilliseconds - started) / 1000;
       for (const input of which) {
         metricEmailSendAttempt(input.template, outcome);
-        metricEmailSendDuration(
-          (Temporal.Now.instant().epochMilliseconds - started) / 1000,
-          input.template,
-          outcome,
-        );
+        metricEmailSendDuration(seconds, input.template, outcome);
       }
     };
     const response = yield* postChunk(config, batchUrl, inputs[0]!.template, payloads, record, {

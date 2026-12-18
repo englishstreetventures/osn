@@ -142,11 +142,11 @@ function storeInCache(
   ck: string,
   key: CryptoKey,
   ttlMs: number = JWKS_CACHE_TTL_MS,
-  fetchedAt: number = Temporal.Now.instant().epochMilliseconds,
+  fetchedAt?: number,
 ): void {
   if (cache.size >= CACHE_MAX_SIZE) evictLru();
   const now = Temporal.Now.instant().epochMilliseconds;
-  cache.set(ck, { key, fetchedAt, ttlMs });
+  cache.set(ck, { key, fetchedAt: fetchedAt ?? now, ttlMs });
   lastAccess.set(ck, now);
   negativeCache.delete(ck);
 }
