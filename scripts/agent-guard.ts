@@ -545,13 +545,34 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
 const BYPASS_REASON =
   "a merge that bypasses the `main` ruleset (admin merge, a PUT to `pulls/<n>/merge`, or `mergePullRequest`). Queue it with `gh pr merge <n> --squash --auto` (wiki/conventions/agent-tooling.md §Deny rules).";
 
+const API_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "-H",
+  "--header",
+  "-f",
+  "--raw-field",
+  "-F",
+  "--field",
+  "--input",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "-p",
+  "--preview",
+  "--hostname",
+  "--cache",
+]);
+
 function apiMethod(words: readonly string[]): string {
   let method = "";
   for (let k = 2; k < words.length; k += 1) {
     const word = words[k] ?? "";
     const attached = /^(?:-X=?|--method=)(.+)$/.exec(word);
-    if (word === "-X" || word === "--method") method = (words[k + 1] ?? "").toUpperCase();
-    else if (attached !== null) method = (attached[1] ?? "").toUpperCase();
+    if (API_VALUE_FLAGS.has(word)) k += 1;
+    else if (word === "-X" || word === "--method") {
+      method = (words[k + 1] ?? "").toUpperCase();
+      k += 1;
+    } else if (attached !== null) method = (attached[1] ?? "").toUpperCase();
     else if (/^-[A-Za-z]+X/.test(word)) method = "?";
   }
   return method;

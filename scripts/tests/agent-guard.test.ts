@@ -585,6 +585,9 @@ describe("20. merging past the ruleset", () => {
       "gh api -iXPUT repos/englishstreetventures/osn/pulls/12/merge",
       "gh api repos/englishstreetventures/osn/pulls/12/merge",
       "gh api -X GET repos/x/y/pulls/12/merge -X PUT",
+      "gh api -f -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -H -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api --input -XGET repos/englishstreetventures/osn/pulls/12/merge",
       "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
     ]) {
       expect(refused(bash(command))).toBe(true);
