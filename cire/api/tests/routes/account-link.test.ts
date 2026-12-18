@@ -251,6 +251,29 @@ describe("POST /api/account/link", () => {
     expect(db.select().from(sessions).all()).toEqual([]);
   });
 
+  it("mints no session when the household's session expires between its check and the rotation", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bearer = await auth.sign("usr_alice");
+    const guestId = guestIdByName(db, "Bo");
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.update(sessions)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .run();
+    });
+
+    const res = await postLink(app, { cookie, bearer, guestId });
+    expect(res.status).toBe(201);
+    expect(parseSessionToken(res.headers.get("Set-Cookie"))).toBeNull();
+    expect(
+      db
+        .select()
+        .from(sessions)
+        .all()
+        .filter((r) => r.expiresAt.getTime() > Date.now()),
+    ).toEqual([]);
+  });
+
   describe("OSN credentials", () => {
     const linkWith = async (osn: (db: TestDb) => Promise<{ cookie?: string; bearer?: string }>) => {
       const { db, app } = buildApp();

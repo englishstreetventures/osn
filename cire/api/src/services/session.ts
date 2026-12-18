@@ -1,7 +1,7 @@
 import { families, guests, sessions, weddings } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, eq, exists, isNull, lte, notInArray } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lte, notInArray } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
 import { bound, commitBatchResults, DbService, dbQuery } from "../db";
@@ -132,8 +132,8 @@ export const sessionService = {
    *
    * The old token is matched by SHA-256 hash, the same as `revoke`/`validate`.
    * The new row is copied from the old one inside the batch, so a session
-   * ended after the caller checked it and before the batch commits (a sign-out,
-   * a code change) mints nothing, and the rotation fails
+   * ended or expired after the caller checked it and before the batch commits
+   * (a sign-out, a code change) mints nothing, and the rotation fails
    * {@link SessionInvalid} `missing`, as `validate` would.
    */
   rotate(
@@ -165,7 +165,13 @@ export const sessionService = {
                     memberGuestId: sessions.memberGuestId,
                   })
                   .from(sessions)
-                  .where(and(eq(sessions.token, oldHash), eq(sessions.familyId, familyId))),
+                  .where(
+                    and(
+                      eq(sessions.token, oldHash),
+                      eq(sessions.familyId, familyId),
+                      gt(sessions.expiresAt, now),
+                    ),
+                  ),
               )
               .returning({ id: sessions.id }),
             db.delete(sessions).where(eq(sessions.token, oldHash)),
