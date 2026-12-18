@@ -196,7 +196,7 @@ mints is a wrong token, answered with that route's uniform 202.
   stores nothing, and `complete` requires the challenge in `clientDataJSON` to
   be the `challengeId` the client sent, opens it, verifies the signature, then
   `claim`s the nonce on `passkey_challenge_claim` for a challenge's whole life
-  plus a minute (`CHALLENGE_TTL_MS` + `CHALLENGE_CLAIM_MARGIN_MS`, three
+  plus a minute (`CHALLENGE_TTL` + `CHALLENGE_CLAIM_MARGIN`, three
   minutes), counted from the claim. The claim so outlives every moment an
   isolate could still accept the challenge, whatever its clock or the store's
   says. A changed byte, another key's challenge, an expired one or a lost claim
