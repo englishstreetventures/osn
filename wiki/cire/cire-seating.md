@@ -515,8 +515,10 @@ takes focus.
   geometry is `cire/host/src/lib/seating-floor.ts`, in whole centimetres. A
   plan with no real size draws its ratio on a 28 m long side and says "3 : 2
   room · not to scale"; one with a size says "12 m × 8 m room". The drawing
-  fills the panel's width under a height of `min(70svh, 720px)`; below 30 px a
-  metre it stops shrinking and scrolls in its own box, never the page. A
+  fills the panel's width under a height of `min(70svh, 720px)`. A ratio room
+  always fits on a floor 480 px wide or more, a laptop's or a tablet's; a room
+  with a real size, or any room on a phone's narrower floor, stops shrinking
+  at 30 px a metre and scrolls in its own box, never the page. A
   table with no stored place is drawn where `autoLayout` finds room, and a line
   says how many; one with no clear spot is drawn in the middle and named.
   Spacing problems come from stored places only: tables whose chairs collide,
