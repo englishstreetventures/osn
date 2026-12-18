@@ -1,6 +1,6 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
 import { guestMailbox } from "@cire/guest-email";
-import { jsonEachIn } from "@shared/db-utils";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import {
   and,
   eq,
@@ -447,6 +447,31 @@ export const NO_ADDRESS = {
   emailAttestedByOsnProfileId: null,
 } as const;
 
+/** Every address a link of the wedding keeps, one row for each spelling. */
+export const keptSpellingsQuery = (db: Db, weddingId: string) =>
+  db
+    .selectDistinct({
+      accountEmail: sql<string>`${guestAccountLinks.accountEmail}`.as("account_email"),
+    })
+    .from(guestAccountLinks)
+    .where(
+      and(eq(guestAccountLinks.weddingId, weddingId), isNotNull(guestAccountLinks.accountEmail)),
+    );
+
+/** The spellings among {@link keptSpellingsQuery}'s rows of the mailbox `mailbox` is the {@link mailboxKey} of. */
+export const keptSpellings = async (
+  rows: ReadonlyArray<{ readonly accountEmail: string }>,
+  weddingId: string,
+  mailbox: string,
+): Promise<string[]> => {
+  const kept = await Promise.all(
+    rows.map(async ({ accountEmail }) =>
+      (await mailboxHash(weddingId, accountEmail)) === mailbox ? [accountEmail] : [],
+    ),
+  );
+  return kept.flat();
+};
+
 /** What one unsubscribe takes from a wedding. */
 interface Unsubscribe {
   readonly weddingId: string;
@@ -456,6 +481,36 @@ interface Unsubscribe {
   readonly spellings: readonly string[];
   /** The account it stops, when it came from an email to one. */
   readonly osnAccountId: string | null;
+}
+
+/**
+ * True for a `guests` row whose address a replay after a restore takes as the
+ * restored rows': any but one the guest gave themselves in or after the second
+ * the restore finished (`finished`), which is the guest's own later choice. An
+ * address the hosts gave is taken whenever they gave it: no column dates it.
+ */
+export const restoredAddress = (finished: Date): SQL =>
+  or(
+    isNull(guests.emailSource),
+    ne(guests.emailSource, "guest"),
+    isNull(guests.emailConsentAt),
+    lt(guests.emailConsentAt, finished),
+  )!;
+
+/** What one {@link unsubscribeStatements} batch did, read from its answers. */
+export interface UnsubscribeAnswer {
+  /** Whether the wedding stands: false when it is gone, and nothing was written. */
+  readonly stands: boolean;
+  /** Rows written, addresses cleared and links stopped: every change but a time moved on. */
+  readonly changed: number;
+  /** Rows any of its writes changed, a time moved on included. */
+  readonly written: number;
+}
+
+/** {@link unsubscribeStatements}' batch, and how to read its answers. */
+export interface UnsubscribeBatch {
+  readonly statements: BatchItem<"sqlite">[];
+  readonly answer: (results: readonly unknown[]) => UnsubscribeAnswer;
 }
 
 /**
@@ -480,19 +535,34 @@ interface Unsubscribe {
  * it was given, so the time an earlier one binds from stands.
  *
  * A repeat moves the time on, so a confirmation link sent before it lifts
- * nothing. The last statement answers one row, and none when the wedding is gone.
+ * nothing; no time moves back, so a replay at an earlier `now` leaves a later
+ * one. Each row is written once and its time moved by a statement of its own,
+ * so {@link UnsubscribeAnswer.changed} counts only what a repeat does not do.
+ *
+ * `replay`, for a replay of the unsubscribe after a restore, leaves what was
+ * done in or after the second the restore finished (`finished`): a seat's
+ * address its guest gave then ({@link restoredAddress}), and a link made then,
+ * which only its guest can have made.
  */
 export function unsubscribeStatements(
   db: Db,
   { weddingId, mailboxes, spellings, osnAccountId }: Unsubscribe,
   now: Date,
-): [...BatchItem<"sqlite">[], BatchItem<"sqlite">] {
+  replay?: { readonly finished: Date },
+): UnsubscribeBatch {
   const ofWedding = inArray(
     guests.familyId,
     db.select({ id: families.id }).from(families).where(eq(families.weddingId, weddingId)),
   );
-  const held = and(inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])), ofWedding);
-  const linksOfWedding = eq(guestAccountLinks.weddingId, weddingId);
+  const held = and(
+    inArray(mailboxKeyOf(guests.emailHash), jsonEachIn([...mailboxes])),
+    ofWedding,
+    replay === undefined ? undefined : restoredAddress(replay.finished),
+  );
+  const linksOfWedding = and(
+    eq(guestAccountLinks.weddingId, weddingId),
+    replay === undefined ? undefined : lt(guestAccountLinks.linkedAt, replay.finished),
+  );
   const keptSpelling = and(
     linksOfWedding,
     inArray(guestAccountLinks.accountEmail, jsonEachIn([...spellings])),
@@ -529,6 +599,7 @@ export function unsubscribeStatements(
     .select({ id: weddings.id })
     .from(weddings)
     .where(eq(weddings.id, weddingId));
+  const earlier = lt(emailSuppressions.createdAt, now);
   const moveTimes = db
     .update(emailSuppressions)
     .set({ createdAt: now })
@@ -536,8 +607,20 @@ export function unsubscribeStatements(
       and(
         eq(emailSuppressions.weddingId, weddingId),
         inArray(emailSuppressions.emailHash, jsonEachIn([...mailboxes])),
+        earlier,
       ),
     );
+  const moveSeatRows = (pairs: SQLWrapper) =>
+    db
+      .update(emailSuppressions)
+      .set({ createdAt: now })
+      .where(
+        and(
+          eq(emailSuppressions.weddingId, weddingId),
+          sql`(${emailSuppressions.emailHash}, ${emailSuppressions.guestId}) in ${pairs}`,
+          earlier,
+        ),
+      );
   const noSeatRow = (reason: Reason, why?: SQL) =>
     db.insert(emailSuppressions).select(
       db
@@ -547,24 +630,37 @@ export function unsubscribeStatements(
     );
   const stop = (links: SQL | undefined) =>
     db.update(guestAccountLinks).set({ accountEmail: null, mailStoppedAt: now }).where(links);
+  const batch = (
+    statements: BatchItem<"sqlite">[],
+    substantive: readonly number[],
+  ): UnsubscribeBatch => ({
+    statements: [...statements, thisWedding],
+    answer: (results) => ({
+      stands: (results.at(-1) as unknown[]).length > 0,
+      changed: substantive.reduce((sum, i) => sum + rowsChanged(results[i]), 0),
+      written: results.slice(0, -1).reduce<number>((sum, r) => sum + rowsChanged(r), 0),
+    }),
+  });
   if (osnAccountId === null) {
     // WARNING: the order counts: the rows that name seats are read off the addresses the clear takes.
-    return [
-      moveTimes,
-      ofGuests(
-        mailboxKeyOf(guests.emailHash),
-        sql`${guests.id}`,
-        UNSUBSCRIBED,
-        held,
-      ).onConflictDoNothing({ target: SEAT_ROW }),
-      noSeatRow(UNSUBSCRIBED, shownByAddress),
-      db
-        .update(guests)
-        .set({ ...NO_ADDRESS, updatedAt: now })
-        .where(held),
-      stop(keptSpelling),
-      thisWedding,
-    ];
+    return batch(
+      [
+        moveTimes,
+        ofGuests(
+          mailboxKeyOf(guests.emailHash),
+          sql`${guests.id}`,
+          UNSUBSCRIBED,
+          held,
+        ).onConflictDoNothing({ target: SEAT_ROW }),
+        noSeatRow(UNSUBSCRIBED, shownByAddress),
+        db
+          .update(guests)
+          .set({ ...NO_ADDRESS, updatedAt: now })
+          .where(held),
+        stop(keptSpelling),
+      ],
+      [1, 2, 3, 4],
+    );
   }
   const ofAccount = and(linksOfWedding, eq(guestAccountLinks.osnAccountId, osnAccountId));
   const keepsAnother = and(
@@ -574,46 +670,72 @@ export function unsubscribeStatements(
       db.select({ id: guestAccountLinks.guestId }).from(guestAccountLinks).where(ofAccount),
     ),
   );
-  return [
-    moveTimes,
-    noSeatRow(ACCOUNT_STOPPED),
-    ofGuests(
-      seatStopKeyOf(guests.emailHash),
-      sql`null`,
-      ACCOUNT_STOPPED,
-      and(
-        keepsAnother,
-        eq(guests.emailSource, "organiser_attested"),
-        noRow(
-          seatStopKeyOf(outerColumn(guests.emailHash)),
-          sql`${emailSuppressions.guestId} = ${outerColumn(guests.id)} and ${emailSuppressions.createdAt} >= ${outerColumn(guests.emailConsentAt)}`,
+  const linkRow = sql`${LINK_MARK} || ${guestAccountLinks.id}`;
+  const stopped = or(keptSpelling, ofAccount);
+  // WARNING: the order counts: each time moves after its row is written, and after the no-seat stop, which reads the time of the seat's own row.
+  return batch(
+    [
+      moveTimes,
+      noSeatRow(ACCOUNT_STOPPED),
+      ofGuests(
+        seatStopKeyOf(guests.emailHash),
+        sql`null`,
+        ACCOUNT_STOPPED,
+        and(
+          keepsAnother,
+          eq(guests.emailSource, "organiser_attested"),
+          noRow(
+            seatStopKeyOf(outerColumn(guests.emailHash)),
+            sql`${emailSuppressions.guestId} = ${outerColumn(guests.id)} and ${emailSuppressions.createdAt} >= ${outerColumn(guests.emailConsentAt)}`,
+          ),
         ),
       ),
-    ),
-    ofGuests(
-      seatStopKeyOf(guests.emailHash),
-      sql`${guests.id}`,
-      ACCOUNT_STOPPED,
-      keepsAnother,
-    ).onConflictDoUpdate({ target: SEAT_ROW, set: { createdAt: sql`excluded.created_at` } }),
-    db
-      .insert(emailSuppressions)
-      .select(
+      ofGuests(
+        seatStopKeyOf(guests.emailHash),
+        sql`${guests.id}`,
+        ACCOUNT_STOPPED,
+        keepsAnother,
+      ).onConflictDoNothing({ target: SEAT_ROW }),
+      moveSeatRows(
         db
-          .select(
-            row(
-              sql`${LINK_MARK} || ${guestAccountLinks.id}`,
-              sql`${guestAccountLinks.guestId}`,
-              ACCOUNT_STOPPED,
-            ),
-          )
+          .select({ hash: seatStopKeyOf(guests.emailHash).as("hash"), id: guests.id })
+          .from(guests)
+          .where(keepsAnother),
+      ),
+      db
+        .insert(emailSuppressions)
+        .select(
+          db
+            .select(row(linkRow, sql`${guestAccountLinks.guestId}`, ACCOUNT_STOPPED))
+            .from(guestAccountLinks)
+            .where(ofAccount),
+        )
+        .onConflictDoNothing({ target: SEAT_ROW }),
+      moveSeatRows(
+        db
+          .select({ hash: linkRow.as("hash"), id: guestAccountLinks.guestId })
           .from(guestAccountLinks)
           .where(ofAccount),
-      )
-      .onConflictDoUpdate({ target: SEAT_ROW, set: { createdAt: sql`excluded.created_at` } }),
-    stop(or(keptSpelling, ofAccount)),
-    thisWedding,
-  ];
+      ),
+      stop(
+        and(
+          stopped,
+          or(isNull(guestAccountLinks.mailStoppedAt), isNotNull(guestAccountLinks.accountEmail)),
+        ),
+      ),
+      db
+        .update(guestAccountLinks)
+        .set({ mailStoppedAt: now })
+        .where(
+          and(
+            stopped,
+            isNull(guestAccountLinks.accountEmail),
+            lt(guestAccountLinks.mailStoppedAt, now),
+          ),
+        ),
+    ],
+    [1, 2, 3, 5, 7],
+  );
 }
 
 /**

@@ -1289,7 +1289,7 @@ describe("an address unsubscribed from the wedding", () => {
         .unsubscribe({ ...target, sentAt: at }, at)
         .pipe(Effect.provideService(DbService, db)),
     );
-    expect(result).toBe("stopped");
+    expect(result.result).toBe("stopped");
   };
   const rosterOf = async (app: App) => {
     const res = await get(app, `${BASE}/guests`);

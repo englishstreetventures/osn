@@ -7,7 +7,7 @@ import {
   type KeyedBatchResult,
   type SendEmailInput,
 } from "@shared/email";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
 
@@ -26,7 +26,8 @@ import {
   bindsSeat,
   confirmAddressStatement,
   isRowOf,
-  mailboxHash,
+  keptSpellings,
+  keptSpellingsQuery,
   mailboxKey,
   rehashStatement,
   unsubscribeStatements,
@@ -52,6 +53,7 @@ import {
   planGuestMail,
   type PlannedSkipReason,
 } from "./guest-comms-plan";
+import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
 
 export type { GuestCommsResult } from "./guest-comms-log";
 export type { GuestCommsKind, GuestCommsSkipReason } from "./guest-comms-plan";
@@ -91,6 +93,16 @@ export interface GuestCommsOptions {
   readonly now?: Date;
   /** How long one keyed batch may take before its outcome counts as unknown. */
   readonly timeout?: Duration.Input;
+}
+
+/** What a send needs beyond a preview: where the restore's stop is read. */
+export interface GuestCommsSendOptions extends GuestCommsOptions {
+  /**
+   * The deletion-record bucket, whose `sweep/stop` holds every send while a
+   * restore of the database waits for its replay (`services/purge-stop.ts`),
+   * and whether the tier is deployed, where no bucket bound holds them too.
+   */
+  readonly restoreStop: Pick<PurgeStopOptions, "bucket" | "deployed">;
 }
 
 /** Whether a send can deliver, and if not, what is missing. */
@@ -148,11 +160,27 @@ export interface GuestCommsPreview {
 export type UnsubscribeResult = "stopped" | "nothing";
 
 /**
+ * What {@link guestCommsService.unsubscribe} did: its result, and how many rows
+ * it wrote, cleared or stopped, a time moved on aside. A repeat that found the
+ * mailbox stopped already changes none.
+ */
+export interface Unsubscribed {
+  readonly result: UnsubscribeResult;
+  readonly changed: number;
+}
+
+/**
  * What a POST to an email's confirm link did. `stopped`: the address was
  * unsubscribed again after that email, or its guest has removed it, so it still
  * gets nothing. `nothing`: the wedding is gone.
  */
 export type ConfirmResult = "confirmed" | "stopped" | "nothing";
+
+/**
+ * `sweep/stop` stands, or cannot be read: the database may have been restored
+ * and its unsubscribes not yet replayed, so a send writes and mails nothing.
+ */
+export class GuestCommsPaused extends Data.TaggedError("GuestCommsPaused")<{}> {}
 
 /** The database refused a write. A send stops there: nothing later is mailed. */
 export class GuestCommsWriteError extends Data.TaggedError("GuestCommsWriteError")<{
@@ -529,15 +557,30 @@ export const guestCommsService = {
    * not log, a second send within the repeat window mails nobody twice, and a
    * stop, a deletion or a changed address since the read keeps its seat from
    * being mailed. The first rate limit or unanswered batch stops the send.
+   *
+   * Nothing is read, written or mailed while the restore's stop stands or
+   * cannot be read ({@link GuestCommsPaused}): until the replay has run, the
+   * database may hold an address someone unsubscribed.
    */
   send(
     request: GuestCommsRequest,
-    options: GuestCommsOptions,
-  ): Effect.Effect<GuestCommsSendResult, GuestCommsWriteError, DbService | EmailService> {
+    options: GuestCommsSendOptions,
+  ): Effect.Effect<
+    GuestCommsSendResult,
+    GuestCommsWriteError | GuestCommsPaused,
+    DbService | EmailService
+  > {
     return Effect.gen(function* () {
+      const now = options.now ?? new Date();
+      const stop = yield* restoreStopState({ ...options.restoreStop, nowMs: now.getTime() });
+      if (stop.stopped) {
+        yield* Effect.logWarning("guest comms paused by the restore stop").pipe(
+          Effect.annotateLogs({ kind: request.kind }),
+        );
+        return yield* Effect.fail(new GuestCommsPaused());
+      }
       const db = yield* DbService;
       const email = yield* EmailService;
-      const now = options.now ?? new Date();
       const { kind, weddingId, hostOsnProfileId } = request;
       const delivery = deliveryOf(email, options.links);
       const { plans, noAddress, weddingName, rehash } = yield* planGuestMail(
@@ -588,7 +631,7 @@ export const guestCommsService = {
         : Effect.logInfo("guest comms send complete").pipe(Effect.annotateLogs(counts));
       return { delivery, outcomes: toldToHosts(kind, plans, rows), noAddress };
     }).pipe(
-      Effect.tapError((error) =>
+      Effect.tapErrorTag("GuestCommsWriteError", (error) =>
         Effect.logError("guest comms: a write failed — send stopped").pipe(
           Effect.annotateLogs({ kind: request.kind, stage: error.stage }),
         ),
@@ -613,43 +656,21 @@ export const guestCommsService = {
    */
   unsubscribe(
     target: GuestLinkTarget,
-    at?: Date,
-  ): Effect.Effect<UnsubscribeResult, GuestCommsWriteError, DbService> {
+    at: Date = new Date(),
+  ): Effect.Effect<Unsubscribed, GuestCommsWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, emailHash, osnAccountId } = target;
-      const rows = yield* dbQuery(() =>
-        db
-          .selectDistinct({
-            accountEmail: sql<string>`${guestAccountLinks.accountEmail}`.as("account_email"),
-          })
-          .from(guestAccountLinks)
-          .where(
-            and(
-              eq(guestAccountLinks.weddingId, weddingId),
-              isNotNull(guestAccountLinks.accountEmail),
-            ),
-          )
-          .all(),
-      );
       const mailbox = mailboxKey(emailHash);
-      const spellings = yield* Effect.promise(() =>
-        Promise.all(
-          rows.map(async ({ accountEmail }) =>
-            (await mailboxHash(weddingId, accountEmail)) === mailbox ? [accountEmail] : [],
-          ),
-        ),
-      );
-      const results = yield* write(
+      const rows = yield* dbQuery(() => keptSpellingsQuery(db, weddingId).all());
+      const spellings = yield* Effect.promise(() => keptSpellings(rows, weddingId, mailbox));
+      const batch = unsubscribeStatements(
         db,
-        unsubscribeStatements(
-          db,
-          { weddingId, mailboxes: [mailbox], spellings: spellings.flat(), osnAccountId },
-          at ?? new Date(),
-        ),
-        "link",
+        { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
+        at,
       );
-      return (results.at(-1) as unknown[]).length > 0 ? ("stopped" as const) : ("nothing" as const);
+      const { stands, changed } = batch.answer(yield* write(db, batch.statements, "link"));
+      return { result: stands ? ("stopped" as const) : ("nothing" as const), changed };
     }).pipe(Effect.withSpan("cire.guest_comms.unsubscribe"));
   },
 

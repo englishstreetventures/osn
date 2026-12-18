@@ -8,6 +8,12 @@ import {
   guests,
   weddings,
 } from "@cire/db";
+import {
+  type DeletionRecord,
+  type DeletionRecordStore,
+  memoryDeletionRecordStore,
+  r2DeletionRecordStore,
+} from "@shared/db-utils/deletion-records";
 import { LEGAL_ENTITY } from "@shared/legal";
 import { createRateLimiter } from "@shared/rate-limit";
 import { and, eq } from "drizzle-orm";
@@ -50,7 +56,13 @@ const ADDRESS = "ada@example.test";
 const ACCOUNT_ADDRESS = "account@example.test";
 const HOUR_MS = 3_600_000;
 
-async function build(options: { secret?: string | null; maxRequests?: number | "default" } = {}) {
+async function build(
+  options: {
+    secret?: string | null;
+    maxRequests?: number | "default";
+    records?: DeletionRecordStore;
+  } = {},
+) {
   const db = createDb(":memory:");
   insertWedding(db, { id: W, slug: "links", displayName: "Ama & Jonah" });
   db.insert(families)
@@ -81,6 +93,7 @@ async function build(options: { secret?: string | null; maxRequests?: number | "
   const app = createApp(db, {
     allowedOrigins: ["https://cireweddings.test"],
     guestLinkSecret: options.secret === undefined ? SECRET : options.secret,
+    ...(options.records === undefined ? {} : { deletionRecords: options.records }),
     ...(options.maxRequests === "default"
       ? {}
       : {
@@ -271,6 +284,7 @@ async function sendOnce(db: TestDb, now = NOW, households: readonly string[] | "
             privacyNoticeUrl: "https://invite.example.test/privacy",
           },
           now,
+          restoreStop: { bucket: undefined, deployed: false },
         },
       )
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
@@ -1566,6 +1580,172 @@ describe("guest comms links", () => {
       expect(mailed).toEqual([[linkedTo === null ? ADDRESS : "new@example.test", false]]);
     },
   );
+
+  describe("the record an unsubscribe leaves outside the database", () => {
+    const recorded = (store: ReturnType<typeof memoryDeletionRecordStore>) =>
+      store.records().map((record) => ({ ...record, at: Math.floor(record.at / 1_000) * 1_000 }));
+    const unsubscribedRecord = async (
+      address: string,
+      osnAccountId: string | null,
+      at: Date,
+    ): Promise<DeletionRecord> => ({
+      v: 1,
+      kind: "guest_unsubscribed",
+      at: at.getTime(),
+      weddingId: W,
+      mailbox: mailboxKey(await hashGuestEmail(W, address)),
+      osnAccountId,
+    });
+    const rowTime = async (db: TestDb, address: string) =>
+      db
+        .select({ at: emailSuppressions.createdAt })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.emailHash, mailboxKey(await hashGuestEmail(W, address))))
+        .all()
+        .map((r) => r.at);
+
+    it("DR1 a first unsubscribe records the wedding, the mailbox's hash and the account, or none, at its stop's time, and a confirmation records nothing", async () => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = await build({ records });
+      await addGuest(db, "gst_linked", W);
+      insertGuestAccountLink(db, {
+        guestId: "gst_linked",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: ACCOUNT_ADDRESS,
+      });
+      expect((await call(app, "POST", "unsubscribe", await token("unsubscribe"))).status).toBe(200);
+      expect(
+        (await call(app, "POST", "unsubscribe", await accountToken("unsubscribe"))).status,
+      ).toBe(200);
+      const [addressAt] = await rowTime(db, ADDRESS);
+      const [accountAt] = await rowTime(db, ACCOUNT_ADDRESS);
+      expect(recorded(records)).toEqual([
+        await unsubscribedRecord(ADDRESS, null, addressAt!),
+        await unsubscribedRecord(ACCOUNT_ADDRESS, "acc_x", accountAt!),
+      ]);
+
+      expect((await call(app, "POST", "confirm", await token("confirm"))).status).toBe(200);
+      expect(records.records()).toHaveLength(2);
+    });
+
+    it("DR2 an unsubscribe goes ahead when its record cannot be written, and the failure is logged and counted with no id", async () => {
+      const failing = r2DeletionRecordStore({
+        put: () => Promise.reject(new Error("R2 unavailable")),
+        delete: async () => {},
+      });
+      const { db, app, hash } = await build({ records: failing });
+      const failed = { kind: "guest_unsubscribed", result: "failed" } as const;
+      const before = await counterValue(CIRE_METRICS.deletionRecordWrites, failed);
+      let res: Response | undefined;
+      const lines = await captureLogs(async () => {
+        res = await call(app, "POST", "unsubscribe", await token("unsubscribe"));
+      });
+      expect(res!.status).toBe(200);
+      expect(await res!.text()).toContain("<h1>Emails stopped</h1>");
+      expect(addresses(db)).toEqual({ gst_x: null, gst_y: null });
+      expect(await counterValue(CIRE_METRICS.deletionRecordWrites, failed)).toBe(before + 1);
+      expect(lines).toContain("deletion record write failed");
+      for (const secret of [ADDRESS, hash, mailboxKey(hash), "gst_x", W]) {
+        expect(lines).not.toContain(secret);
+      }
+
+      const throwing = r2DeletionRecordStore({
+        put: () => {
+          throw new Error("R2 binding threw");
+        },
+        delete: async () => {},
+      });
+      const thrown = await build({ records: throwing });
+      let page: Response | undefined;
+      const said = await captureLogs(async () => {
+        page = await call(thrown.app, "POST", "unsubscribe", await token("unsubscribe"));
+      });
+      expect(page!.status).toBe(200);
+      expect(addresses(thrown.db)).toEqual({ gst_x: null, gst_y: null });
+      expect(said).toContain('deletion record write failed\n{"kind":"guest_unsubscribed"}');
+    });
+
+    it("DR3 an unsubscribe from a wedding that is gone records nothing", async () => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = await build({ records });
+      db.delete(weddings).where(eq(weddings.id, W)).run();
+      for (const t of [await token("unsubscribe"), await accountToken("unsubscribe")]) {
+        expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+      }
+      expect(records.records()).toEqual([]);
+    });
+
+    it("DR4 a repeat that changes nothing records nothing, and one from the other kind of email that changes something records itself", async () => {
+      const post = async (app: App, t: string) =>
+        expect((await call(app, "POST", "unsubscribe", t)).status).toBe(200);
+      const accountsOf = (store: ReturnType<typeof memoryDeletionRecordStore>) =>
+        store.records().map((r) => ("osnAccountId" in r ? r.osnAccountId : "not an unsubscribe"));
+      const accountAddressToken = await token("unsubscribe", {
+        emailHash: await hashGuestEmail(W, ACCOUNT_ADDRESS),
+      });
+
+      const once = memoryDeletionRecordStore();
+      const repeated = await build({ records: once });
+      await post(repeated.app, await token("unsubscribe"));
+      await post(repeated.app, await token("unsubscribe"));
+      expect(accountsOf(once)).toEqual([null]);
+
+      const records = memoryDeletionRecordStore();
+      const { db, app } = await build({ records });
+      await hostGives(db, "gst_x", ADDRESS);
+      insertGuestAccountLink(db, {
+        guestId: "gst_x",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: ACCOUNT_ADDRESS,
+      });
+      await post(app, accountAddressToken);
+      expect(stops(db).gst_x).toEqual([null, expect.any(Date)]);
+      await post(app, accountAddressToken);
+      expect(accountsOf(records)).toEqual([null]);
+      await post(app, await accountToken("unsubscribe"));
+      expect(
+        [
+          ...new Set(
+            db
+              .select({ hash: emailSuppressions.emailHash })
+              .from(emailSuppressions)
+              .all()
+              .map((r) => r.hash.slice(0, 5))
+              .filter((mark) => mark === "seat:" || mark === "link:"),
+          ),
+        ].toSorted(),
+      ).toEqual(["link:", "seat:"]);
+      expect(accountsOf(records)).toEqual([null, "acc_x"]);
+      await post(app, await accountToken("unsubscribe"));
+      expect(accountsOf(records)).toEqual([null, "acc_x"]);
+
+      const other = memoryDeletionRecordStore();
+      const second = await build({ records: other });
+      await addGuest(second.db, "gst_holds", W, ACCOUNT_ADDRESS);
+      await addGuest(second.db, "gst_linked", W);
+      insertGuestAccountLink(second.db, {
+        guestId: "gst_linked",
+        osnAccountId: "acc_x",
+        osnProfileId: "usr_x",
+        accountEmail: ACCOUNT_ADDRESS,
+      });
+      await post(second.app, await accountToken("unsubscribe"));
+      expect(addresses(second.db).gst_holds).toBe(ACCOUNT_ADDRESS);
+      await post(second.app, accountAddressToken);
+      expect(addresses(second.db).gst_holds).toBeNull();
+      expect(accountsOf(other)).toEqual(["acc_x", null]);
+    });
+
+    it("DR5 an unsubscribe on a Worker with no record store goes ahead and records nothing", async () => {
+      const { db, app } = await build();
+      const res = await call(app, "POST", "unsubscribe", await token("unsubscribe"));
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("<h1>Emails stopped</h1>");
+      expect(addresses(db)).toEqual({ gst_x: null, gst_y: null });
+    });
+  });
 
   it("R13 no log line of a link holds its token, address, hash, seat or account", async () => {
     const { db, app, hash } = await build();

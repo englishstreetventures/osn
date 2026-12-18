@@ -1,3 +1,4 @@
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect } from "effect";
@@ -5,11 +6,13 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { instrumentDeletionRecords } from "../lib/deletion-records";
 import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/guest-comms-links";
 import { linkPage, linkPageResponse, tooManyLinksResponse } from "../lib/link-page";
 import { metricGuestCommsLink } from "../metrics";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
+import { mailboxKey } from "../services/email-suppression";
 import {
   type ConfirmResult,
   guestCommsService,
@@ -47,12 +50,20 @@ import {
  * write, because one reader wants the emails and the other does not. Over the
  * limit the answer is a page too. Without a key no email carries a link, and
  * the routes answer 503.
+ *
+ * An unsubscribe that changed something, a time moved on aside, is recorded
+ * outside the database once its batch has run (`guest_unsubscribed`: the
+ * wedding, the mailbox's hash and the account, or none), so a restore of the
+ * database cannot bring the address back unseen. One try: a record that cannot
+ * be written is logged and counted, and the page says what the batch did.
  */
 export interface GuestCommsLinkRouteOptions {
   /** Both link keys, derived on first use, or `null` when guest links are off. */
   keys: (() => Promise<GuestLinkKeys>) | null;
   /** Per-IP limiter. Generous: a real person clicks once. */
   limiter: RateLimiterBackend;
+  /** Where an unsubscribe is recorded; absent, none is, and the unsubscribe still goes ahead. */
+  deletionRecords?: DeletionRecordStore;
 }
 
 const UNSUBSCRIBE_PATH = "/api/guest-comms/unsubscribe";
@@ -151,16 +162,35 @@ async function targetOf(
   return openGuestLink((await keys())[link], token);
 }
 
-const act = (db: Db, link: Link, target: GuestLinkTarget) =>
+const act = (db: Db, link: Link, target: GuestLinkTarget, at: Date) =>
   runCire(
     (link === "unsubscribe"
-      ? guestCommsService.unsubscribe(target)
-      : guestCommsService.confirm(target)
+      ? guestCommsService.unsubscribe(target, at)
+      : guestCommsService.confirm(target).pipe(Effect.map((result) => ({ result, changed: 0 })))
     ).pipe(
       Effect.provideService(DbService, db),
       Effect.catch(() => Effect.succeed("failed" as const)),
       Effect.catchDefect(() => Effect.succeed("failed" as const)),
     ),
+  );
+
+const recordUnsubscribe = (store: DeletionRecordStore, target: GuestLinkTarget, at: Date) =>
+  runCire(
+    instrumentDeletionRecords(store)
+      .write({
+        v: 1,
+        kind: "guest_unsubscribed",
+        at: at.getTime(),
+        weddingId: target.weddingId,
+        mailbox: mailboxKey(target.emailHash),
+        osnAccountId: target.osnAccountId,
+      })
+      .pipe(
+        Effect.catch(() => Effect.void),
+        Effect.catchDefect(() =>
+          Effect.logError("deletion record write failed", { kind: "guest_unsubscribed" }),
+        ),
+      ),
   );
 
 const answerPage = (
@@ -177,7 +207,7 @@ const answerPage = (
 
 export const createGuestCommsLinkRoutes = (
   db: Db,
-  { keys, limiter }: GuestCommsLinkRouteOptions,
+  { keys, limiter, deletionRecords }: GuestCommsLinkRouteOptions,
 ) => {
   const routes = new Elysia().use(rateLimitMiddleware(limiter, tooManyLinksResponse));
   for (const [path, link] of [
@@ -203,11 +233,16 @@ export const createGuestCommsLinkRoutes = (
           await runCire(Effect.logInfo("guest comms link", { link, outcome: "invalid" }));
           return linkPageResponse(PAGES[link].invalid, 400);
         }
-        const result = await act(db, link, target);
-        if (result === "failed") {
+        const at = new Date();
+        const done = await act(db, link, target, at);
+        if (done === "failed") {
           metricGuestCommsLink(link, "failed");
           await runCire(Effect.logError("guest comms link write failed", { link }));
           return linkPageResponse(PAGES[link].failed, 500);
+        }
+        const { result, changed } = done;
+        if (changed > 0 && deletionRecords !== undefined) {
+          await recordUnsubscribe(deletionRecords, target, at);
         }
         const outcome = result === "nothing" ? "nothing" : "done";
         metricGuestCommsLink(link, outcome);

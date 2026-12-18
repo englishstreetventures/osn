@@ -12,6 +12,7 @@ import {
   weddings,
 } from "@cire/db";
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
+import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { EmailError, renderTemplate, type EmailService, type SendEmailInput } from "@shared/email";
 import { and, eq, inArray } from "drizzle-orm";
 import { Cause, Effect, Exit, type Layer, Option } from "effect";
@@ -33,11 +34,12 @@ import {
 } from "../../src/services/email-suppression";
 import {
   type GuestCommsAddressOutcome,
+  GuestCommsPaused,
   type GuestCommsResult,
   guestCommsService,
   type GuestCommsLinks,
-  type GuestCommsOptions,
   type GuestCommsRequest,
+  type GuestCommsSendOptions,
 } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
 import { organiserSessionService } from "../../src/services/organiser-session";
@@ -167,10 +169,11 @@ const provided = <A, E>(
   effect: Effect.Effect<A, E, DbService | EmailService>,
 ) => effect.pipe(Effect.provideService(DbService, db), Effect.provide(layer));
 
-const options = (over: Partial<GuestCommsOptions> = {}): GuestCommsOptions => ({
+const options = (over: Partial<GuestCommsSendOptions> = {}): GuestCommsSendOptions => ({
   links: LINKS,
   now: NOW,
   timeout: "30 millis",
+  restoreStop: { bucket: undefined, deployed: false },
   ...over,
 });
 
@@ -178,7 +181,7 @@ function send(
   db: TestDb,
   layer: Layer.Layer<EmailService>,
   req = request(),
-  opts: Partial<GuestCommsOptions> = {},
+  opts: Partial<GuestCommsSendOptions> = {},
 ) {
   return Effect.runPromise(provided(db, layer, guestCommsService.send(req, options(opts))));
 }
@@ -187,7 +190,7 @@ function sendExit(
   db: TestDb,
   layer: Layer.Layer<EmailService>,
   req = request(),
-  opts: Partial<GuestCommsOptions> = {},
+  opts: Partial<GuestCommsSendOptions> = {},
 ) {
   return Effect.runPromiseExit(provided(db, layer, guestCommsService.send(req, options(opts))));
 }
@@ -196,7 +199,7 @@ function preview(
   db: TestDb,
   layer: Layer.Layer<EmailService>,
   req = request(),
-  opts: Partial<GuestCommsOptions> = {},
+  opts: Partial<GuestCommsSendOptions> = {},
 ) {
   return Effect.runPromise(provided(db, layer, guestCommsService.preview(req, options(opts))));
 }
@@ -938,6 +941,67 @@ describe("guestCommsService.send — delivery off", () => {
     const result = await send(db, layer, request(), { links: null });
     expect(calls).toEqual([]);
     expect(result.delivery).toEqual({ state: "off", missing: "links" });
+  });
+});
+
+describe("guestCommsService.send — the restore stop", () => {
+  const stopped = async () => {
+    const bucket = memoryDeletionRecordBucket();
+    await bucket.put(SWEEP_STOP_KEY, "restore\n");
+    return bucket;
+  };
+
+  const expectPaused = async (restoreStop: GuestCommsSendOptions["restoreStop"]) => {
+    const db = freshDb();
+    const a = await seat(db, household(db), "ada@example.test");
+    const b = await seat(db, household(db), "bo@example.test");
+    await unsubscribed(db, "bo@example.test");
+    const { calls, layer } = fakeKeyedEmail();
+    let exit: Awaited<ReturnType<typeof sendExit>> | undefined;
+    const lines = await captureLogs(async () => {
+      exit = await sendExit(db, layer, request(), { restoreStop });
+    });
+    expect(Exit.isFailure(exit!)).toBe(true);
+    if (Exit.isFailure(exit!)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toBeInstanceOf(
+        GuestCommsPaused,
+      );
+    }
+    expect(calls).toEqual([]);
+    expect(logFor(db, a)).toEqual([]);
+    expect(logFor(db, b)).toEqual([]);
+    expect(await askRow(db, "bo@example.test")).toBeUndefined();
+    expect(lines).toContain("guest comms paused by the restore stop");
+    expect(lines).not.toContain("a write failed");
+  };
+
+  it("T1 sends nothing, logs no row and asks nothing while sweep/stop stands", async () => {
+    await expectPaused({ bucket: await stopped(), deployed: true });
+    await expectPaused({ bucket: await stopped(), deployed: false });
+  });
+
+  it("T2 sends nothing while the bucket cannot say, or a deployed Worker has none bound", async () => {
+    await expectPaused({
+      bucket: { head: () => Promise.reject(new Error("R2 unavailable")) },
+      deployed: true,
+    });
+    await expectPaused({ bucket: undefined, deployed: true });
+  });
+
+  it("T3 sends as before when no stop stands, or a local run binds no bucket", async () => {
+    for (const restoreStop of [
+      { bucket: memoryDeletionRecordBucket(), deployed: true },
+      { bucket: undefined, deployed: false },
+    ]) {
+      const db = freshDb();
+      const a = await seat(db, household(db), "ada@example.test");
+      const { calls, layer } = fakeKeyedEmail();
+      const result = await send(db, layer, request(), { restoreStop });
+      expect(calls.flatMap((c) => c.inputs.map((i) => i.to))).toEqual(["ada@example.test"]);
+      expect(result.outcomes).toEqual([
+        { guestId: a, kind: "save_the_date", result: "sent", reason: null },
+      ]);
+    }
   });
 });
 
