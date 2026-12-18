@@ -69,14 +69,6 @@ describe("UsernameInput", () => {
     expect(screen.getByRole("textbox").id).toBe("handle");
   });
 
-  it("the @ sits inside the box", () => {
-    renderUsername();
-    const at = screen.getByText("@");
-    const box = at.closest('[class~="base:rounded-ui-field"]');
-    expect(box).not.toBeNull();
-    expect(box!.contains(screen.getByRole("textbox"))).toBe(true);
-  });
-
   it("the @ is hidden from assistive tech and not in the value", () => {
     const { onInput } = renderUsername();
     expect(screen.getByText("@").getAttribute("aria-hidden")).toBe("true");

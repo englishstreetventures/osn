@@ -67,6 +67,9 @@ const GROUND_BOX =
   `${EDGE} ` +
   "base:has-[input:focus-visible]:ring-ui-focus " +
   "base:has-[input:focus-visible]:ring-2 base:has-[input:focus-visible]:ring-offset-2 " +
+  "base:forced-colors:has-[input:focus-visible]:outline-2 " +
+  "base:forced-colors:has-[input:focus-visible]:outline-offset-2 " +
+  "base:forced-colors:has-[input:focus-visible]:outline-solid " +
   SHUT;
 
 const INK_BODY = "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink";
@@ -249,14 +252,16 @@ export function controlClass(
 
 /**
  * The box for a wrapper that holds one bare `<input>` beside something drawn in
- * the field, as `UsernameInput` holds its "@": the fill, edge, `field` corner,
- * height, type and letter-spacing `controlClass` gives at the same size, face
- * and fill, as a flex row centred on its cross axis. It takes the size's sides
- * only, since its height is fixed and the input fills it.
+ * the field, as `UsernameInput` holds its "@": the height `Input` takes
+ * ({@link CONTROL_HEIGHT}) and the fill, edge, `field` corner, type and
+ * letter-spacing `controlClass` gives at the same size, face and fill, as a
+ * flex row centred on its cross axis. It takes the size's sides only, since its
+ * height is fixed and the input fills it.
  *
  * Focus, invalid and disabled are read off the input inside with `has-[…]`: the
- * ground fill's ring on `:focus-visible`; the ink fill's accent edge on any
- * focus and its outline on `:focus-visible`; the danger edge on
+ * ground fill's ring on `:focus-visible`, with an outline in a forced-colours
+ * theme, which drops the ring's shadow; the ink fill's accent edge on any focus
+ * and its outline on `:focus-visible`; the danger edge on
  * `aria-invalid="true"`; dimmed on `:disabled`. No placeholder colour, which is
  * the input's ({@link controlInnerClass}), and no face classes, which set the
  * value inside it. The caller's string goes last, as in {@link controlClass}.
@@ -286,11 +291,15 @@ export function controlBoxClass(
  * padding or outline of its own, the box's full height and whatever width the
  * row leaves, its font, letter-spacing and colour taken from the box. It keeps
  * the fill's placeholder colour and the face's classes, which act on the value
- * and the placeholder inside it.
+ * and the placeholder inside it. A browser that cannot read `:has()`, and so
+ * draws no focus on the box, draws the house outline on the input instead.
  */
 export function controlInnerClass(fill?: ControlFill, face?: ControlFace): string {
   return joined(
     "base:h-full base:min-w-0 base:flex-1 base:border-0 base:bg-transparent base:p-0 base:outline-none",
+    "base:supports-[not_selector(:has(*))]:focus-visible:outline-2 " +
+      "base:supports-[not_selector(:has(*))]:focus-visible:outline-offset-2 " +
+      "base:supports-[not_selector(:has(*))]:focus-visible:outline-ui-focus",
     "base:[font:inherit] base:[letter-spacing:inherit] base:text-inherit",
     "base:disabled:cursor-not-allowed",
     CONTROL_FILL[fill ?? "ground"].placeholder,

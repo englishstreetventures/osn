@@ -6,7 +6,7 @@ import { userEvent } from "vitest/browser";
 import type { ControlFill, ControlSize } from "../src/ui/control";
 import { Input } from "../src/ui/input";
 import { UsernameInput, type UsernameInputProps } from "../src/ui/username-input";
-import { emulateMedia, rootEasing, rootMs, watchTransitions } from "./test-support/motion";
+import { emulateMedia, frames, rootEasing, rootMs, watchTransitions } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
 
@@ -62,11 +62,12 @@ describe("the @ colour", () => {
 
   it.each(FILLS)(
     "is the text's on the first frame when the value is there before mount, on %s",
-    (fill) => {
+    async (fill) => {
       const watch = watchTransitions();
       render(() => <Handle fill={fill} initial="alice" aria-label="Handle" />);
       const { input, at } = parts();
       expect(color(at)).toBe(color(input));
+      await frames(2);
       watch.stop();
       expect(watch.ran.filter((r) => r.target === at)).toEqual([]);
     },
@@ -93,6 +94,7 @@ describe("the @ colour", () => {
     const { input, at } = parts();
     const watch = watchTransitions();
     await userEvent.type(input, "f");
+    await frames(2);
     watch.stop();
     const runs = watch.ran.filter((r) => r.target === at);
     expect(runs.map((r) => [r.property, r.duration, r.easing])).toEqual([
@@ -106,7 +108,7 @@ describe("the @ colour", () => {
 });
 
 describe("the box", () => {
-  it("rings on keyboard focus, and on a click exactly when a plain Input does", async () => {
+  it("rings on keyboard focus as a plain Input does, and on a click exactly when a plain Input does", async () => {
     render(() => (
       <>
         <Input aria-label="Before" />
@@ -118,10 +120,16 @@ describe("the box", () => {
     const plain = screen.getByRole("textbox", { name: "Plain" });
     expect(getComputedStyle(box).boxShadow).toBe("none");
 
+    await userEvent.click(screen.getByRole("textbox", { name: "Handle" }));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(plain);
+    const plainRing = getComputedStyle(plain).boxShadow;
+    expect(plainRing).toContain(FOCUS);
+
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
     expect(document.activeElement).toBe(parts().input);
-    expect(getComputedStyle(box).boxShadow).toContain(FOCUS);
+    expect(getComputedStyle(box).boxShadow).toBe(plainRing);
 
     await userEvent.click(plain);
     const plainRinged = getComputedStyle(plain).boxShadow.includes(FOCUS);
@@ -158,6 +166,58 @@ describe("the box", () => {
     expect(getComputedStyle(parts().box).borderTopColor).toBe(DANGER);
   });
 
+  it("keeps the danger edge on an invalid ink field while it has focus", async () => {
+    render(() => (
+      <div style={{ "--ui-accent": ACCENT }}>
+        <Input aria-label="Before" />
+        <Handle fill="ink" aria-invalid="true" aria-label="Handle" />
+      </div>
+    ));
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(parts().input);
+    settle();
+    expect(getComputedStyle(parts().box).borderTopColor).toBe(DANGER);
+  });
+
+  it("outlines the ground box on keyboard focus in a forced-colours theme, which drops the ring", async () => {
+    await emulateMedia({ forcedColors: "active" });
+    render(() => (
+      <>
+        <Input aria-label="Before" />
+        <Handle aria-label="Handle" />
+      </>
+    ));
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(parts().input);
+    const s = getComputedStyle(parts().box);
+    expect([s.outlineStyle, s.outlineWidth, s.outlineOffset]).toEqual(["solid", "2px", "2px"]);
+  });
+
+  it("puts the house outline on the input itself where the browser cannot read :has()", () => {
+    render(() => <Handle aria-label="Handle" />);
+    const inner = [...parts().input.classList].filter((c) => c.includes("not_selector(:has(*))"));
+    const found: string[] = [];
+    const walk = (rules: CSSRuleList, inside: boolean) => {
+      for (const rule of rules) {
+        const fallback =
+          rule instanceof CSSSupportsRule &&
+          rule.conditionText.replace(/\s+/g, "").includes("notselector(:has(*))");
+        if (rule instanceof CSSStyleRule && inside) found.push(rule.selectorText);
+        if (rule instanceof CSSGroupingRule || rule instanceof CSSStyleRule)
+          walk(rule.cssRules, inside || fallback);
+      }
+    };
+    for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+    expect(inner).toHaveLength(3);
+    for (const c of inner)
+      expect([
+        c,
+        found.filter((sel) => sel.includes(CSS.escape(c)) && sel.endsWith(":focus-visible")).length,
+      ]).toEqual([c, 1]);
+  });
+
   it("dims the box, not the input inside it, when disabled", () => {
     render(() => <Handle disabled aria-label="Handle" />);
     const { box, input } = parts();
@@ -166,6 +226,24 @@ describe("the box", () => {
       getComputedStyle(input).opacity,
       getComputedStyle(box).cursor,
     ]).toEqual(["0.5", "1", "not-allowed"]);
+  });
+
+  it("sets the @ right against the input, centred with it, at each size", () => {
+    const sizes: ControlSize[] = ["sm", "md", "form", "form-compact", "touch"];
+    render(() => (
+      <>
+        {sizes.map((size) => (
+          <Handle size={size} initial="flora212" aria-label={`handle ${size}`} />
+        ))}
+      </>
+    ));
+    for (const size of sizes) {
+      const { at, input } = parts(`handle ${size}`);
+      const a = at.getBoundingClientRect();
+      const i = input.getBoundingClientRect();
+      const centre = (r: DOMRect) => r.top + r.height / 2;
+      expect([size, a.right, Math.abs(centre(a) - centre(i)) <= 0.5]).toEqual([size, i.left, true]);
+    }
   });
 
   it("takes a plain Input's height and sides at each size, and the input fills it", () => {

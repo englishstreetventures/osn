@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   controlBoxClass,
   controlClass,
-  controlInnerClass,
   type ControlFace,
   type ControlFill,
   type ControlSize,
@@ -289,32 +288,6 @@ describe("the ink fill", () => {
 });
 
 describe("the box around an input", () => {
-  it("carries the corner, height and sides, and draws focus from the input inside", () => {
-    const c = controlBoxClass("md", undefined).split(" ");
-    expect(c).toEqual(
-      expect.arrayContaining([
-        "base:rounded-ui-field",
-        "base:h-9",
-        "base:px-3",
-        "base:has-[input:focus-visible]:ring-2",
-      ]),
-    );
-    expect(c.filter((x) => x.startsWith("base:focus-visible:"))).toEqual([]);
-    expect(c.filter((x) => x.startsWith("base:py-"))).toEqual([]);
-    expect(c.filter((x) => x.includes("placeholder:"))).toEqual([]);
-  });
-
-  it("turns the ink edge to the accent on any focus and to the danger when the input is invalid", () => {
-    const c = controlBoxClass("md", undefined, undefined, "ink").split(" ");
-    expect(c).toEqual(
-      expect.arrayContaining([
-        "base:border-ui-ink/55",
-        "base:has-[input:focus]:border-ui-accent",
-        "base:has-[input[aria-invalid=true]]:border-ui-danger",
-      ]),
-    );
-  });
-
   it("never sets padding, type size or letter-spacing twice, and never top or bottom padding", () => {
     for (const size of SIZES)
       for (const face of FACES)
@@ -324,14 +297,5 @@ describe("the box around an input", () => {
           expectOnePerProperty(c, where);
           expect([where, setting(c, /^py-/)]).toEqual([where, []]);
         }
-  });
-});
-
-describe("the input inside the box", () => {
-  it("takes the fill's placeholder colour", () => {
-    expect(controlInnerClass().split(" ")).toContain("base:placeholder:text-ui-ink-secondary");
-    expect(controlInnerClass("ink").split(" ")).toContain(
-      "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]",
-    );
   });
 });
